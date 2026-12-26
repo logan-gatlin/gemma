@@ -14,6 +14,7 @@ use crate::{
     saving::develop,
 };
 use gemma::Endpoint;
+use gemma_shared::Stamp;
 use gpui::{Context, Window};
 use std::{
     io::{self, PipeReader, PipeWriter},
@@ -115,7 +116,9 @@ impl Editor {
                     let reason = format!("There is another {} in this folder.", name(&guide));
                     return Err(Failure::Other(reason));
                 }
-                Some(_) if !replace => return Err(Failure::Exists(path)),
+                Some(there) if !replace => {
+                    return Err(Failure::Exists(path, Stamp::of(&there)));
+                }
                 _ => {}
             }
             let made = page::place(web.made.path(), Some(&scene), folder);

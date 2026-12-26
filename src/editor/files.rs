@@ -1,11 +1,17 @@
 use super::{
-    Editor, projects,
+    Editor,
+    disk::plain,
+    projects,
     worker::{Arrival, Fate, Reply, Worker, close},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
+use gemma_shared::Stamp;
 use gpui::{Context, EntityId, Window};
-use std::path::{Path, PathBuf};
+use std::{
+    fs, io,
+    path::{Path, PathBuf},
+};
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Operation {
@@ -17,8 +23,42 @@ pub(super) enum Operation {
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Failure {
-    Exists(PathBuf),
+    Exists(PathBuf, Option<Stamp>),
     Other(String),
+}
+
+impl Failure {
+    pub fn exists(path: PathBuf) -> Self {
+        let there = Stamp::of(&path);
+        Self::Exists(path, there)
+    }
+}
+
+impl From<io::Error> for Failure {
+    fn from(error: io::Error) -> Self {
+        Self::Other(match error.kind() {
+            io::ErrorKind::PermissionDenied => "You may not write in this folder.".into(),
+            _ => plain(error).to_string(),
+        })
+    }
+}
+
+pub(super) fn replaces(path: &Path, agreed: Option<&Stamp>) -> Result<bool, Failure> {
+    let data = match fs::metadata(path) {
+        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
+        found => found.ok(),
+    };
+    match data {
+        Some(data) if data.is_dir() => {
+            Err(Failure::Other("There is a folder with this name.".into()))
+        }
+        Some(data) if agreed == Some(&Stamp::new(&data)) => Ok(true),
+        Some(data) => Err(Failure::Exists(path.into(), Some(Stamp::new(&data)))),
+        None if fs::symlink_metadata(path).is_ok() => Err(Failure::Other(
+            "This name is a link that leads nowhere.".into(),
+        )),
+        None => Ok(false),
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -32,7 +72,7 @@ enum Step {
     #[default]
     Idle,
     Save(Option<u64>),
-    SaveAs(PathBuf, bool),
+    SaveAs(PathBuf, Option<Stamp>),
     Rename(String, Option<u64>),
     Moving,
 }
@@ -64,7 +104,7 @@ impl Files {
         begun
     }
 
-    pub fn save_as(&mut self, worker: &Worker, path: PathBuf, replace: bool) -> bool {
+    pub fn save_as(&mut self, worker: &Worker, path: PathBuf, replace: Option<Stamp>) -> bool {
         let begun = self.begin(worker, Operation::SaveAs(path.clone()));
         if begun {
             self.step = Step::SaveAs(path, replace);
@@ -160,7 +200,7 @@ impl Files {
                 _ if !worker.quiet() => self.step = Step::Save(None),
                 _ if !worker.ready() => self.finish(Err(empty())),
                 _ if worker.workspace_error.is_some() => {
-                    worker.save_as(active(worker), false, layout());
+                    worker.save_as(active(worker), None, layout());
                     self.step = Step::Moving;
                 }
                 _ => self.step = Step::Save(Some(worker.write(layout()))),
@@ -226,8 +266,13 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn save_file_as(&mut self, path: PathBuf, replace: bool, cx: &mut Context<Self>) {
-        if !replace && self.file() == Some(&*path) {
+    pub(super) fn save_file_as(
+        &mut self,
+        path: PathBuf,
+        replace: Option<Stamp>,
+        cx: &mut Context<Self>,
+    ) {
+        if replace.is_none() && self.file() == Some(&*path) {
             return self.save_file(cx);
         }
         if self.files.save_as(&self.worker, path, replace) {
@@ -454,6 +499,7 @@ mod tests {
         }
 
         fn begin_save_as(&mut self, path: &Path, replace: bool) {
+            let replace = replace.then(|| Stamp::of(path)).flatten();
             assert!(self.files.save_as(&self.worker, path.into(), replace));
             self.advance();
         }
@@ -1345,17 +1391,15 @@ mod tests {
         desk.settle().await;
         let taken = root.join("notes.json");
         fs::write(&taken, "Not a workspace").unwrap();
-        let exists = |path: &Path| Err(Failure::Exists(path.into()));
+        let exists = |path: &Path| Err(Failure::exists(path.into()));
         assert_eq!(desk.save_as(&taken, false).await, exists(&taken));
         assert_eq!(fs::read_to_string(&taken).unwrap(), "Not a workspace");
         assert_eq!(desk.worker.file(), Some(&*active));
-        let short = root.join("notes");
-        fs::write(&short, "Notes").unwrap();
-        for replace in [false, true] {
-            assert_eq!(desk.save_as(&short, replace).await, exists(&taken));
-        }
-        assert_eq!(fs::read_to_string(&short).unwrap(), "Notes");
-        assert_eq!(fs::read_to_string(&taken).unwrap(), "Not a workspace");
+        let agreed = Stamp::of(&taken);
+        fs::write(&taken, "Written meanwhile").unwrap();
+        assert!(desk.files.save_as(&desk.worker, taken.clone(), agreed));
+        desk.advance();
+        assert_eq!(desk.outcome().await, exists(&taken));
         #[cfg(unix)]
         {
             use std::os::unix::fs::PermissionsExt as _;
@@ -1375,29 +1419,29 @@ mod tests {
             assert_eq!(mode(&new), mode(&usual));
         }
 
-        for (name, written) in [
-            ("beat", "beat.json"),
-            ("v1.2 beat", "v1.2 beat.json"),
-            ("LOUD.JSON", "LOUD.JSON"),
-        ] {
-            assert_eq!(
-                desk.save_as(&root.join(name), false).await,
-                Ok(root.join(written))
-            );
-        }
+        let loud = root.join("LOUD.JSON");
+        assert_eq!(desk.save_as(&loud, false).await, Ok(loud.clone()));
         fs::create_dir(root.join("folder.json")).unwrap();
         for folder in ["nodes", "folder.json"] {
             assert_eq!(
                 desk.save_as(&root.join(folder), true).await,
-                other("This is a folder.")
+                other("There is a folder with this name.")
             );
+        }
+        #[cfg(unix)]
+        {
+            let link = root.join("link.json");
+            std::os::unix::fs::symlink(root.join("nowhere.json"), &link).unwrap();
+            let lost = "This name is a link that leads nowhere.";
+            assert_eq!(desk.save_as(&link, true).await, other(lost));
+            assert!(!root.join("nowhere.json").exists());
         }
         #[cfg(target_os = "linux")]
         {
             let result = desk.save_as(Path::new("/proc/beat"), false).await;
             assert_eq!(result, other("No such file or directory"));
         }
-        assert_eq!(desk.worker.file(), Some(&*root.join("LOUD.JSON")));
+        assert_eq!(desk.worker.file(), Some(&*loud));
         let mut names: Vec<_> = fs::read_dir(&root)
             .unwrap()
             .map(|entry| entry.unwrap().file_name().into_string().unwrap())
@@ -1431,7 +1475,7 @@ mod tests {
                 .await;
             desk.set(22);
             desk.settle().await;
-            let exists = Err(Failure::Exists(real.clone()));
+            let exists = Err(Failure::exists(real.clone()));
             assert_eq!(desk.save().await, exists);
             assert_eq!(fs::read_to_string(&real).unwrap(), broken);
             assert_eq!(desk.save_as(&path, true).await, Ok(real.clone()));
@@ -1500,7 +1544,7 @@ mod tests {
         desk.rest().await;
         assert_eq!((desk.value(), value(&active)), (3, 50));
         assert!(desk.worker.stake().is_some());
-        let exists = Err(Failure::Exists(active.clone()));
+        let exists = Err(Failure::exists(active.clone()));
         assert_eq!(desk.save().await, exists);
         assert_eq!(desk.save_as(&active, true).await, Ok(active.clone()));
         assert_eq!((desk.worker.stake(), value(&active)), (None, 3));
@@ -1527,7 +1571,7 @@ mod tests {
             desk.worker.save_workspace(desk.layout.clone());
             assert!(!desk.worker.unsaved(), "{error}");
             assert_eq!(desk.save().await, other(UNLOADED), "{error}");
-            for name in ["workspace.json", "workspace", "nodes/../workspace.json"] {
+            for name in ["workspace.json", "nodes/../workspace.json"] {
                 for replace in [false, true] {
                     let result = desk.save_as(&root.join(name), replace).await;
                     assert_eq!(result, other(UNLOADED), "{error} {name} {replace}");
@@ -1562,7 +1606,6 @@ mod tests {
         for name in [
             "workspace.json",
             "real.json",
-            "real",
             "link.json",
             "again/workspace.json",
             "hard.json",
@@ -1646,7 +1689,7 @@ mod tests {
         desk.set(6);
         desk.settle().await;
         assert!(!desk.worker.never_loaded() && desk.worker.unsaved());
-        assert_eq!(desk.save().await, Err(Failure::Exists(active.clone())));
+        assert_eq!(desk.save().await, Err(Failure::exists(active.clone())));
         assert_eq!(fs::read_to_string(&active).unwrap(), "{");
         assert_eq!(desk.save_as(&active, true).await, Ok(active.clone()));
         assert_eq!(value(&active), 6);

@@ -1,6 +1,7 @@
 use super::{super::kit::answered, names};
 pub(super) use crate::editor::files::Failure;
 use crate::editor::worker::FOREIGN;
+use gemma_shared::Stamp;
 use gpui::{App, EntityId, Keystroke};
 use std::path::{Path, PathBuf};
 
@@ -61,8 +62,14 @@ pub enum Request {
     Open(PathBuf),
     Stop,
     Save,
-    SaveAs { path: PathBuf, replace: bool },
-    Export { path: PathBuf, replace: bool },
+    SaveAs {
+        path: PathBuf,
+        replace: Option<Stamp>,
+    },
+    Export {
+        path: PathBuf,
+        replace: Option<Stamp>,
+    },
     Rename,
 }
 
@@ -105,10 +112,11 @@ impl Errand {
         }
     }
 
-    fn finish(self, mut path: PathBuf) -> PathBuf {
+    pub fn finish(self, mut path: PathBuf) -> PathBuf {
         let ending = self.ending();
         let given = path.extension();
-        if given.is_none_or(|given| !given.eq_ignore_ascii_case(ending)) {
+        let given = given.is_some_and(|given| given.eq_ignore_ascii_case(ending));
+        if self != Self::Target && !given {
             path.as_mut_os_string().push(self.suffix());
         }
         path
@@ -159,7 +167,12 @@ pub struct Exit {
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum Question {
-    Replace(PathBuf),
+    Replace {
+        path: PathBuf,
+        there: Option<Stamp>,
+        link: Option<String>,
+        again: bool,
+    },
     Close {
         lost: Option<(String, Command)>,
         refused: Option<String>,
@@ -417,14 +430,11 @@ impl Flow {
     }
 
     pub fn picked(&mut self, path: PathBuf) -> Next {
-        let replace = false;
+        let replace = None;
         let request = match self.step {
             Step::Browsing | Step::Making(_) | Step::Choosing(Errand::Open) => Request::Open(path),
             Step::Choosing(Errand::Save) => Request::SaveAs { path, replace },
-            Step::Choosing(errand) if errand.exports() => Request::Export {
-                path: errand.finish(path),
-                replace,
-            },
+            Step::Choosing(errand) if errand.exports() => Request::Export { path, replace },
             _ => return Next::Nothing,
         };
         self.send(request)
@@ -550,8 +560,24 @@ impl Flow {
                 self.step = self.home();
                 return Next::Nothing;
             }
-            (Err(Failure::Exists(_)), Request::Save) if closing => FOREIGN.into(),
-            (Err(Failure::Exists(path)), _) => return self.ask(Question::Replace(path)),
+            (Err(Failure::Exists(..)), Request::Save) if closing => FOREIGN.into(),
+            (Err(Failure::Exists(path, there)), _) => {
+                let link = match &request {
+                    Request::SaveAs { path: own, .. } if *own != path => Some(names::name(own)),
+                    _ => None,
+                };
+                let agreed = match &request {
+                    Request::SaveAs { replace, .. } | Request::Export { replace, .. } => replace,
+                    _ => &None,
+                };
+                let again = agreed.is_some();
+                return self.ask(Question::Replace {
+                    path,
+                    there,
+                    link,
+                    again,
+                });
+            }
             (Err(Failure::Other(reason)), _) => reason,
         };
         if let Some(given) = self.closing.take() {
@@ -572,13 +598,13 @@ impl Flow {
                 self.closing = None;
                 Next::Nothing
             }
-            (Way::Cancel, Question::Replace(_)) if self.errand.is_some() => {
+            (Way::Cancel, Question::Replace { .. }) if self.errand.is_some() => {
                 self.step = self.home();
                 Next::Nothing
             }
             (Way::Cancel, _) => self.cancel(),
-            (Way::Agree, Question::Replace(path)) => {
-                let replace = true;
+            (Way::Agree, Question::Replace { path, there, .. }) => {
+                let replace = there;
                 self.send(match self.errand {
                     Some(errand) if errand.exports() => Request::Export { path, replace },
                     _ => Request::SaveAs { path, replace },
@@ -622,8 +648,21 @@ mod tests {
         Next::Send(Request::Open(path.into()))
     }
 
+    fn there() -> Stamp {
+        Stamp::of(Path::new(".")).unwrap()
+    }
+
+    fn replace(path: &str) -> Question {
+        Question::Replace {
+            path: path.into(),
+            there: Some(there()),
+            link: None,
+            again: false,
+        }
+    }
+
     fn save_as(path: &str, replace: bool) -> Next {
-        let path = path.into();
+        let (path, replace) = (path.into(), replace.then(there));
         Next::Send(Request::SaveAs { path, replace })
     }
 
@@ -746,14 +785,26 @@ mod tests {
     }
 
     #[test]
+    fn a_name_gets_the_ending_that_it_does_not_have() {
+        for (errand, name, whole) in [
+            (Errand::Save, "v1.2 beat", "v1.2 beat.json"),
+            (Errand::Save, "LOUD.JSON", "LOUD.JSON"),
+            (Errand::Film, "beat.json", "beat.json.mp4"),
+            (Errand::Target, "beat", "beat"),
+        ] {
+            assert_eq!(errand.finish(name.into()), Path::new(whole));
+        }
+    }
+
+    #[test]
     fn nothing_is_replaced_before_someone_agrees() {
-        let exists = || Err(Failure::Exists("/w/beat.json".into()));
+        let exists = || Err(Failure::Exists("/w/beat.json".into(), Some(there())));
         let mut flow = Flow::default();
         flow.begin(Command::SaveAs);
-        let sent = flow.picked("/w/beat".into());
-        assert_eq!(sent, save_as("/w/beat", false));
+        let sent = flow.picked("/w/beat.json".into());
+        assert_eq!(sent, save_as("/w/beat.json", false));
         assert_eq!(answer(&mut flow, exists()), Next::Nothing);
-        let asked = Step::Asking(Question::Replace("/w/beat.json".into()), Way::Cancel);
+        let asked = Step::Asking(replace("/w/beat.json"), Way::Cancel);
         assert_eq!(flow.step, asked);
         assert_eq!(flow.decide(Way::Cancel), Next::Nothing);
         assert_eq!(flow.step, Step::Choosing(Errand::Save));
@@ -766,15 +817,22 @@ mod tests {
         assert_eq!(flow.decide(Way::Agree), save_as("/w/beat.json", true));
         assert_eq!(answer(&mut flow, Ok(())), Next::Written);
 
-        let film = |replace| {
-            let path = "/w/beat.mp4".into();
+        let film = |replace: bool| {
+            let (path, replace) = ("/w/beat.mp4".into(), replace.then(there));
             Next::Send(Request::Export { path, replace })
         };
         flow.choose(Errand::Film);
         assert_eq!(flow.picked("/w/beat.mp4".into()), film(false));
-        let exists = Err(Failure::Exists("/w/beat.mp4".into()));
-        assert_eq!(answer(&mut flow, exists), Next::Nothing);
-        assert_eq!(flow.decide(Way::Agree), film(true));
+        for anew in [false, true] {
+            let exists = Err(Failure::Exists("/w/beat.mp4".into(), Some(there())));
+            assert_eq!(answer(&mut flow, exists), Next::Nothing);
+            let asks = |step: &Step| match step {
+                Step::Asking(Question::Replace { again, .. }, _) => Some(*again),
+                _ => None,
+            };
+            assert_eq!(asks(&flow.step), Some(anew));
+            assert_eq!(flow.decide(Way::Agree), film(true));
+        }
         assert_eq!(answer(&mut flow, Ok(())), Next::Nothing);
         assert_eq!((&flow.step, flow.errand()), (&Step::Rest, None));
     }
@@ -983,7 +1041,7 @@ mod tests {
     fn changes_that_cannot_be_saved_keep_the_window_until_someone_decides() {
         for (disk, reason) in [
             (full(), "Disk full"),
-            (Some(Failure::Exists(SONG.into())), FOREIGN),
+            (Some(Failure::Exists(SONG.into(), Some(there()))), FOREIGN),
         ] {
             let mut desk = Desk::new(0, true, disk);
             desk.press_close();
@@ -1083,7 +1141,7 @@ mod tests {
         assert_eq!(desk.question(), (reason, true));
         assert_eq!(desk.saves, 1);
         desk.save_copy();
-        desk.answer(Err(Failure::Exists(COPY.into())));
+        desk.answer(Err(Failure::Exists(COPY.into(), Some(there()))));
         assert_eq!(desk.flow.decide(Way::Agree), save_as(COPY, true));
         desk.answer(Ok(()));
         assert!(desk.asks_code && !desk.closed);
@@ -1272,7 +1330,7 @@ mod tests {
     #[test]
     fn a_late_answer_does_not_shut_what_someone_reads() {
         let mut flow = Flow {
-            step: Step::Asking(Question::Replace(COPY.into()), Way::Agree),
+            step: Step::Asking(replace(COPY), Way::Agree),
             ..Flow::default()
         };
         let before = flow.step.clone();
@@ -1317,7 +1375,7 @@ mod tests {
     #[test]
     fn arrows_go_round_the_answers_and_enter_takes_the_marked_one() {
         let mut flow = Flow {
-            step: Step::Asking(Question::Replace("/w/a".into()), Way::Cancel),
+            step: Step::Asking(replace(COPY), Way::Cancel),
             ..Flow::default()
         };
         assert_eq!(flow.press("enter"), Some(Way::Cancel));

@@ -1,6 +1,9 @@
 use super::{super::super::controls::Target, *};
 use crate::editor::disk::{apart, is_folder};
 
+pub(in crate::editor::view) const UNREADABLE: &str =
+    "This name has letters that Gemma cannot read. Rename it first.";
+
 impl Editor {
     pub(in crate::editor::view) fn choose_file(
         &mut self,
@@ -119,17 +122,30 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let root = self.worker.snapshot.project.root.clone();
-        let path = apart(move || home::within(&root, &path));
-        self.controls.choosing = Some(cx.spawn(async move |this, cx| {
+        let path = apart(move || {
+            let text = home::within(&root, &path);
+            let read = path.to_str().is_some() || !text.contains('\u{fffd}');
+            read.then_some(text)
+        });
+        let before = self.path_setting(&target).map(str::to_owned);
+        let own = target.clone();
+        let task = cx.spawn(async move |this, cx| {
             let Some(path) = path.await else { return };
             let _ = this.update(cx, |this, cx| {
-                if this.path_setting(&target).is_some() {
-                    this.worker
-                        .set_field(&target.node, &target.key, path.into());
+                this.controls.pathing.remove(&target);
+                let same = this.path_setting(&target) == before.as_deref();
+                match path.filter(|_| before.is_some()) {
+                    Some(path) if same => {
+                        let Target { node, key } = &target;
+                        this.worker.set_field(node, key, path.into());
+                    }
+                    Some(_) => {}
+                    None => this.refuse(UNREADABLE),
                 }
                 cx.notify();
             });
-        }));
+        });
+        self.controls.pathing.insert(own, task);
     }
 
     fn path_setting(&self, target: &Target) -> Option<&str> {

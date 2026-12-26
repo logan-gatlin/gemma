@@ -536,7 +536,8 @@ impl Editor {
 
     fn leaves_nothing(&self, path: &std::path::Path) -> bool {
         let graph = &self.worker.snapshot.graph;
-        graph.nodes.is_empty() && graph.groups.is_empty() && projects::home::unnamed(path)
+        let unnamed = projects::home::unnamed(path, projects::home::known().as_deref());
+        graph.nodes.is_empty() && graph.groups.is_empty() && unnamed
     }
 
     fn part(

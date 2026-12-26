@@ -1,14 +1,15 @@
 use super::*;
 use crate::editor::parcel::amount;
 
-pub(super) const WIDTH: f32 = 272.;
-pub(in super::super) const PRINT: f32 = WIDTH - 8. - ADD_INSET;
+pub(super) const WIDTH: f32 = 290.;
+pub(in super::super) const PRINT: f32 = WIDTH - 28.;
+const LINE: f32 = 17.;
 
 fn entry(name: &str, size: u64) -> Div {
     row()
         .gap(px(12.))
         .child(one_line(div()).flex_1().child(name.to_owned()))
-        .child(div().flex_none().text_color(rgb(MIST)).child(amount(size)))
+        .child(div().flex_none().text_color(rgb(QUIET)).child(amount(size)))
 }
 
 fn trouble(text: String) -> Div {
@@ -23,6 +24,7 @@ fn trouble(text: String) -> Div {
 impl Browser {
     pub(super) fn load(
         &self,
+        plan: &Room,
         pixels: f32,
         now: Instant,
         cx: &Context<Self>,
@@ -30,14 +32,12 @@ impl Browser {
         let list = column()
             .id("goods")
             .absolute()
-            .top(px(self.head_height()))
-            .right_0()
+            .top(plan.wall.top() + px(12.))
+            .right(px(plan.margin - 8.))
             .bottom_0()
-            .w(px(WIDTH))
-            .pt(px(17.))
-            .pr(px(ADD_INSET))
-            .pb(px(16.))
-            .pl(px(8.))
+            .w(px(PRINT + 16.))
+            .px(px(8.))
+            .pb(px(20.))
             .gap(px(9.))
             .text_size(px(SAYING))
             .line_height(px(LINE))
@@ -45,7 +45,7 @@ impl Browser {
         let parcel = match &self.goods {
             None => {
                 let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
-                let text = div().text_color(rgb(MIST)).child("Getting it ready");
+                let text = div().text_color(rgb(QUIET)).child("Getting it ready");
                 return list.child(text.with_animation("ready", Animation::new(PATIENCE), late));
             }
             Some(Err(error)) => return list.child(trouble(error.clone())),
@@ -64,12 +64,12 @@ impl Browser {
         });
         let later = goods.later.iter();
         let mut later = later.map(|later| entry(&later.name, later.size));
-        list.child(bold(format!("About {}", amount(parcel.size)), WORD))
+        list.child(slab(format!("About {}", amount(parcel.size)), 16.))
             .children(lacking)
             .children(own)
             .child(entry("Gemma", parcel.rest()))
             .children(later.next().map(|first| {
-                let head = bold("Loaded at the first start", WORD).pt(px(12.));
+                let head = slab("Loaded at the first start", 16.).pt(px(12.));
                 column()
                     .gap(px(9.))
                     .child(head)
@@ -114,10 +114,10 @@ impl Browser {
                 .py(px(4.))
                 .rounded(px(8.))
                 .cursor_pointer()
-                .hover(|s| s.bg(paper::lit()))
+                .hover(|s| s.bg(rgb(PALE)))
                 .on_mouse_down(MouseButton::Left, cx.listener(see))
         });
-        let size = bold(format!("About {}", amount(web.size)), WORD);
+        let size = slab(format!("About {}", amount(web.size)), 16.);
         shown.into_iter().chain([size]).chain(notes).collect()
     }
 }

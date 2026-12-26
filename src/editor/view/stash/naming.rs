@@ -2,6 +2,7 @@ use super::{
     palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, SMALL_WORD, WORD, YELLOW},
     *,
 };
+use crate::editor::disk::apart;
 use crate::editor::document::channel_name;
 use crate::editor::packages::module_path;
 use crate::editor::stash::{
@@ -10,7 +11,11 @@ use crate::editor::stash::{
     rename, save, title,
 };
 use crate::editor::tabs::TabEvent;
-use crate::editor::view::{files::NameSeat, popup::Face, radio::Ask};
+use crate::editor::view::{
+    files::{NameSeat, UNREADABLE},
+    popup::Face,
+    radio::Ask,
+};
 use gpui::{Entity, EntityId};
 use gpui_component::input::{Input, InputEvent, InputState};
 use std::{fs, io::ErrorKind};
@@ -152,22 +157,12 @@ impl Editor {
     pub(in crate::editor::view) fn name_folder(
         &mut self,
         above: PathBuf,
+        name: &str,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let mut names = (1..).map(|n| match n {
-            1 => "New folder".to_owned(),
-            _ => format!("New folder {n}"),
-        });
-        let name = names.find(|name| !above.join(name).exists());
-        self.open_naming(
-            Goal::Folder(above),
-            name.unwrap_or_default(),
-            at,
-            window,
-            cx,
-        );
+        self.open_naming(Goal::Folder(above), name.to_owned(), at, window, cx);
     }
 
     pub(in crate::editor::view) fn name_package(
@@ -302,7 +297,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         if let Some(Face::Naming(naming)) = self.controls.aside.as_ref().map(|popup| &popup.face) {
-            let path = path.to_string_lossy().into_owned();
+            let Some(path) = path.to_str().map(str::to_owned) else {
+                return self.refuse(UNREADABLE);
+            };
             naming
                 .field
                 .update(cx, |field, cx| field.set_value(path, window, cx));
@@ -529,7 +526,7 @@ impl Editor {
             Goal::Folder(above) => {
                 let name = name?;
                 let (folder, title) = (above.join(&name), name.clone());
-                let work = cx.background_spawn(async move {
+                let work = apart(move || {
                     fs::create_dir(&folder).map_err(|error| match error.kind() {
                         ErrorKind::AlreadyExists => Refusal::Taken(title),
                         ErrorKind::PermissionDenied => {
@@ -539,7 +536,9 @@ impl Editor {
                     })?;
                     Ok(Made::Folder(folder))
                 });
-                (name, work)
+                let failed = || Err(Refusal::Other("The folder was not made.".into()));
+                let work = async move { work.await.unwrap_or_else(failed) };
+                (name, cx.background_spawn(work))
             }
             Goal::Save { cards, mains, at } => {
                 let (name, cards, main) = (name?, cards.clone(), mains[*at].clone());

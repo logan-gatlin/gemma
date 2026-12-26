@@ -2,7 +2,7 @@ use super::{
     Editor,
     disk::{apart, blank},
     document::Refusal,
-    files::Failure,
+    files::{Failure, replaces},
     helper, trace,
 };
 use crate::{
@@ -12,6 +12,7 @@ use crate::{
 };
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
+use gemma_shared::Stamp;
 use gpui::{Context, Task, Window};
 use std::{
     io::{self, PipeWriter},
@@ -106,7 +107,7 @@ impl Editor {
     pub(super) fn save_order(
         &mut self,
         path: PathBuf,
-        replace: bool,
+        agreed: Option<Stamp>,
         seconds: f64,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -126,15 +127,14 @@ impl Editor {
             file: path.clone(),
         };
         let made = apart(move || {
-            if !replace && path.exists() {
-                return Err(Failure::Exists(path));
-            }
+            let replaces = replaces(&path, agreed.as_ref())?;
+            let agreed = agreed.filter(|_| replaces);
             let Some((feeds, graph)) = feeds else {
                 let photo = photo.as_ref().and_then(|photo| photo.picture.as_ref());
                 let photo = photo.ok_or_else(|| failed("The node shows no picture now."))?;
-                let made = develop(photo, &path, Taken::replaced(replace));
+                let made = develop(photo, &path, Taken::agreed(agreed));
                 return made.map(|_| None).map_err(|error| match error.kind() {
-                    io::ErrorKind::AlreadyExists => Failure::Exists(path),
+                    io::ErrorKind::AlreadyExists => Failure::exists(path),
                     _ => failed(error),
                 });
             };
@@ -149,7 +149,7 @@ impl Editor {
                 frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
                 fps: FPS,
                 size: None,
-                taken: if replace { Taken::Replace } else { Taken::Next },
+                taken: agreed.map_or(Taken::Next, Taken::Swap),
             }))
         });
         cx.spawn_in(window, async move |this, cx| {

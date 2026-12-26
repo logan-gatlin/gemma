@@ -212,6 +212,7 @@ fn main() {
                 window_bounds: Some(WindowBounds::Windowed(shown.bounds(cx))),
                 window_min_size: Some(shown.least()),
                 app_id: Some("gemma".into()),
+                icon: icons::program(),
                 ..Default::default()
             },
             move |window, cx| {

@@ -1,5 +1,8 @@
 use super::{Faces, Glimpse};
-use crate::editor::{disk::apart, workspace::Workspace};
+use crate::editor::{
+    disk::{Busy, apart},
+    workspace::Workspace,
+};
 use futures::future::{Either, select};
 use gpui::{Context, RenderImage, Task};
 use image::{
@@ -17,6 +20,7 @@ use std::{
 
 const AT_ONCE: usize = 3;
 const LATE: Duration = Duration::from_secs(2);
+const AGAIN: Duration = Duration::from_millis(250);
 const KEPT: usize = 80;
 const LARGEST: u32 = 8192;
 const PLAIN: u8 = 12;
@@ -25,6 +29,8 @@ const SLATE: [u8; 3] = [0x5c, 0x64, 0x6b];
 const BRIGHT: f32 = 0.72;
 const SMALLEST: u32 = 80;
 const TINTS: [u32; 6] = [0x8bd7f3, 0xff5638, 0xffc52e, 0xb79cff, 0x43c08c, 0xff932e];
+
+static LOADS: Busy = Busy::new();
 
 type Extent = (u32, u32);
 
@@ -205,10 +211,20 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
                 continue;
             }
             let (file, known) = (path.clone(), faces.clone());
-            let made = apart(move || load(&file, &known, room));
+            let made = move || {
+                let _held = LOADS.hold(&file);
+                load(&file, &known, room)
+            };
             let (file, faces, version) = (path.clone(), faces.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
-                let late = cx.background_executor().timer(LATE);
+                let (executor, own) = (cx.background_executor().clone(), file.clone());
+                let late = executor.timer(LATE);
+                let made = async move {
+                    while !LOADS.free(&own, Duration::ZERO) {
+                        executor.timer(AGAIN).await;
+                    }
+                    apart(made).await
+                };
                 let made = match select(Box::pin(made), late).await {
                     Either::Left((made, _)) => made,
                     Either::Right(((), made)) => {

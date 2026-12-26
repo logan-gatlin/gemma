@@ -17,6 +17,7 @@ use std::{
     fs,
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
+    sync::{Mutex, PoisonError},
     thread,
 };
 
@@ -24,6 +25,8 @@ const MARKS: [&str; 3] = ["package.json", "nodes", USUAL];
 const UNTITLED: &str = "Untitled";
 const ENTRIES: usize = 20_000;
 const BYTES: u64 = 4 << 30;
+
+static KNOWN: Mutex<Option<PathBuf>> = Mutex::new(None);
 
 pub fn folder() -> Option<PathBuf> {
     #[cfg(test)]
@@ -35,7 +38,17 @@ pub fn folder() -> Option<PathBuf> {
             .or_else(|| Some(dirs::home_dir()?.join("Documents")))
             .map(|dir| dir.join("Gemma").join("Projects")),
     };
-    folder.map(|dir| dir.real().unwrap_or(dir))
+    let folder = folder.map(|dir| dir.real().unwrap_or(dir));
+    (KNOWN.lock().unwrap_or_else(PoisonError::into_inner)).clone_from(&folder);
+    folder
+}
+
+pub fn known() -> Option<PathBuf> {
+    if cfg!(test) {
+        return folder();
+    }
+    let known = KNOWN.lock().unwrap_or_else(PoisonError::into_inner);
+    known.clone()
 }
 
 pub fn beside(name: &str) -> Option<PathBuf> {
@@ -139,16 +152,17 @@ pub fn begin() -> io::Result<PathBuf> {
     create(&free(&folder, UNTITLED)?, EMPTY.as_bytes())
 }
 
-pub fn unnamed(project: &Path) -> bool {
+pub fn unnamed(project: &Path, home: Option<&Path>) -> bool {
     let place = project.parent().unwrap_or(project);
     let name = place.file_name().unwrap_or_default();
     untitled(&name.to_string_lossy())
         && project.ends_with(USUAL)
-        && place.parent() == folder().as_deref()
+        && home.is_some()
+        && place.parent() == home
 }
 
 pub fn sweep(project: &Path) {
-    if !unnamed(project) {
+    if !unnamed(project, folder().as_deref()) {
         return;
     }
     let folder = project.parent().unwrap_or(project);
@@ -478,17 +492,23 @@ impl Copy {
     }
 }
 
-pub fn own(project: &Path) -> Option<PathBuf> {
+fn held(project: &Path, folder: PathBuf, home: Option<PathBuf>) -> Option<PathBuf> {
     if project.file_name().is_some_and(|name| name != USUAL) {
         return Some(project.to_owned());
     }
-    let folder = project.parent()?.real().ok()?;
-    let home = self::folder()?;
+    let home = home?;
     (folder != home && folder.starts_with(home)).then_some(folder)
 }
 
+pub fn own(project: &Path) -> Option<PathBuf> {
+    let real = super::met(project).unwrap_or_else(|| project.to_owned());
+    held(project, real.parent()?.to_owned(), known())
+}
+
 fn owned(project: &Path) -> io::Result<PathBuf> {
-    own(project).ok_or_else(|| io::Error::other("It is not in your projects folder."))
+    let around = project.parent().and_then(|dir| dir.real().ok());
+    let own = held(project, around.unwrap_or_default(), folder());
+    own.ok_or_else(|| io::Error::other("It is not in your projects folder."))
 }
 
 pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {

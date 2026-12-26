@@ -4,11 +4,14 @@ use crate::editor::{
 };
 use std::{
     cmp::{Ordering, Reverse},
+    collections::HashMap,
     ffi::OsString,
     fs, io,
     path::{Path, PathBuf},
-    time::SystemTime,
+    time::{Duration, Instant, SystemTime},
 };
+
+const PORTION: Duration = Duration::from_millis(400);
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Kind {
@@ -17,6 +20,7 @@ pub enum Kind {
     File,
     Lost,
     Silent,
+    Odd,
 }
 
 #[derive(Clone, Debug)]
@@ -25,12 +29,16 @@ pub struct Entry {
     pub text: String,
     pub kind: Kind,
     pub changed: Option<SystemTime>,
-    key: String,
+    pub key: String,
 }
 
 impl Entry {
     fn new(name: OsString, kind: Kind) -> Self {
         let text = name.to_string_lossy().into_owned();
+        let kind = match kind {
+            Kind::File | Kind::Project { folder: false } if name.to_str().is_none() => Kind::Odd,
+            kind => kind,
+        };
         Self {
             key: text.to_lowercase(),
             text,
@@ -49,11 +57,11 @@ impl Entry {
     }
 
     fn hidden(&self) -> bool {
-        self.key.starts_with('.')
+        projects::apart(&self.key)
     }
 }
 
-#[derive(Clone, Default)]
+#[derive(Clone, Debug, Default)]
 pub struct Listing {
     pub entries: Vec<Entry>,
     newest: Vec<u32>,
@@ -62,16 +70,19 @@ pub struct Listing {
 
 impl Listing {
     fn new(mut entries: Vec<Entry>, whole: bool) -> Self {
-        let last = |entry: &Entry| entry.kind != Kind::Folder;
+        let last = |entry: &Entry| (entry.kind != Kind::Folder, entry.hidden());
         entries.sort_by(|a, b| {
             let names = || natural(&a.key, &b.key).then_with(|| a.name.cmp(&b.name));
             last(a).cmp(&last(b)).then_with(names)
         });
-        let mut newest: Vec<_> = (0..entries.len() as u32).collect();
-        newest.sort_by_key(|&at| {
-            let entry = &entries[at as usize];
-            (last(entry), Reverse(entry.changed))
-        });
+        let mut newest = vec![];
+        if whole {
+            newest.extend(0..entries.len() as u32);
+            newest.sort_by_cached_key(|&at| {
+                let entry = &entries[at as usize];
+                (last(entry), Reverse(entry.changed))
+            });
+        }
         Self {
             entries,
             newest,
@@ -81,48 +92,89 @@ impl Listing {
 
     pub fn sift(&self, sieve: &Sieve) -> Vec<u32> {
         let fits = |at: &u32| sieve.lets(&self.entries[*at as usize]);
-        if sieve.newest {
+        if sieve.newest && self.whole {
             self.newest.iter().copied().filter(fits).collect()
         } else {
             (0..self.entries.len() as u32).filter(fits).collect()
         }
     }
 
-    pub fn left_out(&self, sieve: &Sieve) -> (usize, usize) {
-        let hidden = self.entries.iter().filter(|entry| entry.hidden()).count();
-        let hidden = if sieve.hidden { 0 } else { hidden };
-        (hidden, self.entries.len() - hidden)
+    pub fn left_out(&self, sieve: &Sieve) -> Left {
+        let mut left = Left::default();
+        for entry in &self.entries {
+            if entry.hidden() && !sieve.all {
+                left.hidden += 1;
+            } else if !sieve.suits(entry) {
+                left.barred += 1;
+            }
+        }
+        left
+    }
+
+    pub fn fresh(&self) -> String {
+        let taken = |name: &str| self.entries.iter().any(|e| e.key == name.to_lowercase());
+        let names = (2..).map(|n| format!("New folder {n}"));
+        let mut names = std::iter::once("New folder".to_owned()).chain(names);
+        names.find(|name| !taken(name)).expect("endless names")
+    }
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Left {
+    pub hidden: usize,
+    pub barred: usize,
+}
+
+impl Left {
+    pub fn any(self) -> bool {
+        self.hidden + self.barred > 0
     }
 }
 
 #[derive(Clone, Debug, Default)]
 pub struct Sieve {
-    pub query: String,
     pub endings: Vec<String>,
+    pub every: bool,
     pub all: bool,
-    pub hidden: bool,
     pub newest: bool,
+    spelled: String,
+    query: String,
 }
 
 impl Sieve {
+    pub fn seek(&mut self, text: &str) {
+        (self.spelled, self.query) = (text.to_owned(), text.to_lowercase());
+    }
+
+    pub fn seeks(&self) -> bool {
+        !self.query.is_empty()
+    }
+
     fn lets(&self, entry: &Entry) -> bool {
-        if !self.query.is_empty() && entry.key == self.query {
+        if self.seeks() && entry.key == self.query {
             return true;
         }
-        let kind = match entry.kind {
+        self.suits(entry) && (self.all || !entry.hidden()) && entry.key.contains(&self.query)
+    }
+
+    fn suits(&self, entry: &Entry) -> bool {
+        match entry.kind {
             Kind::Folder | Kind::Project { .. } => true,
-            Kind::File | Kind::Lost | Kind::Silent => {
-                self.all || self.endings.iter().any(|e| e == entry.ending())
+            Kind::File | Kind::Lost | Kind::Silent | Kind::Odd => {
+                self.every || self.all || self.endings.iter().any(|e| e == entry.ending())
             }
-        };
-        kind && (self.hidden || !entry.hidden()) && entry.key.contains(&self.query)
+        }
     }
 
     pub fn best(&self, listing: &Listing, shown: &[u32]) -> usize {
-        let key = |at: &u32| &listing.entries[*at as usize].key;
-        let whole = shown.iter().position(|at| *key(at) == self.query);
-        let start = || shown.iter().position(|at| key(at).starts_with(&self.query));
-        whole.or_else(start).unwrap_or(0)
+        let place = |fits: &dyn Fn(&Entry) -> bool| {
+            let mut shown = shown.iter();
+            shown.position(|at| fits(&listing.entries[*at as usize]))
+        };
+        place(&|entry| entry.text == self.spelled)
+            .or_else(|| place(&|entry| entry.key == self.query))
+            .or_else(|| place(&|entry| entry.key.starts_with(&self.query)))
+            .unwrap_or(0)
     }
 }
 
@@ -161,37 +213,41 @@ pub fn refusal(error: io::Error) -> String {
     }
 }
 
-fn look(folder: &Path, entry: &Entry, projects: bool) -> Option<Entry> {
-    let path = folder.join(&entry.name);
-    let mut entry = entry.clone();
-    let Ok(data) = fs::metadata(&path) else {
-        entry.kind = Kind::Lost;
-        return Some(entry);
+fn look(path: &Path, projects: bool) -> Option<Entry> {
+    let name = path.file_name()?;
+    let entry = |kind| Entry::new(name.to_owned(), kind);
+    let Ok(data) = fs::metadata(path) else {
+        return Some(entry(Kind::Lost));
     };
-    entry.changed = data.modified().ok();
-    entry.kind = if data.is_dir() {
+    let json = || entry(Kind::File).ending() == "json";
+    let kind = if data.is_dir() {
         match projects && path.join(projects::USUAL).is_file() {
             true => Kind::Project { folder: true },
             false => Kind::Folder,
         }
-    } else if projects && entry.ending() == "json" && projects::looks_right(&path) {
+    } else if projects && json() && projects::looks_right(path) {
         Kind::Project { folder: false }
     } else {
         Kind::File
     };
-    (data.is_dir() || data.is_file()).then_some(entry)
+    let changed = data.modified().ok();
+    (data.is_dir() || data.is_file()).then(|| Entry {
+        changed,
+        ..entry(kind)
+    })
 }
 
 pub fn read(
     folder: &Path,
     projects: bool,
-    mut tell: impl FnMut(Listing) -> bool,
+    mut part: impl FnMut(&[Entry]) -> bool,
     wanted: impl Fn() -> bool,
-) -> io::Result<()> {
+) -> io::Result<Option<Listing>> {
     let (mut sure, mut unsure) = (vec![], vec![]);
+    let (mut told, mut pause) = (Instant::now(), PORTION);
     for entry in fs::read_dir(folder)? {
         if !wanted() {
-            return Ok(());
+            return Ok(None);
         }
         let entry = entry?;
         let kind = entry.file_type().ok();
@@ -201,38 +257,96 @@ pub fn read(
             Some(kind) if kind.is_file() => sure.push(Entry::new(name, Kind::File)),
             _ => unsure.push(Entry::new(name, Kind::Silent)),
         }
+        if told.elapsed() > pause {
+            if !part(&sure) {
+                return Ok(None);
+            }
+            (told, pause) = (Instant::now(), pause * 2);
+        }
     }
-    if !tell(Listing::new(sure.clone(), false)) {
-        return Ok(());
+    if !part(&sure) {
+        return Ok(None);
     }
     sure.append(&mut unsure);
-    let own = folder.to_owned();
-    let look = move |entry: &Entry| look(&own, entry, projects);
-    let seen = each(sure.clone(), PATIENCE, look, &wanted);
-    if wanted() {
-        let known = sure.into_iter().zip(seen);
-        let known = known.filter_map(|(entry, seen)| seen.unwrap_or(Some(entry)));
-        tell(Listing::new(known.collect(), true));
+    let paths = sure.iter().map(|entry| folder.join(&entry.name)).collect();
+    let seen = each(paths, PATIENCE, move |path| look(path, projects), &wanted);
+    if !wanted() {
+        return Ok(None);
     }
-    Ok(())
+    let known = sure.into_iter().zip(seen);
+    let known = known.filter_map(|(entry, seen)| seen.unwrap_or(Some(entry)));
+    Ok(Some(Listing::new(known.collect(), true)))
 }
+
+type Facts = (Kind, Option<SystemTime>);
 
 pub struct Watch {
     folder: PathBuf,
+    projects: bool,
     last: Option<Option<Stamp>>,
     settled: bool,
+    known: HashMap<OsString, Facts>,
 }
 
 impl Watch {
-    pub fn new(folder: PathBuf) -> Self {
+    pub fn new(folder: PathBuf, projects: bool) -> Self {
         Self {
             folder,
+            projects,
             last: None,
             settled: false,
+            known: HashMap::new(),
         }
     }
 
-    pub fn changed(&mut self, now: SystemTime) -> bool {
+    pub fn look(
+        &mut self,
+        near: &[OsString],
+        tell: impl Fn(Result<Listing, String>) -> bool,
+        wanted: impl Fn() -> bool,
+    ) {
+        let changed = self.changed(SystemTime::now());
+        if !changed && !self.altered(near, &wanted) {
+            return;
+        }
+        let part = |entries: &[Entry]| {
+            !self.known.is_empty() || tell(Ok(Listing::new(entries.to_vec(), false)))
+        };
+        let known = match read(&self.folder, self.projects, part, &wanted) {
+            Ok(None) => return,
+            Ok(Some(listing)) => {
+                let facts = |entry: &Entry| (entry.name.clone(), (entry.kind, entry.changed));
+                let known = listing.entries.iter().map(facts).collect();
+                tell(Ok(listing));
+                known
+            }
+            Err(error) => {
+                tell(Err(refusal(error)));
+                HashMap::new()
+            }
+        };
+        self.known = known;
+    }
+
+    fn altered(&self, near: &[OsString], wanted: impl Fn() -> bool) -> bool {
+        let near: Vec<_> = near
+            .iter()
+            .filter_map(|name| self.known.get_key_value(name))
+            .collect();
+        let paths = near
+            .iter()
+            .map(|(name, _)| self.folder.join(name))
+            .collect();
+        let projects = self.projects;
+        let seen = each(paths, PATIENCE, move |path| look(path, projects), wanted);
+        let mut seen = near.into_iter().zip(seen);
+        seen.any(|((_, known), seen)| {
+            let facts = seen.map(|seen| seen.map(|entry| (entry.kind, entry.changed)));
+            facts.is_some_and(|facts| facts != Some(*known))
+        })
+    }
+
+    fn changed(&mut self, now: SystemTime) -> bool {
         let stamp = Stamp::of(&self.folder);
         let settled = stamp.as_ref().is_none_or(|stamp| stamp.settled(now));
         let changed = self.last.as_ref() != Some(&stamp) || settled && !self.settled;
@@ -249,14 +363,9 @@ mod tests {
     use std::os::unix::{ffi::OsStringExt as _, fs::symlink};
 
     fn whole(folder: &Path, projects: bool) -> Listing {
-        let mut last = Listing::default();
-        let hear = |listing| {
-            last = listing;
-            true
-        };
-        read(folder, projects, hear, || true).unwrap();
-        assert!(last.whole);
-        last
+        let listing = read(folder, projects, |_| true, || true).unwrap().unwrap();
+        assert!(listing.whole);
+        listing
     }
 
     fn names(listing: &Listing, sieve: &Sieve) -> Vec<String> {
@@ -275,6 +384,7 @@ mod tests {
         }
         for name in [
             "b.PNG",
+            "B.png",
             "a10.png",
             "a9.png",
             "notes.txt",
@@ -296,6 +406,7 @@ mod tests {
         let files = [
             "a9.png",
             "a10.png",
+            "B.png",
             "b.PNG",
             "gone.png",
             "loop.png",
@@ -307,19 +418,33 @@ mod tests {
             .chain(["日本.png"])
             .collect();
         assert_eq!(names(&listing, &sieve), all);
-        assert_eq!(listing.left_out(&sieve), (2, 12));
+        let (hidden, barred) = (2, 1);
+        assert_eq!(listing.left_out(&sieve), Left { hidden, barred });
 
-        sieve.query = "a1".into();
+        sieve.seek("a1");
         assert_eq!(names(&listing, &sieve), ["a10.png"]);
-        sieve.query = "notes.txt".into();
+        sieve.seek("notes.txt");
         assert_eq!(names(&listing, &sieve), ["notes.txt"]);
-        sieve.query = "o".into();
-        let shown = listing.sift(&sieve);
-        let best = shown[sieve.best(&listing, &shown)];
-        assert_eq!(listing.entries[best as usize].text, "odd\u{fffd}.png");
-        sieve.query.clear();
-        (sieve.all, sieve.hidden) = (true, true);
-        assert_eq!(names(&listing, &sieve).len(), 14);
+        let best = |sieve: &Sieve| {
+            let shown = listing.sift(sieve);
+            let best = shown[sieve.best(&listing, &shown)];
+            &listing.entries[best as usize]
+        };
+        sieve.seek("o");
+        assert_eq!(best(&sieve).text, "odd\u{fffd}.png");
+        assert_eq!(best(&sieve).kind, Kind::Odd);
+        for spelled in ["B.png", "b.PNG"] {
+            sieve.seek(spelled);
+            assert_eq!(best(&sieve).text, spelled);
+        }
+        sieve.seek("");
+        sieve.all = true;
+        let all = names(&listing, &sieve);
+        assert_eq!(
+            (all.len(), &*all[4], &*all[14]),
+            (15, ".cache", ".secret.png")
+        );
+        assert_eq!(listing.left_out(&sieve), Left::default());
 
         let lost = listing.entries.iter().filter(|e| e.kind == Kind::Lost);
         assert_eq!(lost.count(), 2);
@@ -334,7 +459,7 @@ mod tests {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path().join("shown");
         fs::create_dir(&root).unwrap();
-        let mut watch = Watch::new(root.clone());
+        let mut watch = Watch::new(root.clone(), false);
         let mut changed = |later| {
             let now = SystemTime::now() + std::time::Duration::from_secs(later);
             [watch.changed(now), watch.changed(now)]
@@ -349,6 +474,31 @@ mod tests {
         assert_eq!(changed(9), [true, false]);
         fs::create_dir(&root).unwrap();
         assert_eq!(changed(9), [true, false]);
+    }
+
+    #[test]
+    fn a_file_in_sight_that_is_written_anew_is_seen() {
+        let folder = tempfile::tempdir().unwrap();
+        let file = folder.path().join("a");
+        fs::write(&file, "").unwrap();
+        let age = |file: &Path, seconds| {
+            let time = SystemTime::now() - Duration::from_secs(seconds);
+            fs::File::open(file).unwrap().set_modified(time).unwrap();
+        };
+        let mut watch = Watch::new(folder.path().to_owned(), false);
+        let told = std::cell::Cell::new(0);
+        let tell = |news: Result<Listing, String>| {
+            told.set(told.get() + usize::from(news.unwrap().whole));
+            true
+        };
+        let near = ["a".into(), "gone".into()];
+        let mut look = || {
+            watch.look(&near, tell, || true);
+            told.take()
+        };
+        assert_eq!([look(), look()], [1, 0]);
+        age(&file, 60);
+        assert_eq!([look(), look()], [1, 0]);
     }
 
     #[test]
@@ -373,7 +523,7 @@ mod tests {
             fs::write(folder.path().join(n.to_string()), "").unwrap();
         }
         let told = std::cell::Cell::new(0);
-        let tell = |_| {
+        let part = |_: &[Entry]| {
             told.set(told.get() + 1);
             true
         };
@@ -382,8 +532,8 @@ mod tests {
             asked.set(asked.get() + 1);
             asked.get() < 60
         };
-        read(folder.path(), false, tell, wanted).unwrap();
-        assert_eq!(told.get(), 1);
+        let listing = read(folder.path(), false, part, wanted).unwrap();
+        assert_eq!((told.get(), listing.is_none()), (1, true));
         let gone = read(&folder.path().join("gone"), false, |_| true, || true);
         assert_eq!(refusal(gone.unwrap_err()), "This folder is not there.");
         let file = read(&folder.path().join("1"), false, |_| true, || true);

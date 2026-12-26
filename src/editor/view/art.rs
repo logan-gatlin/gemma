@@ -1,7 +1,5 @@
 use super::{
-    palette::{
-        CARDBOARD, CREAM, DUSK, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink,
-    },
+    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink},
     *,
 };
 use gpui::PathBuilder;
@@ -162,35 +160,6 @@ pub(super) fn picture(art: Art, size: f32) -> impl IntoElement {
         let mut sheet = Sheet::default();
         let middle = bounds.center();
         sheet.picture(art, middle, size / 100., 0., CREAM);
-        sheet.paint(1., window);
-    };
-    canvas(|_, _, _| (), paint).flex_none().size(px(size))
-}
-
-pub(super) fn paper_folder(size: f32) -> impl IntoElement {
-    let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
-        let mut sheet = Sheet::default();
-        let scale = size / 80.;
-        let corner = bounds.center() - pos(40. * scale, 31. * scale);
-        let mut cut = |color, points: &[At]| {
-            let points = points.iter();
-            let points = points.map(|(x, y)| corner + pos(x * scale, y * scale));
-            sheet.add(color, points.collect());
-        };
-        let front = [(0., 21.), (80., 21.), (75., 60.), (5., 60.)];
-        cut(DUSK, &front.map(|(x, y)| (x, y + 4.)));
-        cut(
-            CARDBOARD,
-            &[
-                (4., 1.),
-                (31., 1.),
-                (40., 11.),
-                (76., 11.),
-                (76., 40.),
-                (4., 40.),
-            ],
-        );
-        cut(CREAM, &front);
         sheet.paint(1., window);
     };
     canvas(|_, _, _| (), paint).flex_none().size(px(size))

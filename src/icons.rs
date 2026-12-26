@@ -24,6 +24,16 @@ impl AssetSource for Icons {
     }
 }
 
+pub fn program() -> Option<Arc<image::RgbaImage>> {
+    const SIZE: u32 = 128;
+    let drawn = render(include_str!("../assets/icon.svg"), 0, SIZE, SIZE).ok()?;
+    let mut bytes = drawn.as_bytes(0)?.to_vec();
+    for pixel in bytes.as_chunks_mut::<4>().0 {
+        pixel.swap(0, 2);
+    }
+    image::RgbaImage::from_raw(SIZE, SIZE, bytes).map(Arc::new)
+}
+
 pub fn node(icon: &str, accent: u32) -> Result<Arc<RenderImage>, String> {
     const SIZE: u32 = 36;
     render(icon, accent, SIZE, SIZE).map_err(|e| format!("icon: {e}"))

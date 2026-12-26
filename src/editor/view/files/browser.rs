@@ -1,54 +1,65 @@
 mod folder;
 mod goods;
 mod places;
+mod sleeve;
 
 use super::{
-    super::art::paper_folder,
-    palette::{CREAM, CREASE, FIELD, INK, MIST, ORANGE, PATCH, SAYING, TOP, WORD, YELLOW},
+    cover::{Sleeve, WORDS},
+    palette::{FIELD, INK, ORANGE, SAYING, SKY, YELLOW},
     wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
 use crate::{
     editor::{
-        disk::apart,
-        motion::{self, QUICK, Slide},
+        disk::{apart, ask},
+        motion::{self, Clock, Glide, QUICK, Slide},
         parcel::Parcel,
         project_preview::{bounded, contents, preview},
         projects,
         view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
+        ways::{LONG as SPAN, Stood},
         web::Web,
     },
     naming::flaw,
 };
-use folder::{Kind, Listing, Sieve, Watch, read, refusal};
+use folder::{Kind, Left, Listing, Sieve, Watch};
 use futures::{StreamExt as _, channel::mpsc};
 pub(super) use goods::PRINT;
 use gpui::{ClickEvent, Focusable as _};
 use gpui_component::input::{self, InputEvent};
-use places::{Place, around};
-use std::{ffi::OsString, io::PipeWriter, process::Stdio, sync::Arc, time::SystemTime};
+use places::{Place, around, twins};
+pub(in crate::editor::view) use sleeve::Berth;
+use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
+use std::{
+    ffi::{OsStr, OsString},
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    io::PipeWriter,
+    process::Stdio,
+    sync::{Arc, Mutex, PoisonError},
+    time::SystemTime,
+};
 
 const LENGTHS: [f64; 14] = [
     1., 2., 5., 10., 15., 20., 30., 45., 60., 90., 120., 180., 300., 600.,
 ];
-const HEAD: f32 = BAR + TOP;
-const TRAIL: f32 = 32.;
-const MORE: f32 = 44.;
+const MORE: f32 = 46.;
 const CHOOSE: f32 = 300.;
-const WIDE: f32 = 860.;
-const PLACES: f32 = 184.;
-const LEFT: f32 = PLACES + SHAPE.edge;
-const CAPTION: f32 = 38.;
-const LINE: f32 = 16.;
+const NAME: f32 = 150.;
+const NARROW: f32 = 760.;
+const NOTE: f32 = 26.;
+const SEARCH: f32 = 460.;
 const SHAPE: Shape = Shape {
-    edge: 20.,
-    gap: 18.,
-    least: 148.,
+    gap: 28.,
+    least: 236.,
     columns: 12,
-    caption: CAPTION,
-    rows: 16.,
+    caption: 36.,
+    rows: 24.,
+    short: 38.,
 };
+const NAMED: f32 = 15.;
+const SILENCE: Duration = Duration::from_secs(4);
 const LOOK: Duration = Duration::from_millis(500);
+const SELDOM: Duration = Duration::from_secs(8);
 const LARGEST: u64 = 128 << 20;
 const SHOWN: u32 = 4096;
 const PICTURES: [&str; 11] = [
@@ -58,7 +69,7 @@ const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
 pub(in crate::editor) enum BrowserEvent {
     Pick(PathBuf),
-    NewFolder(PathBuf, Pos),
+    NewFolder(PathBuf, String, Pos),
     See(String, String),
     Leave,
 }
@@ -103,6 +114,14 @@ impl Start {
 enum Taken {
     Project,
     File,
+    Lost,
+}
+
+#[derive(PartialEq)]
+struct Asked {
+    text: String,
+    length: String,
+    marked: Option<OsString>,
 }
 
 pub(in crate::editor::view) struct Wish {
@@ -121,22 +140,37 @@ pub(in crate::editor) struct Browser {
     wish: Wish,
     base: PathBuf,
     folder: PathBuf,
+    visit: u64,
     listing: Listing,
     trouble: Option<String>,
     shown: Vec<u32>,
+    near: Arc<Mutex<Vec<OsString>>>,
+    left: Left,
     sieve: Sieve,
     marked: Option<OsString>,
     goods: Option<Result<Goods, String>>,
     held: Option<PipeWriter>,
     chosen: bool,
-    waiting: bool,
+    waiting: Option<Asked>,
+    slow: u8,
     house: bool,
     places: Vec<Vec<Place>>,
     wall: Wall,
-    open: Slide,
+    sleeve: Option<Rc<Sleeve>>,
+    berth: Option<Berth>,
+    clock: Clock,
+    edge: Glide,
+    risen: f32,
+    over: Option<PathBuf>,
+    lifts: Vec<(PathBuf, Glide)>,
+    flaps: Rc<Vec<Flap>>,
+    laid: Option<(PathBuf, [Pixels; 2])>,
+    pulled: Option<Pulled>,
     arrived: Option<Slide>,
     pictures: Pictures<Option<SystemTime>>,
+    starting: Option<Task<()>>,
     reading: Option<Task<()>>,
+    patience: Option<Task<()>>,
     finding: Option<Task<()>>,
     weighing: Option<Task<()>>,
 }
@@ -147,7 +181,7 @@ fn pictured(entry: &folder::Entry) -> bool {
     match entry.kind {
         Kind::Project { .. } => true,
         Kind::File => PICTURES.iter().chain(&FILMS).any(|e| *e == entry.ending()),
-        Kind::Folder | Kind::Lost | Kind::Silent => false,
+        Kind::Folder | Kind::Lost | Kind::Silent | Kind::Odd => false,
     }
 }
 
@@ -219,22 +253,37 @@ impl Browser {
             },
             base: PathBuf::new(),
             folder: PathBuf::new(),
+            visit: 0,
             listing: Listing::default(),
             trouble: None,
             shown: vec![],
+            near: Arc::default(),
+            left: Left::default(),
             sieve: Sieve::default(),
             marked: None,
             goods: None,
             held: None,
             chosen: false,
-            waiting: false,
+            waiting: None,
+            slow: 0,
             house: false,
             places: vec![],
             wall: Wall::new(SHAPE),
-            open: Slide::rest(0.),
+            sleeve: None,
+            berth: None,
+            clock: Clock::default(),
+            edge: Glide::rest(0.),
+            risen: 0.,
+            over: None,
+            lifts: vec![],
+            flaps: Rc::default(),
+            laid: None,
+            pulled: None,
             arrived: None,
             pictures: Pictures::default(),
+            starting: None,
             reading: None,
+            patience: None,
             finding: None,
             weighing: None,
         }
@@ -249,10 +298,13 @@ impl Browser {
     ) {
         self.leave(PathBuf::new());
         self.unload();
-        self.write("", window, cx);
-        self.sieve.all = wish.errand == Errand::Folder;
-        self.sieve.endings = wish.endings.clone();
+        self.base = PathBuf::new();
         let kind = wish.kind.clone();
+        self.wish = wish;
+        self.write("", window, cx);
+        self.sieve.all = false;
+        self.sieve.every = matches!(self.wish.errand, Errand::Folder | Errand::Show);
+        self.sieve.endings = self.wish.endings.clone();
         let places = apart(move || places::find(&kind));
         self.finding = Some(cx.spawn(async move |this, cx| {
             let places = places.await.unwrap_or_default();
@@ -261,9 +313,9 @@ impl Browser {
                 cx.notify();
             });
         }));
-        self.wish = wish;
+        self.laid = None;
         let start = apart(start);
-        self.reading = Some(cx.spawn_in(window, async move |this, cx| {
+        self.starting = Some(cx.spawn_in(window, async move |this, cx| {
             if let Some(start) = start.await {
                 let _ = this.update_in(cx, |this, window, cx| this.land(start, window, cx));
             }
@@ -317,50 +369,57 @@ impl Browser {
 
     fn title(&self) -> &'static str {
         match self.wish.errand {
-            Errand::Open => "Open",
-            Errand::Save | Errand::Target => "Save As",
-            Errand::File => "Choose file",
-            Errand::Folder => "Choose folder",
-            Errand::Package => "Choose package",
-            Errand::Picture => "Save picture",
-            Errand::Film => "Save film",
-            Errand::Show => "Export program",
-            Errand::Page => "Export web page",
+            Errand::Open => WORDS[0],
+            Errand::Save | Errand::Target => "Save as",
+            Errand::File => "Choose a file",
+            Errand::Folder => "Choose a folder",
+            Errand::Package => "Choose a package",
+            Errand::Picture => "Save a picture",
+            Errand::Film => "Save a film",
+            Errand::Show => "Program",
+            Errand::Page => "Web page",
         }
     }
 
+    fn arrived(&self) -> bool {
+        !self.folder.as_os_str().is_empty()
+    }
+
+    fn target(&self) -> Option<PathBuf> {
+        let named = self.saves() && self.arrived() && !self.name.is_empty();
+        named.then(|| self.wish.errand.finish(self.folder.join(&self.name)))
+    }
+
     fn taken(&self) -> Option<Taken> {
-        if !self.saves() || !self.listing.whole || self.name.is_empty() {
-            return None;
-        }
-        let ending = self.wish.errand.suffix();
-        let stem = self.name.strip_suffix(&*ending);
-        let file = match self.wish.errand {
-            Errand::Target => self.name.clone(),
-            _ => format!("{}{ending}", stem.unwrap_or(&self.name)),
-        };
+        let target = self.target().filter(|_| self.listing.whole)?;
         let house = self.house && self.wish.errand == Errand::Save;
-        let title = stem.unwrap_or(&self.name).to_lowercase();
+        let title = target.file_stem().filter(|_| house);
+        let title = title.map(|title| title.to_string_lossy().to_lowercase());
         let own = |entry: &folder::Entry| match entry.kind {
-            Kind::Project { folder: true } if house => {
-                (entry.text.to_lowercase() == title).then_some(Taken::Project)
+            Kind::Project { folder: true } => {
+                (title.as_ref() == Some(&entry.key)).then_some(Taken::Project)
             }
-            Kind::File | Kind::Project { folder: false } if !house || stem.is_some() => {
-                (entry.text == file).then_some(Taken::File)
-            }
-            _ => None,
+            Kind::Folder | Kind::Silent | Kind::Odd => None,
+            _ if Some(&*entry.name) != target.file_name() => None,
+            Kind::Lost => Some(Taken::Lost),
+            Kind::File | Kind::Project { folder: false } => Some(Taken::File),
         };
         self.listing.entries.iter().find_map(own)
     }
 
-    fn flaw(&self) -> Option<String> {
+    fn flaw(&self, taken: Option<Taken>) -> Option<String> {
+        let suffix = self.wish.errand.suffix();
+        let stem = self.name.strip_suffix(&*suffix).unwrap_or(&self.name);
         let strict = cfg!(windows) || self.wish.errand == Errand::Save;
-        let fresh = strict && self.saves() && self.taken().is_none();
-        fresh.then(|| flaw(&self.name))?
-    }
-
-    fn head_height(&self) -> f32 {
-        HEAD + if self.films() { MORE } else { 0. }
+        let dots = !stem.is_empty() && stem.trim_matches('.').is_empty();
+        match taken {
+            Some(Taken::Project) => Some("Already exists".into()),
+            Some(Taken::Lost) => Some("This name is a link that leads nowhere.".into()),
+            Some(Taken::File) => None,
+            None if dots => flaw(stem),
+            None if strict => flaw(&self.name),
+            None => None,
+        }
     }
 
     pub(in crate::editor::view) fn seconds(&self, cx: &gpui::App) -> Option<f64> {
@@ -393,16 +452,20 @@ impl Browser {
     fn seeks(&self) -> bool {
         match self.wish.errand {
             Errand::Open | Errand::File => true,
-            Errand::Folder | Errand::Package => !self.sieve.query.is_empty(),
+            Errand::Folder | Errand::Package => self.sieve.seeks(),
             _ => false,
         }
+    }
+
+    fn asks(&self) -> bool {
+        self.seeks() && self.sieve.seeks()
     }
 
     fn write(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.text = text.to_owned();
         self.name = text.to_owned();
         let query = if self.saves() { "" } else { text };
-        self.sieve.query = query.to_lowercase();
+        self.sieve.seek(query);
         let ending = match self.wish.errand {
             Errand::Target => {
                 let own = Path::new(text).extension().and_then(|own| own.to_str());
@@ -430,67 +493,109 @@ impl Browser {
             vast,
         } = start;
         (self.sound, self.vast) = (sound, vast);
-        self.length
-            .update(cx, |field, cx| field.set_value(length, window, cx));
-        if self.saves() {
+        if self.length.read(cx).value().is_empty() {
+            self.length
+                .update(cx, |field, cx| field.set_value(length, window, cx));
+        }
+        let fresh = self.text.is_empty();
+        if self.saves() && fresh {
             self.write(&name, window, cx);
         }
-        self.base = folder.clone();
-        self.visit(folder, window, cx);
-        self.marked = (!self.saves()).then(|| name.into());
+        if self.base.as_os_str().is_empty() {
+            self.base.clone_from(&folder);
+        }
+        if self.arrived() {
+            return cx.notify();
+        }
+        if fresh {
+            self.visit(folder, window, cx);
+            self.marked = (!self.saves()).then(|| name.into());
+        } else {
+            self.text.clear();
+            self.typed(window, cx);
+        }
     }
 
     fn leave(&mut self, folder: PathBuf) {
         self.folder = folder;
+        self.visit += 1;
+        (self.reading, self.patience) = (None, None);
         self.listing = Listing::default();
         self.trouble = None;
         self.shown.clear();
+        self.left = Left::default();
         self.marked = None;
         self.chosen = false;
-        self.waiting = false;
+        self.waiting = None;
+        self.slow = 0;
         self.arrived = None;
         self.pictures.give_up();
         self.wall.scroll.rest(0.);
     }
 
     fn visit(&mut self, folder: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
-        self.leave(folder.clone());
-        self.house = home::folder().is_some_and(|home| folder.starts_with(home));
+        self.leave(folder);
+        self.watch(window, cx);
+        cx.notify();
+    }
+
+    pub(in crate::editor::view) fn resume(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.arrived() && self.reading.is_none() {
+            self.watch(window, cx);
+        }
+    }
+
+    fn watch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let (folder, visit) = (self.folder.clone(), self.visit);
+        self.house = home::known().is_some_and(|home| folder.starts_with(home));
         let projects = matches!(self.wish.errand, Errand::Open | Errand::Save);
-        let (tell, mut news) = mpsc::unbounded();
-        drop(apart(move || {
-            let mut watch = Watch::new(folder.clone());
-            let mut first = true;
-            while !tell.is_closed() {
-                if watch.changed(SystemTime::now()) {
-                    let send = |listing: Listing| {
-                        !first && !listing.whole || tell.unbounded_send(Ok(listing)).is_ok()
-                    };
-                    let read = read(&folder, projects, send, || !tell.is_closed());
-                    if let Err(error) = read {
-                        let _ = tell.unbounded_send(Err(refusal(error)));
-                    }
-                    first = false;
-                }
-                std::thread::sleep(LOOK);
+        let near = self.near.clone();
+        self.patience = Some(cx.spawn(async move |this, cx| {
+            for (slow, time) in [(1, PATIENCE), (2, SILENCE)] {
+                cx.background_executor().timer(time).await;
+                let _ = this.update(cx, |this, cx| {
+                    this.slow = slow;
+                    cx.notify();
+                });
             }
         }));
         self.reading = Some(cx.spawn_in(window, async move |this, cx| {
-            while let Some(news) = news.next().await {
-                let _ = this.update_in(cx, |this, window, cx| this.hear(news, window, cx));
+            let mut watch = None;
+            loop {
+                let begun = Instant::now();
+                let (tell, mut news) = mpsc::unbounded();
+                let (place, near) = (folder.clone(), near.clone());
+                let mut own = watch.unwrap_or_else(|| Watch::new(place, projects));
+                let looked = ask(&folder, move || {
+                    let near = near.lock().unwrap_or_else(PoisonError::into_inner).clone();
+                    let send = |news| tell.unbounded_send(news).is_ok();
+                    own.look(&near, send, || !tell.is_closed());
+                    own
+                });
+                while let Some(news) = news.next().await {
+                    let _ = this.update_in(cx, |this, window, cx| {
+                        if this.visit == visit {
+                            this.hear(news, window, cx);
+                        }
+                    });
+                }
+                watch = looked.await;
+                let rest = (10 * begun.elapsed()).clamp(LOOK, SELDOM);
+                cx.background_executor().timer(rest).await;
             }
         }));
-        cx.notify();
     }
 
     fn hear(&mut self, news: Result<Listing, String>, window: &mut Window, cx: &mut Context<Self>) {
         match news {
+            Ok(listing) if self.listing.whole && !listing.whole => return,
             Ok(listing) => {
                 let (known, at) = (self.listing.whole, self.at());
+                let seeks = self.marked.is_some() && at.is_none();
                 self.trouble = None;
                 self.listing = listing;
-                if known {
-                    self.renew(at.unwrap_or(0));
+                if known || !seeks && !self.shown.is_empty() {
+                    self.renew(at);
                 } else {
                     self.arrange();
                 }
@@ -498,13 +603,16 @@ impl Browser {
             Err(trouble) => {
                 self.listing = Listing::default();
                 self.shown.clear();
+                self.left = Left::default();
                 self.trouble = Some(trouble);
+                self.waiting = None;
             }
         }
         let now = Instant::now();
         self.arrived
             .get_or_insert(Slide::new(0., 1., motion::span(QUICK), now));
-        if std::mem::take(&mut self.waiting) {
+        let asked = self.waiting.take_if(|_| self.listing.whole);
+        if asked.is_some_and(|asked| asked == self.asked(cx)) {
             self.submit(window, cx);
         }
         cx.notify();
@@ -520,15 +628,15 @@ impl Browser {
         let (folder, name) = typed.unwrap_or_else(|| (self.base.clone(), self.text.clone()));
         self.name = name.trim().to_owned();
         if !self.saves() {
-            self.sieve.query = self.name.to_lowercase();
+            self.sieve.seek(&self.name);
         }
         self.chosen = false;
-        self.waiting = false;
+        self.waiting = None;
         if folder == self.folder {
             self.wall.scroll.rest(0.);
             self.marked = None;
             self.arrange();
-        } else {
+        } else if self.arrived() || folder.is_absolute() {
             self.visit(folder, window, cx);
         }
         cx.notify();
@@ -564,6 +672,14 @@ impl Browser {
         window.focus(&self.input.focus_handle(cx), cx);
     }
 
+    fn asked(&self, cx: &gpui::App) -> Asked {
+        Asked {
+            text: self.text.clone(),
+            length: self.length.read(cx).value().to_string(),
+            marked: self.marked.clone().filter(|_| self.chosen),
+        }
+    }
+
     fn at(&self) -> Option<usize> {
         let marked = self.marked.as_ref()?;
         let mut shown = self.shown.iter();
@@ -574,40 +690,53 @@ impl Browser {
         self.listing.entries.get(*self.shown.get(at)? as usize)
     }
 
-    fn arrange(&mut self) {
+    fn sort(&mut self) {
         self.shown = self.listing.sift(&self.sieve);
+        let mut shown = self.shown.iter();
+        let folder = |at: &u32| self.listing.entries[*at as usize].kind == Kind::Folder;
+        let early = shown.position(|at| !folder(at));
+        self.wall.grid.early = early.unwrap_or(self.shown.len());
+        self.left = self.listing.left_out(&self.sieve);
+        let noted = !self.shown.is_empty() && self.note().is_some();
+        self.wall.grid.foot = if noted { NOTE } else { 0. };
+    }
+
+    fn best(&self) -> Option<OsString> {
+        let best = self.sieve.best(&self.listing, &self.shown);
+        let best = self.entry(best).filter(|_| self.asks());
+        best.map(|entry| entry.name.clone())
+    }
+
+    fn arrange(&mut self) {
+        self.sort();
         let kept = self.at();
         let wanted = self.marked.is_some() && !self.listing.whole;
         if kept.is_none() && !wanted {
-            let best = self.sieve.best(&self.listing, &self.shown);
-            let best = self.entry(best).filter(|_| self.seeks());
-            self.marked = best.map(|entry| entry.name.clone());
+            self.marked = self.best();
         }
-        let at = self.at().unwrap_or(0);
-        let wall = &mut self.wall;
-        let offset = wall.scroll.end();
-        let offset = wall.grid.reveal(at, offset, wall.room, self.shown.len());
-        wall.scroll.rest(offset);
-        wall.marked = at;
+        if let Some(at) = self.at() {
+            let wall = &mut self.wall;
+            let offset = wall.scroll.end();
+            let offset = wall.grid.reveal(at, offset, wall.room, self.shown.len());
+            wall.scroll.rest(offset);
+        }
     }
 
-    fn renew(&mut self, near: usize) {
-        self.shown = self.listing.sift(&self.sieve);
-        if self.at().is_none() {
+    fn renew(&mut self, near: Option<usize>) {
+        self.sort();
+        if self.asks() && !self.chosen {
+            self.marked = self.best();
+        } else if let Some(near) = near.filter(|_| self.at().is_none()) {
             let near = near.min(self.shown.len().saturating_sub(1));
             let near = self.entry(near).filter(|_| self.seeks());
             self.marked = near.map(|entry| entry.name.clone());
             self.chosen = false;
-        }
-        if let Some(at) = self.at() {
-            self.wall.marked = at;
         }
     }
 
     fn mark(&mut self, at: usize) {
         if let Some(name) = self.entry(at).map(|entry| entry.name.clone()) {
             self.marked = Some(name);
-            self.wall.marked = at;
         }
     }
 
@@ -622,18 +751,16 @@ impl Browser {
         self.wall.show(at, count);
     }
 
-    fn open(&mut self, at: usize, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(entry) = self.entry(at) else { return };
-        let path = self.folder.join(&entry.name);
+    fn open(&mut self, name: &OsStr, window: &mut Window, cx: &mut Context<Self>) {
+        let mut entries = self.listing.entries.iter();
+        let Some(entry) = entries.find(|entry| entry.name == name) else {
+            return;
+        };
+        let path = self.folder.join(name);
         let text = entry.text.clone();
         match entry.kind {
-            Kind::Lost | Kind::Silent => {}
+            Kind::Lost | Kind::Silent | Kind::Odd => {}
             Kind::Folder => self.go(path, None, window, cx),
-            Kind::Project { folder } if self.wish.errand == Errand::Package => {
-                if folder {
-                    self.go(path, None, window, cx);
-                }
-            }
             Kind::Project { folder: true } if self.saves() => {
                 self.name = projects::USUAL.into();
                 self.go(path, None, window, cx);
@@ -653,8 +780,10 @@ impl Browser {
     fn choosable(&self) -> bool {
         let mut entries = self.listing.entries.iter();
         match self.wish.errand {
-            Errand::Folder => true,
-            Errand::Package => entries.any(|entry| entry.text == "package.json"),
+            Errand::Folder => self.arrived(),
+            Errand::Package => {
+                entries.any(|entry| entry.text == "package.json" && entry.kind == Kind::File)
+            }
             _ => false,
         }
     }
@@ -673,12 +802,12 @@ impl Browser {
             return;
         }
         if !self.listing.whole {
-            self.waiting = true;
+            self.waiting = Some(self.asked(cx));
             return;
         }
         if self.seeks() || self.chosen {
-            if let Some(at) = self.at() {
-                self.open(at, window, cx);
+            if let Some(name) = self.marked.clone().filter(|_| self.at().is_some()) {
+                self.open(&name, window, cx);
             }
             return;
         }
@@ -688,19 +817,17 @@ impl Browser {
         let ends = matches!(self.wish.errand, Errand::Picture | Errand::Film);
         let mut entries = self.listing.entries.iter().filter(|_| !ends);
         let folder = entries.any(|entry| entry.kind == Kind::Folder && entry.text == self.name);
-        let path = self.folder.join(&self.name);
         if folder {
-            self.name.clear();
+            let path = self.folder.join(std::mem::take(&mut self.name));
             self.go(path, None, window, cx);
         } else if self.films() && self.seconds(cx).is_none() {
             if !self.length.focus_handle(cx).is_focused(window) {
                 self.change_field(window, cx);
             }
-        } else if !self.name.is_empty()
-            && self.taken() != Some(Taken::Project)
-            && self.flaw().is_none()
+        } else if let Some(target) = self.target()
+            && self.flaw(self.taken()).is_none()
         {
-            self.pick(path, cx);
+            self.pick(target, cx);
         }
     }
 
@@ -716,7 +843,20 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.go(folder, None, window, cx);
+        if folder.parent() == Some(&*self.folder) {
+            self.go(folder, None, window, cx);
+        }
+    }
+
+    fn makes(&self) -> bool {
+        self.saves() && self.arrived() && self.trouble.is_none()
+    }
+
+    fn begin_folder(&self, at: Pos, cx: &mut Context<Self>) {
+        if self.makes() {
+            let name = self.listing.fresh();
+            cx.emit(BrowserEvent::NewFolder(self.folder.clone(), name, at));
+        }
     }
 
     pub(in crate::editor::view) fn key(
@@ -738,39 +878,114 @@ impl Browser {
             },
             "backspace" if self.text.is_empty() && !held && !length => self.up(window, cx),
             "up" if stroke.modifiers.alt => self.up(window, cx),
-            "h" if command => self.sift(|sieve| sieve.hidden = !sieve.hidden, cx),
+            "h" if command => self.sift(|sieve| sieve.all = !sieve.all, cx),
+            "n" if command && stroke.modifiers.shift && !held => {
+                self.begin_folder(window.mouse_position(), cx);
+            }
             _ => return false,
         }
         true
     }
 
     fn clear(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.go(self.base.clone(), None, window, cx);
+        if self.base.as_os_str().is_empty() {
+            self.write("", window, cx);
+        } else {
+            self.go(self.base.clone(), None, window, cx);
+        }
+        cx.notify();
     }
 
-    pub(in crate::editor) fn travel(&self, now: Instant) -> f32 {
-        self.open.at(now)
+    pub(in crate::editor) fn risen(&self) -> f32 {
+        self.risen
     }
 
     pub(in crate::editor::view) fn rest(&mut self) {
-        self.open = Slide::rest(0.);
-        self.reading = None;
+        (self.berth, self.risen) = (None, 0.);
+        (self.starting, self.finding) = (None, None);
+        (self.reading, self.patience) = (None, None);
         self.unload();
     }
 
-    pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
+    pub(in crate::editor::view) fn stands(&self) -> Option<f32> {
+        self.berth?;
+        Some(self.edge.at(self.clock.time))
+    }
+
+    pub(in crate::editor) fn sink(
+        &mut self,
+        faces: Arc<Faces>,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Option<gpui::AnyElement> {
+        let stage = Stage {
+            view: window.viewport_size(),
+            now: Instant::now(),
+            live: false,
+            browsing: false,
+            faces,
+        };
+        self.advance(&stage, Berth::below(stage.view), window);
+        let layer = self.layer(&stage, None, window, cx)?;
+        Some(layer.into_any_element())
+    }
+
+    pub(in crate::editor::view) fn roof(&self, view: gpui::Size<Pixels>) -> Option<f32> {
+        let plan = self.plan(view).filter(|_| self.risen >= 1.)?;
+        Some(plan.edge)
+    }
+
+    pub(in crate::editor::view) fn climb(&self) -> f32 {
+        let Some(berth) = &self.berth else { return 0. };
+        self.risen * (BAR - berth.edge)
+    }
+
+    pub(in crate::editor::view) fn advance(
+        &mut self,
+        stage: &Stage,
+        berth: Berth,
+        window: &Window,
+    ) -> bool {
         let now = stage.now;
-        let open = f32::from(u8::from(stage.live));
-        self.open.go(open, motion::span(QUICK), now);
-        if !stage.live {
-            self.reading = None;
+        let known = self.sleeve.clone();
+        Sleeve::fit(&mut self.sleeve, stage.view, window.scale_factor());
+        let same = matches!((&known, &self.sleeve), (Some(a), Some(b)) if Rc::ptr_eq(a, b));
+        let Some(plan) = self.plan(stage.view) else {
+            return false;
+        };
+        let time = self.clock.time;
+        let lifts = self.lifts.iter().any(|(_, lift)| lift.moving(time));
+        let slides = lifts || self.slides();
+        self.clock.tick(now, slides || self.edge.moving(time));
+        self.lay(
+            &plan,
+            self.berth.is_none() || !same || !motion::enabled(),
+            window,
+        );
+        let slides = self.lift() || self.slides();
+        if self.berth.is_none() {
+            self.edge = Glide::rest(berth.edge);
         }
-        if self.open.at(now) <= 0. && !stage.live {
-            self.unload();
+        let goal = if stage.live { plan.edge } else { berth.edge };
+        if self.berth.is_some() && !same || !motion::enabled() {
+            self.edge = Glide::rest(goal);
+        } else if (self.edge.end() - goal).abs() > 0.5 {
+            self.edge.go(goal, SPAN, 0., self.clock.time);
+        }
+        let far = (berth.edge - plan.edge).max(1.);
+        let edge = self.edge.at(self.clock.time);
+        self.risen = ((berth.edge - edge) / far).clamp(0., 1.);
+        self.berth = Some(berth);
+        if !stage.live {
+            (self.starting, self.reading, self.patience) = (None, None, None);
+        }
+        let rises = self.edge.moving(self.clock.time);
+        if !stage.live && !rises {
+            self.rest();
             return false;
         }
-        let room = stage.view - gpui::size(px(self.beside()), px(0.));
-        if self.wall.fit(pos(PLACES, self.head_height() + TRAIL), room) {
+        let early = self.wall.grid.early;
+        if self.wall.fit(plan.wall, early) {
             self.arrange();
         }
         let count = self.shown.len();
@@ -781,22 +996,19 @@ impl Browser {
             known.is_some_and(|(_, since)| arriving(since, now))
         });
         let comes = self.arrived.is_some_and(|slide| slide.moving(now));
-        arrives || comes || self.wall.moving(now) || self.open.moving(now)
+        arrives || comes || rises || slides || self.wall.moving(now)
     }
 
     pub(in crate::editor::view) fn layer(
         &mut self,
         stage: &Stage,
         state: Option<Div>,
-        pixels: f32,
-        width: &dyn Fn(&str) -> f32,
+        window: &Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let now = stage.now;
-        let t = self.open.at(now);
-        if t <= 0. {
-            return None;
-        }
+        self.berth?;
+        let plan = self.plan(stage.view)?;
+        let (now, pixels) = (stage.now, window.scale_factor());
         let count = self.shown.len();
         let near = self.wall.near(count, now);
         self.order(near.clone(), pixels, &stage.faces, cx);
@@ -805,54 +1017,83 @@ impl Browser {
         let last = marked.filter(|at| near.contains(at));
         let tiles: Vec<_> = others
             .chain(last)
-            .map(|at| self.tile(at, Some(at) == marked, pixels, stage, width, cx))
+            .map(|at| self.tile(at, Some(at) == marked, pixels, stage, cx))
             .collect();
         let offset = self.wall.scroll.at(now);
+        let line = div().absolute().top_0().left(px(HANG)).h(px(1.5));
+        let line = line.right(px(plan.beyond)).bg(rgb(INK));
         let wall = div()
             .absolute()
-            .top(px(self.head_height() + TRAIL))
-            .left(px(PLACES))
-            .right(px(self.beside()))
-            .bottom_0()
+            .top(plan.wall.top())
+            .left(plan.wall.left() - px(HANG))
+            .w(plan.wall.size.width + px(HANG + plan.beyond))
+            .h(plan.wall.size.height)
             .overflow_hidden()
             .on_scroll(cx.listener(Self::wheel))
-            .opacity(self.arrived.map_or(1., |slide| slide.at(now)))
-            .when(marked.is_some(), |s| s.child(self.wall.ring(pixels, now)))
-            .children(tiles)
-            .when(count == 0, |s| s.children(self.nothing(cx)))
-            .when(offset > 0., |s| {
-                s.child(
-                    under_bar()
-                        .top_0()
-                        .left(px(SHAPE.edge))
-                        .right(px(ADD_INSET)),
-                )
-            })
+            .child(
+                div()
+                    .absolute()
+                    .top_0()
+                    .left(px(HANG))
+                    .w(plan.wall.size.width)
+                    .h_full()
+                    .opacity(self.arrived.map_or(1., |slide| slide.at(now)))
+                    .children(tiles)
+                    .children(self.nothing(now, cx)),
+            )
+            .when(offset > 0., |s| s.child(line))
             .children(self.wall.bar(count).filter(|_| stage.live));
-        let room = f32::from(stage.view.width) - LEFT - self.beside();
+        let edge = self.edge.at(self.clock.time);
+        let folder = self.folder(&plan, window);
+        let body = div()
+            .absolute()
+            .top(px(plan.edge))
+            .left_0()
+            .right_0()
+            .bottom_0()
+            .occlude();
         let sheet = div()
             .absolute()
             .inset_0()
-            .opacity(t)
-            .text_color(rgb(CREAM))
-            .child(paper::plain())
+            .child(folder.absolute().inset_0())
+            .child(body)
+            .children(self.ears(&plan, cx))
             .child(wall)
-            .child(self.shelf(cx))
-            .child(self.trail(room, width, cx))
-            .children(self.ships().then(|| self.load(pixels, now, cx)))
-            .child(self.head(stage, state, cx));
+            .child(self.shelf(&plan, cx))
+            .children(self.ships().then(|| self.load(&plan, pixels, now, cx)))
+            .child(self.head(&plan, stage, state, cx));
+        let sheet = Stood {
+            child: sheet.into_any_element(),
+            by: pos(0., ((edge - plan.edge) * pixels).round() / pixels),
+            clip: Some(Bounds::new(Pos::default(), stage.view)),
+            heard: stage.live,
+        };
+        let whole = div().absolute().inset_0().text_color(rgb(INK));
         if !stage.live {
-            return Some(sheet);
+            return Some(whole.child(sheet.into_any_element()));
         }
-        let sheet = sheet
+        let away = div()
+            .absolute()
+            .inset_0()
             .occlude()
+            .when(stage.browsing, |s| {
+                s.on_mouse_down(
+                    MouseButton::Left,
+                    cx.listener(|_, _, _, cx| {
+                        cx.stop_propagation();
+                        cx.emit(BrowserEvent::Leave);
+                    }),
+                )
+            });
+        let whole = whole
+            .child(away)
+            .child(sheet.into_any_element())
             .on_scroll(|_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Left, |_, window, _| {
                 window.prevent_default();
             });
         let free = self.text.is_empty() || self.saves() && self.chosen;
-        let films = self.films();
-        let sheet = sheet.when(films, |s| {
+        let whole = whole.when(self.films(), |s| {
             s.capture_action::<input::IndentInline>(cx.listener(|this, _, window, cx| {
                 this.change_field(window, cx);
                 cx.stop_propagation();
@@ -863,9 +1104,9 @@ impl Browser {
             }))
         });
         Some(if stage.browsing {
-            wall::keys(sheet, free, Self::step, cx)
+            wall::keys(whole, free, Self::step, cx)
         } else {
-            sheet
+            whole
         })
     }
 
@@ -884,6 +1125,9 @@ impl Browser {
         faces: &Arc<Faces>,
         cx: &mut Context<Self>,
     ) {
+        let names = near.clone().filter_map(|at| self.entry(at));
+        let names = names.map(|entry| entry.name.clone()).collect();
+        *self.near.lock().unwrap_or_else(PoisonError::into_inner) = names;
         let ahead = near.end..(near.end + self.wall.grid.columns).min(self.shown.len());
         let wanted = near.chain(ahead).filter_map(|at| self.entry(at));
         let room = self.wall.extent(pixels);
@@ -905,88 +1149,95 @@ impl Browser {
         &mut this.pictures
     }
 
-    fn tile(
-        &self,
-        at: usize,
-        marked: bool,
-        pixels: f32,
-        stage: &Stage,
-        width: &dyn Fn(&str) -> f32,
-        cx: &Context<Self>,
-    ) -> Div {
+    fn tile(&self, at: usize, marked: bool, pixels: f32, stage: &Stage, cx: &Context<Self>) -> Div {
         let now = stage.now;
         let entry = self.entry(at).expect("a file on the wall");
         let offset = (self.wall.scroll.at(now) * pixels).round() / pixels;
-        let bounds = self.wall.grid.picture(at) - pos(0., offset);
-        let known = self.pictures.get(&self.shown_by(entry));
-        let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
-        let middle = || row().absolute().inset_0().justify_center();
-        let mapped = matches!(known, Some((Some(Likeness::Map(_)), _)));
-        let bare = || {
-            let word = match entry.kind {
-                _ if mapped => return paper::scrap().into_any_element(),
-                Kind::Project { .. } => return paper::scrap().into_any_element(),
-                Kind::Folder => String::new(),
-                Kind::Lost => "Leads nowhere".into(),
-                Kind::Silent => "Does not answer".into(),
-                Kind::File => entry.ending().to_uppercase(),
-            };
-            let word = one_line(bold(word, WORD)).max_w_full().px(px(8.));
-            let word = word.text_color(rgb(MIST));
-            middle().child(word).into_any_element()
-        };
-        let picture = Bounds::new(Pos::default(), bounds.size);
-        let picture = if entry.kind == Kind::Folder {
-            let folder = middle().child(paper_folder(f32::from(bounds.size.height) * 0.8));
-            div().h(bounds.size.height).child(folder)
-        } else {
-            wall::print(known, picture, 1. / pixels, bare, now)
-        };
-        let name = &entry.text;
-        let long = marked && width(name) > 1.8 * f32::from(bounds.size.width);
-        let name = bold(name, WORD)
-            .line_height(px(LINE))
-            .text_color(rgb(CREAM))
-            .line_clamp(if marked { 6 } else { 2 })
-            .text_ellipsis();
+        let bounds = self.wall.grid.tile(at) - pos(0., offset);
+        let name = div()
+            .min_w_0()
+            .mx(px(-HANG))
+            .px(px(HANG))
+            .py(px(2.))
+            .rounded(px(5.))
+            .font_family(fonts::SLAB)
+            .font_weight(fonts::LABEL)
+            .text_size(px(NAMED))
+            .line_height(px(20.))
+            .when(!marked, |s| s.truncate())
+            .when(marked, |s| s.line_clamp(5).bg(rgb(YELLOW)))
+            .child(entry.text.clone());
         let tile = div()
             .absolute()
             .left(bounds.left())
             .top(bounds.top())
-            .w(bounds.size.width)
-            .child(picture.relative())
-            .child(
-                div()
-                    .mt(px(8.))
-                    .mx(px(-6.))
-                    .px(px(6.))
-                    .pb(px(4.))
-                    .rounded(px(6.))
-                    .when(long, |s| s.bg(rgb(PATCH)))
+            .w(bounds.size.width);
+        let tile = if entry.kind == Kind::Folder {
+            let part = |x: f32, y: f32, wide: f32, high: f32| {
+                let part = div().absolute().left(px(x)).top(px(y)).w(px(wide));
+                part.h(px(high)).bg(rgb(FOLDED)).rounded(px(3.))
+            };
+            let sign = div().relative().flex_none().size(px(28.));
+            let sign = sign
+                .child(part(0., 4., 13., 10.))
+                .child(part(0., 8., 28., 17.));
+            tile.child(
+                row()
+                    .h(px(SHAPE.short))
+                    .gap(px(15.))
+                    .child(sign)
                     .child(name),
-            );
+            )
+        } else {
+            let known = self.pictures.get(&self.shown_by(entry));
+            let known = known.or_else(|| (!pictured(entry)).then_some((None, now)));
+            let mapped = matches!(known, Some((Some(Likeness::Map(_)), _)));
+            let bare = || {
+                let word = match entry.kind {
+                    _ if mapped => return paper::scrap().into_any_element(),
+                    Kind::Project { .. } => return paper::scrap().into_any_element(),
+                    Kind::Folder => String::new(),
+                    Kind::Lost => "Leads nowhere".into(),
+                    Kind::Silent => "Does not answer".into(),
+                    Kind::Odd => "Has no readable name".into(),
+                    Kind::File => entry.ending().to_uppercase(),
+                };
+                let word = one_line(slab(word, 20.)).max_w_full().px(px(10.));
+                let word = word.text_color(rgb(QUIET));
+                let middle = row().absolute().inset_0().justify_center();
+                middle.child(word).into_any_element()
+            };
+            let room = self.wall.grid.picture(at).size;
+            let picture = Bounds::new(Pos::default(), room);
+            let picture = wall::print(known, picture, 1. / pixels, bare, now);
+            tile.child(picture.relative())
+                .child(div().flex().mt(px(6.)).child(name))
+        };
         if !stage.browsing {
             return tile;
         }
+        let mut own = DefaultHasher::new();
+        (self.visit, &entry.name).hash(&mut own);
+        let (name, own_name) = (entry.name.clone(), entry.name.clone());
         let area = div()
-            .id(("file", at))
+            .id(("file", own.finish()))
             .absolute()
             .top_0()
             .left_0()
             .w_full()
-            .h(bounds.size.height + px(CAPTION))
+            .h(bounds.size.height)
             .cursor_pointer()
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
                 let moved = std::mem::replace(&mut this.wall.pointer, e.position) != e.position;
-                if moved && this.at() != Some(at) {
-                    this.mark(at);
+                if moved && this.marked.as_ref() != Some(&name) {
+                    this.marked = Some(name.clone());
                     this.chosen = this.seeks();
                     cx.notify();
                 }
             }))
             .on_click(cx.listener(move |this, e: &ClickEvent, window, cx| {
                 if e.click_count() < 2 {
-                    this.open(at, window, cx);
+                    this.open(&own_name, window, cx);
                 }
             }));
         tile.child(area)
@@ -995,6 +1246,9 @@ impl Browser {
     fn wheel(&mut self, e: &ScrollEvent, _: &mut Window, cx: &mut Context<Self>) {
         let count = self.shown.len();
         self.wall.wheel(e, count);
+        if self.at().is_none() {
+            self.marked = None;
+        }
         if let Some(at) = self.wall.under(count) {
             self.mark(at);
             self.chosen = self.seeks();
@@ -1002,99 +1256,50 @@ impl Browser {
         cx.notify();
     }
 
-    fn shelf(&self, cx: &Context<Self>) -> impl IntoElement + use<> {
+    fn shelf(&self, plan: &Room, cx: &Context<Self>) -> impl IntoElement + use<> {
         let own = around(&self.places, &self.folder);
         let places = self.places.iter().filter(|places| !places.is_empty());
-        let groups = places.enumerate().map(|(group, places)| {
-            let places = places.iter().enumerate().map(|(i, place)| {
+        let groups = places.map(|places| {
+            let places = places.iter().map(|place| {
                 let here = own == Some(place);
                 let path = place.path.clone();
-                let line = row()
-                    .h(px(26.))
-                    .px(px(14.))
-                    .rounded_full()
+                let tip = twins(&self.places, place).then(|| {
+                    let area = div().absolute().inset_0();
+                    let text = place.path.display().to_string();
+                    tipped(area, format!("place {text}"), &text)
+                });
+                row()
+                    .relative()
+                    .h(px(30.))
                     .cursor_pointer()
-                    .text_color(rgb(if here { CREAM } else { MIST }))
-                    .when(here, |s| s.bg(rgb(INK)))
-                    .when(!here, |s| s.hover(|s| s.bg(paper::lit())))
-                    .child(one_line(bold(place.name.clone(), WORD)))
-                    .on_mouse_down(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            this.go(path.clone(), None, window, cx);
-                        }),
-                    );
-                let path = names::full(&place.path, user_folder().as_deref());
-                tipped(line, format!("place {group} {i}"), &path)
-            });
-            column().children(places)
-        });
-        column()
-            .id("places")
-            .absolute()
-            .top(px(self.head_height()))
-            .bottom_0()
-            .left_0()
-            .w(px(PLACES))
-            .pt(px(12.))
-            .pl(px(ADD_INSET))
-            .pr(px(24.))
-            .pb(px(16.))
-            .gap(px(16.))
-            .overflow_y_scroll()
-            .children(groups)
-    }
-
-    fn trail(&self, room: f32, width: &dyn Fn(&str) -> f32, cx: &Context<Self>) -> Div {
-        const APART: f32 = 32.;
-        let mut parts = names::trail(&self.folder, user_folder().as_deref());
-        let mut left = room;
-        let fit = parts.iter().rev().take_while(|(name, _)| {
-            left -= width(name) + APART;
-            left >= 0.
-        });
-        let first = parts.len().saturating_sub(fit.count().max(1));
-        if first > 0 {
-            parts.drain(..first - 1);
-            parts[0].0 = "…".into();
-        }
-        let last = parts.len().saturating_sub(1);
-        let parts = parts.into_iter().enumerate().map(|(at, (name, path))| {
-            let part = row().h(px(26.)).px(px(8.)).min_w_0().rounded_full();
-            let part = if at == last {
-                part.child(one_line(bold(name, SAYING)))
-            } else {
-                part.child(one_line(div()).child(name))
-                    .text_size(px(SAYING))
-                    .text_color(rgb(MIST))
-                    .flex_none()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(paper::lit()))
+                    .text_color(rgb(if here { INK } else { QUIET }))
+                    .hover(|s| s.text_color(rgb(INK)))
+                    .child(one_line(slab(place.name.clone(), 16.)))
+                    .children(tip)
                     .on_mouse_down(
                         MouseButton::Left,
                         cx.listener(move |this, _, window, cx| {
                             this.go(path.clone(), None, window, cx);
                         }),
                     )
-            };
-            row()
-                .min_w_0()
-                .when(at < last, |s| s.flex_none())
-                .gap(px(4.))
-                .when(at > 0, |s| s.child(symbol("collapsed.svg", px(6.), MIST)))
-                .child(part)
+            });
+            column().children(places)
         });
-        row()
+        column()
+            .id("places")
             .absolute()
-            .top(px(self.head_height() + 12.))
-            .left(px(LEFT - 8.))
-            .right(px(ADD_INSET + self.beside()))
-            .gap(px(2.))
-            .children(parts)
+            .top(px(plan.row + FIELD + 14.))
+            .bottom_0()
+            .left(px(plan.margin))
+            .w(px(plan.shelf))
+            .pb(px(20.))
+            .gap(px(18.))
+            .overflow_y_scroll()
+            .children(groups)
     }
 
-    fn tools(&self, cx: &Context<Self>) -> Div {
-        let newest = switch(
+    fn tools(&self, wide: f32, cx: &Context<Self>) -> Div {
+        let newest = toggle(
             "Newest first",
             self.sieve.newest,
             cx,
@@ -1102,45 +1307,36 @@ impl Browser {
                 this.sift(|sieve| sieve.newest = !sieve.newest, cx);
             },
         );
-        let second = match self.wish.errand {
-            Errand::Folder | Errand::Package => None,
-            errand if errand.saves() => Some(quiet_button(
-                "New folder",
-                cx,
-                |this: &mut Self, window, cx| {
-                    let at = pos(LEFT, this.head_height() + APART);
-                    let at = window.mouse_position().max(&at);
-                    cx.emit(BrowserEvent::NewFolder(this.folder.clone(), at));
-                },
-            )),
-            _ => Some(switch(
-                "All files",
-                self.sieve.all,
-                cx,
-                |this: &mut Self, _, cx| {
-                    this.sift(|sieve| sieve.all = !sieve.all, cx);
-                },
-            )),
-        };
-        let hidden = switch("Hidden files", true, cx, |this: &mut Self, _, cx| {
-            this.sift(|sieve| sieve.hidden = false, cx);
+        let all = matches!(self.wish.errand, Errand::Open | Errand::File);
+        let all = all || self.sieve.all || self.left.any();
+        let all = all.then(|| {
+            toggle("All files", self.sieve.all, cx, |this: &mut Self, _, cx| {
+                this.sift(|sieve| sieve.all = !sieve.all, cx);
+            })
         });
+        let folder = self.makes().then(|| {
+            toggle("New folder", false, cx, |this: &mut Self, window, cx| {
+                this.begin_folder(window.mouse_position(), cx);
+            })
+        });
+        let reads = self.slow > 0 && !self.listing.whole && !self.shown.is_empty();
+        let reads = (reads && wide > NARROW).then(|| slab("Still reading", 14.));
         row()
             .flex_none()
-            .gap(px(4.))
-            .when(self.sieve.hidden, |s| s.child(hidden))
+            .gap(px(20.))
+            .children(reads.map(|reads| reads.text_color(rgb(QUIET))))
             .child(newest)
-            .children(second)
+            .children(all)
+            .children(folder)
     }
 
-    fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
+    fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
         let live = stage.browsing;
-        let (taken, flaw) = (self.taken(), self.flaw());
+        let wide = f32::from(stage.view.width) - plan.left - plan.margin;
+        let taken = self.taken();
+        let flaw = self.flaw(taken);
         let field = if self.saves() {
-            let warning = taken.map(|_| "Already exists".into()).or(flaw.clone());
-            let warning = warning
-                .map(|text: String| row().flex_none().gap(px(6.)).child(dot(ORANGE)).child(text));
-            kit::field(&self.input, "Name", live, cx).children(warning)
+            kit::field(&self.input, "Name", live, cx)
         } else {
             let hint = "Search here, or go to a path";
             kit::search(&self.input, hint, live, Self::clear, cx)
@@ -1149,55 +1345,55 @@ impl Browser {
             this.chosen = false;
             this.submit(window, cx);
         };
-        let waits = self.ships() && self.goods().is_none();
         let word = if self.ships() { "Export" } else { "Save" };
+        let ready = self.target().is_some() && self.trouble.is_none() && flaw.is_none();
+        let ready = ready && (!self.ships() || self.goods().is_some());
         let done = match self.wish.errand {
             errand if errand.saves() => Some(match taken {
-                Some(Taken::Project) => dead_button(word),
-                _ if self.name.is_empty() || waits || flaw.is_some() => dead_button(word),
-                Some(Taken::File) => button("Replace…", YELLOW, cx, save),
-                None => button(word, YELLOW, cx, save),
+                _ if !ready => idle(word),
+                Some(_) => key("Replace…", cx, save),
+                None => key(word, cx, save),
             }),
             Errand::Folder | Errand::Package if self.trouble.is_none() => {
                 let name = names::trail(&self.folder, user_folder().as_deref()).pop();
                 let name = name.map_or("Choose".into(), |(name, _)| format!("Choose “{name}”"));
                 let pick = |this: &mut Self, _: &mut Window, cx: &mut Context<Self>| {
-                    this.pick(this.folder.clone(), cx);
+                    if this.choosable() {
+                        this.pick(this.folder.clone(), cx);
+                    }
                 };
                 let choose = match self.choosable() {
-                    true => button(name, YELLOW, cx, pick),
-                    false => dead_button(name),
+                    true => key(name, cx, pick),
+                    false => idle(name),
                 };
-                Some(choose.max_w(px(CHOOSE)))
+                Some(choose.max_w(px(CHOOSE.min(0.35 * wide))))
             }
             _ => None,
         };
-        let done = done.map(|done| done.h(px(FIELD)).px(px(20.)));
+        let beside = match flaw {
+            Some(flaw) => {
+                let flaw = one_line(slab(flaw, 14.));
+                row().flex_1().gap(px(8.)).child(dot(ORANGE)).child(flaw)
+            }
+            None => self.tools(wide, cx).ml_auto(),
+        };
         let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
-        let wide = stage.view.width >= px(WIDE);
-        let title = row()
-            .flex_none()
-            .w(px(if wide { LEFT } else { 58. }))
-            .pl(px(ADD_INSET))
-            .gap(px(8.))
-            .child(leave.size(px(26.)))
-            .children(wide.then(|| headline(self.title())));
         let length = self.films().then(|| {
             let step = |text, longer| {
-                button(text, CREASE, cx, move |this: &mut Self, window, cx| {
+                button(text, PALE, cx, move |this: &mut Self, window, cx| {
                     this.stretch(longer, window, cx);
                 })
                 .size(px(FIELD))
                 .px_0()
             };
+            let said = |text: &str| slab(text, 14.).text_color(rgb(QUIET));
             let sound = self.sound.then(|| said("with sound").pl(px(4.)));
             let vast = "Many players can’t show a film this large";
             let vast = self.vast.then(|| said(vast).pl(px(4.)));
-            let field = kit::field(&self.length, "10 s", live, cx);
+            let field = written(kit::field(&self.length, "10 s", live, cx));
             row()
-                .absolute()
-                .top(px(HEAD - 4.))
-                .left(px(LEFT))
+                .h(px(FIELD))
+                .mt(px(MORE - FIELD))
                 .gap(px(8.))
                 .child(said("Length"))
                 .child(field.flex_none().w(px(96.)))
@@ -1208,59 +1404,61 @@ impl Browser {
         });
         let first = row()
             .w_full()
-            .when(self.films(), |s| s.h(px(TOP)))
-            .pr(px(ADD_INSET))
+            .h(px(FIELD))
             .gap(px(12.))
-            .child(title.mr(px(-12.)))
-            .child(field.max_w(px(SEARCH)))
+            .child(written(field).min_w(px(NAME)).max_w(px(SEARCH)))
             .children(if state.is_some() { state } else { done })
-            .child(self.tools(cx).ml_auto());
-        top_row(cx)
-            .h(px(self.head_height()))
-            .when(self.films(), |s| s.items_start())
+            .child(beside)
+            .child(leave.ml(px(8.)).mr(px(-8.)).size(px(28.)));
+        column()
+            .absolute()
+            .top(px(plan.row))
+            .left(px(plan.left))
+            .right(px(plan.margin))
             .child(first)
             .children(length)
     }
 
-    fn nothing(&self, cx: &Context<Self>) -> Option<Div> {
-        let say = |text: String| {
-            let text = one_line(div()).text_size(px(SAYING)).child(text);
-            wall::nothing(self.wall.room).child(text.max_w(px(SEARCH)))
+    fn note(&self) -> Option<String> {
+        let files = self.wall.grid.early < self.shown.len();
+        if files || !self.listing.whole || self.sieve.seeks() {
+            return None;
+        }
+        let kind = self.wish.kind.to_lowercase();
+        match self.wish.errand {
+            Errand::Package if self.choosable() => None,
+            Errand::Package => Some("No packages here.".into()),
+            _ if self.left.barred > 0 => Some(format!("No {kind} here.")),
+            _ if !self.shown.is_empty() => None,
+            _ if self.left.hidden > 0 => Some("Only hidden files here.".into()),
+            _ => Some("This folder is empty.".into()),
+        }
+    }
+
+    fn nothing(&self, now: Instant, cx: &Context<Self>) -> Option<Div> {
+        if !self.shown.is_empty() {
+            let top = self.wall.grid.begin() - self.wall.scroll.at(now);
+            let note = slab(self.note()?, 16.).text_color(rgb(QUIET));
+            return Some(note.absolute().top(px(top)).left_0());
+        }
+        let text = match &self.trouble {
+            Some(trouble) => trouble.clone(),
+            None if !self.listing.whole => match self.slow {
+                0 => return None,
+                1 => "Reading the folder".into(),
+                _ => "The folder does not answer yet.".into(),
+            },
+            None if self.sieve.seeks() => format!("Nothing here is called “{}”.", self.name),
+            None => self.note()?,
         };
-        if let Some(trouble) = &self.trouble {
-            return Some(say(trouble.clone()));
-        }
-        if !self.listing.whole {
-            let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
-            let text = say("Reading the folder".into());
-            let text = text.with_animation("reading", Animation::new(PATIENCE), late);
-            return Some(div().absolute().inset_0().child(text));
-        }
-        if !self.sieve.query.is_empty() {
-            return Some(say(format!("Nothing here is called “{}”.", self.name)));
-        }
-        if self.wish.errand == Errand::Package {
-            return (!self.choosable()).then(|| say("No packages here.".into()));
-        }
-        let (hidden, others) = self.listing.left_out(&self.sieve);
-        if others > 0 && !self.saves() {
-            let text = format!("No {} here.", self.wish.kind.to_lowercase());
-            let all = button("Show all files", YELLOW, cx, |this: &mut Self, _, cx| {
+        let more = self.left.any() && !self.sieve.seeks();
+        let all = more.then(|| {
+            key("Show all files", cx, |this: &mut Self, _, cx| {
                 this.sift(|sieve| sieve.all = true, cx);
-            });
-            return Some(say(text).child(all));
-        }
-        if others == 0 && hidden > 0 {
-            let show = button("Show hidden files", CREASE, cx, |this: &mut Self, _, cx| {
-                this.sift(|sieve| sieve.hidden = true, cx);
-            });
-            return Some(say("Only hidden files here.".into()).child(show));
-        }
-        let empty = if others > 0 {
-            "No folders here."
-        } else {
-            "This folder is empty."
-        };
-        Some(say(empty.into()))
+            })
+        });
+        let text = slab(text, 20.).line_height(px(26.)).max_w(px(640.));
+        let whole = column().absolute().top(px(18.)).left_0().right_0();
+        Some(whole.items_start().gap(px(18.)).child(text).children(all))
     }
 }

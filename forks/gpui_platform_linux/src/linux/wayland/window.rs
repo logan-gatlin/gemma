@@ -2,7 +2,10 @@
 use std::{
     cell::{Cell, Ref, RefCell, RefMut},
     ffi::c_void,
+    fs::File,
+    io::{self, Write as _},
     ops::Range,
+    os::fd::{AsFd as _, FromRawFd as _},
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
@@ -18,7 +21,7 @@ use wayland_backend::client::ObjectId;
 use wayland_client::WEnum;
 use wayland_client::{
     Proxy,
-    protocol::{wl_callback, wl_output, wl_seat, wl_surface},
+    protocol::{wl_buffer, wl_callback, wl_output, wl_seat, wl_shm, wl_surface},
 };
 use wayland_protocols::ext::background_effect::v1::client::ext_background_effect_surface_v1;
 use wayland_protocols::wp::viewporter::client::wp_viewport;
@@ -329,6 +332,39 @@ pub struct WaylandPopupSurfaceState {
     next_reposition_token: Cell<u32>,
 }
 
+fn icon_buffer(
+    globals: &Globals,
+    (width, height): (u32, u32),
+    pixels: &[u8],
+) -> io::Result<wl_buffer::WlBuffer> {
+    if width != height {
+        return Err(io::Error::other("the picture is not square"));
+    }
+    let bytes: Vec<u8> = pixels
+        .chunks_exact(4)
+        .flat_map(|pixel| {
+            let alpha = u16::from(pixel[3]);
+            let covered = |channel: u8| ((u16::from(channel) * alpha + 127) / 255) as u8;
+            let [red, green, blue] = [0, 1, 2].map(|at| covered(pixel[at]));
+            u32::from_be_bytes([pixel[3], red, green, blue]).to_ne_bytes()
+        })
+        .collect();
+    let file = unsafe { libc::memfd_create(c"window-icon".as_ptr(), libc::MFD_CLOEXEC) };
+    if file < 0 {
+        return Err(io::Error::last_os_error());
+    }
+    let mut file = unsafe { File::from_raw_fd(file) };
+    file.write_all(&bytes)?;
+    let pool = globals
+        .shm
+        .create_pool(file.as_fd(), bytes.len() as i32, &globals.qh, ());
+    let [width, height] = [width as i32, height as i32];
+    let format = wl_shm::Format::Argb8888;
+    let buffer = pool.create_buffer(0, width, height, width * 4, format, &globals.qh, ());
+    pool.destroy();
+    Ok(buffer)
+}
+
 fn build_popup_positioner(
     globals: &Globals,
     options: &PopupOptions,
@@ -606,6 +642,19 @@ impl WaylandWindowState {
 
             if let Some(app_id) = options.app_id.as_ref() {
                 xdg_state.toplevel.set_app_id(app_id.clone());
+            }
+
+            if let (Some(image), Some(manager)) = (&options.icon, &globals.icon_manager) {
+                match icon_buffer(&globals, image.dimensions(), image.as_raw()) {
+                    Ok(buffer) => {
+                        let icon = manager.create_icon(&globals.qh, ());
+                        icon.add_buffer(&buffer, 1);
+                        manager.set_icon(&xdg_state.toplevel, Some(&icon));
+                        icon.destroy();
+                        buffer.destroy();
+                    }
+                    Err(error) => log::warn!("The window has no icon: {error}"),
+                }
             }
 
             // Set max window size based on the GPU's maximum texture dimension.

@@ -1,6 +1,6 @@
 use super::{
     BAR, Editor, Pos,
-    motion::{self, Glide},
+    motion::{self, Clock, Glide},
     pos,
     view::{
         files::{BAR_NAME, NamePlace, Plan, Stack, margin, name_top},
@@ -19,9 +19,8 @@ use std::{
 };
 
 pub(super) const FRAME: Duration = Duration::from_millis(16);
-const SLOWEST: Duration = Duration::from_millis(34);
 const LONGEST: Duration = Duration::from_secs(1);
-const LONG: f32 = 480.;
+pub(super) const LONG: f32 = 480.;
 pub(super) const SHORT: f32 = 260.;
 const LIFT: f32 = 200.;
 const DELAY: f32 = 40.;
@@ -161,8 +160,7 @@ pub(super) struct Ways {
     under: bool,
     view: Size<Pixels>,
     plan: Option<Plan>,
-    time: Instant,
-    drawn: Option<Instant>,
+    clock: Clock,
 }
 
 fn send(glide: &mut Glide, to: f32, span: f32, wait: f32, now: Instant) {
@@ -208,8 +206,7 @@ impl Ways {
             under: false,
             view: Size::default(),
             plan: None,
-            time: Instant::now(),
-            drawn: None,
+            clock: Clock::default(),
         };
         if !home {
             ways.desk(front, 0.);
@@ -235,10 +232,8 @@ impl Ways {
     }
 
     pub fn tick(&mut self, now: Instant) {
-        let last = self.drawn.replace(now).unwrap_or(now);
-        if self.moving() {
-            self.time += now.duration_since(last).min(SLOWEST);
-        }
+        let moves = self.moving();
+        self.clock.tick(now, moves);
     }
 
     fn glides(&self) -> impl Iterator<Item = &Glide> {
@@ -269,7 +264,7 @@ impl Ways {
 
     pub fn moving(&self) -> bool {
         let mut glides = self.glides();
-        glides.any(|glide| glide.moving(self.time))
+        glides.any(|glide| glide.moving(self.clock.time))
     }
 
     pub fn open(&self) -> bool {
@@ -278,6 +273,10 @@ impl Ways {
 
     pub fn turns(&self) -> bool {
         self.way.as_ref().is_some_and(|way| way.turned)
+    }
+
+    pub fn emerges(&self) -> bool {
+        self.turns() && self.edge.moving(self.clock.time)
     }
 
     pub fn tab(&self) -> Option<usize> {
@@ -302,7 +301,7 @@ impl Ways {
         }
         for (glide, to) in seat.iter_mut().zip(goal) {
             if (glide.end() - to).abs() > 0.01 {
-                send(glide, to, SHORT, 0., self.time);
+                send(glide, to, SHORT, 0., self.clock.time);
             }
         }
     }
@@ -315,13 +314,13 @@ impl Ways {
 
     pub fn narrow(&mut self, tab: usize) {
         if let Some([_, wide]) = self.seats.get_mut(&tab) {
-            send(wide, 0., SHORT, 0., self.time);
+            send(wide, 0., SHORT, 0., self.clock.time);
         }
     }
 
     pub fn seat(&self, tab: usize) -> Option<[f32; 2]> {
         let seat = self.seats.get(&tab)?;
-        Some([0, 1].map(|at| seat[at].at(self.time)))
+        Some([0, 1].map(|at| seat[at].at(self.clock.time)))
     }
 
     pub fn clear(&mut self, stays: impl Fn(usize) -> bool) {
@@ -329,7 +328,7 @@ impl Ways {
     }
 
     fn gapes(&self) -> bool {
-        self.low.at(self.time) - self.edge.at(self.time) > 1.
+        self.low.at(self.clock.time) - self.edge.at(self.clock.time) > 1.
     }
 
     pub fn stage(&self) -> Stage {
@@ -351,7 +350,7 @@ impl Ways {
     }
 
     pub fn launch(&mut self, to: &Entity<Editor>, trip: Trip, ground: &Ground, cx: &mut App) {
-        let (now, high) = (self.time, self.high());
+        let (now, high) = (self.clock.time, self.high());
         let anew = !self.gapes();
         let [left, wide] = trip.goal;
         let (cut, slot, folder, look) = match trip.place {
@@ -432,7 +431,7 @@ impl Ways {
 
     fn rise(&mut self, [left, wide]: [f32; 2], ground: &Ground) {
         let Some(way) = &self.way else { return };
-        let (now, high, cut) = (self.time, self.high(), way.cut);
+        let (now, high, cut) = (self.clock.time, self.high(), way.cut);
         let from_folder = way.folder.is_some();
         let own = self.flights.iter().find(|flight| flight.tab == way.tab);
         let start = own.map_or(0., |flight| flight.from.picture.left().into());
@@ -494,7 +493,7 @@ impl Ways {
 
     fn let_down(&mut self) {
         for lift in &mut self.lifts {
-            send(lift, 0., LONG, 0., self.time);
+            send(lift, 0., LONG, 0., self.clock.time);
         }
     }
 
@@ -508,7 +507,7 @@ impl Ways {
     }
 
     fn leave(&mut self, trip: Trip, ground: &Ground) {
-        let (now, high, rest) = (self.time, self.high(), Glide::rest);
+        let (now, high, rest) = (self.clock.time, self.high(), Glide::rest);
         let low = self.low.at(now).max(high + 50.);
         self.shifts.clear();
         self.flights.clear();
@@ -576,7 +575,7 @@ impl Ways {
 
     fn fall(&mut self, ground: &Ground) {
         let Some(way) = &self.way else { return };
-        let (now, high, place) = (self.time, self.high(), ground.seats);
+        let (now, high, place) = (self.clock.time, self.high(), ground.seats);
         let [left, wide] = way.slot;
         let line = way.folder.is_none();
         let swift = if line { LONG * 0.78 } else { LONG };
@@ -613,7 +612,7 @@ impl Ways {
     }
 
     fn go_word(&mut self, headed: bool) {
-        let now = self.time;
+        let now = self.clock.time;
         let (top, word, fine) = match headed {
             true => ((0., 1.), (1., 0.87, 0.13), (1., 0.35, 0.)),
             false => ((HIDDEN, 1.), (0., 0.62, 0.), (0., 0.72, 0.28)),
@@ -631,7 +630,7 @@ impl Ways {
         side: f32,
         cx: &mut App,
     ) {
-        let now = self.time;
+        let now = self.clock.time;
         self.home = false;
         if self.lined {
             let leaf = self.leaf();
@@ -666,6 +665,39 @@ impl Ways {
         self.set_out(cx);
     }
 
+    pub fn emerge(
+        &mut self,
+        to: &Entity<Editor>,
+        (tab, path): (usize, PathBuf),
+        goal: [f32; 2],
+        edge: f32,
+        cx: &mut App,
+    ) {
+        let (now, rest) = (self.clock.time, Glide::rest);
+        let sunk = self.high() * 2.;
+        self.home = false;
+        self.rest();
+        self.desks.clear();
+        self.desk(to, 0.);
+        self.folders = [rest(sunk); 3];
+        self.edge = rest(edge + TALL);
+        send(&mut self.edge, BAR, LONG, 0., now);
+        self.drum = rest(0.);
+        send(&mut self.drum, 1., LONG, 0., now);
+        self.put_leaf(goal);
+        self.way = Some(Way {
+            tab,
+            path,
+            folder: None,
+            slot: goal,
+            cut: 0.,
+            start: BAR,
+            seats: self.folders.map(|folder| folder.end()),
+            turned: true,
+        });
+        self.set_out(cx);
+    }
+
     pub fn swap(&mut self, old: &Entity<Editor>, new: &Entity<Editor>) {
         for desk in &mut self.desks {
             if desk.editor == *old {
@@ -686,7 +718,7 @@ impl Ways {
     }
 
     pub fn point(&mut self, [left, wide]: [f32; 2]) {
-        let now = self.time;
+        let now = self.clock.time;
         for (glide, to) in [(&mut self.left, left), (&mut self.wide, wide)] {
             if (glide.end() - to).abs() > 0.01 {
                 send(glide, to, SHORT, 0., now);
@@ -710,7 +742,7 @@ impl Ways {
         for (at, lift) in self.lifts.iter_mut().enumerate() {
             let to = if over == Some(at) { rise } else { 0. };
             if lift.end() != to {
-                send(lift, to, LIFT, 0., self.time);
+                send(lift, to, LIFT, 0., self.clock.time);
             }
         }
     }
@@ -727,7 +759,7 @@ impl Ways {
             (self.word, self.fine) = (rest(there), rest(there));
             return;
         }
-        let now = self.time;
+        let now = self.clock.time;
         for (folder, to) in self.folders.iter_mut().zip(ground.seats) {
             if folder.end() != to {
                 send(folder, to, LONG, 0., now);
@@ -743,7 +775,7 @@ impl Ways {
 
     pub fn end(&mut self, cx: &mut App) -> bool {
         cx.set_global(Lead(None));
-        self.drawn = None;
+        self.clock.stop();
         let ended = self.way.take().is_some();
         if ended {
             self.rest();
@@ -771,7 +803,7 @@ impl Ways {
     }
 
     pub fn settle(&mut self, front: Option<&Entity<Editor>>, cx: &mut App) {
-        self.time += LONGEST * 2;
+        self.clock.time += LONGEST * 2;
         self.way = None;
         self.end(cx);
         self.home = front.is_none();
@@ -787,10 +819,10 @@ impl Ways {
         let slid = self.slid();
         let wide = f32::from(self.view.width);
         let desks = self.desks.iter().map(|desk| {
-            let x = desk.x.at(self.time);
+            let x = desk.x.at(self.clock.time);
             Seen {
                 editor: desk.editor.clone(),
-                by: pos(x * wide, slid + desk.y.at(self.time)),
+                by: pos(x * wide, slid + desk.y.at(self.clock.time)),
                 clear: 1. - x.abs().min(1.),
             }
         });
@@ -799,7 +831,7 @@ impl Ways {
 
     fn slid(&self) -> f32 {
         if self.printed {
-            self.edge.at(self.time) - BAR
+            self.edge.at(self.clock.time) - BAR
         } else {
             0.
         }
@@ -807,19 +839,22 @@ impl Ways {
 
     fn shift(&self, path: &Path) -> f32 {
         let shift = self.shifts.get(path);
-        shift.map_or(0., |shift| shift.at(self.time))
+        shift.map_or(0., |shift| shift.at(self.clock.time))
     }
 
     fn shifts(&self) -> HashMap<PathBuf, f32> {
         let shifts = self.shifts.iter();
         shifts
-            .map(|(path, by)| (path.clone(), by.at(self.time)))
+            .map(|(path, by)| (path.clone(), by.at(self.clock.time)))
             .collect()
     }
 
     pub fn flights(&self) -> Vec<Flown> {
         let flights = self.flights.iter().map(|flight| {
-            let (along, side) = (flight.along.at(self.time), flight.side.at(self.time));
+            let (along, side) = (
+                flight.along.at(self.clock.time),
+                flight.side.at(self.clock.time),
+            );
             let lift = self.shift(&flight.path);
             Flown {
                 look: flight.from.between(&flight.to, along, side, lift),
@@ -835,7 +870,7 @@ impl Ways {
     }
 
     fn leaf(&self) -> Leaf {
-        let at = |glide: &Glide| glide.at(self.time);
+        let at = |glide: &Glide| glide.at(self.clock.time);
         let edge = at(&self.edge);
         let way = self.way.as_ref();
         let main = way.filter(|_| self.lined).and_then(|way| {
@@ -863,17 +898,17 @@ impl Ways {
     }
 
     pub fn pose(&self) -> Pose {
-        let at = |glide: &Glide| glide.at(self.time);
+        let at = |glide: &Glide| glide.at(self.clock.time);
         let (leaf, high) = (self.leaf(), self.high());
         let (edge, way) = (leaf.edge, self.way.as_ref());
         let shows = way.is_some_and(|way| {
             let gapes = [&self.edge, &self.low, &self.top];
-            !way.turned || gapes.into_iter().any(|glide| glide.moving(self.time))
+            !way.turned || gapes.into_iter().any(|glide| glide.moving(self.clock.time))
         });
         let start = way.map_or(BAR, |way| way.start);
         let far = (edge - BAR) / (start - BAR).max(1.);
         let sheet = at(&self.sheet);
-        let mut edges = self.folders.map(|folder| folder.at(self.time));
+        let mut edges = self.folders.map(|folder| folder.at(self.clock.time));
         for (edge, lift) in edges.iter_mut().zip(&self.lifts) {
             *edge -= at(lift);
         }
@@ -915,7 +950,7 @@ impl Ways {
             name,
             line: (top + BAR).max((high + sheet).min(edges[0])).max(0.),
             shows,
-            flies: shows || self.word.moving(self.time) || self.fine.moving(self.time),
+            flies: shows || self.word.moving(self.clock.time) || self.fine.moving(self.clock.time),
         }
     }
 }

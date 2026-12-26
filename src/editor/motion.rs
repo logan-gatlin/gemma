@@ -185,6 +185,36 @@ impl Chase {
 }
 
 #[derive(Clone, Copy, Debug)]
+pub struct Clock {
+    pub time: Instant,
+    drawn: Option<Instant>,
+}
+
+impl Default for Clock {
+    fn default() -> Self {
+        Self {
+            time: Instant::now(),
+            drawn: None,
+        }
+    }
+}
+
+impl Clock {
+    const SLOWEST: Duration = Duration::from_millis(34);
+
+    pub fn tick(&mut self, now: Instant, moves: bool) {
+        let last = self.drawn.replace(now).unwrap_or(now);
+        if moves {
+            self.time += now.duration_since(last).min(Self::SLOWEST);
+        }
+    }
+
+    pub fn stop(&mut self) {
+        self.drawn = None;
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
 pub struct Glide {
     from: f32,
     pace: f32,

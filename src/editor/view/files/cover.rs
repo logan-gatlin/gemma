@@ -10,10 +10,10 @@ use std::{cell::RefCell, sync::LazyLock};
 
 pub(super) const GROUND: u32 = 0x12335a;
 const MILK: u32 = 0xf9f8eb;
-const WORDS: [&str; 2] = ["Open a file", "New project"];
+pub(super) const WORDS: [&str; 2] = ["Open a file", "New project"];
 const RIMS: [u32; 3] = [0x0e3a62, 0x8a5200, 0x8c1500];
-const DARKS: [u32; 3] = [0x02031f, 0x0a3b62, 0x7a3000];
-const SOFT: u32 = 0x7d5512;
+pub(super) const DARKS: [u32; 3] = [0x02031f, 0x0a3b62, 0x7a3000];
+pub(super) const SOFT: u32 = 0x7d5512;
 const FACES: [u32; 3] = [SKY, YELLOW, RED];
 const COATS: usize = 12;
 const COAT: f32 = 0.042;
@@ -23,6 +23,8 @@ const HIGH: f32 = 0.176;
 const EM: f32 = 2000.;
 const WORD: f32 = 23.;
 const LEAST: f32 = 0.78;
+const LEAN: f32 = 0.6;
+const ROUND: f32 = 0.24;
 
 static NAME: LazyLock<Vec<PathSegment>> = LazyLock::new(|| {
     let drawn = include_str!("../../../../assets/name.svg");
@@ -62,6 +64,15 @@ struct Folder {
     face: CutPath,
 }
 
+pub(super) struct Sleeve {
+    pub tall: f32,
+    pub word: f32,
+    view: gpui::Size<Pixels>,
+    pixels: f32,
+    face: CutPath,
+    soft: Vec<CutPath>,
+}
+
 pub(in crate::editor) struct Folders {
     pub plan: Plan,
     pixels: f32,
@@ -88,15 +99,157 @@ pub(in crate::editor) fn name_top() -> f32 {
     24. + (RISE - FALL) / 2. * WORD - BASE * BAR_NAME
 }
 
+fn high_tab(view: gpui::Size<Pixels>) -> [f32; 2] {
+    let [wide, high] = [view.width, view.height].map(f32::from);
+    let tall = (high * 0.074).min(wide * 0.1).clamp(46., 92.).round();
+    [tall, (tall * 21. / 50.).round()]
+}
+
+fn trace(tab: &Tab, tall: f32, ends: [f32; 2], deep: f32, mut pen: PathBuilder) -> PathBuilder {
+    let (lean, round) = (tall * LEAN, tall * ROUND);
+    let line = [
+        (ends[0], 0.),
+        (tab.from - lean, 0.),
+        (tab.from, -tall),
+        (tab.till, -tall),
+        (tab.till + lean, 0.),
+        (ends[1], 0.),
+    ];
+    pen.move_to(pos(line[0].0, line[0].1));
+    for part in line.windows(3) {
+        let [before, corner, after] = [part[0], part[1], part[2]];
+        let toward = |(x, y): (f32, f32)| {
+            let (dx, dy) = (x - corner.0, y - corner.1);
+            let far = dx.hypot(dy);
+            let by = round.min(far / 2.) / far;
+            pos(corner.0 + dx * by, corner.1 + dy * by)
+        };
+        pen.line_to(toward(before));
+        pen.curve_to(toward(after), pos(corner.0, corner.1));
+    }
+    pen.line_to(pos(ends[1], 0.));
+    pen.line_to(pos(ends[1], deep));
+    pen.line_to(pos(ends[0], deep));
+    pen.close();
+    pen
+}
+
+impl Folder {
+    fn new(tab: &Tab, tall: f32, ends: [f32; 2], deep: f32, pixels: f32) -> Option<Self> {
+        let far = tall * 0.3;
+        let trace = |pen| trace(tab, tall, ends, deep, pen);
+        let cut = |mut pen: PathBuilder, by: Pos| {
+            pen.translate(by);
+            Some(pen.build().ok()?.cut(pixels))
+        };
+        let mut shade = vec![];
+        for coat in 0..COATS {
+            let t = 0.45 + 0.75 * coat as f32 / (COATS - 1) as f32;
+            let by = pos(far * 1.1 * t, -far * 0.75 * t);
+            shade.push(cut(trace(PathBuilder::fill()), by)?);
+            if coat > 0 {
+                let edge = PathBuilder::stroke(px(far * 0.05 * coat as f32));
+                shade.push(cut(trace(edge), by)?);
+            }
+        }
+        Some(Self {
+            shade,
+            rim: cut(trace(PathBuilder::fill()), pos(0.6, -1.4))?,
+            face: cut(trace(PathBuilder::fill()), Pos::default())?,
+        })
+    }
+}
+
+impl Sleeve {
+    pub fn fit(known: &mut Option<Rc<Self>>, view: gpui::Size<Pixels>, pixels: f32) {
+        let same = |own: &Rc<Self>| own.view == view && own.pixels == pixels;
+        if known.as_ref().is_some_and(same) {
+            return;
+        }
+        let [tall, word] = high_tab(view);
+        let [wide, high] = [view.width, view.height].map(f32::from);
+        let tab = Tab {
+            edge: 0.,
+            from: 0.,
+            till: wide,
+        };
+        let far = wide + 2. * tall + 60.;
+        let cut = |pen| {
+            let whole = trace(&tab, tall, [-far, wide + far], high + 60., pen);
+            Some(whole.build().ok()?.cut(pixels))
+        };
+        let soft = (1..COATS).map(|coat| cut(PathBuilder::stroke(px(tall * 0.015 * coat as f32))));
+        *known = cut(PathBuilder::fill())
+            .zip(soft.collect())
+            .map(|(face, soft)| {
+                Rc::new(Self {
+                    tall,
+                    word,
+                    view,
+                    pixels,
+                    face,
+                    soft,
+                })
+            });
+    }
+
+    fn halves(&self, [from, till]: [f32; 2], bounds: Bounds<Pixels>) -> [(f32, Bounds<Pixels>); 2] {
+        let wide = f32::from(self.view.width);
+        let middle = ((from + till) / 2. * self.pixels).round() / self.pixels;
+        let part = |left: f32, right: f32| {
+            let part = Bounds::from_corners(pos(left, -9999.), pos(right, 9999.));
+            part.intersect(&bounds)
+        };
+        [
+            (from, part(-9999., middle)),
+            (till - wide, part(middle, 9999.)),
+        ]
+    }
+
+    pub fn shade(
+        &self,
+        tab: [f32; 2],
+        edge: f32,
+        (ink, far): (u32, f32),
+        bounds: Bounds<Pixels>,
+        window: &mut Window,
+    ) {
+        let ink = rgb(ink).opacity(COAT);
+        for (x, bounds) in self.halves(tab, bounds) {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                for coat in 0..COATS {
+                    let t = 0.45 + 0.75 * coat as f32 / (COATS - 1) as f32;
+                    let at = pos(x, edge) + pos(1.1 * t, -0.75 * t) * (far * self.tall);
+                    window.paint_cut_path(&self.face, at, 1., ink);
+                    if let Some(soft) = coat.checked_sub(1) {
+                        window.paint_cut_path(&self.soft[soft], at, 1., ink);
+                    }
+                }
+            });
+        }
+    }
+
+    pub fn paint(&self, tab: [f32; 2], edge: f32, face: u32, foot: f32, window: &mut Window) {
+        let top = edge - 1.6 * self.tall;
+        let whole = Bounds::from_corners(pos(-9999., top), pos(9999., foot.max(top)));
+        for (x, bounds) in self.halves(tab, whole) {
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                let rim = pos(x + 0.6, edge - 1.4);
+                window.paint_cut_path(&self.face, rim, 1., rgb(RIMS[0]));
+                window.paint_cut_path(&self.face, pos(x, edge), 1., rgb(face));
+            });
+        }
+    }
+}
+
 impl Plan {
     fn new(view: gpui::Size<Pixels>, window: &Window) -> Self {
         let [wide, high] = [view.width, view.height].map(f32::from);
         let side = (wide * 0.08).round();
-        let tall = (high * 0.074).min(wide * 0.1).clamp(46., 92.).round();
-        let word = (tall * 21. / 50.).round();
+        let [tall, word] = high_tab(view);
         let red = (high * 0.47).round();
         let step = (high * 0.105).max(tall * 1.5).round();
-        let lean = tall * 0.6;
+        let lean = tall * LEAN;
         let [file, new] = WORDS.map(|text| {
             let own = label(text, window).1 * word;
             (1.015 * own + 0.9 * tall).round()
@@ -133,11 +286,11 @@ impl Plan {
     }
 
     pub fn lean(&self) -> f32 {
-        self.tall * 0.6
+        self.tall * LEAN
     }
 
     pub fn round(&self) -> f32 {
-        self.tall * 0.24
+        self.tall * ROUND
     }
 
     pub fn rise(&self) -> f32 {
@@ -157,7 +310,7 @@ impl Plan {
         [file, file + apart.round(), self.sunk()]
     }
 
-    fn sunk(&self) -> f32 {
+    pub fn sunk(&self) -> f32 {
         f32::from(self.view.height) + 2. * self.tall + 60.
     }
 
@@ -186,61 +339,13 @@ impl Plan {
         }
     }
 
-    fn trace(&self, tab: &Tab, mut pen: PathBuilder) -> PathBuilder {
-        let [wide, high] = [self.view.width, self.view.height].map(f32::from);
-        let (lean, top) = (self.lean(), -self.tall);
-        let line = [
-            (-40., 0.),
-            (tab.from - lean, 0.),
-            (tab.from, top),
-            (tab.till, top),
-            (tab.till + lean, 0.),
-            (wide + 40., 0.),
-        ];
-        pen.move_to(pos(line[0].0, line[0].1));
-        for part in line.windows(3) {
-            let [before, corner, after] = [part[0], part[1], part[2]];
-            let toward = |(x, y): (f32, f32)| {
-                let (dx, dy) = (x - corner.0, y - corner.1);
-                let far = dx.hypot(dy);
-                let by = self.round().min(far / 2.) / far;
-                pos(corner.0 + dx * by, corner.1 + dy * by)
-            };
-            pen.line_to(toward(before));
-            pen.curve_to(toward(after), pos(corner.0, corner.1));
-        }
-        pen.line_to(pos(wide + 40., 0.));
-        pen.line_to(pos(wide + 40., high + 60.));
-        pen.line_to(pos(-40., high + 60.));
-        pen.close();
-        pen
-    }
-
     fn folder(&self, tab: &Tab, pixels: f32) -> Option<Folder> {
-        let far = self.tall * 0.3;
-        let cut = |mut pen: PathBuilder, by: Pos| {
-            pen.translate(by);
-            Some(pen.build().ok()?.cut(pixels))
-        };
-        let mut shade = vec![];
-        for coat in 0..COATS {
-            let t = 0.45 + 0.75 * coat as f32 / (COATS - 1) as f32;
-            let by = pos(far * 1.1 * t, -far * 0.75 * t);
-            shade.push(cut(self.trace(tab, PathBuilder::fill()), by)?);
-            if coat > 0 {
-                let edge = PathBuilder::stroke(px(far * 0.05 * coat as f32));
-                shade.push(cut(self.trace(tab, edge), by)?);
-            }
-        }
-        Some(Folder {
-            shade,
-            rim: cut(self.trace(tab, PathBuilder::fill()), pos(0.6, -1.4))?,
-            face: cut(self.trace(tab, PathBuilder::fill()), Pos::default())?,
-        })
+        let [wide, high] = [self.view.width, self.view.height].map(f32::from);
+        Folder::new(tab, self.tall, [-40., wide + 40.], high + 60., pixels)
     }
 }
 
-fn label(text: &str, window: &Window) -> (Vec<(Rc<Word>, f32)>, f32) {
+pub(super) fn label(text: &str, window: &Window) -> (Vec<(Rc<Word>, f32)>, f32) {
     let word = |text: &str| Word::of(text, fonts::LABEL, window);
     let gap = word("a a").width - 2. * word("a").width;
     let mut end = 0.;

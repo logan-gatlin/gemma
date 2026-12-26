@@ -594,6 +594,7 @@ pub struct Controls {
     pub(super) typed: Option<std::time::Instant>,
     pub(super) closed: Vec<Socket>,
     pub(super) choosing: Option<gpui::Task<()>>,
+    pub(super) pathing: HashMap<Target, gpui::Task<()>>,
     pub(super) wanting: Option<Target>,
     pub(super) aside: Option<view::Popup>,
     pub(super) learning: Option<Target>,

@@ -791,7 +791,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     desk.press([Edit::Delete(set([&page]))]).await;
     let steps = desk.steps();
     desk.worker
-        .save_as(home.join("Undone"), false, Layout::default());
+        .save_as(home.join("Undone"), None, Layout::default());
     desk.until(|desk| desk.worker.snapshot.project.root == home.join("Undone"))
         .await;
     desk.settle().await;

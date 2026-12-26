@@ -1,6 +1,6 @@
 use super::{
     BAR, Editor, Pos,
-    disk::same_file,
+    disk::{apart, known_as},
     finger::{Finger, Touched},
     middle, motion,
     projects::{self, home},
@@ -8,7 +8,7 @@ use super::{
     stash::Refusal,
     view::{
         AskWriting, AskedTab, Command, Faces, Gallery, Gap,
-        files::Scene,
+        files::{Browser, Scene},
         frame::{headed, on_rim, rims},
         line_input,
         look::Face,
@@ -78,14 +78,15 @@ pub(super) fn opened(cx: &App) -> &[PathBuf] {
 }
 
 pub(super) fn is_open(path: &Path, cx: &App) -> bool {
-    opened(cx).iter().any(|open| same_file(open, path))
+    projects::among(path, opened(cx)).is_some()
 }
 
 pub(super) fn ships(path: &Path, cx: &App) -> bool {
     let known = cx
         .try_global::<Opened>()
         .and_then(|Opened(files, editors)| {
-            let at = files.iter().position(|open| same_file(open, path))?;
+            let own = projects::among(path, files)?;
+            let at = files.iter().position(|open| *open == own)?;
             editors.get(at)?.as_ref()?.upgrade()
         });
     has_goods(known.as_ref(), cx)
@@ -166,6 +167,8 @@ pub struct Tabs {
     last: Option<Entity<Editor>>,
     coming: Option<usize>,
     leaving: Option<usize>,
+    sinking: Option<Entity<Browser>>,
+    finding: Task<()>,
     aim: Aim,
     wanted: Option<Wanted>,
     over: Option<(usize, Task<()>)>,
@@ -241,11 +244,10 @@ impl Tabs {
         if !release::continues()
             && let Some((asked, file)) = Paths::asked_for()
         {
-            let known = left.open.iter().find(|path| same_file(path, &file));
-            let known = known.cloned().unwrap_or_else(|| {
-                left.open.push(file.clone());
-                file
-            });
+            let known = known_as(file, left.open.clone());
+            if !left.open.contains(&known) {
+                left.open.push(known.clone());
+            }
             left.front = Some(known);
             paths = Some(asked);
         }
@@ -285,6 +287,8 @@ impl Tabs {
             last: None,
             coming: None,
             leaving: None,
+            sinking: None,
+            finding: Task::ready(()),
             aim: Aim::Close,
             wanted: None,
             over: None,
@@ -364,7 +368,11 @@ impl Tabs {
                 }
                 TabEvent::Fails(text) => this.give_up(editor, text.clone(), window, cx),
                 TabEvent::Renames(path, name, field) => {
-                    this.rename(path, name.clone(), *field, window, cx);
+                    let (name, field) = (name.clone(), *field);
+                    let find = this.find(path, window, cx, move |this, path, window, cx| {
+                        this.rename(&path, name, field, window, cx);
+                    });
+                    find.detach();
                 }
                 TabEvent::Renamed(result, field) => {
                     this.renamed(result.clone(), *field, window, cx);
@@ -504,6 +512,30 @@ impl Tabs {
         home
     }
 
+    fn find(
+        &mut self,
+        path: &Path,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+    ) -> Task<()> {
+        let open = self.open.iter().map(|tab| &tab.path);
+        let known: Vec<_> = open.chain(&self.moving).cloned().collect();
+        if let Some(own) = projects::settled(path, &known) {
+            then(self, own, window, cx);
+            return Task::ready(());
+        }
+        let path = path.to_owned();
+        let own = apart({
+            let path = path.clone();
+            move || known_as(path, known)
+        });
+        cx.spawn_in(window, async move |this, cx| {
+            let own = own.await.unwrap_or(path);
+            let _ = this.update_in(cx, |this, window, cx| then(this, own, window, cx));
+        })
+    }
+
     fn go_to(
         &mut self,
         path: &Path,
@@ -511,19 +543,33 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(own) = self.moving.iter().find(|own| same_file(own, path)) {
-            let goal = Goal::File(own.clone());
+        let go = move |this: &mut Self, path, window: &mut Window, cx: &mut Context<Self>| {
+            this.go_in(path, deed, window, cx);
+        };
+        self.finding = self.find(path, window, cx, go);
+    }
+
+    fn go_in(
+        &mut self,
+        path: PathBuf,
+        deed: Option<(Deed, Pos)>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.moving.contains(&path) {
+            let goal = Goal::File(path);
             self.wanted = Some(Wanted { goal, deed });
             return;
         }
-        let at = self.tab_of(path).unwrap_or_else(|| {
+        let at = self.open.iter().position(|tab| tab.path == path);
+        let at = at.unwrap_or_else(|| {
             let spare = self.spare.take();
             let spare = spare.filter(|spare| !spare.read(cx).stopped());
             if let Some(spare) = &spare {
-                let path = path.to_owned();
+                let path = path.clone();
                 spare.update(cx, |spare, cx| spare.open_soon(path, window, cx));
             }
-            self.add(path.to_owned(), spare);
+            self.add(path, spare);
             self.coming = self.at_home().then_some(self.count);
             self.open.len() - 1
         });
@@ -607,6 +653,8 @@ impl Tabs {
         to.update(cx, |to, cx| to.come_back(anew, cx));
         self.fit(window, cx);
         if *to == home {
+            let browser = self.sinking.take();
+            home.update(cx, |home, cx| home.regain(browser, window, cx));
             self.fall(left, swept, window, cx);
         } else if before == home {
             self.rise(window, cx);
@@ -702,21 +750,27 @@ impl Tabs {
         };
         let (tab, path) = (self.open[at].id, self.open[at].path.clone());
         self.sit(!self.ways.open(), window, cx);
-        let files = self.files(cx);
-        let line = gallery.update(cx, |gallery, _| gallery.line(&path));
-        let place = match line.filter(|_| !files) {
-            Some((path, line)) => Some((path, Place::Line(line))),
-            None => {
-                let which = usize::from(!files && home::unnamed(&path));
-                self.folder(which, &path, window, cx)
-                    .map(|place| (path, place))
-            }
-        };
         let goal = self
             .goals(window, cx)
             .into_iter()
             .find(|(id, _)| *id == tab);
-        let ground = gallery.read(cx).ground(files);
+        let home = self.home.clone().filter(|_| !self.ways.open());
+        let sunk = home.and_then(|home| home.update(cx, |home, cx| home.sink(window, cx)));
+        if let Some(((browser, edge), (_, goal))) = sunk.zip(goal) {
+            self.sinking = Some(browser);
+            let front = self.front.clone();
+            return self.ways.emerge(&front, (tab, path), goal, edge, cx);
+        }
+        let line = gallery.update(cx, |gallery, _| gallery.line(&path));
+        let place = match line {
+            Some((path, line)) => Some((path, Place::Line(line))),
+            None => {
+                let which = usize::from(home::unnamed(&path, home::known().as_deref()));
+                self.folder(which, &path, window, cx)
+                    .map(|place| (path, place))
+            }
+        };
+        let ground = gallery.read(cx).ground(false);
         let Some((((path, place), (_, goal)), ground)) = place.zip(goal).zip(ground) else {
             return self.stand_still(window, cx);
         };
@@ -825,7 +879,7 @@ impl Tabs {
             {
                 let settled = gallery.looked().then_some(files);
                 self.ways
-                    .settle_home(&ground, anew || self.settled != Some(files));
+                    .settle_home(&ground, anew || self.settled.is_none());
                 self.settled = settled;
                 let brings = self.front.read(cx).brings_project();
                 self.ways.lift(gallery.risen().or(brings.then_some(0)));
@@ -873,11 +927,23 @@ impl Tabs {
                 shifts: std::mem::take(&mut pose.shifts),
                 flown: std::mem::take(&mut pose.flown),
                 open,
+                clear: self.sinking.is_some(),
             };
             gallery.update(cx, |gallery, _| gallery.scene = scene);
         }
         self.cut.set(pose.leaf.tab());
         pose
+    }
+
+    fn sinks(&mut self, window: &mut Window, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let (browser, faces) = (self.sinking.clone()?, self.faces.clone());
+        let layer = browser.update(cx, |browser, cx| browser.sink(faces, window, cx));
+        if layer.is_some() {
+            cx.on_next_frame(window, |_, _, cx| cx.notify());
+        } else {
+            self.sinking = None;
+        }
+        layer
     }
 
     pub(super) fn files(&self, cx: &App) -> bool {
@@ -1019,10 +1085,6 @@ impl Tabs {
         let last = last.and_then(|last| self.place(last));
         let last = last.unwrap_or(self.open.len().saturating_sub(1));
         self.show_at(last, window, cx);
-    }
-
-    fn tab_of(&self, path: &Path) -> Option<usize> {
-        self.open.iter().position(|tab| same_file(&tab.path, path))
     }
 
     fn place(&self, editor: &Entity<Editor>) -> Option<usize> {
@@ -1609,7 +1671,7 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         let mut tabs = self.open.iter_mut();
-        let tab = tabs.find(|tab| same_file(&tab.path, path));
+        let tab = tabs.find(|tab| tab.path == path);
         let editor = tab.as_ref().and_then(|tab| tab.editor.clone());
         if let Some(editor) = editor {
             let known = editor.read(cx);
@@ -1803,6 +1865,7 @@ impl Render for Tabs {
         if pose.flies {
             layers.extend(self.over_leaf(&pose, cx));
         }
+        layers.extend(self.sinks(window, cx));
         div()
             .relative()
             .size_full()

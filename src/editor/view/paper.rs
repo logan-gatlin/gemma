@@ -216,10 +216,6 @@ pub(super) fn sheet(pan: Pos, scale: f32, inside: bool) -> Div {
     painted(move |bounds, window| paint(pan, scale, inside, bounds, window))
 }
 
-pub(super) fn plain() -> Div {
-    painted(|bounds, window| blank(Pos::default(), 1., bounds, window))
-}
-
 pub(super) fn scrap() -> Div {
     div().absolute().size_full().overflow_hidden().child(sheet(
         pos(GRID * 0.5, GRID * 0.5),

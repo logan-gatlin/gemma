@@ -7,7 +7,7 @@ use super::{
         ways::{Pose, Seen, Stage, bar_name},
     },
     art::{Art, picture},
-    files::margin,
+    files::{NamePlace, margin},
     frame::{grip, keys_width, window_keys},
     kit::written_line,
     lettering::Name,
@@ -71,10 +71,6 @@ pub(super) fn key(
 }
 
 impl Editor {
-    fn covered(&self, cx: &App) -> bool {
-        self.file_bar.read(cx).filing() || self.authoring.editing()
-    }
-
     fn ground(&self, bounds: Bounds<Pixels>, by: Pos, window: &mut Window) {
         let pan = cards::whole(self.camera.pan + by, window) - bounds.origin;
         let inside = self.open_group().is_some();
@@ -333,11 +329,11 @@ impl Tabs {
         let (id, [left, wide]) = (tab.id, seat);
         let front = self.shows(tab);
         let named = self.naming.as_ref().filter(|naming| naming.id == id);
-        let covered = front && self.front.read(cx).covered(cx);
+        let covered = front && self.front.read(cx).authoring.editing();
         let takes = self.takes(id);
         let over = self.under == Some(id) && !takes;
         let leaf = front && !covered && !self.at_home();
-        let rests = self.ways.stage() == Stage::Work;
+        let rests = self.ways.stage() == Stage::Work || self.ways.emerges();
         let flown = self.ways.flies(id);
         let face = match () {
             () if takes => SKY,
@@ -698,6 +694,8 @@ impl Tabs {
                 label.look.said.clear();
             }
             label.look.till = seat[0] + seat[1];
+            let by = if turns { pose.leaf.edge - BAR } else { 0. };
+            label.look = label.look.moved(pos(0., by));
             Some(label)
         });
         labels.collect()
@@ -767,7 +765,7 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) -> Vec<gpui::AnyElement> {
         let way = pose.stage == Stage::Way;
-        if !way && self.front.read(cx).covered(cx) {
+        if !way && self.front.read(cx).authoring.editing() {
             return vec![];
         }
         let (leaf, near) = (pose.leaf, pose.near);
@@ -823,8 +821,19 @@ impl Tabs {
     }
 
     pub(in crate::editor) fn over_leaf(&self, pose: &Pose, cx: &App) -> Option<gpui::AnyElement> {
-        let folders = self.gallery(cx)?.read(cx).folders()?;
-        let (stack, name, line) = (pose.stack, pose.name, pose.line);
+        let gallery = self.gallery(cx)?.read(cx);
+        let folders = gallery.folders()?;
+        let (stack, line) = (pose.stack, pose.line);
+        let name = pose.name.map(|name| {
+            if pose.stage != Stage::Home || !gallery.parts() {
+                return name;
+            }
+            let own = bar_name(folders.plan.view);
+            NamePlace {
+                at: own.at + pos(0., pose.top),
+                ..own
+            }
+        });
         let from = match pose.stage {
             Stage::Way => usize::from(pose.under),
             _ => 3,

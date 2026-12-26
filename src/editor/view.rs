@@ -983,11 +983,11 @@ impl Editor {
             && !self.opening()
     }
 
-    fn raised(&self, now: Instant, cx: &gpui::App) -> f32 {
+    fn raised(&self, cx: &gpui::App) -> f32 {
         if self.at_home() {
             1.
         } else {
-            self.browser.read(cx).travel(now)
+            self.browser.read(cx).risen()
         }
     }
 
@@ -1055,13 +1055,15 @@ impl Render for Editor {
         let view = window.viewport_size();
         self.foresee_ends(cx);
         self.advance_library(view, now, window, cx);
-        let gallery = self.gallery_layer(view, now, window, cx);
         let browser = self.browser_layer(view, now, window, cx);
-        let files = self.browser.read(cx).travel(now) > 0.;
-        let raised = self.raised(now, cx);
+        let gallery = self.gallery_layer(view, now, window, cx);
+        let front = self.gallery.as_ref();
+        let front = front.and_then(|gallery| gallery.read(cx).front());
+        let files = self.browser.read(cx).risen() > 0.;
+        let raised = self.raised(cx);
         let panel = self.advance_panel(now, window, cx);
         let faced = self.ask_faces(panel > 0. || self.panel_up());
-        let hidden = raised >= 1. || self.library_travel(now) >= 1.;
+        let hidden = self.at_home() || self.library_travel(now) >= 1.;
         let covered = hidden || panel >= 1.;
         let travels = self.advance_view(view, now);
         let opened = self.viewport.size().is_none();
@@ -1082,7 +1084,10 @@ impl Render for Editor {
             self.update_hover();
         }
         self.follow_look(opened || framed, cx);
-        let viewport = Bounds::new(Pos::default(), view);
+        let mut viewport = Bounds::new(Pos::default(), view);
+        if let Some(roof) = self.browser.read(cx).roof(view) {
+            viewport.size.height = viewport.size.height.min(px(roof));
+        }
         let flies = self.fly(now);
         if flies && !self.aloft() {
             self.update_hover();
@@ -1339,6 +1344,7 @@ impl Render for Editor {
             .children(library)
             .children(gallery)
             .children(browser)
+            .children(front)
             .when(self.stays() && !files, |s| {
                 s.children(self.leave_button(now, cx))
             })

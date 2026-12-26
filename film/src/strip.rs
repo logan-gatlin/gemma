@@ -1,5 +1,7 @@
 use crate::reader::Reader;
-use std::{io::Write, path::Path, process::exit};
+use std::{io::Write, path::Path, process::exit, time::Duration};
+
+const PATIENCE: Duration = Duration::from_secs(20);
 
 type Show = fn(&Path, [i32; 2]) -> Result<(), String>;
 
@@ -18,6 +20,10 @@ fn say(bytes: &[u8]) -> Result<(), String> {
 }
 
 pub fn still(path: &Path, [width, height]: [i32; 2]) -> Result<(), String> {
+    std::thread::spawn(|| {
+        std::thread::sleep(PATIENCE);
+        exit(1)
+    });
     let mut reader = Reader::open(path)?;
     let (_, _, picture) = reader.next().ok_or("This film has no pictures.")?;
     let facts = &reader.facts;

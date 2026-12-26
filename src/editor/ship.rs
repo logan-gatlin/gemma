@@ -96,7 +96,7 @@ impl Editor {
                 return Err(Failure::Other(reason.into()));
             }
             if !replace && path.exists() {
-                return Err(Failure::Exists(path));
+                return Err(Failure::exists(path));
             }
             let folder = path.parent().unwrap_or(Path::new("/"));
             let writable = blank(folder).map(drop);

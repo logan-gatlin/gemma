@@ -13,7 +13,7 @@ use crate::editor::{
 use gemma::words;
 use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent};
 use serde_json::json;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use url::Url;
 
 const ABREAST: usize = 4;
@@ -35,7 +35,7 @@ struct Item {
 
 impl Haul {
     fn of(paths: Vec<PathBuf>) -> Self {
-        let look = |path: &PathBuf| path.metadata().map(|found| found.is_dir()).ok();
+        let look = |path: &Path| path.metadata().map(|found| found.is_dir()).ok();
         let seen = each(paths.clone(), PATIENCE, look, || true);
         let known = paths.iter().cloned().zip(seen);
         let files: Vec<_> = known.map(|(path, seen)| Some((path, seen??))).collect();
@@ -195,7 +195,7 @@ impl Editor {
             && self.drag.is_none()
             && self.wire_source.is_none()
             && self.film.is_none()
-            && self.raised(Instant::now(), cx) == 0.
+            && self.raised(cx) == 0.
     }
 
     pub(in crate::editor) fn brings_project(&self) -> bool {

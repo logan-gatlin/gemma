@@ -427,7 +427,7 @@ impl Export {
         }
         recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
         let warned = plan.warned();
-        let made = recorder.develop(&self.file, self.taken);
+        let made = recorder.develop(&self.file, self.taken.clone());
         let (file, sound) = made.map_err(|error| refused(&self.file, error))?;
         Ok((file, sound, warned))
     }
@@ -496,7 +496,7 @@ impl Export {
             };
         }
         let file = self.shot(frame);
-        let made = saving::develop(&picture, &file, self.taken);
+        let made = saving::develop(&picture, &file, self.taken.clone());
         made.map(drop).map_err(|error| refused(&file, error.into()))
     }
 }
@@ -586,7 +586,7 @@ mod tests {
                 process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
                 return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
             let (folder, mut job) = job(&[("paint", paint)]);
-            (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken);
+            (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
             let made = job.export(&Interrupt::default(), None);
             let said = made.map_or_else(|error| error.to_string(), |done| done.said());
             let told = match taken {

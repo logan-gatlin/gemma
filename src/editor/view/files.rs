@@ -15,8 +15,9 @@ use super::{
     *,
 };
 pub(in crate::editor) use browser::Browser;
-use browser::{BrowserEvent, Start, Wish};
+use browser::{Berth, BrowserEvent, Start, Wish};
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
+pub(super) use field::UNREADABLE;
 pub(in crate::editor) use flow::{Command, Errand, Stakes};
 use flow::{Exit, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
 use flow::{Next, Question, Step, Way};
@@ -28,7 +29,6 @@ use gpui_component::input::InputState;
 pub(in crate::editor) use poster::margin;
 use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::CEL;
-use wall::SEARCH;
 
 const SAID: Duration = Duration::from_secs(2);
 const APART: f32 = 8.;
@@ -471,16 +471,27 @@ impl FileBar {
         let rolls = film.map(|name| format!("{name} is not finished and would be lost."));
         let mut stay = "Cancel";
         let (title, notes, agree) = match question {
-            Question::Replace(path) if *path == self.status.path => (
+            Question::Replace { path, .. } if *path == self.status.path => (
                 format!("Replace {present}?"),
                 vec![FOREIGN.into()],
                 "Replace",
             ),
-            Question::Replace(path) => (
-                format!("Replace {}?", names::known(path)),
-                vec![format!("There is already a {thing} with this name.")],
-                "Replace",
-            ),
+            Question::Replace {
+                path, link, again, ..
+            } => {
+                let there = match link {
+                    Some(link) => {
+                        let place = names::full(path, user_folder().as_deref());
+                        format!("{link} leads to {place}.")
+                    }
+                    None if *again => {
+                        format!("The {thing} with this name has changed in the meantime.")
+                    }
+                    None => format!("There is already a {thing} with this name."),
+                };
+                let title = format!("Replace {}?", names::known(path));
+                (title, vec![there], "Replace")
+            }
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";
                 let name = film.map_or("the film", |name| name);

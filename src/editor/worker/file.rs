@@ -10,7 +10,7 @@ use crate::editor::{
 };
 use futures::channel::mpsc as asynchronous;
 use gemma::{Graph, Project, project::moved};
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, Stamp};
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
@@ -472,7 +472,7 @@ impl Worker {
         code
     }
 
-    pub fn save_as(&mut self, path: PathBuf, replace: bool, layout: Layout) {
+    pub fn save_as(&mut self, path: PathBuf, replace: Option<Stamp>, layout: Layout) {
         let mut workspace = self.capture(layout);
         workspace.code = self.code();
         self.move_file(|file, notify| {

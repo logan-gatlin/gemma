@@ -4,7 +4,7 @@ use super::*;
 use crate::editor::{
     motion::{self, MOVE, QUICK, Slide},
     view::{
-        palette::{CREAM, LOW, PATCH},
+        palette::{INK, SKY, blend},
         pictures::{Likeness, Picture},
     },
 };
@@ -17,12 +17,10 @@ use grid::Grid;
 pub use grid::{Shape, Way};
 use std::{cell::Cell, ops::Range};
 
-pub const SEARCH: f32 = 460.;
 const BAR_INSET: f32 = 4.;
 const LINE: f32 = 36.;
 const GLIDE: u64 = 500;
 const RADIUS: f32 = 6.;
-const FRAME: f32 = 6.;
 
 #[derive(Clone, Default)]
 struct Reel(Rc<Cell<Turn>>);
@@ -159,7 +157,6 @@ pub struct Wall {
     pub origin: Pos,
     pub room: f32,
     pub scroll: Scroll,
-    pub marked: usize,
     pub pointer: Pos,
 }
 
@@ -167,19 +164,19 @@ impl Wall {
     pub fn new(shape: Shape) -> Self {
         Self {
             shape,
-            grid: Grid::new(shape, 0.),
+            grid: Grid::new(shape, 0., 0),
             origin: Pos::default(),
             room: 0.,
             scroll: Scroll::new(),
-            marked: 0,
             pointer: Pos::default(),
         }
     }
 
-    pub fn fit(&mut self, origin: Pos, view: gpui::Size<Pixels>) -> bool {
-        self.origin = origin;
-        self.room = f32::from(view.height - origin.y).max(0.);
-        let grid = Grid::new(self.shape, (view.width - origin.x).into());
+    pub fn fit(&mut self, area: Bounds<Pixels>, early: usize) -> bool {
+        self.origin = area.origin;
+        self.room = f32::from(area.size.height).max(0.);
+        let mut grid = Grid::new(self.shape, area.size.width.into(), early);
+        grid.foot = self.grid.foot;
         std::mem::replace(&mut self.grid, grid) != grid
     }
 
@@ -226,35 +223,10 @@ impl Wall {
     pub fn bar(&self, count: usize) -> Option<Div> {
         self.scroll.bar(self.most(count))
     }
-
-    pub fn ring(&self, pixels: f32, now: Instant) -> Div {
-        let whole = |v: f32| (v * pixels).round() / pixels;
-        let picture = self.grid.picture(self.marked);
-        ring(picture - pos(0., whole(self.scroll.at(now))))
-    }
 }
 
 pub fn arriving(since: Instant, now: Instant) -> bool {
     now < since + motion::span(QUICK)
-}
-
-fn ring(bounds: Bounds<Pixels>) -> Div {
-    let line = |inset: f32, width: f32, color: u32| {
-        div()
-            .absolute()
-            .inset(px(inset))
-            .rounded(px(RADIUS + FRAME - inset))
-            .border(px(width))
-            .border_color(rgb(color))
-    };
-    div()
-        .absolute()
-        .left(bounds.left() - px(FRAME))
-        .top(bounds.top() - px(FRAME))
-        .w(bounds.size.width + px(2. * FRAME))
-        .h(bounds.size.height + px(2. * FRAME))
-        .child(line(0., FRAME, PATCH))
-        .child(line(0., 3., CREAM))
 }
 
 pub fn print(
@@ -265,26 +237,18 @@ pub fn print(
     now: Instant,
 ) -> Div {
     let likeness = known.and_then(|(likeness, since)| Some((likeness?, since)));
-    let mat = likeness.and_then(|(likeness, _)| likeness.mat());
-    let drawn = matches!(likeness, Some((Likeness::Picture(_), _)));
     let print = |picture: &Picture| {
         let extent = |v: u32| px(v as f32 * scale);
-        let (width, height) = (extent(picture.extent.0), extent(picture.extent.1));
-        let slack = |room: Pixels, own: Pixels| {
-            let half = f32::from(room - own) / 2.;
-            px((half / scale).floor().max(0.) * scale)
-        };
-        let (x, y) = (
-            slack(bounds.size.width, width),
-            slack(bounds.size.height, height),
-        );
+        let high = extent(picture.extent.1);
+        let low = f32::from(bounds.size.height - high) / scale;
         image(&picture.image)
             .absolute()
-            .left(x)
-            .top(y)
-            .w(width)
-            .h(height)
-            .when(x == px(0.) && y == px(0.), |s| s.rounded(px(RADIUS)))
+            .left_0()
+            .top(px(low.round().max(0.) * scale))
+            .w(extent(picture.extent.0))
+            .h(high)
+            .rounded(px(RADIUS))
+            .when_some(picture.mat, |s, mat| s.bg(rgb(mat)))
     };
     let shown = |(likeness, since): (&Likeness, Instant)| {
         let shown = match likeness {
@@ -295,9 +259,11 @@ pub fn print(
             .absolute()
             .inset_0()
             .overflow_hidden()
+            .rounded(px(RADIUS))
             .opacity(Slide::new(0., 1., motion::span(QUICK), since).at(now))
             .child(shown)
     };
+    let drawn = matches!(likeness, Some((Likeness::Picture(_), _)));
     div()
         .absolute()
         .left(bounds.left())
@@ -305,8 +271,7 @@ pub fn print(
         .w(bounds.size.width)
         .h(bounds.size.height)
         .rounded(px(RADIUS))
-        .shadow(cast(LOW))
-        .bg(rgb(mat.unwrap_or(PATCH)))
+        .when(!drawn, |s| s.bg(rgb(blend(SKY, INK, 0.1))))
         .when(known.is_some() && !drawn, |s| s.child(empty()))
         .children(likeness.map(shown))
 }
@@ -340,14 +305,4 @@ pub fn keys<T: 'static>(
                 .capture_action::<input::MoveHome>(on(cx, go, Way::First))
                 .capture_action::<input::MoveEnd>(on(cx, go, Way::Last))
         })
-}
-
-pub fn nothing(room: f32) -> Div {
-    column()
-        .absolute()
-        .top(px(room * 0.3))
-        .left_0()
-        .right_0()
-        .items_center()
-        .gap(px(14.))
 }

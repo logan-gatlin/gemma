@@ -12,12 +12,6 @@ use gpui_component::{
 };
 
 impl Editor {
-    pub(super) fn line_width(&self, text: &str, size: f32, weight: FontWeight) -> f32 {
-        let mut font = gpui::font(fonts::TEXT);
-        font.weight = weight;
-        self.typography.line(text, size, font).into()
-    }
-
     pub fn dress(cx: &mut App) {
         Theme::change(ThemeMode::Dark, None, cx);
         Theme::update(cx, |theme| {

@@ -5,7 +5,7 @@ use super::{
     disk::{Seen, blank, pace, rights, same_file},
     display::{Display, Widget},
     document::Document,
-    files::Failure,
+    files::{Failure, replaces},
     panel::Panel,
     placement::Seat,
     pos,
@@ -17,7 +17,7 @@ use gemma::{
     Endpoint, Form, Graph, LEAVING, Node, NodeGroup, Sheet, Spot, Values, View, project,
     words::misread,
 };
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, Stamp, system};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde_json::Value;
 use std::{
@@ -1000,14 +1000,14 @@ impl Store {
     pub fn create(
         &self,
         path: PathBuf,
-        replace: bool,
+        replace: Option<Stamp>,
         workspace: Workspace,
         active: PathBuf,
         loaded: bool,
         notify: impl Fn(Event) + Send + 'static,
     ) -> Self {
         self.follow(notify, move |present| {
-            create(&path, replace, workspace, &active, loaded, present)
+            create(&path, replace.as_ref(), workspace, &active, loaded, present)
         })
     }
 
@@ -1251,25 +1251,19 @@ fn rename(
 
 fn create(
     chosen: &Path,
-    replace: bool,
+    agreed: Option<&Stamp>,
     mut workspace: Workspace,
     active: &Path,
     loaded: bool,
     present: &Shared,
 ) -> Result<Created, Failure> {
-    let broken = |e: io::Error| match e.kind() {
-        io::ErrorKind::PermissionDenied => {
-            Failure::Other("You may not write in this folder.".into())
-        }
-        _ => Failure::Other(e.to_string()),
-    };
     let revision = |json: String| Revision {
         contents: Ok(Some(json.into())),
         ..Revision::first()
     };
     if let Some(root) = &workspace.project
         && home::portable(root)
-        && let Some((place, file)) = home::claimed(chosen).map_err(broken)?
+        && let Some((place, file)) = home::claimed(chosen)?
     {
         let root = root.clone();
         workspace.project = None;
@@ -1280,7 +1274,7 @@ fn create(
             readable(Workspace::parse(json.as_bytes()).map(drop))?;
             Ok(json)
         });
-        let (path, json) = copied.map_err(broken)?;
+        let (path, json) = copied?;
         let moves = Some(root).zip(folder(&path));
         present.leave();
         present.settle();
@@ -1292,32 +1286,18 @@ fn create(
             revision: revision(json),
         });
     }
-    let mut path = place(chosen).map_err(broken)?;
-    let named = path == active
-        || path.is_dir()
-        || (chosen.extension()).is_some_and(|ending| ending.eq_ignore_ascii_case("json"));
-    if !named {
-        let mut name = chosen.as_os_str().to_owned();
-        name.push(".json");
-        path = place(Path::new(&name)).map_err(broken)?;
+    let path = place(chosen)?;
+    if !loaded && path.is_file() && same_file(&path, active) {
+        return Err(Failure::Other(UNLOADED.into()));
     }
-    let replace = replace && named;
-    let old = match fs::metadata(&path) {
-        Ok(data) if data.is_dir() => return Err(Failure::Other("This is a folder.".into())),
-        Ok(_) if !loaded && same_file(&path, active) => {
-            return Err(Failure::Other(UNLOADED.into()));
-        }
-        Ok(_) if !replace => return Err(Failure::Exists(path)),
-        Ok(_) => Some(rights(&path).map_err(broken)?),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => None,
-        Err(e) => return Err(broken(e)),
-    };
-    let replace = replace && old.is_some();
+    let old = replaces(&path, agreed)?
+        .then(|| rights(&path))
+        .transpose()?;
     let near = Paths::around(&path);
     let far = |root: &PathBuf| near.as_ref() != Some(root) && root.to_str().is_some();
     workspace.project = workspace.project.filter(far);
     let json = workspace.text();
-    let write = || {
+    let write = || -> Result<_, Failure> {
         readable(Workspace::parse(json.as_bytes()).map(drop))?;
         let mut file = blank(path.parent().unwrap())?;
         file.as_file_mut().write_all(json.as_bytes())?;
@@ -1327,21 +1307,22 @@ fn create(
         file.as_file().sync_all()?;
         Ok(file)
     };
-    let file = write().map_err(broken)?;
+    let file = write()?;
     let turn = (path == active).then(|| present.replacing.lock().unwrap());
-    if !replace {
+    let replaces = replaces(&path, agreed)?;
+    if !replaces {
         match fs::File::create_new(&path) {
             Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(Failure::Exists(path));
+                return Err(Failure::exists(path));
             }
-            result => result.map_err(broken)?,
+            result => result?,
         };
     }
     if let Err(error) = system::persist(file, &path) {
-        if !replace {
+        if !replaces {
             let _ = fs::remove_file(&path);
         }
-        return Err(broken(error.error));
+        return Err(error.error.into());
     }
     present.leave();
     drop(turn);
@@ -1884,11 +1865,12 @@ mod tests {
             let turn = shared.replacing.lock().unwrap();
             thread::scope(|threads| {
                 let writer =
-                    threads.spawn(|| create(&path, true, with(2), &path, loaded, &shared).err());
+                    threads.spawn(|| create(&path, None, with(2), &path, loaded, &shared).err());
                 until(|| fs::read_dir(&root).unwrap().count() > 0);
                 fs::write(&path, "back").unwrap();
                 drop(turn);
-                assert_eq!(writer.join().unwrap(), Some(Failure::Exists(path.clone())));
+                let exists = Failure::exists(path.clone());
+                assert_eq!(writer.join().unwrap(), Some(exists));
             });
             assert_eq!(fs::read_to_string(&path).unwrap(), "back");
         }
@@ -1912,7 +1894,15 @@ mod tests {
                 });
                 start.wait();
                 (0..round % 40 * 200).for_each(|_| std::hint::spin_loop());
-                assert!(create(&path, true, with(new), &path, true, &shared).is_ok());
+                let mut agreed = None;
+                while let Err(failure) =
+                    create(&path, agreed.as_ref(), with(new), &path, true, &shared)
+                {
+                    let Failure::Exists(_, there) = failure else {
+                        panic!("{failure:?}");
+                    };
+                    agreed = there;
+                }
             });
             assert_eq!(hz(&path), new, "round {round}");
         }

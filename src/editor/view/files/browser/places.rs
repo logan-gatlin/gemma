@@ -53,7 +53,15 @@ pub fn find(kind: &str) -> Vec<Vec<Place>> {
     let recent = projects::folders(kind).into_iter();
     let recent = recent.filter(|dir| mounted(dir) || is_folder(dir));
     let recent = recent.map(Place::new).filter(&mut fresh).collect();
+    if cfg!(unix) {
+        drives.push(named("Computer", "/".into()));
+    }
     vec![usual, recent, drives]
+}
+
+pub fn twins(places: &[Vec<Place>], place: &Place) -> bool {
+    let same = places.iter().flatten().filter(|own| own.name == place.name);
+    same.count() > 1
 }
 
 pub fn around<'a>(places: &'a [Vec<Place>], folder: &Path) -> Option<&'a Place> {

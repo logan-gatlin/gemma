@@ -52,6 +52,31 @@ pub(super) struct Bar {
 }
 
 static OWN: Mutex<Option<fs::File>> = Mutex::new(None);
+static MET: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
+
+fn meet(path: &Path) -> PathBuf {
+    let real = path.real().unwrap_or_else(|_| path.to_owned());
+    let mut met = MET.lock().unwrap_or_else(PoisonError::into_inner);
+    met.insert(path.to_owned(), real.clone());
+    real
+}
+
+pub(super) fn met(path: &Path) -> Option<PathBuf> {
+    let met = MET.lock().unwrap_or_else(PoisonError::into_inner);
+    met.get(path).cloned()
+}
+
+pub(super) fn among(path: &Path, others: &[PathBuf]) -> Option<PathBuf> {
+    let real = met(path);
+    let is = |other: &&PathBuf| *other == path || real.is_some() && met(other) == real;
+    others.iter().find(is).cloned()
+}
+
+pub(super) fn settled(path: &Path, others: &[PathBuf]) -> Option<PathBuf> {
+    let unmet = |path: &Path| met(path).is_none();
+    let alone = others.is_empty() || !unmet(path) && !others.iter().any(|other| unmet(other));
+    among(path, others).or_else(|| alone.then(|| path.to_owned()))
+}
 
 impl Bar {
     pub fn last() -> Self {
@@ -63,7 +88,8 @@ impl Bar {
         };
         *OWN.lock().unwrap_or_else(PoisonError::into_inner) = Some(own);
         let Self { open, front } = bar;
-        let there = each(open.clone(), PATIENCE, |path| path.is_file(), || true);
+        let there = |path: &Path| path.is_file() && meet(path).is_file();
+        let there = each(open.clone(), PATIENCE, there, || true);
         let open = open.into_iter().zip(there);
         let open: Vec<_> = open
             .filter_map(|(path, there)| there?.then_some(path))
@@ -342,7 +368,7 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     let recent = recent.filter_map(|(path, there)| there?.then_some(path));
     let mut seen = HashSet::new();
     let mut new = |path: PathBuf| {
-        let real = path.real().unwrap_or_else(|_| path.clone());
+        let real = meet(&path);
         seen.insert(real.clone()).then_some((path, real))
     };
     let mut known: Vec<_> = recent.filter_map(&mut new).take(RECENT).collect();
@@ -418,10 +444,15 @@ fn origins(paths: &[&Path]) -> Vec<String> {
         .collect()
 }
 
-pub(super) fn matches(project: &Project, query: &str) -> bool {
-    let mut names: Vec<_> = (project.path.iter().rev().take(3))
+pub(super) fn matches(project: &Project, home: Option<&Path>, query: &str) -> bool {
+    let own = home.and_then(|home| project.path.strip_prefix(home).ok());
+    let own = own.unwrap_or(&project.path);
+    let own = own.parent().unwrap_or(own);
+    let mut names: Vec<_> = (own.iter().rev().take(2))
         .map(|part| part.to_string_lossy().to_lowercase())
         .collect();
+    let file = project.path.file_name().filter(|name| *name != USUAL);
+    names.extend(file.map(|name| name.to_string_lossy().to_lowercase()));
     names.push(project.title.to_lowercase());
     names.extend(project.origin.as_ref().map(|name| name.to_lowercase()));
     query
@@ -494,6 +525,7 @@ fn lasts(path: &Path) -> bool {
 }
 
 pub(super) fn visit(path: &Path) {
+    meet(path);
     if lasts(path)
         && let Some(list) = memory(PROJECTS)
     {
@@ -684,7 +716,7 @@ mod tests {
         let all = list(recent, vec![], vec![]);
         let origins: Vec<_> = all.iter().map(|p| p.origin.as_deref()).collect();
         assert_eq!(origins, [Some("may"), Some("june"), Some("july"), None]);
-        assert!(matches(&all[0], "MAY wheel") && !matches(&all[1], "may wheel"));
+        assert!(matches(&all[0], None, "MAY wheel") && !matches(&all[1], None, "may wheel"));
     }
 
     #[test]

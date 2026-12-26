@@ -1371,7 +1371,7 @@ impl Editor {
 
     pub(super) fn leave_button(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let bar = self.file_bar.read(cx);
-        let shown = self.library_travel(now).max(self.raised(now, cx));
+        let shown = self.library_travel(now).max(self.raised(cx));
         let open = self.picker.is_some() || bar.filing();
         let button = row()
             .absolute()

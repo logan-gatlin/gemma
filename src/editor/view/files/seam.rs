@@ -1,6 +1,6 @@
 use super::{browser::Goods, takes::free, *};
 use crate::editor::{
-    disk::is_folder,
+    disk::{Stamp, apart, is_folder, known_as},
     document,
     files::{Operation, Outcome},
     projects::{self, home},
@@ -84,20 +84,27 @@ impl Editor {
                 }
                 Request::Rename => {}
                 Request::Save => self.save_file(cx),
-                Request::SaveAs { path, .. }
-                    if tabs::is_open(&path, cx) && self.file() != Some(&*path) =>
-                {
-                    let reason = "This project is open in another tab.".into();
-                    self.file_bar.update(cx, |bar, cx| {
-                        bar.answer(Err(Failure::Other(reason)), window, cx);
+                Request::SaveAs { path, replace } => {
+                    let open = tabs::opened(cx).to_vec();
+                    let own = apart({
+                        let path = path.clone();
+                        move || known_as(path, open)
                     });
+                    cx.spawn_in(window, async move |this, cx| {
+                        let own = own.await.unwrap_or(path);
+                        let _ = this.update_in(cx, |this, window, cx| {
+                            this.save_unless_open(own, replace, window, cx);
+                        });
+                    })
+                    .detach();
                 }
-                Request::SaveAs { path, replace } => self.save_file_as(path, replace, cx),
                 Request::Export { path, replace } => match self.browser.read(cx).goods() {
                     Some(Goods::Program(parcel)) => {
-                        self.send_parcel(parcel, path, replace, window, cx);
+                        self.send_parcel(parcel, path, replace.is_some(), window, cx);
                     }
-                    Some(Goods::Page(web)) => self.put_web(web, path, replace, window, cx),
+                    Some(Goods::Page(web)) => {
+                        self.put_web(web, path, replace.is_some(), window, cx);
+                    }
                     None => {
                         let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
                         self.save_order(path, replace, seconds, window, cx);
@@ -106,6 +113,22 @@ impl Editor {
             },
         }
         cx.notify();
+    }
+
+    fn save_unless_open(
+        &mut self,
+        path: PathBuf,
+        replace: Option<Stamp>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.file() != Some(&*path) && tabs::opened(cx).contains(&path) {
+            let reason = "This project is open in another tab.".into();
+            return self.file_bar.update(cx, |bar, cx| {
+                bar.answer(Err(Failure::Other(reason)), window, cx);
+            });
+        }
+        self.save_file_as(path, replace, cx);
     }
 
     pub(in crate::editor::view) fn file_key(
@@ -176,7 +199,7 @@ impl Editor {
                     self.say(None, format!("The project is called {title} again."), cx);
                 }
                 Err(Failure::Other(reason)) => self.refuse(reason.clone()),
-                Err(Failure::Exists(_)) => {}
+                Err(Failure::Exists(..)) => {}
             }
         }
         if !renames || self.file_bar.read(cx).running() == Some(&Request::Rename) {
@@ -203,7 +226,7 @@ impl Editor {
         let answer = result.as_ref().map(drop).map_err(Clone::clone);
         let result = result.map_err(|failure| match failure {
             Failure::Other(reason) => Refusal::Other(reason),
-            Failure::Exists(path) => Refusal::Taken(projects::title(&path)),
+            Failure::Exists(path, _) => Refusal::Taken(projects::title(&path)),
         });
         cx.emit(TabEvent::Renamed(result, field));
         if self.file_bar.read(cx).running() == Some(&Request::Rename) {
@@ -280,8 +303,8 @@ impl Editor {
                         cards: vec![card.clone()],
                     });
                 }
-                BrowserEvent::NewFolder(folder, at) => {
-                    this.name_folder(folder.clone(), *at, window, cx);
+                BrowserEvent::NewFolder(folder, name, at) => {
+                    this.name_folder(folder.clone(), name, *at, window, cx);
                 }
             }
         })
@@ -367,23 +390,49 @@ impl Editor {
             browsing: bar.choosing(),
             faces: self.faces.clone(),
         };
-        if !stage.live && self.browser.read(cx).travel(now) <= 0. {
+        if !stage.live && self.browser.read(cx).stands().is_none() {
+            self.browser.update(cx, |browser, _| browser.rest());
             return None;
         }
+        let gallery = self.gallery.as_ref().map(|gallery| gallery.read(cx));
+        let berth = gallery.and_then(Gallery::berth);
+        let berth = berth.unwrap_or(Berth::below(view));
         let state = self.file_bar.update(cx, |bar, cx| {
             bar.flow.busy().then(|| bar.state(INK, cx)).flatten()
         });
-        let pixels = window.scale_factor();
         let browser = self.browser.clone();
         let (layer, moving) = browser.update(cx, |browser, cx| {
-            let moving = browser.advance(&stage);
-            let width = |text: &str| self.line_width(text, 13., FontWeight::NORMAL);
-            (browser.layer(&stage, state, pixels, &width, cx), moving)
+            let moving = browser.advance(&stage, berth, window);
+            (browser.layer(&stage, state, window, cx), moving)
         });
         if moving || !stage.live {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         layer
+    }
+
+    pub(in crate::editor) fn sink(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> Option<(Entity<Browser>, f32)> {
+        let edge = self.browser.read(cx).stands()?;
+        let new = Self::new_browser(window, cx);
+        Some((std::mem::replace(&mut self.browser, new), edge))
+    }
+
+    pub(in crate::editor) fn regain(
+        &mut self,
+        browser: Option<Entity<Browser>>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if let Some(browser) = browser {
+            browser.update(cx, |browser, cx| browser.resume(window, cx));
+            self.browser = browser;
+        } else if self.file_bar.read(cx).choosing() && self.browser.read(cx).stands().is_none() {
+            self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
+        }
     }
 
     pub(in crate::editor::view) fn browser_key(
@@ -421,7 +470,10 @@ impl Editor {
             faces: self.faces.clone(),
         };
         let renamed = self.renames_in_place().map(Path::to_owned);
+        let browser = self.browser.read(cx);
+        let lent = browser.stands().map(|_| browser.climb());
         Some(gallery.update(cx, |gallery, cx| {
+            gallery.lent = lent;
             if gallery.moving(now) {
                 cx.on_next_frame(window, |_, _, cx| cx.notify());
             }

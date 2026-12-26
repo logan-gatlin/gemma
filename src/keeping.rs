@@ -1,5 +1,5 @@
 use crate::editor::{self, blank, plain};
-use gemma_shared::stir;
+use gemma_shared::{Stamp, stir};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -13,16 +13,25 @@ const LEAST: u64 = 1 << 16;
 const MOST: u64 = 1 << 22;
 const QUICK: Duration = Duration::from_millis(250);
 
-#[derive(Clone, Copy, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub enum Taken {
     Replace,
+    Swap(Stamp),
     Refuse,
     Next,
 }
 
 impl Taken {
-    pub fn replaced(replace: bool) -> Self {
-        if replace { Self::Replace } else { Self::Refuse }
+    pub fn agreed(old: Option<Stamp>) -> Self {
+        old.map_or(Self::Refuse, Self::Swap)
+    }
+
+    fn replaces(&self, goal: &Path) -> bool {
+        match self {
+            Self::Replace => true,
+            Self::Swap(old) => Stamp::of(goal).as_ref() == Some(old),
+            Self::Refuse | Self::Next => false,
+        }
     }
 }
 
@@ -63,7 +72,7 @@ pub fn put(made: &Path, goal: &Path, taken: Taken) -> io::Result<PathBuf> {
     let mut number = 1;
     loop {
         let place = numbered(goal, number);
-        match settle(made, &place, taken == Taken::Replace) {
+        match settle(made, &place, taken.replaces(goal)) {
             Ok(()) => return Ok(place),
             Err(error) if taken != Taken::Next || error.kind() != io::ErrorKind::AlreadyExists => {
                 return Err(plain(error));
@@ -123,4 +132,21 @@ pub fn told(kept: &Path, goal: &Path) -> String {
         }
     });
     format!("saved as {name}{place}.")
+}
+
+#[cfg(test)]
+#[test]
+fn only_the_file_that_someone_gave_up_is_replaced() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let [made, goal] = ["made", "goal"].map(|name| folder.path().join(name));
+    fs::write(&made, "new").unwrap();
+    fs::write(&goal, "old").unwrap();
+    let agreed = Taken::agreed(Stamp::of(&goal));
+    fs::write(&goal, "another").unwrap();
+    let error = put(&made, &goal, agreed).unwrap_err();
+    assert_eq!(error.kind(), io::ErrorKind::AlreadyExists);
+    assert_eq!(fs::read_to_string(&goal).unwrap(), "another");
+    let agreed = Taken::agreed(Stamp::of(&goal));
+    assert_eq!(put(&made, &goal, agreed).unwrap(), goal);
+    assert_eq!(fs::read_to_string(&goal).unwrap(), "new");
 }
