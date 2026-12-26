@@ -1,5 +1,5 @@
 import { color, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 
 const code = `const light = vec3f(0.2126, 0.7152, 0.0722);
 fn tint(color: vec3f) -> vec3f {

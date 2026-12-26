@@ -862,6 +862,35 @@ async fn a_mesh_that_no_face_reads_is_not_worked_out() {
 }
 
 #[tokio::test]
+async fn a_face_takes_places_that_are_still_on_the_graphics_card() {
+    if !common::graphics() {
+        return;
+    }
+    let mut engine = editor();
+    let source = "
+        import { computeColumns } from 'ROOT/libraries/graphics/pass.ts';
+        import { withoutGaps } from 'ROOT/libraries/scene/places.ts';
+        const kinds = { position: vector(3) }, code = `@group(0) @binding(1) var<storage, read_write> position: array<f32>;
+            @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = 1; }`;
+        export default {
+            outputs: { places: points(kinds) },
+            execute: () => ({ places: createPoints(kinds, computeColumns({ code, groups: 1, columns: { position: 9 } }), 3) }),
+            display: ({ outputs }) => [ui.field(gp.text(withoutGaps(outputs.places).length + ' places'))],
+        };";
+    let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("n", source).await.unwrap();
+    let mut live = engine.live(&single("n")).unwrap();
+    live.step().unwrap();
+    let mut presenter = gemma::Presenter::default();
+    let frame = arrived(&mut live, &mut presenter, &["n".into()]);
+    let shown = common::face(&frame, "n").to_string();
+    assert!(
+        shown.contains("3 places") && frame.errors.is_empty(),
+        "{shown}"
+    );
+}
+
+#[tokio::test]
 async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
     let mut engine = editor();
     for (kind, source) in [

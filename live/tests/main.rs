@@ -21,7 +21,7 @@ const TELLER: &str = "export default {
     },
 };";
 
-const PAPER: &str = "import { pass } from 'ROOT/graphics/index.js';
+const PAPER: &str = "import { pass } from 'ROOT/graphics/index.ts';
 export default {
     config: { number: 0 }, outputs: { image: texture() },
     execute: ({ config: { number } }) => ({ image: pass({ size: [64, 16], inputs: { number }, code: `fn draw(at: vec2f) -> vec4f {

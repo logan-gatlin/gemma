@@ -1,6 +1,6 @@
 import { glance, gp, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
-import { alike, compute, toneOf } from "./pass.js";
-import { pass } from "./shading.js";
+import { alike, compute, toneOf } from "./pass.ts";
+import { pass } from "./shading.ts";
 
 const shrink = level => `fn level(at: vec2f) -> f32 {
   let c = textureSampleLevel(image, smoothly, at / vec2f(textureDimensions(image)), 0.0);

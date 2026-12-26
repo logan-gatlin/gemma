@@ -13,13 +13,13 @@ use std::{
 };
 
 const FLAT: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
         execute: ({ config: { color, size } }) => color && ({ image: pass({ size, inputs: { color }, code: 'fn draw(at: vec2f) -> vec4f { return color; }' }) }),
     };";
 const SUM: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
         execute({ inputs: { a, b } }) {
@@ -28,7 +28,7 @@ const SUM: &str = "
         },
     };";
 const SCALE: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
         execute({ config: { factor }, inputs: { image } }) {
@@ -38,7 +38,7 @@ const SCALE: &str = "
         },
     };";
 const KINDS: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     const code = `fn draw(at: vec2f) -> vec4f {
         let seen = array(factor, select(0.0, 1.0, on), way.y, row[rowCount - 1], spots[1].z, look(none, at).a, fromMiddle(at).x, look(white, at).a,
             empty[0].z + f32(emptyCount), dot(bare[0], at) + f32(bareCount));
@@ -81,8 +81,8 @@ const ANSWERS: &str = "export default {
     },
 };";
 const TRAIL: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
-    import { budget } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 16 * 1024 * 1024;
     export default {
         remembers: true, everyTick: true, outputs: { image: texture(), taken: number() },
@@ -94,8 +94,8 @@ const TRAIL: &str = "
     };";
 const STAGE: &str = "
     import { transforms } from '@gemma/core';
-    import { sceneShape } from 'ROOT/libraries/scene/shapes.js';
-    import { createCamera } from 'ROOT/libraries/scene/view.js';
+    import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
+    import { createCamera } from 'ROOT/libraries/scene/view.ts';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
@@ -109,9 +109,9 @@ const STAGE: &str = "
         },
     };";
 const CROWD: &str = "
-    import { copied } from 'ROOT/libraries/scene/copies.js';
-    import { sceneShape } from 'ROOT/libraries/scene/shapes.js';
-    import { createCamera } from 'ROOT/libraries/scene/view.js';
+    import { copied } from 'ROOT/libraries/scene/copies.ts';
+    import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
+    import { createCamera } from 'ROOT/libraries/scene/view.ts';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
     let square;
@@ -125,7 +125,7 @@ const CROWD: &str = "
         },
     };";
 const VIEW: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     const swapped = image => pass({ size: image, inputs: { image }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }' });
     const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
     export default {
@@ -155,15 +155,15 @@ const NARROW: &str = "
     texture.destroy = function () { large.delete(this); destroy.call(this); };";
 const DOOR: &str = "
     const name = Symbol.for('gemma.connect'), connect = globalThis[name];
-    globalThis[name] = url => connect(String(url).endsWith('/pass-worker.js') ? 'file://DIR/worker.js' : url);";
+    globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? 'file://DIR/worker.js' : url);";
 const PHOTO: &str = "export default {
     outputs: { image: texture() },
     execute: () => ({ image: createTexture({ width: 1024, height: 1024 }, Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255)) }),
 };";
 const TURNS: &str = "
     import 'DIR/door.js';
-    import { pass } from 'ROOT/libraries/graphics/index.js';
-    import { budget } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 40 * 1024 * 1024;
     const code = 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }';
     export default {
@@ -174,8 +174,8 @@ const TURNS: &str = "
 const AGAIN: &str = "
     import 'DIR/door.js';
     import { writeFileSync } from 'node:fs';
-    import { pass } from 'ROOT/libraries/graphics/index.js';
-    import { pictureOf } from 'ROOT/libraries/graphics/pass.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { pictureOf } from 'ROOT/libraries/graphics/pass.ts';
     export default {
         outputs: { text: string() },
         execute() {
@@ -194,7 +194,7 @@ const READER: &str = "export default {
     async execute({ inputs: { image } }) { return { text: readBuffer(image).slice(0, 4).join() }; },
 };";
 const SWELL: &str = "
-    import { columnOf, computeColumns } from 'ROOT/libraries/graphics/pass.js';
+    import { columnOf, computeColumns } from 'ROOT/libraries/graphics/pass.ts';
     const code = `@group(0) @binding(1) var<storage, read> old: array<f32>;
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
@@ -213,7 +213,7 @@ const POINTS: &str = "export default {
     async execute({ inputs: { mesh, dots } }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
 };";
 const TORN: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         outputs: { image: texture() },
         execute: () => ({ image: pass({ size: [4, 2], code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),
@@ -270,7 +270,7 @@ const BLURS: &str = "
     };";
 
 const HEAP: &str = "
-    import { budget, drawn, onTheirWay } from 'ROOT/libraries/graphics/pass.js';
+    import { budget, drawn, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 1 << 30;
     const heap = [0, 1, 2].map(n => createTexture({ width: 2000, height: 1500 }, new Uint8Array(12e6).fill(n)));
     export default {
@@ -711,7 +711,7 @@ impl Narrow {
             text.replace("ROOT", env!("CARGO_MANIFEST_DIR"))
                 .replace("DIR", folder.path().to_str().unwrap())
         };
-        let worker = "import './narrow.js'; import 'ROOT/libraries/graphics/pass-worker.js';";
+        let worker = "import './narrow.js'; import 'ROOT/libraries/graphics/pass-worker.ts';";
         for (name, text) in [("narrow", NARROW), ("door", DOOR), ("worker", worker)] {
             let file = folder.path().join(name).with_extension("js");
             write(file, whole(text)).unwrap();
@@ -869,7 +869,7 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
         return;
     };
     let drift = "
-        import { pass } from 'ROOT/libraries/graphics/index.js';
+        import { pass } from 'ROOT/libraries/graphics/index.ts';
         export default {
             everyTick: true, outputs: { image: texture() },
             execute: ({ tick }) => ({ image: pass({ size: [64, 64], inputs: { tick }, code: 'fn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }' }) }),

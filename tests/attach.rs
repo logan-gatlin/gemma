@@ -17,15 +17,15 @@ fn close(a: Vec3, b: Vec3, tolerance: f64) {
 }
 
 const TOOLS: &str = r#"
-    import * as d from "ROOT/libraries/graphics/index.js";
+    import * as d from "ROOT/libraries/graphics/index.ts";
     import { transforms } from "@gemma/core";
-    import { surfacePoints } from "ROOT/libraries/scene/surface.js";
-    import { surfaceOf } from "ROOT/libraries/scene/primitives.js";
+    import { surfacePoints } from "ROOT/libraries/scene/surface.ts";
+    import { surfaceOf } from "ROOT/libraries/scene/primitives.ts";
     import pinned from "PINNED";
-    import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.js";
-    import { chain, mapped, still } from "ROOT/libraries/graphics/drawing.js";
-    import { pixels } from "ROOT/libraries/graphics/picture.js";
-    import { net, unfold } from "ROOT/libraries/scene/unfolding.js";
+    import { at, locate, pieces, plan, pose, spread } from "ROOT/libraries/scene/attachment.ts";
+    import { chain, mapped, still } from "ROOT/libraries/graphics/drawing.ts";
+    import { pixels } from "ROOT/libraries/graphics/picture.ts";
+    import { net, unfold } from "ROOT/libraries/scene/unfolding.ts";
     const { abs, floor, hypot, max, min } = Math;
     const solid = ({ shape = "Box", width = 1, height = 1, depth = 1, divisions = shape === "Sphere" ? 32 : 4 } = {}) => {
         const mesh = surfaceOf(shape, [width, height, shape === "Plane" ? 0 : depth], divisions);

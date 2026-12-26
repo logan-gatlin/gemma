@@ -1,5 +1,5 @@
 import { createTexture, endings, input, instruments, output, string, texture, ui } from "@gemma/core";
-import { readImage } from "./image-file.js";
+import { readImage } from "./image-file.ts";
 
 const height = 148;
 const kinds = { filters: [["Images", endings.Images]] };

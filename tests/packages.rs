@@ -270,7 +270,7 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
         &root,
         "nodes/probe.js",
         r#"import { cameraShape, project, unproject } from "@gemma/scene";
-           import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.js";
+           import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.ts";
            export default {
                outputs: { found: boolean() },
                execute: () => ({
@@ -294,11 +294,11 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         &root,
         "nodes/names.js",
         r#"
-        import { array, number, readBuffer, string } from "@gemma/core";
-        import { arrange, element } from "@gemma/scene/layouts.js";
+        import { array, number, readBuffer, string, struct } from "@gemma/core";
+        import { arrange, fields } from "@gemma/scene/layouts.ts";
         const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
-            inputs: { elements: array(element) },
+            inputs: { elements: array(struct(fields, "place")) },
             outputs: { names: array(string()), first: array(number()) },
             execute: ({ inputs }) => ({
                 names: inputs.elements.map(({ id }) => id),

@@ -428,7 +428,7 @@ async fn a_text_without_ink_has_no_elements_and_a_missing_one_no_result() {
 async fn a_range_picks_letters_words_or_lines() {
     let mut engine = library("pick-text").await;
     let pieces = format!(
-        "import {{ cut, typeset }} from '{}/libraries/graphics/index.js';
+        "import {{ cut, typeset }} from '{}/libraries/graphics/index.ts';
         export default {{ config: {{ unit: '' }}, outputs: {{ pieces: any() }}, execute({{ config: {{ unit }} }}) {{
             const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
             return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};

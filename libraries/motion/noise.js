@@ -1,5 +1,5 @@
 import { clamp, input, instruments, literal, number, output, ui, union } from "@gemma/core";
-import { place, positionOf } from "./elements.js";
+import { place, positionOf } from "./elements.ts";
 import { bent, draw } from "./follow.js";
 import { level, smallest, startOf, terrain } from "./terrain.js";
 import { perlin } from "./perlin.js";

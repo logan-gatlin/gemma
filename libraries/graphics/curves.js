@@ -1,7 +1,7 @@
 import { array, choice, clamp, gp, input, instruments, integer, mediaError, output, texture, ui, vector } from "@gemma/core";
-import { pin } from "./board.js";
-import { holdsNumbers, toneOf } from "./pass.js";
-import { pass, shaded } from "./shading.js";
+import { pin } from "./board.ts";
+import { holdsNumbers, toneOf } from "./pass.ts";
+import { pass, shaded } from "./shading.ts";
 import { histogram, skyline } from "./tones.js";
 
 const { abs, hypot, max, min } = Math;

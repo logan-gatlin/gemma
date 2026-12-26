@@ -1,8 +1,8 @@
 import { clamp, glance, gp, input, instruments, number, output, texture, ui } from "@gemma/core";
-import { pin } from "./board.js";
-import { budget, paintedOf } from "./pass.js";
-import { layered } from "./resample.js";
-import { pass } from "./shading.js";
+import { pin } from "./board.ts";
+import { budget, paintedOf } from "./pass.ts";
+import { layered } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const { ceil, floor, hypot, log, max, min } = Math;
 const most = 120, group = 14;

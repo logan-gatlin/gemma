@@ -1,7 +1,7 @@
 import { choice, clamp, input, number, output, texture, ui } from "@gemma/core";
 import { monitors } from "./monitor.js";
 import { laid } from "./pixels.js";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 
 const painted = name => `front.a * back.a * ${name}(front.rgb / max(front.a, 1e-5), back.rgb / max(back.a, 1e-5))`;
 const blends = {

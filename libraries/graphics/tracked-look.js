@@ -1,5 +1,5 @@
 import { clamp, light } from "@gemma/core";
-import { columnOf } from "./pass.js";
+import { columnOf } from "./pass.ts";
 
 const { ceil, cos, max, min, sin } = Math, slack = 0.2;
 const bytes = Uint8Array.from({ length: 256 }, (_, n) => n);

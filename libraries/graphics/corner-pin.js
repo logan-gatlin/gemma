@@ -1,7 +1,7 @@
 import { array, gp, input, instruments, integer, output, texture, ui, vector, vectors } from "@gemma/core";
-import { clip, pin } from "./board.js";
-import { copies, layered, scaled } from "./resample.js";
-import { pass } from "./shading.js";
+import { clip, pin } from "./board.ts";
+import { copies, layered, scaled } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const code = count => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
   let p = vec3f(at - 0.5 * size, 1);

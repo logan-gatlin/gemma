@@ -17,7 +17,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let balls = format!("export {{ default }} from '{ROOT}/tests/fixtures/balls.js';");
     engine.register("balls", balls).await.unwrap();
     let view = format!(
-        "import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.js';
+        "import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.ts';
         export default {{
             inputs: {{ lens: input(lensShape, null, '', {{ role: 'optional' }}) }},
             config: {{ ...stand, ...optics, projection: 'Perspective' }}, outputs: {{ camera: cameraShape }},
@@ -186,7 +186,7 @@ async fn the_matrix_the_inverse_and_the_projection_are_one_camera() {
           }
           return { checked, worst };
         } };"#;
-    let source = source.replace("VIEW", &format!("{ROOT}/libraries/scene/view.js"));
+    let source = source.replace("VIEW", &format!("{ROOT}/libraries/scene/view.ts"));
     engine.register("probe", source).await.unwrap();
     let result = engine
         .execute("probe", &Values::new(), &Values::new())

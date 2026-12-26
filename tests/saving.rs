@@ -16,7 +16,7 @@ const PAINT: &str =
     for (let i = 0; i < 288; i++) data[4 * i] = tick % 256 / 255, data[4 * i + 1] = 4.5;
     return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
 } }";
-const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.js';
+const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.ts';
 export default { outputs: { image: texture(16, 16) }, execute: () => ({
     image: pass({ size: [16, 16], code: `fn draw(at: vec2f) -> vec4f {
         return select(vec4f(0.5, 0, 0, 0.5), vec4f(0, 0.2159, 1, 1), at.x > 8.0);

@@ -1,7 +1,7 @@
 import { clamp, color, gp, input, instruments, mediaError, number, output, texture, ui, variadic } from "@gemma/core";
-import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsRule } from "./stops.js";
-import { toneOf } from "./pass.js";
-import { pass } from "./shading.js";
+import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsRule } from "./stops.ts";
+import { toneOf } from "./pass.ts";
+import { pass } from "./shading.ts";
 import { bars, histogram } from "./tones.js";
 
 const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {

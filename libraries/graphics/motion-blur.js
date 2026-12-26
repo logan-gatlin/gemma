@@ -1,5 +1,5 @@
 import { gp, input, instruments, number, output, texture, ui, union, vector, vectors } from "@gemma/core";
-import { hub, pin } from "./board.js";
+import { hub, pin } from "./board.ts";
 import { lever, middle } from "./ring.js";
 import { smearer } from "./smear.js";
 import { stream } from "./stream.js";

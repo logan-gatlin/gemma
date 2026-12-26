@@ -1,0 +1,110 @@
+import { input, light, memo, node, output, plural, ui, type Mesh, type Picture } from "@gemma/core";
+import { columnOf, computeColumns, pack, type Data, type Settings } from "@gemma/graphics/pass.ts";
+import { feed, language, row, startsOf, type Program } from "@gemma/graphics/program.ts";
+import { grainOf, moved, originOf, outOf } from "./moved.ts";
+import { look, real, threeOf } from "./on-card.ts";
+import { geometry } from "./shapes.ts";
+
+const initial = `input amount: f32 = 10, -100 to 100, "How far each point is pushed outward.";
+fn place(v: Vertex) -> vec3f {
+  let push = amount * v.normal;
+  return v.position + push;
+}`;
+const { program, judge, page } = language({
+  taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { pictures: 14, lists: 2 },
+  place: i => `@group(0) @binding(${i + 2})`,
+  tools: `${look}
+struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32 }`,
+  words: [["v.position", "A point of the mesh"], ["v.normal", "The way out of the surface"], ["v.out", "One way for all faces that meet there, so that they stay together"],
+    ["v.uv", "Its place on a picture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a picture there"]],
+});
+const settingsOf = (settings: Settings, count: number) => pack({ ...settings, gemmaCount: count });
+const wants = memo(({ body }: Program) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
+const moving = memo((made: Program) => {
+  const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
+  const first = 2 + made.pictures.length + made.arrays.length, triple = (name: string) => threeOf(`gemma${name}`, "a");
+  return `${made.code}
+${light.wgsl}
+struct GemmaSettings { ${settingsOf(startsOf(made).settings, 1).fields} }
+@group(0) @binding(0) var<uniform> settings: GemmaSettings;
+@group(0) @binding(1) var smoothly: sampler;
+${names.map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
+@group(0) @binding(${first + names.length}) var<storage, read_write> gemmaMoved: array<f32>;
+@group(0) @binding(${first + names.length + 1}) var<storage, read_write> gemmaTurned: array<f32>;
+fn gemmaVertex(i: u32) -> Vertex {
+  let a = 3u * i;
+  let normal = ${triple("Normal")};
+  let grain = ${grain ? triple("Grain") : "vec3f()"};
+  return Vertex(${triple("Position")}, normal, ${out ? triple("Out") : "normal"}, grain.xy, u32(grain.z));
+}
+fn gemmaUnit(way: vec3f) -> vec3f { return way / max(length(way), 1e-20); }
+${real}
+fn gemmaWay(v: Vertex, next: Vertex) -> vec3f {
+  let way = next.position - v.position;
+  return way - v.normal * dot(way, v.normal);
+}
+fn gemmaBeside(v: Vertex, next: Vertex, share: f32) -> vec3f {
+  return place(Vertex(v.position + share * gemmaWay(v, next), gemmaUnit(mix(v.normal, next.normal, share)), gemmaUnit(mix(v.out, next.out, share)), mix(v.uv, next.uv, share), v.face));
+}
+fn gemmaSlope(v: Vertex, next: Vertex) -> vec3f { return gemmaBeside(v, next, 0.25) - gemmaBeside(v, next, -0.25); }
+@compute @workgroup_size(256)
+fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
+  ${made.initialize}
+  let i = id.x;
+  if (i >= u32(settings.gemmaCount)) { return; }
+  let v = gemmaVertex(i);
+  let a = gemmaVertex(i - i % 3u + (i + 1u) % 3u);
+  let b = gemmaVertex(i - i % 3u + (i + 2u) % 3u);
+  let place = place(v);
+  let position = select(v.position, place, gemmaReal(place));
+  let across = cross(gemmaSlope(v, a), gemmaSlope(v, b)) * select(1.0, -1.0, dot(cross(gemmaWay(v, a), gemmaWay(v, b)), v.normal) < 0);
+  let long = length(across);
+  let normal = select(v.normal, across / max(long, 1e-30), long > 1e-30 && gemmaReal(across));
+  for (var k = 0u; k < 3; k++) {
+    gemmaMoved[3u * i + k] = position[k];
+    gemmaTurned[3u * i + k] = normal[k];
+  }
+}`;
+});
+
+function deform(mesh: Mesh, made: Program, { settings, images, lists }: { readonly settings: Settings; readonly images: readonly (Picture | null)[]; readonly lists: readonly Data[] }) {
+  const count = mesh.vertices, { grain, out } = wants(made);
+  return computeColumns({
+    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: settingsOf(settings, count).numbers, images, smooth: true,
+    tables: [...lists, columnOf(mesh, "position"), columnOf(mesh, "normal"), ...grain ? [grainOf(originOf(mesh))] : [], ...out ? [outOf(mesh)] : []],
+    columns: { position: 3 * count, normal: 3 * count },
+  });
+}
+
+export default node({
+  name: "Deform",
+  description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
+  tags: ["place", "vertex", "shader", "mesh", "displacement", "bend", "wgsl", "displace", "bumps", "dents", "ripples", "surface"],
+  accent: "#8fd0ff",
+  icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
+    <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
+  </svg>`,
+  config: { source: initial },
+  inputs: ({ config }) => ({
+    mesh: input(geometry, null, "The mesh to bend."),
+    ...program(config.source).ports,
+  }),
+  outputs: ({ shapes }) => ({ result: output(shapes.mesh, "The bent mesh.") }),
+  labels: ({ config }) => ({ title: program(config.source).title }),
+  validate: { source: async (text: string) => judge(text, moving) },
+  execute({ config, inputs }) {
+    const made = program(config.source), { mesh, ...rest } = inputs;
+    if (made.fault !== null) throw made.fault;
+    const given = feed(made, rest);
+    if (!mesh || !given) return null;
+    return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, given)) : mesh };
+  },
+  display(context) {
+    const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);
+    return [
+      ui.ports(ui.readout(mesh && plural(mesh.vertices / 3, "triangle")), { input: "mesh", output: "result" }),
+      page(),
+      ...inputs.map(field => ui.ports(row(context, field), { input: field.name })),
+    ];
+  },
+});

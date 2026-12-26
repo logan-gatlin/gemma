@@ -7,7 +7,7 @@ use serde_json::{Value, json};
 use std::time::Duration;
 
 const CUT: &str = "
-    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { image: texture(), mask: texture() }, outputs: { image: texture() },
         execute: ({ inputs: { image, mask } }) => ({ image: pass({ size: image, inputs: { image, mask }, code: `fn draw(at: vec2f) -> vec4f {

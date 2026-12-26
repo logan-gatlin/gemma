@@ -1,8 +1,8 @@
 import { instruments, output, texture, ui } from "@gemma/core";
-import { passes, shaderOf, whole } from "./pass.js";
-import { feed, language, row, startsOf } from "./program.js";
-import { places, tools } from "./shading.js";
-import { pixels, sizeField, sizePort } from "./size.js";
+import { passes, shaderOf, whole } from "./pass.ts";
+import { feed, language, row, startsOf } from "./program.ts";
+import { places, tools } from "./shading.ts";
+import { pixels, sizeField, sizePort } from "./size.ts";
 
 const results = {
   picture: { adds: "var<private> NAME: vec4f;", format: "rgba16f", value: whole },

@@ -15,7 +15,7 @@ use std::{
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const CAMERA: &str = "
-    import { cameraShape, createCamera, lenses, optics, stand } from 'ROOT/libraries/scene/view.js';
+    import { cameraShape, createCamera, lenses, optics, stand } from 'ROOT/libraries/scene/view.ts';
     export default {
         config: { ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip },
         outputs: { camera: cameraShape },
@@ -24,8 +24,8 @@ const CAMERA: &str = "
         }),
     };";
 const MESH: &str = "
-    import { surfaceOf } from 'ROOT/libraries/scene/primitives.js';
-    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
+    import { Surface } from 'ROOT/libraries/scene/surface.ts';
     export default {
         config: { shape: 'Box', width: 100, height: 100, depth: 100, divisions: 16 }, outputs: { mesh: Surface },
         execute: ({ config: { shape, width, height, depth, divisions } }) => ({
@@ -33,14 +33,13 @@ const MESH: &str = "
         }),
     };";
 const PLACE: &str = "
-    import { transform } from '@gemma/core';
-    import { place } from 'ROOT/libraries/scene/placing.js';
+    import { transform, transforms } from '@gemma/core';
     export default {
         config: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }, outputs: { transform: transform(3) },
-        execute: ({ config }) => ({ transform: place(config).transform }),
+        execute: ({ config }) => ({ transform: transforms.from(config) }),
     };";
 const PROJECT: &str = "
-    import { cameraShape, covered, project } from 'ROOT/libraries/scene/view.js';
+    import { cameraShape, covered, project } from 'ROOT/libraries/scene/view.ts';
     export default {
         inputs: { camera: cameraShape, points: array(vector(3)), depthMap: texture() },
         outputs: { screen: array(vector(2)), depth: array(number()), visible: array(boolean()) },
@@ -53,31 +52,31 @@ const PROJECT: &str = "
         },
     };";
 const COPIES: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.js';
-    import { copied } from 'ROOT/libraries/scene/copies.js';
+    import { Surface } from 'ROOT/libraries/scene/surface.ts';
+    import { copied } from 'ROOT/libraries/scene/copies.ts';
     export default {
         inputs: { original: Surface }, config: { places: [] },
         outputs: { copies: 'any' },
         execute: ({ inputs: { original }, config: { places } }) => ({ copies: copied(original, places, 'Origin').copies }),
     };";
 const GAPS: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.js';
+    import { Surface } from 'ROOT/libraries/scene/surface.ts';
     export default {
         inputs: { mesh: Surface }, outputs: { meshes: array(union(Surface, literal(null))) },
         execute: ({ inputs: { mesh } }) => ({ meshes: [mesh, null] }),
     };";
 const EMPTY: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.js';
-    import { cameraShape } from 'ROOT/libraries/scene/view.js';
-    import { lightShape } from 'ROOT/libraries/scene/shapes.js';
+    import { Surface } from 'ROOT/libraries/scene/surface.ts';
+    import { cameraShape } from 'ROOT/libraries/scene/view.ts';
+    import { lightShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
         outputs: { camera: cameraShape, mesh: Surface, light: lightShape, meshes: array(Surface) },
         execute: () => ({ camera: null, mesh: null, light: null, meshes: [] }),
     };";
 const STAGE: &str = "
     import { transform } from '@gemma/core';
-    import { Surface } from 'ROOT/libraries/scene/surface.js';
-    import { objectShape } from 'ROOT/libraries/scene/shapes.js';
+    import { Surface } from 'ROOT/libraries/scene/surface.ts';
+    import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
     const painted = (mesh, color) => {
         const columns = Object.keys(mesh.mesh).map(key => [key, readBuffer(mesh, key)]);
         return createMesh({ ...mesh.mesh, color: vector(3) }, { ...Object.fromEntries(columns),
@@ -91,7 +90,7 @@ const STAGE: &str = "
             ({ geometry: painted(inputs.mesh[i], color), placement: inputs.place[i] })) }),
     };";
 const LIGHTS: &str = "
-    import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
+    import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
         config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, detail: 1, corners: false, lamp: null, dark: 0 }, outputs: { lights: array(lightShape) },
         execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position, dark } }) => ({ lights: [
@@ -102,7 +101,7 @@ const LIGHTS: &str = "
     };";
 const SPOTS: &str = "
     import { transform, transforms } from '@gemma/core';
-    import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.js';
+    import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.ts';
     export default {
         inputs: { mesh: Surface, place: transform(3) }, config: { spots: [] },
         outputs: { points: array(vector(3)) },
@@ -131,7 +130,7 @@ const STANDS: &str = "export default {
     }),
 }";
 const STRINGS: &str = "
-    import { linesShape } from 'ROOT/libraries/scene/shapes.js';
+    import { linesShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
         config: { points: [], links: [], width: 1, opacity: 1 },
         outputs: { lines: linesShape },
@@ -142,9 +141,9 @@ const STRINGS: &str = "
         } }),
     };";
 const ROOM: &str = "
-    import { place } from 'ROOT/libraries/scene/placing.js';
-    import { surfaceOf } from 'ROOT/libraries/scene/primitives.js';
-    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.js';
+    import { transforms } from '@gemma/core';
+    import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
+    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
         outputs: { objects: array(objectShape), lights: array(lightShape) },
         execute() {
@@ -152,7 +151,7 @@ const ROOM: &str = "
             const image = createTexture({ width: 16, height: 8, format: 'rgba16f' }, Float16Array.from(halves));
             return { lights: [{ color: [1, 1, 1], intensity: 0.5, image }], objects: [-45, 0, 45].map((turn, i) => ({
                 geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 1, 1, 1], roughness: turn ? 0 : 1, metal: turn ? 1 : 0 },
-                placement: place({ position: [100 * i - 100, 0, 0], rotation: [0, turn, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }).transform,
+                placement: transforms.from({ position: [100 * i - 100, 0, 0], rotation: [0, turn, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
             })) };
         },
     };";
@@ -161,7 +160,7 @@ const AIMS: &str = "export default {
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
 }";
 const SQUARES: &str = "
-import { objectShape } from 'ROOT/libraries/scene/shapes.js';
+import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
 export default {
     config: { squares: [], wall: [], tint: [1, 1, 1, 1] },
     outputs: ({ config: { wall } }) => ({
@@ -1515,7 +1514,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
     let Some(mut engine) = editor().await else {
         return;
     };
-    let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.js';
+    let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.ts';
         export default { config: { source: '' }, outputs: { shader: shaderShape },
             execute: ({ config: { source } }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
     let shader = shader.replace("ROOT", ROOT);

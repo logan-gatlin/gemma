@@ -1,5 +1,5 @@
 import { gp, input, instruments, number, output, texture, ui } from "@gemma/core";
-import { pin } from "./board.js";
+import { pin } from "./board.ts";
 import { middle } from "./ring.js";
 import { spread } from "./spread.js";
 

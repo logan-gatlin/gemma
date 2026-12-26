@@ -31,7 +31,7 @@ export default (api) => {
     const reader = use(device, id, device);
     if (reader.error) throw reader.error;
     if (reader.fresh) {
-      const { develop, sizeOf } = graphics("develop.js"), [width, height] = sizeOf(reader.facts);
+      const { develop, sizeOf } = graphics("develop.ts"), [width, height] = sizeOf(reader.facts);
       reader.shown = Object.freeze({ width, height, picture: develop(reader.facts, load(reader)) });
       reader.fresh = false;
       tell(reader, { next: null });

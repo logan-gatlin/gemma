@@ -1,8 +1,8 @@
 import { array, choice, clamp, gp, input, instruments, integer, literal, output, ui, union, vector } from "@gemma/core";
-import { board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.js";
-import { boxOf } from "./drawing.js";
-import { through } from "./outlines.js";
-import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
+import { board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.ts";
+import { boxOf } from "./drawing.ts";
+import { through } from "./outlines.ts";
+import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.ts";
 
 const { hypot, max } = Math;
 const paper = { width: 308, height: 198 }, accent = "#b18cff";

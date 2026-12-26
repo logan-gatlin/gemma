@@ -6,9 +6,9 @@ async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
     let source = format!(
         r#"
-        import * as index from "{0}/libraries/graphics/index.js";
-        import * as knots from "{0}/libraries/graphics/knots.js";
-        import {{ trim }} from "{0}/libraries/graphics/measure.js";
+        import * as index from "{0}/libraries/graphics/index.ts";
+        import * as knots from "{0}/libraries/graphics/knots.ts";
+        import {{ trim }} from "{0}/libraries/graphics/measure.ts";
         const {{ abs, hypot, max, min }} = Math;
         const d = {{ ...knots, ...index }}, path = (...contours) => ({{ contours }}), alone = path => path.contours[0];
         const box = options => alone(d.rectangle({{ width: 100, height: 100, ...options }}));

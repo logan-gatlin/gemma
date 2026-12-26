@@ -1,5 +1,5 @@
 import { fold } from "./blur.js";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 
 const most = 24;
 const codeOf = moved => fold + moved + `fn draw(at: vec2f) -> vec4f {

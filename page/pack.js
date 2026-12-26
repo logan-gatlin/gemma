@@ -74,7 +74,7 @@ function helpersFor(files) {
   return [...all].flatMap(file => linked(file).helpers);
 }
 const used = scenes.flatMap(({ kinds, live: [, entries], recorded }) => entries.filter(({ id }) => !recorded[id]).map(({ kind }) => files[kinds[kind]]));
-for (const file of helpersFor([...used, ...["pass", "resize", "develop"].map(name => join(libraries, "graphics", name + ".js"))])) helpers.set(placed(file), file);
+for (const file of helpersFor([...used, ...["pass", "resize", "develop"].map(name => join(libraries, "graphics", name + ".ts"))])) helpers.set(placed(file), file);
 
 async function bundled(entry, plugins, options) {
   const { outputs } = await Bun.build({ entrypoints: [first], files: { [first]: entry }, plugins, target: "browser", minify: true, ...options });
@@ -89,9 +89,9 @@ const core = {
   shared: await factory(from("clock", "clock.js") + from("telling", "telling.js")),
   engine: await factory([...names, "nodes", "lists", "pictures"].map(name => from(name, name + ".js")).join("") + from("ui", "ui.ts") + `export * as core from "@gemma/core";`, { core: true }),
 };
-const nodes = await factory(["pass", "resize", "develop"].map(name => `import * as ${name} from ${quoted(join(libraries, "graphics", name + ".js"))};\n`).join("") +
+const nodes = await factory(["pass", "resize", "develop"].map(name => `import * as ${name} from ${quoted(join(libraries, "graphics", name + ".ts"))};\n`).join("") +
   files.map((file, i) => `import kind${i} from ${quoted(file)};\n`).join("") +
-  `export const graphics = { ${["pass", "resize", "develop"].map(name => `"${name}.js": ${name}`)} }, kinds = [${files.map((_, i) => "kind" + i)}];`, { more: words });
+  `export const graphics = { ${["pass", "resize", "develop"].map(name => `"${name}.ts": ${name}`)} }, kinds = [${files.map((_, i) => "kind" + i)}];`, { more: words });
 const threads = [];
 for (const [place, file] of helpers) {
   const text = await factory(`import ${quoted(file)};`);

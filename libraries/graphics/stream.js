@@ -1,5 +1,5 @@
 import { fold } from "./blur.js";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 
 const taps = 24, tiles = 64;
 const field = `const far = 16384.0;

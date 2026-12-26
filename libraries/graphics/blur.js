@@ -1,5 +1,5 @@
 import { input, instruments, number, output, texture, ui, union, vector } from "@gemma/core";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 import { pull, ring } from "./ring.js";
 
 export const fold = `var<private> whole: vec2f;

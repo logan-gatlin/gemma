@@ -1,5 +1,5 @@
 import { clamp, color, glance, gp, input, instruments, light, mediaError, number, output, texture, ui } from "@gemma/core";
-import { compute } from "./pass.js";
+import { compute } from "./pass.ts";
 
 const code = `struct Settings { key: vec3f, tolerance: f32, order: vec3f, softness: f32, lean: f32, full: f32, tinted: f32 }
 @group(0) @binding(0) var<storage, read> settings: Settings;

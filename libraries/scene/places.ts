@@ -1,0 +1,222 @@
+import { array, atMost, clamp, color, keysOf, literal, memo, number, optional, points, readBuffer, struct, transforms, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Rows, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
+import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
+import { columnOf, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
+import { positionOf } from "@gemma/motion/elements.ts";
+import { limit } from "./layouts.ts";
+import { three } from "@gemma/graphics/matrices.ts";
+import type { Stop } from "@gemma/graphics/stops.ts";
+
+export type Name = keyof typeof whole;
+export type Place = Fields<typeof place>;
+export type Listed = Points<{ readonly [name in string]?: unknown }>;
+export type Places = Listed | readonly (ValueOf<typeof spot> | null)[];
+export type Frames = readonly (Transform | null)[];
+export type Settled = Points<Fields<typeof whole>>;
+export interface Change { readonly position: Vector3; readonly rotation: Vector3; readonly scale: Vector3; readonly color: Vector4; readonly opacity: number }
+type Shares = ArrayLike<number>;
+const { abs, atan2, floor, hypot, max, PI } = Math;
+
+const point = union(number(), vector());
+export const place = {
+  position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
+  color: optional(color()), opacity: optional(number()),
+};
+export const named = { ...place, id: optional(number()) };
+export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(union(spot, literal(null))));
+export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(4), opacity: number() };
+
+const cells = {
+  position: positionOf,
+  rotation: (turn: number | Vector3 = 0): Vector3 => typeof turn === "number" ? [0, 0, turn] : turn,
+  scale: (size: number | Numbers = 1): Vector3 => typeof size === "number" ? [size, size, size] : [size[0], size[1], size[2] ?? 1],
+  color: (paint?: Color | null): Vector4 => paint ? [paint[0], paint[1], paint[2], clamp(paint[3] ?? 1)] : [0, 0, 0, 0],
+  opacity: (share = 1) => clamp(share),
+};
+type Cell = { cell(given?: unknown): number | Vector3 | Vector4 | null }["cell"];
+const names = keysOf(cells);
+export const eachName = <T>(make: (name: Name) => T) => Object.fromEntries(names.map(name => [name, make(name)])) as Record<Name, T>;
+export const placeOf = ({ position, rotation, scale, color, opacity }: Omit<Place, "color"> & { readonly color?: Color | null }): Change =>
+  ({ position: cells.position(position) ?? [0, 0, 0], rotation: cells.rotation(rotation), scale: cells.scale(scale), color: cells.color(color), opacity: cells.opacity(opacity) });
+
+const widthOf = (type: Kind) => type.items ? type.length as number : 1;
+function vectorsOf(places: Listed, name: Name, type: Kind) {
+  const data = readBuffer(places, name), width = widthOf(type);
+  return type.items ? Array.from({ length: places.length }, (_, i) => Array.from(data.subarray(width * i, width * (i + 1)))) : Array.from(data);
+}
+
+const tidied = eachName(() => new WeakMap<object, object>()), blanks: Partial<Record<Name, { readonly length: number; readonly column: object }>> = {};
+function fits(name: Name, data: Float64Array) {
+  const width = widthOf(whole[name]), last = name === "color" ? 3 : name === "opacity" ? 0 : -1;
+  for (let i = 0; i < data.length; i++) {
+    const n = data[i];
+    if (n !== n || i % width === last && !(n >= 0 && n <= 1)) return false;
+  }
+  return true;
+}
+const laid = (name: Name, list: readonly unknown[]) => list.flatMap(x => (cells[name] as Cell)(Number.isNaN(Array.isArray(x) ? x[0] : x) ? undefined : x) ?? [NaN, NaN, NaN]);
+const made = (name: Name, list: readonly unknown[]) => createPoints({ [name]: whole[name] }, { [name]: laid(name, list) }).columns[name];
+function tidyColumn(places: Listed, name: Name) {
+  const { length, points: { [name]: type }, columns: { [name]: own } } = places;
+  if (!own || !type) {
+    let blank = blanks[name];
+    if (blank?.length !== length) blanks[name] = blank = { length, column: made(name, Array.from({ length }, () => undefined)) };
+    return blank.column;
+  }
+  const known = tidied[name].get(own) ?? (type.items === whole[name].items && type.length === whole[name].length && (isColumn(columnOf(places, name)) || fits(name, readBuffer(places, name)))
+    ? own : made(name, vectorsOf(places, name, type)));
+  tidied[name].set(own, known);
+  return known;
+}
+type Held = Float64Array | Column;
+const isHoled = (data: Held): data is Float64Array => !isColumn(data) && data.includes(NaN), isGap = (position: Float64Array, i: number) => Number.isNaN(position[3 * i]);
+function emptied(places: Settled) {
+  const position = columnOf(places, "position");
+  if (!isHoled(position)) return places;
+  const columns = eachName(name => readBuffer(places, name));
+  for (let i = 0; i < places.length; i++) if (isGap(position, i)) for (const name of names) {
+    const width = widthOf(whole[name]);
+    columns[name].fill(NaN, width * i, width * (i + 1));
+  }
+  return createPoints(places.points, { ...places.columns, ...columns }, places.length);
+}
+export const isTable = (elements: Places | Frames): elements is Listed => "points" in elements;
+export const placesOf = memo((elements: Places) => {
+  if (isTable(elements)) return emptied(createPoints({ ...elements.points, ...whole }, { ...elements.columns, ...eachName(name => tidyColumn(elements, name)) }, elements.length, elements));
+  const listed = elements.map((element): { readonly [N in Name]?: unknown } => element && typeof element === "object" && "position" in element ? element : { position: element });
+  return emptied(createPoints(whole, eachName(name => laid(name, listed.map(item => item[name])))));
+});
+
+export const isFrames = (elements: Places | Frames): elements is Frames => {
+  const first = !isTable(elements) && (elements as readonly unknown[]).find(item => item !== null);
+  return !!first && typeof first === "object" && "origin" in first;
+};
+
+export function rowsAt(table: Listed, rows: Numbers): Listed {
+  const given = Object.entries(table.points).flatMap(([name, type]) => type && (type === "number" || type.items === "number") ? [[name, type] as const] : []);
+  return createPoints(Object.fromEntries(given), Object.fromEntries(given.map(([name, type]) => {
+    const data = readBuffer(table, name), width = widthOf(type), made = new Float64Array(width * rows.length).fill(NaN);
+    rows.forEach((row, i) => { for (let k = 0; row >= 0 && k < width; k++) made[width * i + k] = data[width * row + k]; });
+    return [name, made];
+  })), rows.length);
+}
+const tableOf = (elements: Places): Listed => isTable(elements) ? elements : placesOf(elements);
+export const seatsOf = memo((elements: Places) => {
+  const position = isHoled(columnOf(tableOf(elements), "position")) && columnOf(placesOf(elements), "position");
+  return position && isHoled(position) ? [...Array(elements.length).keys()].filter(i => !isGap(position, i)) : null;
+});
+export const withoutGaps = memo((elements: Places) => {
+  const seats = seatsOf(elements);
+  return seats ? rowsAt(placesOf(elements), seats) : tableOf(elements);
+});
+
+function within(list: Shares, most: number) {
+  for (let i = 0; i < list.length; i++) if (abs(list[i]) >= most) return false;
+  return true;
+}
+const checked = new WeakSet(), reach = { position: 1e30, scale: 1e15 };
+export function bounded<T extends { readonly position?: Shares; readonly scale?: Shares }>(columns: T) {
+  for (const name of keysOf(reach)) {
+    const own = columns[name];
+    if (own && !within(own, reach[name])) throw "The numbers are too large";
+  }
+  return columns;
+}
+export function usable<T extends Listed>(places: T) {
+  for (const name of keysOf(reach)) {
+    const own = places.columns[name];
+    if (!own || checked.has(own)) continue;
+    const data = columnOf(places, name);
+    if (!isColumn(data)) bounded({ [name]: data });
+    checked.add(own);
+  }
+  return places;
+}
+
+const toward = (n: number, rest: number, share: number) => rest + (n - rest) * share;
+const sized = (n: number, share: number) => n < 0 ? toward(n, 1, share) : max(0, toward(n, 1, share));
+export const part = ({ position, rotation, scale, color: [r, g, b, a], opacity }: Change, share: number): Change => ({
+  position: three(i => position[i] * share), rotation: three(i => rotation[i] * share), scale: three(i => sized(scale[i], share)),
+  color: [r, g, b, a * clamp(share)], opacity: clamp(toward(opacity, 1, share)),
+});
+
+const still = ([a, b, c]: Vector3) => !a && !b && !c;
+export function anglesOf(way: ArrayLike<number>, to: Rows, at: number) {
+  const level = hypot(way[5], way[8]), free = level > 1e-9;
+  to[at] = (free ? atan2(way[5], way[8]) : atan2(-way[7], way[4])) * 180 / PI;
+  to[at + 1] = atan2(-way[2], level) * 180 / PI;
+  to[at + 2] = free ? atan2(way[1], way[0]) * 180 / PI : 0;
+}
+
+const way = new Float64Array(9), more = new Float64Array(9), both = new Float64Array(9);
+function turn(own: Float64Array, at: number) {
+  transforms.axes(own[at], own[at + 1], own[at + 2], way);
+  for (let row = 0; row < 9; row += 3) for (let n = 0; n < 3; n++) both[row + n] = way[n] * more[row] + way[3 + n] * more[row + 1] + way[6 + n] * more[row + 2] + 0;
+  anglesOf(both, own, at);
+}
+
+export type Colored = Change & { readonly colors?: readonly Vector4[] };
+const changes: Record<Name, (own: Float64Array, by: Colored, shares: Shares, turns: Float64Array) => void> = {
+  position(own, { position: [x, y, z] }, shares, turns) {
+    let a = NaN, b = NaN, c = NaN;
+    for (let i = 0, at = 0; i < shares.length; i++, at += 3) {
+      const share = shares[i];
+      if (!share) continue;
+      if (turns[at] !== a || turns[at + 1] !== b || turns[at + 2] !== c) transforms.axes(a = turns[at], b = turns[at + 1], c = turns[at + 2], way);
+      const u = x * share, v = y * share, w = z * share;
+      own[at] += way[0] * u + way[3] * v + way[6] * w;
+      own[at + 1] += way[1] * u + way[4] * v + way[7] * w;
+      own[at + 2] += way[2] * u + way[5] * v + way[8] * w;
+    }
+  },
+  rotation(own, { rotation: [a, b, c] }, shares) {
+    let last = NaN;
+    for (let i = 0, at = 0; i < shares.length; i++, at += 3) {
+      const share = shares[i];
+      if (!share || Number.isNaN(own[at])) continue;
+      if (!own[at] && !own[at + 1] && !own[at + 2]) {
+        own[at] = a * share, own[at + 1] = b * share, own[at + 2] = c * share;
+        continue;
+      }
+      if (share !== last) transforms.axes(a * share, b * share, c * share, more), last = share;
+      turn(own, at);
+    }
+  },
+  scale(own, { scale }, shares) {
+    for (let i = 0; i < own.length; i++) own[i] *= sized(scale[i % 3], shares[floor(i / 3)]);
+  },
+  color(own, { color, colors }, shares) {
+    for (let i = 0, at = 0; i < shares.length; i++, at += 4) {
+      const [r, g, b, a] = colors ? colors[i] : color, over = a * clamp(shares[i]), all = over + own[at + 3] * (1 - over), share = all && over / all;
+      own[at] += (r - own[at]) * share, own[at + 1] += (g - own[at + 1]) * share, own[at + 2] += (b - own[at + 2]) * share, own[at + 3] = all;
+    }
+  },
+  opacity(own, { opacity }, shares) {
+    for (let i = 0; i < own.length; i++) own[i] *= clamp(toward(opacity, 1, shares[i]));
+  },
+};
+
+const none = new Float64Array();
+export function moved(places: Settled, by: Colored, shares: Shares) {
+  atMost(places.length, limit, "places");
+  usable(places);
+  const active: Record<Name, boolean> = {
+    position: !still(by.position), rotation: !still(by.rotation), scale: by.scale.some(n => n !== 1), color: !!by.colors || by.color[3] > 0, opacity: by.opacity < 1,
+  };
+  const columns: Partial<Record<Name, Float64Array>> = {}, turns = active.position ? readBuffer(places, "rotation") : none;
+  for (const name of names) if (active[name]) changes[name](columns[name] = readBuffer(places, name), by, shares, turns);
+  bounded(columns);
+  const made: Settled = createPoints(places.points, { ...places.columns, ...columns }, places.length, columns.position ? undefined : places);
+  for (const name of keysOf(reach)) checked.add(made.columns[name]);
+  return made;
+}
+
+export function drawnAt({ layers }: Drawing, { x, y, origin }: Transform<3>, [r, g, b, share]: Numbers | Float64Array, opacity: number): Layer[] {
+  if (!opacity || x[0] * y[1] === x[1] * y[0]) return [];
+  const mix = ([u, v, w, a]: Numbers): Vector4 => [u + (r - u) * share, v + (g - v) * share, w + (b - w) * share, a * opacity];
+  const paint = (value: Paint): Paint => !share && opacity === 1 ? value : "stops" in value
+    ? { ...value, stops: value.stops.map(([at, ...rest]): Stop => [at, ...mix(rest)]) } : mix(value);
+  return mapped({ layers }, [x[0], x[1], y[0], y[1], origin[0], origin[1]]).layers.map(layer => {
+    const { fill, stroke } = lookOf(layer);
+    return { path: layer.path, ...(fill && { fill: paint(fill) }), ...(stroke && { stroke: { ...stroke, paint: paint(stroke.paint) } }) };
+  });
+}

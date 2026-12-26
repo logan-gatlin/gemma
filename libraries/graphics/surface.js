@@ -1,5 +1,5 @@
 import { fold } from "./blur.js";
-import { pass, shaded } from "./shading.js";
+import { pass, shaded } from "./shading.ts";
 
 const { ceil, exp, floor, log2, max, min, round, sqrt } = Math;
 const near = 2.5;

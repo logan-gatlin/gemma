@@ -1,5 +1,5 @@
 import { glance, gp, light } from "@gemma/core";
-import { holdsNumbers } from "./pass.js";
+import { holdsNumbers } from "./pass.ts";
 
 const { ceil, floor, hypot, max, min, sqrt } = Math, { bytes } = light;
 export const bars = 64;

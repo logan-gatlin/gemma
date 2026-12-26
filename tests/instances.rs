@@ -27,15 +27,15 @@ async fn probe(kind: &str, code: &str) -> Value {
     let source = format!(
         r#"
         import * as types from "@gemma/core";
-        import * as layouts from "{ROOT}/libraries/scene/layouts.js";
-        import * as copies from "{ROOT}/libraries/scene/copies.js";
-        import * as g from "{ROOT}/libraries/graphics/index.js";
+        import * as layouts from "{ROOT}/libraries/scene/layouts.ts";
+        import * as copies from "{ROOT}/libraries/scene/copies.ts";
+        import * as g from "{ROOT}/libraries/graphics/index.ts";
         {node}
-        import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.js";
-        import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.js";
-        import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.js";
-        import {{ pushed }} from "{ROOT}/libraries/scene/pushes.js";
-        import {{ columnOf, computeColumns }} from "{ROOT}/libraries/graphics/pass.js";
+        import {{ surfaceOf }} from "{ROOT}/libraries/scene/primitives.ts";
+        import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
+        import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.ts";
+        import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
+        import {{ columnOf, computeColumns }} from "{ROOT}/libraries/graphics/pass.ts";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
@@ -821,8 +821,8 @@ async fn a_missing_value_leaves_no_copies() {
 async fn equal_instances_do_not_share_their_faults() {
     let source = format!(
         r#"import {{ createMesh, mesh, union, vector }} from "@gemma/core";
-        import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.js";
-        import {{ spots }} from "{ROOT}/libraries/scene/places.js";
+        import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.ts";
+        import {{ spots }} from "{ROOT}/libraries/scene/places.ts";
         const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
         const triangle = createMesh(corners, {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }});
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};

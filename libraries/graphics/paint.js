@@ -1,9 +1,9 @@
 import { choice, color, gp, input, instruments, number, output, plural, ui, variadic, vector } from "@gemma/core";
-import { board, clip, fitted, glass, picture, slats, squareRule, view } from "./board.js";
-import { bounds, boxOf, caps, drawing, joins, recall } from "./drawing.js";
-import { path } from "./knots.js";
-import { ellipse } from "./outlines.js";
-import { drop, grabbed, places, rgba, stopsRule, tint } from "./stops.js";
+import { board, clip, fitted, glass, picture, slats, squareRule, view } from "./board.ts";
+import { bounds, boxOf, caps, drawing, joins, recall } from "./drawing.ts";
+import { path } from "./knots.ts";
+import { ellipse } from "./outlines.ts";
+import { drop, grabbed, places, rgba, stopsRule, tint } from "./stops.ts";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";

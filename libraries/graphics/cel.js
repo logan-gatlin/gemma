@@ -1,8 +1,8 @@
 import { array, gp, instruments, literal, output, plural, texture, ui, union, variadic } from "@gemma/core";
-import { picture as sketch } from "./board.js";
-import { drawing, stacked } from "./drawing.js";
-import { picture } from "./picture.js";
-import { pixels, sizeField, sizePort } from "./size.js";
+import { picture as sketch } from "./board.ts";
+import { drawing, stacked } from "./drawing.ts";
+import { picture } from "./picture.ts";
+import { pixels, sizeField, sizePort } from "./size.ts";
 
 const { ceil, max } = Math;
 const table = { width: 264, height: 184 }, field = { x: 11, y: 10, width: 242, height: 138 }, accent = "#7fd6d0";

@@ -267,11 +267,11 @@ export interface Instruments {
   opacityFace(color: Color, options?: Rail): Box;
   slid(event: Pull, value: number, options?: Track): number | null;
   picturePanel(picture: Picture | null, options?: Partial<Size> & {
-    readonly sized?: boolean; readonly foot?: number; readonly note?: string; readonly fault?: string | null; readonly frame?: { readonly box: Vector4 };
+    readonly sized?: boolean; readonly foot?: number; readonly note?: string; readonly fault?: string | null; readonly frame?: { readonly box: Vector4 } | null;
     readonly under?: Sheet; readonly paint?: Sheet; readonly grips?: readonly Box[];
   }): Slot;
   complain(p: Tools, words: string, width?: number, height?: number, x?: number): void;
-  faultOf(picture: Picture | null): string | null;
+  faultOf(picture?: Picture | null): string | null;
   attempt<T>(make: () => T): T | { readonly fault: string };
   extent(picture: Picture, gray?: boolean): string;
   extent(picture: Picture | null, gray?: boolean): string | null;

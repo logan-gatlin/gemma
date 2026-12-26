@@ -1,5 +1,5 @@
 import { clamp, gp, instruments } from "@gemma/core";
-import { hub, pin } from "./board.js";
+import { hub, pin } from "./board.ts";
 
 const { abs, atan2, cos, hypot, max, PI, round, sin, sqrt } = Math;
 const width = 266, height = 154;

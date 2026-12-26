@@ -1,7 +1,7 @@
 import { gp, input, instruments, number, output, texture, ui, vectors } from "@gemma/core";
-import { hub, pin } from "./board.js";
+import { hub, pin } from "./board.ts";
 import { cornersOf, lens } from "./lens.js";
-import { paintedOf } from "./pass.js";
+import { paintedOf } from "./pass.ts";
 import { heads, lever, middle, polar } from "./ring.js";
 
 const { cos, PI, sin } = Math;

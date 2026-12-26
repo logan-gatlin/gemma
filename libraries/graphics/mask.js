@@ -1,8 +1,8 @@
 import { boolean, choice, input, instruments, mediaError, output, texture, ui } from "@gemma/core";
 import { levels, monitors } from "./monitor.js";
-import { toneOf } from "./pass.js";
+import { toneOf } from "./pass.ts";
 import { channels, laid } from "./pixels.js";
-import { pass } from "./shading.js";
+import { pass } from "./shading.ts";
 
 const code = (level, invert) => `${laid}
 fn draw(at: vec2f) -> vec4f {

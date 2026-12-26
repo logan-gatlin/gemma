@@ -1,6 +1,6 @@
-import { widest } from "./pass.js";
-import { layered } from "./resample.js";
-import { pass } from "./shading.js";
+import { widest } from "./pass.ts";
+import { layered } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const { abs, atan2, ceil, floor, hypot, max, min, PI, sqrt } = Math;
 const load = "textureLoad(image, clamp(vec2i(at) + vec2i(way), vec2i(0), vec2i(size) - 1), 0)";

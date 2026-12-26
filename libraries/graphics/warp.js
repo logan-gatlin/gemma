@@ -1,7 +1,7 @@
 import { choice, glance, gp, input, instruments, memo, number, output, texture, ui, union, vector } from "@gemma/core";
-import { hub, pin } from "./board.js";
-import { edgeKinds, taps } from "./resample.js";
-import { pass } from "./shading.js";
+import { hub, pin } from "./board.ts";
+import { edgeKinds, taps } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const push = seen => `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(map, vec2i(at), 0);

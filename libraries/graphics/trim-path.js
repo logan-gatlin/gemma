@@ -1,8 +1,8 @@
 import { choice, clamp, input, instruments, number, output, ui } from "@gemma/core";
-import { board, fitted, outline, squareRule, view } from "./board.js";
-import { boxOf } from "./drawing.js";
-import { path } from "./knots.js";
-import { measure, trim } from "./measure.js";
+import { board, fitted, outline, squareRule, view } from "./board.ts";
+import { boxOf } from "./drawing.ts";
+import { path } from "./knots.ts";
+import { measure, trim } from "./measure.ts";
 import { bracket, carriage, chevron, inside, neat, practice, pull, stand } from "./rail.js";
 
 const { abs, max, min } = Math;

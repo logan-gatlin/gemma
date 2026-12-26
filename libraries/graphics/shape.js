@@ -1,8 +1,8 @@
 import { choice, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
-import { board, clip, fitted, kept, limits, outline, pin, pitch, slid, squareRule, view } from "./board.js";
-import { boxOf } from "./drawing.js";
-import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
-import { path } from "./knots.js";
+import { board, clip, fitted, kept, limits, outline, pin, pitch, slid, squareRule, view } from "./board.ts";
+import { boxOf } from "./drawing.ts";
+import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.ts";
+import { path } from "./knots.ts";
 
 const shapes = {
   Line: line, Rectangle: rectangle, Ellipse: ellipse, Polygon: polygon,

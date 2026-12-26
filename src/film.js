@@ -75,7 +75,7 @@ export default (api) => {
     let best = reader.shown, slot;
     for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best.span, at)) [slot, best] = [place, { span, turn: reader.turn }];
     if (slot !== undefined) {
-      best.picture = graphics("develop.js").develop(reader.facts, load(reader, slot));
+      best.picture = graphics("develop.ts").develop(reader.facts, load(reader, slot));
       reader.shown = best;
     }
     return reader.shown?.picture ?? null;
@@ -88,7 +88,7 @@ export default (api) => {
     if (patient) until(() => reader.facts || reader.error);
     if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
     if (!reader.face) return null;
-    const [width, height] = graphics("develop.js").sizeOf(reader.face);
+    const [width, height] = graphics("develop.ts").sizeOf(reader.face);
     return Object.freeze({ width, height, seconds: reader.face.seconds, show: seconds => show(reader, seconds) });
   }
 

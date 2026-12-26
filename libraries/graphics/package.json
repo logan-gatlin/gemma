@@ -3,14 +3,14 @@
   "version": "0.1.0",
   "type": "module",
   "exports": {
-    ".": "./index.js",
-    "./board.js": "./board.js",
-    "./drawing.js": "./drawing.js",
-    "./image-file.js": "./image-file.js",
-    "./knots.js": "./knots.js",
-    "./pass.js": "./pass.js",
-    "./program.js": "./program.js",
-    "./size.js": "./size.js"
+    ".": "./index.ts",
+    "./board.ts": "./board.ts",
+    "./drawing.ts": "./drawing.ts",
+    "./image-file.ts": "./image-file.ts",
+    "./knots.ts": "./knots.ts",
+    "./pass.ts": "./pass.ts",
+    "./program.ts": "./program.ts",
+    "./size.ts": "./size.ts"
   },
   "optionalDependencies": {
     "webgpu": "0.6.2"
@@ -60,7 +60,7 @@
       "curves": "./curves.js",
       "color-wheels": "./color-wheels.js",
       "recolor": "./recolor.js",
-      "resize": "./resize.js",
+      "resize": "./resize.ts",
       "image-size": "./image-size.js",
       "transform-image": "./transform-image.js",
       "corner-pin": "./corner-pin.js",

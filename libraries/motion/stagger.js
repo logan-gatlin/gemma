@@ -1,5 +1,5 @@
 import { any, array, choice, input, instruments, lengthOf, momentOf, number, output, rangeOf, ui, wrapped } from "@gemma/core";
-import { boundsOf, positionsOf } from "./elements.js";
+import { boundsOf, positionsOf } from "./elements.ts";
 import { adjust, runSheet } from "./run-sheet.js";
 
 const measures = ["Order", "Distance"], origins = ["First", "Center", "Edges", "Last"];

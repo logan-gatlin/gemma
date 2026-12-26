@@ -85,7 +85,7 @@ export default (given) => {
   function hang(id, port, onto, old) {
     const { samples, observed = samples } = graph.live.state, handle = first(observed.get(id)?.value?.[port]) ?? null;
     if (handle === old || !handle?.texture) return { handle: null };
-    const { hang, pictureOf } = graphics("pass.js");
+    const { hang, pictureOf } = graphics("pass.ts");
     pictures.enlist(pictureOf(handle).desk);
     return { handle, ticket: hang(handle, onto) };
   }
@@ -323,10 +323,10 @@ export default (given) => {
   }
 
   const noticed = () => { learned = true; };
-  const doors = make.doors({ clocks, trace, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.js").whole) {
+  const doors = make.doors({ clocks, trace, ready: workedOut, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
     const picture = fit(image, size);
     if (!picture?.texture) fail("fit", "expected a picture");
-    const remote = graphics("pass.js").pictureOf(picture);
+    const remote = graphics("pass.ts").pictureOf(picture);
     pictures.enlist(remote.desk);
     return remote;
   }, flush() {
@@ -458,8 +458,8 @@ export default (given) => {
       case "picture": return picture(arg, config);
       case "photo": return photo(arg, config);
       case "hang": return hang(arg, config, values, extra);
-      case "rest": return graphics("pass.js").rest();
-      case "held": return graphics("pass.js").budget.taken;
+      case "rest": return graphics("pass.ts").rest();
+      case "held": return graphics("pass.ts").budget.taken;
       case "faults": return JSON.stringify(faults());
       case "feeds": return feeds(arg, config);
       case "check": return JSON.stringify(checked(arg, config, values));

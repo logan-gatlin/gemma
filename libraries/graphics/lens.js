@@ -1,6 +1,6 @@
-import { compute } from "./pass.js";
-import { layered } from "./resample.js";
-import { pass, shaded } from "./shading.js";
+import { compute } from "./pass.ts";
+import { layered } from "./resample.ts";
+import { pass, shaded } from "./shading.ts";
 
 const { abs, ceil, cos, floor, log2, max, min, PI, round, sin } = Math;
 const rows = 24, near = 3, block = 32, border = 16;

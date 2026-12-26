@@ -1,8 +1,8 @@
 import { gp, input, instruments, number, output, transform, ui, vector, vectors } from "@gemma/core";
-import { arrow, board, fitted, outline, squareRule, view } from "./board.js";
-import { boxOf } from "./drawing.js";
-import { path } from "./knots.js";
-import { measure } from "./measure.js";
+import { arrow, board, fitted, outline, squareRule, view } from "./board.ts";
+import { boxOf } from "./drawing.ts";
+import { path } from "./knots.ts";
+import { measure } from "./measure.ts";
 import { carriage, inside, neat, practice, pull, stand } from "./rail.js";
 
 const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments, { plus } = vectors;

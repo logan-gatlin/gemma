@@ -1,6 +1,6 @@
 import { clamp, gp, input, instruments, mediaError, number, output, texture, ui } from "@gemma/core";
-import { holdsNumbers, toneOf } from "./pass.js";
-import { pass, shaded } from "./shading.js";
+import { holdsNumbers, toneOf } from "./pass.ts";
+import { pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.js";
 
 const code = `fn draw(at: vec2f) -> vec4f {

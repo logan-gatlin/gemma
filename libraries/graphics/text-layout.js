@@ -1,11 +1,11 @@
 import { choice, color, input, instruments, memo, number, output, string, ui, vector } from "@gemma/core";
-import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.js";
-import { boxOf, drawing } from "./drawing.js";
-import { weights } from "./font.js";
-import { rgba } from "./stops.js";
-import { path } from "./knots.js";
-import { assemble, compose, cut, groups, pieces, silhouette, units } from "./pieces.js";
-import { typeset } from "./typeset.js";
+import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.ts";
+import { boxOf, drawing } from "./drawing.ts";
+import { weights } from "./font.ts";
+import { rgba } from "./stops.ts";
+import { path } from "./knots.ts";
+import { assemble, compose, cut, groups, pieces, silhouette, units } from "./pieces.ts";
+import { typeset } from "./typeset.ts";
 
 const { hypot, max, min } = Math;
 const sheet = { width: 308, height: 176 }, accent = "#a5d86e";

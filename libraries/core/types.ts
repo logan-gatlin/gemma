@@ -43,7 +43,7 @@ export type Vector3 = readonly [number, number, number];
 export type Vector4 = readonly [number, number, number, number];
 export type Color = readonly [number, number, number, number?];
 type Row<N extends number, T extends readonly number[] = []> = T["length"] extends N ? T : Row<N, readonly [...T, number]>;
-export type Vector<N extends number> = number extends N ? readonly number[] : Row<N>;
+export type Vector<N extends number> = number extends N ? readonly number[] : N extends N ? Row<N> : never;
 
 export type Transform<N extends 2 | 3 = 2 | 3> = N extends 2
   ? { readonly x: Vector2; readonly y: Vector2; readonly origin: Vector2; readonly z?: undefined }
@@ -85,19 +85,24 @@ export interface Transforms {
   normal(t: Transform<2>, n: Vector2): Vector2;
   normal(t: Transform, n: Vector3): Vector3;
   normal(t: Transform<3>, n: Vector2 | Vector3): Vector3;
+  normal(t: Transform, n: Vector2 | Vector3): Vector2 | Vector3;
   rotation<N extends 2 | 3>(t: Transform<N>): Transform<N>;
   matrix(t: Transform): number[];
 }
 
-interface Samples { rgba8: Uint8Array; rgba16f: Float16Array; r8: Uint8Array; r32f: Float32Array; rg32f: Float32Array }
+export interface Samples { rgba8: Uint8Array; rgba16f: Float16Array; r8: Uint8Array; r32f: Float32Array; rg32f: Float32Array }
 export type Format = keyof Samples;
 export interface Size { readonly width: number; readonly height: number }
 export interface Picture { readonly texture: Size & { readonly format: Format }; readonly resourceId: number }
-export type Bounds = readonly [Vector3, Vector3];
+export type Bounds = readonly [Vector2, Vector2, Vector2];
+interface Patch {
+  readonly id: number; readonly name: string; readonly size: Vector2; readonly corners: readonly Vector2[];
+  readonly neighbors: readonly ({ readonly face: number; readonly edge: number } | null)[];
+}
 export interface Mesh {
   readonly mesh: Table<Kind>;
   readonly vertices: number;
-  readonly faces: readonly object[];
+  readonly faces: readonly Patch[];
   readonly box?: Bounds;
   readonly closed?: boolean;
   readonly resourceId: number;
@@ -127,15 +132,18 @@ export interface SoundOptions {
 type Planned<O> = { readonly [K in keyof O]: K extends "from" ? readonly (Plan | null)[] : O[K] };
 export type Plan = { [K in keyof SoundOptions]: { readonly kind: K; readonly key?: unknown } & Planned<SoundOptions[K]> }[keyof SoundOptions];
 
+type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
 export interface Media {
-  createTexture<F extends Format = "rgba8">(size: Size & { readonly format?: F }, samples: Samples[F] | Numbers | (() => Samples[F]), preview?: Picture): Picture;
+  createTexture<F extends Format = "rgba8">(size: Size & { readonly format?: F }, samples: Samples[F] | Numbers | (() => Samples[F]), preview?: (picture: Picture) => Picture): Picture;
   createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: unknown }): Sound;
   describeSound(sound: Sound): Plan;
-  createMesh(attributes: Table<Kind>, columns: Table<Numbers | Float32Array>, vertices?: number, options?: { readonly faces?: readonly object[]; readonly box?: Bounds; readonly closed?: boolean }): Mesh;
+  createMesh(attributes: Table<Kind>, columns: Table<Numbers | Float32Array>, vertices?: number, options?: { readonly faces?: readonly Patch[]; readonly box?: Bounds; readonly closed?: boolean }): Mesh;
   createPoints<F extends Table<Kind>>(attributes: F, columns: { readonly [K in keyof F]: Numbers | Float32Array | Float64Array | readonly string[] | readonly boolean[] }, length?: number, options?: { readonly box?: Bounds }): Points<Fields<F>>;
   readBuffer(value: Picture): Uint8Array;
   readBuffer<F extends Format>(value: Picture, format: F): Samples[F];
-  readBuffer(value: Mesh | Points, name: string): Float32Array;
+  readBuffer(value: Mesh, name: string): Float32Array;
+  readBuffer(value: Mesh, names: readonly string[]): Float32Array[];
+  readBuffer<T, K extends keyof T>(value: Points<T>, name: K): Column<T[K]>;
   glance(picture: Picture): Glance<"rgba8">;
   glance<F extends Format>(picture: Picture, format: F): Glance<F>;
   mediaError(picture: Picture): string | null;

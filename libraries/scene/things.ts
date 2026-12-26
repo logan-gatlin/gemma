@@ -1,0 +1,142 @@
+import { clamp, light, transforms, vectors, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector3 } from "@gemma/core";
+import { longestOf, simplified, type Level } from "./coarse.ts";
+import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
+import { dotsOf } from "./dots.ts";
+import { linesOf } from "./lines.ts";
+import { guessOf, isClosed, isFaint, surfaceOf, type Surfaced } from "./surface.ts";
+import { three } from "@gemma/graphics/matrices.ts";
+import type { Data } from "@gemma/graphics/pass.ts";
+import type { Laid } from "./laid.ts";
+import type { Material, Shader } from "./shapes.ts";
+import type { Camera } from "./view.ts";
+
+interface Body {
+  readonly vertex: string; readonly count: number; readonly width: number; readonly copies: number; readonly columns: Readonly<Record<keyof Surfaced["columns"], Data | null>>;
+  readonly spots?: Data; readonly laid?: Laid; readonly levels?: readonly Level[]; readonly soup?: Surfaced; readonly guessed?: boolean;
+  readonly each?: boolean; readonly wires?: readonly (Data | null)[]; readonly args?: Data; readonly line?: Numbers; readonly least?: number;
+  readonly whole: Bounds | null; readonly box: Bounds | null; readonly faint: boolean; readonly clear: boolean;
+}
+export interface Part extends Body {
+  readonly shader: Shader; readonly art: Picture | null; readonly bare: boolean; readonly soft: boolean; readonly closed: boolean; readonly cut: boolean; readonly flat: boolean;
+  readonly core: Vector3; readonly half: Vector3; readonly middle: Vector3; readonly reach: Vector3; readonly items: number[];
+  faint: boolean; first: number; instances: number; longest?: number;
+}
+export type Objects = readonly (Solid | null)[];
+export type Arranged = ReturnType<typeof arrange>;
+const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
+const clay: Numbers = [0.84, 0.84, 0.82], white: Numbers = [1, 1, 1], still = transforms.identity(3), up: Vector3 = [0, 0, 1], widest = 1e30, row = 32;
+export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, repeat: 8 };
+
+export const lit = (n: number) => light.linear(max(0, n));
+
+const middleOf = (box: Bounds) => three(k => (box[k][0] + box[k][1]) / 2), reachOf = (box: Bounds) => three(k => (box[k][1] - box[k][0]) / 2);
+
+export const sameList = (a: readonly unknown[] | null | undefined, b: readonly unknown[] | null | undefined) => a === b || !!a && !!b && a.length === b.length && a.every((item, i) => item === b[i]);
+const alike = (a: Shader, b: Shader) => a === b || a.source === b.source && sameList(a.numbers, b.numbers)
+  && sameList(a.images.map(({ picture }) => picture), b.images.map(({ picture }) => picture)) && sameList(a.lists.map(({ numbers }) => numbers), b.lists.map(({ numbers }) => numbers));
+
+const round = { vertex: "gemmaDot", each: true, count: 6, width: 4 }, stroke = { vertex: "gemmaStroke", each: true, count: 6, width: 4 };
+const baseOf = (mesh: Mesh) => recipeOf(mesh)?.base ?? mesh;
+function bodyOf(geometry: Geometry, last: Geometry | null): Body & { closed?(): boolean } {
+  if ("links" in geometry) {
+    const { count, box, ...made } = linesOf(geometry);
+    return { ...stroke, ...made, copies: count, whole: box, box };
+  }
+  if (!isMesh(geometry)) {
+    const { count, box, ...made } = dotsOf(geometry);
+    return { ...round, ...made, copies: count, whole: box, box };
+  }
+  const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = base.vertices ? guessOf(base, last && isMesh(last) ? baseOf(last) : null) : null;
+  return {
+    ...simplified(surfaceOf(base)), soup: surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, laid: recipe?.laid, copies: recipe?.count ?? 1, guessed: !!guess,
+    whole: guess && recipe ? recipe.laid.span(guess) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
+    faint: !!drawn?.faint || isFaint(base), clear: !!drawn?.clear, closed: () => isClosed(base),
+  };
+}
+
+function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geometry | null, material: Material | undefined, usual: Shader, called: (index: number) => string, index: number) {
+  let known = groups.get(geometry);
+  if (!known) groups.set(geometry, known = []);
+  const shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && (material?.tint[3] ?? 1) < 1;
+  const art = !bare && material?.image || null, soft = material?.alpha === "Blend";
+  let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.soft === soft && g.clear === clear && g.bare === bare);
+  if (!group) {
+    const body = bodyOf(geometry, last), { columns, each: flat = false, wires, whole, box } = body;
+    if (!box || !whole) return null;
+    if (art && wires) throw called(index) + " is lines, and lines take no picture.";
+    if ((art || /\.uv\b/.test(shader.source)) && !columns.uv && !flat) throw called(index) + " needs UVs for its material.";
+    const faint = clear || !bare && body.faint, blends = soft && (!!art || !flat);
+    known.push(group = {
+      ...body, shader, art, bare, soft: blends, faint, clear: clear || !bare && body.clear, closed: faint && !blends && !art && !flat && !!body.closed?.(), items: [], first: 0, instances: 0,
+      cut: !!art || faint || flat, core: middleOf(whole), half: reachOf(whole), middle: middleOf(box), reach: reachOf(box),
+      flat: !flat && !body.spots && !body.guessed && box.some(([low, high]) => low === high),
+    });
+  }
+  return group;
+}
+
+function place(data: Float32Array, at: number, { x, y, z = up, origin }: Transform, eye: Vector3, { core: [cx, cy, cz], half: [hx, hy, hz] }: Part, middle: number[], reach: number[]) {
+  let far = 0;
+  for (let k = 0; k < 3; k++) {
+    const a = x[k] ?? 0, b = y[k] ?? 0, c = z[k], o = (origin[k] ?? 0) - eye[k];
+    data[at + k] = a;
+    data[at + 4 + k] = b;
+    data[at + 8 + k] = c;
+    data[at + 12 + k] = o;
+    middle[k] = o + a * cx + b * cy + c * cz;
+    reach[k] = abs(a) * hx + abs(b) * hy + abs(c) * hz;
+    far = max(far, abs(middle[k]) + reach[k]);
+  }
+  return far < widest;
+}
+
+function finish(data: Float32Array, at: number, { soft, art, closed, columns, spots, each, line = [], middle, reach }: Part, material: Material | undefined, index: number) {
+  const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness = 1, metal = 0 } = material ?? {};
+  data[at + 3] = index + 1;
+  data[at + 7] = max(0.045, min(1, roughness));
+  data[at + 11] = clamp(metal);
+  data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.repeat * Number(!!material?.repeat);
+  data[at + 19] = clamp(tint[3] ?? 1);
+  for (let k = 0; k < 3; k++) {
+    data[at + 16 + k] = lit(tint[k]);
+    data[at + 20 + k] = middle[k];
+    data[at + 24 + k] = reach[k];
+    data[at + 28 + k] = line[k] ?? 0;
+  }
+}
+
+const solid = ([a, b, c = 0]: Numbers): Vector3 => [a, b, c], spread = ({ x, y }: Transform) => sqrt(hypot(...cross(solid(x), solid(y))));
+
+const isThere = (geometry: Geometry) => isMesh(geometry) ? geometry.vertices > 0 : "links" in geometry || geometry.length > 0;
+export function arrange(objects: Objects, last: Objects | null | undefined, usual: Shader, { eye, forward }: Pick<Camera, "eye" | "forward">, pixels: (depth: number) => number, { least = 0, called = () => "An object" }: { readonly least?: number; readonly called?: (index: number) => string } = {}) {
+  const groups = new Map<Geometry, Part[]>(), low = [Infinity, Infinity, Infinity], high = low.map(n => -n), span = [Infinity, -Infinity];
+  objects.forEach((item, index) => {
+    if (!item) return;
+    const { geometry, material } = placedOf(item), old = last?.[index];
+    if (isThere(geometry)) groupOf(groups, geometry, old ? geometryOf(old) : null, material, usual, called, index)?.items.push(index);
+  });
+  const parts = groups.values().toArray().flat(), things = new Float32Array(new SharedArrayBuffer(4 * row * max(1, objects.length))), rooms: number[] = [];
+  const middle = [0, 0, 0], reach = [0, 0, 0], away = forward.map(abs);
+  let count = 0;
+  for (const part of parts) {
+    part.first = count;
+    for (const index of part.items) {
+      const item = objects[index], { placement = still, material } = item ? placedOf(item) : {}, at = row * count;
+      if (!place(things, at, placement, eye, part, middle, reach)) continue;
+      if (part.levels) part.longest = max(part.longest ?? 0, longestOf(placement) * (part.laid?.sizes.longest ?? 1));
+      const depth = dot(middle, forward), deep = dot(reach, away);
+      finish(things, at, part, material, index);
+      span[0] = min(span[0], depth - deep);
+      span[1] = max(span[1], depth + deep);
+      if (part.least && least < finest) part.faint ||= part.least * spread(placement) * pixels(depth + deep) < finest;
+      for (let k = 0; k < 3; k++) {
+        low[k] = min(low[k], middle[k] - reach[k]);
+        high[k] = max(high[k], middle[k] + reach[k]);
+      }
+      rooms.push(...middle, ...reach);
+      count++;
+    }
+    part.instances = (count - part.first) * part.copies;
+  }
+  return { parts: parts.filter(part => part.instances), things, rooms, low, high, span, guessed: parts.some(part => part.guessed) };
+}

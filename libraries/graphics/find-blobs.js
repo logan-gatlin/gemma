@@ -1,5 +1,5 @@
 import { createPoints, createTexture, gp, input, instruments, light, number, output, points, readBuffer, texture, ui, vector } from "@gemma/core";
-import { compute, order, toneOf } from "./pass.js";
+import { compute, order, toneOf } from "./pass.ts";
 
 const drawings = { rg32f: "rg32float", r32f: "r32float", rgba16f: "rgba16float" };
 const code = (level, ratio, drawing) => `@group(0) @binding(0) var cells: texture_storage_2d<r32float, write>;

@@ -1,5 +1,5 @@
 import { array, color, gp, input, instruments, mustMatch, number, output, ui, variadic } from "@gemma/core";
-import { seeThrough } from "./stops.js";
+import { seeThrough } from "./stops.ts";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;

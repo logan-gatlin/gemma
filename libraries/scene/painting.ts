@@ -1,0 +1,85 @@
+import { memo, vectors, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
+import { draw, drawn as past, isThere, onTheirWay, type Depth } from "@gemma/graphics/pass.ts";
+import { cornering } from "./corners.ts";
+import { program, shaded } from "./shades.ts";
+import { isAmbient, type Light, type Shader } from "./shapes.ts";
+import { drawn, shadowsOf, sceneView } from "./shadows.ts";
+import { seenIn } from "./seen.ts";
+import { hazeOf } from "./sky.ts";
+import { arrange, lit, type Arranged, type Objects, type Part } from "./things.ts";
+import { depthMatrix, scaleAt, type Camera } from "./view.ts";
+import { gather, measuring } from "./wgsl.ts";
+import { placedOf, type Solid } from "./copies.ts";
+
+const { cos, max, min, PI, tan } = Math, looks = past as { last?: Objects };
+export const farthest = (2 - 2 ** -23) * 2 ** 127;
+const nearest = 1e-12, brightness = 400 ** 2;
+
+function lampsOf(lamps: readonly Light[], firsts: ReadonlyMap<Light, readonly [number, number]>, eye: Vector3) {
+  const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));
+  lamps.forEach((lamp, i) => {
+    const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0, corners = true } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
+    data.set([
+      ...toward, isAmbient(lamp) ? 1 + Number(!!lamp.image) : 0, ...color.map(lit), position ? intensity * brightness : intensity,
+      ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), isAmbient(lamp) ? Number(corners) : cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
+    ], 16 * i);
+  });
+  return data;
+}
+
+export function matrixOf(camera: Camera, { span: [low, high], guessed }: Pick<Arranged, "span" | "guessed">) {
+  const { near, far, eye, angle } = camera;
+  if (angle) return depthMatrix(camera, eye, max(near, nearest), high > far ? far : Infinity);
+  const pad = low <= high ? (high - low) * (guessed ? 1 : 1e-3) + 1e-6 * high : 0, start = max(near, low - pad), end = min(far, high + pad);
+  return start < end ? depthMatrix(camera, eye, start, end) : depthMatrix(camera, eye, near, far);
+}
+
+const stored = memo((numbers: Numbers) => Float32Array.from(numbers));
+
+const lookOf = (thing: Solid | null | undefined) => thing ? placedOf(thing).material : undefined;
+function picturesOf(thing: Solid | null | undefined) {
+  const { image, shader } = lookOf(thing) ?? {};
+  return [image, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => !!picture);
+}
+export function arrived(objects: Objects): Objects {
+  const waits = onTheirWay(objects.flatMap(picturesOf));
+  if (!waits.size) return objects;
+  return objects.map((thing, i) => {
+    if (!thing || !picturesOf(thing).some(picture => waits.has(picture))) return thing;
+    const last = looks.last?.[i];
+    return last && picturesOf(last).every(isThere) ? { ...placedOf(thing), material: lookOf(last) } : null;
+  });
+}
+
+export const stageOf = (part: Pick<Part, "wires" | "cut">, stage: string) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
+export function paint(camera: Camera, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
+  const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
+  const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
+  const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
+  looks.last = objects;
+  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix, points: max(size.width, camera.frame[0]) }]);
+  const across = (size: Size & { readonly least?: number }) => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }], picks: seen.picks });
+  const images: (Picture | Depth | null)[] = [sheet], codes: string[] = [], shaders: Shader[] = [], at = <T>(list: T[], item: T) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
+  const placed = (picture: Picture | null | undefined) => picture ? at(images, picture) : null;
+  const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(image => !!image);
+  if (more.length) throw "Only one light can have a picture. Mix the pictures first";
+  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners !== false && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
+  const { image } = draw({
+    ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
+    parts: scene.parts.map(part => ({
+      ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: [placed(part.art)],
+      ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
+      ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
+    })),
+    codes: codes.map(code => shaded(program(code))),
+    own: shaders.map(({ numbers, images, lists }) =>
+      ({ numbers: Float32Array.from(numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) })),
+  });
+  const solids = scene.parts.filter(part => !part.clear);
+  const maps = (size: Size) => draw({
+    ...across(size), images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
+    clear: [far, 0],
+    parts: solids.map((part, i) => ({ ...drawn(seen, part), code: 0, images: [i], solid: stageOf(part, "gemmaMeasure") })),
+  });
+  return { image, maps };
+}

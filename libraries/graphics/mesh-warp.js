@@ -1,7 +1,7 @@
 import { array, choice, gp, input, instruments, integer, output, struct, texture, ui, union, vector } from "@gemma/core";
-import { pin } from "./board.js";
-import { copies, edgeKinds, layered, scaled } from "./resample.js";
-import { shaded } from "./shading.js";
+import { pin } from "./board.ts";
+import { copies, edgeKinds, layered, scaled } from "./resample.ts";
+import { shaded } from "./shading.ts";
 
 const { abs, ceil, floor, hypot, max, min, round } = Math;
 const most = 32, across = 8;

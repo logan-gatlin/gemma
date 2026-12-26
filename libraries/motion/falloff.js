@@ -1,5 +1,5 @@
 import { choice, input, instruments, memo, number, output, ui, union, vector } from "@gemma/core";
-import { place, positionOf } from "./elements.js";
+import { place, positionOf } from "./elements.ts";
 import { directionOf, pullCenter, pullFront, pullSoft, radar } from "./radar.js";
 
 const shapes = ["Line", "Circle"], modes = ["Fill", "Edge"];

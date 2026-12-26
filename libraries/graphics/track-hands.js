@@ -1,7 +1,7 @@
 import { array, createPoints, input, instruments, literal, number, output, points, texture, ui, union, vector } from "@gemma/core";
-import { path } from "./knots.js";
+import { path } from "./knots.ts";
 import { folder } from "./onnx-files.js";
-import { polyline, together } from "./outlines.js";
+import { polyline, together } from "./outlines.ts";
 import { board, gap, glass, hint, page, picture, rack, wide } from "./tracked-card.js";
 import { modelOf, tracked } from "./tracked.js";
 

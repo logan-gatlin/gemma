@@ -351,10 +351,10 @@ for (const [kind, { fixed, one, many, numbers }] of Object.entries(plans)) {
   if (!Bun.deepEquals(given, takes)) fault("sound.md", 0, `gives the sound ${kind} the options ${given.join(", ")} and not ${takes.join(", ")}`);
 }
 for (const [title, file] of Object.entries({ Shader: "graphics/program", Deform: "scene/deform", "Surface Shader": "scene/shades", Force: "scene/pushes" })) {
-  const [, pictures, lists] = text(`libraries/${file}.js`).match(/most(?::| =) \{ pictures: (\d+), lists: (\d+) \}/);
+  const [, pictures, lists] = text(`libraries/${file}.ts`).match(/most(?::| =) \{ pictures: (\d+), lists: (\d+) \}/);
   if (!cells("shaders", row => Bun.deepEquals(row.map(said), [title, pictures, lists])).length) fault("shaders.md", 0, `does not say that ${title} takes ${pictures} pictures and ${lists} lists`);
 }
-const [stand, optics] = ["stand", "optics"].map(name => bare(text("libraries/scene/view.js").match(new RegExp(`export const ${name} = (\\{.*\\});`))[1]));
+const [stand, optics] = ["stand", "optics"].map(name => bare(text("libraries/scene/view.ts").match(new RegExp(`export const ${name} = (\\{.*\\});`))[1]));
 for (const [name, value] of Object.entries({ ...stand, ...optics })) {
   const worth = JSON.stringify(value).replaceAll(",", ", ");
   if (!cells("scene", row => said(row[0]) === name && said(row.at(-1)) === worth).length) fault("scene.md", 0, `does not say that a camera has the ${name} ${worth}`);

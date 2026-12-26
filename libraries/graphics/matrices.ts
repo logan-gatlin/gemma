@@ -1,0 +1,26 @@
+import { vectors, type Vector2, type Vector3 } from "@gemma/core";
+
+export type Rows = readonly [Vector3, Vector3, Vector3];
+export type Corners = readonly [Vector2, Vector2, Vector2];
+export const three = <T>(make: (i: number) => T): [T, T, T] => [make(0), make(1), make(2)];
+const { cross, dot } = vectors;
+
+export const each = (rows: Rows, change: (n: number, row: number, column: number) => number): Rows => three(i => three(k => change(rows[i][k], i, k)));
+export const flipped = (rows: Rows): Rows => three(i => three(k => rows[k][i]));
+export const applied = (rows: Rows, v: Vector3): Vector3 => three(i => dot(rows[i], v));
+export function product(a: Rows, b: Rows) {
+  const columns = flipped(b);
+  return flipped(three(i => applied(a, columns[i])));
+}
+
+export function inverse([a, b, c]: Rows) {
+  const rows: Rows = [cross(b, c), cross(c, a), cross(a, b)], whole = dot(a, rows[0]);
+  return flipped(each(rows, n => n / whole));
+}
+
+export const xyzOf = ([x, y]: Vector2): Vector3 => [x / y, 1, (1 - x - y) / y];
+
+export function toXyz(primaries: Corners, white: Vector2) {
+  const colors = flipped(three(i => xyzOf(primaries[i]))), shares = applied(inverse(colors), xyzOf(white));
+  return each(colors, (n, _, i) => n * shares[i]);
+}

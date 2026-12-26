@@ -1,5 +1,5 @@
 import { clamp, gp, instruments, transforms, ui, vectors } from "@gemma/core";
-import { boundsOf } from "./elements.js";
+import { boundsOf } from "./elements.ts";
 
 const width = 234, height = 216;
 const plot = { x: 5, y: 5, w: width - 10, h: height - 32 };

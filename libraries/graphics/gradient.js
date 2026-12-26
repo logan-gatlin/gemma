@@ -1,8 +1,8 @@
 import { choice, color, gp, input, instruments, number, output, texture, ui, variadic, vector, vectors } from "@gemma/core";
-import { pin } from "./board.js";
-import { pass } from "./shading.js";
-import { pixels, sizeField, sizePort } from "./size.js";
-import { drop, fresh, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.js";
+import { pin } from "./board.ts";
+import { pass } from "./shading.ts";
+import { pixels, sizeField, sizePort } from "./size.ts";
+import { drop, fresh, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.ts";
 
 const { abs, atan2, cos, max, min, PI, sin } = Math, { minus } = vectors, degrees = 180 / PI;
 const shapes = ["Linear", "Radial", "Angular", "Corners"], corners = ["Top left", "Top right", "Bottom right", "Bottom left"];

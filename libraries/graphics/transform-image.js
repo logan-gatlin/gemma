@@ -1,7 +1,7 @@
 import { choice, gp, input, instruments, output, texture, transform, transforms, ui, vectors } from "@gemma/core";
-import { clip, pin } from "./board.js";
-import { edgeKinds, resample, taps } from "./resample.js";
-import { pass } from "./shading.js";
+import { clip, pin } from "./board.ts";
+import { edgeKinds, resample, taps } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const code = edges => taps(edges) + `fn draw(at: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(image));

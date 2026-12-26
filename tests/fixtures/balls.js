@@ -1,5 +1,5 @@
 import { array, createTexture, input, number, texture, vector } from "@gemma/core";
-import { cameraShape, unproject } from "../../libraries/scene/view.js";
+import { cameraShape, unproject } from "../../libraries/scene/view.ts";
 
 const centers = [[0, 100, 0], [-250, 100, -200], [250, 100, -300]];
 const minus = (a, b) => a.map((n, i) => n - b[i]);

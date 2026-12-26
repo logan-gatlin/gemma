@@ -31,7 +31,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let source = format!(
-        r#"import {{ path }} from "{ROOT}/libraries/graphics/index.js";
+        r#"import {{ path }} from "{ROOT}/libraries/graphics/index.ts";
         export default {{
             config: {{ value: null }}, outputs: {{ value: path() }},
             execute: ({{ config: {{ value }} }}) => ({{ value }}),
@@ -99,12 +99,12 @@ async fn library(kind: &str, code: &str) -> Value {
     };
     let source = format!(
         r#"
-        import * as index from "{ROOT}/libraries/graphics/index.js";
-        import * as knots from "{ROOT}/libraries/graphics/knots.js";
-        import {{ mapped }} from "{ROOT}/libraries/graphics/drawing.js";
-        import {{ pixels }} from "{ROOT}/libraries/graphics/picture.js";
-        import {{ surfacePoints }} from "{ROOT}/libraries/scene/surface.js";
-        import {{ region }} from "{ROOT}/libraries/scene/region.js";
+        import * as index from "{ROOT}/libraries/graphics/index.ts";
+        import * as knots from "{ROOT}/libraries/graphics/knots.ts";
+        import {{ mapped }} from "{ROOT}/libraries/graphics/drawing.ts";
+        import {{ pixels }} from "{ROOT}/libraries/graphics/picture.ts";
+        import {{ surfacePoints }} from "{ROOT}/libraries/scene/surface.ts";
+        import {{ region }} from "{ROOT}/libraries/scene/region.ts";
         {node}
         const {{ abs, hypot, max, min, PI }} = Math;
         const d = {{ ...knots, ...index }};
@@ -1386,9 +1386,9 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     let kind = "animation";
     engine.register(kind, library_node(kind)).await.unwrap();
     let things = format!(
-        "import {{ readModel }} from '{ROOT}/libraries/scene/model-file.js';
-import {{ rigShape }} from '{ROOT}/libraries/scene/rig.js';
-import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.js';
+        "import {{ readModel }} from '{ROOT}/libraries/scene/model-file.ts';
+import {{ rigShape }} from '{ROOT}/libraries/scene/rig.ts';
+import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.ts';
 const thing = struct({{ name: string(), ...objectShape.fields, rig: optional(rigShape) }}, 'object');
 export default {{ config: {{ file: '' }}, outputs: {{ objects: array(thing) }},
     async execute({{ config: {{ file }}, signal, watchFile }}) {{ return {{ objects: (await readModel(file, signal, watchFile)).objects }}; }} }}"
