@@ -1,5 +1,5 @@
 import { color, gp, input, instruments, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
-import { filled, keysOf } from "@gemma/core/internal.ts";
+import { filled } from "@gemma/core/internal.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const code = `input image: texture;
@@ -21,8 +21,8 @@ fn draw(at: vec2f) -> vec4f {
   return vec4f(linearRGB(mapped) * c.a, c.a);
 }`;
 
-const parts = { shadows: "Shadows", middle: "Middle", highlights: "Highlights" }, keys = keysOf(parts);
-type Key = keyof typeof parts;
+const keys = ["shadows", "middle", "highlights"] as const;
+type Key = typeof keys[number];
 const levelOf = <K extends Key>(key: K) => `${key}Level` as const, levels = keys.map(levelOf);
 const dial = instruments.smallDial, rail = 146, field = 32, board = dial.side - field;
 const neutral: Vector3 = [1, 1, 1];
@@ -70,12 +70,11 @@ export default node({
         const level = levelOf(key), locked = ports[key].connected, driven = ports[level].connected, held = instruments.sample(context, key);
         const shown = held && { ...instruments.splitColor(held), value: 1 };
         const wheel = instruments.colorDial(shown, { hue: locked, saturation: locked }, dial);
-        const word = instruments.face(rail, field, p => p.text(parts[key], 8, 20, instruments.ink, 14, "start")).size(rail, field).absolute().left(0).top(0);
-        const strip = slider(instruments.sample(context, level), driven).onDrag(!driven && ui.action("slide", { key: level })).size(rail, 40).absolute().left(0).top(board - 40);
+        const strip = slider(instruments.sample(context, level), driven).onDrag(!driven && ui.action("slide", { key: level })).size(rail, 40).absolute().left(0).top((board - 40) / 2);
         return ui.row([
           instruments.mount(ui.fixed(dial.side, dial.side, wheel.cursor("crosshair").onDrag(!locked && ui.action("turn", { key }))), { [key]: 30, [level]: dial.side - field / 2 }),
           ui.column([
-            ui.fixed(rail, board, gp.div().relative().size(rail, board).child(word).child(strip)),
+            ui.fixed(rail, board, gp.div().relative().size(rail, board).child(strip)),
             ui.number(level, { width: rail, height: field }),
           ], { gap: "joined" }),
         ], { gap: "tight" });

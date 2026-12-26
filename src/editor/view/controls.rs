@@ -1,13 +1,15 @@
 use super::palette::ORANGE;
+use super::surface::Tree;
 use super::writing::Writing;
 use super::*;
 use crate::editor::controls::{
     ControlDrag, Entry, Field, Gesture, Input, Laid, Move, Sweep, Target,
 };
 use crate::editor::digits::Digits;
-use crate::editor::display::{Widget, legible};
+use crate::editor::display::{Display, LongText, Widget, legible};
 use crate::editor::layout::WidgetLayout;
 use crate::editor::pull::{Draw, Flick, Scrub};
+use crate::editor::surface::Area;
 use gpui::ContentMask;
 use std::{cell::Cell, ops::Range, rc::Rc};
 use unicode_segmentation::UnicodeSegmentation;
@@ -16,38 +18,28 @@ gpui::actions!(gemma, [NextField, PreviousField]);
 pub(super) const TYPING_CONTEXT: &str = "GemmaTyping";
 const BEYOND: f32 = 60.;
 
-pub(super) fn draggable(element: Div, gesture: Gesture, cx: &mut Context<Editor>) -> Div {
-    drag_area(element, gesture, size(px(0.), px(0.)), cx)
-}
-
-fn drag_area(
+pub(super) fn draggable(
     element: Div,
     gesture: Gesture,
-    inset: gpui::Size<Pixels>,
-    cx: &mut Context<Editor>,
-) -> Div {
-    drag_with_handle(element, None, gesture, inset, cx)
-}
-
-fn drag_with_handle(
-    element: Div,
-    handle: Option<Div>,
-    gesture: Gesture,
-    inset: gpui::Size<Pixels>,
+    area: Option<&Area>,
+    scale: f32,
     cx: &mut Context<Editor>,
 ) -> Div {
     if printing() {
-        return element.children(handle);
+        return element;
     }
-    let button = match &gesture {
-        Gesture::Action {
-            press: Some(button),
-            ..
-        } => *button,
-        _ => MouseButton::Left,
-    };
+    let button = gesture.button().unwrap_or(MouseButton::Left);
     let rect = Rc::new(Cell::new(Bounds::default()));
     let layout = rect.clone();
+    let place = canvas(move |bounds, _, _| layout.set(bounds), |_, _, _, _| {}).absolute();
+    let place = match area {
+        Some(area) => place
+            .left(px(-area.at()[0] * scale))
+            .top(px(-area.at()[1] * scale))
+            .w(px(area.size[0] * scale))
+            .h(px(area.size[1] * scale)),
+        None => place.inset_0(),
+    };
     let press = move |this: &mut Editor,
                       e: &MouseDownEvent,
                       window: &mut Window,
@@ -76,23 +68,13 @@ fn drag_with_handle(
             Gesture::Flick { flick, .. } => *flick = Flick::at(e.position),
             _ => this.update_control(&mut drag, e.position, e.modifiers.shift),
         }
-        if !matches!(drag.gesture, Gesture::Action { press: Some(_), .. }) {
+        if drag.gesture.button().is_none() {
             this.drag = Some(Drag::Control(Box::new(drag)));
         }
         cx.notify();
     };
-    let handle = handle.map(|part| part.on_mouse_down(button, cx.listener(press.clone())));
     element
-        .children(handle)
-        .child(
-            canvas(move |bounds, _, _| layout.set(bounds), |_, _, _, _| {})
-                .absolute()
-                .inset_0()
-                .left(inset.width)
-                .right(inset.width)
-                .top(inset.height)
-                .bottom(inset.height),
-        )
+        .child(place)
         .on_mouse_down(button, cx.listener(press))
 }
 
@@ -498,7 +480,7 @@ impl Editor {
     ) -> Option<Div> {
         use Widget::*;
         let unused = widget.unused(card.spec);
-        let whole = unused || matches!(widget, Surface(_) | TextEditor { .. });
+        let whole = unused || matches!(widget, Surface(_) | TextEditor(_));
         if whole && card.pick.is_some_and(|pick| !pick.takes()) {
             return None;
         }
@@ -515,22 +497,25 @@ impl Editor {
             Ports { widget, .. } => {
                 return self.widget(card, widget, layout, path, cx);
             }
-            Surface(s) => super::surface::Tree {
-                node: card.id,
-                display,
-                scale,
-                measuring: None,
-                armed: self
-                    .controls
-                    .learning
-                    .as_ref()
-                    .is_some_and(|target| target.node == card.id),
-                sent: Some(&self.canvas.sent),
-                sign: card.sign.cloned().or_else(|| self.sign(card.id, card.spec)),
-                controls: Some(&self.controls),
-                frame: Default::default(),
+            Surface(s) => self.tree(card, display).root(&s.root, path, cx),
+            Card { face, .. } => {
+                let mut tree = self.tree(card, display);
+                tree.base = path.len();
+                let mut parts = vec![];
+                let mut places = layout.children.iter();
+                if let Some(face) = face {
+                    face.parts("~", &mut |part, place| {
+                        let bounds = places.next().map(|place| scaled(place.bounds, scale));
+                        if card.pick.is_none_or(Pick::takes)
+                            && let Some(bounds) = bounds
+                        {
+                            let part = tree.root(part, &format!("{path}{place}"), cx);
+                            parts.push(super::cards::place(part, bounds));
+                        }
+                    });
+                }
+                div().children(parts)
             }
-            .root(&s.root, path, cx),
             Row { children, .. } | Column { children, .. } => div().relative().children(
                 children
                     .iter()
@@ -540,40 +525,55 @@ impl Editor {
                         self.widget(card, child, rect, &format!("{path}.{i}"), cx)
                     }),
             ),
-            TextEditor { binding, .. } if display.driven.contains_key(binding) => {
-                let text = display.driven[binding].as_str().unwrap_or("—").to_owned();
-                let print = instruments::readout(scale).items_start().p(px(8. * scale));
-                locked(print.child(div().flex_1().min_w_0().child(text)))
-            }
-            TextEditor {
-                binding,
-                label,
-                language,
-                page,
-                ..
-            } => self.text_field(
-                (Target::new(card.id, binding), scale),
-                label.as_deref(),
-                (
-                    card.spec.written(binding).and_then(|value| value.as_str()),
-                    card.spec.refused.get(binding),
-                ),
-                *language,
-                page,
-                cx,
-            ),
+            TextEditor(sheet) => self.long_text(card, sheet, cx),
         };
         let element = super::cards::place(column(), bounds).child(content.size_full().flex_none());
-        let interactive = match widget {
-            Surface(s) => s.root.interactive(),
-            Row { .. } | Column { .. } => false,
-            _ => true,
-        };
-        if !interactive {
-            return Some(element);
+        Some(element)
+    }
+
+    pub(super) fn long_text(
+        &self,
+        card: CardData<'_>,
+        sheet: &LongText,
+        cx: &mut Context<Self>,
+    ) -> Div {
+        let display = card.display.expect("a sheet has a display");
+        let scale = card.scale;
+        if let Some(text) = display.driven.get(&sheet.binding) {
+            let text = text.as_str().unwrap_or("—").to_owned();
+            let print = instruments::readout(scale).items_start().p(px(8. * scale));
+            let field = locked(print.child(div().flex_1().min_w_0().child(text)));
+            return Self::chooses(field, card.id, cx);
         }
-        let id = card.id.to_string();
-        let element = element.on_mouse_down(
+        self.text_field(
+            (Target::new(card.id, &sheet.binding), scale),
+            sheet.label.as_deref(),
+            (
+                card.spec.written(&sheet.binding).and_then(|v| v.as_str()),
+                card.spec.refused.get(&sheet.binding),
+            ),
+            sheet.language,
+            &sheet.page,
+            cx,
+        )
+    }
+
+    pub(super) fn tree<'a>(&'a self, card: CardData<'a>, display: &'a Display) -> Tree<'a> {
+        let learning = self.controls.learning.as_ref();
+        Tree {
+            armed: learning.is_some_and(|target| target.node == card.id),
+            sent: Some(&self.canvas.sent),
+            sign: card.sign.cloned().or_else(|| self.sign(card.id, card.spec)),
+            controls: Some(&self.controls),
+            near: self.hovered_port.as_ref(),
+            card: Some((self, card)),
+            ..Tree::plain(card.id, display, card.scale)
+        }
+    }
+
+    pub(super) fn chooses(element: Div, id: &str, cx: &mut Context<Self>) -> Div {
+        let id = id.to_owned();
+        element.on_mouse_down(
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
@@ -584,7 +584,6 @@ impl Editor {
                     cx.notify();
                 }
             }),
-        );
-        Some(element)
+        )
     }
 }

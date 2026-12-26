@@ -128,16 +128,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let kind = match errand {
-            Errand::Film => "Films",
-            Errand::Page => "Web pages",
-            _ => "Pictures",
-        };
-        let wish = Wish {
-            errand,
-            kind: kind.into(),
-            endings: vec![errand.ending().into()],
-        };
+        let wish = Wish::new(errand);
         self.browse_files(wish, String::new(), Some(from), window, cx);
     }
 
@@ -215,12 +206,4 @@ fn sheet(cel: &str) -> Endpoint {
         node: cel.to_owned(),
         port: SHEET.into(),
     }
-}
-
-pub(super) fn free(folder: &Path, name: &str, suffix: &str) -> String {
-    let name = if name.is_empty() { "Untitled" } else { name };
-    let names = (2..).map(|n| format!("{name} {n}"));
-    let mut names = std::iter::once(name.to_owned()).chain(names);
-    let free = |name: &String| !folder.join(format!("{name}{suffix}")).exists();
-    names.find(free).expect("endless names")
 }

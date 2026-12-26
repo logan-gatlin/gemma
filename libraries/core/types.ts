@@ -1,4 +1,4 @@
-import type { Press, Part } from "./face.ts";
+import type { Box, Press, Part } from "./face.ts";
 
 declare const holds: unique symbol;
 
@@ -305,5 +305,5 @@ export interface Definition<S, I, O, T, R, A, W extends Wave> {
   execute?(given: Arriving<S, I, W>, last: Last<S, I, O, W>): Async<R>;
   connect?(context: Connection<Config<S, I, W>, O>): Async<void | ((sample: Sample<I>) => Async<void>)>;
   readonly actions?: { readonly [K in keyof A]: (event: Action<Config<S, I, W>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<S, I, W>> };
-  readonly display?: readonly Part[] | { of(context: Display<Config<S, I, W>, I, O>, last: Last<S, I, O, W>): readonly Part[] }["of"];
+  display?(given: Display<Config<S, I, W>, I, O> & Arriving<S, I, W>, last: Last<S, I, O, W>): Box | readonly Part[];
 }

@@ -149,6 +149,7 @@ struct Shown {
     source: Option<Source>,
     runs: Runs,
     live: Option<Slot<Live>>,
+    places: Option<targets::Places>,
 }
 
 impl Shown {
@@ -166,13 +167,14 @@ impl Shown {
         prints.map(|print| print.weight()).sum()
     }
 
-    fn keeps(&mut self, now: Option<Source>, spec: &gemma::Interface) -> bool {
+    fn keeps(&mut self, now: Option<Source>, spec: &gemma::Interface) -> [bool; 2] {
         let old = std::mem::replace(&mut self.source, now);
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
-            return false;
+            return [false; 2];
         };
         let same = old.sign == new.sign && old.display.parts == new.display.parts;
-        self.runs.follow(&old.display.changed(&new.display, spec)) && same
+        let faces = self.runs.follow(&old.display.changed(&new.display, spec)) && same;
+        [faces, old.display.same_card(&new.display)]
     }
 
     fn prints(
@@ -213,8 +215,19 @@ impl Shown {
 }
 
 fn plugs(jacks: &[Jack], size: gpui::Size<Pixels>, scale: f32) -> Div {
+    let legs: Vec<_> = jacks.iter().flat_map(Jack::legs).cloned().collect();
+    let legs = (!legs.is_empty()).then(|| {
+        drawing(scale, move |bounds, scale, pen| {
+            for (leg, look) in &legs {
+                leg.grown(scale).paint(*look, bounds.origin, pen);
+            }
+        })
+        .absolute()
+        .size_full()
+    });
     let jacks = jacks.iter().map(|jack| jack.draw(scale));
-    place(div(), Bounds::new(Pos::default(), size)).children(jacks)
+    let place = place(div(), Bounds::new(Pos::default(), size));
+    place.children(legs).children(jacks)
 }
 
 struct Live {
@@ -228,7 +241,14 @@ impl Live {
     fn draw(&self, cx: &mut App) -> Div {
         let (id, size) = (&self.id, self.stand.size());
         let build = profiler::node_span("card: build", id);
-        let card = (self.editor).update(cx, |editor, cx| editor.card(id, Cut::Whole, cx));
+        let card = self.editor.update(cx, |editor, cx| {
+            let card = editor.card(id, Cut::Whole, cx);
+            let places = targets::Places::default();
+            if let Some(shown) = editor.canvas.cards.get_mut(id) {
+                shown.places = Some(places.clone());
+            }
+            editor.targets(id, false).apply(card, places)
+        });
         drop(build);
         let paint = Rc::new(Cell::new(None));
         let begin = profiler::recording().map(|_| {
@@ -390,6 +410,7 @@ impl Away {
     fn put(&mut self, left: impl Iterator<Item = (String, Shown)>, worn: impl Fn(&String) -> bool) {
         self.0.extend(left.map(|(id, mut shown)| {
             shown.live = None;
+            shown.places = None;
             let weight = shown.weight();
             Left { id, shown, weight }
         }));
@@ -461,6 +482,11 @@ pub(in crate::editor) struct Canvas {
 }
 
 impl Canvas {
+    pub(super) fn targets(&self, id: &str) -> Option<&targets::Targets> {
+        let shown = self.cards.get(id)?;
+        shown.places.as_ref()?.get().map(Rc::as_ref)
+    }
+
     pub fn new(cx: &mut Context<Editor>) -> Self {
         cx.observe_self(|editor, _| {
             let pointed = editor.pointed_piece();
@@ -750,7 +776,7 @@ impl Editor {
         let popup = popup.or(self.near_popup.as_ref()).cloned();
         let seen = |id: &String| {
             popup.as_ref().is_some_and(|popup| popup.node == *id)
-                || self.worker.faces.get(id).is_some()
+                || self.worker.faces[id].get("parts").is_some()
         };
         let later = self.canvas.stale.keys().filter(|id| !seen(id));
         self.worker.later = later.cloned().collect();
@@ -928,11 +954,17 @@ impl Editor {
             }
             let beam = self.canvas.beams.lights(id);
             let same = std::mem::replace(&mut shown.beam, beam) == beam;
+            let [was, is] = [&shown.jacks, &jacks].map(|jacks| jacks.iter().map(Jack::shut));
+            let same = same && was.eq(is);
             let clean = std::mem::replace(&mut shown.lit, lit) == lit && same && !owed;
             let same = shown.jacks == jacks;
             let before = shown.case.stand;
             let spec = &self.worker.snapshot.interfaces[id];
-            let kept = !worn || shown.keeps(self.source(id), spec) && !owed;
+            let [kept, still] = match worn {
+                true => shown.keeps(self.source(id), spec).map(|same| same && !owed),
+                false => [true; 2],
+            };
+            let clean = clean && still;
             shown.faces.resize_with(shown.runs.count(), Proof::default);
             let faces = shown.faces.iter_mut().enumerate();
             let faces = faces.map(|(run, face)| (face, !worn || kept && run % 2 == 0));
@@ -965,6 +997,7 @@ impl Editor {
                 let card = spot.child(slot.show(same, true)).into_any_element();
                 layer.cards.push(card);
             } else {
+                shown.places = None;
                 if shown.live.take().is_some() && near {
                     let cursor = window.cursor_style();
                     self.canvas.cursor = cursor.map(|cursor| (id.clone(), cursor));
@@ -1024,14 +1057,14 @@ impl Editor {
         let cards = cards.map(|card| (card, &self.order[card.card]));
         let casts = cards.filter(|(_, id)| self.floats(id)).map(|(card, id)| {
             let shadows = instruments::lifted(scale, self.height_of(id, now));
-            (self.seat(card.extent), shadows)
+            (self.seat(card.extent), self.layouts[id].corner, shadows)
         });
         let casts: Vec<_> = casts.collect();
         canvas(
             |_, _, _| (),
             move |room, _, window, _| {
-                let corners = gpui::Corners::all(px(instruments::CASE_RADIUS * scale));
-                for (bounds, shadows) in casts {
+                for (bounds, corner, shadows) in casts {
+                    let corners = gpui::Corners::all(px(corner * scale));
                     window.paint_drop_shadows(bounds + room.origin, corners, &shadows);
                 }
             },
@@ -1221,7 +1254,11 @@ fn covers(camera: Camera, card: &Laid, at: Pos, pixels: f32) -> bool {
     let seat = seat(camera, card.extent, pixels);
     let edge = (card.footprint.origin - card.extent.origin) * camera.scale();
     let reach = camera.project_size(card.footprint.size);
-    seat.contains(&at) || Bounds::new(seat.origin + edge, reach).contains(&at)
+    let extra = px(targets::REACH);
+    seat.dilate(extra).contains(&at)
+        || Bounds::new(seat.origin + edge, reach)
+            .dilate(extra)
+            .contains(&at)
 }
 
 pub(super) fn whole(at: Pos, window: &Window) -> Pos {

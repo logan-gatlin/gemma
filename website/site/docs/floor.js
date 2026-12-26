@@ -125,11 +125,11 @@ export function cabled(lead, cables, places, layouts) {
   for (const [i, { from, to }] of cables.entries()) {
     const spot = (end, side) => {
       const port = layouts[end.node]?.[side].find(({ name }) => name === end.port), [x, y] = places[end.node] ?? [];
-      return port && [x + port.at[0], y + port.at[1]];
+      return port && { at: [x + port.at[0], y + port.at[1]], toward: port.toward };
     };
     const ends = [spot(from, "outputs"), spot(to, "inputs")];
     if (!ends[0] || !ends[1]) continue;
-    const box = ({ node }) => [...places[node], ...layouts[node].size], { coats, outlet, plug } = lead({ from: ends[0], to: ends[1], cards: [box(from), box(to)] });
+    const box = ({ node }) => [...places[node], ...layouts[node].size], { coats, outlet, plug } = lead({ from: ends[0].at, to: ends[1].at, outlet: ends[0].toward, inlet: ends[1].toward, cards: [box(from), box(to)] });
     ((wires[from.node] ??= {})["<" + from.port] ??= []).push(outlet);
     ((wires[to.node] ??= {})[">" + to.port] ??= []).push(plug);
     drawn.push(el("g", { class: "cable", "data-cable": i }, coats.map(({ d, color, opacity }) => el("path", { d, fill: color, opacity }))));

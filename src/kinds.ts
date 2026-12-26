@@ -1,6 +1,6 @@
 import { fileFilters } from "../libraries/core/internal.ts";
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
-import type { Check, Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
+import type { Check, Config, Def, Facts, Fail, FileSlot, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Step, Values, Verdict } from "./types.ts";
 
 type Form = "setting" | "input" | "output";
 interface Now {
@@ -132,6 +132,14 @@ export default (api: Shared & Values) => {
     return step && (step.slots[key]?.kind ?? step.outputs[key]);
   }
 
+  const vague = ({ type, optional, union }: Kind): boolean => type === "any" || !!(optional && vague(optional)) || !!union?.some(vague);
+  function saidKind(step: Step, key: string, output: boolean): Kind | undefined {
+    const { slots, shapes, outputs, def, types, config } = step;
+    if (!output) return slots[key] && !vague(slots[key].kind) ? slots[key].kind : shapes[key] ?? slots[key]?.kind;
+    const said = step.looks ??= mapRecord(within({ types, def }, () => def.declares.outputs(freezeTree(config))), "outputs", ({ kind }: Slot) => kind);
+    return said[key] && !vague(said[key]) ? said[key] : outputs[key];
+  }
+
   const hole: object = new Proxy(() => hole, { get: (_, key) => key === Symbol.toPrimitive ? () => NaN : key === Symbol.iterator ? [][Symbol.iterator].bind([]) : hole });
   function told(values: Config, read: Set<string>, unknown?: object): Config {
     return new Proxy(values, {
@@ -235,7 +243,7 @@ export default (api: Shared & Values) => {
   const MOST = 1000;
 
   function membersOf(key: string, row: Row, open: readonly string[], own: readonly string[], path: string) {
-    const place = (name: string) => Number(name.slice(key.length)), stays = !row(0, 1).free || row(open.length, open.length + 1).value !== null, known = new Set(stays ? [...open, ...own] : open);
+    const place = (name: string) => Number(name.slice(key.length)), stays = !row(0, 1).free || row(open.length, open.length + 1).value !== null, known = new Set([...open, ...own]);
     let min = 0;
     for (let turn = 0, count = -1; turn < 8 && known.size !== count; turn++) {
       count = known.size;
@@ -287,7 +295,7 @@ export default (api: Shared & Values) => {
       groups[key] = { shape: taken(kind), words, members, row, ...role && { role }, ...stays && { stays, min } };
       members.forEach((name, i) => {
         const slot = port(i, count);
-        add(name, { ...slot, label: slot.label ?? rowOf(sentence(key), i, count), held: slot.value !== null }, covered, rowOf(key, i, count));
+        add(name, { ...slot, label: slot.label ?? rowOf(sentence(key), i, count), held: slot.value !== null || Object.hasOwn(saved, name) }, covered, rowOf(key, i, count));
       });
       if (covered) unused.push(key);
       else rows[key] = members;
@@ -573,5 +581,5 @@ export default (api: Shared & Values) => {
     };
   }
 
-  return { definitions, barred, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, within, shape, doubtful, judged };
+  return { definitions, barred, clearDefinition, register, recoverPorts, suited, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, saidKind, within, shape, doubtful, judged };
 };

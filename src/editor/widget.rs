@@ -1,6 +1,6 @@
 use super::{
-    layout::{FIELD, PREVIEW_ROWS},
-    surface::{Anchor, Primitive, Surface},
+    layout::{Anchor, FIELD, PREVIEW_ROWS},
+    surface::{Primitive, Root, Surface},
 };
 use serde::Deserialize;
 use std::borrow::Cow;
@@ -137,19 +137,26 @@ pub struct Packing {
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
+pub struct LongText {
+    pub binding: String,
+    pub label: Option<String>,
+    #[serde(default)]
+    pub language: Language,
+    #[serde(default)]
+    pub page: Page,
+    #[serde(default)]
+    pub help: Vec<(String, String)>,
+}
+
+#[derive(Clone, Deserialize, PartialEq)]
 #[serde(tag = "type", rename_all = "camelCase")]
 pub enum Widget {
     Surface(Surface),
-    TextEditor {
-        binding: String,
-        label: Option<String>,
-        #[serde(default)]
-        language: Language,
-        #[serde(default)]
-        page: Page,
-        #[serde(default)]
-        help: Vec<(String, String)>,
+    Card {
+        root: Root,
+        face: Option<Root>,
     },
+    TextEditor(LongText),
     Ports {
         widget: Box<Widget>,
         ends: Vec<Anchor>,
@@ -205,7 +212,7 @@ impl Widget {
         use Widget::*;
         match self {
             Surface(s) => s.binding.as_deref(),
-            TextEditor { binding, .. } => Some(binding),
+            TextEditor(sheet) => Some(&sheet.binding),
             _ => None,
         }
     }
@@ -213,7 +220,7 @@ impl Widget {
     pub fn label(&self) -> Option<&str> {
         match self {
             Self::Surface(s) => s.label.as_deref(),
-            Self::TextEditor { label, .. } => label.as_deref(),
+            Self::TextEditor(sheet) => sheet.label.as_deref(),
             _ => None,
         }
     }
@@ -221,6 +228,10 @@ impl Widget {
     pub fn visit_surfaces(&self, f: &mut impl FnMut(&Primitive)) {
         match self {
             Self::Surface(s) => s.root.visit(f),
+            Self::Card { root, face } => {
+                root.visit(f);
+                face.iter().for_each(|face| face.visit(f));
+            }
             Self::Ports { widget, .. } => widget.visit_surfaces(f),
             Self::Row { children, .. } | Self::Column { children, .. } => {
                 children.iter().for_each(|child| child.visit_surfaces(f));
@@ -231,17 +242,23 @@ impl Widget {
 
     pub fn holds(&self, input: &str) -> bool {
         let here = |anchors: &[Anchor]| anchors.iter().any(|a| a.input.as_deref() == Some(input));
+        let inside = |root: &Primitive| {
+            let mut held = false;
+            root.visit(&mut |element| {
+                let port = element.port.as_ref();
+                held |= here(&element.anchors);
+                held |= port.is_some_and(|port| port.input && port.name == input);
+            });
+            held
+        };
         match self {
-            Self::Surface(s) => {
-                let mut held = false;
-                s.root.visit(&mut |element| held |= here(&element.anchors));
-                held
-            }
+            Self::Surface(s) => inside(&s.root),
+            Self::Card { root, face } => inside(root) || face.iter().any(|face| inside(face)),
             Self::Ports { widget, ends } => here(ends) || widget.holds(input),
             Self::Row { children, .. } | Self::Column { children, .. } => {
                 children.iter().any(|child| child.holds(input))
             }
-            Self::TextEditor { .. } => false,
+            Self::TextEditor(_) => false,
         }
     }
 
@@ -252,13 +269,16 @@ impl Widget {
                 a.width == b.width
                     && a.height == b.height
                     && a.grow == b.grow
-                    && ((!a.root.has_anchors() && !b.root.has_anchors())
-                        || a.root.same_layout(&b.root))
+                    && ((!a.root.has_ports() && !b.root.has_ports()) || a.root.same_layout(&b.root))
+            }
+            (Card { root: a, face: x }, Card { root: b, face: y }) => {
+                a.corner() == b.corner()
+                    && a.same_layout(b)
+                    && x.is_some() == y.is_some()
+                    && x.iter().zip(y).all(|(x, y)| x.same_layout(y))
             }
             (Ports { widget: a, ends: x }, Ports { widget: b, ends: y }) => {
-                x.len() == y.len()
-                    && x.iter().zip(y).all(|(a, b)| a.same_place(b))
-                    && a.same_layout(b)
+                x == y && a.same_layout(b)
             }
             (
                 Row {

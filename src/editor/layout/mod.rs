@@ -1,8 +1,9 @@
-use super::surface::{Anchor, Primitive, Root, Surface};
-use super::widget::{Align, Justify, Language, Packing, Widget, single_line};
+use super::surface::{Root, Surface};
+use super::widget::{Align, Justify, Language, LongText, Packing, Widget, single_line};
 use super::*;
 
 mod legends;
+mod plate;
 #[cfg(test)]
 mod relationships;
 mod shorten;
@@ -13,6 +14,7 @@ mod tracks;
 mod typography;
 pub(super) use legends::{Legend, PRINT, SIGN_GAP, Spare};
 use legends::{feet, legends};
+pub(super) use plate::{Anchor, Asked, Found, Holds, Port, Pushes, Shows, Slot, What};
 pub(super) use shorten::ellipsize;
 use shorten::short_title;
 use sockets::{Sockets, Span};
@@ -30,6 +32,8 @@ pub(super) const PREVIEW_PADDING: f32 = 8.;
 pub(super) const PREVIEW_FOOTER: f32 = 18.;
 pub(super) const SHEET_STACK: f32 = 7.;
 const MIN_BODY: f32 = 116.;
+pub(super) const CORNER: f32 = 16.;
+pub(super) const FALLBACK_WIDTH: f32 = FIELD + 2. * (RAIL + GAP);
 
 #[derive(Clone, Copy)]
 pub(super) enum Type {
@@ -46,14 +50,34 @@ struct Measure<'a> {
 pub(super) struct CardLayout {
     pub bounds: Bounds<Pixels>,
     pub header: Bounds<Pixels>,
+    pub corner: f32,
+    pub own: bool,
+    pub empty: bool,
     pub short_title: Option<String>,
+    pub title: String,
+    pub riders: HashMap<String, f32>,
+    pub pushes: Pushes,
+    pub parts: HashMap<String, Bounds<Pixels>>,
+    pub places: Vec<gpui::Size<f32>>,
     pub ports: PortLayout,
     pub widgets: Vec<WidgetLayout>,
     pub text_fields: Vec<TextField>,
     pub legends: Vec<Legend>,
     pub doors: Vec<gemma::Endpoint>,
     pending: Vec<(Bounds<Pixels>, Root)>,
+    face: Option<Root>,
     original: Option<PortLayout>,
+}
+
+impl From<&LongText> for TextField {
+    fn from(sheet: &LongText) -> Self {
+        Self {
+            key: sheet.binding.clone(),
+            name: sheet.label.as_ref().unwrap_or(&sheet.binding).clone(),
+            language: sheet.language,
+            help: sheet.help.clone(),
+        }
+    }
 }
 
 #[derive(Clone)]
@@ -87,6 +111,13 @@ impl WidgetLayout {
             sockets: Sockets::default(),
         }
     }
+
+    fn set(bounds: Bounds<Pixels>) -> Self {
+        Self {
+            bounds,
+            ..Self::leaf(0., 0., false, Role::Display)
+        }
+    }
 }
 
 const MAX_TITLE: f32 = 318.;
@@ -108,11 +139,8 @@ impl Measure<'_> {
                 };
                 leaf(s.width, s.height, s.grow, role)
             }
-            TextEditor {
-                language,
-                page: style,
-                ..
-            } if language.multiline_preview() => {
+            TextEditor(sheet) if sheet.language.multiline_preview() => {
+                let style = &sheet.page;
                 let inset = PREVIEW_PADDING + 1.;
                 let mut page = style.rows as f32 * PREVIEW_LINE_HEIGHT + 2. * inset;
                 if style.footer {
@@ -123,7 +151,8 @@ impl Measure<'_> {
                 }
                 display(style.width.unwrap_or(FIELD), page)
             }
-            TextEditor { .. } => display(FIELD, 56.),
+            TextEditor(_) => display(FIELD, 56.),
+            Card { .. } => leaf(FALLBACK_WIDTH, FALLBACK_WIDTH, false, Role::Display),
         };
         item.sockets = Sockets::collect(self.spec, widget, &item);
         item
@@ -144,7 +173,16 @@ impl Measure<'_> {
     }
 }
 
-pub(super) fn piece(spec: &gemma::Interface, widget: &Widget, room: f32) -> WidgetLayout {
+pub(super) fn piece(
+    spec: &gemma::Interface,
+    widget: &Widget,
+    room: f32,
+    own: Option<gpui::Size<Pixels>>,
+) -> Option<WidgetLayout> {
+    if matches!(widget, Widget::Surface(surface) if surface.width <= 0.) {
+        let own = own?.map(|side| side * 1.02 + px(1.));
+        return Some(WidgetLayout::set(Bounds::new(Pos::default(), own)));
+    }
     let inputs = spec.inputs.len() + spec.groups.len();
     let feet = [inputs, spec.outputs.len()].map(|count| vec![0.; count]);
     let measure = Measure { spec, feet: &feet };
@@ -153,7 +191,7 @@ pub(super) fn piece(spec: &gemma::Interface, widget: &Widget, room: f32) -> Widg
     item.assign(room, Align::Center);
     item.place(&measure);
     item.bounds.origin = Pos::default();
-    item
+    Some(item)
 }
 
 impl CardLayout {
@@ -198,15 +236,42 @@ impl CardLayout {
         let mut card = Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
+            corner: CORNER,
+            own: false,
+            empty: false,
             short_title,
+            title: String::new(),
+            places: vec![],
+            riders: HashMap::new(),
+            pushes: Pushes::default(),
+            parts: HashMap::new(),
             ports,
             widgets: vec![],
             text_fields: vec![],
             legends,
             doors: vec![],
             pending: vec![],
+            face: None,
             original: None,
         };
+        if let [Widget::Card { root, face }] = widgets {
+            card.title = title.to_owned();
+            card.face.clone_from(face);
+            card.corner = root.corner();
+            card.own = true;
+            for root in std::iter::once(root).chain(face) {
+                root.visit(&mut |part| {
+                    card.text_fields
+                        .extend(part.words.iter().map(TextField::from));
+                });
+            }
+            card.widgets = group.children;
+            card.pending.push((Bounds::default(), root.clone()));
+            card.original = Some(card.ports.clone());
+            card.cut_to(card.widgets[0].bounds.size);
+            card.ports.put_rest(card.bounds.size);
+            return card;
+        }
         let width = card.inner(true) + body_width + card.inner(false);
         card.ports.width = width.into();
         card.header.size = size(width, px(HEADER));
@@ -225,6 +290,19 @@ impl CardLayout {
         card
     }
 
+    fn cut_to(&mut self, size: gpui::Size<Pixels>) {
+        let whole = Bounds::new(Pos::default(), size);
+        (self.bounds, self.header) = (whole, whole);
+        self.widgets[0].bounds = whole;
+    }
+
+    pub fn keep_size(&mut self, old: Option<&Self>) {
+        if let Some(old) = old.filter(|old| self.own && old.own) {
+            self.cut_to(old.bounds.size);
+            self.parts.clone_from(&old.parts);
+        }
+    }
+
     fn finish_ports(&mut self) {
         let height = self.ports.finish(self.bounds.size.height.into());
         if self.original.is_none() {
@@ -239,16 +317,30 @@ impl CardLayout {
     pub fn resolve_nested(
         &mut self,
         spec: &gemma::Interface,
-        mut measure: impl FnMut(&Primitive, gpui::Size<Pixels>) -> Vec<(Anchor, f32)>,
+        width: &dyn Fn(&str, Type) -> Pixels,
+        mut measure: impl FnMut(Asked<'_>) -> Found,
     ) -> bool {
         let Some(original) = self.original.take() else {
             return false;
         };
         self.ports = original;
         for (rect, root) in std::mem::take(&mut self.pending) {
-            for (anchor, y) in measure(&root, rect.size) {
-                let pos = f32::from(rect.top()) + y.clamp(0., f32::from(rect.size.height));
-                Sockets::nested(spec, &anchor, &mut self.ports, pos);
+            if self.own {
+                let face = self.face.take();
+                self.settle(spec, [Some(&*root), face.as_deref()], width, &mut measure);
+                return true;
+            }
+            let found = measure(Asked {
+                root: &root,
+                face: None,
+                room: Some(rect.size),
+                pushes: &Pushes::default(),
+                title: ("", px(0.)),
+                words: &|_| vec![],
+            });
+            for (input, index, y) in plate::anchored(spec, &root, "", &found) {
+                let y = f32::from(rect.top()) + y.clamp(0., f32::from(rect.size.height));
+                self.ports.wish(input, index, y);
             }
         }
         self.finish_ports();
@@ -259,22 +351,11 @@ impl CardLayout {
         let origin = parent + item.bounds.origin;
         item.sockets.install(item, &mut self.ports, origin.y);
         match widget.content() {
-            Widget::Surface(s) if s.root.has_anchors() => {
+            Widget::Surface(s) if s.root.has_ports() => {
                 let bounds = Bounds::new(origin, item.bounds.size);
                 self.pending.push((bounds, s.root.clone()));
             }
-            Widget::TextEditor {
-                binding,
-                label,
-                language,
-                help,
-                ..
-            } => self.text_fields.push(TextField {
-                key: binding.clone(),
-                name: label.clone().unwrap_or_else(|| binding.clone()),
-                language: *language,
-                help: help.clone(),
-            }),
+            Widget::TextEditor(sheet) => self.text_fields.push(sheet.into()),
             Widget::Row { children, .. } | Widget::Column { children, .. } => {
                 for (child, slot) in children.iter().zip(&item.children) {
                     self.arrange(child, slot, origin);
@@ -401,11 +482,11 @@ mod tests {
             bounds.bottom(),
             card.widgets[2].bounds.bottom() + px(BODY_MARGIN)
         );
-        assert!(card.resolve_nested(&spec, |p, size| {
-            vec![(
-                p.children[0].anchors[0].clone(),
-                f32::from(size.height) * 0.5,
-            )]
+        assert!(card.resolve_nested(&spec, &|_, _| px(0.), |asked| {
+            let size = asked.room.unwrap();
+            let rect = Bounds::new(Pos::default(), size);
+            let rects = [(".0".to_owned(), rect)].into();
+            Found { size, rects }
         }));
         assert_eq!(card.bounds, bounds);
         for (i, row) in card.widgets.iter().enumerate() {
@@ -418,6 +499,48 @@ mod tests {
                 px(PORT_STEP)
             );
         }
+    }
+
+    #[test]
+    fn low_parts_of_a_plate_move_apart_until_their_rings_have_room() {
+        let number = json!({"type":"number"});
+        let spec: gemma::Interface = serde_json::from_value(json!({
+            "config":{}, "inputs":{"a":number,"b":number,"c":number}, "outputs":{}
+        }))
+        .unwrap();
+        let ring = |key: &str| {
+            let port = json!({"name":key,"input":true,"toward":"left"});
+            json!({"rides":true,"children":[{"port":port}]})
+        };
+        let row = |key: &str| json!({"anchors":[{"input":key}]});
+        let [rings, rows] = [ring as fn(&str) -> Value, row].map(|part| ["a", "b", "c"].map(part));
+        let widgets: Vec<Widget> = serde_json::from_value(json!([{
+            "type":"card", "root":{"children":rings}, "face":{"holds":"face", "children":rows}
+        }]))
+        .unwrap();
+        let mut card = CardLayout::new(&spec, &widgets);
+        card.resolve_nested(&spec, &|_, _| px(0.), |asked| {
+            let square =
+                |top: f32, side: f32| Bounds::new(point(px(0.), px(top)), size(px(side), px(side)));
+            let mut top = 0.;
+            let mut rects = HashMap::new();
+            for i in 0..3 {
+                let path = format!("~.{i}");
+                top += asked.pushes.get(&path).copied().unwrap_or_default();
+                rects.insert(path, square(top, 28.));
+                rects.insert(format!(".{i}"), square(0., 40.));
+                rects.insert(format!(".{i}.0"), square(0., 28.));
+                top += 35.;
+            }
+            let size = size(px(300.), px(top));
+            Found { size, rects }
+        });
+        let y = |i| card.ports.offset(true, i).y;
+        let parts = &card.widgets[0].children;
+        for (i, part) in parts.iter().enumerate() {
+            assert_eq!(y(i), part.bounds.center().y);
+        }
+        assert!(y(1) - y(0) >= px(PORT_STEP) && y(2) - y(1) >= px(PORT_STEP));
     }
 
     #[test]

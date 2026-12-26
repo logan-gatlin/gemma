@@ -127,6 +127,7 @@ export class Desk {
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);
+    for (const { id } of this.nodes) if (this.layouts[id]?.error) errors[id] ??= this.layouts[id].error;
     if (panelView) this.panelView = panelView;
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;

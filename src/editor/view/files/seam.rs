@@ -39,16 +39,7 @@ impl Editor {
                 self.look_for_projects(cx);
             }
             FileEvent::Choose(errand) => {
-                let kind = if *errand == Errand::Show {
-                    "Exports"
-                } else {
-                    projects::KIND
-                };
-                let wish = Wish {
-                    errand: *errand,
-                    kind: kind.into(),
-                    endings: vec![],
-                };
+                let wish = Wish::new(*errand);
                 self.browse_files(wish, String::new(), None, window, cx);
             }
             FileEvent::Moved => {
@@ -896,7 +887,7 @@ mod tests {
             while desk.worker.unsaved() {
                 desk.step().await;
             }
-            assert_eq!(desk.on_disk(), json!(START));
+            assert_eq!(desk.on_disk(), START);
             desk
         }
 
@@ -1031,10 +1022,10 @@ mod tests {
             }
         }
 
-        fn on_disk(&self) -> Value {
+        fn on_disk(&self) -> [f64; 2] {
             let text = std::fs::read_to_string(&self.file).unwrap();
-            let workspace: Value = serde_json::from_str(&text).unwrap();
-            workspace["nodes"]["cube"]["settings"]["view"].clone()
+            let mut workspace: Value = serde_json::from_str(&text).unwrap();
+            serde_json::from_value(workspace["nodes"]["cube"]["settings"]["view"].take()).unwrap()
         }
     }
 
@@ -1050,14 +1041,14 @@ mod tests {
                 }
             }
             desk.drag(17..25);
-            early += usize::from(desk.on_disk() != json!([24, -24]));
+            early += usize::from(desk.on_disk() != [24., -24.]);
             desk.close(Exit::default());
             assert!(!desk.closed, "{replies} replies: closed with a queued edit");
             while !desk.closed {
                 desk.step().await;
             }
             assert_eq!(desk.bar.flow.step, Step::Rest, "nothing to ask");
-            assert_eq!(desk.on_disk(), json!([24, -24]), "{replies} replies");
+            assert_eq!(desk.on_disk(), [24., -24.], "{replies} replies");
         }
         assert_eq!(early, 3, "no close came before the file was written");
     }
@@ -1155,7 +1146,7 @@ mod tests {
         let next = desk.bar.flow.decide(Way::Keep(Command::Save));
         desk.follow(next);
         desk.until(|desk| desk.closed).await;
-        assert_eq!(desk.on_disk(), json!(START));
+        assert_eq!(desk.on_disk(), START);
     }
 
     #[tokio::test]

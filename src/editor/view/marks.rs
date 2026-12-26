@@ -165,6 +165,89 @@ pub(in crate::editor) enum Outline {
     Polygon(Vec<Pos>),
     Ribbon([Vec<Pos>; 2]),
     Bars(Vec<[Pos; 4]>),
+    Within(Box<Outline>, Rc<[Pos]>),
+}
+
+impl Outline {
+    fn corners(&self, add: &mut impl FnMut(Pos)) {
+        match self {
+            Self::Drawn(outline, [sx, sy]) => {
+                let mut add = |x: f64, y: f64| add(pos(x as f32 * sx, y as f32 * sy));
+                for part in &**outline {
+                    match *part {
+                        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => add(x, y),
+                        Segment::CurveTo {
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            x,
+                            y,
+                        } => {
+                            add(x1, y1);
+                            add(x2, y2);
+                            add(x, y);
+                        }
+                        Segment::Quadratic { x1, y1, x, y } => {
+                            add(x1, y1);
+                            add(x, y);
+                        }
+                        Segment::ClosePath => {}
+                    }
+                }
+            }
+            Self::Polygon(points) => points.iter().copied().for_each(add),
+            Self::Ribbon(edges) => edges.iter().flatten().copied().for_each(add),
+            Self::Bars(bars) => bars.iter().flatten().copied().for_each(add),
+            Self::Within(outline, _) => outline.corners(add),
+        }
+    }
+
+    fn follow(&self, path: &mut PathBuilder, scale: f32) {
+        match self {
+            Self::Drawn(outline, stretch) => {
+                let [sx, sy] = stretch.map(|v| v * scale);
+                let p = |x: f64, y: f64| pos(x as f32 * sx, y as f32 * sy);
+                for part in &**outline {
+                    match *part {
+                        Segment::MoveTo { x, y } => path.move_to(p(x, y)),
+                        Segment::LineTo { x, y } => path.line_to(p(x, y)),
+                        Segment::CurveTo {
+                            x1,
+                            y1,
+                            x2,
+                            y2,
+                            x,
+                            y,
+                        } => path.cubic_bezier_to(p(x, y), p(x1, y1), p(x2, y2)),
+                        Segment::Quadratic { x1, y1, x, y } => path.curve_to(p(x, y), p(x1, y1)),
+                        Segment::ClosePath => path.close(),
+                    }
+                }
+            }
+            Self::Polygon(points) => {
+                let points: Vec<_> = points.iter().map(|at| *at * scale).collect();
+                path.add_polygon(&points, true);
+            }
+            Self::Ribbon(edges) => {
+                let place = |at: Pos| at * scale;
+                path.move_to(place(edges[0][0]));
+                for edge in edges {
+                    path.line_to(place(edge[0]));
+                    for [control, end] in edge[1..].as_chunks().0 {
+                        path.curve_to(place(*end), place(*control));
+                    }
+                }
+                path.close();
+            }
+            Self::Bars(bars) => {
+                for bar in bars {
+                    path.add_polygon(&bar.map(|at| at * scale), true);
+                }
+            }
+            Self::Within(outline, _) => outline.follow(path, scale),
+        }
+    }
 }
 
 pub(in crate::editor) struct Shape {
@@ -193,36 +276,7 @@ impl Shape {
             low = low.min(&at);
             high = high.max(&at);
         };
-        match &self.outline {
-            Outline::Drawn(outline, [sx, sy]) => {
-                let mut add = |x: f64, y: f64| add(pos(x as f32 * sx, y as f32 * sy));
-                for part in &**outline {
-                    match *part {
-                        Segment::MoveTo { x, y } | Segment::LineTo { x, y } => add(x, y),
-                        Segment::CurveTo {
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            x,
-                            y,
-                        } => {
-                            add(x1, y1);
-                            add(x2, y2);
-                            add(x, y);
-                        }
-                        Segment::Quadratic { x1, y1, x, y } => {
-                            add(x1, y1);
-                            add(x, y);
-                        }
-                        Segment::ClosePath => {}
-                    }
-                }
-            }
-            Outline::Polygon(points) => points.iter().copied().for_each(add),
-            Outline::Ribbon(edges) => edges.iter().flatten().copied().for_each(add),
-            Outline::Bars(bars) => bars.iter().flatten().copied().for_each(add),
-        }
+        self.outline.corners(&mut add);
         if low.x > high.x {
             return Bounds::default();
         }
@@ -254,49 +308,15 @@ impl Shape {
             None => PathStyle::Fill(FillOptions::default()),
         };
         let mut path = PathBuilder::default().with_style(style);
-        match &self.outline {
-            Outline::Drawn(outline, stretch) => {
-                let [sx, sy] = stretch.map(|v| v * scale);
-                let p = |x: f64, y: f64| pos(x as f32 * sx, y as f32 * sy);
-                for part in &**outline {
-                    match *part {
-                        Segment::MoveTo { x, y } => path.move_to(p(x, y)),
-                        Segment::LineTo { x, y } => path.line_to(p(x, y)),
-                        Segment::CurveTo {
-                            x1,
-                            y1,
-                            x2,
-                            y2,
-                            x,
-                            y,
-                        } => path.cubic_bezier_to(p(x, y), p(x1, y1), p(x2, y2)),
-                        Segment::Quadratic { x1, y1, x, y } => path.curve_to(p(x, y), p(x1, y1)),
-                        Segment::ClosePath => path.close(),
-                    }
-                }
+        self.outline.follow(&mut path, scale);
+        let path = path.build().ok()?;
+        let path = match &self.outline {
+            Outline::Within(_, rim) => {
+                path.within(&rim.iter().map(|at| *at * scale).collect::<Vec<_>>())
             }
-            Outline::Polygon(points) => {
-                let points: Vec<_> = points.iter().map(|at| *at * scale).collect();
-                path.add_polygon(&points, true);
-            }
-            Outline::Ribbon(edges) => {
-                let place = |at: Pos| at * scale;
-                path.move_to(place(edges[0][0]));
-                for edge in edges {
-                    path.line_to(place(edge[0]));
-                    for [control, end] in edge[1..].as_chunks().0 {
-                        path.curve_to(place(*end), place(*control));
-                    }
-                }
-                path.close();
-            }
-            Outline::Bars(bars) => {
-                for bar in bars {
-                    path.add_polygon(&bar.map(|at| at * scale), true);
-                }
-            }
-        }
-        path.build().ok().map(|path| path.cut(pixels))
+            _ => path,
+        };
+        Some(path.cut(pixels))
     }
 }
 
@@ -771,6 +791,13 @@ pub(in crate::editor) struct Pen<'a> {
 }
 
 impl Pen<'_> {
+    pub(in crate::editor) fn within(&mut self, room: Bounds<Pixels>, draw: impl FnOnce(&mut Self)) {
+        let clip = self.clip.map_or(room, |clip| clip.intersect(&room));
+        let before = self.clip.replace(clip);
+        draw(self);
+        self.clip = before;
+    }
+
     pub(in crate::editor) fn shadow(
         &mut self,
         bounds: Bounds<Pixels>,

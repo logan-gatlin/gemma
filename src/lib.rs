@@ -26,10 +26,10 @@ pub use bun::{
 pub use graph::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Graph, GraphError, Item, Items,
     LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVES, Routes, Settings, Sheet, Spot,
-    States, TRANSMITS, View, Zone, node_id, on_air, same_value,
+    States, TRANSMITS, View, Zone, node_id, on_air,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Engine, Error, Feeds, Inventory, Kept, LiveGraph, Load,
+    CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory, Kept, LiveGraph, Load,
     MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};

@@ -281,16 +281,10 @@ impl Editor {
 
     fn opened(&self, target: &Target, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
         let popup = self.held_popup(target)?;
+        let display = &self.worker.previews.displays[&target.node];
         let tree = Tree {
-            node: &target.node,
-            display: &self.worker.previews.displays[&target.node],
-            scale: 1.,
-            measuring: None,
-            armed: false,
             controls: Some(&self.controls),
-            sent: None,
-            sign: None,
-            frame: Default::default(),
+            ..Tree::plain(&target.node, display, 1.)
         };
         let slip = div()
             .occlude()

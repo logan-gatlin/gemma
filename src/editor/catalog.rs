@@ -1658,10 +1658,8 @@ mod tests {
         assert!(custom.metadata.icon.contains("M0 0H8V8Z"));
         assert!(matches!(
             &custom.display.widgets[0],
-            crate::editor::display::Widget::TextEditor {
-                language: crate::editor::display::Language::JavaScript,
-                ..
-            }
+            crate::editor::display::Widget::TextEditor(sheet)
+                if sheet.language == crate::editor::display::Language::JavaScript
         ));
     }
 

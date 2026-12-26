@@ -209,7 +209,8 @@ impl Page {
                 let (node, name): (String, String) = (read(given, 2)?, read(given, 3)?);
                 let event = given.get(4).cloned().unwrap_or_default();
                 let live = &mut self.stage(given)?.live;
-                Ok(json!(live.ui_action(&node, &name, &event).map_err(said)?))
+                let deed = live.ui_action(&node, &name, &event).map_err(said)?;
+                Ok(json!(deed.values))
             }
             "card" => {
                 let (id, title): (String, String) = (read(given, 2)?, read(given, 3)?);
@@ -271,7 +272,7 @@ impl Page {
             "drop" => {
                 let held = self.held.remove(&read(given, 1)?);
                 let held = held.ok_or("nothing is held")?;
-                Ok(held.end(read(given, 2)?, read(given, 3)?))
+                Ok(held.end(read(given, 2)?, read(given, 3)?, read(given, 4)?))
             }
             "values" => {
                 let ids: Vec<String> = read(given, 2)?;

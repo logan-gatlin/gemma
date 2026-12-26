@@ -4,6 +4,8 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::HashMap;
 
+#[path = "boxes.rs"]
+mod boxes;
 #[path = "../../../src/editor/cable/plug.rs"]
 mod cable;
 #[path = "../../../src/editor/view/colors.rs"]
@@ -25,13 +27,12 @@ mod tone;
 #[path = "../../../src/editor/widget.rs"]
 mod widget;
 
-use layout::{CardLayout, Type, WidgetLayout};
+use layout::{Asked, CardLayout, Found, Pushes, Type, WidgetLayout};
 pub use panel::PanelView;
 use path::{Lane, Look, WirePath};
 use ports::*;
 use pull::{Draw, Flick, Grip, Scrub, Slide};
-use surface::Anchor;
-pub use surface::Parts;
+pub use surface::{Parts, Primitive};
 use tone::{CHOOSE, DEAD, tone};
 use widget::Widget;
 
@@ -46,13 +47,21 @@ fn pos(x: f32, y: f32) -> Pos {
 
 #[link(wasm_import_module = "page")]
 unsafe extern "C" {
-    fn width(at: *const u8, size: usize, title: u32) -> f32;
+    #[link_name = "width"]
+    fn wide(at: *const u8, long: usize, size: f32, weight: f32, family: u32) -> f32;
+}
+
+fn width(text: &str, size: f32, weight: f32, family: u32) -> f32 {
+    unsafe { wide(text.as_ptr(), text.len(), size, weight, family) }
 }
 
 fn advance(text: &str, role: Type) -> Pixels {
     let text = widget::single_line(text);
-    let title = u32::from(matches!(role, Type::Title));
-    px(unsafe { width(text.as_ptr(), text.len(), title) })
+    let wide = match role {
+        Type::Title => width(&text, 16., 700., 1),
+        _ => width(&text, 10.5, 400., 0),
+    };
+    px(wide.ceil())
 }
 
 fn told(bounds: Bounds<Pixels>) -> [f32; 4] {
@@ -121,20 +130,44 @@ struct Shown {
     widgets: Vec<Widget>,
 }
 
+#[derive(Default, Deserialize)]
+pub struct Measured {
+    size: [f32; 2],
+    rects: HashMap<String, [f32; 4]>,
+}
+
+impl From<Measured> for Found {
+    fn from(measured: Measured) -> Self {
+        let [w, h] = measured.size;
+        let rects = measured.rects.into_iter();
+        let rects =
+            rects.map(|(path, [x, y, w, h])| (path, Bounds::new(pos(x, y), size(px(w), px(h)))));
+        Self {
+            size: size(px(w), px(h)),
+            rects: rects.collect(),
+        }
+    }
+}
+
 pub fn card(
     spec: &Interface,
     display: &str,
     parts: &Parts,
     title: &str,
-    measured: Option<Vec<Vec<(Anchor, f32)>>>,
+    measured: Option<Vec<Measured>>,
 ) -> Result<Value, String> {
     let Shown { widgets } = surface::read(display, parts)?;
     let title = spec.title(title);
     let mut layout = CardLayout::measured(spec, &widgets, title, &advance);
+    if let [Widget::Card { root, face }] = &widgets[..] {
+        return Ok(plate(spec, title, layout, root, face.as_deref()));
+    }
     let mut asks = layout.needs_measurement();
     if let Some(measured) = measured {
         let mut measured = measured.into_iter();
-        layout.resolve_nested(spec, |_, _| measured.next().unwrap_or_default());
+        layout.resolve_nested(spec, &advance, |_| {
+            measured.next().unwrap_or_default().into()
+        });
         asks = false;
     }
     let trees = widgets.iter().zip(&layout.widgets);
@@ -143,6 +176,62 @@ pub fn card(
     told["asks"] = json!(asks);
     told["widgets"] = trees.collect();
     Ok(told)
+}
+
+fn boxed(root: &Primitive, room: gpui::Size<Pixels>) -> Value {
+    boxed_at(root, room, "", &Pushes::default())
+}
+
+fn boxed_at(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes) -> Value {
+    let asked = Asked {
+        root,
+        face: None,
+        room: Some(room),
+        pushes,
+        title: ("", px(0.)),
+        words: &|_| vec![],
+    };
+    boxes::tell_at(&asked, &HashMap::new(), path)
+}
+
+fn plate(
+    spec: &Interface,
+    title: &str,
+    mut layout: CardLayout,
+    root: &Primitive,
+    face: Option<&Primitive>,
+) -> Value {
+    layout.resolve_nested(spec, &advance, |asked| boxes::measure(&asked));
+    if layout.empty {
+        let mut card = laid(spec, title, &layout);
+        card["widgets"] = json!([]);
+        card["error"] = json!("The card needs a width and a height.");
+        return card;
+    }
+    let short = layout.short_title.as_deref().unwrap_or(title);
+    let whole = Asked {
+        root,
+        face: None,
+        room: Some(layout.bounds.size),
+        pushes: &Pushes::default(),
+        title: (short, advance(short, Type::Title)),
+        words: &|shows| {
+            let legend = shows.legend(spec, &layout.legends);
+            legend.map_or_else(Vec::new, |legend| legend.lines.clone())
+        },
+    };
+    let mut pieces = vec![];
+    if let Some(face) = face {
+        face.parts("~", &mut |part, path| {
+            let bounds = layout.widgets[0].children[pieces.len()].bounds;
+            let made = boxed_at(part, bounds.size, path, &layout.pushes);
+            pieces.push(json!({ "path": path, "at": told(bounds), "made": made }));
+        });
+    }
+    let mut told = laid(spec, title, &layout);
+    told["root"] = boxes::tell(&whole, &layout.riders);
+    told["pieces"] = json!(pieces);
+    told
 }
 
 pub fn terminals(spec: &Interface, title: &str, window: [f32; 2]) -> Value {
@@ -158,9 +247,15 @@ pub fn terminals(spec: &Interface, title: &str, window: [f32; 2]) -> Value {
 fn laid(spec: &Interface, title: &str, layout: &CardLayout) -> Value {
     let ports = [(true, &spec.inputs), (false, &spec.outputs)].map(|(input, ports)| {
         let port = |(index, name): (usize, &String)| {
-            let at = layout.ports.place(input, index)?;
+            let Berth { at, way, bare } = layout.ports.seat(input, index)?;
+            let toward = match way {
+                Way::Left => "left",
+                Way::Right => "right",
+                Way::Up => "up",
+                Way::Down => "down",
+            };
             Some(json!({
-                "name": name, "at": [f32::from(at.x), f32::from(at.y)],
+                "name": name, "at": [f32::from(at.x), f32::from(at.y)], "bare": bare, "toward": toward, "hidden": layout.ports.is_left_out(input, index),
                 "role": input.then(|| spec.role(name)),
                 "unused": input && spec.unused.contains(name),
             }))
@@ -246,6 +341,7 @@ enum Gesture {
     Flick(Flick),
     Slide(Slide),
     Action(Grip),
+    Hand(Grip),
     Scrub(Scrub),
     Draw(Draw),
 }
@@ -263,6 +359,7 @@ impl Held {
         let gesture = match hold.how.as_str() {
             "flick" => Gesture::Flick(Flick::at(at)),
             "slide" => Gesture::Slide(Slide::new(hold.scale)),
+            "hand" => Gesture::Hand(Grip::new(hold.scale)),
             "action" => Gesture::Action(Grip::new(hold.scale)),
             "scrub" => Gesture::Scrub(Scrub::at(at)),
             "draw" => Gesture::Draw(Draw::at(at)),
@@ -284,6 +381,7 @@ impl Held {
         };
         match &mut self.gesture {
             Gesture::Flick(flick) => return json!({ "on": flick.to(at, part) }),
+            Gesture::Hand(grip) => return json!({ "event": grip.hand(at, part, shift, true) }),
             Gesture::Action(grip) => return json!({ "event": grip.to(at, part, frame, shift) }),
             Gesture::Slide(slide) => slide.to(at, part, shift, tell),
             Gesture::Scrub(scrub) => scrub.to(at, part, 1., shift, tell),
@@ -295,8 +393,11 @@ impl Held {
         told
     }
 
-    pub fn end(mut self, [x, y]: [f32; 2], on: Option<bool>) -> Value {
+    pub fn end(mut self, [x, y]: [f32; 2], on: Option<bool>, shift: bool) -> Value {
         match &mut self.gesture {
+            Gesture::Hand(grip) => {
+                json!({ "event": grip.hand(pos(x, y), self.part, shift, false) })
+            }
             Gesture::Flick(flick) => json!({ "on": flick.end(pos(x, y), self.part, on) }),
             Gesture::Draw(draw) => json!({ "clicks": draw.clicks() }),
             _ => Value::Null,
@@ -309,6 +410,8 @@ impl Held {
 pub struct Lead {
     from: [f32; 2],
     to: [f32; 2],
+    outlet: Way,
+    inlet: Way,
     cards: Option<[[f32; 4]; 2]>,
     live: bool,
     misfit: bool,
@@ -322,6 +425,8 @@ impl Default for Lead {
         Self {
             from: [0.; 2],
             to: [0.; 2],
+            outlet: Way::Right,
+            inlet: Way::Left,
             cards: None,
             live: true,
             misfit: false,
@@ -333,12 +438,17 @@ impl Default for Lead {
 }
 
 pub fn lead(lead: &Lead) -> Value {
-    let [from, to] = [lead.from, lead.to].map(|[x, y]| pos(x, y));
+    let seat = |[x, y]: [f32; 2], way| Berth {
+        at: pos(x, y),
+        way,
+        bare: false,
+    };
+    let (from, to) = (seat(lead.from, lead.outlet), seat(lead.to, lead.inlet));
     let lane = lead.cards.and_then(|cards| {
         let [a, b] = cards.map(area);
         Lane::between(from, to, a, b)
     });
-    let path = WirePath::to_head(from, cable::Head::straight(to), lane, 1.);
+    let path = WirePath::to_head(from, cable::Head::seated(to), lane, 1., 1.);
     let look = Look {
         live: lead.live,
         misfit: lead.misfit,

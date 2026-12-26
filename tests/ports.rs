@@ -1,5 +1,5 @@
-use crate::common::library_node;
-use gemma::{Engine, Graph, LiveGraph, Values};
+use crate::common::{graph, library_node};
+use gemma::{Engine, LiveGraph, Values};
 use serde_json::{Value, json};
 
 fn engine(kinds: &[(&str, &str)]) -> Engine {
@@ -9,10 +9,6 @@ fn engine(kinds: &[(&str, &str)]) -> Engine {
         engine.register_at(kind, &source, None).unwrap();
     }
     engine
-}
-
-fn graph(nodes: Value) -> Graph {
-    serde_json::from_value(json!({"nodes": nodes})).unwrap()
 }
 
 fn ran(engine: &mut Engine, nodes: Value, id: &str) -> Values {

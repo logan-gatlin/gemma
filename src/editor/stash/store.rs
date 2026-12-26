@@ -11,7 +11,7 @@ use crate::{
     naming::{FORBIDDEN, flaw},
 };
 use gemma::{Form, Graph, Node, Project, Sheet};
-use gemma_shared::{Real as _, publish_beside, publish_folder, system};
+use gemma_shared::{Real as _, numbered, publish_beside, publish_folder, system};
 use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -342,18 +342,12 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
 }
 
 fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> (PathBuf, bool) {
-    let [stem, ending] =
-        [wish.file_stem(), wish.extension()].map(|part| part.unwrap_or_default().to_string_lossy());
-    let dot = if ending.is_empty() { "" } else { "." };
-    let names = (1..).map(|n| match n {
-        1 => format!("{stem}{dot}{ending}"),
-        n => format!("{stem} {n}{dot}{ending}"),
-    });
-    let mut places = names.filter_map(|name| match named(folder, &name) {
-        None => Some((folder.join(name), true)),
-        Some(taken) => same(&taken).then_some((taken, false)),
-    });
-    places.next().expect("endless names")
+    numbered(wish, true)
+        .find_map(|name| match named(folder, &name.to_string_lossy()) {
+            None => Some((folder.join(name), true)),
+            Some(taken) => same(&taken).then_some((taken, false)),
+        })
+        .expect("endless names")
 }
 
 pub fn save(

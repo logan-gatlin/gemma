@@ -1,6 +1,7 @@
 use super::{Faces, Glimpse};
 use crate::editor::{
     disk::{TIMEOUT, single},
+    project_preview::{contents, preview},
     workspace::Workspace,
 };
 use futures::future::{Either, select};
@@ -112,6 +113,10 @@ impl Likeness {
     }
 }
 
+pub fn project(path: &Path, faces: &Faces, room: Extent, spare: f32) -> Option<Likeness> {
+    likeness(preview(path), || contents(path), faces, room, spare)
+}
+
 pub fn likeness(
     png: Option<Vec<u8>>,
     contents: impl FnOnce() -> Option<Workspace>,
@@ -174,13 +179,30 @@ impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
         }
     }
 
-    fn put(&mut self, path: PathBuf, mut print: Print<V>) {
+    pub fn put(
+        &mut self,
+        path: PathBuf,
+        version: V,
+        room: Extent,
+        faces: Arc<Faces>,
+        likeness: Option<Likeness>,
+    ) {
         self.coming.remove(&path);
-        let old = self.prints.remove(&path);
-        if let Some(old) = old.as_ref().filter(|old| old.likeness.is_some()) {
-            print.since = old.since;
-        }
-        self.prints.insert(path, print);
+        let since = self
+            .prints
+            .get(&path)
+            .filter(|old| old.likeness.is_some())
+            .map_or_else(Instant::now, |old| old.since);
+        self.prints.insert(
+            path,
+            Print {
+                likeness,
+                room,
+                faces,
+                version,
+                since,
+            },
+        );
     }
 
     fn forget(&mut self, wanted: &[(PathBuf, V, Extent)]) {
@@ -240,14 +262,7 @@ impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
                     return;
                 };
                 let _ = this.update(cx, |this, cx| {
-                    let print = Print {
-                        likeness,
-                        room,
-                        faces,
-                        version,
-                        since: Instant::now(),
-                    };
-                    arrive(this, cx).put(file, print);
+                    arrive(this, cx).put(file, version, room, faces, likeness);
                 });
             });
             let coming = Coming {

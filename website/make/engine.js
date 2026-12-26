@@ -9,6 +9,7 @@ function reached(from) {
   return [...found];
 }
 
+const shipped = [...families, { id: "ui" }];
 let made, stamp;
 export function engine(files) {
   const wrong = lacking();
@@ -18,12 +19,12 @@ export function engine(files) {
   if (now !== stamp) {
     const { ui, plain, prelude } = kit();
     const { "src/bun.ts": host, ...rest } = gathered(code);
-    made = { files: rest, plain, prelude, toolkit: `export default function (currentMotion\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(families.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
+    made = { files: rest, plain, prelude, toolkit: `export default function (current\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(shipped.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
     stamp = now;
   }
   for (const [file, script] of Object.entries(gathered(["gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });
   files.set("engine/engine.json", { text: JSON.stringify(made) });
-  for (const { id } of families) {
+  for (const { id } of shipped) {
     files.set(`engine/library-${id}.json`, { text: JSON.stringify(gathered(scripts(`libraries/${id}`))) });
     for (const [, inner] of Object.values(gathered(scripts(`libraries/${id}`))).join("\n").matchAll(/new URL\("\.\/([^"]+\.(?:ttf|bin|json|onnx))"/g)) if (existsSync(at("libraries", id, inner))) files.set(`engine/libraries/${id}/${inner}`, { from: at("libraries", id, inner) });
   }

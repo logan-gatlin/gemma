@@ -15,7 +15,7 @@ type Shape = Pick<Passes, "corners"> & Pick<PixelShader, "net" | "format">;
 const tools = `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }
 ${framed}
 @group(0) @binding(1) var smoothly: sampler;`;
-export const { program, judge, page } = language({
+export const { program, judge, sourceType } = language({
   results: {
     texture: { holds: "vec4f", format: "rgba16f", room: 8, value: whole },
     f32: { holds: "f32", format: "r32f", room: 4, value: name => `vec4f(${name}, 0, 0, 1)` },

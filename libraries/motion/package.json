@@ -4,10 +4,14 @@
   "type": "module",
   "description": "Drive animation and timing",
   "peerDependencies": {
-    "@gemma/core": "^0.1.0"
+    "@gemma/core": "^0.1.0",
+    "@gemma/ui": "^0.1.0"
   },
   "peerDependenciesMeta": {
     "@gemma/core": {
+      "optional": true
+    },
+    "@gemma/ui": {
       "optional": true
     }
   },

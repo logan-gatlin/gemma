@@ -1,9 +1,9 @@
+const metals = {
+  steel: { edge: "#39454a", dark: "#7d8a8e", mid: "#b7c1c3", light: "#f9fcfb" },
+  brass: { edge: "#5c3b14", dark: "#a4702f", mid: "#d9a656", light: "#ffedbf" },
+};
 function materials({ draw, path, line }: Pick<Tools, "draw" | "path" | "line">) {
   const { linear } = gp;
-  const metals = {
-    steel: { edge: "#39454a", dark: "#7d8a8e", mid: "#b7c1c3", light: "#f9fcfb" },
-    brass: { edge: "#5c3b14", dark: "#a4702f", mid: "#d9a656", light: "#ffedbf" },
-  };
   const cast: Tools["cast"] = lift => ({ y: lift, blur: 0.7 * lift, color: "#0b10137c" });
   const lit = (x1: number, y1: number, x2: number, y2: number) => {
     const length = Math.hypot(x2 - x1, y2 - y1) || 1;

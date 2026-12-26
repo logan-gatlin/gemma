@@ -9,7 +9,7 @@ type Waiting = readonly [cell: number, wake: (how: string) => void];
 interface Handle { readonly bytes?: Uint8Array; read?(into: Uint8Array): number; write?(from: Uint8Array): void }
 type Walked = readonly ["u"] | readonly ["n" | "f", string] | readonly ["a", readonly unknown[]] | readonly ["o", readonly (readonly [key: string, item: unknown])[]] | readonly ["t", type: number, at: number, length: number];
 interface Codes { readonly most: number; readonly table: Uint16Array }
-interface Sources { readonly asset: Asset; webgpu(): unknown; readonly memory?: { totalmem(): number; freemem(): number } }
+interface Sources { readonly asset: Asset; webgpu(): unknown; readonly mode?: "page" | "rehearsal"; readonly memory?: { totalmem(): number; freemem(): number } }
 type Encoding = string | { readonly encoding?: string | null } | null;
 
 globalThis.SharedArrayBuffer ??= class extends ArrayBuffer {} as object as SharedArrayBufferConstructor;
@@ -337,10 +337,14 @@ const same = (a: unknown, b: unknown): boolean => a === b || !!a && !!b && typeo
 const sockets = Object.fromEntries(["connect", "listen", "serve", "udpSocket"].map(name => [name, () => absent(cant.network)]));
 export const Bun = hollow("programs", { ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: (ms: number) => new Promise(done => setTimeout(done, ms)), isMainThread: true });
 
-export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, freemem: () => absent("A web page can't measure the memory") } }: Sources) {
+export function sources({ asset, webgpu, mode, memory = { totalmem: () => 2 ** 32, freemem: () => absent("A web page can't measure the memory") } }: Sources) {
   const file = (url: string | URL) => decodeURIComponent(String(url).replace(/^file:\/\//, ""));
   const read = (from: string | URL, kind?: Encoding) => {
-    const bytes = asset(file(from)) ?? gone();
+    const path = file(from), bytes = asset(path);
+    if (!bytes) {
+      if (mode === "page") absent(`The file “${path.replace(/^\/at\/\d+\//, "")}” was not included in this export.`, "ENOTEXPORTED");
+      return gone();
+    }
     if (Array.isArray(bytes)) absent("This is a folder", "EISDIR");
     const read = Buffer.from(bytes as ArrayBufferLike | Uint8Array);
     return (typeof kind === "string" ? kind : kind?.encoding) ? read.toString("utf8") : read;

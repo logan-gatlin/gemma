@@ -30,7 +30,7 @@ pub(super) struct Page {
 
 impl Page {
     pub fn ask(live: &mut LiveGraph, kind: &str) -> Result<Self, String> {
-        let (interface, display) = live.template(kind).map_err(NodeKind::diagnostic)?;
+        let (interface, display) = live.template(kind, &[]).map_err(NodeKind::diagnostic)?;
         Ok(Self {
             metadata: live.metadata(kind).unwrap().clone(),
             kept: interface.kept.clone(),

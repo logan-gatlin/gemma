@@ -236,7 +236,7 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
 
     let mut mix = |at: [usize; 2], part: &str, x: f64| {
         let event = json!({"gesture": "drag", "begin": true, "x": x, "y": 0, "data": {"at": at, "part": part}});
-        let patch = live.ui_action("t", "mix", &event).unwrap();
+        let patch = live.ui_action("t", "mix", &event).unwrap().values;
         patch["table"]["rows"][at[0]][at[1]].clone()
     };
     assert_eq!(mix([0, 0], "opacity", 0.), "#FF880000");
@@ -260,7 +260,7 @@ async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
     let mut live = engine.live(&graph).unwrap();
     for (path, text) in blocks {
         let event = json!({"gesture": "paste", "begin": true, "path": path, "text": text});
-        let patch = live.ui_action("node", "fill", &event).unwrap();
+        let patch = live.ui_action("node", "fill", &event).unwrap().values;
         graph.nodes[0].config.extend(patch);
         live.update(&graph).unwrap();
     }
@@ -298,7 +298,7 @@ async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
     let mut live = engine
         .live(&serde_json::from_value(nodes).unwrap())
         .unwrap();
-    let mut act = |name: &str, event| live.ui_action("node", name, &event).unwrap();
+    let mut act = |name: &str, event| live.ui_action("node", name, &event).unwrap().values;
     let drag = json!({"gesture": "drag", "begin": true, "binding": "table", "path": "/rows/0/0", "rules": {"words": true}, "pixels": 6, "room": 90, "fine": 1});
     let rows = act("fill", drag)["table"]["rows"].clone();
     assert_eq!(rows, json!([["1,8"], ["x"], ["7"]]));

@@ -6,7 +6,7 @@ use super::{
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Graph, Interfaces, Node, NodeGroup, Values, same_value};
+use gemma::{Graph, Interfaces, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -394,10 +394,7 @@ impl Trip {
         planted.any(|(node, key)| shows(node, key))
             || kept.any(|(new, old)| {
                 let mut keys = new.config.keys().chain(old.config.keys());
-                keys.any(|key| {
-                    let same = same_value(new.config.get(key), old.config.get(key));
-                    !same && shows(&new.id, key)
-                })
+                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
             })
     }
 

@@ -14,7 +14,9 @@ export function pixels(size: Picture | Vector2 | null): Vector2 | null {
   return small;
 }
 
-export const sizePort = input(union(vector(2, { min: 1, max: most, step: 1 }), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from.");
+export const extent = (picture: Picture | null | undefined) => picture ? pixels(picture).join(" × ") : "—";
+
+export const sizePort = input(union(vector(2, { names: ["Width", "Height"], min: 1, max: most, step: 1 }), texture()), [1920, 1080], "The width and height of the new picture, in pixels, or a picture to take them from.");
 export function sizeField(context: { readonly config: object; readonly ports: { readonly size: Port<Picture | Vector2> } }) {
   const size = instruments.sample(context, "size");
   return size && "texture" in size ? ui.readout(instruments.extent(size))

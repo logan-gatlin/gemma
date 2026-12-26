@@ -98,6 +98,20 @@ impl Word {
         Some(pen.build().ok()?.cut(1.))
     }
 
+    pub fn descent(&self) -> f32 {
+        if !self.drawn {
+            return FALL;
+        }
+        self.steps.iter().fold(0., |low, step| {
+            low.max(match step {
+                GlyphStep::MoveTo(a) | GlyphStep::LineTo(a) => a.y,
+                GlyphStep::QuadTo(a, b) => a.y.max(b.y),
+                GlyphStep::CubicTo(a, b, c) => a.y.max(b.y).max(c.y),
+                GlyphStep::Close => 0.,
+            })
+        })
+    }
+
     pub fn aside(&self) -> bool {
         self.weight == fonts::LABEL
     }

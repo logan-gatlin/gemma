@@ -10,16 +10,18 @@ use std::sync::Arc;
 #[derive(Clone, PartialEq)]
 pub(super) struct Mount {
     port: Port,
-    angle: f32,
+    angle: Option<f32>,
     branches: Vec<f32>,
+    legs: Vec<(Rc<WirePath>, Look)>,
 }
 
 impl From<Port> for Mount {
     fn from(port: Port) -> Self {
         Self {
             port,
-            angle: 0.,
+            angle: None,
             branches: vec![],
+            legs: vec![],
         }
     }
 }
@@ -32,8 +34,9 @@ impl Mount {
     fn joined(joint: Joint, angle: f32) -> Self {
         Self {
             port: Port::Joined(joint),
-            angle,
+            angle: Some(angle),
             branches: vec![],
+            legs: vec![],
         }
     }
 }
@@ -65,7 +68,7 @@ impl<'a> Connections<'a> {
             .mounts
             .entry((input, &from.node, &from.port))
             .or_insert_with(|| Port::Open.into());
-        mount.port = Port::extending(input, Joint::LOCKED, shoulder, 0., Some(&mount.port));
+        mount.port = Port::extending(Joint::LOCKED, shoulder, 0., Some(&mount.port));
     }
 
     fn picking_up(&mut self, from: &'a Endpoint, input: bool) -> bool {
@@ -92,7 +95,7 @@ impl<'a> Connections<'a> {
             .entry((false, &from.node, &from.port))
             .and_modify(|mount| mount.branches.push(angle))
             .or_insert_with(|| Mount {
-                angle,
+                angle: Some(angle),
                 ..Port::outlet(self.cables.outlet_joint(from)).into()
             });
     }
@@ -100,6 +103,21 @@ impl<'a> Connections<'a> {
     pub fn join(&mut self, to: &'a Endpoint, joint: Joint, angle: f32) {
         self.mounts
             .insert((true, &to.node, &to.port), Mount::joined(joint, angle));
+    }
+
+    pub fn lay(
+        &mut self,
+        wire: &'a gemma::Connection,
+        legs: &[Option<Rc<WirePath>>; 2],
+        look: Look,
+    ) {
+        for (end, leg, input) in [(&wire.from, &legs[0], false), (&wire.to, &legs[1], true)] {
+            if let Some(leg) = leg
+                && let Some(mount) = self.mounts.get_mut(&(input, &end.node, &end.port))
+            {
+                mount.legs.push((leg.clone(), look));
+            }
+        }
     }
 }
 
@@ -201,35 +219,37 @@ impl Fitting {
         self.cap(head.angle + std::f32::consts::PI, turn, pen);
     }
 
-    fn paint(&self, mount: &Mount, ring: Ring, pen: &mut Pen) {
+    fn paint(&self, mount: &Mount, way: Way, ring: Option<Ring>, pen: &mut Pen) {
         let &Mount {
             port,
             angle,
             ref branches,
+            ..
         } = mount;
-        cable::ring(ring.color, ring.lit, &mut |part| self.draw(part, pen));
-        cable::socket(&mut |part| self.draw(part, pen));
+        if let Some(ring) = ring {
+            cable::ring(ring.color, ring.lit, &mut |part| self.draw(part, pen));
+            cable::socket(&mut |part| self.draw(part, pen));
+        }
         let offset = |x, lift| Self {
-            center: self.at(pos(x, 0.)),
+            center: self.at(way.out(x)),
             scale: self.scale * cable::magnification(lift),
         };
         match port {
             Port::Open => {}
             Port::Joined(joint) => {
                 let plug = offset(joint.shoulder, joint.lift);
+                let angle = angle.unwrap_or(way.back().angle());
                 plug.boot(cable::axis(angle) * -1., cable::BODY, pen);
                 plug.cap(angle + std::f32::consts::PI, joint.turn, pen);
             }
             Port::Feed {
-                input,
                 joint,
                 shoulder: x,
                 tip_lift,
                 connected,
             } => {
-                let sign = if input { -1. } else { 1. };
-                let bearing = if input { std::f32::consts::PI } else { 0. };
-                let outlet = offset(sign * joint.shoulder, joint.lift);
+                let angle = angle.unwrap_or(way.angle());
+                let outlet = offset(joint.shoulder, joint.lift);
                 for branch in branches {
                     outlet.boot(cable::axis(*branch), cable::BODY, pen);
                 }
@@ -238,20 +258,24 @@ impl Fitting {
                 }
                 if x > 0. {
                     let length = (x * 0.5 + 2.).min(cable::BODY);
-                    let plug = offset(sign * (joint.shoulder + x), tip_lift);
+                    let plug = offset(joint.shoulder + x, tip_lift);
                     if x > cable::BEZEL_EDGE + cable::TAIL {
-                        let root = pos(sign * cable::BEZEL_EDGE, 0.) * self.scale;
-                        let tail = pos(sign * (x - cable::TAIL), 0.) * self.scale;
-                        let (a, b) = if input { (tail, root) } else { (root, tail) };
-                        WirePath::new(a, b, None, self.scale)
-                            .raised(tip_lift)
-                            .paint(Look::LIVE, outlet.center, pen);
+                        let mut ends = [cable::BEZEL_EDGE, x - cable::TAIL];
+                        if way == Way::Left {
+                            ends.reverse();
+                        }
+                        let [a, b] = ends.map(|along| way.out(along) * self.scale);
+                        WirePath::straight(a, b, self.scale).raised(tip_lift).paint(
+                            Look::LIVE,
+                            outlet.center,
+                            pen,
+                        );
                     }
-                    outlet.boot(pos(sign, 0.), length, pen);
-                    plug.boot(pos(-sign, 0.), length, pen);
-                    plug.cap(bearing + std::f32::consts::PI, 0., pen);
+                    outlet.boot(way.out(1.), length, pen);
+                    plug.boot(way.out(-1.), length, pen);
+                    plug.cap(way.back().angle(), 0., pen);
                 }
-                outlet.cap(bearing + angle, joint.turn, pen);
+                outlet.cap(angle, joint.turn, pen);
             }
         }
     }
@@ -267,14 +291,26 @@ pub(super) enum Face {
 #[derive(Clone, PartialEq)]
 pub(super) struct Jack {
     pub mount: Mount,
-    pub center: Pos,
+    pub seat: Berth,
     pub ring: Ring,
     pub face: Face,
 }
 
 impl Jack {
+    pub fn legs(&self) -> &[(Rc<WirePath>, Look)] {
+        &self.mount.legs
+    }
+
+    pub fn shut(&self) -> bool {
+        matches!(self.face, Face::Cap(_))
+    }
+
     pub fn draw(&self, scale: f32) -> Div {
-        let port = port(self.mount.clone(), self.center * scale, scale, self.ring);
+        let seat = Berth {
+            at: self.seat.at * scale,
+            ..self.seat
+        };
+        let port = port(self.mount.clone(), seat, scale, self.ring);
         match &self.face {
             Face::Port => port.cursor(CursorStyle::OpenHand),
             Face::Cap(cap) => port.child(scene(cap).absolute().inset_0().size_full()),
@@ -286,26 +322,21 @@ impl Jack {
     }
 }
 
-fn port(mount: Mount, center: Pos, scale: f32, ring: Ring) -> Div {
+fn port(mount: Mount, seat: Berth, scale: f32, ring: Ring) -> Div {
     let port = mount.port;
-    let (start, end) = port.span();
-    let offset = pos(start, -PORT_RADIUS) * scale;
-    div()
-        .absolute()
-        .left(center.x + offset.x)
-        .top(center.y + offset.y)
-        .w(px((end - start) * scale))
-        .h(px(2. * PORT_RADIUS * scale))
+    let room = seat.way.span(port.span(), PORT_RADIUS);
+    let ring = (!seat.bare).then_some(ring);
+    cards::place(div(), group::scaled(room, scale) + seat.at)
         .when(matches!(port, Port::Joined(_) | Port::Feed { .. }), |s| {
             s.cursor(CursorStyle::OpenHand)
         })
         .child(
             drawing(scale, move |bounds, scale, pen| {
                 Fitting {
-                    center: bounds.origin - pos(start, -PORT_RADIUS) * scale,
+                    center: bounds.origin - room.origin * scale,
                     scale,
                 }
-                .paint(&mount, ring, pen)
+                .paint(&mount, seat.way, ring, pen)
             })
             .size_full(),
         )
@@ -320,7 +351,7 @@ enum Tip {
 #[derive(Default)]
 pub(super) struct Moving {
     loose: Vec<(WirePath, Tip)>,
-    withdrawing: Vec<(Pos, Mount)>,
+    withdrawing: Vec<(Berth, Mount)>,
 }
 
 impl Editor {
@@ -334,18 +365,18 @@ impl Editor {
         let key = |input, e: &'a Endpoint| (input, e.node.as_str(), e.port.as_str());
         let returning = self.cables.returning.iter();
         for release in returning.filter(|release| self.here(&release.from.node)) {
-            let Some(root) = self
-                .anchor_point(&release.from, release.input)
-                .or_else(|| Some(self.seen_at(&release.from.node)? + release.retired_outlet?))
-            else {
+            let Some(root) = self.anchor(&release.from, release.input).or_else(|| {
+                let card = self.seen_at(&release.from.node)?;
+                Some(release.retired_outlet?.moved(card))
+            }) else {
                 continue;
             };
             if let Some(shoulder) = release.dock(now) {
                 if release.retired_outlet.is_some() {
-                    let dock = Port::extending(false, Joint::LOCKED, shoulder, 0., None);
+                    let dock = Port::extending(Joint::LOCKED, shoulder, 0., None);
                     moving
                         .withdrawing
-                        .push((self.camera.project(root), dock.into()));
+                        .push((root.project(self.camera), dock.into()));
                 } else {
                     ports.extend(&release.from, release.input, shoulder);
                 }
@@ -364,29 +395,28 @@ impl Editor {
             {
                 let to = &unplug.target;
                 let socket = self
-                    .try_socket_point(to, true)
-                    .unwrap_or(position + unplug.local);
-                let head = Head::straight(socket + pos(joint.shoulder, 0.));
-                let path = self.lead(root, head, release.lane);
+                    .port_seat(to, true)
+                    .unwrap_or(unplug.local.moved(position));
+                let head = Head::seated(socket.out(joint.shoulder));
+                let path = self.lead(root, head, release.lane, 1.);
                 let mount = Mount::joined(joint, path.plug);
                 if unplug.reserve || ports.mounts.contains_key(&key(true, to)) {
                     moving
                         .withdrawing
-                        .push((self.camera.project(socket), mount));
+                        .push((socket.project(self.camera), mount));
                 } else {
                     ports.mounts.insert(key(true, to), mount);
                 }
                 (path.raised(joint.lift), Tip::Seated)
             } else {
-                let mut path = self.lead(root, release.head, release.lane);
-                path.reel(remaining);
+                let path = self.lead(root, release.head, release.lane, remaining);
                 (path.raised(lift), Tip::Input)
             };
             if release.retired_outlet.is_some() {
                 moving.withdrawing.push((
-                    self.camera.project(root),
+                    root.project(self.camera),
                     Mount {
-                        angle: path.outlet,
+                        angle: Some(path.outlet),
                         ..Port::OUTLET.into()
                     },
                 ));
@@ -402,7 +432,7 @@ impl Editor {
             };
             let (head, withdrawing) = match transfer {
                 cable::Transfer::AtOutput(head, joint) => {
-                    let input = self.anchor_point(&wire.to, true).expect("connected input");
+                    let input = self.anchor(&wire.to, true).expect("connected input");
                     let lane = self.wire_lane(&wire.from, &wire.to);
                     let path = self.input_lead(input, head, lane, 1.);
                     ports.join(&wire.to, self.cables.joint(&wire.to), path.plug);
@@ -412,7 +442,7 @@ impl Editor {
                     continue;
                 }
                 cable::Transfer::Withdrawing(socket, joint) => (
-                    Head::straight(socket + pos(joint.shoulder, 0.)),
+                    Head::seated(socket.out(joint.shoulder)),
                     Some((socket, joint)),
                 ),
                 cable::Transfer::Loose(head) => (head, None),
@@ -420,16 +450,16 @@ impl Editor {
             if ports.picking_up(&wire.from, false) {
                 continue;
             }
-            let root = self.outlet_point(&wire.from).expect("connected output");
+            let root = self.anchor(&wire.from, false).expect("connected output");
             let lane = self.wire_lane(&wire.from, &wire.to);
             let path = self
-                .lead(root, head, lane)
+                .lead(root, head, lane, 1.)
                 .raised(withdrawing.map_or(1., |(_, joint)| joint.lift));
             ports.outlet(&wire.from, path.outlet);
             let loose = if let Some((socket, joint)) = withdrawing {
                 moving
                     .withdrawing
-                    .push((self.camera.project(socket), Mount::joined(joint, path.plug)));
+                    .push((socket.project(self.camera), Mount::joined(joint, path.plug)));
                 Tip::Seated
             } else {
                 Tip::Input
@@ -450,24 +480,24 @@ impl Editor {
             if !self.here(&from.node) {
                 continue;
             }
-            let Some(source) = self.anchor_point(from, input) else {
+            let Some(source) = self.anchor(from, input) else {
                 continue;
             };
             if let Some(original) = wire.original()
                 && self.wire_source.as_ref() == Some(wire)
                 && let Some(joint) = self.cables.lifting()
             {
-                let socket = self.socket_point(&original.to, true);
-                let head = Head::straight(socket + pos(joint.shoulder, 0.));
+                let socket = self.socket_seat(&original.to, true);
+                let head = Head::seated(socket.out(joint.shoulder));
                 let lane = self.wire_lane(from, &original.to);
-                let path = self.lead(source, head, lane);
+                let path = self.lead(source, head, lane, 1.);
                 ports.outlet(from, path.outlet);
                 ports.join(&original.to, joint, path.plug);
                 moving.loose.push((path.raised(joint.lift), Tip::Seated));
                 continue;
             }
             if let Some(to) = to {
-                if self.try_socket_point(to, !input).is_none() {
+                if self.socket_point(to, !input).is_none() {
                     continue;
                 }
                 if !input {
@@ -489,7 +519,7 @@ impl Editor {
                 ports.join(from, self.cables.joint(from), path.plug);
                 moving.loose.push((path.raised(1.), Tip::Output(0.)));
             } else {
-                let path = self.lead(source, head, lane);
+                let path = self.lead(source, head, lane, 1.);
                 ports.outlet(from, path.outlet);
                 moving.loose.push((path.raised(1.), Tip::Input));
             }
@@ -507,7 +537,7 @@ impl Editor {
                 moving
                     .withdrawing
                     .into_iter()
-                    .map(|(at, state)| port(state, at, scale, Ring::default())),
+                    .map(|(seat, mount)| port(mount, seat, scale, Ring::default())),
             )
             .child(
                 canvas(

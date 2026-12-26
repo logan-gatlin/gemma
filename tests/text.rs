@@ -1,4 +1,4 @@
-use crate::common::{library_node, refused, wire, wired};
+use crate::common::{close, graph, library_node, refused};
 use gemma::{Engine, Graph, Values};
 use gemma_shared::Real as _;
 use resvg::{tiny_skia, usvg};
@@ -32,31 +32,6 @@ fn list(value: &Value) -> &[Value] {
 
 fn each(elements: &Value, field: &str) -> Value {
     list(elements).iter().map(|e| e[field].clone()).collect()
-}
-
-fn same(a: &Value, b: &Value, tolerance: f64) -> bool {
-    match (a, b) {
-        (Value::Number(a), Value::Number(b)) => {
-            (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= tolerance
-        }
-        (Value::Array(a), Value::Array(b)) => {
-            a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, tolerance))
-        }
-        (Value::Object(a), Value::Object(b)) => {
-            a.len() == b.len()
-                && a.iter()
-                    .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b, tolerance)))
-        }
-        _ => a == b,
-    }
-}
-
-#[track_caller]
-fn close(actual: &Value, expected: &Value, tolerance: f64) {
-    assert!(
-        same(actual, expected, tolerance),
-        "got      {actual}\nexpected {expected}"
-    );
 }
 
 fn reference(width: u32, height: u32, text: &str) -> usvg::Tree {
@@ -152,15 +127,6 @@ async fn letters_stand_where_another_shaper_puts_them() {
             }
         }
     }
-}
-
-fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    wired(
-        nodes,
-        wires
-            .iter()
-            .map(|&(a, out, b, input)| wire([a, out, b, input])),
-    )
 }
 
 #[tokio::test]
@@ -553,18 +519,12 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     engine
         .register_at("fixed", &library_node("fixed"), None)
         .unwrap();
-    let graph = graph(
-        json!({
-            "made":{"kind":"made"},
-            "text":{"kind":"fixed","settings":{"value":"AV\n\tH"}},
-            "layout":{"kind":"text-layout","settings":{"size":1000,"leading":1,"align":"Left"}},
-            "float":{"kind":"float","settings":{"phase":0.5}}
-        }),
-        &[
-            ("text", "value", "layout", "text"),
-            ("layout", "textPieces", "float", "elements"),
-        ],
-    );
+    let graph = graph(json!({
+        "made":{"kind":"made"},
+        "text":{"kind":"fixed","settings":{"value":"AV\n\tH"}},
+        "layout":{"kind":"text-layout","settings":{"size":1000,"leading":1,"align":"Left"},"inputs":{"text":"text.value"}},
+        "float":{"kind":"float","settings":{"phase":0.5},"inputs":{"elements":"layout.textPieces"}}
+    }));
     let out = engine.compile(&graph).unwrap().run().unwrap();
     for port in ["drawing", "path", "textPieces"] {
         assert_eq!(out["made"]["same"][port], out["layout"][port], "{port}");

@@ -89,10 +89,13 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (!file) return builtin(name);
       if (name === "@gemma/core" && own.has(from) && this.modules.has(file)) return this.core(from);
       if (name === "@gemma/core/internal.ts" && own.has(from)) return this.inner(file);
-      if (this.modules.has(file)) return this.modules.get(file);
-      const code = text(file);
-      if (typeof code !== "string") throw new Error(`Cannot find module '${name}' from '${from}'`);
-      return this.run(file, code);
+      if (!this.modules.has(file)) {
+        const code = text(file);
+        if (typeof code !== "string") throw new Error(`Cannot find module '${name}' from '${from}'`);
+        this.run(file, code);
+      }
+      const module = this.modules.get(file);
+      return name === "@gemma/ui" && own.has(from) ? traces.watched(module, from) : module;
     }
 
     inner(file) {
@@ -173,16 +176,14 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         throw error;
       }
     }, own = { ...rest, ...execute !== undefined && { execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs || execute } };
-    if (Array.isArray(display)) note.parts = traces.told(display);
     if (typeof display !== "function") return display === undefined ? own : { ...own, display };
     own.display = function (context, held) {
       traces.kept(core.gp);
       note.fell = undefined;
       if (!execute && !rest.connect) note.got = Object.fromEntries(Object.entries(context.ports ?? {}).map(([port, { value }]) => [port, value]));
       try {
-        const list = display.call(this, Object.create(context, { config: { value: traces.read(context.config, file, reads), enumerable: true } }), held);
-        if (Array.isArray(list)) note.parts = traces.told(list);
-        return list;
+        const given = Object.create(context, { config: { value: traces.read(context.config, file, reads) }, ...Object.getOwnPropertyDescriptors(context) });
+        return traces.displayed(note, display.call(this, traces.read(given, file, reads), held));
       } catch (error) {
         note.fell = traces.lines(error, file);
         throw error;
@@ -232,7 +233,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           world.prelude(arg.prelude, api);
           bench = stand({
             load, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, office: around.office, defaultHz: arg.defaultHz,
-            toolkit: motion => world.run(ENGINE + "src/ui.ts", engine.toolkit).default(motion), toolkitText: () => engine.plain,
+            toolkit: motion => traces.toolkit(world.run(ENGINE + "src/ui.ts", engine.toolkit).default(motion)), toolkitText: () => engine.plain,
             graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.ts"),
             another(requests) {
               const thread = instance();
@@ -289,7 +290,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       parts: () => parts.length,
       size: part => parts[part].length,
       take: (part, to) => bytes(to, parts[part].length).set(parts[part]),
-      width: (at, size, title) => width(decoder.decode(bytes(at, size)), !!title),
+      width: (at, long, ...look) => width(decoder.decode(bytes(at, long)), ...look),
     },
   };
 

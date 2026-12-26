@@ -2487,7 +2487,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
             .iter()
             .map(|w| w["type"].as_str().unwrap())
             .collect::<Vec<_>>(),
-        ["textLine", "number", "select"]
+        ["card"]
     );
 }
 

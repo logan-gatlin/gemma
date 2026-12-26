@@ -23,7 +23,7 @@ mod variants;
 
 pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
-pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
+pub use groups::{LONGEST_NAME, TOO_FEW, dissolve};
 pub use refusal::{Misplaced, Refusal};
 
 pub const NODE_GONE: &str = "That node is gone.";
@@ -668,6 +668,15 @@ impl Document {
     }
 
     pub fn set(&mut self, id: &str, values: Values) -> Result<Vec<String>, Refusal> {
+        let free = vec![];
+        self.change(id, gemma::Deed { values, free })
+    }
+
+    pub fn change(&mut self, id: &str, deed: gemma::Deed) -> Result<Vec<String>, Refusal> {
+        let gemma::Deed { values, free } = deed;
+        if values.is_empty() && free.is_empty() {
+            return Ok(vec![]);
+        }
         let nodes = self.graph.nodes.iter();
         let at = nodes.clone().position(|n| n.id == id).ok_or(NODE_GONE)?;
         let mut graph = self.graph.clone();
@@ -690,7 +699,19 @@ impl Document {
                 }
             }
         }
-        graph.nodes[at].config.extend(values);
+        let node = &mut graph.nodes[at];
+        for name in free {
+            node.config.shift_remove(&name);
+            let mut groups = self.live.interfaces()[id].groups.values();
+            let Some(group) = groups.find(|group| group.members.contains(&name)) else {
+                continue;
+            };
+            if group.stays && group.members.len() > group.min {
+                node.open.extend(group.members.iter().cloned());
+            }
+            node.open.remove(&name);
+        }
+        node.config.extend(values);
         self.commit_with(graph, &changed, &[])?;
         Ok(changed)
     }

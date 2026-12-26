@@ -13,14 +13,13 @@ function standing(mesh: Mesh, spot: Seat | null, face: number, rotation: number)
   return { transform };
 }
 
-function spotted(faces: Faces | undefined, spot: Seat | null, fault: string | null | undefined) {
+function spotted(faces: Faces | undefined, spot: Seat | null, u: number | null, v: number | null, fault: string | null | undefined) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name ?? "—";
   return instruments.screen(28, p => {
     if (fault || !spot) return p.text(fault ?? "—", 10, 18.6, fault ? instruments.red : instruments.dim, 13, "start", width - 20);
-    p.text(name, 10, 18.6, instruments.mint, 13, "start", 66);
-    ([["Across", spot.u, 100], ["Up", spot.v, 200]] as const).forEach(([letter, value, x]) => {
-      p.number(value, { x, y: 14, width: 88, label: letter, format: "percentage", size: 15, digits: 4 });
-    });
+    const pair = (x: number | null, y: number | null) => [x, y].map(n => instruments.numberText(n, { format: "percentage" })).join(", ");
+    const at = pair(spot.u, spot.v);
+    p.text(at === pair(u, v) ? name : `${name}  (${at})`, 10, 18.6, instruments.mint, 13, "start", width - 20);
   }, width);
 }
 
@@ -59,7 +58,7 @@ export default node({
         mesh, view: config.view, height, placed, preview, chosen: spot?.face,
         held: locked("across") && locked("up"), fixed: locked("rotation"),
       }), { input: "mesh" }),
-      ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),
+      ui.ports(spotted(mesh?.faces, spot, u, v, fault), { output: "transform" }),
       ui.number("face"),
       ui.number("across"),
       ui.number("up"),

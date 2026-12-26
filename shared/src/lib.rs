@@ -15,7 +15,7 @@ mod stamp;
 #[cfg(any(unix, windows))]
 pub mod system;
 #[cfg(any(unix, windows))]
-pub use publish::{Sequence, publish, publish_beside, publish_folder};
+pub use publish::{Sequence, numbered, publish, publish_beside, publish_folder};
 pub use real::Real;
 pub use risk::{Wary, calm, stir, watch, work};
 pub use stage::{perform, performing};

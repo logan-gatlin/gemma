@@ -4,9 +4,8 @@ use gemma::{Connection, Endpoint, Graph, Interface, Interfaces, LEAVING, NodeGro
 use indexmap::IndexMap;
 
 use super::{Document, GROUP_GONE, NODE_GONE, Refusal, fresh_id};
-use crate::editor::Socket;
+use crate::editor::{Socket, ports::NEW_PORT};
 
-pub const NEW_PORT: &str = "";
 pub const LONGEST_NAME: usize = 60;
 pub const TOO_FEW: &str = "Select at least two nodes to group.";
 

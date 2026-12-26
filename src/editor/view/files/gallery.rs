@@ -5,14 +5,14 @@ use super::{
 };
 use crate::editor::{
     motion::{self, QUICK, Slide},
-    project_preview::{contents, extent, preview},
+    project_preview::extent,
     projects::{self, Project},
     tabs,
     view::{
         lettering::{Name, RISE},
         look::{Face, Look},
         palette::{CREAM, ORANGE},
-        pictures::{self, Likeness, Pictures, likeness},
+        pictures::{self, Likeness, Pictures},
         wall::{self, Escape, Scroll, Way, arriving},
     },
     ways::Ground,
@@ -126,7 +126,8 @@ pub(in crate::editor) struct Gallery {
     trusted: Option<(PathBuf, String, EntityId)>,
     folders: Option<Rc<Folders>>,
     seat: Gap,
-    pub(in crate::editor) scene: Scene,
+    pub(super) scene: Scene,
+    landing: Option<(PathBuf, Face, Option<Slide>)>,
 }
 
 impl EventEmitter<GalleryEvent> for Gallery {}
@@ -155,7 +156,7 @@ fn load(
     faces: &Faces,
     room: (u32, u32),
 ) -> Option<Likeness> {
-    let mut found = likeness(preview(project), || contents(project), faces, room, 1.)?;
+    let mut found = pictures::project(project, faces, room, 1.)?;
     if let Likeness::Picture(picture) = &mut found {
         picture.lessen();
     }
@@ -169,16 +170,21 @@ struct Drawn {
     round: f32,
     fade: f32,
     clear: f32,
+    under: Face,
     ring: bool,
     open: Option<bool>,
     taken: bool,
+}
+
+pub(super) fn tab_height(high: f32, scale: f32) -> f32 {
+    (high * 0.07).clamp(6. * scale, 10. * scale)
 }
 
 pub(super) fn ear(picture: Bounds<Pixels>, scale: f32) -> gpui::PaintQuad {
     let [wide, high] = [picture.size.width, picture.size.height].map(f32::from);
     let [wide, high] = [
         (wide * 0.3).clamp(24. * scale, 72. * scale),
-        (high * 0.07).clamp(6. * scale, 10. * scale),
+        tab_height(high, scale),
     ];
     let area = Bounds::new(
         picture.origin + pos(high, -high),
@@ -205,7 +211,7 @@ impl Drawn {
                 window.paint_quad(ear(picture, 1.));
             }
             if self.clear < 1. {
-                Face::Coming.paint(picture, window, cx);
+                self.under.paint(picture, window, cx);
             }
             window.with_element_opacity(Some(self.clear), |window| {
                 self.face.paint(picture, window, cx);
@@ -276,6 +282,7 @@ impl Gallery {
             folders: None,
             seat: Gap::default(),
             scene: Scene::default(),
+            landing: None,
         }
     }
 
@@ -637,7 +644,9 @@ impl Gallery {
                 *known = extent;
             }
             let item = |room| (path.clone(), (self.visit, source), room);
-            if matches!(&lit, Some(Mark::Project(over)) if over == path) {
+            if self.worked.first() == Some(path)
+                || matches!(&lit, Some(Mark::Project(over)) if over == path)
+            {
                 wanted.insert(0, item(self.sizes.get(path).copied().unwrap_or(*known)));
             } else {
                 wanted.push(item(*known));
@@ -653,6 +662,24 @@ impl Gallery {
     ) -> &'a mut Pictures<(usize, PathBuf)> {
         cx.notify();
         &mut this.pictures
+    }
+
+    pub(in crate::editor) fn preview(
+        &mut self,
+        real: &Path,
+        picture: &pictures::Picture,
+        faces: &Arc<Faces>,
+    ) {
+        let path = self.own(real).map_or(real, |own| own).to_owned();
+        let old = self.sizes.insert(path.clone(), picture.extent);
+        self.edition += usize::from(old != Some(picture.extent));
+        self.pictures.put(
+            path,
+            (self.visit, real.into()),
+            picture.extent,
+            faces.clone(),
+            Some(Likeness::Picture(picture.clone())),
+        );
     }
 
     pub(in crate::editor) fn face(&self, path: &Path) -> Face {
@@ -912,13 +939,34 @@ impl Gallery {
         gpui::deferred(field).into_any_element()
     }
 
+    pub(in crate::editor) fn stage(&mut self, scene: Scene) {
+        if !scene.rests {
+            self.landing = None;
+        } else if let Some(fold) = &self.scene.fold {
+            self.landing = fold.placeholder().map(|(path, face)| (path, face, None));
+        }
+        let now = Instant::now();
+        self.landing
+            .take_if(|(_, _, slide)| slide.is_some_and(|fade| !fade.moving(now)));
+        if let Some((path, _, slide @ None)) = &mut self.landing
+            && let Some((Some(Likeness::Picture(_)), _)) = self.pictures.get(path)
+        {
+            *slide = Some(Slide::new(0., 1., motion::span(QUICK), now));
+        }
+        self.scene = scene;
+    }
+
     pub(in crate::editor::view) fn moving(&self, now: Instant) -> bool {
         let stirs = |stir: &Stir| stir.slide.moving(now);
         let arrives = self.paths.iter().any(|path| {
             let known = self.pictures.get(path);
             known.is_some_and(|(_, since)| arriving(since, now))
         });
-        arrives || self.scroll.moving(now) || self.stir.as_ref().is_some_and(stirs)
+        let landing = self.landing.as_ref().and_then(|(_, _, slide)| *slide);
+        arrives
+            || landing.is_some_and(|slide| slide.moving(now))
+            || self.scroll.moving(now)
+            || self.stir.as_ref().is_some_and(stirs)
     }
 
     fn drawn(&self, now: Instant, renamed: Option<&Path>) -> Vec<Drawn> {
@@ -940,6 +988,11 @@ impl Gallery {
             let clear = fresh_picture.map_or(1., |(_, since)| {
                 Slide::new(0., 1., motion::span(QUICK), since).at(now)
             });
+            let landing = self.landing.as_ref().filter(|(own, _, _)| own == path);
+            let (under, clear) = match landing {
+                Some((_, face, Some(slide))) if slide.moving(now) => (face.clone(), slide.at(now)),
+                _ => (Face::Coming, clear),
+            };
             let fresh = stir.filter(|stir| !stir.from.contains_key(path));
             drawn.push(Drawn {
                 look,
@@ -948,6 +1001,7 @@ impl Gallery {
                 round: if spot.level == 2 { 7. } else { 10. },
                 fade: fresh.map_or(1., |stir| stir.slide.at(now)),
                 clear,
+                under,
                 ring: marked && self.chosen,
                 open: scene.open.get(path).copied(),
                 taken: scene.fold.as_ref().is_some_and(|fold| fold.takes(path)),

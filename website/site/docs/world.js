@@ -494,8 +494,9 @@ export class Floor extends Bench {
   }
 
   cabling() {
-    const { bed } = this, place = ({ node, port }, side) => {
-      const spot = this.desk.layouts[node][side + "s"].find(({ name }) => name === port), [x, y] = this.places[node];
+    const { bed } = this, portOf = ({ node, port }, side) => this.desk.layouts[node][side + "s"].find(({ name }) => name === port);
+    const place = (end, side) => {
+      const spot = portOf(end, side), [x, y] = this.places[end.node];
       return [x + spot.at[0], y + spot.at[1]];
     };
     const end = jack => jack && { node: jack.closest(".spot").dataset.id, port: jack.dataset.port };
@@ -527,7 +528,9 @@ export class Floor extends Bench {
         const near = jacks.map(jack => [jack, Math.hypot(...place(end(jack), other).map((n, i) => n - at[i]))]).sort((a, b) => a[1] - b[1])[0];
         aim = near?.[1] < Math.max(34, (event.pointerType === "touch" ? 34 : 0) / this.scale) ? near[0] : undefined;
         const tip = aim ? place(end(aim), other) : at;
-        cable.lay(...(side === "output" ? [start, tip] : [tip, start]));
+        const first = portOf(from, side).toward, last = aim?.dataset.toward;
+        if (side === "output") cable.lay(start, tip, { outlet: first, inlet: last });
+        else cable.lay(tip, start, { outlet: last, inlet: first });
         if (aim && aim !== this.told && answers.get(aim)?.why) this.say(aim, answers.get(aim).why);
         this.told = aim;
       };

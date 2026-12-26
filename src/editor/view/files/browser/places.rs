@@ -1,4 +1,4 @@
-use super::{Errand, Start, names, takes::free};
+use super::{Errand, Start, names};
 use crate::editor::{
     disk::{PATIENCE, each},
     projects::{self, home},
@@ -100,7 +100,7 @@ impl Start {
             };
             ok.then(|| p.to_owned())
         };
-        let checked = each(paths, PATIENCE, check, || true);
+        let checked = each(paths, PATIENCE, check);
         let valid: HashSet<_> = checked.into_iter().flatten().flatten().collect();
         let picked = candidates.find(|p| valid.contains(*p)).unwrap_or(fallback);
         let folder = if basename && picked == path {
@@ -121,8 +121,8 @@ impl Start {
             Errand::Open | Errand::Folder => String::new(),
             Errand::Save => names::name(&path),
             Errand::Page => current.to_lowercase().replace([' ', '/'], "-"),
-            Errand::Show => free(folder, &projects::title(root), ""),
-            Errand::Picture | Errand::Film => free(folder, current, &errand.suffix()),
+            Errand::Show => errand.free(folder, &projects::title(root)),
+            Errand::Picture | Errand::Film => errand.free(folder, current),
             _ => names::name(Path::new(current)),
         };
         Self {

@@ -546,7 +546,7 @@ impl Catalog {
             let mut test = self.sources.engine()?;
             test.register_at(&stem, &entry.source, Some(&dest))
                 .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
-            test.template(&stem).map_err(|e| e.to_string())?;
+            test.template(&stem, &[]).map_err(|e| e.to_string())?;
             let source = Some(&*entry.source);
             let added = modified
                 .save(&stem, None, source)

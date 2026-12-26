@@ -1,8 +1,11 @@
 import type * as gemma from "../libraries/core/index.ts";
 import type * as internal from "../libraries/core/internal.ts";
+import type * as engine from "../src/types.ts";
+import type * as parts from "../libraries/ui/index.ts";
 
 declare global {
   type Box = gemma.Box;
+  type CardFacts = engine.CardFacts;
   type Color = gemma.Color;
   type Choices = gemma.Choices;
   type Edit = gemma.Edit;
@@ -15,6 +18,8 @@ declare global {
   type Hand = gemma.Hand;
   type Key = gemma.Key;
   type Kind = gemma.Kind;
+  type Kit = parts.Kit;
+  type Laid = parts.Place;
   type Length = gemma.Length;
   type Limits = gemma.Limits;
   type Literal = gemma.Literal;
@@ -25,18 +30,28 @@ declare global {
   type Paint = gemma.Paint;
   type Pane = gemma.Pane;
   type Paper = gemma.Drawing;
+  type Mesh = gemma.Mesh;
+  type Align = gemma.Align;
+  type Pen = parts.Pen;
+  type PenLook = parts.Look;
+  type Tint = parts.Tint;
+  type Writing = parts.Writing;
+  type Given = Box | null | false | undefined;
+  type Shape = gemma.Shape;
   type Part = gemma.Part;
   type Path = gemma.Path;
   type Picture = gemma.Picture;
   type Port = gemma.Port;
   type Press = gemma.Press;
   type Room = gemma.Room;
+  type Sets = gemma.Sets;
   type Shade = gemma.Shade;
   type Shadow = gemma.Shadow;
   type Size = gemma.Size;
   type Slot = gemma.Slot;
   type Sound = gemma.Sound;
   type Surfaces = gemma.Surfaces;
+  type Toward = gemma.Toward;
   type Table<T> = gemma.Table<T>;
   type Tone = gemma.Tone;
   type Tools = gemma.Tools;
@@ -56,6 +71,8 @@ declare global {
     nodeError(): string | null;
     nodeWaits(): string | null;
     kindOf(key: string): Kind | undefined;
+    readBuffer(mesh: Mesh, column: string): Float32Array;
+    sketch(drawing: unknown): Size & { readonly middle: Vector2; markup(sheet: Size & { readonly scale: number; readonly center: Vector2; readonly id: string }): string };
     plural: typeof internal.plural;
     readonly fileFilters: typeof internal.fileFilters;
     readonly light: typeof internal.light;
@@ -71,7 +88,34 @@ declare global {
     asked?: Map<string, number>;
     tracks?: Map<string, Travel | Steady>;
   }
-  const currentMotion: () => Motion | undefined;
+  interface Card {
+    readonly inputs: Table<"required" | "override" | "optional">;
+    readonly refused: Table<Refused>;
+    readonly stray: readonly string[];
+    readonly gone: readonly string[];
+    readonly vacant: readonly string[];
+    readonly groups: readonly string[];
+    readonly outputs: readonly string[];
+    place(): { readonly at: number; readonly room?: Size };
+    still<T extends object>(data: T): T;
+    readonly at: string;
+    count: number;
+    readonly context: Face;
+    readonly serial: number;
+    readonly hands: Map<string, Sets>;
+    wired(name: string): boolean;
+    held(name: string): boolean;
+    known(name: string): boolean;
+    value(name: string, output?: boolean): unknown;
+    kind(name: string, output?: boolean): Kind | undefined;
+    label(name: string, output?: boolean): string;
+    members(group: string): readonly string[];
+    readonly settings: readonly string[];
+    readonly shown: Set<string>;
+    readonly ends: Map<string, { anchors?: Ends[] } | null>;
+    kindOf(value: unknown): Kind | undefined;
+  }
+  const current: () => { readonly motion?: Motion; readonly card?: Card; readonly hand?: { readonly fine?: number; readonly zoom?: number } };
   const host: {
     readonly fieldSize: Size;
     readonly spacing: Table<number> & { readonly joined: number; readonly normal: number; readonly section: number };

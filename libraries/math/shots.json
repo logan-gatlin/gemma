@@ -1,5 +1,6 @@
 {
   "math": {
+    "covered": { "settings": { "b": 2.5, "operation": "multiply" } },
     "mod": {
       "inputs": { "a": "a.value", "b": "b.value" },
       "settings": { "op": "Mod" },

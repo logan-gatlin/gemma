@@ -1,5 +1,5 @@
-use crate::common::{cable, library_node, wired};
-use gemma::{Engine, Graph, Values};
+use crate::common::{graph, library_node};
+use gemma::{Engine, Values};
 use serde_json::{Value, json};
 
 const POINTS: &str = "export default {
@@ -22,16 +22,10 @@ async fn library(kinds: &[&str]) -> Engine {
         std::time::Duration::from_secs(5),
     )
     .unwrap();
-    for name in kinds.iter().chain(&["fixed"]) {
+    for name in kinds {
         engine.register(name, library_node(name)).await.unwrap();
     }
-    engine.register("points", POINTS).await.unwrap();
-    engine.register("turned", TURNED).await.unwrap();
     engine
-}
-
-fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn values(data: Value) -> Values {
@@ -132,15 +126,14 @@ async fn a_solid_transform_scales_then_turns_about_its_pivot_then_moves() {
 #[tokio::test]
 async fn points_directions_and_normals_go_through_a_transform_and_back() {
     let mut engine = library(&["apply-transform"]).await;
+    engine.register("points", POINTS).await.unwrap();
+    engine.register("turned", TURNED).await.unwrap();
     let mut run = |kind: &str, to: &str, points: Value, by: Value| {
-        let g = graph(
-            json!({
-                "t":{"kind":"turned","settings":{"by":by}},
-                "points":{"kind":"points","settings":{"value":points}},
-                "a":{"kind":"apply-transform","settings":{"kind":kind,"to":to}}
-            }),
-            &[("t:transform", "a:transform"), ("points:value", "a:point")],
-        );
+        let g = graph(json!({
+            "t":{"kind":"turned","settings":{"by":by}},
+            "points":{"kind":"points","settings":{"value":points}},
+            "a":{"kind":"apply-transform","settings":{"kind":kind,"to":to},"inputs":{"transform":"t.transform","point":"points.value"}}
+        }));
         engine.compile(&g).unwrap().run().unwrap()["a"]["result"].clone()
     };
     let by = json!({"position":[10,20],"rotation":90,"scale":[2,1]});
@@ -180,14 +173,11 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
     );
     assert_eq!(run("Point", "To local", json!([3, 4]), flat), Value::Null);
     let shapes = engine
-        .check(&graph(
-            json!({
-                "t":{"kind":"turned","settings":{"by":{"rotation":[0,0,0]}}},
-                "points":{"kind":"points","settings":{"value":[[1,2],[3,4]]}},
-                "a":{"kind":"apply-transform"}
-            }),
-            &[("t:transform", "a:transform"), ("points:value", "a:point")],
-        ))
+        .check(&graph(json!({
+            "t":{"kind":"turned","settings":{"by":{"rotation":[0,0,0]}}},
+            "points":{"kind":"points","settings":{"value":[[1,2],[3,4]]}},
+            "a":{"kind":"apply-transform","inputs":{"transform":"t.transform","point":"points.value"}}
+        })))
         .unwrap();
     assert_eq!(
         json!(shapes["a"].outputs["result"]),
@@ -198,24 +188,13 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
 #[tokio::test]
 async fn parent_follows_only_what_its_switches_choose() {
     let mut engine = library(&["parent"]).await;
-    let mut run = |config: Value| {
-        let g = graph(
-            json!({
-                "wheel":{
-                    "kind":"turned",
-                    "settings":{"by":{"position":[1,0],"rotation":90,"scale":[2,3]}}
-                },
-                "cabin":{"kind":"turned","settings":{"by":{"position":[1,0],"scale":[1,0.5]}}},
-                "held":{"kind":"parent","settings":config}
-            }),
-            &[
-                ("wheel:transform", "held:parent"),
-                ("cabin:transform", "held:child"),
-            ],
-        );
-        engine.compile(&g).unwrap().run().unwrap()["held"]["transform"].clone()
-    };
     let axes = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"x":x,"y":y,"origin":origin});
+    let given = values(json!({
+        "parent":axes([0.,2.],[-3.,0.],[1.,0.]),
+        "child":axes([1.,0.],[0.,0.5],[1.,0.])
+    }));
+    let mut run =
+        |config| engine.execute("parent", &values(config), &given).unwrap()["transform"].clone();
     let at = [1., 2.];
     close(&run(json!({})), axes([0., 2.], [-1.5, 0.], at));
     close(
@@ -236,22 +215,16 @@ async fn parent_follows_only_what_its_switches_choose() {
 #[tokio::test]
 async fn cables_drive_whole_vectors_and_even_scales() {
     let mut engine = library(&["transform"]).await;
+    let config = values(json!({"position":[1,2],"scale":[3,4]}));
     let mut run = |value: Value, scale: Value, port: &str| {
-        let g = graph(
-            json!({
-                "t":{"kind":"transform","settings":{"position":[1,2],"scale":[3,4]}},
-                "value":{"kind":"points","settings":{"value":value}},
-                "n":{"kind":"fixed","settings":{"value":scale}}
-            }),
-            &[("value:value", "t:position"), ("n:value", port)],
-        );
-        engine.compile(&g).unwrap().run().unwrap()["t"].clone()
+        let inputs = values(json!({"position":value,port:scale}));
+        engine.execute("transform", &config, &inputs).unwrap()
     };
     assert_eq!(
-        run(json!([5, 6]), json!(2), "t:scale")["transform"],
+        run(json!([5, 6]), json!(2), "scale")["transform"],
         json!({"x":[2,0],"y":[0,2],"origin":[5,6]})
     );
-    for port in ["t:rotation", "t:scale", "t:pivot"] {
+    for port in ["rotation", "scale", "pivot"] {
         let out = run(json!([5, 6]), Value::Null, port);
         assert_eq!(out["transform"], Value::Null, "{port}");
         assert_eq!(out["position"], Value::Null, "{port}");
@@ -266,18 +239,13 @@ async fn cables_drive_whole_vectors_and_even_scales() {
 #[tokio::test]
 async fn cables_drive_the_angles_of_a_solid_transform() {
     let mut engine = library(&["transform-3d"]).await;
-    let g = graph(
-        json!({
-            "t":{"kind":"transform-3d"},
-            "xyz":{"kind":"points","settings":{"value":[90,2,0]}},
-            "n":{"kind":"fixed","settings":{"value":2}}
-        }),
-        &[("xyz:value", "t:rotation"), ("n:value", "t:scale")],
-    );
-    let out = engine.compile(&g).unwrap().run().unwrap();
+    let inputs = values(json!({"rotation":[90,2,0],"scale":2}));
+    let out = engine
+        .execute("transform-3d", &Values::new(), &inputs)
+        .unwrap();
     let m = euler([90., 2., 0.]);
     close(
-        &out["t"]["transform"]["y"],
+        &out["transform"]["y"],
         json!([2. * m[0][1], 2. * m[1][1], 2. * m[2][1]]),
     );
 }
@@ -290,9 +258,9 @@ async fn nodes_can_use_the_same_arithmetic() {
             "matrices",
             r#"import { array, transform, transforms, vector } from "@gemma/core";
         export default {
-        inputs: { t: transform(3) },
         outputs: { matrix: vector(16), rest: vector(16), turn: transform(3), flat: vector(3), mixed: array(vector(3)) },
-        execute({ t }) {
+        execute() {
+          const t = transforms.from({ position: [1, 2, 3], rotation: [10, 20, 30], scale: [2, 3, 4] });
           const both = transforms.join(t, transforms.inverse(t));
           return { matrix: transforms.matrix(t), rest: transforms.matrix(both), turn: transforms.rotation(t),
             flat: transforms.point(transforms.from({ position: [1, 2] }), [1, 1, 1]),
@@ -307,12 +275,9 @@ async fn nodes_can_use_the_same_arithmetic() {
         )
         .await
         .unwrap();
-    let config = json!({"position":[1,2,3],"rotation":[10,20,30],"scale":[2,3,4]});
-    let g = graph(
-        json!({"t":{"kind":"turned","settings":{"by":config}},"m":{"kind":"matrices"}}),
-        &[("t:transform", "m:t")],
-    );
-    let out = &engine.compile(&g).unwrap().run().unwrap()["m"];
+    let out = engine
+        .execute("matrices", &Values::new(), &Values::new())
+        .unwrap();
     let m = euler([10., 20., 30.]);
     let mut expected = vec![];
     for (j, k) in [2., 3., 4.].into_iter().enumerate() {
@@ -331,10 +296,7 @@ async fn nodes_can_use_the_same_arithmetic() {
 
     let code = include_str!("fixtures/outline.js");
     engine.register("outline", code).await.unwrap();
-    let g = graph(
-        json!({"t":{"kind":"turned","settings":{"by":{"position":[5,0]}}},"o":{"kind":"outline"}}),
-        &[("t:transform", "o:transform")],
-    );
-    let out = &engine.compile(&g).unwrap().run().unwrap()["o"]["path"];
+    let given = values(json!({"transform":{"x":[1,0],"y":[0,1],"origin":[5,0]}}));
+    let out = &engine.execute("outline", &Values::new(), &given).unwrap()["path"];
     assert_eq!(*out, json!([[5, 0, 0], [6, 0, 0], [6, 1, 0]]));
 }

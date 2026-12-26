@@ -1,9 +1,14 @@
+use super::layout::{Anchor, Holds, Port, Shows};
+use super::widget::LongText;
 use super::{
     display::SvgImage,
     parts::{Part, Shared},
 };
 use gemma::devices::Wish;
-use gpui::{AbsoluteLength, DefiniteLength, Hsla, Length, StyleRefinement, Styled};
+use gpui::{
+    AbsoluteLength, Background, DefiniteLength, Hsla, Length, StyleRefinement, Styled,
+    linear_color_stop, linear_gradient,
+};
 use serde::{Deserialize, Deserializer, de::Error as _};
 use serde_json::Value;
 use std::{path::Path, sync::Arc};
@@ -11,9 +16,9 @@ use svgtypes::{SimplePathSegment, SimplifyingPathParser};
 
 #[derive(Clone, Deserialize, PartialEq)]
 pub struct Surface {
-    #[serde(deserialize_with = "dimension")]
+    #[serde(default, deserialize_with = "dimension")]
     pub width: f32,
-    #[serde(deserialize_with = "dimension")]
+    #[serde(default, deserialize_with = "dimension")]
     pub height: f32,
     #[serde(default)]
     pub grow: bool,
@@ -54,8 +59,17 @@ pub struct Primitive {
     pub edit: Option<Edit>,
     #[serde(default)]
     pub locked: bool,
+    pub block: Option<Area>,
     #[serde(default)]
     pub anchors: Vec<Anchor>,
+    pub port: Option<Port>,
+    pub words: Option<LongText>,
+    pub shows: Option<Shows>,
+    pub holds: Option<Holds>,
+    #[serde(default)]
+    pub rides: bool,
+    pub part: Option<String>,
+    pub shut: Option<Style>,
     #[serde(default)]
     pub children: Vec<Primitive>,
 }
@@ -74,11 +88,20 @@ impl Sent {
 }
 
 impl Primitive {
-    pub fn visit(&self, f: &mut impl FnMut(&Self)) {
-        f(self);
-        for child in &self.children {
-            child.visit(f);
-        }
+    pub fn shape(&self) -> Option<&Area> {
+        let presses = [&self.press, &self.right_press].into_iter().flatten();
+        let pressed = presses.filter_map(|press| match press {
+            Press::Hand { area, .. } => area.as_ref(),
+            _ => None,
+        });
+        let dragged = self.drag.iter().filter_map(|drag| match drag {
+            Drag::Hand { area, .. } => area.as_ref(),
+            _ => None,
+        });
+        pressed
+            .chain(dragged)
+            .chain(&self.block)
+            .find(|area| area.is_shape())
     }
 
     pub fn empty(&self) -> bool {
@@ -88,45 +111,32 @@ impl Primitive {
             && self.children.is_empty()
     }
 
-    pub fn has_anchors(&self) -> bool {
-        !self.anchors.is_empty() || self.children.iter().any(Self::has_anchors)
+    pub fn corner(&self) -> f32 {
+        match self.style.corner_radii.top_left {
+            Some(AbsoluteLength::Pixels(radius)) => radius.into(),
+            _ => 0.,
+        }
     }
 
-    pub fn interactive(&self) -> bool {
-        self.locked
-            || self.press.is_some()
-            || self.right_press.is_some()
-            || self.drag.is_some()
-            || self.edit.is_some()
-            || self.children.iter().any(Self::interactive)
+    pub fn takes_left(&self) -> bool {
+        self.locked || self.press.is_some() || self.drag.is_some() || self.edit.is_some()
     }
 
     pub fn same_layout(&self, other: &Self) -> bool {
-        self.anchors.len() == other.anchors.len()
-            && (self.anchors.iter())
-                .zip(&other.anchors)
-                .all(|(a, b)| a.same_place(b))
+        let holds_ports = |part: &Self| part.children.iter().any(Self::has_ports);
+        self.anchors == other.anchors
+            && self.port == other.port
+            && self.shows == other.shows
+            && self.holds == other.holds
+            && self.rides == other.rides
+            && self.opens() == other.opens()
             && self.style.same_layout(&other.style)
-            && self.text == other.text
-            && self.children.len() == other.children.len()
-            && self
-                .children
-                .iter()
-                .zip(&other.children)
-                .all(|(a, b)| a.same_layout(b))
-    }
-}
-
-#[derive(Clone, Deserialize, PartialEq)]
-pub struct Anchor {
-    pub input: Option<String>,
-    pub output: Option<String>,
-    pub at: Option<f32>,
-}
-
-impl Anchor {
-    pub fn same_place(&self, other: &Self) -> bool {
-        self.input == other.input && self.output == other.output && self.at == other.at
+            && (self.style.fixed() && ![self, other].into_iter().any(holds_ports)
+                || self.text == other.text
+                    && self.children.len() == other.children.len()
+                    && (self.children.iter())
+                        .zip(&other.children)
+                        .all(|(a, b)| a.same_layout(b)))
     }
 }
 
@@ -196,6 +206,75 @@ pub enum Press {
     Open {
         name: String,
     },
+    Hand {
+        name: String,
+        area: Option<Area>,
+    },
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq)]
+#[serde(deny_unknown_fields)]
+pub struct Area {
+    #[serde(default)]
+    at: [f32; 2],
+    pub size: [f32; 2],
+    #[serde(default, rename = "d", deserialize_with = "lines")]
+    lines: Vec<Vec<[f32; 2]>>,
+    #[serde(default)]
+    reach: f32,
+    #[serde(default)]
+    filled: bool,
+}
+
+impl Area {
+    pub fn is_shape(&self) -> bool {
+        !self.lines.is_empty()
+    }
+
+    pub fn bounds(&self) -> [f32; 4] {
+        let (mut low, mut high) = ([f32::MAX; 2], [f32::MIN; 2]);
+        for at in self.lines.iter().flatten() {
+            for i in 0..2 {
+                low[i] = low[i].min(at[i] - self.reach);
+                high[i] = high[i].max(at[i] + self.reach);
+            }
+        }
+        [low[0], low[1], high[0] - low[0], high[1] - low[1]]
+    }
+
+    pub fn at(&self) -> [f32; 2] {
+        match self.bounds() {
+            [x, y, ..] if self.is_shape() => [x, y],
+            _ => self.at,
+        }
+    }
+
+    pub fn distance(&self, x: f32, y: f32) -> f32 {
+        let mut nearest = f32::INFINITY;
+        let mut inside = false;
+        for line in &self.lines {
+            let ends = line.iter().zip(line.iter().cycle().skip(1));
+            for (i, (&[ax, ay], &[bx, by])) in ends.enumerate() {
+                if (ay > y) != (by > y) && x < ax + (bx - ax) * (y - ay) / (by - ay) {
+                    inside = !inside;
+                }
+                if i + 1 == line.len() && i > 0 {
+                    break;
+                }
+                let (across, down) = (bx - ax, by - ay);
+                let long = across * across + down * down;
+                let along = ((x - ax) * across + (y - ay) * down) / long.max(1e-6);
+                let along = along.clamp(0., 1.);
+                let off = (x - ax - along * across).hypot(y - ay - along * down);
+                nearest = nearest.min(off);
+            }
+        }
+        if self.filled && inside {
+            0.
+        } else {
+            (nearest - self.reach).max(0.)
+        }
+    }
 }
 
 impl Press {
@@ -211,7 +290,9 @@ impl Press {
             | Self::Folder { binding }
             | Self::Target { binding, .. }
             | Self::File { binding, .. } => Some(binding),
-            Self::Action { .. } | Self::Open { .. } | Self::Remove { .. } => None,
+            Self::Action { .. } | Self::Open { .. } | Self::Remove { .. } | Self::Hand { .. } => {
+                None
+            }
         }
     }
 
@@ -255,6 +336,10 @@ pub enum Drag {
         data: Value,
         #[serde(default)]
         follows: bool,
+    },
+    Hand {
+        name: String,
+        area: Option<Area>,
     },
 }
 
@@ -315,8 +400,8 @@ impl Part for StyleRefinement {
             ));
         }
         if let Some(bg) = bg {
-            let color = serde_json::from_value::<Hsla>(bg).map_err(D::Error::custom)?;
-            style = style.bg(color);
+            let fill = Fill::deserialize(bg).map_err(D::Error::custom)?;
+            style = style.bg(fill.ground());
         }
         Ok(style)
     }
@@ -379,6 +464,19 @@ impl Style {
             && a.text.text_overflow == b.text.text_overflow
             && a.text.text_align == b.text.text_align
             && a.text.line_clamp == b.text.line_clamp
+    }
+
+    fn fixed(&self) -> bool {
+        let Self(style) = self;
+        let set = |side: Option<Length>| {
+            matches!(
+                side,
+                Some(Length::Definite(DefiniteLength::Absolute(
+                    AbsoluteLength::Pixels(_)
+                )))
+            )
+        };
+        set(style.size.width) && set(style.size.height)
     }
 
     pub fn project(&self, zoom: f32) -> StyleRefinement {
@@ -471,6 +569,8 @@ pub struct Drawing {
     pub height: f32,
     #[serde(deserialize_with = "commands")]
     pub commands: Vec<Shared<Command>>,
+    pub open: Option<usize>,
+    pub clip: Option<[f32; 5]>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -478,6 +578,19 @@ pub struct Drawing {
 pub enum Fill {
     Solid(Hsla),
     Linear { from: Hsla, to: Hsla, angle: f32 },
+}
+
+impl Fill {
+    pub fn ground(&self) -> Background {
+        match *self {
+            Self::Solid(color) => color.into(),
+            Self::Linear { from, to, angle } => linear_gradient(
+                angle,
+                linear_color_stop(from, 0.),
+                linear_color_stop(to, 1.),
+            ),
+        }
+    }
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -515,8 +628,8 @@ pub enum Command {
     Path {
         #[serde(deserialize_with = "path")]
         d: Arc<[SimplePathSegment]>,
-        fill: Option<Hsla>,
-        stroke: Option<Hsla>,
+        fill: Option<Fill>,
+        stroke: Option<Fill>,
         #[serde(default = "one")]
         stroke_width: f32,
         #[serde(default)]
@@ -535,6 +648,8 @@ pub enum Command {
         bold: bool,
         #[serde(default)]
         digits: bool,
+        #[serde(default)]
+        code: bool,
         #[serde(default)]
         align: Align,
     },
@@ -575,9 +690,6 @@ fn image<'de, D: Deserializer<'de>>(d: D) -> Result<Option<Arc<SvgImage>>, D::Er
 
 fn commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Shared<Command>>, D::Error> {
     let commands = Vec::<Shared<Command>>::deserialize(d)?;
-    if commands.len() > 4096 {
-        return Err(D::Error::custom("too many canvas commands"));
-    }
     let point = |x: f32, y: f32| x.abs() <= 1e6 && y.abs() <= 1e6;
     let length = |n: f32| (0. ..=1e6).contains(&n);
     for command in &commands {
@@ -625,6 +737,59 @@ fn commands<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Shared<Command>>, D::
         }
     }
     Ok(commands)
+}
+
+fn lines<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<Vec<[f32; 2]>>, D::Error> {
+    use SimplePathSegment::*;
+    const PARTS: usize = 12;
+    let mut lines: Vec<Vec<[f32; 2]>> = vec![];
+    for part in &*path(d)? {
+        let last = lines.last().and_then(|line| line.last().copied());
+        let [ax, ay] = last.unwrap_or_default().map(f64::from);
+        let mut bend = |at: &dyn Fn(f64) -> [f64; 2]| {
+            let parts = (1..=PARTS).map(|i| at(i as f64 / PARTS as f64).map(|n| n as f32));
+            lines
+                .last_mut()
+                .into_iter()
+                .for_each(|line| line.extend(parts.clone()));
+        };
+        match *part {
+            MoveTo { x, y } => lines.push(vec![[x as f32, y as f32]]),
+            LineTo { x, y } => {
+                lines
+                    .last_mut()
+                    .into_iter()
+                    .for_each(|line| line.push([x as f32, y as f32]));
+            }
+            Quadratic { x1, y1, x, y } => bend(&|t| {
+                let on =
+                    |a: f64, b: f64, c: f64| (1. - t) * ((1. - t) * a + 2. * t * b) + t * t * c;
+                [on(ax, x1, x), on(ay, y1, y)]
+            }),
+            CurveTo {
+                x1,
+                y1,
+                x2,
+                y2,
+                x,
+                y,
+            } => bend(&|t| {
+                let s = 1. - t;
+                let on = |a: f64, b: f64, c: f64, d: f64| {
+                    s * s * (s * a + 3. * t * b) + t * t * (3. * s * c + t * d)
+                };
+                [on(ax, x1, x2, x), on(ay, y1, y2, y)]
+            }),
+            ClosePath => {
+                let start = lines.last().map(|line| line[0]);
+                lines
+                    .last_mut()
+                    .into_iter()
+                    .for_each(|line| line.extend(start));
+            }
+        }
+    }
+    Ok(lines)
 }
 
 fn path<'de, D: Deserializer<'de>>(d: D) -> Result<Arc<[SimplePathSegment]>, D::Error> {

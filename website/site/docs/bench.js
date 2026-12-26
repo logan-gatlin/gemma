@@ -409,10 +409,10 @@ export class Bench {
     for (const port of ports) {
       const chip = this.told.querySelector(`[data-feed="${CSS.escape(this.group(port) ?? port)}"]`), jack = dom.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="input"]`);
       if (!chip || !jack) continue;
-      const from = chip.getBoundingClientRect(), to = jack.getBoundingClientRect(), ends = [[from.right - frame.left - 13, from.top - frame.top + from.height / 2], [to.left - frame.left + to.width / 2, to.top - frame.top + to.height / 2]], at = JSON.stringify(ends);
+      const from = chip.getBoundingClientRect(), to = jack.getBoundingClientRect(), ends = [[from.right - frame.left - 13, from.top - frame.top + from.height / 2], [to.left - frame.left + to.width / 2, to.top - frame.top + to.height / 2]], at = JSON.stringify([ends, jack.dataset.toward]);
       const cable = this.leads.get(port) ?? this.leads.set(port, new Cable(this.ties ??= this.tying())).get(port);
       if (cable.at === at) continue;
-      if (cable.lay(...ends, { plugs: [true, false] })) cable.at = at;
+      if (cable.lay(...ends, { plugs: [true, false], inlet: jack.dataset.toward })) cable.at = at;
     }
   }
   tying() {
@@ -439,12 +439,12 @@ export class Bench {
   sized(id, { dom }) {
     const found = [];
     for (const slot of dom.querySelectorAll(".slot")) {
-      const marks = [], room = slot.getBoundingClientRect();
-      for (const part of slot.querySelectorAll(".part")) for (const anchor of part.$part.anchors ?? []) {
-        const box = part.getBoundingClientRect();
-        marks.push([anchor, (box.top - room.top + box.height * (anchor.at ?? 0.5)) / this.scale]);
+      const rects = {}, room = slot.getBoundingClientRect();
+      for (const part of slot.querySelectorAll(".part")) {
+        const box = part.getBoundingClientRect(), { anchors, port } = part.$part;
+        if (anchors?.length || port) rects[part.dataset.at.split(":")[1]] = [box.left - room.left, box.top - room.top, box.width, box.height].map(at => at / this.scale);
       }
-      if (marks.length) found.push(marks);
+      if (Object.keys(rects).length) found.push({ size: [room.width / this.scale, room.height / this.scale], rects });
     }
     const text = JSON.stringify(found);
     if (!found.length || this.asked === text) return;

@@ -15,7 +15,7 @@ function get(place, type) {
   } catch { return null; } finally { postMessage(false); }
 }
 
-const faces = [["Noto Sans", "../../fonts/noto-bold.woff2", "700"], ["Adwaita Sans", "../fonts/adwaita.woff2", "400"]].map(async ([name, file, weight]) => {
+const faces = [["Noto Sans", "../../fonts/noto-bold.woff2", "700"], ["Adwaita Sans", "../fonts/adwaita.woff2", "100 900"], ["Cascadia Mono", "../../fonts/cascadia.woff2", "200 700"]].map(async ([name, file, weight]) => {
   self.fonts.add(await new FontFace(name, `url(${new URL(file, import.meta.url)})`, { weight }).load());
 });
 let calls;

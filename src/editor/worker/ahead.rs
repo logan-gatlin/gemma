@@ -102,6 +102,9 @@ fn starts(name: &str, event: &Value) -> bool {
 
 impl Worker {
     pub(super) fn lead_action(&mut self, id: &str, name: &str, event: &Value) {
+        if name.starts_with("$gemma.hand ") {
+            return;
+        }
         let step = (Some(name.to_owned()), event.clone());
         self.lead(id, starts(name, event), step);
     }

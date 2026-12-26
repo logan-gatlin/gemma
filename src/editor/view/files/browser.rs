@@ -1,4 +1,4 @@
-mod folder;
+pub(in crate::editor::view) mod folder;
 mod goods;
 mod places;
 mod sleeve;
@@ -14,9 +14,9 @@ use crate::{
         disk::{SILENT, apart, ask, guard, read},
         files::{Put, Ware},
         motion::{self, Clock, Glide, QUICK, Slide},
-        project_preview::{bounded, contents, preview},
+        project_preview::bounded,
         projects,
-        view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
+        view::pictures::{self, Likeness, Picture, Pictures, developed, drawing, picture},
         ways::{LONG as SPAN, Stood},
         web::{Leash, Web},
     },
@@ -95,8 +95,55 @@ enum Deed {
 
 pub(in crate::editor::view) struct Wish {
     pub errand: Errand,
-    pub kind: String,
+    pub filter: Option<String>,
     pub endings: Vec<String>,
+}
+
+impl Wish {
+    pub(in crate::editor::view) fn new(errand: Errand) -> Self {
+        let endings = match errand {
+            Errand::Picture | Errand::Film | Errand::Page => vec![errand.ending().into()],
+            Errand::Package => vec!["tgz".into()],
+            _ => vec![],
+        };
+        Self {
+            errand,
+            filter: None,
+            endings,
+        }
+    }
+
+    fn history(&self) -> &'static str {
+        use Errand::*;
+        match (self.errand, self.filter.as_deref()) {
+            (Open | Save, _) => projects::KIND,
+            (Show, _) => "Exports",
+            (Page, _) => "Web pages",
+            (Picture, _) | (File, Some("Images")) => "Images",
+            (Film, _) | (File, Some("Films")) => "Films",
+            (Package, _) => "Packages",
+            (Folder, _) => "Folders",
+            (Target, _) => "Targets",
+            (File, Some("Sounds")) => "Sounds",
+            (File, Some("Models")) => "Models",
+            (File, Some("Texts")) => "Texts",
+            (File, _) => "Files",
+        }
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn equivalent_file_choices_remember_the_same_folder() {
+    let mut file = Wish::new(Errand::File);
+    for (filter, errand) in [
+        ("Images", Errand::Picture),
+        ("Films", Errand::Film),
+        ("Files", Errand::File),
+    ] {
+        file.filter = Some(filter.into());
+        assert_eq!(file.history(), Wish::new(errand).history());
+    }
 }
 
 pub(in crate::editor) struct Browser {
@@ -137,7 +184,7 @@ pub(in crate::editor) struct Browser {
     laid: Option<(PathBuf, [Pixels; 2])>,
     pulled: Option<Pulled>,
     arrived: Option<Slide>,
-    pictures: Pictures<Option<i128>>,
+    pictures: Pictures<folder::Version>,
     starting: Option<Task<()>>,
     reading: Option<Task<()>>,
     patience: Option<Task<()>>,
@@ -191,15 +238,20 @@ fn drawn(path: &Path, room: (u32, u32)) -> Option<Likeness> {
     drawing(&text, room).map(Likeness::Picture)
 }
 
-fn load(path: &Path, _: &Option<i128>, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
+fn load(
+    path: &Path,
+    (_, poster): &folder::Version,
+    faces: &Faces,
+    room: (u32, u32),
+) -> Option<Likeness> {
     let ending = path.extension()?.to_string_lossy().to_lowercase();
     let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
     match ending.as_str() {
-        "json" if let Some(still) = drawn(&path.with_extension("svg"), room) => Some(still),
+        "json" if poster.is_some() => drawn(&path.with_extension("svg"), room),
         "json" => {
             use gemma_shared::Real as _;
             let real = path.real().ok()?;
-            likeness(preview(&real), || contents(&real), faces, room, 0.)
+            pictures::project(&real, faces, room, 0.)
         }
         "svg" => drawn(path, room),
         ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
@@ -225,11 +277,7 @@ impl Browser {
             vast: false,
             text: String::new(),
             name: String::new(),
-            wish: Wish {
-                errand: Errand::Open,
-                kind: String::new(),
-                endings: vec![],
-            },
+            wish: Wish::new(Errand::Open),
             base: PathBuf::new(),
             folder: PathBuf::new(),
             visited: PathBuf::new(),
@@ -279,7 +327,7 @@ impl Browser {
         self.leave(PathBuf::new());
         self.places.clear();
         self.base = PathBuf::new();
-        let kind = wish.kind.clone();
+        let kind = wish.history();
         self.wish = wish;
         self.write("", window, cx);
         (self.sound, self.vast) = (false, false);
@@ -291,7 +339,7 @@ impl Browser {
         let drives = read(cx.background_executor(), places::drives);
         self.laid = None;
         let start = read(cx.background_executor(), move || {
-            start(projects::folders(&kind))
+            start(projects::folders(kind))
         });
         self.starting = Some(cx.spawn_in(window, async move |this, cx| {
             let start = start.await;
@@ -838,8 +886,8 @@ impl Browser {
     fn remember(&self, path: &Path) {
         if !matches!(self.wish.errand, Errand::Open | Errand::Save) {
             let folder = path.parent().unwrap_or(path).to_owned();
-            let kind = self.wish.kind.clone();
-            drop(apart(move || projects::use_folder(&kind, &folder)));
+            let kind = self.wish.history();
+            drop(apart(move || projects::use_folder(kind, &folder)));
         }
     }
 
@@ -1184,7 +1232,7 @@ impl Browser {
         let room = self.wall.extent(pixels);
         let wanted: Vec<_> = wanted
             .filter(|entry| pictured(entry))
-            .map(|entry| (self.shown_by(entry), entry.changed, room))
+            .map(|entry| (self.shown_by(entry), entry.version(), room))
             .collect();
         if self.listing.whole {
             let pictures = &mut self.pictures;
@@ -1192,7 +1240,7 @@ impl Browser {
         }
     }
 
-    fn drawn<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<Option<i128>> {
+    fn drawn<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<folder::Version> {
         cx.notify();
         &mut this.pictures
     }
@@ -1238,7 +1286,8 @@ impl Browser {
             )
         } else {
             let known = if pictured(entry) {
-                self.pictures.current(&self.shown_by(entry), &entry.changed)
+                self.pictures
+                    .current(&self.shown_by(entry), &entry.version())
             } else {
                 Some((None, now))
             };
@@ -1474,7 +1523,15 @@ impl Browser {
         if files || !self.listing.whole || self.sieve.seeks() {
             return None;
         }
-        let kind = self.wish.kind.to_lowercase();
+        let kind = match self.wish.errand {
+            Errand::Picture => "Pictures",
+            _ => self
+                .wish
+                .filter
+                .as_deref()
+                .unwrap_or_else(|| self.wish.history()),
+        }
+        .to_lowercase();
         match self.wish.errand {
             Errand::Package if self.choosable() => None,
             Errand::Package => Some("No packages here.".into()),

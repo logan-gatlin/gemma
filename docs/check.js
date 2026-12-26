@@ -29,7 +29,7 @@ plugin({
 });
 
 const { ui, gp, instruments } = toolkit;
-const own = value => Object.getOwnPropertyNames(value).filter(name => !["constructor", "build"].includes(name));
+const own = value => Object.getOwnPropertyNames(value).filter(name => !["constructor", "build", "port"].includes(name));
 const drawn = {};
 gp.canvas(({ draw }) => { drawn.draw = own(Object.getPrototypeOf(draw)); }, { width: 9, height: 9 }).build(9, 9);
 instruments.face(9, 9, p => { drawn.tools = own(p).filter(name => !["draw", "width", "height"].includes(name)); }).build(9, 9);

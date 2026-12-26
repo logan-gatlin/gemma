@@ -1,18 +1,28 @@
 type Style = Record<string, unknown>;
 interface Command extends Style { readonly op: string }
-interface Act extends Press { readonly name?: string; readonly binding?: string; readonly path?: string; readonly action?: string; readonly rules?: Measure; readonly data?: unknown; readonly joins?: number; readonly follows?: boolean }
+interface Act extends Press { readonly name?: string; readonly binding?: string; readonly path?: string; readonly action?: string; readonly rules?: Measure; readonly data?: unknown; readonly joins?: number; readonly follows?: boolean; readonly area?: Area }
 interface Edited {
   readonly binding: string; readonly path?: string; readonly below?: string; readonly next?: string; readonly previous?: string; readonly action?: string;
   readonly text?: unknown; readonly unit?: string; readonly rules?: Measure;
 }
+interface Area { readonly at?: Vector2; readonly size: Vector2; readonly d?: string; readonly reach?: number; readonly filled?: boolean }
+type Way = "press" | "rightPress" | "drag";
 interface Data {
   id?: string;
   style?: Style;
   text?: string;
   image?: Size & ({ readonly markup: string } | { readonly columns: number; readonly rows: number; readonly pixels: Print });
-  canvas?: Size & { readonly commands: readonly Command[] };
+  canvas?: Size & { readonly commands: readonly Command[]; readonly open?: number; readonly clip?: Numbers };
   anchors?: Ends[];
+  port?: { readonly name: string; readonly input: boolean; readonly toward: Toward };
+  words?: { readonly binding: string; readonly label?: string; readonly language?: string; readonly help?: unknown; readonly page?: object };
+  shows?: { readonly what: "title" | "state" | "icon" | "words"; readonly port?: string; readonly input?: boolean };
+  holds?: "face" | "row" | "column";
+  rides?: boolean;
+  part?: string;
+  shut?: Style;
   locked?: boolean;
+  block?: Area;
   press?: Act;
   rightPress?: Act;
   drag?: Act;
@@ -23,6 +33,7 @@ interface Data {
   sent?: { readonly control?: string; readonly style: Style };
   children?: readonly Data[];
 }
+interface Shell { readonly look: Style; readonly before: readonly Element[]; readonly after: readonly Element[]; readonly body: Data; root?: Data }
 
 function dimensionPx(n: number, name: string) {
   if (!Number.isFinite(n) || n <= 0 || n > 16384)
@@ -66,14 +77,90 @@ function styleOf(look: Look) {
   return style;
 }
 
+const currentCard = () => {
+  const { card } = current();
+  if (!card) throw TypeError("A card is made while display runs");
+  return card;
+};
+const seatOf = () => {
+  const { card } = current();
+  return card ? card.at + card.count++ : "";
+};
+interface Place { readonly key: string; readonly path?: readonly string[]; readonly output: boolean }
+function placeOf(name: string): Place {
+  const { known, outputs } = currentCard(), own = named(name).replace(/^>/, ""), asks = own !== name, there = (key: string) => asks ? outputs.includes(key) : known(key) || outputs.includes(key);
+  const parts = own.split("."), count = there(own) ? parts.length : parts.findLastIndex((_, i) => there(parts.slice(0, i).join("."))), key = parts.slice(0, count).join(".");
+  if (!there(key)) throw Error((asks ? "unknown output " : "unknown setting ") + name);
+  return given({ key, path: count < parts.length ? parts.slice(count) : undefined, output: asks || !known(key) });
+}
+function belowOf({ key, path }: Place) {
+  const row = path?.findIndex((step, i) => /^\d+$/.test(step) && Array.isArray(valueAt(currentCard().value(key), i ? writePath(path.slice(0, i)) : undefined)) && !saidOf(key, path.slice(0, i)).some(({ type }) => type === "vector")) ?? -1;
+  return path && row >= 0 ? path.with(row, String(Number(path[row]) + 1)) : undefined;
+}
+const endOf = (name: string) => {
+  const { inputs, groups, outputs } = currentCard(), key = name.replace(/^>/, ""), input = key === name && (Object.hasOwn(inputs, key) || groups.includes(key));
+  if (!input && !outputs.includes(key) && !currentCard().gone.includes(key)) throw Error("unknown port " + name);
+  return { key, input };
+};
+const presses = new WeakSet<object>();
+function checkPress(action: unknown) {
+  if (action !== false && (!action || typeof action !== "object" || Array.isArray(action))) throw TypeError("onPress expects changes or false");
+}
+const isPress = (action: Press | Sets): action is Press => presses.has(action);
 const elementTag = Symbol.for("gemma.ui.element");
 const isElement = (value: unknown): value is Element => (value as Element | null | undefined)?.[elementTag] === true;
 interface Painting { readonly w?: number; readonly h?: number; readonly paint: (canvas: Size & { readonly draw: Drawing }) => unknown }
+type Ground = "glass" | "paper" | "metal" | "idle";
+interface Under { readonly tone?: Ground; readonly inked?: boolean }
+let ground: Under = { tone: "metal" };
+function standing<T>(under: Under, build: () => T) {
+  const before = ground;
+  ground = under;
+  try {
+    return build();
+  } finally {
+    ground = before;
+  }
+}
+const sideOf = (color: unknown): "glass" | "paper" | undefined => typeof color === "object" && color !== null ? sideOf((color as Style).from)
+  : typeof color === "string" && /^#[0-9a-f]{6}/i.test(color) && !/^#.{6}[0-7].$/.test(color) ? [0.3, 0.59, 0.11].reduce((sum, share, i) => sum + share * channel(color, i), 0) < 128 ? "glass" : "paper" : undefined;
+interface Made extends Size { readonly root: Data | Element }
+type Heading = "inside" | "rail" | "none";
+interface Seating { readonly width: number; readonly least: number; readonly height?: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly label?: string; readonly lines?: boolean }
+const seats = new WeakMap<Data, Seating>();
+interface Brought { readonly input?: string; readonly output?: string }
+function moored(data: Data, brings: Brought = {}) {
+  const { ends } = currentCard();
+  for (const anchor of data.anchors ?? []) for (const side of ["input", "output"] as const) {
+    const key = anchor[side], name = side + ":" + key, soft = ends.get(name);
+    if (key === undefined) continue;
+    if (side === "input") currentCard().shown.add(key);
+    if (soft) soft.anchors = soft.anchors?.filter(anchor => anchor[side] !== key);
+    ends.set(name, null);
+  }
+  for (const side of ["input", "output"] as const) {
+    const key = brings[side], name = side + ":" + key;
+    if (key === undefined || ends.has(name)) continue;
+    ends.set(name, data);
+    data.anchors = [...data.anchors ?? [], { [side]: key }];
+  }
+}
+const layered = (layers: readonly (Command[] | Element)[], size: Size, clip?: Numbers) => layers.filter(layer => layer instanceof Element || layer.length)
+  .map(layer => layer instanceof Element ? layer : new Element({ canvas: { ...size, commands: layer, ...given({ clip }) } }).absolute().inset(0));
+const pixelsOf = (length: unknown) => typeof length === "string" && length.endsWith("px") ? parseFloat(length) : undefined;
 class Element implements Box {
   data: Data;
   items: Element[] = [];
   fresh = false;
   paint?: Painting;
+  built?: Data;
+  shell?: Shell;
+  hands?: { [K in Way]?: Sets };
+  area?: Area;
+  seat?: Seating;
+  brings?: Brought;
+  room?: number;
+  railed = false;
   get [elementTag]() {
     return true;
   }
@@ -101,29 +188,57 @@ class Element implements Box {
     return this;
   }
   ports(ports: Ends) {
-    (this.data.anchors ??= []).push({ ...ports });
+    (this.data.anchors ??= []).push(given(ports));
+    return this;
+  }
+  port(name: string, toward?: Toward) {
+    if (typeof name !== "string" || !name) throw TypeError("A port needs a name");
+    if (toward !== undefined && !["left", "right", "up", "down"].includes(toward)) throw TypeError(`A cable leaves a port "left", "right", "up" or "down", not ${JSON.stringify(toward)}`);
+    const { key, input } = endOf(name);
+    this.data.port = { name: key, input, toward: toward ?? (input ? "left" : "right") };
     return this;
   }
   locked() {
     this.data.locked = true;
     return this;
   }
-  onPress(action: Press | Off, { joins }: { readonly joins?: number } = {}) {
-    if (!action) return this.locked();
+  #answers(way: Way, sets: Sets) {
+    this.hands = { ...this.hands, [way]: sets };
+    return this;
+  }
+  onPress(action: Press | Sets | false, { joins }: { readonly joins?: number } = {}) {
+    checkPress(action);
+    if (action === false) return this.locked();
+    if (!isPress(action)) return this.#answers("press", action);
     this.data.press = joins ? { ...action, joins } : action;
     return this;
   }
-  onRightPress(action: Press) {
-    if (action?.type !== "action") throw TypeError("Right presses require a named action");
+  onRightPress(action: Press | Sets) {
+    if (!isPress(action)) return this.#answers("rightPress", action);
+    if (action.type !== "action") throw TypeError("Right presses require a named action");
     this.data.rightPress = action;
     return this;
   }
-  onDrag(action: Press | Off, { follows }: { readonly follows?: boolean } = {}) {
+  onDrag(action: Press | Sets | Off, { follows }: { readonly follows?: boolean } = {}) {
     if (!action) return this.locked();
+    if (!isPress(action)) return this.#answers("drag", action);
     this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
-  edit(binding: string, { path, below, next, previous, action, text, ...own }: Edit = {}) {
+  edit(name: string, { path, below, next, previous, action, text, hint, rows, help, language, ...own }: Edit = {}) {
+    const place = placeOf(name), { key: binding } = place;
+    path ??= place.path;
+    below ??= belowOf(place);
+    if (!path && !action && (rows || language || help)) {
+      this.data.words = writing(binding, currentCard().label(binding), { rows, language, help, hint });
+      delete this.data.text;
+      return this;
+    }
+    if (hint && !this.data.text && !text) {
+      this.data.text = hint;
+      this.color(host.legend);
+      text = "";
+    }
     const to = (path?: Path) => path && writePath(path), ruled = Object.keys(given(own)).length || text === undefined && !action && numeric(named(binding), path);
     this.data.edit = given({
       binding, path: to(path), below: to(below), next: to(next), previous: to(previous), action, text,
@@ -160,7 +275,7 @@ class Element implements Box {
     return this.style({ mouse_cursor: cursors[name] ?? name });
   }
   flex() {
-    return this.style({ display: "Flex" });
+    return this.style({ display: "Flex", flex_direction: "Row" });
   }
   flex1() {
     return this.style({ flex_grow: 1, flex_shrink: 1, flex_basis: "0%" });
@@ -178,7 +293,7 @@ class Element implements Box {
     return this.style({ justify_content: "Center" });
   }
   center() {
-    return this.flex().itemsCenter().justifyCenter();
+    return this.style({ display: "Flex" }).itemsCenter().justifyCenter();
   }
   gap(n: Length) {
     return this.style({ gap: { width: length(n), height: length(n) } });
@@ -252,29 +367,87 @@ class Element implements Box {
   truncate() {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
-  build(width: number, height: number, depth = 0): Data {
+  #held(data: Data, at: string) {
+    const { hands, wired, known, serial } = currentCard();
+    for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
+      const names = Object.keys(sets), name = `$gemma.hand ${way} ${at} ${serial}`, unknown = names.find(name => !known(name));
+      if (unknown !== undefined) throw Error("unknown setting " + unknown);
+      names.forEach(name => currentCard().shown.add(name));
+      if (names.length && names.every(wired)) {
+        if (way !== "rightPress") {
+          data.locked = true;
+          delete data.edit;
+        }
+        continue;
+      }
+      hands.set(name, sets);
+      if (way === "press" && data.edit) {
+        const { binding, path, rules, ...edit } = data.edit, value = valueAt(currentCard().value(binding), path);
+        data.edit = given({ ...edit, binding, path, action: name, text: rules ? undefined : edit.text ?? data.text ?? value, rules: rules && { from: value as number, ...rules } });
+      } else data[way] = given({ type: "hand", name, area: this.area });
+    }
+  }
+  build(width?: number, height?: number, depth = 0, at = seatOf()): Data {
     if (depth > 32) throw RangeError("UI elements are nested too deeply");
+    if (this.built) return this.built;
     const data = { ...this.data };
+    if (data.id) at = "#" + data.id;
+    const { bg, text } = data.style ?? {}, side = sideOf(bg);
+    let { tone, inked = false }: Under = this.shell ? { tone: "metal" } : ground;
+    if (!this.shell && text && Object.hasOwn(text, "color")) inked = true;
+    if (!this.shell && side && side !== (tone === "metal" ? "paper" : tone)) {
+      if (!inked) data.style = { ...data.style, text: { ...text as Style, color: side === "glass" ? host.ivory : host.ink } };
+      tone = side;
+    }
+    return tone === ground.tone && inked === !!ground.inked ? this.#filled(data, width, height, depth, at) : standing({ tone, inked }, () => this.#filled(data, width, height, depth, at));
+  }
+  #filled(data: Data, width: number | undefined, height: number | undefined, depth: number, at: string): Data {
+    if (data.words) currentCard().shown.add(data.words.binding);
+    if (data.edit) currentCard().shown.add(data.edit.binding);
+    if (data.port?.input) currentCard().shown.add(data.port.name);
+    if (this.brings?.input) currentCard().shown.add(this.brings.input);
+    if (this.seat?.part && !this.brings) {
+      const { key, output } = placeOf(this.seat.part);
+      if (!output) currentCard().shown.add(key);
+    }
+    if (this.hands) this.#held(data, at);
+    if (data.locked && this.area?.d) data.block = this.area;
     let { items } = this;
     this.fresh = false;
-    if (this.paint) {
-      const size = { width: this.paint.w ?? width, height: this.paint.h ?? height }, draw = new Drawing();
-      const result = this.paint.paint({ draw, ...size });
-      if ((result as { readonly then?: unknown } | undefined)?.then) throw TypeError("Canvas painting must be synchronous");
-      const over = [...draw.layers, draw.commands], commands = over.shift() as Command[];
-      data.canvas = { ...size, commands };
-      if (over.length) items = [...over.filter(layer => layer instanceof Element || layer.length).map(layer => layer instanceof Element ? layer
-        : gp.canvas(({ draw }) => { draw.commands = layer; }, size).absolute().inset(0)), ...items];
+    if (this.seat) {
+      const { seat } = this, { size = {}, text } = data.style ?? {}, own = pixelsOf((size as Style).height), make: Seating["make"] = (width, height, name) => seat.make(width, height, name, text as Style | undefined);
+      const { width, height, root } = make(this.room ?? naturalOf(this), own, this.railed ? "rail" : "inside");
+      seats.set(data, { ...seat, height: own, make });
+      data.style = { position: "Relative", flex_shrink: 0, ...data.style, size: { width: length(width), height: length(height) } };
+      data.children = [root instanceof Element ? root.build(width, height, depth + 1, at + "/~") : root];
     }
-    if (items.length) data.children = items.map(child => child.build(width, height, depth + 1));
+    if (this.paint) {
+      const { w = width, h = height, paint } = this.paint, draw = new Drawing(), place = w === undefined || h === undefined ? currentCard().place() : undefined;
+      const size = place?.room ?? { width: w ?? 1, height: h ?? 1 }, open = place?.at;
+      const result = place && !place.room ? undefined : paint({ draw, ...size });
+      if ((result as { readonly then?: unknown } | undefined)?.then) throw TypeError("Canvas painting must be synchronous");
+      if (!draw.shapes) checkShapes(draw.layers.reduce((n, layer) => n + (layer instanceof Element ? 1 : layer.length), draw.commands.length));
+      const over = [...draw.layers, draw.commands], commands = over[0] instanceof Element ? [] : over.shift() as Command[];
+      data.canvas = { ...size, commands, ...given({ open }) };
+      if (over.length) items = [...layered(over, size), ...items];
+    }
+    const build = (child: Element, i: number) => child.build(width, height, depth + 1, at + "/" + i);
+    if (items.length || data.holds === "face") data.children = [...data.children ?? [], ...data.holds ? arranged(this, build) : items.map(build)];
+    if (this.brings || data.anchors) moored(data, this.brings);
     return data;
   }
 }
 
+function checkShapes(count: number) {
+  if (count > 4096) throw RangeError("A drawing holds up to 4096 shapes.");
+}
+
 class Drawing implements Paper {
+  shapes = 0;
   layers: (Command[] | Element)[] = [];
   commands: Command[] = [];
   rect(x: number, y: number, width: number, height: number, options: object = {}) {
+    if (width <= 0 || height <= 0) return;
     this.commands.push({ ...options, op: "rect", x, y, width, height });
   }
   circle(x: number, y: number, radius: number, options: object = {}) {
@@ -391,7 +564,7 @@ const gp = Object.freeze({
     const power = 10 ** Math.floor(Math.log10(n) + 1e-9), digit = n / power;
     return Number((power * (steps.find(step => digit <= step * (1 + 1e-9)) ?? 10)).toPrecision(2));
   },
-  div: () => new Element(),
+  div: () => new Element().style({ display: "Flex", flex_direction: "Column" }),
   row: () => new Element().flex().itemsCenter(),
   text: (text): Element => new Element({ text: String(text ?? "—") }),
   svg(markup, { width = 212, height = 100 } = {}): Element {

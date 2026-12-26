@@ -5,26 +5,27 @@ use super::{
 use crate::editor::{
     controls::{Controls, Field, Frame, Gesture, Input, Target},
     display::{Display, legible},
-    placement::Seat,
+    layout::{Asked, Found, Shows, Slot, What},
+    placement::Placement,
     pull::{Grip, Slide},
-    surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
+    surface::{Align, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
 };
 use gemma::Endpoint;
 use gpui::{
     AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
-    LayoutId, LineCap, LineJoin, MouseMoveEvent, Size, StrokeOptions,
+    LayoutId, LineCap, LineJoin, MouseMoveEvent, StrokeOptions,
 };
 use serde_json::Value;
 use std::{cell::RefCell, rc::Rc, time::Instant};
 use svgtypes::SimplePathSegment as Segment;
 
-pub(super) type Locations = Rc<RefCell<Vec<(LayoutId, Vec<Anchor>)>>>;
+type Locations = Rc<RefCell<Vec<(LayoutId, String)>>>;
 
 struct Measure {
     child: AnyElement,
     locations: Locations,
-    anchors: Vec<Anchor>,
+    path: String,
 }
 
 impl Element for Measure {
@@ -46,7 +47,7 @@ impl Element for Measure {
         let id = self.child.request_layout(window, cx);
         self.locations
             .borrow_mut()
-            .push((id, std::mem::take(&mut self.anchors)));
+            .push((id, std::mem::take(&mut self.path)));
         (id, ())
     }
     fn prepaint(
@@ -76,36 +77,131 @@ pub(super) struct Tree<'a> {
     pub node: &'a str,
     pub display: &'a Display,
     pub scale: f32,
-    pub measuring: Option<Locations>,
+    pub measuring: Option<(Locations, &'a Asked<'a>)>,
     pub armed: bool,
     pub controls: Option<&'a Controls>,
     pub sent: Option<&'a super::cards::Sent>,
     pub sign: Option<super::radio::Sign>,
     pub frame: Frame,
+    pub near: Option<&'a Socket>,
+    pub base: usize,
+    pub card: Option<(&'a Editor, CardData<'a>)>,
 }
 
-impl Tree<'_> {
+impl<'a> Tree<'a> {
+    pub fn plain(node: &'a str, display: &'a Display, scale: f32) -> Self {
+        Self {
+            node,
+            display,
+            scale,
+            measuring: None,
+            armed: false,
+            controls: None,
+            sent: None,
+            sign: None,
+            frame: Frame::default(),
+            near: None,
+            base: 0,
+            card: None,
+        }
+    }
+
+    fn own(&self) -> bool {
+        self.card.is_some_and(|(_, card)| card.layout.own)
+    }
+
+    fn shown(
+        &self,
+        part: &Primitive,
+        shows: &Shows,
+        mut el: Div,
+        idle: impl FnOnce(&mut Context<Editor>) -> Vec<AnyElement>,
+        cx: &mut Context<Editor>,
+    ) -> Div {
+        if let Some((_, asked)) = &self.measuring {
+            let line = |text: String| div().whitespace_nowrap().child(text);
+            return match shows.what {
+                What::Title => {
+                    el.child(line(asked.title.0.to_owned()).w(asked.title.1 * self.scale))
+                }
+                What::State => el.children(idle(cx)),
+                What::Icon => el,
+                What::Words => el.children((asked.words)(shows).into_iter().map(line)),
+            };
+        }
+        let Some((editor, card)) = self.card else {
+            return el;
+        };
+        let kind = card.kind.expect("the card of a node");
+        match shows.what {
+            What::Title => el.child(editor.name(card, kind, cx)),
+            What::State => el.children(editor.state(card, kind, |cx| idle(cx), cx)),
+            What::Icon => el.child(super::image(&editor.worker.library[kind].icon).size_full()),
+            What::Words => match shows.legend(card.spec, &card.layout.legends) {
+                Some(legend) => {
+                    if let Some(hover) = &part.hover
+                        && editor.points_at(card, legend)
+                    {
+                        gpui::Refineable::refine(el.style(), &hover.project(self.scale));
+                    }
+                    editor.wording(card, legend, el)
+                }
+                None => el,
+            },
+        }
+    }
+
     pub fn root(&self, root: &Primitive, path: &str, cx: &mut Context<Editor>) -> Div {
-        let slot = column().size_full().relative().overflow_hidden();
+        let slot = column().size_full().relative();
+        let slot = if self.own() {
+            slot
+        } else {
+            slot.overflow_hidden()
+        };
         let frame = (!printing()).then(|| {
             let frame = self.frame.clone();
             let place = canvas(move |bounds, _, _| frame.set(bounds), |_, (), _, _| {});
             place.absolute().inset_0()
         });
         let slot = slot.children(frame);
-        slot.child(self.element(root, true, path, cx))
+        slot.child(self.element(root, Slot::Fill, path, cx))
+    }
+
+    fn noted(&self, child: AnyElement, path: &str) -> AnyElement {
+        let Some((locations, _)) = &self.measuring else {
+            return child;
+        };
+        Measure {
+            child,
+            locations: locations.clone(),
+            path: path.to_owned(),
+        }
+        .into_any_element()
+    }
+
+    fn inside(&self, part: &Primitive, path: &str, cx: &mut Context<Editor>) -> Vec<AnyElement> {
+        let face = self.measuring.as_ref().and_then(|(_, asked)| asked.face);
+        part.branches(path, face)
+            .map(|(child, path, slot)| self.element(child, slot, &path, cx))
+            .collect()
     }
 
     fn element(
         &self,
         part: &Primitive,
-        root: bool,
+        slot: Slot,
         path: &str,
         cx: &mut Context<Editor>,
     ) -> AnyElement {
+        let root = slot == Slot::Fill;
         let scale = self.scale;
         let mut el = div();
         *el.style() = part.style.project(scale);
+        if let Some(area) = part.shape() {
+            let [x, y, width, height] = area.bounds().map(|n| px(n * scale));
+            el = el.absolute().left(x).top(y).w(width).h(height);
+            el = targets::shaped(el, area.clone(), scale);
+        }
         let armed = part.armed.as_ref().filter(|_| self.armed);
         let sent = part.sent.as_ref().filter(|part| {
             let control = part.control(self.node);
@@ -114,10 +210,42 @@ impl Tree<'_> {
         for style in armed.into_iter().chain(sent.map(|sent| &sent.style)) {
             gpui::Refineable::refine(el.style(), &style.project(scale));
         }
-        if let Some(family) = &mut el.style().text.font_family
-            && *family == "monospace"
-        {
-            *family = fonts::CODE.into();
+        if let Some(family) = &mut el.style().text.font_family {
+            *family = match family.as_ref() {
+                "monospace" => fonts::CODE.into(),
+                "title" => fonts::TITLE.into(),
+                _ => family.clone(),
+            };
+        }
+        let place = &path[self.base..];
+        let (push, top) = part.offsets(
+            place,
+            self.measuring.as_ref().map(|(_, asked)| *asked),
+            self.card.map(|(_, card)| &card.layout.riders),
+        );
+        let push = push.or_else(|| self.card?.1.layout.pushes.get(place).copied());
+        if let Some(push) = push {
+            let margin = match el.style().margin.top {
+                Some(gpui::Length::Definite(gpui::DefiniteLength::Absolute(
+                    gpui::AbsoluteLength::Pixels(margin),
+                ))) => margin,
+                _ => px(0.),
+            };
+            el = el.mt(margin + px(push * scale));
+        }
+        if let Some((editor, card)) = self.card {
+            if let Some(top) = top {
+                el = el.top(px(top * scale));
+            }
+            if let Some(shut) = &part.shut
+                && let Some(port) = &part.port
+                && editor.closed(self.node, card.spec, &port.name, port.input)
+            {
+                gpui::Refineable::refine(el.style(), &shut.project(scale));
+            }
+        }
+        if root && self.own() {
+            el = el.m_0().relative().inset_0().size_full();
         }
         if root {
             el.style()
@@ -138,6 +266,9 @@ impl Tree<'_> {
         if let Some(canvas) = &part.canvas {
             el = el.child(super::scene(canvas).absolute().inset_0().size_full());
         }
+        if let (Some(sheet), Some((editor, card))) = (&part.words, self.card) {
+            el = el.child(editor.long_text(card, sheet, cx).size_full());
+        }
         let edit = part.edit.as_ref().map(|edit| {
             let field = Input::Field(Field::placed(self.node, edit));
             let written = self.controls.and_then(|all| all.written(&field));
@@ -154,23 +285,32 @@ impl Tree<'_> {
             };
         }
         let stated = matches!(edit, Some((.., Some((entry, _)))) if entry.states_unit());
-        for (i, child) in part.children.iter().enumerate().filter(|_| !stated) {
-            el = el.child(self.element(child, false, &format!("{path}.{i}"), cx));
+        if let Some(shows) = &part.shows {
+            el = self.shown(part, shows, el, |cx| self.inside(part, path, cx), cx);
+        } else if !stated {
+            el = el.children(self.inside(part, path, cx));
         }
-        if let Some(locations) = &self.measuring {
-            return if part.anchors.is_empty() {
-                el.into_any_element()
+        if self.measuring.is_some() {
+            let el = el.into_any_element();
+            return if part.needs_bounds(slot) {
+                self.noted(el, place)
             } else {
-                Measure {
-                    child: el.into_any_element(),
-                    locations: locations.clone(),
-                    anchors: part.anchors.clone(),
-                }
-                .into_any_element()
+                el
             };
         }
         if super::print::printing() {
             return el.into_any_element();
+        }
+        if self.card.is_some() && part.takes_left() {
+            el = Editor::chooses(el, self.node, cx);
+        }
+        if let Some(port) = &part.port
+            && let Some(style) = &part.hover
+            && self
+                .near
+                .is_some_and(|near| near.matches(self.node, &port.name, port.input))
+        {
+            gpui::Refineable::refine(el.style(), &style.project(scale));
         }
         let bound = part
             .press
@@ -185,17 +325,23 @@ impl Tree<'_> {
                 _ => None,
             })
             .or(part.edit.as_ref().map(|edit| edit.binding.as_str()));
-        if part.locked || bound.is_some_and(|key| self.display.driven.contains_key(key)) {
-            return controls::locked(el).into_any_element();
-        }
-        if let Some(style) = &part.hover {
-            let style = style.project(scale);
-            el = el.hover(move |_| style);
-        }
         for (button, action) in [
-            (MouseButton::Left, &part.press),
             (MouseButton::Right, &part.right_press),
+            (MouseButton::Left, &part.press),
         ] {
+            if button == MouseButton::Left
+                && (part.locked || bound.is_some_and(|key| self.display.driven.contains_key(key)))
+            {
+                return controls::locked(el).into_any_element();
+            }
+            if let Some(Press::Hand { name, area }) = action {
+                let gesture = Gesture::Hand {
+                    target: Target::new(self.node, name),
+                    press: Some(button),
+                    grip: Grip::new(scale),
+                };
+                el = controls::draggable(el, gesture, area.as_ref(), scale, cx);
+            }
             if let Some(Press::Action { name, data, joins }) = action {
                 el = controls::draggable(
                     el,
@@ -207,24 +353,27 @@ impl Tree<'_> {
                         grip: Grip::new(scale),
                         frame: None,
                     },
+                    None,
+                    scale,
                     cx,
                 );
             }
+        }
+        if let Some(style) = &part.hover {
+            let style = style.project(scale);
+            el = el.hover(move |_| style);
         }
         if let Some(Press::Open { name }) = &part.press {
             let target = Target::new(self.node, name);
             let place = Rc::new(std::cell::Cell::new(Bounds::default()));
             let (swatch, near) = (place.clone(), target.clone());
+            let key = gpui::SharedString::from(format!("{} {name}", self.node));
+            el.interactivity().element_id = Some(key.into());
+            el.interactivity()
+                .on_hover(cx.listener(move |this, over: &bool, _, cx| {
+                    this.near_popup(&near, *over, cx);
+                }));
             el = el
-                .child(
-                    div()
-                        .id(gpui::SharedString::from(format!("{} {name}", self.node)))
-                        .absolute()
-                        .inset_0()
-                        .on_hover(cx.listener(move |this, over: &bool, _, cx| {
-                            this.near_popup(&near, *over, cx);
-                        })),
-                )
                 .child(
                     canvas(move |bounds, _, _| place.set(bounds), |_, _, _, _| {})
                         .absolute()
@@ -329,6 +478,7 @@ impl Tree<'_> {
                         | Press::Channel { .. }
                         | Press::Learn { .. }
                         | Press::Open { .. }
+                        | Press::Hand { .. }
                         | Press::Action { .. } => {
                             unreachable!()
                         }
@@ -343,7 +493,16 @@ impl Tree<'_> {
                 let target = Target::new(self.node, binding);
                 Field::new(target, path.into(), Some(rules.clone()))
             };
+            let area = match drag {
+                SurfaceDrag::Hand { area, .. } => area.as_ref(),
+                _ => None,
+            };
             let gesture = match drag {
+                SurfaceDrag::Hand { name, .. } => Gesture::Hand {
+                    target: Target::new(self.node, name),
+                    press: None,
+                    grip: Grip::new(scale),
+                },
                 SurfaceDrag::Flick { binding } => Gesture::Flick {
                     target: Target::new(self.node, binding),
                     flick: Default::default(),
@@ -373,7 +532,7 @@ impl Tree<'_> {
                     slide: Slide::new(scale),
                 },
             };
-            el = controls::draggable(el, gesture, cx);
+            el = controls::draggable(el, gesture, area, scale, cx);
         }
         let hand = match (&part.drag, &part.press) {
             (Some(_), _) => Some(CursorStyle::OpenHand),
@@ -411,41 +570,44 @@ impl Tree<'_> {
     }
 }
 
+const FINE: f32 = 4.;
+
 fn measure(
-    root: &Primitive,
-    size: Size<Pixels>,
+    asked: Asked<'_>,
     display: &Display,
     window: &mut Window,
     cx: &mut Context<Editor>,
-) -> Vec<(Anchor, f32)> {
+) -> Found {
     let locations = Locations::default();
     let tree = Tree {
-        node: "",
-        display,
-        scale: 1.,
-        measuring: Some(locations.clone()),
-        armed: false,
-        sent: None,
-        sign: None,
-        frame: Frame::default(),
-        controls: None,
+        measuring: Some((locations.clone(), &asked)),
+        ..Tree::plain("", display, FINE)
     };
-    let mut element = tree
-        .root(root, "", cx)
-        .text_size(px(13.))
-        .into_any_element();
-    let id = element.request_layout(window, cx);
-    window.compute_layout(id, size.map(AvailableSpace::Definite), cx);
-    let top = window.layout_bounds(id).top();
-    let mut out = vec![];
-    for (id, anchors) in locations.take() {
-        let rect = window.layout_bounds(id);
-        for anchor in anchors {
-            let y = rect.top() - top + rect.size.height * anchor.at.unwrap_or(0.5);
-            out.push((anchor, f32::from(y)));
-        }
+    let tree = match asked.room {
+        Some(_) => tree.root(asked.root, "", cx).into_any_element(),
+        None => tree.element(asked.root, Slot::Free, "", cx),
+    };
+    let mut element = div().flex().text_size(px(13. * FINE)).child(tree);
+    if let Some(size) = asked.room {
+        element = element.w(size.width * FINE).h(size.height * FINE);
     }
-    out
+    let mut element = element.into_any_element();
+    let id = element.request_layout(window, cx);
+    let room = asked.room.map_or(
+        size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
+        |size| size.map(|side| AvailableSpace::Definite(side * FINE)),
+    );
+    window.compute_layout(id, room, cx);
+    let whole = window.layout_bounds(id);
+    let rects = locations.take().into_iter();
+    let rects = rects.map(|(id, path)| {
+        let rect = window.layout_bounds(id) - whole.origin;
+        (path, rect.map(|side| side / FINE))
+    });
+    Found {
+        size: whole.size / FINE,
+        rects: rects.collect(),
+    }
 }
 
 impl Editor {
@@ -453,34 +615,35 @@ impl Editor {
         if !std::mem::take(&mut self.measure_layout) {
             return;
         }
+        let width = &|text: &str, role| self.typography.width(text, role);
+        let mut settle = |display: &Display, layout: &mut CardLayout, spec: &gemma::Interface| {
+            layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))
+        };
         let mut changed = false;
         for (id, layout) in self.layouts.iter_mut() {
-            if let Some(display) = self.worker.previews.displays.get(id) {
-                let interface = &self.worker.snapshot.interfaces[id];
-                let before = layout.bounds;
-                if layout.resolve_nested(interface, |root, size| {
-                    measure(root, size, display, window, cx)
-                }) {
-                    self.canvas.owe([id.clone()]);
-                    let seat = self.crowd.entry(id.clone());
-                    seat.or_insert(Seat::Grown(before));
-                    changed = true;
+            let Some(display) = self.worker.previews.displays.get(id) else {
+                continue;
+            };
+            let before = layout.bounds;
+            if settle(display, layout, &self.worker.snapshot.interfaces[id]) {
+                self.canvas.owe([id.clone()]);
+                let seat = self.crowd.entry(id.clone());
+                seat.or_insert(Placement::Grown(before));
+                changed = true;
+            }
+        }
+        let (mut resized, mut open) = (false, vec![]);
+        for (id, layout) in &mut self.library_layouts {
+            let node = &self.worker.library[id];
+            if settle(&node.display, layout, &node.interface) {
+                resized = true;
+                if !layout.places.is_empty() {
+                    open.push((id.clone(), layout.places.clone()));
                 }
             }
         }
-        let mut resized = false;
-        for (id, layout) in &mut self.library_layouts {
-            let node = &self.worker.library[id];
-            resized |= layout.resolve_nested(&node.interface, |root, size| {
-                measure(root, size, &node.display, window, cx)
-            });
-        }
         for cast in self.stash.casts() {
-            resized |= cast.measure(|display, layout, interface| {
-                layout.resolve_nested(interface, |root, size| {
-                    measure(root, size, display, window, cx)
-                })
-            });
+            resized |= cast.measure(&mut settle);
         }
         if resized {
             self.meet_faces();
@@ -489,7 +652,75 @@ impl Editor {
         if changed {
             self.update_hover();
         }
+        for (kind, places) in open {
+            self.draw_listed(kind, &places, cx);
+        }
     }
+
+    fn draw_listed(&mut self, kind: String, places: &[gpui::Size<f32>], cx: &mut Context<Self>) {
+        let old = self.worker.library[&kind].clone();
+        let places: Vec<_> = places.iter().map(|at| [at.width, at.height]).collect();
+        let key = kind.clone();
+        let answer = self.worker.ask(move |live| {
+            let (_, display) = live.template(&key, &places).ok()?;
+            serde_json::from_value::<Display>(display).ok()
+        });
+        cx.spawn(async move |this, cx| {
+            let drawn = cx.background_spawn(async move { answer.recv() }).await;
+            let Ok(Some(display)) = drawn else { return };
+            let _ = this.update(cx, |editor, cx| {
+                let library = &mut editor.worker.library;
+                let now = library.get_mut(&kind).filter(|now| Arc::ptr_eq(now, &old));
+                if let Some(now) = now {
+                    Arc::make_mut(now).display = Arc::new(display);
+                    editor.measured.insert(kind, now.clone());
+                    editor.showroom.restale();
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+}
+
+fn corners_of(room: Bounds<Pixels>) -> Vec<Pos> {
+    let (from, to) = (room.origin, room.bottom_right());
+    vec![from, point(to.x, from.y), to, point(from.x, to.y)]
+}
+
+fn rounded(room: Bounds<Pixels>, radius: f32) -> Option<Rc<[Pos]>> {
+    const PARTS: usize = 12;
+    let radius = radius.min(f32::from(room.size.width.min(room.size.height)) / 2.);
+    (radius > 0.5).then(|| {
+        let corner = |quarter: usize, part: usize| {
+            let turn = (quarter as f32 + part as f32 / PARTS as f32) * std::f32::consts::FRAC_PI_2;
+            let (up, along) = turn.sin_cos();
+            let [right, below] = [quarter == 0 || quarter == 3, quarter < 2];
+            let side = |far, low: Pixels, high: Pixels| {
+                if far {
+                    high - px(radius)
+                } else {
+                    low + px(radius)
+                }
+            };
+            let from = room.origin;
+            let to = room.bottom_right();
+            let hub = point(side(right, from.x, to.x), side(below, from.y, to.y));
+            hub + pos(along * radius, up * radius)
+        };
+        (0..4)
+            .flat_map(|quarter| (0..=PARTS).map(move |part| corner(quarter, part)))
+            .collect()
+    })
+}
+
+fn holds(rim: &[Pos], room: Bounds<Pixels>) -> bool {
+    corners_of(room).into_iter().all(|at| {
+        rim.iter().zip(rim.iter().cycle().skip(1)).all(|(a, b)| {
+            let (way, off) = (*b - *a, at - *a);
+            f32::from(way.x) * f32::from(off.y) >= f32::from(way.y) * f32::from(off.x) - 0.01
+        })
+    })
 }
 
 impl Drawing {
@@ -500,7 +731,24 @@ impl Drawing {
         if scale <= 0. {
             return;
         }
+        if let Some([x, y, width, height, radius]) = self.clip {
+            let room = Bounds::new(pos(x * sx, y * sy), size(px(width * sx), px(height * sy)));
+            let rim = rounded(room, radius * scale);
+            pen.within(room + b.origin, |pen| self.strokes(b, rim.as_ref(), pen));
+        } else {
+            self.strokes(b, None, pen);
+        }
+    }
+
+    fn strokes(&self, b: Bounds<Pixels>, rim: Option<&Rc<[Pos]>>, pen: &mut Pen) {
+        let sx = f32::from(b.size.width) / self.width;
+        let sy = f32::from(b.size.height) / self.height;
+        let scale = sx.min(sy);
         let p = |x: f32, y: f32| b.origin + pos(x * sx, y * sy);
+        let shaped = |outline: Outline| match rim {
+            Some(rim) => Outline::Within(Box::new(outline), rim.clone()),
+            None => outline,
+        };
         for cmd in &self.commands {
             match &**cmd {
                 Command::Rect {
@@ -532,15 +780,36 @@ impl Drawing {
                             },
                         );
                     }
-                    let background: gpui::Background = match color {
-                        None => gpui::transparent_black().into(),
-                        Some(Fill::Solid(c)) => (*c).into(),
-                        Some(Fill::Linear { from, to, angle }) => linear_gradient(
-                            *angle,
-                            linear_color_stop(*from, 0.),
-                            linear_color_stop(*to, 1.),
-                        ),
-                    };
+                    let ground = color.as_ref().map(Fill::ground);
+                    if let Some(rim) = rim
+                        && !holds(rim, rect - b.origin)
+                    {
+                        let line = stroke.map_or(0., |_| stroke_width * scale);
+                        let ring = |inset: f32| {
+                            let room = (rect - b.origin).inset(px(inset));
+                            let corners = rounded(room, f32::from(radius) - inset);
+                            let corners =
+                                corners.map_or_else(|| corners_of(room), |rim| rim.to_vec());
+                            shaped(Outline::Polygon(corners))
+                        };
+                        let mut lay = |outline, stroke, color| {
+                            let shape = Shape {
+                                outline,
+                                stroke,
+                                nonzero: true,
+                                color,
+                            };
+                            pen.shape(b.origin, shape);
+                        };
+                        if let Some(ground) = ground {
+                            lay(ring(line / 2.), None, ground);
+                        }
+                        if let Some(color) = stroke {
+                            lay(ring(line / 2.), Some(marks::stroke(line)), (*color).into());
+                        }
+                        continue;
+                    }
+                    let background = ground.unwrap_or(gpui::transparent_black().into());
                     let mut quad = fill(rect, background).corner_radii(radius);
                     if let Some(color) = stroke {
                         quad = quad
@@ -558,13 +827,13 @@ impl Drawing {
                     nonzero,
                 } => {
                     let stretch = [sx, sy];
-                    let mut draw = |color: &Option<gpui::Hsla>, stroke| {
-                        if let Some(color) = *color {
+                    let mut draw = |color: &Option<Fill>, stroke| {
+                        if let Some(color) = color {
                             let shape = Shape {
-                                outline: Outline::Drawn(d.clone(), stretch),
+                                outline: shaped(Outline::Drawn(d.clone(), stretch)),
                                 stroke,
                                 nonzero: *nonzero,
-                                color: color.into(),
+                                color: color.ground(),
                             };
                             pen.shape(b.origin, shape);
                         }
@@ -575,14 +844,14 @@ impl Drawing {
                         (LineCap::Butt, LineJoin::Miter)
                     };
                     draw(fill, None);
-                    if let (Some(color), false) = (*stroke, *round)
+                    if let (Some(color), false, None) = (stroke, *round, rim)
                         && let [
                             Segment::MoveTo { x: ax, y: ay },
                             Segment::LineTo { x: bx, y: by },
                         ] = **d
                     {
                         let ends = [[ax, ay], [bx, by]].map(|[x, y]| p(x as f32, y as f32));
-                        pen.lines([ends], stroke_width * scale, color);
+                        pen.lines([ends], stroke_width * scale, color.ground());
                         continue;
                     }
                     draw(
@@ -604,6 +873,7 @@ impl Drawing {
                     max_width,
                     bold,
                     digits,
+                    code,
                     align,
                 } => {
                     let text = text.replace(['\n', '\r'], " ");
@@ -613,6 +883,9 @@ impl Drawing {
                     }
                     if *digits {
                         run.font = fonts::DIGITS.clone();
+                    }
+                    if *code {
+                        run.font = gpui::font(fonts::CODE);
                     }
                     if *bold {
                         run.font.weight = FontWeight::BOLD;

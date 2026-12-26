@@ -18,7 +18,8 @@
     "@gemma/motion": "workspace:*",
     "@gemma/scene": "workspace:*",
     "@gemma/signals": "workspace:*",
-    "@gemma/sound": "workspace:*"
+    "@gemma/sound": "workspace:*",
+    "@gemma/ui": "workspace:*"
   },
   "devDependencies": {
     "@types/bun": "1.5.0",

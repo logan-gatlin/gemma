@@ -140,9 +140,10 @@ impl Displays {
                 {
                     return (id, display.clone());
                 }
-                let display = serde_json::from_str(json.get())
+                let mut display = serde_json::from_str(json.get())
                     .or_else(|_| serde_json::from_value(serde_json::from_str(json.get())?))
                     .unwrap_or_else(|e| Display::failed(&e));
+                display.source = Some(json.clone());
                 let display = Arc::new(display);
                 self.displays.insert(id.clone(), (json, display.clone()));
                 (id, display)
@@ -152,7 +153,7 @@ impl Displays {
         self.parts.json = Arc::default();
         self.parts.prints = Arc::default();
         self.displays
-            .retain(|_, (json, _)| Arc::strong_count(json) > 1);
+            .retain(|_, (json, _)| Arc::strong_count(json) > 2);
         self.parts
             .decoded
             .retain(|_, (json, _)| Arc::strong_count(json) > 1);

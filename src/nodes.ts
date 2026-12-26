@@ -1,5 +1,6 @@
 import { fileFilters, light, plural } from "../libraries/core/internal.ts";
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
+import type { Drawing } from "../libraries/graphics/drawing.ts";
 import type { Options } from "./simulation.ts";
 import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Shown, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
 
@@ -501,12 +502,6 @@ export default (given: Given) => {
   const refused = new Map<string, string>();
   let published = new Map<string, Results>();
 
-  function inputsOf(id: string) {
-    const { samples, observed = samples } = graph.live.state;
-    const sample = observed.get(id) ?? graph.live.glance(id);
-    return seen(graph.live.plan.get(id), sample)?.inputs ?? {};
-  }
-
   const works = (step: Step | undefined, sample: Seen | undefined) => background.busy(step, sample) || !!sample?.late || !!sample?.passing?.busy;
 
   function seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined {
@@ -540,7 +535,7 @@ export default (given: Given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -550,6 +545,10 @@ export default (given: Given) => {
         const view = pictures.viewOf(handle);
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
         return view;
+      },
+      sketch(drawing: Drawing) {
+        const { boxOf, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
+        return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
       get read() { return outside.read; }, get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
       typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, fileFilters, light,
@@ -562,8 +561,8 @@ export default (given: Given) => {
     switch (operation) {
       case "installUi": return installUi(arg, config);
       case "uiAction": {
-        const step = stepOf(arg, "action");
-        return JSON.stringify(act(step, config, values, graph.live.state.tick, () => inputsOf(arg)));
+        const updates = uiAction(stepOf(arg, "action"), config, values, extra);
+        return JSON.stringify({ values: updates, free: Object.keys(updates).filter(key => updates[key] === undefined) });
       }
       case "letGo": return letGo();
       case "disable": {
@@ -651,7 +650,7 @@ export default (given: Given) => {
       }
       case "preview": {
         const plan = buildPlan(arg.map(step => step.id), arg);
-        return JSON.stringify(Object.fromEntries(Array.from(plan, ([id, step]) => [id, describe(step, undefined, 0)])));
+        return JSON.stringify(Object.fromEntries(Array.from(plan, ([id, step]) => [id, describe(step, undefined, 0, undefined, undefined, false, null, config ?? undefined)])));
       }
       case "portCap":
         return JSON.stringify(portCap());

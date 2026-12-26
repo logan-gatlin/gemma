@@ -58,7 +58,7 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
     offline.run_at(Duration::ZERO).unwrap();
     drop(offline);
     let mut live = engine.live(&plan).unwrap();
-    live.template("device").unwrap();
+    live.template("device", &[]).unwrap();
     live.refresh_at(&["dev".into()], Duration::ZERO).unwrap();
     look(&mut live, &["dev".into()], None);
     assert!(!log.exists());

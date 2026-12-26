@@ -2,6 +2,7 @@ use super::{
     marks::{Pen, Step},
     *,
 };
+use crate::editor::layout::CORNER;
 pub(super) use gemma::ui_metrics::{
     AMBER, CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT, RED,
 };
@@ -28,10 +29,8 @@ pub(super) fn shadow(scale: f32, depth: f32, blur: f32, color: u32) -> BoxShadow
     }
 }
 
-pub(super) const CASE_RADIUS: f32 = 16.;
-
 pub(super) fn shape(el: Div, inset: f32, scale: f32) -> Div {
-    el.rounded(px((CASE_RADIUS - inset) * scale))
+    el.rounded(px((CORNER - inset) * scale))
 }
 
 fn plates(scale: f32) -> [Div; 3] {
@@ -73,7 +72,7 @@ pub(super) fn lifted(scale: f32, height: f32) -> [BoxShadow; 2] {
     ]
 }
 
-pub(super) fn pile(card: Div, scale: f32) -> Div {
+pub(super) fn pile(card: Div, corner: f32, scale: f32) -> Div {
     let sheet = |depth: f32, grow: f32, blur: f32, color: u32| BoxShadow {
         color: rgba(color).into(),
         offset: pos(4.5 * depth * scale, 5. * depth * scale),
@@ -81,7 +80,7 @@ pub(super) fn pile(card: Div, scale: f32) -> Div {
         spread_radius: px(grow * scale),
         inset: false,
     };
-    shape(card, 0., scale).shadow(vec![
+    card.rounded(px(corner * scale)).shadow(vec![
         sheet(2.8, 0., 14., 0x00000080),
         sheet(2., 0., 0.5, 0x171b1eff),
         sheet(2., -1., 0.5, 0x929a9cff),
@@ -375,7 +374,7 @@ mod tests {
             .await
             .unwrap();
         let mut live = engine.live(&Default::default()).unwrap();
-        let (_, display) = live.template("corners").unwrap();
+        let (_, display) = live.template("corners", &[]).unwrap();
         assert!(display["error"].is_null(), "{display}");
         let number = |v: &Value| v.as_f64().unwrap() as f32;
         let canvas = &display["widgets"][0]["root"]["canvas"];

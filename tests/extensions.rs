@@ -1,12 +1,12 @@
-use crate::common::{wire, wired};
+use crate::common::{every_ms, graph};
 use gemma::{Engine, Graph, MediaBuffer, Values};
-use serde_json::json;
+use serde_json::{Value, json};
 use std::time::Duration;
 
-fn graph(ports: &[(&str, &str)]) -> Graph {
-    let wires = ports.iter().map(|(p, q)| wire(["s", p, "t", q]));
-    wired(json!({"s":{"kind":"src"},"t":{"kind":"dst"}}), wires)
+fn pair(inputs: Value) -> Graph {
+    graph(json!({"s":{"kind":"src"},"t":{"kind":"dst","inputs":inputs}}))
 }
+
 async fn engine(src: &str, dst: &str) -> Engine {
     let mut e = Engine::new().unwrap();
     e.register("src", src).await.unwrap();
@@ -29,7 +29,7 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
         }
     }"#,
     ).await;
-    let g = graph(&[("image", "image"), ("depth", "depth"), ("points", "points")]);
+    let g = pair(json!({"image":"s.image","depth":"s.depth","points":"s.points"}));
     let mut plan = e.compile(&g).unwrap();
     let results = plan.run().unwrap();
     assert_eq!(results["s"], results["t"]);
@@ -59,7 +59,7 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
 async fn incompatible_or_forged_resources_are_rejected() {
     let flat = "export default { inputs: { v: mesh({ position: vector(2) }) } }";
     let mut e = engine(include_str!("fixtures/media.js"), flat).await;
-    assert!(e.check(&graph(&[("points", "v")])).is_err());
+    assert!(e.check(&pair(json!({"v":"s.points"}))).is_err());
     let mut e = Engine::new().unwrap();
     for (i, (spec, expr)) in [
         (
@@ -187,12 +187,11 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
         )
         .await
         .unwrap();
-    let graph = |port: &str, read: bool| -> Graph {
-        serde_json::from_value(json!({"nodes":{
+    let graph = |port: &str, read: bool| {
+        graph(json!({
             "w":{"kind":"waiting"},
             "r":{"kind":"reader","inputs":{"image":format!("w.{port}")},"settings":{"read":read}}
-        }}))
-        .unwrap()
+        }))
     };
     let mut live = engine.live(&graph("fine", false)).unwrap();
     let ids = ["w", "r"].map(String::from);
@@ -311,12 +310,11 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
         )
         .await
         .unwrap();
-    let graph = |port: &str, read: bool| -> Graph {
-        serde_json::from_value(json!({"nodes":{
+    let graph = |port: &str, read: bool| {
+        graph(json!({
             "w":{"kind":"waiting"},
             "r":{"kind":"reader","inputs":{"mesh":format!("w.{port}")},"settings":{"read":read}}
-        }}))
-        .unwrap()
+        }))
     };
     let mut live = engine.live(&graph("fine", false)).unwrap();
     let ids = ["w", "r"].map(String::from);
@@ -374,13 +372,7 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up() {
         }";
     let mut engine = Engine::new().unwrap();
     engine.register("step", step).await.unwrap();
-    let graph = Graph {
-        ticks: 1000,
-        ..wired(
-            json!({"a":{"kind":"step"}}),
-            [wire(["a", "mesh", "a", "mesh"])],
-        )
-    };
+    let graph = every_ms(json!({"a":{"kind":"step","inputs":{"mesh":"a.mesh"}}}));
     let end = Duration::from_secs(10);
     let mut live = engine.live(&graph).unwrap();
     assert!(live.advance_to(end, usize::MAX).unwrap().reached);
@@ -399,16 +391,11 @@ async fn failed_runs_and_dropped_plans_release_readback() {
     }"#,
     )
     .await;
-    let mut plan = e.compile(&graph(&[("image", "image")])).unwrap();
+    let mut plan = e.compile(&pair(json!({"image":"s.image"}))).unwrap();
     assert!(plan.run().is_err());
     assert!(plan.read_buffer("s", "image", None).is_err());
     drop(plan);
-    let mut plan = e
-        .compile(&Graph {
-            nodes: graph(&[]).nodes[..1].to_vec(),
-            ..Default::default()
-        })
-        .unwrap();
+    let mut plan = e.compile(&graph(json!({"s":{"kind":"src"}}))).unwrap();
     plan.run().unwrap();
     assert!(plan.read_buffer("s", "image", None).is_ok());
     drop(plan);
@@ -433,7 +420,7 @@ async fn one_picture_fits_two_unions() {
         }"#,
     )
     .await;
-    let mut plan = e.compile(&graph(&[("a", "a"), ("b", "b")])).unwrap();
+    let mut plan = e.compile(&pair(json!({"a":"s.a","b":"s.b"}))).unwrap();
     let result = plan.run().unwrap();
     assert_eq!(result["s"]["a"], result["s"]["b"]);
     assert_eq!(result["t"]["sample"], json!([0]));

@@ -750,7 +750,7 @@ impl Editor {
     ) -> bool {
         let steps = self.steps_between(&wire, &end);
         let busy = self.drag.is_some() || self.wire_source.is_some() || self.popup.is_some();
-        let socket = || self.try_socket_point(&end, !wire.from_input());
+        let socket = || self.socket_point(&end, !wire.from_input());
         let Some(at) = at.or_else(|| Some(self.camera.project(socket()?))) else {
             return false;
         };

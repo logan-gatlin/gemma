@@ -13,7 +13,7 @@ import { at, out, source } from "./kinds.js";
 import { png } from "./png.js";
 import { widths } from "./width.js";
 
-const ASSETS = "../docs/assets/", base = join(out, "engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2"));
+const ASSETS = "../docs/assets/", base = join(out, "engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2")), code = widths(at("website/site/fonts/cascadia.woff2"));
 const measure = (text, size, heavy) => plain(text, size) * (heavy ? 1.05 : 1);
 const get = (place, type) => {
   try {
@@ -22,7 +22,7 @@ const get = (place, type) => {
   } catch { return null; }
 };
 const card = await import(createRequire(at("libraries/graphics/pass-worker.ts")).resolve("webgpu")).catch(() => null);
-const { calls, start } = host({ get, memory: { freemem, totalmem }, webgpu: () => { if (!card) throw new Error("There is no graphics card here"); return card; }, width: (text, title) => Math.ceil(title ? bold(text, 16) : plain(text, 10.5)) });
+const { calls, start } = host({ get, memory: { freemem, totalmem }, webgpu: () => { if (!card) throw new Error("There is no graphics card here"); return card; }, width: (text, size, weight, family) => [text => measure(text, size, weight > 500), bold, code][family](text, size) });
 const ready = start(readFileSync(base + "gemma.wasm"));
 let cap;
 

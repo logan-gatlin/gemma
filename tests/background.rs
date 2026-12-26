@@ -120,7 +120,7 @@ impl Live {
 
     fn ask_again(&mut self, id: &str) {
         let edits = self.graph.ui_action(id, "$gemma.again", &json!({}));
-        assert!(edits.unwrap().is_empty());
+        assert_eq!(edits.unwrap(), gemma::Deed::default());
     }
 }
 
@@ -208,7 +208,7 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
     let ids = ["job".to_string()];
     let mut presenter = Presenter::default();
     let mut look = |live: &mut Live| {
-        live.graph.template("job").unwrap();
+        live.graph.template("job", &[]).unwrap();
         look(&mut live.graph, &ids, None);
         look(&mut live.graph, &ids, None);
         look(&mut live.graph, &ids, None);

@@ -5,11 +5,14 @@ use super::stash::Saved;
 use super::*;
 pub(super) use plug::*;
 use sound::Click;
-use std::time::{Duration, Instant};
+use std::{
+    f32::consts::{PI, TAU},
+    time::{Duration, Instant},
+};
 
 const GAP: f32 = 4.;
-pub(super) const APPROACH: f32 = -LIP - GAP;
-const CLEAR: f32 = APPROACH - CAP;
+pub(super) const APPROACH: f32 = LIP + GAP;
+const CLEAR: f32 = APPROACH + CAP;
 const DRAWN: f32 = BEZEL_EDGE + DRAWN_LENGTH + TAIL;
 
 const ALIGN: u64 = 90;
@@ -56,7 +59,7 @@ impl Joint {
     fn pickup(age: Duration) -> Self {
         let joint = Self::insert(age);
         Self {
-            shoulder: -CLEAR * joint.lift,
+            shoulder: CLEAR * joint.lift,
             turn: joint.turn,
             lift: 0.,
         }
@@ -84,7 +87,6 @@ impl Joint {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Port {
     Feed {
-        input: bool,
         joint: Joint,
         shoulder: f32,
         tip_lift: f32,
@@ -99,7 +101,6 @@ impl Port {
 
     pub const fn outlet(joint: Joint) -> Self {
         Self::Feed {
-            input: false,
             joint,
             shoulder: 0.,
             tip_lift: 0.,
@@ -116,13 +117,7 @@ impl Port {
         }
     }
 
-    pub fn extending(
-        input: bool,
-        joint: Joint,
-        shoulder: f32,
-        tip_lift: f32,
-        current: Option<&Self>,
-    ) -> Self {
+    pub fn extending(joint: Joint, shoulder: f32, tip_lift: f32, current: Option<&Self>) -> Self {
         let connected = matches!(
             current,
             Some(Self::Feed {
@@ -131,7 +126,6 @@ impl Port {
             })
         );
         Self::Feed {
-            input,
             joint,
             shoulder,
             tip_lift,
@@ -139,20 +133,18 @@ impl Port {
         }
     }
 
-    pub(super) fn hit_span(self, input: bool, dropping: bool) -> (f32, f32) {
-        let (left, right) = self.span();
-        let inward = 3. * PORT_RADIUS;
-        match (dropping, input) {
-            (true, true) => (left.min(APPROACH), right.max(inward)),
-            (true, false) => (left.min(-inward), right.max(-APPROACH)),
-            _ => (left, right),
+    pub(super) fn hit_span(self, dropping: bool) -> (f32, f32) {
+        let (near, far) = self.span();
+        if dropping {
+            (near.min(-3. * PORT_RADIUS), far.max(APPROACH))
+        } else {
+            (near, far)
         }
     }
 
     pub fn span(self) -> (f32, f32) {
         match self {
             Self::Feed {
-                input,
                 joint,
                 shoulder,
                 tip_lift,
@@ -165,14 +157,10 @@ impl Port {
                         CAP
                     }))
                 .max(PORT_RADIUS);
-                if input {
-                    (-reach, PORT_RADIUS)
-                } else {
-                    (-PORT_RADIUS, reach)
-                }
+                (-PORT_RADIUS, reach)
             }
             Self::Open => (-PORT_RADIUS, PORT_RADIUS),
-            Self::Joined(joint) => (joint.shoulder - BODY, PORT_RADIUS),
+            Self::Joined(joint) => (-PORT_RADIUS, joint.shoulder + BODY),
         }
     }
 }
@@ -183,9 +171,10 @@ impl Head {
             return end;
         }
         let t = ease(progress);
+        let turn = (end.angle - self.angle + PI).rem_euclid(TAU) - PI;
         Self {
             shoulder: self.shoulder + (end.shoulder - self.shoulder) * t,
-            angle: self.angle + (end.angle - self.angle) * t,
+            angle: self.angle + turn * t,
             guided: true,
             alignment: self.alignment + (end.alignment - self.alignment) * t,
         }
@@ -198,25 +187,24 @@ impl Head {
         }
     }
 
-    pub(super) fn pull_from(source: Pos, pointer: Pos, draw: f32, input: bool) -> Self {
-        if !input {
-            return Self::pulled(source, pointer, draw);
-        }
-        let head = Self::pulled(source * -1., pointer * -1., draw);
+    pub fn pulled(source: Berth, pointer: Pos, draw: f32) -> Self {
+        let Berth { at, way, .. } = source;
+        let head = Self::pulled_ahead(way.ahead(at), way.ahead(pointer), draw);
         Self {
-            shoulder: head.shoulder * -1.,
+            shoulder: way.place(head.shoulder),
+            angle: head.angle + way.angle(),
             ..head
         }
     }
 
-    pub fn pulled(source: Pos, pointer: Pos, draw: f32) -> Self {
+    fn pulled_ahead(source: Pos, pointer: Pos, draw: f32) -> Self {
         let rest = source + pos(DRAWN, 0.);
         let root = source + pos(BEZEL_EDGE, 0.);
         let arm = rest + (pointer - rest) * draw - root;
         let distance = f32::from(arm.x).hypot(f32::from(arm.y));
         let reach = DRAWN - BEZEL_EDGE;
         if distance <= reach {
-            return Self::straight(source + pos(DRAWN, 0.));
+            return Self::straight(source + pos(DRAWN, 0.), 0.);
         }
         let direction = f32::from(arm.y).atan2(f32::from(arm.x)) * ease((distance - reach) / 32.);
         let shoulder = root + axis(direction) * distance;
@@ -298,14 +286,14 @@ struct Landing {
 }
 
 pub(super) enum Transfer {
-    Withdrawing(Pos, Joint),
+    Withdrawing(Berth, Joint),
     Loose(Head),
     AtOutput(Head, Joint),
 }
 
 pub(super) struct Unplug {
     pub target: Endpoint,
-    pub local: Pos,
+    pub local: Berth,
     pub reserve: bool,
     joint: Joint,
 }
@@ -316,7 +304,7 @@ pub(super) struct Release {
     pub head: Head,
     pub lane: Option<Lane>,
     pub unplug: Option<Unplug>,
-    pub retired_outlet: Option<Pos>,
+    pub retired_outlet: Option<Berth>,
     pub was_held: bool,
     clear_at: Instant,
 }
@@ -387,14 +375,13 @@ impl Pickup {
         }
     }
 
-    fn port(self, now: Instant, input: bool, current: Option<&Port>) -> Option<Port> {
+    fn port(self, now: Instant, current: Option<&Port>) -> Option<Port> {
         if self.pull >= DRAWN || now >= self.ready() {
             return None;
         }
         let age = now.duration_since(self.draw_at);
         let shoulder = self.pull.max(DRAWN * ease(stage(age, 0, DRAW)));
         Some(Port::extending(
-            input,
             self.joint(now),
             shoulder,
             ease(shoulder / DRAWN),
@@ -480,11 +467,7 @@ impl Cables {
 
     pub fn joint(&self, target: &Endpoint) -> Joint {
         if let Some(pickup) = self.input_pickups.get(target) {
-            let joint = pickup.joint(self.now);
-            return Joint {
-                shoulder: -joint.shoulder,
-                ..joint
-            };
+            return pickup.joint(self.now);
         }
         self.incoming.get(target).map_or(Joint::LOCKED, |landing| {
             if matches!(landing.approach, Approach::FromInput) {
@@ -522,9 +505,7 @@ impl Cables {
         input: bool,
         current: Option<&Port>,
     ) -> Option<Port> {
-        self.pickups(input)
-            .get(from)?
-            .port(self.now, input, current)
+        self.pickups(input).get(from)?.port(self.now, current)
     }
 
     pub fn reserve_rows(&self, node: &str, layout: &mut CardLayout) {
@@ -533,7 +514,7 @@ impl Cables {
             .iter()
             .filter_map(|r| r.unplug.as_ref())
             .filter(|u| u.reserve && u.target.node == node && layout.widgets.is_empty())
-            .map(|u| u.local.y)
+            .map(|u| u.local.at.y)
             .collect::<Vec<_>>();
         rows.sort_by(|a, b| f32::from(*a).total_cmp(&f32::from(*b)));
         for y in rows {
@@ -541,9 +522,10 @@ impl Cables {
         }
         for r in &self.returning {
             if r.from.node == node
-                && let Some(at) = r.retired_outlet
+                && let Some(seat) = r.retired_outlet
             {
-                layout.bounds.size.height = layout.bounds.size.height.max(at.y + px(PORT_RADIUS));
+                let bottom = seat.at.y + px(PORT_RADIUS);
+                layout.bounds.size.height = layout.bounds.size.height.max(bottom);
             }
         }
     }
@@ -595,37 +577,43 @@ impl Cables {
 
 impl CardLayout {
     pub fn footprint(&self) -> Bounds<Pixels> {
-        let mut bounds = self.bounds;
-        if !self.ports.inputs.is_empty() {
-            let reach = px((-cable::Port::LOCKED.span().0 - PORT_INSET).max(0.));
-            bounds.origin.x -= reach;
-            bounds.size.width += reach;
-        }
-        if !self.ports.outputs.is_empty() {
-            bounds.size.width += px((cable::Port::OUTLET.span().1 - PORT_INSET).max(0.));
-        }
-        bounds
+        let sides = [(true, &self.ports.inputs), (false, &self.ports.outputs)];
+        let ports = sides
+            .into_iter()
+            .flat_map(|(input, ports)| (0..ports.len()).map(move |i| (input, i)));
+        let seats = ports.filter_map(|(input, i)| Some((input, self.ports.seat(input, i)?)));
+        seats.fold(self.bounds, |bounds, (input, seat)| {
+            let cable = Port::new(input, true).span();
+            bounds.union(&(seat.way.span(cable, 0.) + seat.at))
+        })
     }
-}
-
-pub(super) fn row_of(spec: &gemma::Interface, port: &str, input: bool) -> Option<usize> {
-    let ports = if input { &spec.inputs } else { &spec.outputs };
-    ports.get_index_of(port).or_else(|| match port {
-        NEW_PORT => Some(ports.len()),
-        _ if input => Some(ports.len() + spec.groups.get_index_of(port)?),
-        _ => None,
-    })
 }
 
 impl Editor {
-    pub(super) fn try_socket_point(&self, end: &Endpoint, input: bool) -> Option<Pos> {
+    pub(super) fn port_on_card(
+        &self,
+        end: &Endpoint,
+        input: bool,
+    ) -> Option<(Berth, Bounds<Pixels>)> {
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
         let row = row_of(spec, &end.port, input)?;
-        Some(self.seen_at(&end.node)? + self.layouts.get(&end.node)?.ports.place(input, row)?)
+        let layout = self.layouts.get(&end.node)?;
+        let corner = self.seen_at(&end.node)?;
+        let seat = layout.ports.seat(input, row)?.moved(corner);
+        Some((seat, layout.bounds + corner))
     }
 
-    pub(super) fn outlet_point(&self, from: &Endpoint) -> Option<Pos> {
-        Some(self.try_socket_point(from, false)? + pos(self.cables.outlet_joint(from).shoulder, 0.))
+    pub(super) fn port_seat(&self, end: &Endpoint, input: bool) -> Option<Berth> {
+        self.port_on_card(end, input).map(|(seat, _)| seat)
+    }
+
+    pub(super) fn socket_seat(&self, end: &Endpoint, input: bool) -> Berth {
+        self.port_seat(end, input)
+            .expect("connected port in current graph")
+    }
+
+    pub(super) fn socket_point(&self, end: &Endpoint, input: bool) -> Option<Pos> {
+        self.port_seat(end, input).map(|seat| seat.at)
     }
 
     pub(super) fn target_port(&self) -> Option<Socket> {
@@ -638,8 +626,7 @@ impl Editor {
         let landing = self.cables.incoming.get(&wire.to)?;
         if matches!(landing.approach, Approach::FromInput) {
             let now = self.cables.now;
-            let socket = self.try_socket_point(&wire.from, false)?;
-            let goal = Head::straight(socket);
+            let goal = Head::seated(self.port_seat(&wire.from, false)?);
             if let Some(glide) = landing.align.filter(|g| now < g.end()) {
                 return Some(Transfer::AtOutput(
                     glide.sample(now, goal),
@@ -665,17 +652,17 @@ impl Editor {
         }
         let remaining = landing.start - self.cables.now;
         let age = motion::span(RELEASE + TRANSFER).saturating_sub(remaining);
-        let goal = Head::straight(self.socket_point(&wire.to, true));
+        let goal = Head::seated(self.socket_seat(&wire.to, true));
         if let Some(glide) = landing.align.filter(|g| self.cables.now < g.end()) {
             return Some(Transfer::Loose(glide.sample(self.cables.now, goal)));
         }
         let head = match &landing.approach {
             Approach::Displaced(origin, joint) => {
-                let origin = self.try_socket_point(origin, true)?;
+                let origin = self.port_seat(origin, true)?;
                 if remaining > motion::span(TRANSFER) {
                     return Some(Transfer::Withdrawing(origin, joint.lift_off(age)));
                 }
-                Head::straight(origin).towards(goal, stage(age, RELEASE, TRANSFER))
+                Head::seated(origin).towards(goal, stage(age, RELEASE, TRANSFER))
             }
             Approach::Return(head) => head.towards(goal, stage(age, RELEASE, TRANSFER)),
             _ => goal,
@@ -693,18 +680,19 @@ impl Editor {
     }
 
     fn entrance(&self, target: &Endpoint, reverse: bool) -> Option<Head> {
-        self.try_socket_point(target, !reverse).map(Head::straight)
+        self.port_seat(target, !reverse).map(Head::seated)
     }
 
-    pub(super) fn anchor_point(&self, anchor: &Endpoint, input: bool) -> Option<Pos> {
-        if input {
-            Some(self.try_socket_point(anchor, true)? + pos(self.cables.joint(anchor).shoulder, 0.))
+    pub(super) fn anchor(&self, end: &Endpoint, input: bool) -> Option<Berth> {
+        let joint = if input {
+            self.cables.joint(end)
         } else {
-            self.outlet_point(anchor)
-        }
+            self.cables.outlet_joint(end)
+        };
+        Some(self.port_seat(end, input)?.out(joint.shoulder))
     }
 
-    fn free_head(&self, wire: &WireSource, source: Pos) -> Head {
+    fn free_head(&self, wire: &WireSource, source: Berth) -> Head {
         let pull = self
             .cables
             .pickups(wire.from_input())
@@ -717,7 +705,7 @@ impl Editor {
                     DRAW,
                 ))
             });
-        Head::pull_from(source, self.loose_end(), pull, wire.from_input())
+        Head::pulled(source, self.loose_end(), pull)
     }
 
     fn loose_end(&self) -> Pos {
@@ -750,7 +738,7 @@ impl Editor {
         let spec = &self.worker.library.get(kind)?.interface;
         let row = row_of(spec, want.seats(spec).first()?.1, input)?;
         let card = self.library_layouts.get(kind)?;
-        card.ports.place(input, row)
+        Some(card.ports.seat(input, row)?.at)
     }
 
     pub(super) fn wanted(&self) -> Option<Want> {
@@ -768,8 +756,9 @@ impl Editor {
     ) {
         let input = wire.from_input();
         let ends = self
-            .anchor_point(wire.anchor(), input)
-            .zip(self.try_socket_point(&end, !input));
+            .anchor(wire.anchor(), input)
+            .map(|seat| seat.at)
+            .zip(self.socket_point(&end, !input));
         let Some((from, to)) = ends else {
             return;
         };
@@ -823,7 +812,7 @@ impl Editor {
         let Some(wire) = &self.wire_source else {
             return false;
         };
-        let Some(source) = self.anchor_point(wire.anchor(), wire.from_input()) else {
+        let Some(source) = self.anchor(wire.anchor(), wire.from_input()) else {
             return false;
         };
         if wire.original().is_none()
@@ -838,8 +827,8 @@ impl Editor {
         if self.cables.guide.is_none() {
             let origin = wire.original().map(|w| &w.to);
             let shown = origin
-                .and_then(|to| self.try_socket_point(to, true))
-                .map(Head::straight)
+                .and_then(|to| self.port_seat(to, true))
+                .map(Head::seated)
                 .unwrap_or_else(|| self.free_head(wire, source));
             self.cables.guide = Some(Guide {
                 target: origin.cloned(),
@@ -884,7 +873,7 @@ impl Editor {
     }
 
     fn return_loose(&mut self, from: Endpoint, input: bool, head: Head, target: Option<Endpoint>) {
-        let Some(root) = self.try_socket_point(&from, input) else {
+        let Some(root) = self.port_seat(&from, input) else {
             return;
         };
         let pickup = self
@@ -901,7 +890,7 @@ impl Editor {
         }
         let lane = target.and_then(|to| self.held_lane(&from, &to, input));
         let mut clear_at = Instant::now();
-        if head.angle == 0. && head.shoulder == root + pos(if input { -DRAWN } else { DRAWN }, 0.) {
+        if head.angle == root.way.angle() && head.shoulder == root.out(DRAWN).at {
             let drawn = motion::span(DRAW);
             let age = pickup.map_or(drawn, |p| {
                 self.cables.now.duration_since(p.draw_at).min(drawn)
@@ -922,7 +911,7 @@ impl Editor {
 
     pub(super) fn release_held(&mut self) {
         if let Some(start) = &self.wire_source
-            && let Some(source) = self.anchor_point(start.anchor(), start.from_input())
+            && let Some(source) = self.anchor(start.anchor(), start.from_input())
         {
             let target = self.target_port().map(|s| s.endpoint);
             let head = self
@@ -1058,15 +1047,17 @@ impl Editor {
             let Some(source) = next.interfaces.get(&wire.from.node) else {
                 continue;
             };
-            let socket = self.socket_point(&wire.to, true);
-            let root = self.socket_point(&wire.from, false);
+            let socket = self.socket_seat(&wire.to, true);
+            let root = self.socket_seat(&wire.from, false);
+            let within =
+                |seat: Berth, node: &str| seat.moved(self.seen_at(node).unwrap_or_default() * -1.);
             let retired_outlet = (!source.outputs.contains_key(&wire.from.port))
-                .then(|| root - self.seen_at(&wire.from.node).unwrap_or_default());
+                .then(|| within(root, &wire.from.node));
             detached |= loose.is_none();
             let spec = next.interfaces.get(&wire.to.node);
             let unplug = spec.filter(|_| loose.is_none()).map(|spec| Unplug {
                 target: wire.to.clone(),
-                local: socket - self.seen_at(&wire.to.node).unwrap_or_default(),
+                local: within(socket, &wire.to.node),
                 reserve: !spec.inputs.contains_key(&wire.to.port),
                 joint,
             });
@@ -1075,7 +1066,7 @@ impl Editor {
             } else {
                 (joint.shoulder, 0)
             };
-            let head = loose.unwrap_or(Head::straight(socket + pos(shoulder, 0.)));
+            let head = loose.unwrap_or(Head::seated(socket.out(shoulder)));
             let lane = self.wire_lane(&wire.from, &wire.to);
             self.cables.returning.push(Release {
                 input: false,
@@ -1107,6 +1098,12 @@ impl Editor {
 mod tests {
     use super::*;
 
+    fn leaves(at: Pos) -> Berth {
+        let way = Way::Right;
+        let bare = false;
+        Berth { at, way, bare }
+    }
+
     #[test]
     fn empty_output_has_the_same_hole_and_hit_area_as_an_empty_input() {
         let output = Port::new(false, false);
@@ -1117,17 +1114,15 @@ mod tests {
     #[test]
     fn a_loose_end_can_land_past_the_socket_on_either_faceplate_edge() {
         for input in [true, false] {
-            let inward = if input { 1. } else { -1. };
             for attached in [true, false] {
                 let port = Port::new(input, attached);
-                let (left, right) = port.hit_span(input, true);
-                let drop = left..=right;
-                assert!(drop.contains(&(inward * 40.)));
-                assert!(!drop.contains(&(inward * 50.)));
-                assert!(drop.contains(&(-inward * 16.)));
-                let (left, right) = port.hit_span(input, false);
-                assert!(!(left..=right).contains(&(inward * 20.)));
-                assert!(drop.contains(&left) && drop.contains(&right));
+                let (near, far) = port.hit_span(true);
+                let drop = near..=far;
+                assert!(drop.contains(&-40.) && !drop.contains(&-50.));
+                assert!(drop.contains(&16.));
+                let (near, far) = port.hit_span(false);
+                assert!(!(near..=far).contains(&-20.));
+                assert!(drop.contains(&near) && drop.contains(&far));
             }
         }
     }
@@ -1136,16 +1131,15 @@ mod tests {
     fn stationary_click_seats_and_turns_before_the_cable_extends() {
         let now = Instant::now();
         let pickup = Pickup::new(now, false, Pos::default());
-        let at = |ms| pickup.port(now + Duration::from_millis(ms), false, None);
+        let at = |ms| pickup.port(now + Duration::from_millis(ms), None);
         let mut last = Joint {
-            shoulder: -CLEAR,
+            shoulder: CLEAR,
             lift: 0.,
             turn: 0.,
         };
         for ms in 0..INSERT + TURN {
             let Some(Port::Feed {
                 joint: plug,
-                input: false,
                 connected: false,
                 shoulder: 0.,
                 tip_lift: 0.,
@@ -1164,7 +1158,7 @@ mod tests {
         assert!(
             matches!(at(drawing + DRAW / 2), Some(Port::Feed { shoulder, .. }) if shoulder > 0. && shoulder < DRAWN)
         );
-        assert!(pickup.port(pickup.ready(), false, None).is_none());
+        assert!(pickup.port(pickup.ready(), None).is_none());
     }
 
     #[test]
@@ -1178,12 +1172,12 @@ mod tests {
                 assert!(pickup.track(pointer, scale, false));
                 for ms in [INSERT / 3, INSERT - 1, INSERT, INSERT + TURN, 400] {
                     let now = start + Duration::from_millis(ms);
-                    assert!(pickup.port(now, false, None).is_none());
+                    assert!(pickup.port(now, None).is_none());
                     let joint = pickup.joint(now);
                     if !connected && ms < INSERT {
                         assert!(joint.shoulder > 0. && joint.turn == 0.);
                     }
-                    let source = press / scale + pos(joint.shoulder, 0.);
+                    let source = leaves(press / scale).out(joint.shoulder);
                     let head = Head::pulled(source, pointer / scale, 1.);
                     let error = head.shoulder * scale - pointer;
                     assert!(error.x.abs().max(error.y.abs()) < px(0.001));
@@ -1200,14 +1194,14 @@ mod tests {
         pickup.track(pos(40., 0.), 2., false);
         let Some(Port::Feed {
             joint, shoulder, ..
-        }) = pickup.port(now, false, None)
+        }) = pickup.port(now, None)
         else {
             panic!()
         };
         assert!(joint.shoulder > 0.);
         assert_eq!(shoulder, 20.);
         assert!(pickup.track(pos(45., 0.), 2., true));
-        assert!(pickup.port(now, false, None).is_none());
+        assert!(pickup.port(now, None).is_none());
     }
 
     #[test]
@@ -1215,7 +1209,7 @@ mod tests {
         let now = Instant::now();
         let pickup = Pickup::new(now, true, Pos::default());
         for ms in 0..DRAW {
-            let port = pickup.port(now + Duration::from_millis(ms), false, Some(&Port::OUTLET));
+            let port = pickup.port(now + Duration::from_millis(ms), Some(&Port::OUTLET));
             assert!(matches!(
                 port,
                 Some(Port::Feed {
@@ -1224,11 +1218,7 @@ mod tests {
                 })
             ));
         }
-        assert!(
-            pickup
-                .port(pickup.ready(), false, Some(&Port::OUTLET))
-                .is_none()
-        );
+        assert!(pickup.port(pickup.ready(), Some(&Port::OUTLET)).is_none());
     }
 
     #[test]
@@ -1259,9 +1249,9 @@ mod tests {
             port: "in1".into(),
             ..target.clone()
         };
-        let free = Head::pulled(Pos::default(), pos(302., 78.), 1.);
-        let open = Head::straight(pos(330., 80.));
-        let busy = Head::straight(pos(330., 126.));
+        let free = Head::pulled(leaves(Pos::default()), pos(302., 78.), 1.);
+        let open = Head::straight(pos(330., 80.), 0.);
+        let busy = Head::straight(pos(330., 126.), 0.);
         let mut guide = Guide {
             target: None,
             shown: free,
@@ -1315,7 +1305,7 @@ mod tests {
         for angle in -180..=180 {
             let a = (angle as f32).to_radians();
             let pointer = source + pos(a.cos(), a.sin()) * 240.;
-            let head = Head::pulled(source, pointer, 1.);
+            let head = Head::pulled(leaves(source), pointer, 1.);
             let error = head.shoulder - pointer;
             assert!(error.x.abs().max(error.y.abs()) < px(0.001));
         }
@@ -1333,7 +1323,7 @@ mod tests {
                     node: "color".into(),
                     port: "color".into(),
                 },
-                head: Head::straight(pos(300., 100.)),
+                head: Head::straight(pos(300., 100.), 0.),
                 lane: None,
                 unplug: None,
                 retired_outlet: None,
@@ -1344,7 +1334,7 @@ mod tests {
             for ms in 0..=200 {
                 let now = dock_at + Duration::from_millis(ms);
                 let shoulder = cables.returning[0].dock(now).unwrap();
-                let port = Port::extending(false, Joint::LOCKED, shoulder, 0., other.as_ref());
+                let port = Port::extending(Joint::LOCKED, shoulder, 0., other.as_ref());
                 if other.is_some() {
                     assert!(port.span().1 >= BODY, "the live cable must stay attached");
                 }

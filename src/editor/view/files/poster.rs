@@ -170,6 +170,7 @@ impl Entry {
         &self,
         kind: &Type,
         (row, level): (usize, usize),
+        below: f32,
         cell: Bounds<Pixels>,
         window: &Window,
     ) -> Spot {
@@ -185,7 +186,10 @@ impl Entry {
         let picture = Bounds::new(cell.origin, picture);
         let foot = (line - (RISE + FALL) * size) / 2. + FALL * size;
         let left = picture.right() + px(kind.space);
-        let base = f32::from(cell.bottom()) - (count - 1.) * line;
+        let last = rows.last().into_iter().flatten();
+        let low = last.map(|(word, _)| word.descent()).fold(0., f32::max);
+        let lift = (low * size - below).max(0.).ceil();
+        let base = f32::from(cell.bottom()) - (count - 1.) * line - lift;
         let said = rows.iter().enumerate().flat_map(|(at, row)| {
             let base = px(base + at as f32 * line);
             row.iter()
@@ -275,11 +279,15 @@ impl Poster {
             ..Self::default()
         };
         for (row, band) in bands.iter().enumerate() {
+            let below = bands.get(row + 1).map_or(f32::INFINITY, |next| {
+                let tab = gallery::tab_height(next.high, 1.);
+                next.top - band.top - band.high - tab - (gap * 0.3).round()
+            });
             for (at, entry) in shown[band.from..band.till].iter().enumerate() {
                 let x = edge + at as f32 * (band.room + gap);
                 let cell = Bounds::new(pos(x, band.top), size_of(band.room, band.high));
                 let kind = entry.stands(band.level, band.room, band.high, band.below, gap);
-                let spot = entry.spot(&kind, (row, band.level), cell, window);
+                let spot = entry.spot(&kind, (row, band.level), below, cell, window);
                 poster.spots.push(spot);
             }
         }

@@ -128,6 +128,7 @@ impl Interactivity {
         button: MouseButton,
         listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) {
+        self.buttons.insert(button);
         self.mouse_down_listeners
             .push(Box::new(move |event, phase, hitbox, window, cx| {
                 if phase == DispatchPhase::Bubble
@@ -147,6 +148,7 @@ impl Interactivity {
         &mut self,
         listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) {
+        self.buttons = crate::MouseButtons::ALL;
         self.mouse_down_listeners
             .push(Box::new(move |event, phase, hitbox, window, cx| {
                 if phase == DispatchPhase::Capture && hitbox.is_hovered(window) {
@@ -163,6 +165,7 @@ impl Interactivity {
         &mut self,
         listener: impl Fn(&MouseDownEvent, &mut Window, &mut App) + 'static,
     ) {
+        self.buttons = crate::MouseButtons::ALL;
         self.mouse_down_listeners
             .push(Box::new(move |event, phase, hitbox, window, cx| {
                 if phase == DispatchPhase::Bubble && hitbox.is_hovered(window) {
@@ -616,6 +619,7 @@ impl Interactivity {
     where
         Self: Sized,
     {
+        self.buttons.insert(MouseButton::Left);
         self.click_listeners.push(Rc::new(listener));
     }
 
@@ -627,6 +631,7 @@ impl Interactivity {
     where
         Self: Sized,
     {
+        self.buttons = crate::MouseButtons::ALL;
         self.aux_click_listeners.push(Rc::new(listener));
     }
 
@@ -2253,6 +2258,7 @@ pub struct Interactivity {
         Box<dyn Fn(&dyn Any, &mut Window, &mut App) -> StyleRefinement>,
     )>,
     pub(crate) group_drag_over_styles: Vec<(TypeId, GroupStyle)>,
+    pub(crate) buttons: crate::MouseButtons,
     pub(crate) mouse_down_listeners: Vec<MouseDownListener>,
     pub(crate) mouse_up_listeners: Vec<MouseUpListener>,
     pub(crate) mouse_pressure_listeners: Vec<MousePressureListener>,
@@ -2277,6 +2283,7 @@ pub struct Interactivity {
     pub(crate) tooltip_show_delay: Option<Duration>,
     pub(crate) window_control: Option<WindowControlArea>,
     pub(crate) hitbox_behavior: HitboxBehavior,
+    pub on_hitboxes: Option<Box<dyn FnOnce(Bounds<Pixels>, &mut [Hitbox])>>,
     pub(crate) tab_index: Option<isize>,
     pub(crate) tab_group: bool,
     pub(crate) tab_stop: bool,
@@ -2478,8 +2485,16 @@ impl Interactivity {
                     window.with_content_mask(
                         style.overflow_mask(bounds, window.rem_size()),
                         |window| {
+                            let start = window.next_frame.hitboxes.len();
                             let hitbox = if self.should_insert_hitbox(&style, window, cx) {
-                                Some(window.insert_hitbox(bounds, self.hitbox_behavior))
+                                let hitbox = window.insert_hitbox(bounds, self.hitbox_behavior);
+                                window.next_frame.hitboxes[start].buttons = self.buttons;
+                                window.next_frame.hitboxes[start].interactive =
+                                    !self.mouse_down_listeners.is_empty()
+                                        || !self.scroll_listeners.is_empty()
+                                        || !self.click_listeners.is_empty()
+                                        || !self.aux_click_listeners.is_empty();
+                                Some(hitbox)
                             } else {
                                 None
                             };
@@ -2502,6 +2517,9 @@ impl Interactivity {
                             let result = window.with_element_opacity(style.opacity, |window| {
                                 f(&style, scroll_offset, hitbox, window, cx)
                             });
+                            if let Some(collect) = self.on_hitboxes.take() {
+                                collect(bounds, &mut window.next_frame.hitboxes[start..]);
+                            }
                             (result, element_state)
                         },
                     )

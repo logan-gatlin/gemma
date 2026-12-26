@@ -659,6 +659,11 @@ pub enum Gesture {
         grip: Grip,
         frame: Option<Frame>,
     },
+    Hand {
+        target: Target,
+        press: Option<MouseButton>,
+        grip: Grip,
+    },
     Scrub {
         field: Field,
         scrub: Scrub,
@@ -684,6 +689,13 @@ impl ControlDrag {
 }
 
 impl Gesture {
+    pub(super) fn button(&self) -> Option<MouseButton> {
+        match self {
+            Self::Action { press, .. } | Self::Hand { press, .. } => *press,
+            _ => None,
+        }
+    }
+
     pub(super) fn shows_ahead(&self) -> bool {
         matches!(self, Self::Flick { .. })
     }
@@ -695,7 +707,7 @@ impl Gesture {
                 (&field.target, Some(&field.path), None)
             }
             Self::Action { target, data, .. } => (target, None, Some(data)),
-            Self::Flick { target, .. } => (target, None, None),
+            Self::Flick { target, .. } | Self::Hand { target, .. } => (target, None, None),
         }
     }
 
@@ -704,7 +716,9 @@ impl Gesture {
             Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
                 &field.target
             }
-            Self::Action { target, .. } | Self::Flick { target, .. } => target,
+            Self::Action { target, .. }
+            | Self::Flick { target, .. }
+            | Self::Hand { target, .. } => target,
         }
     }
 }
@@ -732,12 +746,11 @@ impl Fields<'_> {
             Widget::Row { children, .. } | Widget::Column { children, .. } => {
                 children.iter().for_each(|child| self.collect(child));
             }
-            Widget::Surface(surface) => surface.root.visit(&mut |part| {
+            _ => widget.visit_surfaces(&mut |part| {
                 if let Some(edit) = &part.edit {
                     self.add(Field::placed(self.node, edit), &edit.text);
                 }
             }),
-            _ => {}
         }
     }
 }
@@ -823,7 +836,7 @@ impl Editor {
         nodes
     }
 
-    pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos) {
+    pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos, shift: bool) {
         match &mut drag.gesture {
             Gesture::Draw { field, draw, text } if draw.clicks() => {
                 let field = Input::Field(field.clone());
@@ -836,6 +849,11 @@ impl Editor {
                     self.worker
                         .set_field(&target.node, &target.key, value.into());
                 }
+            }
+            Gesture::Hand { target, grip, .. } => {
+                let mut event = grip.hand(pointer, drag.bounds, shift, false);
+                event["gesture"] = "drag".into();
+                self.worker.action(&target.node, &target.key, event);
             }
             _ => {}
         }
@@ -873,6 +891,15 @@ impl Editor {
                 worker.within(step, |worker| {
                     worker.action(&target.node, &target.key, event);
                 });
+            }
+            Gesture::Hand {
+                target,
+                press,
+                grip,
+            } => {
+                let mut event = grip.hand(pointer, part, shift, true);
+                event["gesture"] = json!(if press.is_some() { "press" } else { "drag" });
+                worker.action(&target.node, &target.key, event);
             }
             Gesture::Slide { field, slide } => {
                 slide.to(pointer, part, shift, |event| {
@@ -1091,7 +1118,11 @@ impl Editor {
                 entry.settle(field, &text);
             }
         } else if self.worker.shows_every_edit() {
-            let seeks = std::mem::take(&mut entry.seeks) && field.action.is_some();
+            let seeks = std::mem::take(&mut entry.seeks)
+                && field
+                    .action
+                    .as_ref()
+                    .is_some_and(|name| !name.starts_with("$gemma.hand "));
             let go = json!({"gesture": GO, "begin": true});
             if !(seeks && self.worker.edit_value(&field, go)) {
                 self.controls.entry = None;

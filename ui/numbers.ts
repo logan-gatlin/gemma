@@ -182,7 +182,7 @@ function steady(key: string, value: number | null, { format = "default", size = 
   const tail = formatNumber(format, value, options).unit;
   const fits = (type: number) => Math.min(15, Math.floor((room - (tail ? unitGap + type * unitShare * instruments.measure(tail) : 0)) / (0.648 * type) - 0.5));
   const rules = { ...options, digits: digits ?? Math.max(4, fits(least)), whole: Math.max(5, fits(Math.min(least, 8))) };
-  const frame = currentMotion(), tracks = frame && (frame.tracks ??= new Map());
+  const frame = current().motion, tracks = frame && (frame.tracks ??= new Map());
   if (frame) key = ownName(frame, key);
   const track = tracks?.get(key) as Steady | undefined, old = frame && track && frame.now < track.until ? track : null;
   const print = (value: number | null, fixed?: number) => {

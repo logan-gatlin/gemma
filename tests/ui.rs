@@ -172,7 +172,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let event = json!({"x":0.4,"y":0.7,"gesture":"drag","fine":0.1});
-    let patch = live.ui_action("pad", "move", &event).unwrap();
+    let patch = live.ui_action("pad", "move", &event).unwrap().values;
     assert_eq!(
         serde_json::to_value(&patch).unwrap(),
         json!({"tint":[0.4,0.7,1],"count":1})
@@ -251,7 +251,8 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         display["widgets"][1]["root"]["edit"],
         json!({"binding":"size","path":"","rules":{},"text":""})
     );
-    let mut act = |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap());
+    let mut act =
+        |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap().values);
     let typed = json!({"gesture":"type","begin":true,"binding":"title","path":"","rules":null,"text":"New"});
     assert_eq!(act("$gemma.edit", typed), json!({"title":"New"}));
     let typed = json!({"gesture":"type","begin":true,"binding":"amounts","path":"/1","rules":rules,"text":"300"});
@@ -321,7 +322,7 @@ async fn a_field_shows_the_value_of_the_file_that_its_setting_refuses() {
     assert_eq!(text(&card[4]["root"]), json!(["bad", "bad"]));
     let mut typed = |setting: &str, path: &str, rules: Value, text: &str| {
         let event = json!({"gesture":"type","begin":true,"binding":setting,"path":path,"rules":rules,"text":text});
-        json!(live.ui_action("n", "$gemma.edit", &event).unwrap())
+        json!(live.ui_action("n", "$gemma.edit", &event).unwrap().values)
     };
     let first = typed("word", "", Value::Null, "good");
     assert_eq!(first, json!({"word": "good"}));
@@ -351,13 +352,18 @@ async fn a_card_without_a_face_pulls_by_the_step_and_lists_what_an_address_names
         .unwrap();
     let mut live = engine.live(&single("plain")).unwrap();
     let card = look(&mut live, &["n".into()], None).displays["n"].clone();
+    let fields = &card["widgets"][0]["face"]["children"];
     let mut act = |i: usize, more: Value| {
-        let edit = &card["widgets"][i]["root"]["edit"];
+        let edit = &fields[i]["children"][0]["edit"];
         let mut event =
             json!({"begin":true,"binding":edit["binding"],"path":"","rules":edit["rules"]});
         let event = event.as_object_mut().unwrap();
         event.extend(more.as_object().unwrap().clone());
-        json!(live.ui_action("n", "$gemma.edit", &json!(event)).unwrap())
+        json!(
+            live.ui_action("n", "$gemma.edit", &json!(event))
+                .unwrap()
+                .values
+        )
     };
     for (i, pixels, text, pulled, typed) in [
         (0, 4., "33.3", json!({"share":0.4}), json!({"share":0.333})),
@@ -367,7 +373,7 @@ async fn a_card_without_a_face_pulls_by_the_step_and_lists_what_an_address_names
         assert_eq!(act(i, pull), pulled);
         assert_eq!(act(i, json!({"gesture":"type","text":text})), typed);
     }
-    let said = [2, 3, 4].map(|i| card["widgets"][i].to_string());
+    let said = [2, 3, 4].map(|i| fields[i].to_string());
     assert!(said[0].contains(r#""of":"midiInput""#), "{}", said[0]);
     assert!(said[1].contains(r#""of":"midi""#), "{}", said[1]);
     assert!(said[2].contains(r#""endings":["json","#), "{}", said[2]);
@@ -491,13 +497,13 @@ async fn package_imports_in_validation_use_the_last_accepted_toolkit() {
     assert!(live.install_ui("numberProfiles.tag = ;").is_err());
     let mut validation = live.validation(None).unwrap();
     validation.register("tagged", source).await.unwrap();
-    let (_, preview) = validation.template("tagged").unwrap();
+    let (_, preview) = validation.template("tagged", &[]).unwrap();
     assert_eq!(
         preview["widgets"][0]["root"]["text"], "accepted",
         "{preview}"
     );
     assert_eq!(preview["widgets"][1]["root"]["text"], "direct");
-    assert_eq!(preview, live.template("tagged").unwrap().1);
+    assert_eq!(preview, live.template("tagged", &[]).unwrap().1);
 }
 
 #[tokio::test]
@@ -1138,7 +1144,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
 
     let mut read = graph.clone();
     read.connections
-        .push(common::cable("ink.image", "sum.image"));
+        .push(common::wire(["ink", "image", "sum", "image"]));
     live.update(&read).unwrap();
     live.reset().unwrap();
     let frame = show(&mut live, 0);
@@ -1542,7 +1548,7 @@ async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
     type Step = (bool, f64, f64);
     let pull = |live: &mut gemma::LiveGraph, id: &str, part: &str, (begin, dx, dy): Step| {
         let event = json!({"gesture":"drag","x":0.5,"y":0.5,"dx":dx,"dy":dy,"begin":begin});
-        json!(live.ui_action(id, part, &event).unwrap())
+        json!(live.ui_action(id, part, &event).unwrap().values)
     };
     let drag = |live: &mut gemma::LiveGraph, id: &str, part: &str, dx: f64, dy: f64| {
         assert_eq!(
@@ -1620,6 +1626,75 @@ async fn a_hand_moves_by_round_steps_and_lets_go_of_what_it_no_longer_names() {
 }
 
 #[tokio::test]
+async fn a_press_uses_the_memory_of_the_display_that_offered_it() {
+    let mut engine = editor();
+    engine
+        .register(
+            "memory",
+            r#"
+        export default {
+          settings: { n: setting(number(), 0) },
+          execute: ({ n }) => ({ stored: n + 42 }),
+          display: (_, last) => gp.text("Restore").onPress({ n: () => last.stored ?? -1 }),
+        };"#,
+        )
+        .await
+        .unwrap();
+    let mut hand = Hand::new(engine, single("memory"));
+    let frame = arrived(
+        &mut hand.live,
+        &mut gemma::Presenter::default(),
+        &["n".into()],
+    );
+    let mut face = serde_json::from_str(frame.displays["n"].get()).unwrap();
+    complete(&mut face, &frame);
+    let press = face["widgets"][0]["root"]["press"]["name"]
+        .as_str()
+        .unwrap();
+    hand.set(json!({"n": 7}));
+    hand.act(press, json!({}));
+    assert_eq!(hand.setting("n"), 42);
+}
+
+#[tokio::test]
+async fn a_press_finds_the_face_as_the_one_before_left_it_and_a_pull_keeps_the_first() {
+    let mut engine = editor();
+    engine
+        .register(
+            "hand",
+            r#"
+        export default {
+          inputs: { size: input(number(), 20), bars: () => optional(number()) },
+          display: ({ size, bars }) => gp.div().children([
+            gp.div().id("more").onPress({ size: size + 1 }),
+            gp.div().id("wide").onDrag({ size: ({ dx }) => size + dx }),
+            gp.div().id("bar").onPress({ bars: size }),
+            ...Object.keys(bars).map(key => gp.div().id(key).onPress({ [key]: undefined })),
+          ]),
+        };"#,
+        )
+        .await
+        .unwrap();
+    let mut hand = Hand::new(engine, single("hand"));
+    let press = &hand.grips("press")[0].0;
+    for size in [21, 22, 23] {
+        hand.act(press, json!({}));
+        assert_eq!(hand.setting("size"), size);
+    }
+    let wide = &hand.grips("drag")[0].0;
+    hand.drag(wide, [0., 0.], &[[5., 0.], [10., 0.]]);
+    assert_eq!(hand.setting("size"), 33);
+    for name in ["bars0", "bars1"] {
+        let bar = &hand.grips("press")[1].0;
+        hand.act(bar, json!({}));
+        assert_eq!(hand.setting(name), 33);
+    }
+    let first = &hand.grips("press")[2].0;
+    hand.act(first, json!({}));
+    assert!(hand.setting("bars0").is_null());
+}
+
+#[tokio::test]
 async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
     let mut engine = editor();
     engine
@@ -1646,7 +1721,7 @@ async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
     live.refresh(&ids).unwrap();
     let drag = |live: &mut gemma::LiveGraph, x: f64, dx: f64, begin: bool| {
         let event = json!({"gesture":"drag","x":x,"y":0.25,"dx":dx,"dy":0,"begin":begin});
-        json!(live.ui_action("d", "move", &event).unwrap())["seen"].clone()
+        json!(live.ui_action("d", "move", &event).unwrap().values)["seen"].clone()
     };
     let pressed = drag(&mut live, 0.5, 0., true);
     assert_eq!(pressed, json!([{"x":0.5,"y":0.25}, 1, 1, 7, 0.5]));
@@ -1691,7 +1766,7 @@ async fn a_setting_that_only_the_card_reads_runs_nothing() {
     shows(&mut live, "2 at 20, run 1");
     let turn = |live: &mut gemma::LiveGraph, dx: i64| {
         let event = json!({"gesture":"drag","dx":dx,"dy":0,"begin":dx == 0});
-        live.ui_action("n", "turn", &event).unwrap()
+        live.ui_action("n", "turn", &event).unwrap().values
     };
     turn(&mut live, 0);
     set(&mut live, "angle", 22);
@@ -1726,7 +1801,7 @@ async fn controls_held_at_once_keep_what_the_others_did() {
             (&two, 6),
         ] {
             let event = json!({"gesture":"drag","dx":dx,"dy":0,"begin":dx == 0,"data":at});
-            let changed = live.ui_action("n", name, &event).unwrap();
+            let changed = live.ui_action("n", name, &event).unwrap().values;
             graph.nodes[0].config.extend(changed);
             live.update(&graph).unwrap();
         }
@@ -1773,7 +1848,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     graph.nodes[1].config.insert("at".into(), json!(2));
     live.update(&graph).unwrap();
     assert_eq!(figure(&show(&mut live)["widgets"][0]), ["—", "", ""]);
-    graph.connections = vec![common::cable("far.list", "n.points")];
+    graph.connections = vec![common::wire(["far", "list", "n", "points"])];
     live.update(&graph).unwrap();
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
@@ -1876,7 +1951,7 @@ async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit
         ["#d2584a", "#3f9d68", "#59656a", "#4a86cc"].map(|jacket| text.matches(jacket).count())
     };
     assert_eq!(jackets(&text), [1, 0, 1, 1]);
-    graph.connections.push(common::cable("n.v", "v.in3"));
+    graph.connections.push(common::wire(["n", "v", "v", "in3"]));
     live.update(&graph).unwrap();
     let face = live.prepare_preview(&["v".into()], None, true);
     let face = face(&mut gemma::Presenter::default()).unwrap();
@@ -1955,7 +2030,11 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
             gesture["begin"] = true.into();
             gesture["rules"] = json!({"profile":"duration","min":0.00001});
             let changed = live.ui_action("n", "$gemma.edit", &gesture);
-            changed.map(|patch| patch.get("time").map_or(time, |n| n.as_f64().unwrap()))
+            changed.map(|deed| {
+                deed.values
+                    .get("time")
+                    .map_or(time, |n| n.as_f64().unwrap())
+            })
         };
         assert_eq!(edit(json!({"text":shown[2]})).unwrap(), time);
         let pull = |pixels: u32| json!({"pixels":pixels, "room":100, "fine":1});
@@ -2017,7 +2096,7 @@ async fn a_dragged_number_lands_on_round_values() {
         rules["from"] = json!(initial);
         let edit = json!({"binding":"x", "rules":rules, "pixels":pixels, "room":100, "fine":fine});
         assert_eq!(
-            live.ui_action("n", "$gemma.edit", &edit).unwrap()["x"].as_f64(),
+            live.ui_action("n", "$gemma.edit", &edit).unwrap().values["x"].as_f64(),
             Some(expected),
             "{edit}"
         );
@@ -2059,9 +2138,12 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
             gesture["rules"] = json!({"profile":"gain"});
             live.ui_action("n", "$gemma.edit", &gesture)
         };
-        assert_eq!(edit(json!({"text":"30"})).unwrap()["level"], 30 / factor);
+        assert_eq!(
+            edit(json!({"text":"30"})).unwrap().values["level"],
+            30 / factor
+        );
         let pull = json!({"begin":true,"pixels":4,"room":100,"fine":1});
-        let pulled = edit(pull).unwrap()["level"].as_f64().unwrap();
+        let pulled = edit(pull).unwrap().values["level"].as_f64().unwrap();
         assert!(pulled > 2. && pulled % f64::from(factor) == 0., "{pulled}");
         assert!(edit(json!({"text":"bad"})).is_err());
     }
@@ -2110,7 +2192,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     assert_eq!(figure(&w[7]), ["0.3", "", "0.3"]);
     for i in 0..shown.len() {
         let typed = &w[i]["root"]["edit"];
-        let changed = live.ui_action("n", "$gemma.edit", typed).unwrap();
+        let changed = live.ui_action("n", "$gemma.edit", typed).unwrap().values;
         assert!(changed.is_empty(), "{changed:?}");
     }
     assert_eq!(figure(&w[8])[0], "2.5");
@@ -2121,7 +2203,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     ] {
         let mut edit = w[i]["root"]["edit"].clone();
         edit["text"] = json!(text);
-        let changed = live.ui_action("n", "$gemma.edit", &edit).unwrap();
+        let changed = live.ui_action("n", "$gemma.edit", &edit).unwrap().values;
         assert_eq!(json!(changed), expected);
     }
     let parts = w[3]["root"]["children"].as_array().unwrap();
@@ -2129,7 +2211,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     ruler["at"] = json!(0.4637);
     for (fine, expected) in [(1., json!(23)), (0.1, json!(23.2))] {
         ruler["fine"] = json!(fine);
-        let changed = live.ui_action("n", "$gemma.edit", &ruler).unwrap();
+        let changed = live.ui_action("n", "$gemma.edit", &ruler).unwrap().values;
         assert_eq!(json!(changed), json!({"count":expected}));
     }
 }

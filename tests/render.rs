@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node, needs_graphics, wired};
+use crate::common::{graph, graphics, library_node, needs_graphics, node_path};
 use crate::{patience::until, shown::look};
 use gemma::{CompiledGraph, Engine, Graph, LiveGraph, MediaBuffer, Values};
 use gemma_measure::{
@@ -14,200 +14,72 @@ use std::{
 };
 
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
-const CAMERA: &str = "
-    import { cameraShape, createCamera, lenses, optics, stand } from 'ROOT/libraries/scene/view.ts';
-    export default {
-        settings: Object.fromEntries(Object.entries({ ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip })
-            .map(([name, value]) => [name, setting(any(), value)])),
-        outputs: { camera: cameraShape },
-        execute: ({ projection, viewAngle, orthoHeight, clipping, ...rest }) => ({
-            camera: createCamera({ ...rest, up: [0, 1, 0], lens: projection, angle: viewAngle, height: orthoHeight, clip: clipping }),
-        }),
-    };";
-const MESH: &str = "
+const PROBE: &str = "
+    import { transform, transforms } from '@gemma/core';
+    import { cameraShape, createCamera, lenses, optics, stand, covered, project } from 'ROOT/libraries/scene/view.ts';
     import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
-    import { Surface } from 'ROOT/libraries/scene/surface.ts';
-    export default {
-        settings: {
-          shape: setting(string(), 'Box'),
-          width: setting(number(), 100),
-          height: setting(number(), 100),
-          depth: setting(number(), 100),
-          divisions: setting(number(), 16),
-        }, outputs: { mesh: Surface },
-        execute: ({ shape, width, height, depth, divisions }) => ({
-            mesh: surfaceOf(shape, [width, height, shape === 'Plane' ? 0 : depth], divisions),
-        }),
-    };";
-const PLACE: &str = "
-    import { transform, transforms, setting, array, number } from '@gemma/core';
-    export default {
-        settings: {
-          position: setting(array(number()), [0, 0, 0]),
-          rotation: setting(array(number()), [0, 0, 0]),
-          scale: setting(array(number()), [1, 1, 1]),
-          pivot: setting(array(number()), [0, 0, 0]),
-        }, outputs: { transform: transform(3) },
-        execute: (given) => ({ transform: transforms.from(given) }),
-    };";
-const PROJECT: &str = "
-    import { cameraShape, covered, project } from 'ROOT/libraries/scene/view.ts';
-    export default {
-        inputs: { camera: cameraShape, points: array(vector(3)), depthMap: texture() },
-        outputs: { screen: array(vector(2)), depth: array(number()), visible: array(boolean()) },
-        execute({ camera, points, depthMap }) {
-            const depths = readBuffer(depthMap, 'r32f'), { frame: [width, height] } = camera, seen = points.map(point => project(camera, point));
-            return {
-                screen: seen.map(({ position: [x, y] }) => [x - width / 2, height / 2 - y]), depth: seen.map(({ depth }) => depth),
-                visible: seen.map(spot => spot.state === 'visible' && !covered(camera, depthMap.texture, depths, spot)),
-            };
-        },
-    };";
-const COPIES: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.ts';
+    import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.ts';
+    import { lightFrom, standard } from 'ROOT/libraries/scene/shapes.ts';
     import { copied } from 'ROOT/libraries/scene/copies.ts';
-    export default { settings: { places: setting(array(any()), []) },
-        inputs: { original: Surface },
-        outputs: { copies: any() },
-        execute: ({ original, places }) => ({ copies: copied(original, places, 'Origin').copies }),
-    };";
-const GAPS: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.ts';
-    export default {
-        inputs: { mesh: Surface }, outputs: { meshes: array(Surface) },
-        execute: ({ mesh }) => ({ meshes: [mesh, null] }),
-    };";
-const EMPTY: &str = "
-    import { Surface } from 'ROOT/libraries/scene/surface.ts';
-    import { cameraShape } from 'ROOT/libraries/scene/view.ts';
-    import { lightShape } from 'ROOT/libraries/scene/shapes.ts';
-    export default {
-        outputs: { camera: cameraShape, mesh: Surface, light: lightShape, meshes: array(Surface) },
-        execute: () => ({ camera: null, mesh: null, light: null, meshes: [] }),
-    };";
-const STAGE: &str = "
-    import { transform, vector, setting, array, any, input, optional } from '@gemma/core';
-    import { Surface } from 'ROOT/libraries/scene/surface.ts';
-    import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
+    import { placesOf } from 'ROOT/libraries/scene/places.ts';
+
+    const view = ({ projection = lenses[0], viewAngle = optics.angle, orthoHeight = optics.height, clipping = optics.clip, ...rest }) =>
+        createCamera({ ...stand, frame: optics.frame, ...rest, up: [0, 1, 0], lens: projection, angle: viewAngle, height: orthoHeight, clip: clipping });
+    const lights = ({ rotation = -20, tilt = 50, fill = 0.15, size = 0, detail = 1, corners = false, lamp: position, dark = 0 }) => [
+        { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
+        { color: [1, 1, 1], intensity: fill, corners },
+        ...(position ? Array.from({ length: 1 + dark }, (_, i) => ({ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: i ? 0 : 1, size, shadows: true, detail })) : []),
+    ];
+    const solid = ({ shape = 'Box', width = 100, height = 100, depth = 100, divisions = 16 }) =>
+        surfaceOf(shape, [width, height, shape === 'Plane' ? 0 : depth], divisions);
     const painted = (mesh, color) => {
         const columns = Object.keys(mesh.mesh).map(key => [key, readBuffer(mesh, key)]);
         return createMesh({ ...mesh.mesh, color: vector(3) }, { ...Object.fromEntries(columns),
             color: Array.from({ length: 3 * mesh.vertices }, (_, i) => color[i % 3]) });
     };
-    export default {
-        settings: { colors: setting(array(any()), []) },
-        inputs: { mesh: () => input(optional(Surface), null), place: () => input(optional(transform(3)), null) },
-        outputs: { objects: array(objectShape) },
-        execute: ({ colors, mesh, place }) => ({ objects: colors.map((color, i) =>
-            ({ geometry: painted(Object.values(mesh)[i], color), placement: Object.values(place)[i] })) }),
-    };";
-const LIGHTS: &str = "
-    import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.ts';
-    export default {
-        settings: {
-          rotation: setting(number(), -20),
-          tilt: setting(number(), 50),
-          fill: setting(number(), 0.15),
-          size: setting(number(), 0),
-          detail: setting(number(), 1),
-          corners: setting(boolean(), false),
-          lamp: setting(any()),
-          dark: setting(number(), 0),
-        }, outputs: { lights: array(lightShape) },
-        execute: ({ rotation, tilt, fill, size, detail, corners, lamp: position, dark }) => ({ lights: [
-            { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
-            { color: [1, 1, 1], intensity: fill, corners },
-            ...(position ? Array.from({ length: 1 + dark }, (_, i) => ({ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: i ? 0 : 1, size, shadows: true, detail })) : []),
-        ] }),
-    };";
-const SPOTS: &str = "
-    import { transform, transforms, setting, array, any, vector } from '@gemma/core';
-    import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.ts';
-    export default { settings: { spots: setting(array(any()), []) },
-        inputs: { mesh: Surface, place: transform(3) },
-        outputs: { points: array(vector(3)) },
-        execute({ mesh, place, spots }) {
-            const find = surfacePoints(mesh);
-            return { points: spots.map(spot => transforms.point(place, find(...spot).position)) };
-        },
-    };";
+    const lines = ({ points, links, width = 1, opacity = 1 }) => ({
+        points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
+        links: createPoints({ from: number(), to: number(), opacity: number() },
+            { from: links.map(link => link[0]), to: links.map(link => link[1]), opacity: links.map(() => opacity) }),
+    });
+    const dots = stands => placesOf(stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })));
+    const copies = ({ mesh, places }) => copied(solid(mesh), places, 'Origin').copies;
 
-const OBJECTS: &str = "export default {
-    inputs: { a: union(any(), array(any())), b: union(any(), array(any())), c: union(any(), array(any())) }, outputs: { objects: any() },
-    execute: (given) => ({ objects: Object.values(given).filter(Boolean).map(geometry => ({ geometry })) }),
-}";
-const PICTURED: &str = "export default {
-    inputs: { lines: union(any(), array(any())) }, outputs: { objects: any() },
-    execute: ({ lines: geometry }) => ({ objects: [null, {
-        geometry, material: { tint: [1, 1, 1, 1], image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4)) },
-    }] }),
-}";
-const STANDS: &str = "export default {
-    settings: { stands: setting(array(any()), []) },
-    outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
-    execute: ({ stands }) => ({
-        elements: stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
-        positions: stands.map(([position]) => position),
-    }),
-}";
-const STRINGS: &str = "
-    import { linesShape } from 'ROOT/libraries/scene/shapes.ts';
-    export default {
-        settings: { points: setting(array(any()), []), links: setting(array(any()), []), width: setting(number(), 1), opacity: setting(number(), 1) },
-        outputs: { lines: linesShape },
-        execute: ({ points, links, width, opacity }) => ({ lines: {
-            points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
-            links: createPoints({ from: number(), to: number(), opacity: number() },
-                { from: links.map(link => link[0]), to: links.map(link => link[1]), opacity: links.map(() => opacity) }),
-        } }),
-    };";
-const ROOM: &str = "
-    import { transforms, array } from '@gemma/core';
-    import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
-    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
-    export default {
-        outputs: { objects: array(objectShape), lights: array(lightShape) },
-        execute() {
-            const halves = Array.from({ length: 128 }, (_, i) => i % 16 < 8 ? [0, 0.5, 0, 1] : [4, 0, 0, 1]).flat();
-            const image = createTexture({ width: 16, height: 8, format: 'rgba16f' }, Float16Array.from(halves));
-            return { lights: [{ color: [1, 1, 1], intensity: 0.5, image }], objects: [-45, 0, 45].map((turn, i) => ({
-                geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 1, 1, 1], roughness: turn ? 0 : 1, metal: turn ? 1 : 0 },
-                placement: transforms.from({ position: [100 * i - 100, 0, 0], rotation: [0, turn, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
-            })) };
-        },
-    };";
-const WRAPPED: &str = "
-    import { transforms, array } from '@gemma/core';
-    import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
-    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
-    export default {
-        outputs: { objects: array(objectShape), lights: array(lightShape) },
-        execute() {
-            const picture = (...color) => createTexture({ width: 1, height: 1, format: 'rgba8' }, Uint8Array.of(...color, 255)), tilt = Math.asin(64 / 127);
-            const ramp = createTexture({ width: 32, height: 1, format: 'r32f' }, Float32Array.from({ length: 32 }, (_, i) => i / 32));
-            const looks = [
-                [0, { roughness: 128 / 255 }], [0, { roughness: picture(128, 128, 128) }], [0, { roughness: 128 / 255, normalMap: picture(128, 128, 255) }],
-                [tilt, {}], [0, { normalMap: picture(192, 128, 238) }], [0, { heightMap: ramp, height: -100 * Math.tan(tilt) }],
-                [0, { heightMap: ramp, height: -50 * Math.tan(tilt), repeat: [2, 1] }], [0, { roughness: 1, metal: 1 }], [0, { metal: picture(255, 255, 255) }],
-            ];
-            return { lights: [{ color: [1, 1, 1], intensity: 1, toward: [0.36, 0.48, 0.8] }], objects: looks.map(([turn, look], i) => ({
-                geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 0.5, 0.25, 1], ...look },
-                placement: transforms.from({ position: [100 * i - 400, 0, 0], rotation: [0, turn * 180 / Math.PI, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
-            })) };
-        },
-    };";
-const AIMS: &str = "export default {
-    settings: { spots: setting(array(any()), []) },
-    outputs: { spots: array(vector(2)) }, execute: ({ spots }) => ({ spots }),
-}";
-const SQUARES: &str = "
-import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
-export default {
-    settings: { squares: setting(array(any()), []), wall: setting(array(any()), []), tint: setting(array(number()), [1, 1, 1, 1]) },
-    outputs: ({ wall }) => ({
-        mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }), object: objectShape,
-    }),
-    execute({ squares, wall, tint }) {
+    function stage({ camera, things }) {
+        const meshes = things.map(thing => solid(thing.mesh)), places = things.map(thing => transforms.from({ position: [0, 0, 0], ...thing.place }));
+        const objects = things.map((thing, i) => ({ geometry: painted(meshes[i], thing.color), placement: places[i] }));
+        return { camera: view(camera), places, objects, ...Object.fromEntries(meshes.map((mesh, i) => ['mesh' + i, mesh])) };
+    }
+    const outputs = ({ setup }) => ({
+        camera: cameraShape, places: array(transform(3)), ...Object.fromEntries(setup.things.map((_, i) => ['mesh' + i, Surface])),
+    });
+    const settings = { setup: setting(any(), { camera: {}, things: [] }) };
+";
+
+const RENDER: &str = "
+    import render from 'NODE';
+    function room() {
+        const halves = Array.from({ length: 128 }, (_, i) => i % 16 < 8 ? [0, 0.5, 0, 1] : [4, 0, 0, 1]).flat();
+        const image = createTexture({ width: 16, height: 8, format: 'rgba16f' }, Float16Array.from(halves));
+        return { lights: [{ color: [1, 1, 1], intensity: 0.5, image }], objects: [-45, 0, 45].map((turn, i) => ({
+            geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 1, 1, 1], roughness: turn ? 0 : 1, metal: turn ? 1 : 0 },
+            placement: transforms.from({ position: [100 * i - 100, 0, 0], rotation: [0, turn, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
+        })) };
+    }
+    function wrapped() {
+        const picture = (...color) => createTexture({ width: 1, height: 1, format: 'rgba8' }, Uint8Array.of(...color, 255)), tilt = Math.asin(64 / 127);
+        const ramp = createTexture({ width: 32, height: 1, format: 'r32f' }, Float32Array.from({ length: 32 }, (_, i) => i / 32));
+        const looks = [
+            [0, { roughness: 128 / 255 }], [0, { roughness: picture(128, 128, 128) }], [0, { roughness: 128 / 255, normalMap: picture(128, 128, 255) }],
+            [tilt, {}], [0, { normalMap: picture(192, 128, 238) }], [0, { heightMap: ramp, height: -100 * Math.tan(tilt) }],
+            [0, { heightMap: ramp, height: -50 * Math.tan(tilt), repeat: [2, 1] }], [0, { roughness: 1, metal: 1 }], [0, { metal: picture(255, 255, 255) }],
+        ];
+        return { lights: [{ color: [1, 1, 1], intensity: 1, toward: [0.36, 0.48, 0.8] }], objects: looks.map(([turn, look], i) => ({
+            geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 0.5, 0.25, 1], ...look },
+            placement: transforms.from({ position: [100 * i - 400, 0, 0], rotation: [0, turn * 180 / Math.PI, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
+        })) };
+    }
+    function panels({ squares, wall, tint }) {
         const position = [], normal = [], color = [], size = wall.length;
         const square = (x, z, colors) => [[0, 0], [1, 0], [1, 1], [0, 0], [1, 1], [0, 1]].forEach(([u, v], i) => {
             position.push(100 * (x + u), 100 * v, 100 * z);
@@ -220,47 +92,91 @@ export default {
         });
         const attributes = { position: vector(3), normal: vector(3), color: size > 1 ? vector(size) : number() };
         const mesh = createMesh(attributes, { position, normal, color });
-        return { mesh, object: { geometry: mesh, material: { tint } } };
-    },
-}";
-
-async fn prepare(mut engine: Engine, kind: &str) -> Engine {
-    engine.register(kind, library_node(kind)).await.unwrap();
-    let own = [
-        ("camera", CAMERA),
-        ("mesh", MESH),
-        ("place", PLACE),
-        ("project", PROJECT),
-        ("copies", COPIES),
-        ("gaps", GAPS),
-        ("empty", EMPTY),
-        ("stage", STAGE),
-        ("lights", LIGHTS),
-        ("spots", SPOTS),
-        ("stands", STANDS),
-        ("strings", STRINGS),
-        ("aims", AIMS),
-        ("room", ROOM),
-        ("wrapped", WRAPPED),
-        ("squares", SQUARES),
-        ("objects", OBJECTS),
-        ("pictured", PICTURED),
-    ];
-    for (kind, source) in own {
-        let source = source.replace("ROOT", ROOT);
-        engine.register(kind, source).await.unwrap();
+        return tint ? { geometry: mesh, material: { tint } } : mesh;
     }
+    function projection({ camera, places, mesh0 }, depthMap, { spots, pins }) {
+        if (!pins && !spots) return null;
+        const find = spots && surfacePoints(mesh0);
+        const points = pins ?? spots.map(spot => transforms.point(places[0], find(...spot).position));
+        const depths = readBuffer(depthMap, 'r32f'), { frame: [width, height] } = camera, seen = points.map(point => project(camera, point));
+        return {
+            screen: seen.map(({ position: [x, y] }) => [x - width / 2, height / 2 - y]), depth: seen.map(({ depth }) => depth),
+            visible: seen.map(spot => spot.state === 'visible' && !covered(camera, depthMap.texture, depths, spot)),
+        };
+    }
+    export default {
+        ...render, settings,
+        outputs: given => ({ ...render.outputs, ...outputs(given), projection: any() }),
+        execute({ setup, detail }) {
+            const made = stage(setup), { camera, objects, ...rest } = made;
+            const { light, stands, strings, squares, source, spare, extra, missing, pictured } = setup;
+            const object = [objects], lamps = light ? [lights(light)] : [];
+            if (setup.room || setup.wrapped) {
+                const scene = setup.room ? room() : wrapped();
+                object[0] = scene.objects;
+                lamps[0] = scene.lights;
+            }
+            if (stands) object[0] = dots(stands);
+            if (strings) object[0] = [lines(strings)];
+            if (squares) object[0] = [panels(squares)];
+            if (setup.copies) object[0] = [copies(setup.copies)];
+            if (extra) object.push([copies(extra)]);
+            if (spare) {
+                object.push(createPoints({ position: vector(3), id: number(), age: number() }, { position: [0, 0, 0, 9, 0, 0], id: [4, 7], age: [1, 2] }));
+                object.push([{ name: 'Wall', geometry: createMesh({ position: vector(3), normal: vector(3) },
+                    { position: [0, 0, 0, 9, 0, 0, 0, 9, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1] }) }]);
+            }
+            if (pictured) object[pictured.row] = [null, { geometry: lines(pictured), material: {
+                tint: [1, 1, 1, 1], image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4)) } }];
+            const given = { camera, object, light: lamps, detail: setup.detail ?? detail };
+            if (missing) given[missing] = missing === 'camera' ? null : [null];
+            if (source) given.surfaceShader = { ...standard, source };
+            const drawn = render.execute(given);
+            return { ...drawn, ...rest, camera, projection: projection(made, drawn.depthMap, setup) };
+        },
+    };
+";
+
+const PICK: &str = "
+    import pick from 'NODE';
+    const keys = Object.keys(pick.outputs);
+    export default {
+        settings,
+        outputs: given => ({ ...outputs(given), ...Object.fromEntries(keys.map(key => [key, array(pick.outputs[key].output)])) }),
+        execute({ setup }, last) {
+            const made = last.made ?? stage(setup), { camera, objects, ...rest } = made;
+            const object = last.object ?? (setup.stands
+                ? [dots(setup.stands), [{ geometry: copies(setup.copies) }, { geometry: lines(setup.strings) }]]
+                : [objects]);
+            const found = (setup.aims ?? []).map((position, i) => {
+                const given = { camera, object, position }, before = last.found?.[i] ?? {};
+                const hit = pick.execute(given, before);
+                if (!hit) return before;
+                const { picture, ...kept } = hit;
+                return { ...given, ...kept };
+            });
+            const hits = Object.fromEntries(keys.map(key => [key, found.map(hit => hit[key])]));
+            return { ...rest, ...hits, camera, made, object, found };
+        },
+    };
+";
+
+async fn prepare(mut engine: Engine, kind: &str, source: &str) -> Engine {
+    let source = format!("{PROBE}{source}")
+        .replace("ROOT", ROOT)
+        .replace("NODE", &node_path(kind));
+    engine.register("probe", source).await.unwrap();
     engine
 }
 
 async fn library() -> Option<Engine> {
-    checked(prepare(Engine::new().unwrap(), "render").await)
+    checked(prepare(Engine::new().unwrap(), "render", RENDER).await)
 }
 
 async fn editor() -> Option<Engine> {
     let prelude = include_str!("../src/prelude.ts");
     let engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
-    checked(prepare(engine, "render").await)
+    checked(prepare(engine, "render", RENDER).await)
 }
 
 fn checked(mut engine: Engine) -> Option<Engine> {
@@ -295,74 +211,25 @@ fn thing(mesh: Value, place: Value, color: Vec3) -> Thing {
     Thing { mesh, place, color }
 }
 
-#[derive(Clone, Default)]
-struct Scene {
-    nodes: Value,
-    things: Vec<Thing>,
-    light: Value,
-}
+#[derive(Clone)]
+struct Scene(Value);
 
 impl Scene {
     fn new(camera: Value, light: Value, things: &[Thing]) -> Self {
-        Self::staged(things)
-            .node("render", "render", json!({}))
-            .seen_from(camera)
-            .lit(light)
-            .cable("stage:objects", "render:object0")
+        let things: Vec<_> = things
+            .iter()
+            .map(|t| json!({"mesh":t.mesh,"place":t.place,"color":t.color}))
+            .collect();
+        Self(json!({"camera":camera, "light":light, "things":things}))
     }
 
-    fn staged(things: &[Thing]) -> Self {
-        let colors: Vec<_> = things.iter().map(|thing| thing.color).collect();
-        let mut scene = Self::default().node("stage", "stage", json!({"colors": colors}));
-        for (i, thing) in things.iter().enumerate() {
-            let [mesh, place] = ["mesh", "place"].map(|name| format!("{name}{i}"));
-            scene = scene
-                .node(&mesh, "mesh", thing.mesh.clone())
-                .node(&place, "place", thing.place.clone())
-                .cable(&format!("{mesh}:mesh"), &format!("stage:mesh{i}"))
-                .cable(&format!("{place}:transform"), &format!("stage:place{i}"));
-        }
-        scene.things = things.to_vec();
-        scene
-    }
-
-    fn seen_from(self, camera: Value) -> Self {
-        self.node("camera", "camera", camera)
-            .cable("camera:camera", "render:camera")
-    }
-
-    fn lit(mut self, light: Value) -> Self {
-        self.light = light.clone();
-        self.node("lights", "lights", light)
-            .cable("lights:lights", "render:light0")
-    }
-
-    fn node(mut self, id: &str, kind: &str, config: Value) -> Self {
-        self.nodes[id]["kind"] = kind.into();
-        self.nodes[id]["settings"] = config;
-        self
-    }
-
-    fn cable(mut self, from: &str, to: &str) -> Self {
-        let (node, port) = to.split_once(':').unwrap();
-        self.nodes[node]["inputs"][port] = from.replace(':', ".").into();
-        self
-    }
-
-    fn without(mut self, port: &str) -> Self {
-        let (node, port) = port.split_once(':').unwrap();
-        let inputs = self.nodes[node]["inputs"].as_object_mut().unwrap();
-        inputs.remove(port);
-        self
-    }
-
-    fn opened(mut self, id: &str, port: &str) -> Self {
-        self.nodes[id]["inputs"][port] = Value::Null;
+    fn with(mut self, key: &str, value: Value) -> Self {
+        self.0[key] = value;
         self
     }
 
     fn graph(&self) -> Graph {
-        wired(self.nodes.clone(), [])
+        graph(json!({"render":{"kind":"probe","settings":{"setup":self.0}}}))
     }
 }
 
@@ -394,10 +261,10 @@ fn floats(buffer: MediaBuffer) -> Vec<f32> {
 }
 
 fn world(plan: &mut CompiledGraph, results: &BTreeMap<String, Values>, scene: &Scene) -> World {
-    let number = |key: &str, default: f64| scene.light[key].as_f64().unwrap_or(default);
+    let number = |key: &str, default: f64| scene.0["light"][key].as_f64().unwrap_or(default);
     let [rotation, tilt] =
         [("rotation", -20.), ("tilt", 50.)].map(|(k, n)| number(k, n) * PI / 180.);
-    let camera = &results["camera"]["camera"];
+    let camera = &results["render"]["camera"];
     let lens = |key: &str| camera[key].as_f64().unwrap();
     let perspective = camera["lens"] == "Perspective";
     let mut world = World {
@@ -418,11 +285,15 @@ fn world(plan: &mut CompiledGraph, results: &BTreeMap<String, Values>, scene: &S
         ],
         fill: number("fill", 0.15),
     };
-    for thing in 0..scene.things.len() {
+    for (thing, place) in results["render"]["places"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .enumerate()
+    {
         let mesh = format!("mesh{thing}");
-        let mut column = |key| floats(plan.read_buffer(&mesh, "mesh", Some(key)).unwrap());
+        let mut column = |key| floats(plan.read_buffer("render", &mesh, Some(key)).unwrap());
         let columns = ["position", "normal", "face"].map(&mut column);
-        let place = &results[&format!("place{thing}")]["transform"];
         let place = ["x", "y", "z", "origin"].map(|key| vec3(&place[key]));
         world.put(thing, columns.each_ref().map(Vec::as_slice), place);
     }
@@ -553,12 +424,7 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
         return;
     };
     let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[12,4]});
-    let scene = Scene::default()
-        .node("render", "render", json!({}))
-        .node("room", "room", json!({}))
-        .seen_from(camera)
-        .cable("room:objects", "render:object0")
-        .cable("room:lights", "render:light0");
+    let scene = Scene::new(camera, json!({}), &[]).with("room", json!(true));
     let mut plan = engine.compile(&scene.graph()).unwrap();
     plan.run().unwrap();
     let image = floats(
@@ -579,12 +445,7 @@ async fn pictures_of_a_material_act_like_the_numbers_and_slopes_they_show() {
         return;
     };
     let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[288,32]});
-    let scene = Scene::default()
-        .node("render", "render", json!({}))
-        .node("wrapped", "wrapped", json!({}))
-        .seen_from(camera)
-        .cable("wrapped:objects", "render:object0")
-        .cable("wrapped:lights", "render:light0");
+    let scene = Scene::new(camera, json!({}), &[]).with("wrapped", json!(true));
     let mut plan = engine.compile(&scene.graph()).unwrap();
     plan.run().unwrap();
     let image = floats(
@@ -608,7 +469,7 @@ async fn without_a_light_from_all_around_the_sky_is_blue_above_and_brown_below()
     };
     let ball = thing(json!({"shape":"Sphere"}), json!({}), [1.; 3]);
     let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[16,16]});
-    let scene = Scene::new(camera, json!({}), &[ball]).without("render:light0");
+    let scene = Scene::new(camera, Value::Null, &[ball]);
     let shot = shoot(&mut engine, &scene);
     let [above, below] = [1, 14].map(|y| &shot.light[4 * (16 * y + 8)..][..3]);
     assert!(
@@ -785,16 +646,9 @@ async fn a_pin_on_a_face_keeps_its_pixel_and_hides_behind_surfaces() {
                 ),
             ];
             let camera = json!({"projection":lens,"frame":[240, 135]});
-            let scene = Scene::new(camera, json!({}), &things)
-                .node("spots", "spots", json!({"spots":spots}))
-                .node("project", "project", json!({}))
-                .cable("mesh0:mesh", "spots:mesh")
-                .cable("place0:transform", "spots:place")
-                .cable("spots:points", "project:points")
-                .cable("camera:camera", "project:camera")
-                .cable("render:depthMap", "project:depthMap");
+            let scene = Scene::new(camera, json!({}), &things).with("spots", spots.clone());
             let shot = shoot(&mut engine, &scene);
-            let project = &shot.results["project"];
+            let project = &shot.results["render"]["projection"];
             for face in 0..6 {
                 let [x, y] = [0, 1].map(|k| project["screen"][face][k].as_f64().unwrap());
                 let position = [x + 120., 67.5 - y];
@@ -891,9 +745,7 @@ async fn a_list_draws_the_same_in_any_order_and_an_empty_one_draws_nothing() {
     let mut row = row.map(|([x, y], color)| thing(json!({"divisions":1}), place(x, y), color));
     let scene = |row: &[Thing]| Scene::new(json!({"frame":[160, 90]}), json!({}), row);
     let whole = shoot(&mut engine, &scene(&row));
-    let none = scene(&row)
-        .node("none", "empty", json!({}))
-        .cable("none:meshes", "render:object0");
+    let none = scene(&[]);
     let none = shoot(&mut engine, &none);
     assert!(none.image.iter().all(|&level| level == 0));
     assert!(none.depth.iter().all(|&depth| depth == 100_000.));
@@ -967,10 +819,7 @@ async fn copies_show_like_the_same_things_set_up_one_by_one() {
             let places: Vec<_> = places.collect();
             let together = single
                 .clone()
-                .node("original", "mesh", mesh.clone())
-                .node("copies", "copies", json!({"places":places}))
-                .cable("original:mesh", "copies:original")
-                .cable("copies:copies", "render:object0");
+                .with("copies", json!({"mesh":mesh,"places":places}));
             let [single, together] = [single, together].map(|scene| shoot(&mut engine, &scene));
             let seen: BTreeSet<_> = single.ids.iter().map(|&id| id as usize).collect();
             assert_eq!(seen.len(), 6, "{mesh}: {seen:?}");
@@ -987,17 +836,14 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
     };
     let camera = json!({"position":[0, 0, 1000],"projection":"Orthographic","orthoHeight":400,"frame":[96, 96]});
     let mut cover = |kind: &str, config: Value, depth: Option<f32>| {
-        let output = if kind == "stands" {
-            "elements"
-        } else {
-            "lines"
-        };
-        let scene = Scene::default()
-            .node("render", "render", json!({}))
-            .seen_from(camera.clone())
-            .lit(json!({}))
-            .node("drawn", kind, config)
-            .cable(&format!("drawn:{output}"), "render:object0");
+        let scene = Scene::new(camera.clone(), json!({}), &[]).with(
+            kind,
+            if kind == "stands" {
+                config["stands"].clone()
+            } else {
+                config
+            },
+        );
         let shot = shoot(&mut engine, &scene);
         if let Some(depth) = depth {
             let middle = 48 * 96 + 48;
@@ -1055,34 +901,23 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     if !graphics() {
         return;
     }
-    let mut engine = prepare(Engine::new().unwrap(), "pick-object").await;
-    let aimed = |scene: Scene, spots: &[[f64; 2]]| {
-        scene
-            .node("aims", "aims", json!({ "spots": spots }))
-            .node("pick", "pick-object", json!({}))
-            .cable("camera:camera", "pick:camera")
-            .cable("aims:spots", "pick:position")
-    };
+    let mut engine = prepare(Engine::new().unwrap(), "pick-object", PICK).await;
+    let aimed = |scene: Scene, spots: &[[f64; 2]]| scene.with("aims", json!(spots)).graph();
     let spots: Vec<_> = (0..60)
         .map(|i| [f64::from(i * 37 % 97) - 47.7, f64::from(i * 23 % 55) - 26.7])
         .collect();
-    let scene = Scene::staged(&things()).node("camera", "camera", json!({"frame":[97, 55]}));
+    let scene = Scene::new(json!({"frame":[97, 55]}), json!({}), &things());
     let mut plan = engine.compile(&scene.graph()).unwrap();
     let results = plan.run().unwrap();
     let world = world(&mut plan, &results, &scene);
     drop(plan);
-    let mut live = engine
-        .live(
-            &aimed(scene, &spots)
-                .cable("stage:objects", "pick:object0")
-                .graph(),
-        )
-        .unwrap();
+    let mut live = engine.live(&aimed(scene, &spots)).unwrap();
     live.step().unwrap();
     let pick = |live: &mut LiveGraph| {
         live.step().unwrap();
-        live.refresh(&["pick".into()]).unwrap();
-        live.results()["pick"].clone()
+        live.refresh(&["render".into()]).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        live.results()["render"].clone()
     };
     let found = pick(&mut live);
     let mut met = BTreeSet::new();
@@ -1111,32 +946,25 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     let camera = json!({"position":[0, 0, 1000],"projection":"Orthographic","orthoHeight":400,"frame":[400, 400]});
     let points = json!([[-100, 100, 0], [0, 100, 0], [100, 100, 0]]);
     let places = [-100, 0, 100].map(|x| json!({"position":[x, 0, 0]}));
-    let dots = json!({"stands":[[[-50, -100, 0], 0, 1], [[50, -100, 0], 0, 1]]});
-    let scene = Scene::default()
-        .node("camera", "camera", camera)
-        .node(
-            "box",
-            "mesh",
-            json!({"width":40,"height":40,"depth":40,"divisions":1}),
+    let scene = Scene::new(camera, json!({}), &[])
+        .with(
+            "stands",
+            json!([[[-50, -100, 0], 0, 1], [[50, -100, 0], 0, 1]]),
         )
-        .node("copies", "copies", json!({ "places": places }))
-        .cable("box:mesh", "copies:original")
-        .node(
-            "strings",
-            "strings",
-            json!({"points":points,"links":[[0, 1], [1, 2]],"width":4,"opacity":0.4}),
+        .with(
+            "copies",
+            json!({"mesh":{"width":40,"height":40,"depth":40,"divisions":1},"places":places}),
         )
-        .node("dots", "stands", dots)
-        .node("all", "objects", json!({}))
-        .cable("copies:copies", "all:a")
-        .cable("strings:lines", "all:b")
-        .cable("dots:elements", "pick:object0")
-        .cable("all:objects", "pick:object1");
-    live.update(&aimed(scene, &spots).graph()).unwrap();
+        .with(
+            "strings",
+            json!({"points":points,"links":[[0,1],[1,2]],"width":4,"opacity":0.4}),
+        );
+    live.update(&aimed(scene, &spots)).unwrap();
     live.reset().unwrap();
     let mut paused = || {
-        live.refresh(&["pick".into()]).unwrap();
-        live.results()["pick"].clone()
+        live.refresh(&["render".into()]).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        live.results()["render"].clone()
     };
     assert_eq!(paused()["over"], json!(vec![false; 6]));
     let found = paused();
@@ -1168,13 +996,7 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
         if let Some([r, g, b]) = tint {
             squares["tint"] = json!([r, g, b, 1]);
         }
-        let port = if tint.is_some() { "object" } else { "mesh" };
-        let scene = Scene::default()
-            .node("render", "render", json!({}))
-            .seen_from(camera)
-            .lit(json!({"fill":1}))
-            .node("squares", "squares", squares)
-            .cable(&format!("squares:{port}"), "render:object0");
+        let scene = Scene::new(camera, json!({"fill":1}), &[]).with("squares", squares);
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         let image = bytes(plan.read_buffer("render", "image", None).unwrap());
@@ -1227,18 +1049,10 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
     let mut center = |count: usize, opacity: f64| {
         let places =
             (0..count).map(|z| json!({"position":[0, 0, z],"color":[1, 1, 1],"opacity":opacity}));
-        let scene = Scene::default()
-            .node("render", "render", json!({}))
-            .seen_from(camera.clone())
-            .lit(json!({"fill":1}))
-            .node("mesh", "mesh", json!({"divisions":1}))
-            .node(
-                "copy",
-                "copies",
-                json!({"places":places.collect::<Vec<_>>()}),
-            )
-            .cable("mesh:mesh", "copy:original")
-            .cable("copy:copies", "render:object0");
+        let scene = Scene::new(camera.clone(), json!({"fill":1}), &[]).with(
+            "copies",
+            json!({"mesh":{"divisions":1},"places":places.collect::<Vec<_>>()}),
+        );
         let mut plan = engine.compile(&scene.graph()).unwrap();
         plan.run().unwrap();
         bytes(plan.read_buffer("render", "image", None).unwrap())[4 * 40..4 * 41].to_vec()
@@ -1265,15 +1079,10 @@ async fn a_shadow_is_as_dark_as_its_object_is_opaque() {
             .zip(opacities)
             .map(|(k, opacity)| json!({"position":[120 * k, 100 * k, 0],"color":[1, 1, 1],"opacity":opacity}))
             .collect();
-        let scene = Scene::new(camera, json!({"size":3,"lamp":[600,500,0]}), &[floor])
-            .node(
-                "box",
-                "mesh",
-                json!({"width":60,"height":60,"depth":60,"divisions":1}),
-            )
-            .node("copy", "copies", json!({"places":places}))
-            .cable("box:mesh", "copy:original")
-            .cable("copy:copies", "render:object1");
+        let scene = Scene::new(camera, json!({"size":3,"lamp":[600,500,0]}), &[floor]).with(
+            "extra",
+            json!({"mesh":{"width":60,"height":60,"depth":60,"divisions":1},"places":places}),
+        );
         shoot(&mut engine, &scene).light[4 * 40]
     };
     let [open, shut, faint] = [&[0.][..], &[1.], &[0.5, 0.2]].map(&mut lit);
@@ -1314,10 +1123,7 @@ fn says(card: &Value, words: &str) -> bool {
 #[tokio::test]
 async fn a_missing_input_gives_no_picture_and_says_which_one() {
     let things = [thing(json!({"divisions":1}), json!({}), [1., 0.5, 0.2])];
-    let whole = Scene::new(json!({"frame":[64, 36]}), json!({}), &things)
-        .node("none", "empty", json!({}))
-        .node("gaps", "gaps", json!({}))
-        .cable("mesh0:mesh", "gaps:mesh");
+    let whole = Scene::new(json!({"frame":[64, 36]}), json!({}), &things);
     let Some(mut desk) = Desk::new(&whole).await else {
         return;
     };
@@ -1330,24 +1136,10 @@ async fn a_missing_input_gives_no_picture_and_says_which_one() {
         assert!(drawn || says(&card, "—"), "{card}");
     };
     look(&whole, true);
-    for (from, port) in [
-        ("camera", "camera"),
-        ("mesh", "object0"),
-        ("light", "light0"),
-    ] {
-        let hole = whole
-            .clone()
-            .cable(&format!("none:{from}"), &format!("render:{port}"));
-        look(&hole, false);
+    for port in ["camera", "object", "light"] {
+        look(&whole.clone().with("missing", json!(port)), false);
         look(&whole, true);
     }
-    look(&whole.clone().cable("gaps:meshes", "render:object0"), true);
-    look(&whole.clone().without("render:camera"), true);
-    let unlit = whole.clone().without("render:light0");
-    look(&unlit.clone().opened("render", "light0"), true);
-    look(&unlit.cable("none:light", "render:light1"), false);
-    look(&whole.clone().cable("none:light", "render:light1"), true);
-    look(&whole.clone().without("render:object0"), false);
 }
 
 #[tokio::test]
@@ -1446,21 +1238,13 @@ async fn every_size_fits_the_frame_of_its_camera() {
         ([4096., 3.], [4096, 3]),
     ] {
         let scene = Scene::new(json!({"frame":frame}), json!({}), &things)
-            .node(
-                "pins",
-                "stands",
-                json!({"stands":[[[0, 0, 100], 0], [[0, 0, -100], 0]]}),
-            )
-            .node("project", "project", json!({}))
-            .cable("camera:camera", "project:camera")
-            .cable("pins:positions", "project:points")
-            .cable("render:depthMap", "project:depthMap");
+            .with("pins", json!([[0, 0, 100], [0, 0, -100]]));
         let shot = shoot(&mut engine, &scene);
         assert_eq!([shot.width, shot.height], [width, height], "{frame:?}");
         if width * height < 6000 {
             compare(&shot, &[things[0].color], &format!("{frame:?}"));
         }
-        let visible = &shot.results["project"]["visible"];
+        let visible = &shot.results["render"]["projection"]["visible"];
         assert_eq!(visible[0], true, "{frame:?}");
         assert!(visible[1].is_boolean(), "{frame:?}");
         assert!(height < 45 || visible[1] == false, "{frame:?}");
@@ -1475,7 +1259,7 @@ async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
     };
     for detail in [0.5, 0.25, 0.01] {
         let mut scene = scene.clone();
-        scene.nodes["render"]["settings"] = json!({"detail":detail});
+        scene.0["detail"] = json!(detail);
         let (results, _) = desk.show(&scene, "render");
         for port in ["image", "depthMap", "objectMap"] {
             let made = &results["render"][port]["texture"];
@@ -1511,18 +1295,8 @@ async fn the_scene_holds_every_row_whatever_else_an_object_tells() {
     let Some(mut engine) = library().await else {
         return;
     };
-    let sparks = "export default { outputs: { dots: points({ position: vector(3), id: number(), age: number() }) },
-        execute: () => ({ dots: createPoints({ position: vector(3), id: number(), age: number() }, { position: [0, 0, 0, 9, 0, 0], id: [4, 7], age: [1, 2] }) }) }";
-    let part = "const corner = { position: vector(3), normal: vector(3) };
-        export default { outputs: { parts: array(struct({ name: string(), geometry: mesh(corner) })) },
-        execute: () => ({ parts: [{ name: 'Wall', geometry: createMesh(corner, { position: [0, 0, 0, 9, 0, 0, 0, 9, 0], normal: [0, 0, 1, 0, 0, 1, 0, 0, 1] }) }] }) }";
-    engine.register("sparks", sparks).await.unwrap();
-    engine.register("part", part).await.unwrap();
-    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things())
-        .node("sparks", "sparks", json!({}))
-        .node("part", "part", json!({}))
-        .cable("sparks:dots", "render:object1")
-        .cable("part:parts", "render:object2");
+    let scene =
+        Scene::new(json!({"frame":[64, 36]}), json!({}), &things()).with("spare", json!(true));
     let results = engine.compile(&scene.graph()).unwrap().run().unwrap();
     let objects = results["render"]["scene"]["objects"].as_array().unwrap();
     assert_eq!(objects.len(), things().len() + 2);
@@ -1534,21 +1308,15 @@ async fn the_scene_holds_every_row_whatever_else_an_object_tells() {
 
 #[tokio::test]
 async fn an_error_names_the_row_and_the_place_in_its_list() {
-    let lines = json!({"points":[[0, 0, 0], [0, 100, 0]],"links":[[0, 1]]});
-    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things())
-        .node("strings", "strings", lines)
-        .node("pictured", "pictured", json!({}))
-        .cable("strings:lines", "pictured:lines");
+    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things());
     let Some(mut desk) = Desk::new(&scene).await else {
         return;
     };
-    for (port, name) in [
-        ("object0", "Item 1 of Object"),
-        ("object1", "Item 1 of Object 2"),
-    ] {
-        let scene = scene
-            .clone()
-            .cable("pictured:objects", &format!("render:{port}"));
+    for (row, name) in [(0, "Item 1 of Object"), (1, "Item 1 of Object 2")] {
+        let scene = scene.clone().with(
+            "pictured",
+            json!({"row":row,"points":[[0,0,0],[0,100,0]],"links":[[0,1]]}),
+        );
         desk.0.update(&scene.graph()).unwrap();
         desk.0
             .refresh_at(&["render".into()], Duration::ZERO)
@@ -1563,57 +1331,44 @@ async fn a_picture_that_is_not_there_yet_gives_no_light_from_all_around() {
     let mut engine = Engine::new().unwrap();
     let kind = "ambient-light";
     engine.register(kind, library_node(kind)).await.unwrap();
-    let nothing = "export default { outputs: { image: texture() }, execute: () => null }";
-    engine.register("nothing", nothing).await.unwrap();
-    let scene = Scene::default().node("light", kind, json!({}));
-    let mut lit = |scene: &Scene| {
-        let results = engine.compile(&scene.graph()).unwrap().run().unwrap();
-        !results["light"]["light"].is_null()
-    };
-    assert!(lit(&scene));
-    assert!(!lit(&scene
-        .node("none", "nothing", json!({}))
-        .cable("none:image", "light:image")));
+    let mut lit =
+        |inputs| !engine.execute(kind, &Values::new(), &inputs).unwrap()["light"].is_null();
+    assert!(lit(Values::new()));
+    assert!(!lit(Values::from([("image".into(), Value::Null)])));
 }
 
 #[tokio::test]
 async fn an_empty_pixel_is_no_wall_to_project() {
     let scene = |far: f64| {
-        Scene::default()
-            .node("render", "render", json!({}))
-            .seen_from(json!({"frame":[64, 36],"clipping":[10, far]}))
-            .node("none", "empty", json!({}))
-            .cable("none:meshes", "render:object0")
-            .node("pin", "stands", json!({"stands":[[[0, 0, 0], 0]]}))
-            .node("project", "project", json!({}))
-            .cable("camera:camera", "project:camera")
-            .cable("pin:positions", "project:points")
-            .cable("render:depthMap", "project:depthMap")
+        Scene::new(
+            json!({"frame":[64,36],"clipping":[10,far]}),
+            Value::Null,
+            &[],
+        )
+        .with("pins", json!([[0, 0, 0]]))
     };
     let Some(mut desk) = Desk::new(&scene(100_000.)).await else {
         return;
     };
     for far in [100_000., 100_000.1] {
-        let (results, _) = desk.show(&scene(far), "project");
-        assert_eq!(results["project"]["visible"], json!([true]), "{far}");
+        let (results, _) = desk.show(&scene(far), "render");
+        assert_eq!(
+            results["render"]["projection"]["visible"],
+            json!([true]),
+            "{far}"
+        );
     }
 }
 
 #[tokio::test]
 async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_program() {
-    let Some(mut engine) = editor().await else {
+    let Some(engine) = editor().await else {
         return;
     };
-    let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.ts';
-        export default { settings: { source: setting(string(), '') }, outputs: { shader: shaderShape },
-            execute: ({ source }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
-    let shader = shader.replace("ROOT", ROOT);
-    engine.register("shader", shader).await.unwrap();
     let ids = ["render".to_owned()];
     let graph = |shade: &str| {
         Scene::new(json!({"frame":[32, 24]}), json!({}), &things()[..1])
-            .node("shader", "shader", json!({"source":shade}))
-            .cable("shader:shader", "render:surfaceShader")
+            .with("source", json!(shade))
             .graph()
     };
     let fine = "fn shade(s: Surface) -> vec3f { return s.lit; }";
@@ -1653,7 +1408,7 @@ async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
     let config =
         json!({"rate": 300, "life": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
     let nodes = json!({"particles":{"kind":"particles","settings":config}});
-    let mut live = engine.live(&wired(nodes, [])).unwrap();
+    let mut live = engine.live(&graph(nodes)).unwrap();
     let mut ticks: Vec<BTreeMap<u64, f64>> = vec![];
     for _ in 0..60 {
         live.step().unwrap();

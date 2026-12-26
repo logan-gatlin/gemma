@@ -460,7 +460,8 @@ fn every_port_says_in_one_sentence_what_it_does() {
     let mut wrong = std::collections::BTreeSet::new();
     let mut read = |kind: &str, interface: &gemma::Interface| {
         let inputs = interface.inputs.keys().chain(interface.groups.keys());
-        let inputs = inputs.map(|port| (true, port));
+        let declared = inputs.filter(|port| !interface.stray.contains(*port));
+        let inputs = declared.map(|port| (true, port));
         let outputs = interface.outputs.keys().map(|port| (false, port));
         for (input, port) in inputs.chain(outputs) {
             let words = interface.words(input, port).unwrap_or_default();

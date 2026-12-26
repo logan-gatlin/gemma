@@ -758,20 +758,8 @@ fn subject(word: &str, at: Duration) -> Result<Subject, Failure> {
         Some((path, asked)) if !Path::new(word).exists() => (path, Some(asked)),
         _ => (word, None),
     };
-    let mut path = PathBuf::from(path);
-    if path.is_dir() {
-        path.push("workspace.json");
-    }
-    let path = path
-        .real()
-        .map_err(|_| format!("There is no project in {}.", path.display()))?;
-    let root = path.parent().ok_or("Missing project folder")?.to_owned();
-    let mut name = root
-        .file_name()
-        .unwrap_or_default()
-        .to_string_lossy()
-        .into_owned();
-    let graph = editor::graph(&path)?;
+    let (file, root, graph) = editor::load_project(path.into())?;
+    let mut name = editor::project_name(&file);
     let from = asked.map(|asked| {
         let (node, port) = asked.split_once('.').unwrap_or((asked, ""));
         Endpoint {
@@ -915,7 +903,7 @@ mod tests {
     #[test]
     fn an_export_takes_what_the_picture_needs_and_replaces_only_its_own_files() {
         let home = tempfile::tempdir().unwrap();
-        let project = home.path().join("Dot");
+        let project = home.path().join("own");
         fs::create_dir_all(project.join("nodes")).unwrap();
         let dot = "import { readFile } from 'node:fs/promises';
             import { watchFile } from '@gemma/core/internal.ts';
@@ -931,9 +919,11 @@ mod tests {
             "export default { outputs: 5 ",
         )
         .unwrap();
-        let cards = r#"{"nodes":{"a":{"kind":"dot"},"b":{"kind":"broken"}}}"#;
-        fs::write(project.join("workspace.json"), cards).unwrap();
-        let (words, out) = ([project.display().to_string()], home.path().join("page"));
+        let cards = r#"{"project":"../own","nodes":{"a":{"kind":"dot"},"b":{"kind":"broken"}}}"#;
+        let copy = home.path().join("copies/Dot.json");
+        fs::create_dir(copy.parent().unwrap()).unwrap();
+        fs::write(&copy, cards).unwrap();
+        let (words, out) = ([copy.display().to_string()], home.path().join("page"));
         let export = |replace| export(&words, &out, &Wish::default(), replace);
         export(false).unwrap();
         fs::write(out.join("index.html"), "").unwrap();

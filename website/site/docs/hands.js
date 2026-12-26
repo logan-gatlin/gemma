@@ -3,7 +3,7 @@ import { ask, ready } from "./gemma.js";
 const beyond = (at, low, high) => Math.max(0, low - at, at - high);
 const EDIT = "$gemma.edit";
 export function hands(bench, root) {
-  const elsewhere = new Set(["file", "folder", "target", "learn", "device", "channel"]);
+  const elsewhere = new Set(["file", "folder", "target", "learn", "device", "channel", "open"]);
   let busy = false, waiting = [];
 
   async function send(job) {
@@ -28,7 +28,7 @@ export function hands(bench, root) {
     ask("hold", pointerId, { how, scale, at: [clientX, clientY], part: area(box), frame: frame && area(frame) });
   }
   const pull = ({ pointerId, clientX, clientY, shiftKey }) => ask("pull", pointerId, [clientX, clientY], shiftKey) ?? {};
-  const drop = ({ pointerId, clientX, clientY }, on) => ask("drop", pointerId, [clientX, clientY], on) ?? {};
+  const drop = ({ pointerId, clientX, clientY, shiftKey }, on) => ask("drop", pointerId, [clientX, clientY], on, !!shiftKey) ?? {};
 
   function drag({ pointerId, target }, move, over) {
     try { target.setPointerCapture(pointerId); } catch {}
@@ -52,9 +52,21 @@ export function hands(bench, root) {
     return near?.[1] <= 13 ? near[0] : null;
   }
 
+  function control({ target, clientX, clientY }, right) {
+    const first = target.closest(".part[data-live]");
+    if (!first || !root.contains(first)) return;
+    const accepts = ({ $part: part }) => right ? part.rightPress : part.locked || part.press || part.drag || part.edit;
+    if (accepts(first)) return first;
+    const slot = first.closest(".slot");
+    for (const layer of document.elementsFromPoint(clientX, clientY)) {
+      if (!slot?.contains(layer)) break;
+      if (layer.matches(".part[data-live]") && accepts(layer)) return layer;
+    }
+  }
+
   function press(event) {
-    if (event.button || !event.isPrimary || bench.far || event.target.closest("textarea, input")) return;
-    let dom = event.target.closest(".part[data-live]") ?? (event.pointerType === "mouse" ? null : beside(event));
+    if (event.button !== 0 && event.button !== 2 || !event.isPrimary || bench.far || event.target.closest("textarea, input")) return;
+    const dom = control(event, event.button === 2) ?? (event.button === 0 && event.pointerType === "touch" ? beside(event) : null);
     if (!dom || !root.contains(dom)) return;
     event.preventDefault();
     document.activeElement?.closest?.(".entry")?.blur();
@@ -73,10 +85,10 @@ export function hands(bench, root) {
     const id = dom.$held.id, scale = bench.scale * (dom.$held.grown ?? 1), tap = how === "tap";
     bench.touched(dom);
     for (; dom && root.contains(dom); dom = dom.parentElement.closest(".part[data-live]")) {
-      const { press, drag: held, edit: field } = dom.$part, box = dom.getBoundingClientRect(), { values } = dom.$held;
+      const { drag: held, edit: field } = dom.$part, press = event.button === 2 ? dom.$part.rightPress : dom.$part.press, box = dom.getBoundingClientRect(), { values } = dom.$held;
       if (press && how !== "pull") {
         const { type, name, data = null, binding, value } = press;
-        if (type === "action") {
+        if (type === "action" || type === "hand") {
           hold(type, event, box, scale);
           act(id, name, { ...pull(event).event, gesture: "press", data });
           return drop(event);
@@ -92,18 +104,20 @@ export function hands(bench, root) {
         if (type === "remove") return bench.removed(id, press.input);
         if (elsewhere.has(type)) return bench.say(dom, "This opens only in Gemma.");
       }
+      if (dom.$part.locked) return;
       if (held) {
         const { type, name, data = null, binding, follows } = held;
         if (tap && type === "scrub") return bench.say(dom, "Pull it to the side.");
         hold(type, event, box, scale, type === "action" && !follows ? dom.closest(".slot").getBoundingClientRect() : null);
         const move = event => {
           const { event: told, on } = pull(event);
-          if (type === "action") act(id, name, { ...told, gesture: "drag", data });
+          if (type === "action" || type === "hand") act(id, name, { ...told, gesture: "drag", data });
           else if (told) edit(id, held, told);
           else if (on != null) set(id, binding, on);
         };
         const over = event => {
-          const { on } = drop(event, type === "flick" ? values[binding] : null);
+          const { on, event: last } = drop(event, type === "flick" ? values[binding] : null);
+          if (last) act(id, name, { ...last, gesture: "drag", data });
           if (on != null) set(id, binding, on);
         };
         move(event);
@@ -162,6 +176,7 @@ export function hands(bench, root) {
     pad.addEventListener("blur", () => pad.remove());
   }
 
+  root.addEventListener("contextmenu", event => { if (!bench.far && control(event, true)) event.preventDefault(); });
   root.addEventListener("click", page);
   ready().then(() => root.addEventListener("pointerdown", press), () => {});
 }

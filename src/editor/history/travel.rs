@@ -193,7 +193,10 @@ impl Editor {
             panel: &mut self.panel,
         };
         landing.trip.place(known, cards);
-        let given = self.positions.keys().map(|id| (id.clone(), Seat::Given));
+        let given = self
+            .positions
+            .keys()
+            .map(|id| (id.clone(), Placement::Given));
         self.crowd = given.collect();
         let changes = &landing.changes;
         let changed = |id: &String| changes.cards.contains(id) || !known.contains_key(id);

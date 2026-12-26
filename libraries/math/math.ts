@@ -1,5 +1,6 @@
-import { choice, createSound, gp, input, instruments, node, output, ui, type Off, type Sound, type Table, type Tools, setting, optional } from "@gemma/core";
+import { choice, createSound, input, node, output, type Sound, type Table, setting, optional } from "@gemma/core";
 import { keysOf } from "@gemma/core/internal.ts";
+import { canvas, plate, travel } from "@gemma/ui";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
 
 interface Operation { readonly print: string; readonly sign?: string; readonly of: (a: number, b: number) => number; readonly fault?: (a: number, b: number) => string | false }
@@ -63,43 +64,14 @@ function calculate(op: Op, a: Either | null, second: Either | null) {
   return value === 0 ? 0 : value;
 }
 
-const width = 212, height = 133, right = width - 12, first = 19, second = first + instruments.jack, rule = 83, total = 108;
+const width = 212, height = 133, first = 19, second = 66, rule = 83;
 
-function shutter({ draw, cast }: Tools, y: number, height: number) {
-  const { linear } = gp, x = 3, span = width - 6, slat = 8, shade = 6;
-  draw.rect(x, y, span, height, { fill: "#39454a", shadow: cast(1.4) });
-  for (let at = y; at < y + height - 0.8; at += slat)
-    draw.rect(x, at, span, Math.min(slat, y + height - at) - 0.8, { fill: linear("#f2f5f3", "#97a3a7") });
-  draw.rect(x, y, shade, height, { fill: linear("#060b0dc0", "#060b0d00", 90) });
-  draw.rect(x + span - shade, y, shade, height, { fill: linear("#060b0d00", "#060b0dc0", 90) });
-}
-
-type Wave = (at: number) => number;
-interface Register {
-  readonly a: Either | null; readonly b: Either | null; readonly sign: string; readonly alone: boolean; readonly typed: boolean; readonly result: Wave | number | null; readonly fault: string | Off;
-}
-function register({ a, b, sign, alone, typed, result, fault }: Register) {
-  const { amber, mint, red, dim, ripple } = instruments;
-  const glass = instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    p.line(12, rule, right, rule, dim, 1.4);
-    const figure = { x: 58, width: right - 58, size: 18, digits: 10, color: mint };
-    const from = sign.length > 1 ? 72 : 40, wave = (of: Wave, y: number, height: number, weight?: number) => p.wave(of, from, y, right - from, height, mint, weight);
-    const show = (value: Either | null, y: number) => isSound(value) ? wave(ripple(value), y, 25) : p.number(value, { ...figure, y });
-    show(a, first);
-    if (!alone && !typed) show(b, second);
-    const caret = sign === "^";
-    p.text(sign, 12, (alone ? first : second) + (caret ? 11 : 6), amber, caret ? 25 : sign.length > 1 ? 15 : 20, "start");
-    if (fault) p.text(fault, right, total + 5, red, 14, "end", right - 12);
-    else if (typeof result === "function") wave(result, total, 38, 2);
-    else p.number(result, { x: 12, width: right - 12, y: total, size: 28, digits: 10, color: mint });
-    const shut = instruments.travel("shutter", alone ? 32 : 0);
-    if (shut > 0.5) shutter(p, second - 16, shut);
-  });
-  const face = gp.div().sizeFull().relative().child(glass.absolute().inset(0));
-  if (typed && !alone && !isSound(b)) face.child(instruments.inlay("b", b, { width: 154, height: 28, size: 18 }).absolute().left(54).top(second - 14));
-  return ui.fixed(width, height, face);
-}
+const keypad = (now: Op) => canvas(width, 161, p => {
+  for (const [title, group, left] of [["A and B", pairs, 0], ["A only", singles, 108]] as const) {
+    p.show(title, left, 0, 104, 18, { size: 13, color: "quiet" });
+    Object.entries<Operation>(group).forEach(([op, { print }], i) => p.show(print, left + i % 2 * 53, 22 + (i >> 1) * 28, 51, 26, { size: 13, fill: op === now ? "down" : "key", onPress: { op } }));
+  }
+});
 
 export default node({
   name: "Math", accent: "#61e3c2",
@@ -118,15 +90,24 @@ export default node({
   }),
   outputs: () => ({ result: output(kindOf(["a", "b"]), "What comes out of the calculation.") }),
   execute: ({ a, b, op }) => ({ result: b === undefined && !unary(op) ? a : calculate(op, a, b ?? null) }),
-  display(context) {
-    const { ports, config: { op } } = context, { print, sign = print, of }: Operation = operations[op], a = ports.a.value, b = instruments.sample(context, "b") ?? null, alone = unary(op);
-    const result = context.outputs.result, wave = (value: Either | null) => isSound(value) ? instruments.ripple(value) : () => value ?? 0, x = wave(a), y = wave(b);
-    const keys = (label: string, group: Table<Operation>) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
-    return [
-      instruments.mount(register({
-        a, b, sign, alone, typed: !ports.b.connected, result: !isSound(result) ? result : alone || b !== null ? t => of(x(t), y(t)) : x, fault: result === null && context.error,
-      }), { a: first, b: second }, { result: total }),
-      ui.select("op", { groups: [keys("A and B", pairs), keys("A only", singles)] }),
-    ];
+  display({ op, a, b }, { result }) {
+    const { print, sign = print }: Operation = operations[op], alone = unary(op);
+    return plate(
+      canvas(width, height, p => {
+        p.rect(0, 0, width, height, "glass");
+        p.path([[12, rule], [width - 12, rule]], { stroke: "faint", width: 1.4 });
+        const [x, , span] = p.show(sign, 12, (alone ? first : second) - 16, 58, 32, { color: "hand", size: sign.length > 1 ? 15 : 20, align: "start" }).box;
+        const left = alone && isSound(a) ? x + span : 58;
+        p.show(a, left, first - 14, width - left - 12, 28, { size: 18, align: "end" });
+        if (isSound(b)) p.show(b, 58, second - 14, width - 70, 28);
+        else if (!alone) p.show(b, 54, second - 14, 154, 28, { type: "b", size: 18 });
+        const shut = travel("shutter", alone ? 32 : 0);
+        if (shut > 0.5) p.rect(3, second - 16, width - 6, shut, "hole", () => {
+          for (let y = 0; y < shut; y += 8) p.rect(3, second - 16 + y, width - 6, 7.2, ["#f2f5f3", "#97a3a7"]);
+        });
+        p.show(result, 12, rule, width - 24, height - rule, { size: 28, align: "end" });
+      }).ports({ input: "a", at: first / height }).ports({ input: "b", at: second / height }).ports({ output: "result", at: 108 / height }),
+      keypad(op),
+    );
   },
 });

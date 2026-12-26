@@ -1,6 +1,5 @@
 use super::*;
 use crate::editor::{
-    cable::row_of,
     display::Display,
     plan::Tracked,
     plugs::{Want, Whole},
@@ -146,7 +145,7 @@ impl Cast {
         let end = *whole.places(want).first()?;
         let row = row_of(self.snapshot.interfaces.get(&end.node)?, &end.port, input)?;
         let at = *self.positions.get(&end.node)? - *self.positions.get(&self.card)?;
-        Some(at + self.layouts.get(&end.node)?.ports.place(input, row)?)
+        Some(at + self.layouts.get(&end.node)?.ports.seat(input, row)?.at)
     }
 
     pub fn layout(&self, alone: bool) -> &CardLayout {

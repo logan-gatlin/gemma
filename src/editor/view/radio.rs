@@ -202,20 +202,20 @@ impl Editor {
         let canvas = self.worker.snapshot.routes.home(&first.from.node);
         let cards = self.others(canvas, |_| false);
         let mut taken: Vec<_> = cards.iter().map(Spot::room).collect();
-        let mut place = |kind: &str, port: Option<Pos>, way: f32| {
+        let mut place = |kind: &str, port: Berth| {
             let (_, footprint) = self.shape_of(kind, None);
-            let aside = way * (footprint.size.width / 2. + px(ASIDE));
-            let aim = port.unwrap_or_default() + point(aside, px(0.));
+            let half = port.way.ahead(footprint.size.center()).x.abs();
+            let aim = port.out(f32::from(half) + ASIDE).at;
             let seen = Bounds::new(Pos::default(), view).contains(&self.camera.project(aim));
             let at = self.room_near(footprint, &taken, aim, seen.then_some(view));
             taken.push(footprint + at);
             at
         };
-        let at = place(&sender, self.outlet_point(&first.from), 1.);
+        let at = place(&sender, self.socket_seat(&first.from, false));
         let mut ends: Vec<(String, Pos)> = vec![];
         for Connection { to, .. } in &wires {
             if ends.iter().all(|(card, _)| *card != to.node) {
-                let at = place(&receiver, self.anchor_point(to, true), -1.);
+                let at = place(&receiver, self.socket_seat(to, true));
                 ends.push((to.node.clone(), at));
             }
         }

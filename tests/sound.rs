@@ -1,6 +1,6 @@
-use crate::common::{cable, wired};
+use crate::common::graph;
 use gemma::{
-    Endpoint, Engine, Graph, LiveGraph, Progress,
+    Endpoint, Engine, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
 };
 use serde_json::{Value, json};
@@ -119,15 +119,6 @@ struct Lab {
     tick: u32,
 }
 
-fn graph(nodes: Value, wires: &[&str]) -> Graph {
-    let nodes = nodes.as_object().unwrap().iter().map(|(id, node)| {
-        let config = node.get(1).cloned().unwrap_or(json!({}));
-        (id.clone(), json!({"kind": node[0], "settings": config}))
-    });
-    let wires = wires.iter().map(|wire| wire.split_once(" > ").unwrap());
-    wired(nodes.collect(), wires.map(|(from, to)| cable(from, to)))
-}
-
 fn engine(folder: &Path) -> Engine {
     let prelude = include_str!("../src/prelude.ts");
     let budget = Some(Duration::from_secs(1));
@@ -142,9 +133,9 @@ fn engine(folder: &Path) -> Engine {
 }
 
 impl Lab {
-    fn new(nodes: Value, wires: &[&str]) -> Self {
+    fn new(nodes: Value) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let live = engine(folder.path()).live(&graph(nodes, wires)).unwrap();
+        let live = engine(folder.path()).live(&graph(nodes)).unwrap();
         let tick = 0;
         Self { folder, live, tick }
     }
@@ -184,15 +175,13 @@ fn mixed(beat: &Beat) -> Vec<Id> {
 
 #[test]
 fn a_tick_sends_only_what_changed_and_wakes_nothing_downstream() {
-    let mut lab = Lab::new(
-        json!({"ramp": ["ramp"], "tone": ["tone"], "dull": ["dull"], "count": ["count"], "out": ["speaker"]}),
-        &[
-            "ramp.y > tone.hz",
-            "tone.sound > dull.sound",
-            "dull.sound > count.sound",
-            "dull.sound > out.sounds",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "ramp": {"kind": "ramp"},
+        "tone": {"kind": "tone", "inputs": {"hz": "ramp.y"}},
+        "dull": {"kind": "dull", "inputs": {"sound": "tone.sound"}},
+        "count": {"kind": "count", "inputs": {"sound": "dull.sound"}},
+        "out": {"kind": "speaker", "inputs": {"sounds": "dull.sound"}}
+    }));
     let first = lab.step();
     assert_eq!(first.set.len(), 3);
     let tone = ids(&first)[0];
@@ -211,19 +200,23 @@ fn a_tick_sends_only_what_changed_and_wakes_nothing_downstream() {
 
 #[test]
 fn a_voice_follows_its_node_and_its_item_through_edits() {
-    let wires = ["notes.out > hz.note", "hz.sound > out.sounds"];
-    let notes =
-        |to: Value| json!({"notes": ["notes", {"to": to}], "hz": ["hz"], "out": ["speaker"]});
-    let mut lab = Lab::new(notes(json!([["a", 100], ["b", 200]])), &wires);
+    let notes = |to: Value| {
+        json!({
+            "notes": {"kind":"notes", "settings":{"to":to}},
+            "hz": {"kind":"hz", "inputs":{"note":"notes.out"}},
+            "out": {"kind":"speaker", "inputs":{"sounds":"hz.sound"}}
+        })
+    };
+    let mut lab = Lab::new(notes(json!([["a", 100], ["b", 200]])));
     let voices = mixed(&lab.step());
     let [a, b] = voices[..] else {
         panic!("{voices:?}");
     };
 
     let mut edited = notes(json!([["b", 200], ["c", 300], ["a", 110]]));
-    edited["dull"] = json!(["dull"]);
-    edited["low"] = json!(["tone", {"hz": 50}]);
-    lab.live.update(&graph(edited, &wires)).unwrap();
+    edited["dull"] = json!({"kind":"dull"});
+    edited["low"] = json!({"kind":"tone","settings":{"hz":50}});
+    lab.live.update(&graph(edited)).unwrap();
     let beat = lab.step();
     assert_eq!(ids(&beat).len(), 1);
     assert_eq!(beat.turn, [(a, 0, Some(110.))]);
@@ -231,21 +224,23 @@ fn a_voice_follows_its_node_and_its_item_through_edits() {
     assert_eq!(mixed(&beat), [b, ids(&beat)[0], a]);
 
     let fewer = notes(json!([["a", 110]]));
-    lab.live.update(&graph(fewer, &wires)).unwrap();
+    lab.live.update(&graph(fewer)).unwrap();
     assert_eq!(lab.step().drop.len(), 2);
 }
 
 #[test]
 fn a_sound_made_again_under_a_name_keeps_its_voice() {
-    let wires = [
-        "tone.sound > dull.sound",
-        "dull.sound > again.sound",
-        "again.sound > out.sounds",
-    ];
-    let named = |names: Value| json!({"tone": ["tone"], "dull": ["dull"], "again": ["again", {"names": names}], "out": ["speaker"]});
-    let mut lab = Lab::new(named(json!(["a", "b"])), &wires);
+    let named = |names: Value| {
+        json!({
+            "tone": {"kind":"tone"},
+            "dull": {"kind":"dull","inputs":{"sound":"tone.sound"}},
+            "again": {"kind":"again","settings":{"names":names},"inputs":{"sound":"dull.sound"}},
+            "out": {"kind":"speaker","inputs":{"sounds":"again.sound"}}
+        })
+    };
+    let mut lab = Lab::new(named(json!(["a", "b"])));
     let first = mixed(&lab.step());
-    let edited = graph(named(json!(["b", "c"])), &wires);
+    let edited = graph(named(json!(["b", "c"])));
     lab.live.update(&edited).unwrap();
     let beat = lab.step();
     assert_eq!(mixed(&beat)[0], first[1]);
@@ -255,7 +250,9 @@ fn a_sound_made_again_under_a_name_keeps_its_voice() {
 
 #[test]
 fn a_missing_sound_takes_no_level_from_the_others() {
-    let mut lab = Lab::new(json!({"gaps": ["gaps"]}), &[]);
+    let mut lab = Lab::new(json!({
+        "gaps": {"kind": "gaps"}
+    }));
     lab.step();
     lab.look("gaps");
     assert_eq!(lab.live.results()["gaps"]["levels"], json!([1, 0.25]));
@@ -263,11 +260,14 @@ fn a_missing_sound_takes_no_level_from_the_others() {
 
 #[test]
 fn a_voice_that_was_shut_out_stays_the_voice_of_its_node() {
-    let mut lab = Lab::new(json!({}), &[]);
+    let mut lab = Lab::new(json!({}));
     let mut turn = |hz: u32, open: bool| {
-        let nodes = json!({"tone": ["tone", {"hz": hz}], "gate": ["gate", {"open": open}], "out": ["speaker"]});
-        let wires = ["tone.sound > gate.sound", "gate.sound > out.sounds"];
-        lab.live.update(&graph(nodes, &wires)).unwrap();
+        let nodes = json!({
+            "tone": {"kind":"tone","settings":{"hz":hz}},
+            "gate": {"kind":"gate","settings":{"open":open},"inputs":{"sound":"tone.sound"}},
+            "out": {"kind":"speaker","inputs":{"sounds":"gate.sound"}}
+        });
+        lab.live.update(&graph(nodes)).unwrap();
         lab.step()
     };
     turn(100, true);
@@ -279,14 +279,12 @@ fn a_voice_that_was_shut_out_stays_the_voice_of_its_node() {
 
 #[test]
 fn a_node_hears_what_was_played() {
-    let mut lab = Lab::new(
-        json!({"ramp": ["ramp"], "tone": ["tone"], "ear": ["ear"], "out": ["speaker"]}),
-        &[
-            "ramp.y > tone.hz",
-            "tone.sound > ear.sound",
-            "tone.sound > out.sounds",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "ramp": {"kind": "ramp"},
+        "tone": {"kind": "tone", "inputs": {"hz": "ramp.y"}},
+        "ear": {"kind": "ear", "inputs": {"sound": "tone.sound"}},
+        "out": {"kind": "speaker", "inputs": {"sounds": "tone.sound"}}
+    }));
     let mut film = Offline::new(48_000, 120);
     let mut peaks = vec![];
     for _ in 0..12 {
@@ -305,14 +303,12 @@ fn a_node_hears_what_was_played() {
 
 #[test]
 fn a_rehearsal_hears_what_it_plays() {
-    let mut lab = Lab::new(
-        json!({"ramp": ["ramp"], "tone": ["tone"], "ear": ["ear"], "out": ["speaker"]}),
-        &[
-            "ramp.y > tone.hz",
-            "tone.sound > ear.sound",
-            "tone.sound > out.sounds",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "ramp": {"kind": "ramp"},
+        "tone": {"kind": "tone", "inputs": {"hz": "ramp.y"}},
+        "ear": {"kind": "ear", "inputs": {"sound": "tone.sound"}},
+        "out": {"kind": "speaker", "inputs": {"sounds": "tone.sound"}}
+    }));
     let until = Duration::from_millis(200);
     let mut rehearse = || lab.live.rehearse_to(until, None).unwrap();
     while !rehearse().reached {}
@@ -323,10 +319,11 @@ fn a_rehearsal_hears_what_it_plays() {
 
 #[test]
 fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
-    let mut lab = Lab::new(
-        json!({"clip": ["clip"], "ramp": ["ramp"], "out": ["speaker"]}),
-        &["clip.sound > out.sounds"],
-    );
+    let mut lab = Lab::new(json!({
+        "clip": {"kind": "clip"},
+        "ramp": {"kind": "ramp"},
+        "out": {"kind": "speaker", "inputs": {"sounds": "clip.sound"}}
+    }));
     let path = lab.folder.path().join("tune.wav");
     let clip = |beat: Beat| {
         beat.set.into_iter().find_map(|(_, voice, _)| match voice {
@@ -378,12 +375,16 @@ fn a_file_opens_beside_the_ticks_and_again_when_it_changes() {
 
 #[test]
 fn a_file_is_let_go_with_its_last_node() {
-    let mut nodes = json!({"clip": ["clip"], "tone": ["tone"], "out": ["speaker"]});
-    let mut lab = Lab::new(nodes.clone(), &["clip.sound > out.sounds"]);
+    let mut nodes = json!({
+        "clip": {"kind":"clip"}, "tone": {"kind":"tone"},
+        "out": {"kind":"speaker","inputs":{"sounds":"clip.sound"}}
+    });
+    let mut lab = Lab::new(nodes.clone());
     wav(&lab.folder.path().join("tune.wav"), 24_000, count);
     crate::patience::until(|| lab.play().look.is_some());
     nodes.as_object_mut().unwrap().remove("clip");
-    let without = graph(nodes, &["tone.sound > out.sounds"]);
+    nodes["out"]["inputs"]["sounds"] = "tone.sound".into();
+    let without = graph(nodes);
     lab.live.update(&without).unwrap();
     assert_eq!(lab.play().look, None);
 }
@@ -392,10 +393,11 @@ fn a_file_is_let_go_with_its_last_node() {
 fn a_film_holds_the_sound_of_its_files_to_the_sample() {
     let folder = tempfile::tempdir_in("target").unwrap();
     wav(&folder.path().join("tune.wav"), 96_000, count);
-    let graph = graph(
-        json!({"clip": ["clip"], "ear": ["ear"], "out": ["speaker"]}),
-        &["clip.sound > out.sounds", "clip.sound > ear.sound"],
-    );
+    let graph = graph(json!({
+        "clip": {"kind": "clip"},
+        "ear": {"kind": "ear", "inputs": {"sound": "clip.sound"}},
+        "out": {"kind": "speaker", "inputs": {"sounds": "clip.sound"}}
+    }));
     let mut engine = engine(folder.path());
     let mut film = engine.compile(&graph).unwrap();
     let mut sound = vec![];
@@ -436,10 +438,10 @@ fn a_looped_film_never_leaves_its_picture() {
         .arg(folder.path().join("film.mov"))
         .status();
     assert!(made.unwrap().success());
-    let graph = graph(
-        json!({"clip": ["clip", {"path": "film.mov", "loop": true}], "out": ["speaker"]}),
-        &["clip.sound > out.sounds"],
-    );
+    let graph = graph(json!({
+        "clip": {"kind": "clip", "settings": {"path": "film.mov", "loop": true}},
+        "out": {"kind": "speaker", "inputs": {"sounds": "clip.sound"}}
+    }));
     let mut engine = engine(folder.path());
     let mut film = engine.compile(&graph).unwrap();
     film.run_at(Duration::ZERO).unwrap();
@@ -498,7 +500,9 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
     );
     engine.register_at("levels", &source, None).unwrap();
     let mut live = engine
-        .live(&graph(json!({"levels": ["levels"]}), &[]))
+        .live(&graph(json!({
+            "levels": {"kind": "levels"}
+        })))
         .unwrap();
     live.play_to(Duration::ZERO, Duration::ZERO).unwrap();
     live.refresh_at(&["levels".into()], Duration::ZERO).unwrap();

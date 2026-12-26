@@ -5,7 +5,7 @@ use serde_json::{Value, json, value::RawValue};
 use std::{
     collections::{BTreeMap, HashMap, HashSet},
     path::PathBuf,
-    sync::Arc,
+    sync::{Arc, Mutex, Weak},
     time::Duration,
 };
 
@@ -49,6 +49,32 @@ pub(super) struct Samples {
     flowing: Arc<HashSet<Endpoint>>,
     last: u64,
     lost: bool,
+    next: u64,
+    actions: Arc<Mutex<Actions>>,
+}
+
+#[derive(Default)]
+struct Actions {
+    screens: HashMap<u64, (Weak<RawValue>, Value)>,
+    released: Vec<u64>,
+}
+
+#[derive(Default)]
+struct Offered {
+    first: u64,
+    count: u64,
+    actions: Arc<Mutex<Actions>>,
+}
+
+impl Drop for Offered {
+    fn drop(&mut self) {
+        let mut actions = self.actions.lock().unwrap();
+        for key in self.first..self.first + self.count {
+            if !actions.screens.contains_key(&key) {
+                actions.released.push(key);
+            }
+        }
+    }
 }
 
 #[derive(Deserialize)]
@@ -130,6 +156,13 @@ fn decode<T: DeserializeOwned>(response: Response) -> Result<(T, Vec<Vec<u8>>), 
 }
 
 impl Bun {
+    pub fn offered(&self, name: &str) -> Option<Value> {
+        let hand = name.strip_prefix("$gemma.hand ")?;
+        let key = hand.rsplit_once(' ')?.1.parse::<u64>().ok()?;
+        let actions = self.samples.actions.lock().unwrap();
+        actions.screens.get(&key).map(|(_, facts)| facts.clone())
+    }
+
     pub fn snapshot(
         &mut self,
         visible: &[String],
@@ -143,7 +176,26 @@ impl Bun {
         later.retain(|id| !fresh && self.samples.rows.contains_key(id));
         let now: Vec<_> = visible.iter().filter(|id| !later.contains(*id)).collect();
         self.request(&json!(["draw", now, self.picks, whole, self.rooms, asks]))?;
+        let offered = Offered {
+            first: self.samples.next + 1,
+            count: now.len() as u64,
+            actions: self.samples.actions.clone(),
+        };
+        self.samples.next += offered.count;
+        let released = {
+            let mut actions = offered.actions.lock().unwrap();
+            let mut released = std::mem::take(&mut actions.released);
+            actions.screens.retain(|key, (display, _)| {
+                if display.strong_count() == 0 {
+                    released.push(*key);
+                    return false;
+                }
+                true
+            });
+            released
+        };
         let response = self.request(&json!(["snapshot", {
+            "first": offered.first, "released": released,
             "visible": visible, "now": now, "inspect": inspect, "layout": layout, "picks": self.picks,
             "fresh": fresh, "last": self.samples.last, "whole": whole,
         }]))?;
@@ -176,6 +228,7 @@ impl Bun {
             },
             later,
             rows,
+            offered,
             report,
         })
     }
@@ -192,6 +245,7 @@ pub(crate) struct Snapshot {
     flowing: Arc<HashSet<Endpoint>>,
     later: HashSet<String>,
     rows: Vec<(String, Arc<Row>)>,
+    offered: Offered,
     report: Report,
 }
 
@@ -199,9 +253,10 @@ impl Snapshot {
     pub fn compare_ui(self, source: &str) -> Result<(PreviewFrame, PreviewFrame), String> {
         let mut renderer = Presenter::default();
         let old = renderer.render(&self, true)?;
-        let bun = renderer.runtime.as_mut().unwrap();
+        let drawing = renderer.runtime.clone().unwrap();
+        let mut bun = drawing.lock().unwrap();
         bun.install_ui(source)?;
-        let new = renderer.paint(&self, true, None)?;
+        let new = renderer.paint(&self, true, None, &mut bun)?;
         Ok((old, new))
     }
 
@@ -316,6 +371,7 @@ impl Basis {
             flowing: Arc::default(),
             later: HashSet::new(),
             rows: self.rows.into_iter().collect(),
+            offered: Offered::default(),
             report: Report {
                 rows: vec![],
                 media: vec![],
@@ -348,6 +404,7 @@ type PaintedRow<'a> = (&'a str, &'a RawValue, Vec<u64>, bool);
 
 #[derive(Serialize)]
 struct Paint<'a> {
+    first: u64,
     fresh: bool,
     whole: bool,
     tick: &'a RawValue,
@@ -368,6 +425,7 @@ struct Paint<'a> {
 
 #[derive(Deserialize)]
 struct Painted {
+    hands: Vec<(String, u64, f64)>,
     displays: HashMap<String, Arc<RawValue>>,
     parts: Vec<(u32, Arc<RawValue>)>,
     prints: Vec<(u32, Option<u64>)>,
@@ -388,7 +446,7 @@ pub struct Presenter {
     pub held: Vec<String>,
     pub popup: Value,
     pub faces: Arc<Value>,
-    runtime: Option<Bun>,
+    runtime: Option<Arc<Mutex<Bun>>>,
     plan: Option<Arc<Plan>>,
     shown: Option<Shown>,
     disabled: Disabled,
@@ -422,8 +480,9 @@ impl Presenter {
         }
         loop {
             self.prepare(snapshot)?;
-            let result = self.paint(snapshot, whole, ahead);
-            let bun = self.runtime.as_mut().unwrap();
+            let runtime = self.runtime.clone().unwrap();
+            let mut bun = runtime.lock().unwrap();
+            let result = self.paint(snapshot, whole, ahead, &mut bun);
             if !self.disabled.add(&bun.interrupt, &snapshot.plan) {
                 bun.follow()?;
                 return result;
@@ -434,22 +493,25 @@ impl Presenter {
     fn prepare(&mut self, snapshot: &Snapshot) -> Result<(), String> {
         let moved = |bun: &Bun| !Arc::ptr_eq(&bun.session, &snapshot.session);
         let reset = |bun: &Bun| moved(bun) || bun.resets != snapshot.resets;
-        if self.runtime.as_ref().is_some_and(reset) {
+        let current = self.runtime.as_ref().map(|bun| bun.lock().unwrap());
+        if current.as_deref().is_some_and(reset) {
             self.disabled = Disabled::default();
             self.plan = None;
             self.shown = None;
         }
-        if self.runtime.as_ref().is_none_or(|bun| {
+        let restart = current.as_deref().is_none_or(|bun| {
             moved(bun)
                 || bun.setup.len() > snapshot.setup.len()
                 || bun.interrupt.0.0.lock().unwrap().broken
-        }) {
+        });
+        drop(current);
+        if restart {
             let interrupt = Interrupt::default();
             snapshot.session.joins(&interrupt);
             if let Some(budget) = snapshot.budget {
                 interrupt.watch(budget);
             }
-            self.runtime = Some(Bun {
+            self.runtime = Some(Arc::new(Mutex::new(Bun {
                 root: snapshot.root.clone(),
                 scripts: snapshot.scripts.clone(),
                 prelude: String::new(),
@@ -470,11 +532,11 @@ impl Presenter {
                 restarted: false,
                 starts: 0,
                 core: String::new(),
-            });
+            })));
             self.plan = None;
             self.shown = None;
         }
-        let bun = self.runtime.as_mut().unwrap();
+        let mut bun = self.runtime.as_ref().unwrap().lock().unwrap();
         if bun.pipes.is_none()
             && let Err(error) = bun.spawn()
         {
@@ -523,6 +585,7 @@ impl Presenter {
         snapshot: &Snapshot,
         whole: bool,
         ahead: Option<&Ahead>,
+        bun: &mut Bun,
     ) -> Result<PreviewFrame, String> {
         let crowded = |shown: &Shown| crowded(&shown.rows, snapshot.rows.iter().map(|(id, _)| id));
         let previous = self.shown.take().filter(|shown| !whole && !crowded(shown));
@@ -560,6 +623,7 @@ impl Presenter {
             steps: Vec::new(),
         };
         let mut paint = Paint {
+            first: snapshot.offered.first,
             fresh,
             whole,
             tick: &report.tick,
@@ -580,7 +644,6 @@ impl Presenter {
             media: vec![],
             ahead,
         };
-        let bun = self.runtime.as_mut().unwrap();
         let (mut animate, mut transitioning, mut settling) = (false, false, false);
         let (mut asks, mut waits) = (Vec::new(), false);
         let shows_clock = loop {
@@ -607,6 +670,24 @@ impl Presenter {
             asks.extend(painted.asks);
             waits |= painted.waits;
             looked.extend(painted.displays.keys().map(|id| (id.clone(), true)));
+            if !painted.hands.is_empty() {
+                let mut actions = snapshot.offered.actions.lock().unwrap();
+                for (id, key, now) in painted.hands {
+                    if let Some(display) = painted.displays.get(&id) {
+                        let facts = json!({
+                            "now": now,
+                            "still": !self.motion,
+                            "windows": self.windows,
+                            "pulled": self.held.contains(&id),
+                            "opened": self.popup.get("key").filter(|_| self.popup["node"] == id),
+                            "asked": self.faces.get(&id),
+                        });
+                        actions
+                            .screens
+                            .insert(key, (Arc::downgrade(display), facts));
+                    }
+                }
+            }
             shown.displays.extend(painted.displays);
             if !painted.parts.is_empty() || !painted.dropped.is_empty() {
                 let parts = Arc::make_mut(&mut shown.parts);

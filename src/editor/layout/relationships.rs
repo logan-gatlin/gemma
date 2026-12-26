@@ -119,7 +119,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
         .await
         .unwrap();
     let mut live = engine.live(&Default::default()).unwrap();
-    let (spec, display) = live.template("unfamiliar").unwrap();
+    let (spec, display) = live.template("unfamiliar", &[]).unwrap();
     let display: Display = serde_json::from_value(display).unwrap();
     assert_eq!(display.error, None);
     let card = CardLayout::measured(&spec, &display.widgets, "", &width);

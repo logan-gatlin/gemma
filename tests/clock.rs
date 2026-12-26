@@ -1,14 +1,14 @@
 use crate::{patience::until, shown::look};
 use std::time::{Duration, SystemTime};
 
-use crate::common::{library_node, wire, wired};
+use crate::common::library_node;
 use gemma::{Engine, Graph, LiveGraph, Presenter, Values};
 use serde_json::{Value, json};
 
-fn graph(hz: u64, nodes: Value, wires: &[[&str; 4]]) -> Graph {
+fn graph(hz: u64, nodes: Value) -> Graph {
     Graph {
         ticks: hz as u32,
-        ..wired(nodes, wires.iter().copied().map(wire))
+        ..crate::common::graph(nodes)
     }
 }
 
@@ -40,7 +40,7 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     engine.register("ticking", reader(true)).await.unwrap();
     let nodes = json!({"a":{"kind":"pure"},"b":{"kind":"pure"},"c":{"kind":"ticking"}});
     for hz in [1, 3, 24, 60, 144, 1000, 1024, 44_100, 1_000_000] {
-        let g = graph(hz, nodes.clone(), &[]);
+        let g = graph(hz, nodes.clone());
         let mut plan = engine.compile(&g).unwrap();
         for tick in [0, 1, 39, 1001, 7] {
             let [start, next] = [tick, tick + 1].map(|t: u64| (t * 1_000_000_000).div_ceil(hz));
@@ -61,7 +61,7 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
 async fn one_millisecond_steps_never_show_a_fraction() {
     let mut engine = Engine::new().unwrap();
     engine.register("pure", reader(false)).await.unwrap();
-    let g = graph(1000, json!({"n":{"kind":"pure"}}), &[]);
+    let g = graph(1000, json!({"n":{"kind":"pure"}}));
     let mut plan = engine.compile(&g).unwrap();
     for (ns, expected) in [
         (39_000_000, "39"),
@@ -92,7 +92,7 @@ async fn one_millisecond_steps_never_show_a_fraction() {
         )
         .await
         .unwrap();
-    let g = graph(1000, json!({"n":{"kind":"watch"}}), &[]);
+    let g = graph(1000, json!({"n":{"kind":"watch"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(20)).unwrap();
     assert_eq!(sample["n"]["ticks"], 20_000);
@@ -117,7 +117,7 @@ async fn dates_follow_the_film_across_seeks_and_the_wall_when_live() {
         )
         .await
         .unwrap();
-    let g = graph(60, json!({"n":{"kind":"clocks"}}), &[]);
+    let g = graph(60, json!({"n":{"kind":"clocks"}}));
     let wall = || {
         let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         since.unwrap().as_millis() as u64
@@ -185,7 +185,7 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
         )
         .await
         .unwrap();
-    let g = graph(1000, json!({"n":{"kind":"dates"}}), &[]);
+    let g = graph(1000, json!({"n":{"kind":"dates"}}));
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(1)).unwrap();
     assert_eq!(sample["n"]["failed"], "");
@@ -232,11 +232,10 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
         1000,
         json!({
             "lever":{"kind":"fixed","settings":{"value":false}},
-            "n":{"kind":"sometimes"},
-            "after":{"kind":"after"},
+            "n":{"kind":"sometimes","inputs":{"on":"lever.value"}},
+            "after":{"kind":"after","inputs":{"x":"n.now"}},
             "still":{"kind":"still"}
         }),
-        &[["lever", "value", "n", "on"], ["n", "now", "after", "x"]],
     );
     let ids = ["n", "after", "still"].map(str::to_owned);
     let mut live = engine.live(&g).unwrap();
@@ -286,7 +285,7 @@ async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick(
         )
         .await
         .unwrap();
-    let g = graph(1000, json!({"n":{"kind":"source"}}), &[]);
+    let g = graph(1000, json!({"n":{"kind":"source"}}));
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     for ms in 0..6 {
@@ -312,7 +311,7 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         (1000, "39 39"),
     ] {
         let nodes = json!({"n":{"kind":"face"},"run":{"kind":"now"}});
-        let mut live = engine.live(&graph(hz, nodes, &[])).unwrap();
+        let mut live = engine.live(&graph(hz, nodes)).unwrap();
         let mut presenter = Presenter::default();
         let shown = |display: &Value| {
             display["widgets"][0]["root"]["text"]
@@ -342,11 +341,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
         .register("fixed", library_node("fixed"))
         .await
         .unwrap();
-    let mut g = graph(
-        1000,
-        json!({"n":{"kind":"fixed"},"face":{"kind":"face"}}),
-        &[],
-    );
+    let mut g = graph(1000, json!({"n":{"kind":"fixed"},"face":{"kind":"face"}}));
     let mut live = engine.live(&g).unwrap();
     let mut presenter = Presenter::default();
     let mut draw = |live: &mut LiveGraph, ids: &[&str]| {
@@ -423,11 +418,7 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
     for hz in [60, 1000] {
         let mut engine = Engine::new().unwrap();
         oscillators(&mut engine).await;
-        let mut g = graph(
-            hz,
-            json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}),
-            &[],
-        );
+        let mut g = graph(hz, json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}));
         let at = |tick: u64| Duration::from_secs_f64(tick as f64 / hz as f64);
         let mut live = engine.live(&g).unwrap();
         let mut play = |live: &mut LiveGraph, run: &dyn Fn(&mut LiveGraph, u64)| {
@@ -469,11 +460,7 @@ async fn seeking_in_any_order_gives_what_playback_gave() {
     let mut engine = Engine::new().unwrap();
     oscillators(&mut engine).await;
     for hz in [50, 60, 1000, 48_000] {
-        let g = graph(
-            hz,
-            json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}),
-            &[],
-        );
+        let g = graph(hz, json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}));
         let mut plan = engine.compile(&g).unwrap();
         let played: Vec<_> = (0..=40).map(|_| plan.run().unwrap()).collect();
         for tick in [40, 3, 17, 0, 39, 40, 1] {
@@ -496,7 +483,7 @@ async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
             execute: () => ({seen: [...new Set([...born, ...declared])].join() + "/" + performance.now()}),
         }"#;
     engine.register("first", source).await.unwrap();
-    let mut g = graph(1000, json!({"n":{"kind":"first"}}), &[]);
+    let mut g = graph(1000, json!({"n":{"kind":"first"}}));
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     live.refresh_at(&ids, Duration::from_millis(500)).unwrap();
@@ -540,10 +527,9 @@ async fn a_live_connection_follows_the_wall_and_no_other_node_does() {
     let g = graph(
         1000,
         json!({
-            "device":{"kind":"device"},
+            "device":{"kind":"device","inputs":{"n":"n.now"}},
             "n":{"kind":"reader"}
         }),
-        &[["n", "now", "device", "n"]],
     );
     let began = now();
     let mut live = engine.live(&g).unwrap();
@@ -618,7 +604,6 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     let g = graph(
         1000,
         json!({"waits":{"kind":"waits"},"times":{"kind":"times"}}),
-        &[],
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["waits", "times"].map(str::to_owned);

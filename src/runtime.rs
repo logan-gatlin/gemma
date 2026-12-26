@@ -76,6 +76,13 @@ enum Pass {
     Feedback,
 }
 
+#[derive(Clone, Debug, Default, Deserialize, PartialEq)]
+pub struct Deed {
+    pub values: Values,
+    #[serde(default)]
+    pub free: Vec<String>,
+}
+
 #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
 pub struct Metadata {
     pub name: String,
@@ -1128,6 +1135,8 @@ struct Frame {
 
 #[derive(serde::Deserialize)]
 pub struct DisplayFrame {
+    #[serde(skip)]
+    _sources: Vec<Arc<serde_json::value::RawValue>>,
     pub flowing: std::collections::HashSet<Endpoint>,
     pub displays: BTreeMap<String, serde_json::Value>,
     pub sample: Option<String>,
@@ -1141,10 +1150,11 @@ impl TryFrom<crate::PreviewFrame> for DisplayFrame {
     fn try_from(frame: crate::PreviewFrame) -> Result<Self, Error> {
         let displays = frame
             .displays
-            .into_iter()
-            .map(|(id, display)| Ok((id, serde_json::from_str(display.get())?)))
+            .iter()
+            .map(|(id, display)| Ok((id.clone(), serde_json::from_str(display.get())?)))
             .collect::<Result<_, serde_json::Error>>()?;
         Ok(Self {
+            _sources: frame.displays.into_values().collect(),
             flowing: std::sync::Arc::unwrap_or_clone(frame.flowing),
             displays,
             sample: frame.sample,
@@ -1179,12 +1189,10 @@ impl LiveGraph {
         id: &str,
         name: &str,
         event: &serde_json::Value,
-    ) -> Result<Values, Error> {
-        let value = self
-            .engine
-            .request(json!(["uiAction", id, name, event]))
-            .map_err(Error::Execution)?;
-        decode(value)
+    ) -> Result<Deed, Error> {
+        let offered = self.engine.runtime.offered(name);
+        let request = json!(["uiAction", id, name, event, offered]);
+        decode(self.engine.request(request).map_err(Error::Execution)?)
     }
 
     pub fn let_go(&mut self) {
@@ -1273,14 +1281,20 @@ impl LiveGraph {
         self.engine.resolve(kind, config)
     }
 
-    pub fn template(&mut self, kind: &str) -> Result<(Interface, serde_json::Value), Error> {
+    pub fn template(
+        &mut self,
+        kind: &str,
+        places: &[[f32; 2]],
+    ) -> Result<(Interface, serde_json::Value), Error> {
         let defaults = Values::new();
         let interface = self.engine.resolve(kind, &defaults)?;
         let step = json!({
             "id": kind, "kind": kind, "sources": {},
             "actual": interface.inputs, "typed": {}, "interface": interface,
         });
-        let request = json!(["preview", [step]]);
+        let sized = |[width, height]: &[f32; 2]| json!({ "width": width, "height": height });
+        let places: Vec<_> = places.iter().map(sized).collect();
+        let request = json!(["preview", [step], { "places": places }]);
         let mut displays: BTreeMap<String, _> = self.engine.resolve_request(kind, kind, request)?;
         let display = displays.remove(kind).unwrap_or_default();
         Ok((interface, display))

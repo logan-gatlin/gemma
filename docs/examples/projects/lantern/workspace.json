@@ -1,6 +1,6 @@
 {
   "panel": [
-    { "controls": { "color.opacity": [0, 0, 2, 8] } },
+    { "controls": { "color.hue": [0, 0, 2, 8] } },
     {
       "name": "Lamp",
       "title": [2, 0, 2, 1],

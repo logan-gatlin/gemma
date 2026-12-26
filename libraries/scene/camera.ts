@@ -1,23 +1,20 @@
-import { gp, input, instruments, node, number, output, transform, ui, union, vector, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
-import { clamp, keysOf, vectors } from "@gemma/core/internal.ts";
-import { squareRule, steady, type Scaled } from "@gemma/graphics/board.ts";
-import { crop } from "./clipping.ts";
-import { box, finder, finderSize } from "./panels.ts";
-import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand, type Camera } from "./view.ts";
+import { gp, input, node, number, output, setting, transform, typeOf, union, vector, optional, type Numbers, type Pull, type Sets, type Transform, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, vectors } from "@gemma/core/internal.ts";
+import { canvas, field, moved, plate, roundUp, steady, travel, words, column, type Pen } from "@gemma/ui";
+import { squareRule } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
+import { finder, height as glass, width } from "./finder.ts";
+import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand, type Camera } from "./view.ts";
 
 type Key = "position" | "target";
 type View = ValueOf<typeof lensShape>;
 interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens?: View | null }
 type Settings = ReturnType<typeof settingsOf>;
-interface Drag extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: Given; readonly inputs: { readonly orbit?: number | null }; readonly connected: readonly string[]; readonly data: { readonly square: number } }
 const { dot, minus, unit } = vectors;
 const pair = ([a, b]: Numbers): Vector2 => [a, b];
-const places = ["position", "target"] as const, plain: View = { projection: lenses[0], angle: optics.angle, height: optics.height, frame: pair(optics.frame), clip: pair(optics.clip) };
-const { width, height: glass } = finderSize;
-const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5;
-const titles = { position: "Position", target: "Target" } as const, jacks = { position: 18, target: 18 + instruments.jack };
-const rods = { position: heights + 18, target: heights + 48 }, grip = 28, origo: Vector3 = [0, 0, 0];
+const plain: View = { projection: lenses[0], angle: optics.angle, height: optics.height, frame: pair(optics.frame), clip: pair(optics.clip) };
+const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5, origo: Vector3 = [0, 0, 0];
+const jacks = { position: 18, target: 65 }, rods = { position: heights + 18, target: heights + 48 };
 
 function settingsOf(inputs: Given, connected: readonly string[]) {
   const { position: given, orbit, target: middle } = inputs, pose = given && "origin" in given ? given : null, place = given && "origin" in given ? given.origin : given;
@@ -46,140 +43,94 @@ const tidy = (place: Vector3, square: number) => {
   return three(i => Number((Math.round(place[i] / snap) * snap).toPrecision(10)));
 };
 
-function slide({ start, inputs, connected, dx, dy, moved, data: { square } }: Drag, key: Key, along: readonly number[]) {
-  const from = start[key];
-  if (!dx && !dy || !from || "origin" in from) return {};
-  const { orbit, target } = start, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
-  const place: [number, number, number] = [...spins ? turned(from, orbit ?? 0, target) : from];
-  for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
-  const put = spins ? tidy(turned(place, -(inputs.orbit ?? orbit ?? 0), target), square) : place;
-  return key === "position" ? { position: put } : { target: put };
+const free = (place: Given["position"]): place is Vector3 => !!place && !("origin" in place);
+function slide({ position, target, orbit }: Given, key: Key, along: readonly number[], square: number): Sets {
+  return { [key]({ dx, dy }: Pull) {
+    const from = key === "position" ? position : target, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && !!orbit;
+    if (!dx && !dy || !free(from)) return;
+    const place: [number, number, number] = [...spins ? turned(from, orbit, target) : from];
+    for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
+    return spins ? tidy(turned(place, -orbit, target), square) : place;
+  } };
 }
 
-function orbit({ start, inputs, connected, dx, dy }: Omit<Drag, "data">) {
-  const { position, target, up } = settingsOf(start, connected);
-  if (!dx && !dy || !position || !target) return {};
-  const offset = minus(position, target), distance = Math.hypot(...offset);
-  const level = aim(origo, up, [0, 0, -1]);
-  if (!distance || !level) return {};
-  const { right, up: ahead } = level;
-  const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI / width;
-  const limit = 89.5 * Math.PI / 180;
-  const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2 / glass, -limit, limit);
-  const flat = distance * Math.cos(height);
-  const place = three(i =>
-    target[i] + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i]);
-  return { position: tidy(turned(place, -(inputs.orbit ?? start.orbit ?? 0), target), distance / 10) };
+function around({ position, target, up, orbit }: Settings): Sets {
+  return { position({ dx, dy }) {
+    if (!dx && !dy || !position || !target) return;
+    const offset = minus(position, target), distance = Math.hypot(...offset), level = aim(origo, up, [0, 0, -1]);
+    if (!distance || !level) return;
+    const { right, up: ahead } = level, limit = 89.5 * Math.PI / 180;
+    const azimuth = Math.atan2(dot(offset, right), dot(offset, ahead)) - dx * Math.PI / width;
+    const height = clamp(Math.asin(clamp(dot(offset, up) / distance, -1, 1)) + dy * Math.PI / 2 / glass, -limit, limit), flat = distance * Math.cos(height);
+    const place = three(i => target[i] + flat * (Math.sin(azimuth) * right[i] + Math.cos(azimuth) * ahead[i]) + distance * Math.sin(height) * up[i]);
+    return tidy(turned(place, -(orbit ?? 0), target), distance / 10);
+  } };
 }
 
-function body(p: Tools, x: number, y: number, heading: Vector2, driven: boolean) {
-  const turn = (ahead: number, side: number): Vector2 => [
-    x + heading[0] * ahead - heading[1] * side, y + heading[1] * ahead + heading[0] * side,
-  ];
-  const slab = (a: number, b: number, w: number) => gp.trail([turn(a, -w), turn(b, -w), turn(b, w), turn(a, w)], true);
-  if (driven) {
-    p.driven(slab(4, 13, 4.5));
-    p.driven(slab(-8, 4.5, 8));
-    return p.draw.circle(...turn(-1.5, 0), 2.6, { fill: instruments.mint });
-  }
-  y += 1.6;
-  p.draw.path(slab(-7.6, 10, 5) + slab(-7.6, 5, 7), { fill: "#0b101360" });
-  y -= 1.6;
-  p.draw.path(slab(4, 13, 4.5), { fill: "#30383b", stroke: "#0c1012", strokeWidth: 1.4 });
-  p.draw.path(slab(-8, 4.5, 8), { fill: "#41494c", stroke: "#0c1012", strokeWidth: 1.6 });
-  for (const a of [7, 9, 11]) p.line(...turn(a, -4), ...turn(a, 4), "#909da0", 0.9);
-  p.line(...turn(13, -4), ...turn(13, 4), instruments.ivory, 1.6);
-  p.draw.circle(...turn(-1.5, 0), 2.6, { fill: "#8f999c" });
+function body(p: Pen, [x, y]: Vector2, [ahead, aside]: Vector2, onDrag: Sets) {
+  const slab = (a: number, b: number, w: number) => gp.trail([[a, -w], [b, -w], [b, w], [a, w]].map(([far, side]): Vector2 => [x + ahead * far - aside * side, y + aside * far + ahead * side]), true);
+  p.path(slab(4, 13, 4.5), { fill: "handle", lift: 1.6, onDrag, cursor: "grab" });
+  p.path(slab(-8, 4.5, 8), { fill: "handle", lift: 1.6, onDrag, cursor: "grab" });
+  p.path(slab(12.4, 13.6, 4), "bright");
+  p.circle(x - 1.5 * ahead, y - 1.5 * aside, 2.6, "quiet");
 }
+const plus = ([x, y]: Vector2, r: number) => `M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`;
 
-function puck(p: Tools, x: number, y: number, driven: boolean) {
-  const ink = p.bead(x, y, 9, driven);
-  if (!driven) p.draw.circle(x, y, 5.6, { fill: "#fbf9ef", stroke: "#0c1012", strokeWidth: 0.8 });
-  p.plus(x, y, driven ? ink : instruments.axisInk[0], 4);
-}
-
-function rider(p: Tools, x: number, y: number, key: Key, driven: boolean) {
-  const { draw, line } = p, ink = p.handle(x - 13, y - 7, 26, 14, 3, driven);
-  line(x - 10.5, y, x - 6, y, ink, 1.4);
-  line(x + 6, y, x + 10.5, y, ink, 1.4);
-  if (key === "position") draw.circle(x, y, 3.2, { stroke: ink, strokeWidth: 1.4 });
-  else p.plus(x, y, ink, 3.4);
-}
-
-function table(settings: Settings, camera: Camera | null, face: Scaled, connected: readonly string[]) {
-  const { square, shown, squares } = steady(face, instruments.ruling(face.config.square, needed(settings.position, settings.oriented ? null : settings.target))), scale = pitch / shown, center = [plan / 2, half], end = reach * pitch;
-  const px = (n: number) => gp.round(clamp(n * scale, -end, end));
-  const sheet = instruments.face(width, board, p => {
-    const { draw, path, text, line } = p;
-    for (const [x, w, columns] of [[0, plan, true], [heights, rail, false]] as const) {
-      p.opening(x, 0, w, board, { fill: "#f6f3e6" });
-      let grid = "";
-      for (let i = 1; i < center[0] / pitch; i++) for (const side of [-i, i]) {
-        if (i < half / pitch) grid += `M${x + 1.5} ${half + side * pitch}h${w - 3}`;
-        if (columns) grid += `M${center[0] + side * pitch} 1.5v${board - 3}`;
-      }
-      path(grid, "#b9cbc6", 0.8);
-    }
-    const [x, y, z] = instruments.axisInk;
-    line(2, half, plan - 2, half, x, 1.2);
-    line(center[0], 2, center[0], board - 2, z, 1.2);
-    line(heights + 2, half, width - 2, half, y, 1.2);
-    text("X", plan - 9, half - 5, x, 12);
-    text("Z", center[0] + 8, board - 6, z, 12);
-    text("Y", heights + rail / 2, 15, y, 12);
+function table(p: Pen, given: Given, settings: Settings, camera: Camera | null | undefined, square: number) {
+  const least = needed(settings.position, settings.oriented ? null : settings.target), fresh = roundUp(Math.max(square, least)), held = steady(fresh, old => old >= fresh);
+  const scale = pitch / travel("square", held), center: Vector2 = [plan / 2, half], end = reach * pitch, px = (n: number) => gp.round(clamp(n * scale, -end, end));
+  p.rect(0, 0, plan, board, "paper", () => {
+    let grid = "";
+    for (let x = center[0] % pitch; x < plan; x += pitch) grid += `M${x} 1.5v${board - 3}`;
+    for (let i = -reach; i <= reach; i++) grid += `M1.5 ${half + i * pitch}h${plan - 3}`;
+    p.path(grid, { stroke: "#b9cbc6", width: 0.8 });
+    p.path([[2, half], [plan - 2, half]], { stroke: "x", width: 1.2 });
+    p.path([[center[0], 2], [center[0], board - 2]], { stroke: "z", width: 1.2 });
+    p.show("X", plan - 9, half - 10, undefined, undefined, { color: "x", size: 12 });
+    p.show("Z", center[0] + 8, board - 10, undefined, undefined, { color: "z", size: 12 });
     if (camera) {
-      const { eye, right, forward, distance, height, frame, angle } = camera;
-      const depth = settings.oriented ? Math.min(camera.far, 20 * square) : distance;
-      const wide = height * frame[0] / frame[1] / 2 * (angle ? depth / distance : 1);
-      const on = (depth: number, side: number, i: number) => (eye[i] + forward[i] * depth + right[i] * side) * scale;
-      const at = (depth: number, side: number): Vector2 => [center[0] + on(depth, side, 0), center[1] + on(depth, side, 2)];
-      const start = angle ? 0 : wide;
-      const field = crop([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], box(2, 2, plan - 4, board - 4));
-      if (field.length > 2) draw.path(gp.trail(field, true), { fill: "#23877330", stroke: "#237a68", strokeWidth: 1.2 });
+      const { eye, right, forward, distance, height, frame, angle } = camera, depth = settings.oriented ? Math.min(camera.far, 20 * held) : distance;
+      const wide = height * frame[0] / frame[1] / 2 * (angle ? depth / distance : 1), start = angle ? 0 : wide;
+      const at = (depth: number, side: number) => [0, 2].map((i, axis) => center[axis] + (eye[i] + forward[i] * depth + right[i] * side) * scale) as unknown as Vector2;
+      p.path(gp.trail([at(0, -start), at(depth, -wide), at(depth, wide), at(0, start)], true), { fill: "#23877330", stroke: "#237a68", width: 1.2 });
     }
-    for (let i = -reach; i <= reach; i++) {
-      const y = half + i * pitch, span = i % reach ? 2 : 4;
-      line(heights + 3, y, heights + 3 + span, y, "#526763", 1);
-      line(width - 3, y, width - 3 - span, y, "#526763", 1);
-    }
-    path(`M${plan - 9 - pitch} ${board - 15}v6h${pitch}v-6`, instruments.legend, 1.5);
-    text(instruments.markText(square), plan - 9, board - 19, instruments.legend, 12, "end");
-    for (const at of Object.values(rods)) p.rod(at, 6, at, board - 6, 4);
-    for (const [x, w] of [[0, plan], [heights, rail]]) p.lip(x, 0, w, board);
+    p.path(`M${plan - 9 - pitch} ${board - 15}v6h${pitch}v-6`, { stroke: "quiet", width: 1.5 });
+    p.show(words(held), plan - 9, board - 24, undefined, undefined, { color: "quiet", size: 12, align: "end" });
   });
-  const panel = gp.div().sizeFull().relative().child(sheet);
-  const handle = (x: number, y: number, key: Key, action: string, paint: (p: Tools, middle: number, driven: boolean) => void) => {
-    const free = !connected.includes(key), part = instruments.face(grip + 8, grip + 8, p => paint(p, grip / 2 + 4, !free))
-      .absolute().left(-4).top(-4).size(grip + 8);
-    panel.child(instruments.grip([x, y], free && action, { square }, grip).child(part));
-  };
+  p.rect(heights, 0, rail, board, "paper");
+  for (let i = -reach; i <= reach; i++) for (const [x, way] of [[heights + 3, 1], [width - 3, -1]])
+    p.path(`M${x} ${half + i * pitch}h${way * (i % reach ? 2 : 4)}`, { stroke: "quiet" });
+  p.path([[heights + 2, half], [width - 2, half]], { stroke: "y", width: 1.2 });
+  p.show("Y", heights + rail / 2, 11, undefined, undefined, { color: "y", size: 12 });
+  for (const x of Object.values(rods)) p.path([[x, 8], [x, board - 8]], { stroke: "steel", width: 4 });
+
   const flat = camera ? Math.hypot(camera.forward[0], camera.forward[2]) : 0;
   const heading: Vector2 = !camera ? [0, -1] : flat > 1e-6 ? [camera.forward[0] / flat, camera.forward[2] / flat] : [camera.up[0], camera.up[2]];
-  for (const key of [...places].reverse()) {
-    const place = key === "target" ? settings.middle : settings[key];
-    if (!place || (settings.oriented && key === "target" && !settings.orbit)) continue;
-    const name = titles[key];
-    handle(center[0] + px(place[0]), center[1] + px(place[2]), key, "move" + name,
-      (p, c, driven) => key === "position" ? body(p, c, c, heading, driven) : puck(p, c, c, driven));
-    handle(rods[key], half - px(place[1]), key, "raise" + name, (p, c, driven) => rider(p, c, c, key, driven));
+  for (const key of ["target", "position"] as const) {
+    const place = key === "target" ? settings.middle : settings.position;
+    if (!place || settings.oriented && key === "target" && !settings.orbit) continue;
+    const spot: Vector2 = [center[0] + px(place[0]), center[1] + px(place[2])], x = rods[key], y = half - px(place[1]), onDrag = slide(given, key, [0, 2], held);
+    if (key === "position") body(p, spot, heading, onDrag);
+    else p.circle(...spot, 9, { fill: "handle", cursor: "grab", onDrag }, () => p.path(plus(spot, 4), { stroke: "x", width: 1.6 }));
+    p.rect(x - 13, y - 7, 26, 14, { fill: "handle", radius: 3, cursor: "ns-resize", onDrag: slide(given, key, [1], held) }, () => {
+      p.path(`M${x - 10.5} ${y}h4.5M${x + 6} ${y}h4.5`, { stroke: "bright", width: 1.4 });
+      if (key === "position") p.circle(x, y, 3.2, { stroke: "bright", width: 1.4 });
+      else p.path(plus([x, y], 3.4), { stroke: "bright", width: 1.4 });
+    });
   }
-  panel.child(instruments.zoomBed(square, squares).left(5).top(5));
-  const slot = ui.fixed(width, board, panel);
-  return Object.entries(jacks).reduce<Press>((part, [key, y]) => ui.ports(part, { input: key, at: y / board }), slot);
+  const zoom = (x: number, sign: string, next: number, works: boolean) => p.rect(x, 5, 26, 24, { fill: "key", onPress: works && { square: next } }, () => p.show(sign, x, 5, 26, 24, { size: 18 }));
+  zoom(5, "−", roundUp(held * 1.5), true);
+  zoom(33, "+", roundUp(held / 2.5), roundUp(held / 2.5) >= least);
 }
 
-function readout(settings: Settings) {
-  const { position, target } = settings;
-  const distance = position && target ? Math.hypot(...minus(position, target)) : null;
-  const display = instruments.face(width, 34, p => {
-    const { low, mint } = instruments, { lens } = settings, flat = lens?.projection !== "Perspective", size = !lens || lensFault({ ...lens, lens: lens.projection }) ? null : flat ? lens.height : lens.angle;
-    p.well(0, 0, width, 34);
-    p.number(size, { x: 12, y: 17, width: 90, align: "start", size: 14, digits: 5, ...(size === null ? {} : flat ? { label: "Ortho" } : { unit: "°" }) });
-    if (settings.oriented) return p.text("Free aim", width - 12, 22, mint, 14, "end", 82);
-    p.text("To target", width - 158, 22, low, 12, "start");
-    p.number(distance, { x: width - 94, y: 17, width: 82, size: 14, digits: 5 });
-  });
-  return ui.ports(ui.fixed(width, 34, display), { input: "lens" });
+function readout(p: Pen, { position, target, lens, oriented }: Settings) {
+  const flat = lens?.projection !== "Perspective", size = !lens || lensFault({ ...lens, lens: lens.projection }) ? null : flat ? lens.height : lens.angle;
+  p.rect(0, 0, width, 34, "glass");
+  if (flat && size !== null) p.show("Ortho", 12, 0, 40, 34, { size: 12, color: "quiet", align: "start" });
+  p.show(size, flat && size !== null ? 54 : 12, 0, 70, 34, { size: 14, align: "start", unit: flat ? undefined : "°" });
+  if (oriented) return void p.show("Free aim", width - 94, 0, 82, 34, { align: "end", color: "cable" });
+  p.show("To target", width - 158, 0, 60, 34, { size: 12, color: "quiet", align: "start" });
+  p.show(position && target ? Math.hypot(...minus(position, target)) : null, width - 94, 0, 82, 34, { size: 14, align: "end" });
 }
 
 export default node({
@@ -191,7 +142,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
-  types: {} as { data: Record<`${"move" | "raise"}${typeof titles[Key]}`, Drag["data"]> },
   settings: { square: setting(number(), 200, "", { check: squareRule }) },
   inputs: {
     position: input(union(vector(3), transform(3)), three(i => stand.position[i]), "Where the camera stands, or a transform for it to follow."),
@@ -201,34 +151,23 @@ export default node({
   },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute(given) {
-    const settings = settingsOf(given, keysOf(given).filter(name => typeOf(name))), { position, target, lens } = settings;
+    const settings = settingsOf(given, ["target", "lens"].filter(name => typeOf(name))), { position, target, lens } = settings;
     return position && target && lens ? { camera: framed(settings, position, target, lens) } : null;
   },
-  actions: {
-    orbit: event => orbit(event),
-    movePosition: event => slide(event, "position", [0, 2]), raisePosition: event => slide(event, "position", [1]),
-    moveTarget: event => slide(event, "target", [0, 2]), raiseTarget: event => slide(event, "target", [1]),
-  },
-  display(context) {
-    const { ports, error } = context, connected = keysOf(ports).filter(key => ports[key].connected);
-    const settings = settingsOf({ ...instruments.samples(context, keysOf(ports)), lens: ports.lens.connected ? ports.lens.value : undefined }, connected);
-    const camera = context.outputs.camera, driven = connected.includes("position");
-
-    const view = instruments.face(width, glass, p => {
-      const tools = finder(p, camera, { width, height: glass });
-      if (!tools) return error ? instruments.complain(p, error) : undefined;
-      const [x, y] = [width / 2, glass / 2], { target } = settings, ink = driven ? instruments.mint : instruments.amber;
-      const plumb = !settings.oriented && !!target?.[1] && tools.sight(target, [target[0], 0, target[2]]);
-      if (plumb) p.line(...plumb[0], ...plumb[1], ink + "90", 1.2);
-      p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, ink, 1.6);
-    });
-    return [
-      ui.column([
-        ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"), { follows: true })), { output: "camera" }),
-        readout(settings),
-        table(settings, camera, context, connected),
-        ui.number("orbit", { step: 1 }),
-      ], { gap: "tight" }),
-    ];
+  display({ square, ...given }, { camera }) {
+    const settings = settingsOf(given, ["target", "lens"].filter(name => typeOf(name))), { target, oriented } = settings;
+    return plate(column(
+      canvas(width, glass, p => {
+        finder(p, camera, sight => {
+          const plumb = !oriented && !!target?.[1] && sight(target, [target[0], 0, target[2]]), [x, y] = [width / 2, glass / 2];
+          if (plumb) p.path(plumb, { stroke: "hand", width: 1.2, opacity: 0.6 });
+          p.path(`M${x - 8} ${y}h5M${x + 3} ${y}h5M${x} ${y - 8}v5M${x} ${y + 3}v5`, { stroke: "hand", width: 1.6 });
+        });
+        if (camera) p.rect(0, 0, width, glass, { cursor: "grab", onDrag: around(settings) });
+      }).ports({ output: "camera" }),
+      canvas(width, 34, p => readout(p, settings)).ports({ input: "lens" }),
+      canvas(width, board, p => table(p, given, settings, camera, square)).ports({ input: "position", at: jacks.position / board }).ports({ input: "target", at: jacks.target / board }),
+      field("orbit", { step: 1 }),
+    ));
   },
 });

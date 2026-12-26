@@ -57,18 +57,19 @@ mod wrap;
 use carry::{Carry, Flight};
 pub use disk::{FULL, blank, plain, stage};
 pub use helper::{serve, tell};
-use layout::CardLayout;
+use layout::{CardLayout, FALLBACK_WIDTH};
 pub use parcel::amount;
-use placement::Seat;
+use placement::Placement;
 use plan::{Plan, Tracked};
 use ports::*;
 pub use projects::home::{folder as projects, share, unshare};
+pub(crate) use projects::stem as project_name;
 use view::Change;
 pub(crate) use view::files::inspect;
 use wires::{Lane, WirePath};
 
 use crate::shot::Scenes;
-use document::{NEW_PORT, TOO_FEW};
+use document::TOO_FEW;
 use futures::{FutureExt as _, StreamExt, channel::mpsc::UnboundedReceiver};
 use gemma::{Connection, Endpoint, ui_metrics::PORT_RADIUS, words};
 use gpui::{
@@ -168,19 +169,27 @@ impl Camera {
     }
 }
 
-const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * (RAIL + layout::GAP);
+impl Berth {
+    fn project(self, camera: Camera) -> Self {
+        Self {
+            at: camera.project(self.at),
+            ..self
+        }
+    }
+}
+
 fn lay_out(
     layouts: &mut HashMap<String, CardLayout>,
     id: String,
     layout: CardLayout,
-) -> Option<Seat> {
+) -> Option<Placement> {
     let size = layout.bounds.size;
     let Some(old) = layouts.insert(id, layout) else {
-        return Some(Seat::New);
+        return Some(Placement::New);
     };
     let old = old.bounds;
     let grown = size.width > old.size.width || size.height > old.size.height;
-    grown.then_some(Seat::Grown(old))
+    grown.then_some(Placement::Grown(old))
 }
 
 const GRID: f32 = 22.;
@@ -347,6 +356,10 @@ enum Drag {
         count: usize,
         press: Pixels,
     },
+    Piece {
+        target: controls::Target,
+        press: Pos,
+    },
     Tow(view::Tow),
 }
 
@@ -368,6 +381,8 @@ struct CardData<'a> {
     scale: f32,
     sign: Option<&'a view::Sign>,
     pick: Option<view::Pick<'a>>,
+    kind: Option<&'a str>,
+    still: bool,
 }
 
 impl CardData<'_> {
@@ -418,10 +433,6 @@ pub fn load_project(
     Ok((file, paths.root, workspace.graph))
 }
 
-pub fn graph(path: &std::path::Path) -> Result<gemma::Graph, String> {
-    Ok(workspace::Workspace::read(path)?.graph)
-}
-
 pub struct Editor {
     worker: Worker,
     focus: FocusHandle,
@@ -429,7 +440,7 @@ pub struct Editor {
     library_layouts: Layouts,
     measured: catalog::Library,
     measure_layout: bool,
-    crowd: HashMap<String, Seat>,
+    crowd: HashMap<String, Placement>,
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
     afloat: Tracked<HashMap<String, Flight>>,
@@ -1353,6 +1364,7 @@ impl Editor {
         let displays = &self.worker.previews.displays;
         for (id, mut layout) in self.laid_out(&self.worker.snapshot, displays, changed) {
             self.cables.reserve_rows(&id, &mut layout);
+            layout.keep_size(self.layouts.get(&id));
             self.measure_layout |= layout.needs_measurement();
             self.canvas.owe([id.clone()]);
             if let Some(seat) = lay_out(&mut self.layouts, id.clone(), layout) {
@@ -1412,6 +1424,8 @@ impl Editor {
             scale: self.camera.scale(),
             sign: None,
             pick: None,
+            kind: None,
+            still: false,
         }
     }
 
@@ -1425,6 +1439,8 @@ impl Editor {
             scale: self.camera.scale(),
             sign: None,
             pick: None,
+            kind: Some(kind),
+            still: true,
         })
     }
 
@@ -1433,83 +1449,6 @@ impl Editor {
             Some(saved) => Some(self.cast(saved)?.layout(alone)),
             None => self.library_layouts.get(kind),
         }
-    }
-
-    fn socket_point(&self, endpoint: &Endpoint, input: bool) -> Pos {
-        self.try_socket_point(endpoint, input)
-            .expect("connected port in current graph")
-    }
-
-    fn node_at(&self, at: Pos) -> Option<(&str, Option<Socket>)> {
-        let plan = self.plan();
-        for placed in plan.cards.iter().rev() {
-            if !self.covers(placed, at) {
-                continue;
-            }
-            let id = &self.order[placed.card];
-            let seat = self.seat(placed.extent);
-            let local = (at - seat.origin) / self.camera.scale();
-            let card = self.card_data(id);
-            let spec = card.spec;
-            let layout = &card.layout.ports;
-            for (input, ports) in [(true, &spec.inputs), (false, &spec.outputs)] {
-                let ghosts = spec.groups.keys().filter(|_| input);
-                let spare = card.layout.has_spare(spec, input).then_some(NEW_PORT);
-                let names = ports.keys().chain(ghosts).map(String::as_str);
-                for (i, port) in names.chain(spare).enumerate() {
-                    let Some(place) = layout.place(input, i) else {
-                        continue;
-                    };
-                    let delta = local - place;
-                    let add_port = i >= ports.len();
-                    let low = if add_port {
-                        layout.foot(input, i)
-                    } else {
-                        PORT_RADIUS
-                    };
-                    if delta.y < px(-PORT_RADIUS) || delta.y > px(low) {
-                        continue;
-                    }
-                    let holding = self
-                        .wire_source
-                        .as_ref()
-                        .is_some_and(|w| input != w.from_input());
-                    let inside = if add_port {
-                        let edge = px(if holding {
-                            -cable::APPROACH
-                        } else {
-                            PORT_RADIUS
-                        });
-                        let along = if input { delta.x } else { -delta.x };
-                        along >= -edge && along <= px(RAIL - PORT_INSET)
-                    } else {
-                        let attached = self.worker.snapshot.graph.connections.iter().any(|link| {
-                            let end = if input { &link.to } else { &link.from };
-                            end.node == *id && end.port == port
-                        });
-                        let (left, right) =
-                            cable::Port::new(input, attached).hit_span(input, holding);
-                        (px(left)..=px(right)).contains(&delta.x)
-                    };
-                    if inside {
-                        return Some((
-                            id,
-                            Some(Socket {
-                                endpoint: Endpoint {
-                                    node: id.clone(),
-                                    port: port.to_owned(),
-                                },
-                                input,
-                            }),
-                        ));
-                    }
-                }
-            }
-            if seat.contains(&at) {
-                return Some((id, None));
-            }
-        }
-        None
     }
 
     fn card_bounds(&self, id: &str) -> Bounds<Pixels> {
@@ -1702,7 +1641,7 @@ impl Editor {
                 still: true,
             });
         } else if self.wire_source.is_some() {
-            match self.node_at(self.pointer) {
+            match self.target_at(self.pointer, Some(e.button)) {
                 Some((_, Some(end))) if self.grips(&end) => {
                     self.drag = Some(Drag::Wire { again: true });
                 }
@@ -1710,7 +1649,7 @@ impl Editor {
                 Some((_, None)) => self.cancel_wire(),
                 None => self.drag = Some(Drag::Wire { again: true }),
             }
-        } else if let Some((id, socket)) = self.node_at(self.pointer) {
+        } else if let Some((id, socket)) = self.target_at(self.pointer, Some(e.button)) {
             let id = id.to_owned();
             if socket.is_none() && e.click_count == 2 && !e.modifiers.modified() {
                 let view = window.viewport_size();
@@ -1767,13 +1706,7 @@ impl Editor {
                 if let Some(source) = source {
                     self.pick_up(source);
                 }
-            } else if self.selected.contains(&id)
-                && let Some(at) = self.seen_at(&id)
-                && let layout = &self.layouts[&id]
-                && let corner = self.seat(layout.bounds + at).origin
-                && let local = (self.pointer - corner) / self.camera.scale()
-                && layout.header.contains(&local)
-            {
+            } else if self.selected.contains(&id) {
                 self.take_hold(id, p);
             }
         } else if let Some(wire) = self.wire_at(e.position).cloned() {
@@ -1923,6 +1856,12 @@ impl Editor {
                 self.ask(window, cx);
                 return;
             }
+            Some(Drag::Piece { target, press })
+                if (e.position - *press).magnitude() >= carry::FIRM =>
+            {
+                self.lift_at(target.clone(), *press, cx);
+                self.drag = None;
+            }
             &Some(Drag::Tow(tow)) => {
                 self.drag = Some(Drag::Tow(self.tow_panel(tow, e.position)));
             }
@@ -1986,6 +1925,15 @@ impl Editor {
         if matches!(drag, Drag::Move(_) | Drag::Wire { .. }) {
             self.save_workspace(cx);
         }
+        let drag = match drag {
+            Drag::Control(control) => {
+                self.finish_control(*control, e.position, e.modifiers.shift);
+                self.update_hover();
+                cx.notify();
+                return;
+            }
+            drag => drag,
+        };
         let view = window.viewport_size();
         if e.position.x >= px(0.)
             && e.position.x < view.width
@@ -1993,7 +1941,6 @@ impl Editor {
             && e.position.y < view.height
         {
             match drag {
-                Drag::Control(control) => self.finish_control(*control, e.position),
                 Drag::Create {
                     kind,
                     saved,
@@ -2039,8 +1986,8 @@ impl Editor {
         };
         let near = || {
             let wire = self.wire_source.as_ref()?;
-            let root = self.anchor_point(wire.anchor(), wire.from_input())?;
-            Some((self.camera.project(root) - e.position).magnitude() < SLACK)
+            let root = self.anchor(wire.anchor(), wire.from_input())?;
+            Some((self.camera.project(root.at) - e.position).magnitude() < SLACK)
         };
         if self.node_at(e.position).is_some() || !again && near() == Some(true) {
             return;
@@ -2089,7 +2036,7 @@ impl Editor {
             let whose = self.spot_at(e.position);
             self.open_panel_menu(whose, e.position, window, cx);
         } else {
-            let end = match self.node_at(e.position) {
+            let end = match self.target_at(e.position, Some(e.button)) {
                 Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,
                 Some((_, Some(socket))) => Ok(socket),
                 Some((id, None)) => {

@@ -56,7 +56,7 @@ impl Spot {
     }
 }
 
-pub(super) enum Seat {
+pub(super) enum Placement {
     Given,
     Read,
     Found,
@@ -70,11 +70,11 @@ pub(super) struct Seated {
 }
 
 impl Seated {
-    fn of(card: &CardLayout, at: Pos, seat: Option<&Seat>) -> Self {
+    fn of(card: &CardLayout, at: Pos, seat: Option<&Placement>) -> Self {
         let stood = match seat {
-            None | Some(Seat::Given) => Some(card.bounds),
-            Some(Seat::Grown(bounds)) => Some(*bounds),
-            Some(Seat::Read | Seat::Found | Seat::New) => None,
+            None | Some(Placement::Given) => Some(card.bounds),
+            Some(Placement::Grown(bounds)) => Some(*bounds),
+            Some(Placement::Read | Placement::Found | Placement::New) => None,
         };
         Self {
             spot: Spot::of(card, at),
@@ -298,8 +298,8 @@ impl Editor {
             }
         }
         let mut moves = vec![];
-        let found = |id: &String| matches!(crowd.get(id), Some(Seat::Found));
-        let read = |seat: &Seat| matches!(seat, Seat::Read | Seat::Found);
+        let found = |id: &String| matches!(crowd.get(id), Some(Placement::Found));
+        let read = |seat: &Placement| matches!(seat, Placement::Read | Placement::Found);
         let read = crowd.values().any(read);
         for mut cards in canvases.into_values() {
             cards.sort_by_key(|(id, _)| found(id));

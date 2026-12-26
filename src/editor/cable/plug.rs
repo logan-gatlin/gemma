@@ -38,13 +38,17 @@ pub(in crate::editor) struct Head {
 }
 
 impl Head {
-    pub fn straight(shoulder: Pos) -> Self {
+    pub fn straight(shoulder: Pos, angle: f32) -> Self {
         Self {
             shoulder,
-            angle: 0.,
+            angle,
             guided: false,
             alignment: 1.,
         }
+    }
+
+    pub fn seated(seat: Berth) -> Self {
+        Self::straight(seat.at, seat.way.back().angle())
     }
 
     pub fn axis(self) -> Pos {

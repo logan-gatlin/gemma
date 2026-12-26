@@ -1,4 +1,6 @@
-const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle", "use"]), empty = new Set(["img", "input", "br", "hr", "wbr"]);
+import { plates } from "./plate.js";
+
+const SVG = "http://www.w3.org/2000/svg", drawn = new Set(["svg", "path", "text", "g", "circle", "use", "defs", "linearGradient", "stop"]), empty = new Set(["img", "input", "br", "hr", "wbr"]);
 const kebab = name => name.replace(/[A-Z]/g, letter => "-" + letter.toLowerCase());
 export const escaped = text => String(text).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/"/g, "&quot;");
 export const el = (tag, attrs, ...children) => ({ tag, attrs: attrs ?? {}, children: children.flat(9).filter(child => child || child === 0 || child === "") });
@@ -237,8 +239,10 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     return sheet ? [el("b", { class: "sheet under" }), el("b", { class: "sheet under" }), body] : body;
   }
 
+  const plate = plates({ given, picture, field, flag, measure });
   function widget(shown, item, at, held) {
     if (item.unused) return blank(shown, item, held);
+    if (item.made) return plate.piece(given(shown.root), item.made, at + ":", held);
     const inner = content(shown), [x, y, width, height] = item.at, style = `left:${fine(x)}px;top:${fine(y)}px;width:${fine(width)}px;height:${fine(height)}px`;
     if (inner.children) return el("div", { class: "widget", "data-path": at, style }, inner.children.map((child, i) => widget(child, item.children[i], `${at}/${i}`, held)));
     if (inner.type === "surface") return el("div", { class: "widget slot", "data-path": at, style }, element(given(inner.root), [width, height], at + ":", held, true));
@@ -270,11 +274,13 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills, stretch
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });
     const jack = input => port => {
       const name = (input ? ">" : "<") + port.name, joined = wires[name], through = inside[name];
-      return el("span", { class: "jack", "data-port": port.name, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : input ? port.unused && !joined ? "closed" : port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px`, $held: held },
+      if (port.hidden && !joined && !through) return null;
+      return el("span", { class: "jack", "data-port": port.name, "data-toward": port.toward, "data-side": input ? "input" : "output", "data-role": port.spare ? "spare" : input ? port.unused && !joined ? "closed" : port.role : "output", style: `left:${fine(port.at[0])}px;top:${fine(port.at[1])}px${port.bare || port.hidden ? ";background:none;box-shadow:none" : ""}`, $held: held },
         port.unused && !joined && cap && drawing(cap, given, [28 / cap.width, 28 / cap.height], measure),
         port.spare && !joined && el("svg", { viewBox: "0 0 20 20" }, el("path", { d: "M6.5 10h7M10 6.5v7", stroke: "#a1a9b9", "stroke-width": 1.6, "stroke-linecap": "round" })),
         joined && plug(input, joined), through && plug(!input, through));
     };
+    if (layout.root) return plate.card({ id, layout, display, facts, fault, stale, held, jacks: [layout.inputs.map(jack(true)), layout.outputs.map(jack(false))] });
     const [left] = layout.inner, icon = facts?.icon?.trim();
     const long = ({ input, index }) => display?.counts?.[input ? 0 : 1]?.[layout[input ? "inputs" : "outputs"][index]?.name];
     return el("div", { class: "node", style: `width:${width}px;height:${fine(height)}px`, "data-node": id || undefined, "data-fault": fault ? "" : undefined, $held: held },

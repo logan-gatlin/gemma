@@ -78,7 +78,7 @@ impl Editor {
         id: &str,
         definition: &'a catalog::NodeKind,
     ) -> Vec<Issue<'a>> {
-        let failure = |trace: &'a String, note| Issue {
+        let failure = |trace: &'a str, note| Issue {
             trace,
             note,
             port: None,
@@ -99,6 +99,12 @@ impl Editor {
         });
         let ran = ran.map(|trace| failure(trace, None));
         let mut list: Vec<_> = misfits.chain(ran).chain(refused).collect();
+        if self.layouts.get(id).is_some_and(|layout| layout.empty) {
+            list.push(failure(
+                "The card needs a width and a height.",
+                Some(ONLY_THE_FACE),
+            ));
+        }
         if let Some(display) = self.worker.previews.displays.get(id) {
             let drawn = display.error.as_ref();
             list.extend(display.media_error.iter().map(|trace| failure(trace, None)));

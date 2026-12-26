@@ -1,8 +1,6 @@
 use super::{
     super::{
-        Tabs,
-        project_preview::{contents, preview},
-        projects,
+        Tabs, projects,
         tabs::{Naming, Tab},
         ways::{Pose, Seen, Stage, bar_name},
     },
@@ -13,7 +11,7 @@ use super::{
     lettering::Name,
     look::{Face, INSET, LABEL, Look, SMALL, START},
     palette::{CREAM, INK, ORANGE, SKY},
-    pictures::{Likeness, Pictures, likeness},
+    pictures::{self, Likeness, Pictures},
     *,
 };
 use gpui::{App, ContentMask, Entity, Stateful};
@@ -81,7 +79,7 @@ impl Editor {
 }
 
 fn small(path: &Path, _: &u64, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
-    likeness(preview(path), || contents(path), faces, room, 1.)
+    pictures::project(path, faces, room, 1.)
 }
 
 struct Row {

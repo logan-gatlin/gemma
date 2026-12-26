@@ -1,4 +1,4 @@
-use crate::common::{cable, wired};
+use crate::common::every_ms;
 use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
@@ -11,17 +11,13 @@ struct Lab {
 }
 
 impl Lab {
-    async fn new(kinds: &[(&str, &str)], nodes: Value, wires: &[(&str, &str)]) -> Self {
+    async fn new(kinds: &[(&str, &str)], nodes: Value) -> Self {
         let mut engine = Engine::new().unwrap();
         for (kind, body) in kinds {
             let source = format!("export default {{ {body} }}");
             engine.register(kind, source).await.unwrap();
         }
-        let wires = wires.iter().map(|(from, to)| cable(from, to));
-        let graph = Graph {
-            ticks: 1000,
-            ..wired(nodes, wires)
-        };
+        let graph = every_ms(nodes);
         let live = engine.live(&graph).unwrap();
         let time = Duration::ZERO;
         let mut lab = Self { graph, live, time };
@@ -94,8 +90,11 @@ async fn what_comes_in_has_the_names_of_inputs_and_settings() {
     let kind = ("plain", "settings: { way: setting(string(), 'up') }, inputs: { a: number(), b: optional(number()), c: input(number(), 3), place: i => optional(number()) },
         outputs: { said: any() },
         execute: ({ a, b = 'free', c, way, place }) => ({ said: [a, b, c, way, Object.entries(place)] })");
-    let nodes = json!({"n": {"kind": "plain"}, "g": {"kind": "give", "settings": {"value": 7}}});
-    let mut lab = Lab::new(&[kind, GIVE], nodes, &[("g.value", "n.place0")]).await;
+    let nodes = json!({
+        "n": {"kind": "plain", "inputs": {"place0": "g.value"}},
+        "g": {"kind": "give", "settings": {"value": 7}}
+    });
+    let mut lab = Lab::new(&[kind, GIVE], nodes).await;
     assert_eq!(
         lab.value("n.said"),
         json!([null, "free", 3, "up", [["place0", 7]]])
@@ -114,9 +113,11 @@ async fn a_node_remembers_what_it_answers() {
             return { total: total + (rises ? 1 : 0), seen: runs, runs };
         }",
     );
-    let nodes =
-        json!({"n": {"kind": "count"}, "g": {"kind": "give", "settings": {"value": false}}});
-    let mut lab = Lab::new(&[kind, GIVE], nodes, &[("g.value", "n.trigger")]).await;
+    let nodes = json!({
+        "n": {"kind": "count", "inputs":{"trigger":"g.value"}},
+        "g": {"kind": "give", "settings": {"value": false}}
+    });
+    let mut lab = Lab::new(&[kind, GIVE], nodes).await;
     for (i, on) in [true, true, false, true].into_iter().enumerate() {
         lab.set("g", "value", json!(on));
         lab.at(2 * i as u64 + 1);
@@ -143,7 +144,7 @@ async fn an_answer_names_only_what_changes() {
         }",
     );
     let nodes = json!({"n": {"kind": "answer"}});
-    let mut lab = Lab::new(&[kind], nodes, &[]).await;
+    let mut lab = Lab::new(&[kind], nodes).await;
     assert_eq!(lab.values(&["n.a", "n.b"]), json!([1, 0]));
     let says = Some("Look here".to_owned());
     for (time, (way, a, b, error)) in (1..).zip([
@@ -171,7 +172,7 @@ async fn answers_can_only_name_an_input_or_setting_if_it_is_also_an_output() {
         outputs: { got: any() },
         execute({ on }) { return on ? { size: 2 } : { on: true }; }",
     );
-    let mut lab = Lab::new(&[kind], json!({"n": {"kind": kind.0}}), &[]).await;
+    let mut lab = Lab::new(&[kind], json!({"n": {"kind": kind.0}})).await;
     assert!(
         lab.fault("n")
             .unwrap()
@@ -199,8 +200,11 @@ const SPRING: (&str, &str) = (
 
 #[tokio::test]
 async fn a_node_that_asks_for_the_time_runs_until_it_no_longer_asks() {
-    let nodes = json!({"n": {"kind": "ease"}, "g": {"kind": "give", "settings": {"value": 0}}});
-    let mut lab = Lab::new(&[SPRING, GIVE], nodes, &[("g.value", "n.goal")]).await;
+    let nodes = json!({
+        "n": {"kind": "ease", "inputs": {"goal": "g.value"}},
+        "g": {"kind": "give", "settings": {"value": 0}}
+    });
+    let mut lab = Lab::new(&[SPRING, GIVE], nodes).await;
     assert!(!lab.at(1));
     lab.set("g", "value", json!(1));
     assert!(lab.at(101));
@@ -232,9 +236,9 @@ async fn every_item_of_a_list_has_a_memory_of_its_own() {
     );
     let nodes = json!({
         "g": {"kind": "items", "settings": {"value": items(&[("a", 1), ("b", 2)])}},
-        "n": {"kind": "each", "settings": {"all": []}},
+        "n": {"kind": "each", "settings": {"all": []}, "inputs": {"item": "g.value"}},
     });
-    let mut lab = Lab::new(&[kind, give], nodes, &[("g.value", "n.item")]).await;
+    let mut lab = Lab::new(&[kind, give], nodes).await;
     assert_eq!(lab.value("n.sum"), json!([1, 2]));
     lab.set("g", "value", items(&[("b", 10), ("c", 5), ("a", 20)]));
     lab.at(1);
@@ -267,9 +271,11 @@ async fn an_item_remembers_the_inputs_of_its_own_last_run() {
             return { seen, runs: (last.runs ?? 0) + 1 };
         }",
     );
-    let nodes = json!({"g":{"kind":"list"}, "n":{"kind":"each"}});
-    let cables = [("g.x", "n.x"), ("g.gate", "n.gate"), ("g.t", "n.t")];
-    let mut lab = Lab::new(&[list, each], nodes, &cables).await;
+    let nodes = json!({
+        "g":{"kind":"list"},
+        "n":{"kind":"each","inputs":{"x":"g.x","gate":"g.gate","t":"g.t"}}
+    });
+    let mut lab = Lab::new(&[list, each], nodes).await;
     lab.at(2);
     let seen = lab.value("n.seen");
     let runs = lab.value("n.runs");
@@ -304,9 +310,11 @@ async fn a_long_list_gives_each_item_read_only_values_and_takes_its_answer_once(
             return { y: count + last.memo };
         }; })()",
     );
-    let nodes = json!({"g":{"kind":"list"},"n":{"kind":"each"}});
-    let wires = [("g.values", "n.x"), ("g.anchors", "n.anchor")];
-    let mut lab = Lab::new(&[list, each], nodes, &wires).await;
+    let nodes = json!({
+        "g":{"kind":"list"},
+        "n":{"kind":"each","inputs":{"x":"g.values","anchor":"g.anchors"}}
+    });
+    let mut lab = Lab::new(&[list, each], nodes).await;
     let first: Value = (0..64).map(Value::from).collect();
     assert_eq!(lab.value("n.y"), first);
     lab.at(1);
@@ -322,8 +330,8 @@ async fn a_node_plugged_into_itself_goes_on_from_its_last_round() {
         "grow",
         "inputs: { n: number() }, outputs: { n: number() }, execute: ({ n }) => ({ n: (n ?? 0) + 1 })",
     );
-    let nodes = json!({"n": {"kind": "grow"}});
-    let mut lab = Lab::new(&[kind], nodes, &[("n.n", "n.n")]).await;
+    let nodes = json!({"n": {"kind": "grow", "inputs": {"n": "n.n"}}});
+    let mut lab = Lab::new(&[kind], nodes).await;
     assert!(lab.at(10));
     assert_eq!(lab.value("n.n"), json!(11));
 }
@@ -340,7 +348,7 @@ async fn a_simulation_keeps_a_long_list() {
         }",
     );
     let nodes = json!({"n": {"kind": "fall"}});
-    let mut lab = Lab::new(&[kind], nodes, &[]).await;
+    let mut lab = Lab::new(&[kind], nodes).await;
     lab.at(99);
     let high: Vec<f64> = serde_json::from_value(lab.value("n.high")).unwrap();
     for (i, high) in (1..).zip(high) {
@@ -359,10 +367,10 @@ async fn a_face_reads_the_memory_and_work_that_only_it_needs() {
         display: (_, { sum, note, bars, error }) => [ui.readout(`${sum} ${note} ${bars} ${error}`)]",
     );
     let nodes = json!({
-        "n": {"kind": "shows"},
+        "n": {"kind": "shows", "inputs": {"list": "g.value"}},
         "g": {"kind": "give", "settings": {"value": [4, 5]}},
     });
-    let mut lab = Lab::new(&[kind, GIVE], nodes, &[("g.value", "n.list")]).await;
+    let mut lab = Lab::new(&[kind, GIVE], nodes).await;
     let face = lab.face("n");
     assert!(
         face.contains("2 took 2 bars 4,5 of 2, took 2 null"),
@@ -379,7 +387,7 @@ async fn what_a_node_does_not_read_does_not_run_it() {
         display: ({ config, ports }) => [ui.readout(`${config.shown} ${ports.b.value}`)]",
     );
     let nodes = json!({"n": {"kind": "reads"}});
-    let mut lab = Lab::new(&[kind], nodes, &[]).await;
+    let mut lab = Lab::new(&[kind], nodes).await;
     for (time, name) in [(1, "shown"), (2, "b")] {
         lab.set("n", name, json!(5));
         lab.at(time);
@@ -414,7 +422,7 @@ async fn what_a_run_made_goes_when_it_was_replaced_twice() {
     );
     let nodes = json!({
         "n": {"kind": "makes"},
-        "each": {"kind": "makes"},
+        "each": {"kind": "makes", "inputs": {"n": "g.value"}},
         "g": {"kind": "list"},
         "c": {"kind": "counts"},
     });
@@ -422,8 +430,7 @@ async fn what_a_run_made_goes_when_it_was_replaced_twice() {
         "list",
         "outputs: { value: array(number()) }, execute: () => ({ value: [1, 2] })",
     );
-    let wires = [("g.value", "each.n")];
-    let mut lab = Lab::new(&[kind, counts, list], nodes, &wires).await;
+    let mut lab = Lab::new(&[kind, counts, list], nodes).await;
     for time in 1..=300 {
         lab.at(time);
     }
@@ -449,19 +456,14 @@ async fn a_picture_that_a_function_makes_knows_all_items() {
         "list",
         "outputs: { value: array(number()) }, execute: () => ({ value: [1, 2, 3] })",
     );
-    let nodes = json!({"a": {"kind": "now"}, "b": {"kind": "later"}, "ra": {"kind": "read"}, "rb": {"kind": "read"}, "g": {"kind": "list"}});
-    let wires = [
-        ("g.value", "a.n"),
-        ("g.value", "b.n"),
-        ("a.picture", "ra.picture"),
-        ("b.picture", "rb.picture"),
-    ];
-    let mut lab = Lab::new(
-        &[("now", &now), ("later", &later), read, list],
-        nodes,
-        &wires,
-    )
-    .await;
+    let nodes = json!({
+        "a": {"kind": "now", "inputs": {"n": "g.value"}},
+        "b": {"kind": "later", "inputs": {"n": "g.value"}},
+        "ra": {"kind": "read", "inputs": {"picture": "a.picture"}},
+        "rb": {"kind": "read", "inputs": {"picture": "b.picture"}},
+        "g": {"kind": "list"}
+    });
+    let mut lab = Lab::new(&[("now", &now), ("later", &later), read, list], nodes).await;
     let seen = json!([[1, 3, 0, 9], [2, 3, 1, 9], [3, 3, 2, 9]]);
     let mut time = 0;
     crate::patience::until(|| {

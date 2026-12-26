@@ -1,5 +1,6 @@
 use crate::{Stamp, Wary, system};
 use std::{
+    ffi::OsString,
     fs::{self, File},
     io::{self, ErrorKind, Write as _},
     path::{Path, PathBuf},
@@ -175,28 +176,35 @@ fn retire(old: &Path, goal: &Path, known: &Stamp) -> Option<String> {
     })
 }
 
-fn beside(made: &Path, goal: &Path, first: u32) -> io::Result<PathBuf> {
-    let mut number = first;
-    loop {
-        let place = numbered(goal, number);
+fn beside(made: &Path, goal: &Path, first: usize) -> io::Result<PathBuf> {
+    for name in numbered(goal, true).skip(first - 1) {
+        let place = goal.with_file_name(name);
         match system::put(made, &place) {
-            Err(error) if error.kind() == ErrorKind::AlreadyExists => number += 1,
+            Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
             done => return done.map(|()| place),
         }
     }
+    unreachable!()
 }
 
-fn numbered(path: &Path, number: u32) -> PathBuf {
-    if number == 1 {
-        return path.to_owned();
-    }
-    let mut name = path.file_stem().unwrap_or_default().to_owned();
-    name.push(format!(" {number}"));
-    if let Some(ending) = path.extension() {
-        name.push(".");
-        name.push(ending);
-    }
-    path.with_file_name(name)
+pub fn numbered(path: &Path, has_ending: bool) -> impl Iterator<Item = OsString> {
+    let stem = if has_ending {
+        path.file_stem()
+    } else {
+        path.file_name()
+    };
+    let ending = path.extension().filter(|_| has_ending);
+    (1..).map(move |number| {
+        let mut name = stem.unwrap_or_default().to_owned();
+        if number > 1 {
+            name.push(format!(" {number}"));
+        }
+        if let Some(ending) = ending {
+            name.push(".");
+            name.push(ending);
+        }
+        name
+    })
 }
 
 #[cfg(test)]

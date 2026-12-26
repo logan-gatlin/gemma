@@ -8,12 +8,13 @@ use super::{
 use crate::editor::{
     Drag,
     controls::{Entry, Input, Target},
-    display::{Face as Alone, Widget},
+    display::{self, Face as Alone, Widget},
     fit::{Fit, HEAD, HEADING, LEAST_SMALL, NAME, NAME_HIGH, NAME_TOP, columns, room},
-    layout::{self, WidgetLayout},
+    layout::{self, CardLayout, WidgetLayout},
     motion::{self, Slide},
     names::{Name, told_apart},
     panel::{Cell, Control, Landing, Panel, Stroke, UNIT, Zone},
+    surface::Primitive,
 };
 use gpui::{Hsla, LineCap, LineJoin, StrokeOptions, WeakEntity};
 use serde_json::json;
@@ -83,6 +84,7 @@ pub(in crate::editor) struct PanelView {
     coming: Vec<Coming>,
     names: Names,
     lifted: Option<Target>,
+    offset: Pos,
     pressed: bool,
     changed: bool,
     flow: Option<Flow>,
@@ -134,6 +136,7 @@ impl Default for PanelView {
             coming: vec![],
             names: Names::default(),
             lifted: None,
+            offset: Pos::default(),
             pressed: false,
             changed: false,
             flow: None,
@@ -363,7 +366,11 @@ fn sight(widget: &Widget, scale: f32) -> Option<[u32; 2]> {
     sight
 }
 
-fn part_bounds(widgets: &[WidgetLayout], path: &[usize]) -> Option<Bounds<Pixels>> {
+fn part_bounds(card: &CardLayout, part: &display::Control) -> Option<Bounds<Pixels>> {
+    if let Some(bounds) = card.parts.get(&part.key) {
+        return Some(*bounds);
+    }
+    let (widgets, path) = (&card.widgets, &part.path);
     let (first, rest) = path.split_first()?;
     let mut part = widgets.get(*first)?;
     let mut corner = part.bounds.origin;
@@ -408,21 +415,21 @@ fn corners(bounds: Bounds<Pixels>, scale: f32, pen: &mut Pen) {
             y,
         };
         let (x, y) = to(LONG, 0.);
-        let shape = Shape {
-            outline: Outline::Drawn(
-                [start, down, bend, Segment::LineTo { x, y }].into(),
-                [1., 1.],
-            ),
-            stroke: Some(StrokeOptions {
-                line_width: 2. * scale,
-                line_cap: LineCap::Butt,
-                line_join: LineJoin::Round,
-                ..Default::default()
-            }),
-            nonzero: false,
-            color: Hsla::from(rgb(instruments::INK)).into(),
-        };
-        pen.shape(at, shape);
+        let line: Arc<[Segment]> = [start, down, bend, Segment::LineTo { x, y }].into();
+        for (width, color) in [(3.6, instruments::IVORY), (2., instruments::INK)] {
+            let shape = Shape {
+                outline: Outline::Drawn(line.clone(), [1., 1.]),
+                stroke: Some(StrokeOptions {
+                    line_width: width * scale,
+                    line_cap: LineCap::Square,
+                    line_join: LineJoin::Round,
+                    ..Default::default()
+                }),
+                nonzero: false,
+                color: Hsla::from(rgb(color)).into(),
+            };
+            pen.shape(at, shape);
+        }
     }
 }
 
@@ -535,10 +542,26 @@ impl Editor {
             ask(&target.node, &target.key, *wide);
         }
         let nodes = asks.keys().map(|node| (*node).to_owned()).collect();
+        let parts = asks.into_iter();
+        let mut asks: serde_json::Map<_, _> = parts
+            .map(|(node, parts)| (node.to_owned(), json!({ "parts": parts })))
+            .collect();
+        for (node, card) in self.layouts.iter() {
+            if card.own
+                && let Some(spec) = self.worker.snapshot.interfaces.get(node)
+                && !spec.gone.is_empty()
+            {
+                asks.entry(node.clone()).or_insert_with(|| json!({}))["gone"] = json!(spec.gone);
+            }
+            if !card.places.is_empty() {
+                asks.entry(node.clone()).or_insert_with(|| json!({}))["places"] =
+                    json!(card.places);
+            }
+        }
         let asks = if asks.is_empty() {
             serde_json::Value::Null
         } else {
-            json!(asks)
+            asks.into()
         };
         if *self.worker.faces != asks {
             self.worker.faces = Arc::new(asks);
@@ -672,9 +695,27 @@ impl Editor {
     }
 
     pub(super) fn lift(&mut self, target: Target, cx: &mut Context<Self>) {
+        self.panel_view.offset = Pos::default();
         self.panel_view.lifted = Some(target);
         self.panel_view.pressed = false;
         cx.notify();
+    }
+
+    pub(in crate::editor) fn lift_at(
+        &mut self,
+        target: Target,
+        press: Pos,
+        cx: &mut Context<Self>,
+    ) {
+        let Some((_, control)) = self.panel.get(&target.node, &target.key) else {
+            return;
+        };
+        let bounds = self.piece_bounds(control.cell);
+        let scale = self.panel_view.scale;
+        let grip = point(bounds.center().x, bounds.top() + px(UNIT * scale * 0.5));
+        self.lift(target, cx);
+        self.panel_view.offset = (grip - press) / scale;
+        self.panel_view.pressed = true;
     }
 
     pub(in crate::editor) fn lower(&mut self) -> bool {
@@ -689,7 +730,8 @@ impl Editor {
     fn landing(&self, at: Pos) -> Option<Landing> {
         let Target { node, key } = self.panel_view.lifted.as_ref()?;
         let most = self.panel_most();
-        self.panel.landing(node, key, self.on_panel(at), most)
+        let grip = at + self.panel_view.offset * self.panel_view.scale;
+        self.panel.landing(node, key, self.on_panel(grip), most)
     }
 
     fn shown_panel(&self) -> &Panel {
@@ -707,9 +749,15 @@ impl Editor {
         } = control;
         let display = self.worker.previews.displays.get(node)?;
         let face = display.face(key, room(cell.w))?;
-        let spec = self.worker.snapshot.interfaces.get(node)?;
-        let layout = layout::piece(spec, &face.widget, face.room);
+        let layout = self.piece_layout(node, face)?;
         Some(Fit::of(&layout).rows(wide))
+    }
+
+    fn piece_layout(&self, node: &str, face: &Alone) -> Option<WidgetLayout> {
+        let spec = self.worker.snapshot.interfaces.get(node)?;
+        let card = self.layouts.get(node);
+        let own = card.and_then(|card| Some(card.parts.get(&face.key)?.size));
+        layout::piece(spec, &face.widget, face.room, own)
     }
 
     fn panel_most(&self) -> [u16; 2] {
@@ -861,9 +909,9 @@ impl Editor {
             let Target { node, key } = &coming.target;
             let spec = self.worker.snapshot.interfaces.get(node);
             let own = self.panel.get(node, key).map(|(_, control)| control.cell.w);
-            let Some(spec) = spec.filter(|_| own != Some(coming.wide)) else {
+            if spec.is_none() || own == Some(coming.wide) {
                 continue;
-            };
+            }
             let display = self.worker.previews.displays.get(node);
             let known = display.is_none_or(|display| display.control(key).is_some());
             let room = room(coming.wide);
@@ -884,7 +932,10 @@ impl Editor {
                 }
                 continue;
             };
-            let layout = layout::piece(spec, &face.widget, room);
+            let Some(layout) = self.piece_layout(node, face) else {
+                self.panel_view.coming.push(coming);
+                continue;
+            };
             let size = [coming.wide, Fit::of(&layout).rows(coming.wide)];
             let (node, key) = (node.clone(), key.clone());
             if own.is_some() {
@@ -1016,10 +1067,14 @@ impl Editor {
             let hangs = self.panel_view.lifted.as_ref() == Some(&target);
             if hangs {
                 let grip = point(bounds.size.width * 0.5, px(UNIT * 0.5 * scale));
-                bounds.origin = self.pointer - grip;
+                bounds.origin = self.pointer + self.panel_view.offset * scale - grip;
             }
             let bounds = Bounds::new(whole(bounds.origin, window), bounds.size);
-            let piece = place(div(), bounds).child(slot.show(same, true));
+            let piece = place(div(), bounds)
+                .when(!self.alone && self.panel_view.flow.is_none(), |s| {
+                    s.cursor(CursorStyle::OpenHand)
+                })
+                .child(slot.show(same, true));
             if hangs {
                 hanging = Some(piece);
             } else {
@@ -1091,6 +1146,15 @@ impl Editor {
                             cx.stop_propagation();
                             if e.click_count == 2 && this.print_at(e.position) {
                                 cx.notify();
+                            } else if !this.alone
+                                && this.panel_view.flow.is_none()
+                                && let Spot::Piece(target) = this.spot_at(e.position)
+                                && this.drag.is_none()
+                            {
+                                this.drag = Some(Drag::Piece {
+                                    target,
+                                    press: e.position,
+                                });
                             } else {
                                 this.take_metal(e.position);
                             }
@@ -1169,7 +1233,8 @@ impl Editor {
         let print = place(row(), scaled(print, *scale));
         let area =
             area.child(print.child(instruments::title(name, *scale).text_size(px(NAME * scale))));
-        let Some(face) = face else {
+        let face = face.and_then(|face| Some((face, self.piece_layout(&target.node, face)?)));
+        let Some((face, layout)) = face else {
             let bounds = Bounds::new(pos(0., HEAD), size(px(width), px(high - HEAD)));
             let blank = written(instruments::blank(None, *scale), *scale);
             return (
@@ -1178,7 +1243,6 @@ impl Editor {
                 false,
             );
         };
-        let layout = layout::piece(data.spec, &face.widget, face.room);
         let fit = Fit::of(&layout);
         let grown = fit.scale(*cell);
         let low = !fit.fills(*cell);
@@ -1191,6 +1255,7 @@ impl Editor {
             .widget(own, &face.widget, &layout, "0", cx)
             .unwrap_or_else(div);
         let whole = area.child(place(written(widget, scale), bounds));
+        let whole = targets::Targets::default().apply(whole, Default::default());
         (Some(whole), sight, low)
     }
 
@@ -1240,7 +1305,7 @@ impl Editor {
     fn part_of(&self, target: &Target) -> Option<Bounds<Pixels>> {
         let display = self.worker.previews.displays.get(&target.node)?;
         let part = display.control(&target.key)?;
-        part_bounds(&self.layouts.get(&target.node)?.widgets, &part.path)
+        part_bounds(self.layouts.get(&target.node)?, part)
     }
 
     pub(super) fn closed_part(&self, id: &str) -> Option<Target> {
@@ -1248,8 +1313,16 @@ impl Editor {
         let mut parts = display.parts.iter();
         let part = parts.find(|part| {
             let mut closed = false;
+            let mut turns = |part: &Primitive| closed |= part.right_press.is_some();
+            for widget in &display.widgets {
+                widget.visit_surfaces(&mut |own| {
+                    if own.part.as_ref() == Some(&part.key) {
+                        own.visit(&mut turns);
+                    }
+                });
+            }
             if let Some(widget) = part_of(&display.widgets, &part.path) {
-                widget.visit_surfaces(&mut |part| closed |= part.right_press.is_some());
+                widget.visit_surfaces(&mut turns);
             }
             closed
         })?;
@@ -1274,10 +1347,10 @@ impl Editor {
             return Some(Target::new(&end.node, &part.key));
         }
         let display = self.worker.previews.displays.get(id)?;
-        let widgets = &self.layouts[id].widgets;
+        let card = &self.layouts[id];
         let mut parts = display.parts.iter();
         let part = parts.find(|part| {
-            let bounds = part_bounds(widgets, &part.path);
+            let bounds = part_bounds(card, part);
             bounds.is_some_and(|bounds| bounds.contains(&local))
         })?;
         Some(Target::new(id, &part.key))
@@ -1304,7 +1377,7 @@ impl Editor {
         let chosen = controls.filter(|control| control.node == card.id);
         let bounds = chosen.filter_map(|control| {
             let part = display.control(&control.key)?;
-            part_bounds(&card.layout.widgets, &part.path)
+            part_bounds(card.layout, part)
         });
         let marks = bounds.map(|bounds| {
             let marks = drawing(card.scale, corners);

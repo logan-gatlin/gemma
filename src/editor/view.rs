@@ -41,6 +41,7 @@ mod sights;
 mod stash;
 mod strip;
 mod surface;
+mod targets;
 mod told;
 mod tone;
 mod wall;
@@ -117,7 +118,11 @@ enum Rim {
     Of(gpui::Hsla),
 }
 
-fn outlines(scale: f32, rims: [Option<Rim>; 2]) -> impl Iterator<Item = Part<gpui::Canvas<()>>> {
+fn outlines(
+    scale: f32,
+    corner: f32,
+    rims: [Option<Rim>; 2],
+) -> impl Iterator<Item = Part<gpui::Canvas<()>>> {
     const ROOM: f32 = 32.;
     let rims = rims.into_iter().flatten().enumerate();
     rims.map(move |(place, rim)| {
@@ -131,7 +136,7 @@ fn outlines(scale: f32, rims: [Option<Rim>; 2]) -> impl Iterator<Item = Part<gpu
                 Rim::Of(color) => color,
             };
             fill(bounds.dilate(px(-ROOM * scale - inset)), color.opacity(0.))
-                .corner_radii(px(instruments::CASE_RADIUS * scale - inset))
+                .corner_radii(px(corner * scale - inset))
                 .border_widths(px(wide))
                 .border_color(color)
         });
@@ -196,6 +201,62 @@ impl Editor {
         written(self.body(data, cx), data.scale)
     }
 
+    fn name(&self, data: CardData<'_>, kind: &str, cx: &mut Context<Self>) -> Div {
+        let scale = data.scale;
+        let unit = |n| px(n * scale);
+        let definition = &self.worker.library[kind];
+        let name = data.spec.title(&definition.metadata.name);
+        let title = data.layout.short_title.as_deref();
+        let line = |text: &str| match data.layout.own {
+            true => div().truncate().child(single_line(text).into_owned()),
+            false => instruments::title(text, scale),
+        };
+        if data.still {
+            return line(title.unwrap_or(name));
+        }
+        let input = Input::Name(Target::new(data.id, ""));
+        if let Some(field) = self.name_field(&input, 16., scale, cx) {
+            return field.flex_1().h(unit(23.));
+        }
+        let node = Some(&definition.metadata.name).filter(|node| *node != name);
+        let hint = match (title, node) {
+            (Some(_), Some(node)) => Some(format!("{name}, {node}")),
+            (Some(_), None) => Some(name.to_owned()),
+            (None, node) => node.cloned(),
+        };
+        let hint = hint.and_then(|hint| self.hint(data.id, &hint));
+        let title = self.film_waits(data.id).or(title).unwrap_or(name);
+        line(title).relative().children(hint)
+    }
+
+    fn state(
+        &self,
+        data: CardData<'_>,
+        kind: &str,
+        idle: impl FnOnce(&mut Context<Self>) -> Vec<AnyElement>,
+        cx: &mut Context<Self>,
+    ) -> Vec<AnyElement> {
+        let counters = self.item_counters(data, data.still, cx).into_iter();
+        let mut state: Vec<_> = counters.map(IntoElement::into_any_element).collect();
+        let mut issues = vec![];
+        if !data.still {
+            let film = self.film_lamp(data.id, cx);
+            state.extend(film.map(IntoElement::into_any_element));
+            issues = self.issues(data.id, &self.worker.library[kind]);
+        }
+        if !issues.is_empty() {
+            let button = self.issue_button(data.id, &issues, cx);
+            let wide = px(2. * PORT_RADIUS * data.scale);
+            state.push(button.min_w(wide).justify_center().into_any_element());
+        } else if data.still || !self.films(data.id) {
+            match data.display.is_some_and(|display| display.busy) {
+                true => state.push(instruments::busy_lamp(data.scale).into_any_element()),
+                false => state.extend(idle(cx)),
+            }
+        }
+        state
+    }
+
     fn render_card(
         &self,
         data: CardData<'_>,
@@ -204,11 +265,14 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Div {
         let preview = !matches!(guise, Guise::Live | Guise::Case);
-        let definition = &self.worker.library[kind];
         let id = data.id;
+        let data = CardData {
+            still: preview,
+            kind: Some(kind),
+            ..data
+        };
         let spec = data.spec;
         let scale = self.camera.scale();
-        let unit = |n| px(n * scale);
         let chosen = match guise {
             Guise::Live | Guise::Case => self.chosen(data),
             Guise::Preview => true,
@@ -217,62 +281,23 @@ impl Editor {
         let issues = if preview {
             vec![]
         } else {
-            self.issues(id, definition)
+            self.issues(id, &self.worker.library[kind])
         };
-        let film = if preview {
-            None
-        } else {
-            self.film_lamp(id, cx)
-        };
-        let filmed = film.is_some();
-        let name = spec.title(&definition.metadata.name);
-        let title = data.layout.short_title.as_deref();
-        let input = Input::Name(Target::new(id, ""));
-        let field = (!preview).then(|| self.name_field(&input, 16., scale, cx));
-        let field = field.flatten().map(|field| field.flex_1().h(unit(23.)));
-        let typing = field.is_some();
-        let node = Some(&definition.metadata.name).filter(|node| *node != name);
-        let hint = match (title, node) {
-            (Some(_), Some(node)) => Some(format!("{name}, {node}")),
-            (Some(_), None) => Some(name.to_owned()),
-            (None, node) => node.cloned(),
-        };
-        let header = instruments::header(
-            image(&definition.icon).size(unit(16.)),
-            field.unwrap_or_else(|| {
-                let waits = self.film_waits(id).filter(|_| !preview);
-                instruments::title(waits.or(title).unwrap_or(name), scale)
-            }),
-            data.layout,
-            scale,
-        )
-        .when_some(hint.filter(|_| !preview && !typing), |s, hint| {
-            s.relative().children(self.full_title(id, &hint))
-        })
-        .children(self.item_counters(data, preview, cx))
-        .children(film)
-        .when(issues.is_empty() && !filmed, |s| {
-            let busy = data.display.is_some_and(|display| display.busy);
-            s.child(if busy {
-                instruments::busy_lamp(scale)
-            } else {
-                instruments::grip(scale)
-            })
-        })
-        .when(!issues.is_empty(), |s| {
-            s.child(
-                self.issue_button(id, &issues, cx)
-                    .min_w(unit(2. * PORT_RADIUS))
-                    .justify_center(),
-            )
-        });
         let mut items = data.display.iter().flat_map(|display| &display.item);
         let piled = items.any(|(_, count)| *count > 1);
-        let mut card = self
-            .shell(cx)
-            .child(self.rails(data.layout))
-            .when(piled, |s| instruments::pile(s, scale))
-            .child(header)
+        let shell = self.shell(data.layout, cx);
+        let shell = if data.layout.own {
+            shell.children(self.plate(data, cx))
+        } else {
+            let icon = image(&self.worker.library[kind].icon).size(px(16. * scale));
+            let grip = |_: &mut Context<Self>| vec![instruments::grip(scale).into_any_element()];
+            let header = instruments::header(icon, self.name(data, kind, cx), data.layout, scale)
+                .children(self.state(data, kind, grip, cx));
+            shell.child(self.rails(data.layout)).child(header)
+        };
+        let corner = data.layout.corner;
+        let mut card = shell
+            .when(piled, |s| instruments::pile(s, corner, scale))
             .when(!matches!(guise, Guise::Case), |s| {
                 let face = self.face(data, cx);
                 s.child(face.id(gpui::SharedString::from(if preview {
@@ -283,6 +308,7 @@ impl Editor {
             })
             .children(outlines(
                 scale,
+                data.layout.corner,
                 [
                     self.hauls_to(id)
                         .then_some(Rim::Chosen)
@@ -291,9 +317,13 @@ impl Editor {
                     chosen.then_some(Rim::Chosen),
                 ],
             ))
-            .children(self.port_labels(data, !preview, false, cx));
-        for i in 0..spec.groups.len() {
-            card = card.child(self.spare_row(data, true, spec.inputs.len() + i));
+            .when(!data.layout.own, |s| {
+                s.children(self.port_labels(data, false, cx))
+            });
+        let ports = &data.layout.ports;
+        let spares = (0..spec.groups.len()).map(|i| spec.inputs.len() + i);
+        for slot in spares.filter(|slot| !ports.is_placed(true, *slot)) {
+            card = card.child(self.spare_row(data, true, slot));
         }
         if preview {
             card = self.with_jacks(card, data);
@@ -335,7 +365,11 @@ impl Editor {
             let lines = editor.door_lines(data, cx);
             let card = editor.group_card(data, group, cx).child(lines);
             let scale = editor.camera.scale();
-            let card = card.children(outlines(scale, [None, Some(Rim::Chosen)]));
+            let card = card.children(outlines(
+                scale,
+                data.layout.corner,
+                [None, Some(Rim::Chosen)],
+            ));
             Some(in_hand(editor.with_jacks(card, data)))
         })
     }
@@ -356,6 +390,10 @@ impl Editor {
             ghosts.extend(card.map(|card| cards::freely(card, bounds)));
         }
         ghosts
+    }
+
+    fn films(&self, id: &str) -> bool {
+        self.film_share(id).is_some() || self.made_by(id).is_some()
     }
 
     fn film_lamp(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
@@ -453,17 +491,34 @@ impl Editor {
         picks[level] = item;
     }
 
-    fn shell(&self, cx: &mut Context<Self>) -> Div {
+    fn shell(&self, layout: &CardLayout, cx: &mut Context<Self>) -> Div {
         let scale = self.camera.scale();
-        let case = instruments::chassis(scale);
-        written(Self::part_of_canvas(case, cx), scale).capture_any_mouse_down(cx.listener(
-            |this, e: &MouseDownEvent, window, cx| {
-                if e.button == MouseButton::Left && this.wire_source.is_some() {
-                    this.start(e, window, cx);
-                    cx.stop_propagation();
+        let case = if layout.own {
+            column()
+        } else {
+            instruments::chassis(scale)
+        };
+        written(Self::part_of_canvas(case, cx), scale)
+            .cursor(CursorStyle::OpenHand)
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                let on_port = || {
+                    matches!(
+                        this.target_at(e.position, Some(e.button)),
+                        Some((_, Some(_)))
+                    )
+                };
+                match e.button {
+                    MouseButton::Left if this.wire_source.is_some() || on_port() => {
+                        this.start(e, window, cx);
+                        cx.stop_propagation();
+                    }
+                    MouseButton::Right if on_port() => {
+                        this.right_click(e, window, cx);
+                        cx.stop_propagation();
+                    }
+                    _ => {}
                 }
-            },
-        ))
+            }))
     }
 
     fn rails(&self, layout: &CardLayout) -> impl IntoElement + use<> {
@@ -483,10 +538,8 @@ impl Editor {
             .on_mouse_move(cx.listener(Self::hover))
     }
 
-    fn full_title(&self, id: &str, name: &str) -> Option<impl IntoElement + use<>> {
-        let [left, right] =
-            [true, false].map(|input| self.layouts[id].inner(input) * self.camera.scale());
-        let area = div().absolute().top_0().bottom_0().left(left).right(right);
+    fn hint(&self, id: &str, name: &str) -> Option<impl IntoElement + use<>> {
+        let area = div().absolute().inset_0();
         (self.drag.is_none() && self.wire_source.is_none())
             .then(|| tipped(area, format!("title:{}", self.spot(id)), name))
     }
@@ -524,7 +577,7 @@ impl Editor {
         let mut jacks = Vec::new();
         for (input, ports) in [(true, &data.spec.inputs), (false, &data.spec.outputs)] {
             for (i, name) in ports.keys().enumerate() {
-                let Some(center) = data.layout.ports.place(input, i) else {
+                let Some(seat) = data.layout.ports.seat(input, i) else {
                     continue;
                 };
                 let mount = held
@@ -545,7 +598,7 @@ impl Editor {
                 };
                 jacks.push(Jack {
                     mount,
-                    center,
+                    seat,
                     ring,
                     face: if closed {
                         Face::Cap(self.worker.snapshot.port_cap.clone())
@@ -587,7 +640,7 @@ impl Editor {
         Jack {
             face: Face::Spare(mount.is_none().then_some(tint)),
             mount: mount.unwrap_or_else(|| cable::Port::Open.into()),
-            center: data.layout.ports.offset(input, slot),
+            seat: data.layout.ports.shown(input, slot),
             ring: Ring::add(hovered),
         }
     }
@@ -622,50 +675,103 @@ impl Editor {
             .when(self.offers(input), |s| s.cursor(CursorStyle::Crosshair))
     }
 
-    fn port_labels(
-        &self,
-        data: CardData<'_>,
-        live: bool,
-        editable: bool,
-        cx: &mut Context<Self>,
-    ) -> Vec<Div> {
+    fn labelled<'a>(&self, spec: &'a gemma::Interface, legend: &layout::Legend) -> (&'a str, bool) {
+        let ports = if legend.input {
+            &spec.inputs
+        } else {
+            &spec.outputs
+        };
+        if let Some((name, _)) = ports.get_index(legend.index) {
+            return (name, true);
+        }
+        let more = spec.groups.get_index(legend.index - ports.len());
+        let more = more.filter(|_| legend.input);
+        (more.map_or(NEW_PORT, |(name, _)| name), false)
+    }
+
+    fn points_at(&self, data: CardData<'_>, legend: &layout::Legend) -> bool {
+        let (port, there) = self.labelled(data.spec, legend);
+        !data.still
+            && (self.hovers(data.id, port, legend.input) || !there && self.offers(legend.input))
+    }
+
+    fn dims(&self, label: Div, live: bool) -> Div {
+        let opacity = layout::PRINT.opacity(self.camera.scale());
+        if live && print::printing() {
+            label.legend()
+        } else {
+            label.opacity(opacity)
+        }
+    }
+
+    fn wording(&self, data: CardData<'_>, legend: &layout::Legend, label: Div) -> Div {
         let scale = self.camera.scale();
         let print = &layout::PRINT;
-        let opacity = print.opacity(scale);
-        let dims = live && print::printing();
-        if opacity == 0. && !dims {
-            return vec![];
-        }
-        let quiet = self.drag.is_none() && self.wire_source.is_none();
+        let live = !data.still;
+        let (port, _) = self.labelled(data.spec, legend);
+        let ink = if self.points_at(data, legend) {
+            print.lit
+        } else {
+            print.ink
+        };
+        let line = |text: String| div().whitespace_nowrap().child(text);
         let lists = live.then_some(&self.worker.snapshot.lists);
         let items = data.display.map(|display| &display.item);
         let each = items.and_then(|items| Some(items.first()?.1));
-        let each = each.filter(|_| live && !data.spec.spread.is_empty());
-        let line = |text: String| div().whitespace_nowrap().child(text);
-        let printed = |ink| {
-            div()
-                .map(|s| if dims { s.legend() } else { s.opacity(opacity) })
-                .text_size(px(print.size * scale))
-                .line_height(px(print.line * scale))
-                .font_weight(FontWeight(print.weight))
-                .text_color(rgb(ink))
-        };
+        let each = each.filter(|_| live && !legend.input && !data.spec.spread.is_empty());
+        let count = lists
+            .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
+            .or(each.map(Some));
+        let tally = count.map(|count| {
+            let list = symbol("list.svg", px(print.sign() * scale), ink);
+            let brief = count.is_none_or(|count| count < 1000);
+            let number = count.map(|count| line(words::short(count)));
+            let side = px((print.room * 0.5 + PORT_RADIUS - 3.) * scale);
+            let above = -px(2. * PORT_RADIUS + 4.) * scale;
+            row()
+                .absolute()
+                .top(above)
+                .text_size(px(print.tally * scale))
+                .map(|s| {
+                    if legend.input {
+                        s.left(side)
+                    } else {
+                        s.right(side)
+                    }
+                })
+                .gap_x(px(layout::SIGN_GAP * scale))
+                .children(brief.then_some(list))
+                .children(number)
+        });
+        let quiet = self.drag.is_none() && self.wire_source.is_none();
+        self.dims(label, live)
+            .flex()
+            .flex_col()
+            .items_center()
+            .relative()
+            .children(legend.lines.iter().cloned().map(line))
+            .children(tally)
+            .when(legend.clipped && live && quiet, |s| {
+                let area = div().absolute().inset_0();
+                let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
+                let whole = data.spec.label(legend.input, port).to_owned();
+                s.child(tipped(area, id, &whole))
+            })
+    }
+
+    fn port_labels(&self, data: CardData<'_>, editable: bool, cx: &mut Context<Self>) -> Vec<Div> {
+        let scale = self.camera.scale();
+        let print = &layout::PRINT;
+        if print.opacity(scale) == 0. && (data.still || !print::printing()) {
+            return vec![];
+        }
+        let quiet = self.drag.is_none() && self.wire_source.is_none();
         let label = |legend: &layout::Legend| {
-            let ports = if legend.input {
-                &data.spec.inputs
-            } else {
-                &data.spec.outputs
-            };
-            let name = ports.get_index(legend.index).map(|(name, _)| name);
-            let more = legend.index.checked_sub(ports.len());
-            let more = more.filter(|_| legend.input);
-            let more = more.and_then(|i| data.spec.groups.get_index(i));
-            let port = name
-                .or(more.map(|(name, _)| name))
-                .map_or(NEW_PORT, String::as_str);
+            let (port, there) = self.labelled(data.spec, legend);
             let bounds = data.layout.legend_bounds(legend);
-            if let Some(name) = name.filter(|_| editable)
-                && let target = Input::Name(Target::new(data.id, name))
+            if there
+                && editable
+                && let target = Input::Name(Target::new(data.id, port))
                 && let Some(field) = self.name_field(&target, print.size, scale, cx)
             {
                 let [left, right] =
@@ -682,50 +788,22 @@ impl Editor {
                 );
                 return cards::place(div(), scaled(bounds, scale)).child(field.size_full());
             }
-            let lit = live && self.hovers(data.id, port, legend.input)
-                || live && name.is_none() && self.offers(legend.input);
-            let count = lists
-                .and_then(|lists| lists.length(data.id, legend.input, port, data.display))
-                .or(each.filter(|_| !legend.input).map(Some));
-            let ink = if lit { print.lit } else { print.ink };
-            let tally = count.map(|count| {
-                let list = symbol("list.svg", px(print.sign() * scale), ink);
-                let brief = count.is_none_or(|count| count < 1000);
-                let number = count.map(|count| line(words::short(count)));
-                let side = (bounds.size.width * 0.5 + px(PORT_RADIUS - 3.)) * scale;
-                let above = -px(2. * PORT_RADIUS + 4.) * scale;
-                row()
-                    .absolute()
-                    .top(above)
-                    .text_size(px(print.tally * scale))
-                    .map(|s| {
-                        if legend.input {
-                            s.left(side)
-                        } else {
-                            s.right(side)
-                        }
-                    })
-                    .gap_x(px(layout::SIGN_GAP * scale))
-                    .children(brief.then_some(list))
-                    .children(number)
-            });
-            let label = printed(ink)
-                .flex()
-                .flex_col()
-                .items_center()
-                .size_full()
-                .children(legend.lines.iter().cloned().map(line))
-                .children(tally)
-                .when(legend.clipped && live && quiet, |s| {
-                    let area = div().absolute().inset_0();
-                    let id = format!("legend:{}:{}:{port}", self.spot(data.id), legend.input);
-                    let whole = data.spec.label(legend.input, port).to_owned();
-                    s.child(tipped(area, id, &whole))
-                })
-                .when_some(name.filter(|_| editable && quiet), |s, name| {
+            let ink = if self.points_at(data, legend) {
+                print.lit
+            } else {
+                print.ink
+            };
+            let label = div()
+                .text_size(px(print.size * scale))
+                .line_height(px(print.line * scale))
+                .font_weight(FontWeight(print.weight))
+                .text_color(rgb(ink));
+            let label = self
+                .wording(data, legend, label)
+                .when(there && editable && quiet, |s| {
                     let port = Endpoint {
                         node: data.id.to_owned(),
-                        port: name.clone(),
+                        port: port.to_owned(),
                     };
                     s.cursor(CursorStyle::IBeam)
                         .hover(|s| s.text_color(rgb(print.lit)))
@@ -741,6 +819,30 @@ impl Editor {
             cards::place(label, scaled(bounds, scale))
         };
         data.layout.legends.iter().map(label).collect()
+    }
+
+    fn closed(&self, id: &str, spec: &gemma::Interface, name: &str, input: bool) -> bool {
+        let marked = |s: &Socket| s.matches(id, name, input);
+        let shut = self.controls.closed.iter().find(|port| marked(port));
+        let wired = || {
+            let mut wires = self.worker.snapshot.graph.connections.iter();
+            wires.any(|wire| wire.to.node == id && wire.to.port == name)
+        };
+        shut.is_some_and(|port| !self.opens(port))
+            || input && spec.unused.contains(name) && !wired()
+    }
+
+    fn plate(&self, data: CardData<'_>, cx: &mut Context<Self>) -> Option<AnyElement> {
+        let display = data.display?;
+        let [display::Widget::Card { root, .. }] = &display.widgets[..] else {
+            return None;
+        };
+        let path = format!("{}.0", self.spot(data.id));
+        let tree = surface::Tree {
+            base: path.len(),
+            ..self.tree(data, display)
+        };
+        Some(tree.root(root, &path, cx).into_any_element())
     }
 
     fn port_tooltip(&self, view: gpui::Size<Pixels>) -> Option<impl IntoElement> {
@@ -788,14 +890,23 @@ impl Editor {
             .children(kind.filter(|_| fits).map(|kind| aside(kind).min_w_0()))
             .children(state);
         let does = click.map(|(does, _)| format!("Right-click to {does}"));
-        let point = self
-            .camera
-            .project(self.try_socket_point(port, socket.input)?);
+        let seat = self.port_seat(port, socket.input)?;
+        let Berth { at: point, way, .. } = seat.project(self.camera);
         let scale = self.camera.scale();
-        let above = point.y > px(48. + PORT_RADIUS * scale);
-        let x = px(6. + PORT_INSET * scale);
+        let leftward = way == Way::Left;
+        let above = match way {
+            Way::Up => false,
+            Way::Down => true,
+            _ => point.y > px(48. + PORT_RADIUS * scale),
+        };
+        let outward = if matches!(way, Way::Left | Way::Right) {
+            PORT_INSET
+        } else {
+            0.
+        };
+        let x = px(6. + outward * scale);
         let y = px(5. + PORT_RADIUS * scale);
-        let corner = match (socket.input, above) {
+        let corner = match (leftward, above) {
             (true, true) => gpui::Anchor::BottomRight,
             (true, false) => gpui::Anchor::TopRight,
             (false, true) => gpui::Anchor::BottomLeft,
@@ -804,11 +915,7 @@ impl Editor {
         Some(
             gpui::anchored()
                 .position(
-                    point
-                        + gpui::point(
-                            if socket.input { -x } else { x },
-                            if above { -y } else { y },
-                        ),
+                    point + gpui::point(if leftward { -x } else { x }, if above { -y } else { y }),
                 )
                 .anchor(corner)
                 .snap_to_window_with_margin(px(8.))
@@ -931,6 +1038,9 @@ impl Editor {
             .h_full()
             .overflow_hidden()
             .child(touchable())
+            .when(self.hovered_port.is_some(), |s| {
+                s.cursor(CursorStyle::OpenHand)
+            })
             .when(self.aloft(), |s| s.cursor(CursorStyle::ClosedHand))
             .children(layers)
             .child(self.pulse())
@@ -1135,19 +1245,21 @@ impl Render for Editor {
             let path = &course.path;
             connections.outlet(&wire.from, path.outlet);
             connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
+            let look = Look {
+                live: self.flows(wire),
+                misfit: snapshot.misfit(&wire.to).is_some(),
+                selected: self.selected_wire.as_ref() == Some(wire),
+                hovered: self.hovered_wire.as_ref() == Some(wire),
+                strands: snapshot.lists.carried(&wire.to),
+            };
+            connections.lay(wire, &course.legs, look);
             let seen = path.visible_in(viewport - self.camera.pan);
             let source = snapshot.routes.source(&wire.from);
             wires.push(Wire {
                 from: wire.from.clone(),
                 to: wire.to.clone(),
                 course,
-                look: Look {
-                    live: self.flows(wire),
-                    misfit: snapshot.misfit(&wire.to).is_some(),
-                    selected: self.selected_wire.as_ref() == Some(wire),
-                    hovered: self.hovered_wire.as_ref() == Some(wire),
-                    strands: snapshot.lists.carried(&wire.to),
-                },
+                look,
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
                 seen,
                 afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),

@@ -24,6 +24,7 @@ const here = import.meta.dirname, words = prelude.slice(prelude.indexOf("{") + 1
 const given = ["globalThis", "self", "SharedArrayBuffer", "Bun", "process", "Buffer", "Atomics", "require"];
 const blobs = new Map<string, Buffer>(), rooms = new Map<string, string>();
 const links = new Map<string, readonly string[]>(), workers = new Map<string, readonly string[]>();
+const scripts = new Map<string, string>();
 const linked = (path: string) => links.get(path) ?? [];
 const first = join(here, "first.js");
 const hashed = (bytes: string | Uint8Array) => createHash("sha256").update(bytes).digest("hex").slice(0, 10);
@@ -81,6 +82,7 @@ const readied = (core?: boolean): Bun.BunPlugin => ({
       const place = placed(path);
       rooms.set(dirname(path), dirname(place));
       if (foreign.has(dirname(path))) text = hushed(text);
+      if (!core) scripts.set(path, text);
       text = text.replaceAll("import.meta.url", quoted("file://" + place)).replace(/\w+\.toByteArray\("(AGFz[\w+/=]+)"\)/g, (_, code: string) => {
         const bytes = Buffer.from(code, "base64"), url = `/made/${hashed(bytes)}.wasm`;
         blobs.set(url, bytes);
@@ -205,6 +207,17 @@ function at(value: unknown, pointer: string) {
   return value;
 }
 
+function literal(kind: number, path: string) {
+  const sources = new Set([files[kind]]);
+  for (const file of sources) {
+    const code = scripts.get(file);
+    if (code && (code.includes(quoted(path)) || code.includes("'" + path + "'") || code.includes("`" + path + "`"))) return true;
+    for (const imported of linked(file)) sources.add(imported);
+  }
+  return false;
+}
+
+const list = new Intl.ListFormat("en");
 for (const { name, root, needed, recorded, still, ...given } of scenes) {
   const assets: Record<string, string> = {}, folders: Record<string, readonly Entry[]> = {}, takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))]));
   const look = (path: string, whole?: boolean): ReturnType<Asset> => {
@@ -217,14 +230,18 @@ for (const { name, root, needed, recorded, still, ...given } of scenes) {
     return bytes && bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   };
   const [ids, all, hz] = [given.live[0].filter(id => needed.includes(id)), given.live[1].filter(({ id }) => needed.includes(id)), given.live[2]], steps = all.map(step => strings(leanest(step), text => masked(text, root)) as Step), scene: Scene = { ...given, live: [ids, steps, hz] };
-  const liveFiles: ((world: World) => void)[] = [], models = new Set<string>(), missing: [string, string][] = [];
+  const liveFiles: ((world: World) => void)[] = [], models = new Set<string>(), missing: [string, string][] = [], chosenFiles = new Map<string, Set<string>>();
+  const address = (text: string) => text.trim().replace(/^file:\/\//, "").replace(/^\/at\/\d+\/(?=folder-\d)/, "/").replace(/^\/at\/\d+\//, "").replace(/%3f/gi, "?");
   function include(id: string, slot: FileSlot, value: unknown) {
     const chosen = at(value, slot.at);
     if (typeof chosen !== "string" || !chosen.trim() || chosen.includes("://") && !chosen.startsWith("file://")) return;
-    const path = chosen.trim().replace(/^file:\/\//, "").replace(/^\/at\/\d+\/(?=folder-\d)/, "/").replace(/^\/at\/\d+\//, "").replace(/%3f/gi, "?");
+    const path = address(chosen);
     if (slot.endings.length && !slot.endings.includes(extname(path).slice(1).toLowerCase())) return;
     const place = realOf(path, root);
     if (!place || !statSync(place).isFile()) return;
+    let choices = chosenFiles.get(id);
+    if (!choices) chosenFiles.set(id, choices = new Set());
+    choices.add(place);
     if (!Object.hasOwn(assets, path)) look(path);
     if (slot.role !== "model" || models.has(path)) return;
     models.add(path);
@@ -232,6 +249,7 @@ for (const { name, root, needed, recorded, still, ...given } of scenes) {
       for (const file of neighbors(place)) {
         const inner = relative(dirname(place), file);
         if (!look(join(dirname(path), inner).replaceAll("\\", "/"))) missing.push([id, `The model needs ${inner}.`]);
+        else choices.add(file);
       }
     } catch {
       missing.push([id, `Cannot read the files of ${basename(path)}.`]);
@@ -249,9 +267,21 @@ for (const { name, root, needed, recorded, still, ...given } of scenes) {
       });
     }
   }
-  const { faults: found, shaders, plain, broke, lacks: missed, codes } = await rehearse(look, woven, decode, scene, takes, world => liveFiles.forEach(take => take(world)));
+  const { faults: found, shaders, plain, broke, lacks: missed, codes, reads } = await rehearse(look, woven, decode, scene, takes, world => liveFiles.forEach(take => take(world)));
   const told = (from: Table<string>, wanted: (said: string) => boolean = () => true) => Object.entries(from).filter(([, said]) => wanted(said)).map(([node, said]) => [node, shownIn(said.split("\n    at ")[0])] as const);
   const real = (path: string) => realOf(path.replace(/^\/at\/\d+(?=\/)/, ""), root), used = new Set<string>(), spare = new Set<string>();
+  const computed = steps.flatMap(({ id, kind, interface: { config } }) => {
+    const paths = reads.get(id);
+    if (!paths) return [];
+    const choices = chosenFiles.get(id), settings = Object.values(config);
+    const names = [...paths].filter(path => {
+      const file = address(path);
+      return Object.hasOwn(assets, file) && !choices?.has(real(file) ?? "") && !settings.includes(path) && !literal(scene.kinds[kind], shownIn(path));
+    });
+    if (!names.length) return [];
+    const seen = list.format(names.map(path => `“${shownIn(path)}”`));
+    return [[id, `The trial run read ${seen}, so choose any other files in this node’s file settings to include them in the export.`] as const];
+  });
   const use = (path = "") => { for (let at = path; at && !used.has(at); at = dirname(at)) used.add(at); };
   for (const path of Object.keys(assets)) use(real(path));
   for (const [path, entries] of Object.entries(folders)) {
@@ -263,7 +293,7 @@ for (const { name, root, needed, recorded, still, ...given } of scenes) {
   const whole = tight([...codes].map(bare).join("\n")), open = told(missed, said => said.includes(tooMany)).length ? [] : steps.filter(({ kind }) => isOpen(scene.kinds[kind], whole)).map(({ id }) => [id, "Browsers without WebGPU know only the shaders that this node used in a trial run"] as const);
   const notes = steps.filter(({ kind, interface: spec }) => spare.size && foreign.has(dirname(files[scene.kinds[kind]])) && spec.files?.some(slot => slot.role === "folder")).map(({ id }) => [id, "The page holds only the files that this node used in a trial run, and no other names from the folder"] as const);
   const heard = new Set([...codes].flatMap(remarks)), live = strings(steps.map(nameless), text => isShader(text) && remarks(text).some(remark => heard.has(remark)) ? bare(text) : text) as readonly Step[];
-  faults[name] = [...told(found), ...missing, ...notes, ...open];
+  faults[name] = [...told(found), ...missing, ...computed, ...notes, ...open];
   lacks[name] = told(missed, said => said.includes(tooMany));
   plains[name] = plain;
   if (broke) broken[name] = shownIn(broke);

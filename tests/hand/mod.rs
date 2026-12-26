@@ -38,7 +38,7 @@ impl Hand {
     }
 
     pub fn setting(&self, key: &str) -> &Value {
-        &self.graph.nodes[0].config[key]
+        self.graph.nodes[0].config.get(key).unwrap_or(&Value::Null)
     }
 
     pub fn output(&self, port: &str) -> &Value {
@@ -73,8 +73,48 @@ impl Hand {
         }))
     }
 
+    pub fn grips(&mut self, way: &str) -> Vec<(String, [f64; 2])> {
+        fn gather(tree: &Value, way: &str, found: &mut Vec<(String, [f64; 2])>) {
+            let hand = tree.get(way);
+            let name =
+                hand.and_then(|hand| hand[["name", "action"][usize::from(way == "edit")]].as_str());
+            let name = name.filter(|name| name.starts_with("$gemma.hand "));
+            if let (Some(hand), Some(name)) = (hand, name) {
+                let area = &hand["area"];
+                let read = |list: &Value| serde_json::from_value(list.clone()).ok();
+                let mut spot: [f64; 2] = read(&area["at"]).unwrap_or_default();
+                if let Some(line) = area["d"].as_str() {
+                    let number = |c: char| c != '-' && c != '.' && !c.is_ascii_digit();
+                    let numbers = line.split(number).filter_map(|n| n.parse().ok());
+                    let numbers: Vec<f64> = numbers.collect();
+                    spot = if line.contains('a') {
+                        [numbers[0] + numbers[2], numbers[1]]
+                    } else {
+                        [0, 1].map(|i| {
+                            let along = numbers.iter().skip(i).step_by(2);
+                            along.sum::<f64>() / (numbers.len() / 2) as f64
+                        })
+                    };
+                }
+                found.push((name.into(), spot));
+            }
+            match tree {
+                Value::Object(map) => map.values().for_each(|value| gather(value, way, found)),
+                Value::Array(list) => list.iter().for_each(|value| gather(value, way, found)),
+                _ => {}
+            }
+        }
+        let mut found = vec![];
+        gather(&self.face(), way, &mut found);
+        found
+    }
+
     pub fn act(&mut self, action: &str, event: Value) -> Value {
-        let patch = json!(self.live.ui_action(&self.id, action, &event).unwrap());
+        let deed = self.live.ui_action(&self.id, action, &event).unwrap();
+        self.graph.nodes[0]
+            .config
+            .retain(|name, _| !deed.free.contains(name));
+        let patch = json!(deed.values);
         self.set(patch.clone());
         patch
     }

@@ -16,7 +16,7 @@ impl WirePath {
         if self.points.len() < 2 {
             return;
         }
-        for dash in self.dashes() {
+        for dash in self.strokes() {
             let spine = dash.spine();
             for coat in look.coats(self.paint_scale) {
                 let mut ink = gpui::rgb(coat.color);
@@ -190,23 +190,33 @@ type Piece = (
 
 #[derive(Clone, Copy, PartialEq)]
 struct Route {
-    from: Pos,
-    shoulder: Pos,
+    from: Berth,
+    to: Berth,
     lane: Option<Lane>,
     lift: f32,
     scale: f32,
+    rooms: [Option<Bounds<Pixels>>; 2],
     late: bool,
 }
 
 impl Route {
     fn path(self, scale: f32) -> WirePath {
-        let head = cable::Head::straight(self.shoulder * scale);
+        let grown = |seat: Berth| Berth {
+            at: seat.at * scale,
+            ..seat
+        };
+        let head = cable::Head::seated(grown(self.to));
         let lane = self.lane.map(|lane| lane.scaled(scale));
-        let path = WirePath::to_head(self.from * scale, head, lane, scale).raised(self.lift);
-        WirePath {
-            dashed: self.late,
-            ..path
-        }
+        let path = WirePath::to_head(grown(self.from), head, lane, scale, 1.).raised(self.lift);
+        if self.late { path.dashed() } else { path }
+    }
+
+    fn legs(self, path: &WirePath) -> [Option<Rc<WirePath>>; 2] {
+        [false, true].map(|input| {
+            let room = self.rooms[usize::from(input)]?;
+            let room = Bounds::new(room.origin * path.scale, room.size.map(|n| n * path.scale));
+            path.leg(room, input).map(Rc::new)
+        })
     }
 }
 
@@ -221,6 +231,7 @@ fn level(to: &Endpoint, scale: f32) -> f32 {
 pub(super) struct Course {
     pub first: Rc<WirePath>,
     pub path: Rc<WirePath>,
+    pub legs: [Option<Rc<WirePath>>; 2],
 }
 
 #[derive(Default)]
@@ -243,9 +254,16 @@ impl Routes {
             };
             still == route && course.first.scale == level
         });
-        let first = first.map_or_else(|| Rc::new(route.path(level)), |(_, old)| old.first.clone());
+        let (first, legs) = first.map_or_else(
+            || {
+                let first = route.path(level);
+                let legs = route.legs(&first);
+                (Rc::new(first), legs)
+            },
+            |(_, old)| (old.first.clone(), old.legs.clone()),
+        );
         let path = Rc::new(first.grown(route.scale));
-        let course = Course { first, path };
+        let course = Course { first, path, legs };
         known.insert(to.clone(), (route, course.clone()));
         course
     }
@@ -443,10 +461,9 @@ impl Flow {
 
 impl Editor {
     pub(super) fn wire_lane(&self, from: &Endpoint, to: &Endpoint) -> Option<Lane> {
-        let source = self.try_socket_point(from, false)?;
-        let target = self.try_socket_point(to, true)?;
-        let bounds = |id: &str| self.layouts[id].bounds + self.seen_at(id).unwrap_or_default();
-        Lane::between(source, target, bounds(&from.node), bounds(&to.node))
+        let (source, a) = self.port_on_card(from, false)?;
+        let (target, b) = self.port_on_card(to, true)?;
+        Lane::between(source, target, a, b)
     }
 
     pub(super) fn held_lane(&self, start: &Endpoint, end: &Endpoint, input: bool) -> Option<Lane> {
@@ -459,31 +476,46 @@ impl Editor {
 
     pub(super) fn input_lead(
         &self,
-        source: Pos,
+        source: Berth,
         head: cable::Head,
         lane: Option<Lane>,
         remaining: f32,
     ) -> WirePath {
         let (view, scale) = (self.camera.home(), self.camera.scale());
         let lane = lane.map(|lane| lane.scaled(scale));
-        let (source, head) = (view.project(source), head.project(view));
+        let (source, head) = (source.project(view), head.project(view));
         WirePath::from_input(source, head, lane, scale, remaining)
     }
 
-    pub(super) fn lead(&self, source: Pos, head: cable::Head, lane: Option<Lane>) -> WirePath {
+    pub(super) fn lead(
+        &self,
+        source: Berth,
+        head: cable::Head,
+        lane: Option<Lane>,
+        remaining: f32,
+    ) -> WirePath {
         let (view, scale) = (self.camera.home(), self.camera.scale());
         let lane = lane.map(|lane| lane.scaled(scale));
-        WirePath::to_head(view.project(source), head.project(view), lane, scale)
+        let (source, head) = (source.project(view), head.project(view));
+        WirePath::to_head(source, head, lane, scale, remaining)
     }
 
     pub(super) fn wire_course(&self, wire: &Connection) -> Course {
         let joint = self.cables.joint(&wire.to);
+        let from = self.port_on_card(&wire.from, false);
+        let to = self.port_on_card(&wire.to, true);
+        let ends = [from, to].map(|end| end.expect("connected port in current graph"));
+        let [(from, a), (to, b)] = ends;
         let route = Route {
-            from: self.outlet_point(&wire.from).expect("connected output"),
-            shoulder: self.socket_point(&wire.to, true) + pos(joint.shoulder, 0.),
-            lane: self.wire_lane(&wire.from, &wire.to),
+            from: from.out(self.cables.outlet_joint(&wire.from).shoulder),
+            to: to.out(joint.shoulder),
+            lane: Lane::between(from, to, a, b),
             lift: joint.lift,
             scale: self.camera.scale(),
+            rooms: ends.map(|(Berth { at, way, .. }, room)| {
+                let past = at + way.out(cable::BODY);
+                room.contains(&past).then_some(room)
+            }),
             late: wire.late,
         };
         self.canvas.routes().course(&wire.to, route)
@@ -525,6 +557,15 @@ mod tests {
         })
     }
 
+    fn leaves(at: Pos, way: Way) -> Berth {
+        let bare = false;
+        Berth { at, way, bare }
+    }
+
+    fn enters(at: Pos) -> cable::Head {
+        cable::Head::seated(leaves(at, Way::Left))
+    }
+
     fn check_tangents(path: &WirePath, source: Pos, shoulder: Pos) {
         let points = &path.points;
         let n = points.len();
@@ -562,8 +603,8 @@ mod tests {
             (-210., 0., lane(-90.), -1., 1.),
             (-210., 215., lane(95.), 1., 1.),
         ] {
-            let head = cable::Head::straight(pos(x, y));
-            let path = WirePath::to_head(source, head, lane, 1.);
+            let head = enters(pos(x, y));
+            let path = WirePath::to_head(leaves(source, Way::Right), head, lane, 1., 1.);
             check_tangents(&path, source, head.shoulder);
             let lane = point(px(0.), lane.map_or(px(0.), |lane| lane.y));
             let ends = Bounds::from_corners(
@@ -585,8 +626,8 @@ mod tests {
     #[test]
     fn a_short_way_back_goes_round_without_a_kink() {
         for x in [-60., 0., 20., 40.] {
-            let head = cable::Head::straight(pos(x, 0.));
-            let path = WirePath::to_head(pos(0., 0.), head, lane(-90.), 1.);
+            let head = enters(pos(x, 0.));
+            let path = WirePath::to_head(leaves(pos(0., 0.), Way::Right), head, lane(-90.), 1., 1.);
             for ends in path.points.windows(3) {
                 let (before, after) = (ends[1] - ends[0], ends[2] - ends[1]);
                 assert!(before.dot(after) > 0., "{x}: {ends:?}");
@@ -598,12 +639,9 @@ mod tests {
         let (from, to) = (pos(264.5, 90.), card + pos(35.5, 70.));
         let a = Bounds::new(pos(0., 0.), size(px(300.), px(260.)));
         let b = Bounds::new(card, size(px(300.), px(220.)));
-        WirePath::to_head(
-            from,
-            cable::Head::straight(to),
-            Lane::between(from, to, a, b),
-            1.,
-        )
+        let (from, to) = (leaves(from, Way::Right), leaves(to, Way::Left));
+        let lane = Lane::between(from, to, a, b);
+        WirePath::to_head(from, cable::Head::seated(to), lane, 1., 1.)
     }
 
     #[test]
@@ -652,11 +690,12 @@ mod tests {
         };
         let course = |scale: f32, end: Pos| {
             let route = Route {
-                from: pos(40., 100.),
-                shoulder: end,
+                from: leaves(pos(40., 100.), Way::Right),
+                to: leaves(end, Way::Left),
                 lane: None,
                 lift: 0.,
                 scale,
+                rooms: [None; 2],
                 late: false,
             };
             routes.course(&to, route)
@@ -666,7 +705,9 @@ mod tests {
         assert!((0.7..1.4).contains(&top));
         let first = course(top, end).first;
         for scale in [0.51 * top, 0.7 * top, top] {
-            let Course { first: same, path } = course(scale, end);
+            let Course {
+                first: same, path, ..
+            } = course(scale, end);
             assert!(Rc::ptr_eq(&first, &same));
             let reach = (path.head().shoulder - end * scale).map(|v| v.abs());
             assert!(path.scale == scale && reach.x.max(reach.y) < px(0.01));
@@ -681,8 +722,14 @@ mod tests {
             let output = pos(40., 100.) * scale;
             let input = pos(335., 210.) * scale;
             for route in [
-                WirePath::to_head(output, cable::Head::straight(input), None, scale),
-                WirePath::from_input(input, cable::Head::straight(output), None, scale, 1.),
+                WirePath::to_head(leaves(output, Way::Right), enters(input), None, scale, 1.),
+                WirePath::from_input(
+                    leaves(input, Way::Left),
+                    cable::Head::seated(leaves(output, Way::Right)),
+                    None,
+                    scale,
+                    1.,
+                ),
             ] {
                 let mut path = route;
                 for lift in [1., 0.75, 0.5, 0.25, 0.] {
@@ -706,9 +753,9 @@ mod tests {
                 (pos(72., 374.), None),
                 (pos(510., 318.), lane(90. * scale)),
             ] {
-                let loose = cable::Head::pull_from(input, output, 1., true);
+                let loose = cable::Head::pulled(leaves(input, Way::Left), output, 1.);
                 let path = WirePath::from_input(
-                    input * scale,
+                    leaves(input * scale, Way::Left),
                     loose.project(Camera {
                         log_zoom: scale.log2(),
                         ..Camera::default()
@@ -720,15 +767,16 @@ mod tests {
                 let error = path.output_head().shoulder - output * scale;
                 assert!(error.x.abs().max(error.y.abs()) < px(0.001));
                 let seated = WirePath::to_head(
-                    output * scale,
-                    cable::Head::straight(input * scale),
+                    leaves(output * scale, Way::Right),
+                    enters(input * scale),
                     lane,
                     scale,
+                    1.,
                 );
                 for step in 0..=100 {
                     let path = WirePath::from_input(
-                        input * scale,
-                        cable::Head::straight(output * scale),
+                        leaves(input * scale, Way::Left),
+                        cable::Head::seated(leaves(output * scale, Way::Right)),
                         lane,
                         scale,
                         step as f32 / 100.,
@@ -752,30 +800,27 @@ mod tests {
     #[test]
     fn jacket_bends_at_the_bezel_and_returns_on_axis() {
         let source = pos(70., 40.);
-        let drawn = cable::Head::pulled(source, source, 0.);
+        let seat = leaves(source, Way::Right);
+        let drawn = cable::Head::pulled(seat, source, 0.);
         for scale in [0.25, 1., 4.] {
             let camera = Camera {
                 log_zoom: f32::log2(scale),
                 ..Camera::default()
             };
             for (head, lane) in [
-                (cable::Head::straight(source + pos(225., 160.)), None),
+                (enters(source + pos(225., 160.)), None),
+                (enters(source - pos(150., 90.)), lane(-120. * scale)),
                 (
-                    cable::Head::straight(source - pos(150., 90.)),
-                    lane(-120. * scale),
-                ),
-                (
-                    cable::Head::pulled(source, source + pos(130., -180.), 1.),
+                    cable::Head::pulled(seat, source + pos(130., -180.), 1.),
                     None,
                 ),
-                (
-                    cable::Head::pulled(source, source - pos(180., 5.), 1.),
-                    None,
-                ),
+                (cable::Head::pulled(seat, source - pos(180., 5.), 1.), None),
             ] {
-                let lead =
-                    || WirePath::to_head(camera.project(source), head.project(camera), lane, scale);
-                let path = lead();
+                let lead = |remaining| {
+                    let (seat, head) = (seat.project(camera), head.project(camera));
+                    WirePath::to_head(seat, head, lane, scale, remaining)
+                };
+                let path = lead(1.);
                 let base = camera.project(source);
                 let start = Pos::from(path.points[0]);
                 let shoulder = camera.project(head.shoulder);
@@ -785,8 +830,7 @@ mod tests {
                 check_tangents(&path, base, shoulder);
                 for step in 0..=100 {
                     let remaining = step as f32 / 100.;
-                    let mut path = lead();
-                    path.reel(remaining);
+                    let path = lead(remaining);
                     let plug = path.head();
                     check_tangents(&path, base, plug.shoulder);
                     if step == 100 {
@@ -812,7 +856,7 @@ mod tests {
                 guided: true,
                 alignment: 0.,
             };
-            let path = WirePath::to_head(Pos::default(), head, None, 1.);
+            let path = WirePath::to_head(leaves(Pos::default(), Way::Right), head, None, 1., 1.);
             let end = *path.points.last().unwrap();
             assert_eq!(Pos::from(end), head.shoulder - head.axis() * cable::TAIL);
             let dir = (end - path.points[path.points.len() - 2]).normalize();
@@ -876,7 +920,7 @@ mod tests {
     fn short_links_do_not_double_back_or_pick_an_arrow_off_the_stroke() {
         for scale in [0.25, 1., 4.] {
             for length in [24., 220.] {
-                let path = WirePath::new(pos(0., 0.), pos(length, 0.) * scale, None, scale);
+                let path = WirePath::straight(pos(0., 0.), pos(length, 0.) * scale, scale);
                 assert!((path.length() - length).abs() < 0.01);
                 assert!(
                     path.hit_distance(pos(length / 2., 4.) * scale, scale)
@@ -891,10 +935,8 @@ mod tests {
         for scale in [0.25, 1., 4.] {
             let a = pos(0., 0.);
             let b = pos(344., 118.) * scale;
-            for path in [
-                WirePath::new(a, b, None, scale),
-                WirePath::new(b, a, lane(55. * scale), scale),
-            ] {
+            for (from, to, lane) in [(a, b, None), (b, a, lane(55. * scale))] {
+                let path = WirePath::to_head(leaves(from, Way::Right), enters(to), lane, scale, 1.);
                 let trail = path.trail(&[]);
                 assert_eq!(trail.shown, [(0., path.length())]);
                 for i in 0..path.length() as i32 {
@@ -909,10 +951,10 @@ mod tests {
 
     #[test]
     fn a_light_goes_under_every_cable_that_lies_above() {
-        let under = WirePath::new(pos(0., 0.), pos(400., 90.), None, 1.);
+        let under = WirePath::routed(pos(0., 0.), pos(400., 90.), None, 1., [0.; 2], 0.);
         let over = [
-            WirePath::new(pos(90., 160.), pos(260., -40.), None, 1.),
-            WirePath::new(pos(300., 60.), pos(150., 80.), lane(20.), 1.).raised(1.),
+            WirePath::routed(pos(90., 160.), pos(260., -40.), None, 1., [0.; 2], 0.),
+            WirePath::routed(pos(300., 60.), pos(150., 80.), lane(20.), 1., [0.; 2], 0.).raised(1.),
         ];
         let over = over.map(Rc::new);
         let trail = under.trail(&over);
@@ -932,11 +974,12 @@ mod tests {
 
     #[test]
     fn wire_picking_follows_the_curves_and_the_return_segment() {
-        let forward = WirePath::new(pos(0., 0.), pos(200., 100.), None, 1.);
+        let forward = WirePath::routed(pos(0., 0.), pos(200., 100.), None, 1., [0.; 2], 0.);
         assert!(forward.hit_distance(pos(100., 50.), 0.3).is_some());
         assert!(forward.hit_distance(pos(100., 0.), 10.).is_none());
         assert!(forward.hit_distance(pos(-200., 0.), 10.).is_none());
-        let backward = WirePath::new(pos(300., 100.), pos(20., 200.), lane(20.), 1.);
+        let backward =
+            WirePath::routed(pos(300., 100.), pos(20., 200.), lane(20.), 1., [0.; 2], 0.);
         assert!(backward.hit_distance(pos(329.8, 60.), 0.3).is_some());
         assert!(backward.hit_distance(pos(150., 20.), 0.3).is_some());
         assert!(backward.hit_distance(pos(-20.1, 110.), 0.3).is_some());

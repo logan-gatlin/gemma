@@ -1,0 +1,17 @@
+{
+  "name": "@gemma/ui",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "The parts of the faces of nodes",
+  "exports": {
+    ".": "./index.ts"
+  },
+  "peerDependencies": {
+    "@gemma/core": "^0.1.0"
+  },
+  "peerDependenciesMeta": {
+    "@gemma/core": {
+      "optional": true
+    }
+  }
+}

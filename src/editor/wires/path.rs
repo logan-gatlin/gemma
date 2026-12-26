@@ -4,6 +4,7 @@ use lyon_geom::{LineSegment, Vector};
 const NEAR: f32 = 15.;
 const FAR: f32 = 30.;
 const WIDE: f32 = 50.;
+const LOOP: f32 = 40.;
 const ROUNDING: f32 = 36.;
 const ROUNDEST: f32 = 100.;
 const DASH: f32 = 16.;
@@ -20,7 +21,16 @@ impl Lane {
     const CLOSE: f32 = 10.;
     const TURN: f32 = 160.;
 
-    pub fn between(source: Pos, target: Pos, a: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<Self> {
+    pub fn between(from: Berth, to: Berth, a: Bounds<Pixels>, b: Bounds<Pixels>) -> Option<Self> {
+        if to.way != from.way.back() {
+            return None;
+        }
+        let ahead = |at| from.way.ahead(at);
+        let [a, b] = [a, b].map(|card| {
+            let (a, b) = (ahead(card.origin), ahead(card.bottom_right()));
+            Bounds::from_corners(a.min(&b), a.max(&b))
+        });
+        let (source, target) = (ahead(from.at), ahead(to.at));
         let back = f32::from(source.x - target.x) + cable::BEZEL_EDGE + cable::TAIL;
         let share = cable::ease((back - Self::CLOSE) / Self::TURN);
         let (top, bottom) = (a.top().max(b.top()), a.bottom().min(b.bottom()));
@@ -115,15 +125,35 @@ pub(in crate::editor) struct WirePath {
     pub plug: f32,
     pub scale: f32,
     pub paint_scale: f32,
-    pub dashed: bool,
+    pub dashes: Option<Dashes>,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::editor) struct Dashes {
+    before: f32,
+    whole: f32,
 }
 
 impl WirePath {
-    pub fn new(from: Pos, to: Pos, lane: Option<Lane>, scale: f32) -> Self {
-        Self::routed(from, to, lane, scale, 0., 0.)
+    pub fn straight(from: Pos, to: Pos, scale: f32) -> Self {
+        Self {
+            points: vec![from.into(), to.into()],
+            scale,
+            paint_scale: scale,
+            outlet: 0.,
+            plug: 0.,
+            dashes: None,
+        }
     }
 
-    fn routed(from: Pos, to: Pos, lane: Option<Lane>, scale: f32, outlet: f32, plug: f32) -> Self {
+    pub(super) fn routed(
+        from: Pos,
+        to: Pos,
+        lane: Option<Lane>,
+        scale: f32,
+        [outlet, plug]: [f32; 2],
+        bent: f32,
+    ) -> Self {
         let level = from.y == to.y && outlet == 0. && plug == 0.;
         let points = if level && lane.is_none() {
             vec![from.into(), to.into()]
@@ -131,7 +161,16 @@ impl WirePath {
             let (dx, dy) = (f32::from(to.x - from.x), f32::from(to.y - from.y));
             let near = (0.15 * dx.abs().max(dy.abs())).min(NEAR * scale);
             let Lane { y, share } = lane.unwrap_or_default();
-            let turn = |end: Pos, away: Pos| {
+            let turn = |end: Pos, away: Pos, far: Pos| {
+                let chord = Vector::from(lyon_geom::Point::from(far - end).to_vector());
+                let away_to = lyon_geom::vector(away.x.into(), away.y.into());
+                let ahead = away_to.dot(chord) / chord.length().max(f32::EPSILON);
+                let aside = bent * cable::ease((0.35 - ahead) / 0.7);
+                let behind = bent * cable::ease((-0.6 - ahead) / 0.35);
+                let near = near + (LOOP * scale - near).max(0.) * aside;
+                let across = point(-away.y, away.x) * away_to.cross(chord).signum();
+                let around = across * (WIDE * scale * behind);
+
                 let high = f32::from(y - end.y);
                 let room = (high.abs() / (2. * WIDE * scale)).min(1.);
                 let reach = (0.5 * high.abs() * share).clamp(ROUNDING * scale, ROUNDEST * scale);
@@ -140,12 +179,13 @@ impl WirePath {
                     let bulge = pos(f32::from(away.x).signum() * x * room, high * down);
                     knee + (end + bulge - knee) * share
                 };
-                let (side, lane) = (out(WIDE * scale, 0.5), out(0.25 * reach, 1.));
+                let side = out(WIDE * scale, 0.5) + around;
+                let lane = out(0.25 * reach, 1.) + around;
                 let bend = [(end + knee) * 0.5, knee + (side - knee) * 0.3];
                 ([bend[0], bend[1], side, lane], reach)
             };
-            let ([a, b, c, d], first) = turn(from, cable::axis(outlet));
-            let ([i, h, g, f], last) = turn(to, cable::axis(plug) * -1.);
+            let ([a, b, c, d], first) = turn(from, cable::axis(outlet), to);
+            let ([i, h, g, f], last) = turn(to, cable::axis(plug) * -1., from);
             let corners = [from, a, b, c, d, f, g, h, i, to].map(lyon_geom::Point::from);
             rounded(&corners, [first, last], scale)
         };
@@ -155,14 +195,40 @@ impl WirePath {
             paint_scale: scale,
             outlet,
             plug,
-            dashed: false,
+            dashes: None,
         }
     }
 
-    pub fn to_head(source: Pos, head: cable::Head, lane: Option<Lane>, scale: f32) -> Self {
+    pub fn to_head(
+        source: Berth,
+        mut head: cable::Head,
+        lane: Option<Lane>,
+        scale: f32,
+        remaining: f32,
+    ) -> Self {
+        let Berth { at, way, .. } = source;
+        head.shoulder = way.ahead(head.shoulder);
+        head.angle -= way.angle();
+        let mut path = Self::ahead(way.ahead(at), head, lane, scale);
+        path.reel(remaining);
+        if way != Way::Right {
+            for at in &mut path.points {
+                *at = way.place((*at).into()).into();
+            }
+            path.outlet += way.angle();
+            path.plug += way.angle();
+        }
+        path
+    }
+
+    fn ahead(source: Pos, head: cable::Head, lane: Option<Lane>, scale: f32) -> Self {
         let lane = lane.and_then(|lane| lane.shared(head.alignment));
-        let angle = cable::tilt((head.shoulder - source) / scale);
-        let (outlet, approach) = lane.map_or((angle, angle), |Lane { y, share }| {
+        let delta = (head.shoulder - source) / scale;
+        let (sin, cos) = head.angle.sin_cos();
+        let turned = point(delta.x * cos + delta.y * sin, delta.y * cos - delta.x * sin);
+        let angle = cable::tilt(delta);
+        let ends = (angle, cable::tilt(turned));
+        let (outlet, approach) = lane.map_or(ends, |Lane { y, share }| {
             let toward = |dy| angle + (cable::tilt(point(px(0.), dy / scale)) - angle) * share;
             (toward(y - source.y), toward(head.shoulder.y - y))
         });
@@ -171,8 +237,10 @@ impl WirePath {
         let root = source + along * (cable::BEZEL_EDGE * scale);
         let tail = head.shoulder - cable::axis(plug) * (cable::TAIL * scale);
         let sweep = plug - outlet;
-        if head.guided || sweep.abs() < 0.001 || lane.is_some() {
-            return Self::routed(root, tail, lane, scale, outlet, plug);
+        let seated = head.guided || head.alignment == 1.;
+        if seated || sweep.abs() < 0.001 || lane.is_some() {
+            let bent = (1. - cos).min(1.) * lane.map_or(1., |lane| 1. - lane.share);
+            return Self::routed(root, tail, lane, scale, [outlet, plug], bent);
         }
         let delta = tail - root;
         let (sin, cos) = plug.sin_cos();
@@ -192,26 +260,65 @@ impl WirePath {
             paint_scale: scale,
             outlet,
             plug,
-            dashed: false,
+            dashes: None,
         }
     }
 
     pub fn from_input(
-        source: Pos,
-        mut head: cable::Head,
+        source: Berth,
+        head: cable::Head,
         lane: Option<Lane>,
         scale: f32,
         remaining: f32,
     ) -> Self {
-        head.shoulder *= -1.;
-        let mut path = Self::to_head(source * -1., head, lane.map(|lane| lane.scaled(-1.)), scale);
-        path.reel(remaining);
+        let lane = lane.map(|lane| lane.scaled(-1.));
+        let mut path = Self::to_head(source, head, lane, scale, remaining);
         path.points.reverse();
-        for p in &mut path.points {
-            *p = lyon_geom::point(-p.x, -p.y);
-        }
-        std::mem::swap(&mut path.outlet, &mut path.plug);
+        let back = |angle| angle - std::f32::consts::PI;
+        (path.outlet, path.plug) = (back(path.plug), back(path.outlet));
         path
+    }
+
+    pub fn leg(&self, room: Bounds<Pixels>, input: bool) -> Option<Self> {
+        let mut points = self.points.clone();
+        if input {
+            points.reverse();
+        }
+        let inside = |at: lyon_geom::Point<f32>| room.contains(&at.into());
+        inside(points[0]).then_some(())?;
+        if let Some(out) = points.iter().position(|at| !inside(*at)) {
+            let line = LineSegment {
+                from: points[out - 1],
+                to: points[out],
+            };
+            let steps = 0..16;
+            let edge = steps.fold((0., 1.), |(near, far): (f32, f32), _| {
+                let middle = (near + far) * 0.5;
+                if inside(line.sample(middle)) {
+                    (middle, far)
+                } else {
+                    (near, middle)
+                }
+            });
+            let beyond = 2. * cable::RADIUS * self.paint_scale / line.length();
+            points.truncate(out);
+            points.push(line.sample((edge.1 + beyond).min(1.)));
+        }
+        if input {
+            points.reverse();
+        }
+        let corner = lyon_geom::Point::from(room.origin).to_vector();
+        points.iter_mut().for_each(|at| *at -= corner);
+        let leg = Self { points, ..*self };
+        let dashes = self.dashes.map(|dashes| Dashes {
+            before: if input {
+                dashes.whole - leg.length()
+            } else {
+                0.
+            },
+            ..dashes
+        });
+        Some(Self { dashes, ..leg })
     }
 
     pub fn output_head(&self) -> cable::Head {
@@ -234,7 +341,7 @@ impl WirePath {
         }
     }
 
-    pub fn reel(&mut self, remaining: f32) {
+    fn reel(&mut self, remaining: f32) {
         if remaining >= 1. || self.points.len() < 2 {
             return;
         }
@@ -368,19 +475,31 @@ impl WirePath {
         }
     }
 
-    pub fn gaps(&self) -> impl Iterator<Item = (f32, f32)> {
-        let [length, dash, gap] = [self.length(), DASH, GAP].map(|long| long * self.scale);
-        let count = ((length - dash) / (dash + gap)).round();
-        let step = (length - dash) / count;
-        let count = if self.dashed { count as u32 } else { 0 };
-        (1..=count).map(move |n| (n as f32 * step - gap, n as f32 * step))
+    pub fn dashed(self) -> Self {
+        let (before, whole) = (0., self.length());
+        let dashes = Some(Dashes { before, whole });
+        Self { dashes, ..self }
     }
 
-    pub fn dashes(&self) -> Vec<Self> {
+    pub fn gaps(&self) -> impl Iterator<Item = (f32, f32)> {
+        let (own, scale) = (self.length(), self.scale);
+        let gaps = self
+            .dashes
+            .into_iter()
+            .flat_map(|Dashes { before, whole }| {
+                let count = ((whole - DASH) / (DASH + GAP)).round();
+                let step = (whole - DASH) / count;
+                (1..=count as u32).map(move |n| n as f32 * step - before)
+            });
+        let gaps = gaps.map(move |end| [end - GAP, end].map(|at| at.clamp(0., own) * scale));
+        gaps.filter(|[from, to]| from < to).map(<[f32; 2]>::into)
+    }
+
+    pub fn strokes(&self) -> Vec<Self> {
         let (mut from, end) = (0., self.length() * self.scale);
         let gaps = self.gaps().chain([(end, end)]);
-        let dashes = gaps.map(|(to, next)| self.part(std::mem::replace(&mut from, next), to));
-        dashes.collect()
+        let strokes = gaps.map(|(to, next)| self.part(std::mem::replace(&mut from, next), to));
+        strokes.filter(|stroke| stroke.points.len() > 1).collect()
     }
 
     fn part(&self, from: f32, to: f32) -> Self {

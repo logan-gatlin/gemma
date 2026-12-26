@@ -59,6 +59,11 @@ impl Fold {
         self.tile.is_none().then_some(self.at)
     }
 
+    pub(in crate::editor::view::files) fn placeholder(&self) -> Option<(PathBuf, Face)> {
+        let (path, _, face) = self.tile.as_ref()?;
+        face.bare().then(|| (path.clone(), face.clone()))
+    }
+
     pub fn takes(&self, path: &Path) -> bool {
         self.tile.as_ref().is_some_and(|(own, ..)| own == path)
     }

@@ -1,5 +1,5 @@
-use crate::common::{cable, graphics, library_node, node_file, refused, wired};
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
+use crate::common::{graph, graphics, library_node, node_file, refused};
+use gemma::{Engine, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -72,10 +72,6 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
     engine.register("probe", source).await.unwrap();
     let found = engine.execute("probe", &Values::new(), &values(inputs));
     found.unwrap()["result"].clone()
-}
-
-fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn spans(live: &mut LiveGraph, id: &str, axis: usize) -> Vec<[f64; 2]> {
@@ -842,16 +838,10 @@ async fn equal_instances_do_not_share_their_faults() {
             let nodes = json!({
                 "of-a":{"kind":"source","settings":{"slow":slow && busy == "a"}},
                 "of-b":{"kind":"source","settings":{"slow":slow && busy == "b"}},
-                "a":{"kind":"instance"},
-                "b":{"kind":"instance"}
+                "a":{"kind":"instance","inputs":{"original":"of-a.original","places":"of-a.places"}},
+                "b":{"kind":"instance","inputs":{"original":"of-b.original","places":"of-b.places"}}
             });
-            let wires = [
-                ("of-a:original", "a:original"),
-                ("of-a:places", "a:places"),
-                ("of-b:original", "b:original"),
-                ("of-b:places", "b:places"),
-            ];
-            graph(nodes, &wires)
+            graph(nodes)
         };
         let ids = ["a", "b"].map(String::from);
         let mut live = engine.live(&scene(false)).unwrap();
@@ -880,9 +870,9 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let scene = |at: Value| {
         let nodes = json!({
             "balls":{"kind":"balls","settings":{"at":at}},
-            "rigid":{"kind":"rigid-bodies"}
+            "rigid":{"kind":"rigid-bodies","inputs":{"object0":"balls.balls"}}
         });
-        graph(nodes, &[("balls:balls", "rigid:object0")])
+        graph(nodes)
     };
     let run = |live: &mut LiveGraph, ticks: usize| -> Vec<Value> {
         let step = |_| {
@@ -931,13 +921,16 @@ async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
         } else {
             ids.clone()
         };
-        let nodes = json!({
+        let inputs = if ids.is_null() {
+            json!({"object1":"b.balls"})
+        } else {
+            json!({"object0":"a.balls","object1":"b.balls"})
+        };
+        graph(json!({
             "a":{"kind":"balls","settings":{"ids":own}},
             "b":{"kind":"balls","settings":{"ids":[0,1],"x":90}},
-            "rigid":{"kind":"rigid-bodies"}
-        });
-        let wires = [("a:balls", "rigid:object0"), ("b:balls", "rigid:object1")];
-        graph(nodes, &wires[usize::from(ids.is_null())..])
+            "rigid":{"kind":"rigid-bodies","inputs":inputs}
+        }))
     };
     let mut live = engine.live(&scene(json!([0, 1]))).unwrap();
     for (ids, kept) in [

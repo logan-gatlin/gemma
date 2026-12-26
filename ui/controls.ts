@@ -32,11 +32,11 @@ function besides({ label, groups, width }: Select, room: number) {
   return inset && inset + abreast(groups, inRow) <= (width ?? room) ? inset : 0;
 }
 
-function seated(groups: readonly Group[], left: number, top: number, width: number, high?: number) {
+function seated(groups: readonly Group[], left: number, top: number, width: number, high?: number, tall?: number) {
   const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, room = bed - 2 * keyPadding;
   const single = abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
   const least = Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf)))));
-  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = high ?? (single ? 30 : 27);
+  const rows = single ? 1 : most % least && most % (least + 1) === 0 && most / (least + 1) >= 2 ? least + 1 : least, pitch = high ?? (tall ? (tall - 2 * keyPadding) / rows : single ? 30 : 27);
   const beds = groups.map((group, g) => {
     const words = wordsOf(group), columns = single ? words.length : Math.ceil(most / rows), cell = room / columns;
     const spare = single && cell - Math.max(...words) < 6 && cell - words.reduce((sum, word) => sum + word, 0) / columns;
@@ -55,7 +55,7 @@ function seated(groups: readonly Group[], left: number, top: number, width: numb
 function keyboard(w: Select, value: unknown, driven: boolean) {
   const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width = fieldSize.width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
-  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch, w.tall), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
   const put = (element: Element, x: number, y: number, w: number, h: number) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
   const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
     let rules = "";
@@ -77,7 +77,7 @@ function keyboard(w: Select, value: unknown, driven: boolean) {
   for (const seat of seats) {
     const key = put(gp.row().justifyCenter().rounded(corners.control), seat.x, seat.y, seat.w, pitch)
       .child(word(seat.print, seat.wrong ? wrongInk : !driven ? ink : seat === chosen ? mint : low));
-    if (!driven && !seat.wrong) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.action ? ui.action(w.action, seat.option) : ui.set(binding, seat.option));
+    if (!driven && !seat.wrong) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.sets ? w.sets(seat.option) : w.action ? ui.action(w.action, seat.option) : ui.set(binding, w.path ? replaceAt(w.whole, w.path, seat.option) : seat.option));
     board.child(key);
   }
   const bare = { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
@@ -89,14 +89,20 @@ function keyboard(w: Select, value: unknown, driven: boolean) {
 }
 
 const keyboards = new Map<string, ReturnType<typeof keyboard>>();
-function select(w: Select, value: unknown, driven: boolean): Surface {
+function select(w: Select, value: unknown, driven: boolean, fault?: Refused): Surface {
+  if (fault) {
+    const [first, ...rest] = w.groups, option = said(heldAt(fault, w.path));
+    const keys = [{ option, print: clipped(option), wrong: true }, ...first.keys];
+    w = { ...w, groups: [{ ...first, keys }, ...rest], inset: 0 };
+    value = option;
+  }
   const print = JSON.stringify([w, driven && [value]]);
-  const made = keyboards.get(print) ?? keyboard(w, value, driven);
+  const made = !w.sets && keyboards.get(print) || keyboard(w, value, driven);
   if (keyboards.size === 512 && !keyboards.has(print)) keyboards.clear();
-  keyboards.set(print, made);
+  if (!w.sets) keyboards.set(print, made);
   const { seats, bare, framed, resting } = made, chosen = seats.find(({ option }) => option === value);
   if (!chosen) return bare;
-  const sides = ["x", "y", "w"] as const, at = sides.map(side => instruments.travel(`choice:${w.binding}.${side}`, chosen[side]));
+  const sides = ["x", "y", "w"] as const, at = sides.map(side => instruments.travel(`choice:${w.binding}${w.path ?? ""}.${side}`, chosen[side]));
   if (sides.some((side, i) => at[i] !== chosen[side])) return framed(at);
   const still = resting.get(chosen) ?? framed(at);
   resting.set(chosen, still);
@@ -123,8 +129,8 @@ function openEdit(element: Data, config: Table<unknown>, refused: Table<Refused>
   const edit = element.edit as Edited, open = opened(edit, config), fault = edit.action ? undefined : faultIn(refused, edit.binding);
   element.edit = open;
   if (!fault) return;
-  const text = said(heldAt(fault, edit.path));
-  Object.assign(element, { text, edit: { ...open, text }, style: { ...element.style, text: { ...element.style?.text as object, color: wrongInk } } });
+  const value = heldAt(fault, edit.path), text = said(value);
+  Object.assign(element, { text: value === null ? "—" : text, edit: { ...open, text: value === null ? "" : text }, style: { ...element.style, text: { ...element.style?.text as object, color: wrongInk } } });
 }
 
 interface Changed {
@@ -188,12 +194,9 @@ function lower(w: Widget, env: Env, at: string): Widget {
       return tied(pane(value, field, { ...w, key: at, unused, peers, wrong, format: rules.profile, unit: rules.unit, sign: w.sign as readonly Command[] | undefined }), w);
     }
     case "textLine":
-      return tied(pane(fault ? said(fault.value) : held, live ? null : { binding: key, path: "" }, { ...w, wrong }), w);
-    case "select": {
-      const { groups: [first, ...rest] } = w, option = fault && said(fault.value);
-      if (option === undefined) return tied(select(w, w.from === undefined ? held : w.from, live), w);
-      return tied(select({ ...w, groups: [{ ...first, keys: [{ option, print: clipped(option), wrong }, ...first.keys] }, ...rest] }, option, live), w);
-    }
+      return tied(pane(fault ? said(fault.value) : held, live ? null : { binding: key, path: "" }, { ...w, press: w.press && press(w.press.type, w.press), wrong }), w);
+    case "select":
+      return tied(select(w, w.from === undefined ? held : w.from, live, fault), w);
     default:
       return w;
   }

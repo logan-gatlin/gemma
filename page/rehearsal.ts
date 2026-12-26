@@ -7,7 +7,7 @@ import type { Asset } from "./shims.ts";
 import { worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
 
 type Port = readonly [node: string, port: string];
-interface Shown { readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
+interface Shown { readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 function isPicture(type: Kind) {
@@ -16,6 +16,12 @@ function isPicture(type: Kind) {
 }
 
 export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, visit: (world: World) => void): Promise<Shown> => {
+  const reads = new Map<string, Set<string>>();
+  function opened(id: string, paths: Iterable<string>) {
+    let seen = reads.get(id);
+    if (!seen) reads.set(id, seen = new Set());
+    for (const path of paths) seen.add(path);
+  }
   const pictures = scene.live[1].flatMap(({ id, interface: { outputs } }) => Object.keys(outputs).filter(port => isPicture(outputs[port])).map((port): Port => [id, port]));
   async function play(world: World, onto: Canvas, whole: boolean) {
     await world.awake();
@@ -41,7 +47,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   async function noted(...given: Parameters<typeof feigned>) {
     const { webgpu: card, onto, told, codes } = feigned(...given), whole = given.length > 1;
     const foresee = (more: readonly string[]) => { for (const code of more) codes.add(code); };
-    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card)(structuredClone(scene), { asset, recorded, foresee, parts: { nodes, helpers, weave } });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, opened, parts: { nodes, helpers, weave } });
     let broke: string | undefined, lacks: Table<string> = {};
     try {
       lacks = await play(world, onto, whole);
@@ -54,5 +60,5 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }
   const { told: shaders, lacks: faults } = await noted("bgra8unorm"), { told: plain, broke, lacks, codes } = await noted("rgba8unorm", { maxStorageBuffersInFragmentStage: 0 });
-  return { faults, shaders, plain, broke, lacks, codes };
+  return { faults, shaders, plain, broke, lacks, codes, reads };
 };

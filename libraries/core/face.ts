@@ -1,10 +1,11 @@
-import type { Color, Face, Hand, Kind, Literal, Picture, Port, Size, Sound, Table, Vector2, Vector4 } from "./types.ts";
+import type { Color, Face, Hand, Kind, Literal, Picture, Port, Size, Sound, Table, Vector2, Vector4, Writing } from "./types.ts";
 
 export interface Gradient { readonly from: string; readonly to: string; readonly angle: number }
 export type Paint = string | Gradient;
 export interface Shadow { readonly color: string; readonly blur: number; readonly x?: number; readonly y?: number }
 export type Align = "start" | "middle" | "end";
 export type Length = number | `${number}%` | `${number}px` | `${number}rem` | "auto";
+export type Toward = "left" | "right" | "up" | "down";
 export type Path = readonly (string | number)[];
 export interface Room extends Size { readonly x?: number; readonly y?: number }
 type Outline = { readonly stroke?: string; readonly strokeWidth?: number };
@@ -24,11 +25,16 @@ export interface Drawing {
 
 export type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial";
 export interface Press { readonly type: string }
+export interface Pull {
+  readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly from: { readonly x: number; readonly y: number };
+  readonly held: boolean; readonly shift: boolean; readonly value: ReturnType<JSON["parse"]>;
+}
+export type Sets = { readonly [name: string]: ((pull: Pull) => unknown) | string | number | boolean | null | undefined | object };
 export interface Named extends Press { readonly type: "action"; readonly name: string }
 export type Look = (look: Box) => Box;
 export interface Limits { readonly format?: "default" | "integer" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
 type Cursor = "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize" | "Arrow" | "OperationNotAllowed" | "DragCopy" | "ResizeUpLeftDownRight" | "ResizeUpRightDownLeft";
-export interface Edit extends Limits {
+export interface Edit extends Limits, Writing {
   readonly path?: Path; readonly text?: string; readonly action?: string; readonly below?: Path; readonly next?: Path; readonly previous?: Path; readonly words?: boolean;
 }
 export interface Box {
@@ -36,10 +42,11 @@ export interface Box {
   child(child: Box | string | number): this;
   children(children: Iterable<Box | string | number>): this;
   ports(ends: Ends): this;
+  port(name: string, toward?: Toward): this;
   locked(): this;
-  onPress(press: Press | Off, options?: { readonly joins?: number }): this;
-  onRightPress(press: Named): this;
-  onDrag(press: Press | Off, options?: { readonly follows?: boolean }): this;
+  onPress(press: Press | Sets | false, options?: { readonly joins?: number }): this;
+  onRightPress(press: Named | Sets): this;
+  onDrag(press: Press | Sets | Off, options?: { readonly follows?: boolean }): this;
   edit(name: string, edit?: Edit): this;
   hover(look: Look): this;
   active(look: Look): this;
@@ -201,7 +208,7 @@ export type Key = readonly [
 
 export interface Shade { readonly hue: number; readonly saturation: number; readonly value: number }
 export interface Good extends Size { readonly value: unknown; readonly x: number; readonly y: number; readonly opacity?: number; readonly lift?: number }
-type Pull = Pick<Hand, "from" | "taken" | "settled">;
+type Grasp = Pick<Hand, "from" | "taken" | "settled">;
 type Wired = { readonly [K in keyof Shade]?: boolean };
 type Track = { readonly width?: number; readonly min?: number; readonly max?: number; readonly stops?: number | readonly number[] };
 type Rail = { readonly width?: number; readonly off?: boolean; readonly wired?: boolean; readonly middle?: number };
@@ -240,7 +247,7 @@ export interface Instruments {
   encoder(context: Face, name: string, options?: Field & { readonly value?: number | null }): Part;
   fader(options: { readonly at?: number; readonly text?: string; readonly live?: boolean; readonly off?: boolean; readonly mark?: number; readonly meter?: (p: Tools, track: Required<Room> & { readonly w: number; readonly meter: number }) => void; readonly drag?: Press }): Slot;
   addInput(name: string): Part;
-  crossKey(press: Press, width: number, height: number): Box;
+  crossKey(press: Press | Sets, width: number, height: number): Box;
   sendLamp(control?: string): Slot;
   inlay(name: string, value: string | number | null, look: Pane & Limits & { readonly width: number; readonly height: number; readonly hint?: string }): Box;
   ledger(edits: { readonly binding: string; readonly action?: string }, width: number, height: number, look: { readonly strip: Vector4; readonly rules: readonly Vector4[]; readonly paint: Sheet }): Ledger;
@@ -262,11 +269,11 @@ export interface Instruments {
   readHex(text: string): Color;
   splitColor(color: Color): Shade;
   joinColor(shade: Shade): [number, number, number];
-  moveColor(shade: Shade | null, event: Pull, part: string, way?: number): Shade | null;
-  turnedColor(color: Color | null, event: Pull, part: string, size?: Instruments["smallDial"]): Color | null;
+  moveColor(shade: Shade | null, event: Grasp, part: string, way?: number): Shade | null;
+  turnedColor(color: Color | null, event: Grasp, part: string, size?: Instruments["smallDial"]): Color | null;
   slider(share: number, ground: (draw: Drawing, x: number, y: number, width: number, height: number) => void, options?: Rail): Box;
   opacityFace(color: Color, options?: Rail): Box;
-  slid(event: Pull, value: number, options?: Track): number | null;
+  slid(event: Grasp, value: number, options?: Track): number | null;
   picturePanel(picture: Picture | null, options?: Partial<Size> & {
     readonly sized?: boolean; readonly foot?: number; readonly note?: string; readonly fault?: string | null; readonly frame?: { readonly box: Vector4 } | null;
     readonly under?: Sheet; readonly paint?: Sheet; readonly grips?: readonly Box[];

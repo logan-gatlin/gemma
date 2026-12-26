@@ -27,7 +27,6 @@ use gemma::{
     Verdict,
     devices::{Devices, Wish},
     project::moved,
-    same_value,
 };
 use serde_json::Value;
 
@@ -674,15 +673,8 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 cards: vec![id.clone()],
                 ..doc.failure(error)
             })
-            .and_then(|values| {
-                if values.is_empty() {
-                    Ok(())
-                } else {
-                    let changed = doc.set(&id, values)?;
-                    edited.checked = changed;
-                    Ok(())
-                }
-            }),
+            .and_then(|deed| doc.change(&id, deed))
+            .map(|changed| edited.checked = changed),
         Edit::Travel(way, goal) => goal
             .map_or(Ok(vec![]), |goal| goal.reach(doc, catalog, &mut edited))
             .map(|settings| edited.checked = settings)
@@ -2514,9 +2506,10 @@ impl Worker {
                 !(display.driven.contains_key(key) && spec.locals.contains_key(key))
             });
         }
+        gemma::Settings::normalize(&mut values);
         if values
             .iter()
-            .all(|(key, value)| same_value(spec.written(key), Some(value)))
+            .all(|(key, value)| spec.written(key) == Some(value))
         {
             return;
         }
@@ -4598,7 +4591,8 @@ mod tests {
         );
         assert_eq!(
             live.ui_action("n", "reset", &serde_json::json!({"shift":true}))
-                .unwrap()["gain"],
+                .unwrap()
+                .values["gain"],
             0
         );
     }
@@ -4912,7 +4906,7 @@ mod tests {
         let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         copy_program(&root);
         let copy = crate::editor::packages::copy_package;
-        for name in ["basics", "core", "math"] {
+        for name in ["basics", "core", "math", "ui"] {
             let place = Path::new("libraries").join(name);
             copy(&here.join(&place), &root.join(place)).unwrap();
         }

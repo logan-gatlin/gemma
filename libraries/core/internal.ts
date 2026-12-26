@@ -26,6 +26,7 @@ const refused = (what: string) => `Gemma may not read this ${what}`, faults: Tab
 };
 export function fileFault(error: unknown, path: string, what = "file") {
   const { code = "", message = String(error) } = typeof error === "object" && error ? error as Partial<NodeJS.ErrnoException> : {};
+  if (code === "ENOTEXPORTED") return message;
   return `${faults[code]?.(what) ?? message}: ${path}`;
 }
 

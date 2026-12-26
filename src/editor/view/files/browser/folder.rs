@@ -12,6 +12,7 @@ use std::{
     io::{self, BufRead as _, BufReader, Write as _},
     path::{Component, Path, PathBuf},
     process::{ChildStdin, ChildStdout, Command, Stdio},
+    sync::Arc,
     time::{Duration, Instant, SystemTime},
 };
 
@@ -33,12 +34,14 @@ impl Kind {
     }
 }
 
-#[derive(Clone, Debug, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 pub struct Entry {
     pub name: OsString,
     pub text: String,
     pub kind: Kind,
-    pub changed: Option<i128>,
+    changed: Option<i128>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    poster: Option<Arc<Stamp>>,
     pub key: String,
 }
 
@@ -55,7 +58,12 @@ impl Entry {
             name,
             kind,
             changed: None,
+            poster: None,
         }
+    }
+
+    pub fn version(&self) -> Version {
+        (self.changed, self.poster.clone())
     }
 
     pub fn ending(&self) -> &str {
@@ -239,53 +247,71 @@ pub fn refusal(error: io::Error) -> String {
     }
 }
 
-fn look(path: &Path, projects: bool) -> Option<Entry> {
-    let name = path.file_name()?;
+pub type Version = (Option<i128>, Option<Arc<Stamp>>);
+
+fn poster(path: &Path) -> Option<Arc<Stamp>> {
+    #[derive(Deserialize)]
+    struct Page {
+        engine: String,
+        nodes: String,
+        #[serde(rename = "live")]
+        _live: serde::de::IgnoredAny,
+    }
+    let stamp = Stamp::of(&path.with_extension("svg"))?;
+    let file = BufReader::new(fs::File::open(path).ok()?);
+    let Page { engine, nodes, .. } = serde_json::from_reader(file).ok()?;
+    (engine.starts_with("engine-") && nodes.starts_with("nodes-")).then(|| Arc::new(stamp))
+}
+
+pub fn look(path: &Path, projects: bool) -> Option<Entry> {
+    let name = path.file_name().unwrap_or(path.as_os_str());
     let entry = |kind| Entry::new(name.to_owned(), kind);
     let Ok(data) = fs::metadata(path) else {
         return Some(entry(Kind::Lost));
     };
-    let json = || entry(Kind::File).ending() == "json";
-    let kind = if data.is_dir() {
-        match projects && path.join(projects::USUAL).is_file() {
-            true => Kind::Project { folder: true },
-            false => Kind::Folder,
+    let json = || {
+        path.extension()
+            .is_some_and(|e| e.eq_ignore_ascii_case("json"))
+    };
+    let (kind, data) = if data.is_dir() {
+        let inside = || {
+            fs::metadata(path.join(projects::USUAL))
+                .ok()
+                .filter(fs::Metadata::is_file)
+        };
+        match projects.then(inside).flatten() {
+            Some(file) => (Kind::Project { folder: true }, file),
+            None => (Kind::Folder, data),
         }
+    } else if !data.is_file() {
+        return None;
     } else if projects && json() && projects::looks_right(path) {
-        Kind::Project { folder: false }
+        (Kind::Project { folder: false }, data)
     } else {
-        Kind::File
+        (Kind::File, data)
     };
-    let changed = if kind == (Kind::Project { folder: true }) {
-        fs::metadata(path.join(projects::USUAL))
-            .ok()?
-            .modified()
-            .ok()
-    } else {
-        data.modified().ok()
-    };
+    let changed = data.modified().ok();
     let changed = changed.map(|time| match time.duration_since(SystemTime::UNIX_EPOCH) {
         Ok(after) => after.as_nanos() as i128,
         Err(before) => -(before.duration().as_nanos() as i128),
     });
-    (data.is_dir() || data.is_file()).then(|| Entry {
+    Some(Entry {
+        poster: (kind == Kind::File && json())
+            .then(|| poster(path))
+            .flatten(),
         changed,
         ..entry(kind)
     })
 }
 
-pub fn read(
+fn read(
     folder: &Path,
     projects: bool,
-    mut part: impl FnMut(&[Entry]) -> bool,
-    wanted: impl Fn() -> bool,
-) -> io::Result<Option<Listing>> {
+    part: impl Fn(&[Entry]) -> io::Result<()>,
+) -> io::Result<Vec<Entry>> {
     let (mut sure, mut unsure) = (vec![], vec![]);
     let (mut told, mut pause) = (Instant::now(), PORTION);
     for entry in fs::read_dir(folder)? {
-        if !wanted() {
-            return Ok(None);
-        }
         let entry = entry?;
         let kind = entry.file_type().ok();
         let name = entry.file_name();
@@ -295,27 +321,18 @@ pub fn read(
             _ => unsure.push(Entry::new(name, Kind::Silent)),
         }
         if told.elapsed() > pause {
-            if !part(&sure) {
-                return Ok(None);
-            }
+            part(&sure)?;
             (told, pause) = (Instant::now(), pause * 2);
         }
     }
-    if !part(&sure) {
-        return Ok(None);
-    }
+    part(&sure)?;
     sure.append(&mut unsure);
     let paths = sure.iter().map(|entry| folder.join(&entry.name)).collect();
-    let seen = each(paths, PATIENCE, move |path| look(path, projects), &wanted);
-    if !wanted() {
-        return Ok(None);
-    }
+    let seen = each(paths, PATIENCE, move |path| look(path, projects));
     let known = sure.into_iter().zip(seen);
     let known = known.filter_map(|(entry, seen)| seen.unwrap_or(Some(entry)));
-    Ok(Some(Listing::new(known.collect(), true)))
+    Ok(known.collect())
 }
-
-type Facts = (Kind, Option<i128>);
 
 pub fn above(folder: &Path) -> bool {
     let mut parts = folder.components();
@@ -336,7 +353,10 @@ pub fn inspect() -> io::Result<()> {
     };
     for line in stdin.lock().lines() {
         let (near, partial): (Vec<OsString>, bool) = serde_json::from_str(&line?)?;
-        watch.look(&near, partial, |news| say(Some(news)).is_ok(), || true);
+        if let Err(error) = watch.look(&near, partial, |listing| say(Some(Ok(listing)))) {
+            watch.last = None;
+            say(Some(Err(refusal(error))))?;
+        }
         say(None)?;
     }
     Ok(())
@@ -393,98 +413,93 @@ impl Reader {
     }
 }
 
-pub struct Watch {
+#[derive(Default)]
+struct Watch {
     folder: PathBuf,
     projects: bool,
     real: Option<PathBuf>,
-    last: Option<Option<Stamp>>,
-    settled: bool,
-    known: HashMap<OsString, Facts>,
+    last: Option<(Option<Stamp>, bool)>,
+    known: HashMap<OsString, Entry>,
 }
 
 impl Watch {
-    pub fn new(folder: PathBuf, projects: bool) -> Self {
+    fn new(folder: PathBuf, projects: bool) -> Self {
         Self {
             folder,
             projects,
-            real: None,
-            last: None,
-            settled: false,
-            known: HashMap::new(),
+            ..Self::default()
         }
     }
 
-    pub fn look(
+    fn look(
         &mut self,
         near: &[OsString],
         partial: bool,
-        tell: impl Fn(Result<Listing, String>) -> bool,
-        wanted: impl Fn() -> bool,
-    ) {
+        tell: impl Fn(Listing) -> io::Result<()>,
+    ) -> io::Result<()> {
         if self.real.is_none() && above(&self.folder) {
-            match self.folder.real() {
-                Ok(real) => {
-                    self.folder.clone_from(&real);
-                    self.real = Some(real);
-                }
-                Err(error) => {
-                    tell(Err(refusal(error)));
-                    return;
-                }
-            }
+            self.folder = self.folder.real()?;
+            self.real = Some(self.folder.clone());
         }
         let real = self.real.clone();
-        let tell = |news: Result<Listing, String>| {
-            let real = real.clone();
-            tell(news.map(|listing| Listing { real, ..listing }))
+        let send = |entries, whole| {
+            tell(Listing {
+                real: real.clone(),
+                ..Listing::new(entries, whole)
+            })
         };
         let first = partial && self.last.is_none();
-        let changed = self.changed(SystemTime::now());
-        if !changed && !self.altered(near, &wanted) {
-            return;
+        if !self.changed(SystemTime::now())
+            && let Some(updated) = self.refresh(near)
+        {
+            if updated {
+                send(self.known.values().cloned().collect(), true)?;
+            }
+            return Ok(());
         }
-        let part = |entries: &[Entry]| !first || tell(Ok(Listing::new(entries.to_vec(), false)));
-        let known = match read(&self.folder, self.projects, part, &wanted) {
-            Ok(None) => return,
-            Ok(Some(listing)) => {
-                let facts = |entry: &Entry| (entry.name.clone(), (entry.kind, entry.changed));
-                let known = listing.entries.iter().map(facts).collect();
-                tell(Ok(listing));
-                known
+        let entries = read(&self.folder, self.projects, |entries| {
+            if first {
+                send(entries.to_vec(), false)
+            } else {
+                Ok(())
             }
-            Err(error) => {
-                tell(Err(refusal(error)));
-                HashMap::new()
-            }
-        };
-        self.known = known;
+        })?;
+        self.known = entries
+            .iter()
+            .map(|e| (e.name.clone(), e.clone()))
+            .collect();
+        send(entries, true)
     }
 
-    fn altered(&self, near: &[OsString], wanted: impl Fn() -> bool) -> bool {
-        let near: Vec<_> = near
-            .iter()
-            .filter_map(|name| self.known.get_key_value(name))
-            .collect();
+    fn refresh(&mut self, near: &[OsString]) -> Option<bool> {
         let paths = near
             .iter()
-            .map(|(name, _)| self.folder.join(name))
+            .filter(|name| self.known.contains_key(*name))
+            .map(|name| self.folder.join(name))
             .collect();
         let projects = self.projects;
-        let seen = each(paths, PATIENCE, move |path| look(path, projects), wanted);
-        let mut seen = near.into_iter().zip(seen);
-        seen.any(|((_, known), seen)| {
-            let facts = seen.map(|seen| seen.map(|entry| (entry.kind, entry.changed)));
-            facts.is_some_and(|facts| facts != Some(*known))
-        })
+        let seen = each(paths, PATIENCE, move |path| look(path, projects));
+        let mut changed = false;
+        for fresh in seen.into_iter().flatten() {
+            let fresh = fresh?;
+            let old = self.known.get_mut(&fresh.name)?;
+            if *old != fresh {
+                if fresh.kind == Kind::Lost {
+                    return None;
+                }
+                *old = fresh;
+                changed = true;
+            }
+        }
+        Some(changed)
     }
 
     fn changed(&mut self, now: SystemTime) -> bool {
         let stamp = Stamp::of(&self.folder);
         let settled = stamp.as_ref().is_none_or(|stamp| stamp.settled(now));
-        let changed = self.last.as_ref() != Some(&stamp) || settled && !self.settled;
-        if changed {
-            (self.last, self.settled) = (Some(stamp), settled);
-        }
+        let next = (stamp, settled);
+        let changed = self.last.as_ref() != Some(&next);
+        self.last = Some(next);
         changed
     }
 }
@@ -495,9 +510,7 @@ mod tests {
     use std::os::unix::{ffi::OsStringExt as _, fs::symlink};
 
     fn whole(folder: &Path, projects: bool) -> Listing {
-        let listing = read(folder, projects, |_| true, || true).unwrap().unwrap();
-        assert!(listing.whole);
-        listing
+        Listing::new(read(folder, projects, |_| Ok(())).unwrap(), true)
     }
 
     fn names(listing: &Listing, sieve: &Sieve) -> Vec<String> {
@@ -619,13 +632,13 @@ mod tests {
         };
         let mut watch = Watch::new(folder.path().to_owned(), false);
         let told = std::cell::Cell::new(0);
-        let tell = |news: Result<Listing, String>| {
-            told.set(told.get() + usize::from(news.unwrap().whole));
-            true
+        let tell = |listing: Listing| {
+            told.set(told.get() + usize::from(listing.whole));
+            Ok(())
         };
         let near = ["a".into(), "gone".into()];
         let mut look = || {
-            watch.look(&near, true, tell, || true);
+            watch.look(&near, true, tell).unwrap();
             told.take()
         };
         assert_eq!([look(), look()], [1, 0]);
@@ -641,6 +654,16 @@ mod tests {
         fs::create_dir(root.join("song")).unwrap();
         fs::write(root.join("song/workspace.json"), project).unwrap();
         fs::write(root.join("beat.json"), project).unwrap();
+        fs::write(root.join("beat.svg"), "").unwrap();
+        let page = r#"{"engine":"engine-0.js","nodes":"nodes-0.js","live":[]}"#;
+        let plan = root.join("page.json");
+        fs::write(&plan, page).unwrap();
+        fs::write(root.join("page.svg"), "old").unwrap();
+        let version = |path: &Path| look(path, false).unwrap().version();
+        assert!(version(&root.join("beat.json")).1.is_none());
+        let old = version(&plan);
+        fs::write(root.join("page.svg"), "changed").unwrap();
+        assert_ne!(version(&plan), old);
         fs::write(root.join("package.json"), "{}").unwrap();
         let listing = whole(root, true);
         assert_eq!(names(&listing, &Sieve::default()), ["beat.json", "song"]);
@@ -654,21 +677,12 @@ mod tests {
         for n in 0..50 {
             fs::write(folder.path().join(n.to_string()), "").unwrap();
         }
-        let told = std::cell::Cell::new(0);
-        let part = |_: &[Entry]| {
-            told.set(told.get() + 1);
-            true
-        };
-        let asked = std::cell::Cell::new(0);
-        let wanted = || {
-            asked.set(asked.get() + 1);
-            asked.get() < 60
-        };
-        let listing = read(folder.path(), false, part, wanted).unwrap();
-        assert_eq!((told.get(), listing.is_none()), (1, true));
-        let gone = read(&folder.path().join("gone"), false, |_| true, || true);
+        let gone = |_: &[Entry]| Err(io::ErrorKind::BrokenPipe.into());
+        let result = read(folder.path(), false, gone);
+        assert_eq!(result.unwrap_err().kind(), io::ErrorKind::BrokenPipe);
+        let gone = read(&folder.path().join("gone"), false, |_| Ok(()));
         assert_eq!(refusal(gone.unwrap_err()), "This folder is not there.");
-        let file = read(&folder.path().join("1"), false, |_| true, || true);
+        let file = read(&folder.path().join("1"), false, |_| Ok(()));
         assert_eq!(refusal(file.unwrap_err()), "This is a file, not a folder.");
     }
 }

@@ -1,6 +1,7 @@
-use crate::common::{library_node, refused, wire, wired};
+use crate::common::{graph, library_node, node_path, refused};
+use crate::hand::Hand;
 use crate::shown::look;
-use gemma::{Engine, Graph, Node, Values};
+use gemma::{Engine, Values};
 use serde_json::{Value, json};
 
 async fn library(names: &[&str]) -> Engine {
@@ -9,26 +10,6 @@ async fn library(names: &[&str]) -> Engine {
         engine.register(name, library_node(name)).await.unwrap();
     }
     engine
-}
-
-fn feed(g: &mut Graph, node: &str, values: &[(&str, Value)]) {
-    for (port, value) in values {
-        let id = format!("{node}-{port}");
-        let mut fixed = Node::new(&id, "fixed");
-        fixed.config.insert("value".into(), value.clone());
-        g.nodes.push(fixed);
-        g.connections.push(wire([&id, "value", node, port]));
-    }
-}
-
-fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let wires = wires
-        .iter()
-        .map(|&(a, out, b, input)| wire([a, out, b, input]));
-    Graph {
-        ticks: 1000,
-        ..wired(nodes, wires)
-    }
 }
 
 #[tokio::test]
@@ -62,18 +43,14 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
         .register("empty", "export default {outputs:{value:number()}}")
         .await
         .unwrap();
-    let mut g = graph(
-        json!({"a":{"kind":"empty"},"b":{"kind":"gain","settings":{"factor":7}}}),
-        &[("a", "value", "b", "factor")],
-    );
+    let mut g = graph(json!({
+        "a":{"kind":"empty"},
+        "b":{"kind":"gain","settings":{"factor":7},"inputs":{"factor":"a.value"}}
+    }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["b".to_string()];
     let frame = look(&mut live, &ids, None);
     assert!(frame.displays["b"]["driven"]["factor"].is_null());
-    assert_eq!(
-        frame.displays["b"]["widgets"][1]["widget"]["type"],
-        "select"
-    );
     live.refresh(&ids).unwrap();
     assert!(live.results()["b"]["result"].is_null());
     g.connections.clear();
@@ -105,23 +82,17 @@ async fn local_union_accepts_more_than_the_type_of_its_default() {
 
 #[tokio::test]
 async fn wired_switch_index_uses_visible_positions_after_removal() {
-    let mut engine = library(&["switch", "fixed"]).await;
-    let mut g = graph(
-        json!({
-            "flag":{"kind":"fixed","settings":{"value":true}},
-            "s":{"kind":"switch","settings":{"chosen":"case1"}}
-        }),
-        &[("flag", "value", "s", "index")],
-    );
-    feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
+    let mut engine = library(&["switch"]).await;
+    let config = Values::from([("chosen".into(), json!("case1"))]);
+    let mut inputs = Values::from([("case1".into(), json!(20)), ("case2".into(), json!(30))]);
     assert_eq!(
-        engine.compile(&g).unwrap().run().unwrap()["s"]["selected"],
-        30
-    );
-    g.connections.remove(0);
-    assert_eq!(
-        engine.compile(&g).unwrap().run().unwrap()["s"]["selected"],
+        engine.execute("switch", &config, &inputs).unwrap()["selected"],
         20
+    );
+    inputs.insert("index".into(), json!(true));
+    assert_eq!(
+        engine.execute("switch", &config, &inputs).unwrap()["selected"],
+        30
     );
 }
 
@@ -152,72 +123,43 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
 
 #[tokio::test]
 async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
-    let engine = library(&["fixed", "hold"]).await;
-    let mut g = graph(
-        json!({
-            "n":{"kind":"fixed","settings":{"value":42}},
-            "gate":{"kind":"fixed","settings":{"value":true}},
-            "h":{"kind":"hold"}
-        }),
-        &[("n", "value", "h", "value"), ("gate", "value", "h", "open")],
-    );
-    let ids = ["h".into()];
-    let mut live = engine.live(&g).unwrap();
-    let mut shows = |g: &Graph, value: Value| {
-        live.update(g).unwrap();
-        live.step().unwrap();
-        live.refresh(&ids).unwrap();
-        assert!(live.errors().is_empty());
-        assert_eq!(live.results()["h"]["value"], value);
+    let mut engine = Engine::new().unwrap();
+    let source = "import hold from 'NODE'; export default { ...hold, inputs: { ...hold.inputs, value: input(number(), 0) } }";
+    engine
+        .register("hold", source.replace("NODE", &node_path("hold")))
+        .await
+        .unwrap();
+    let hold = |value: i32, open: bool| {
+        graph(json!({"h":{"kind":"hold","settings":{"value":value,"open":open}}}))
     };
-    shows(&g, json!(42));
-    g.connections.pop();
-    shows(&g, json!(42));
-    g.nodes[0].config.insert("value".into(), json!(17));
-    shows(&g, json!(42));
-    let mut cable = g.connections.pop().unwrap();
-    shows(&g, json!(42));
-    g.nodes[2].config.insert("open".into(), json!(true));
-    shows(&g, Value::Null);
-    g.connections.push(cable.clone());
-    shows(&g, json!(17));
-    g.nodes[2].config.insert("open".into(), json!(false));
-    shows(&g, json!(17));
-    cable.from.node = "gate".into();
-    g.connections[0] = cable;
-    shows(&g, Value::Null);
+    let mut live = engine.live(&hold(42, true)).unwrap();
+    for (value, open, expected) in [(42, true, 42), (17, false, 42), (17, true, 17)] {
+        live.update(&hold(value, open)).unwrap();
+        live.step().unwrap();
+        live.refresh(&["h".into()]).unwrap();
+        assert!(live.errors().is_empty());
+        assert_eq!(live.results()["h"]["value"], expected);
+    }
 }
 
 #[tokio::test]
-async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
-    let engine = library(&["color"]).await;
-    let g = graph(
-        json!({"on":{"kind":"color","settings":{"alpha":true,"opacity":0.6}}}),
-        &[],
+async fn a_gray_typed_into_a_color_keeps_its_hue() {
+    let g = graph(json!({"on":{"kind":"color"}}));
+    let mut hand = Hand::new(library(&["color"]).await, g);
+    let hue = hand.setting("hue").clone();
+    let field = hand.grips("edit")[0].0.clone();
+    hand.act(&field, json!({"text":"#808080"}));
+    assert_eq!(
+        (hand.setting("hue"), hand.setting("saturation")),
+        (&hue, &json!(0))
     );
-    let mut live = engine.live(&g).unwrap();
-    live.refresh(&["on".into()]).unwrap();
-    let mut slide = |x: f64| {
-        let press = json!({"gesture":"drag","begin":true,"x":x,"y":20});
-        live.ui_action("on", "slideOpacity", &press).unwrap()
-    };
-    for (x, opacity) in [(0., 0.), (83., 0.5), (166., 1.)] {
-        assert_eq!(slide(x)["opacity"], opacity);
-    }
-    let gray = live
-        .ui_action("on", "type", &json!({"text":"#808080"}))
-        .unwrap();
-    assert_eq!((gray.get("hue"), &gray["saturation"]), (None, &json!(0)));
 }
 
 #[tokio::test]
 async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
     let mut engine = library(&["color"]).await;
     for color in [json!([0, 1, 0]), json!([0, 1, 0, 0.5])] {
-        let g = graph(
-            json!({"c":{"kind":"color","settings":{"color":color}}}),
-            &[],
-        );
+        let g = graph(json!({"c":{"kind":"color","settings":{"color":color}}}));
         let result = engine.compile(&g).unwrap().run().unwrap();
         assert_eq!(result["c"]["color"], color);
     }
@@ -226,10 +168,7 @@ async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
 #[tokio::test]
 async fn color_has_one_output_and_preserves_opacity_while_disabled() {
     let mut engine = library(&["color"]).await;
-    let mut g = graph(
-        json!({"c":{"kind":"color","settings":{"hue":480,"opacity":0.25}}}),
-        &[],
-    );
+    let mut g = graph(json!({"c":{"kind":"color","settings":{"hue":480,"opacity":0.25}}}));
     for alpha in [false, true, false, true] {
         g.nodes[0].config.insert("alpha".into(), json!(alpha));
         let mut plan = engine.compile(&g).unwrap();

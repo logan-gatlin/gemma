@@ -107,6 +107,14 @@ impl Errand {
         }
     }
 
+    pub(super) fn free(self, folder: &Path, title: &str) -> String {
+        let title = if title.is_empty() { "Untitled" } else { title };
+        let path = self.finish(title.into());
+        let mut names = gemma_shared::numbered(&path, !self.ending().is_empty());
+        let name = names.find(|name| folder.join(name).symlink_metadata().is_err());
+        name.expect("endless names").into_string().unwrap()
+    }
+
     pub fn finish(self, mut path: PathBuf) -> PathBuf {
         let ending = self.ending();
         let given = path.extension();
@@ -860,6 +868,14 @@ mod tests {
             (Errand::Target, "beat", "beat"),
         ] {
             assert_eq!(errand.finish(name.into()), Path::new(whole));
+        }
+        let folder = tempfile::tempdir().unwrap();
+        let place = folder.path();
+        for errand in [Errand::Show, Errand::Film, Errand::Picture] {
+            let name = errand.finish("Demo.v2".into());
+            std::fs::write(place.join(&name), "").unwrap();
+            let next = errand.finish("Demo.v2 2".into());
+            assert_eq!(Path::new(&errand.free(place, "Demo.v2")), next);
         }
     }
 

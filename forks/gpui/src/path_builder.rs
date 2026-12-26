@@ -409,6 +409,56 @@ impl Path {
         crate::path_winding::bin(&self.curves, self.even_odd, scale)
     }
 
+    pub fn within(&self, convex: &[Point<Pixels>]) -> Self {
+        const PARTS: usize = 8;
+        let corners: Vec<_> = convex.iter().map(|at| at.map(|n| n.0)).collect();
+        let area = |a: Point<f32>, b: Point<f32>| a.x * b.y - a.y * b.x;
+        let next = corners.iter().cycle().skip(1);
+        let turn: f32 = corners.iter().zip(next).map(|(a, b)| area(*a, *b)).sum();
+        let mut curves = Vec::new();
+        let mut cut = |contour: &mut Vec<Point<f32>>| {
+            for (a, b) in corners.iter().zip(corners.iter().cycle().skip(1)) {
+                let depth = |p: Point<f32>| area(*b - *a, p - *a) * turn;
+                let around = std::mem::take(contour);
+                let before = around.iter().cycle().skip(around.len().saturating_sub(1));
+                for (from, to) in before.zip(&around) {
+                    let (out, into) = (depth(*from), depth(*to));
+                    if (out < 0.) != (into < 0.) {
+                        contour.push(*from + (*to - *from) * (out / (out - into)));
+                    }
+                    if into >= 0. {
+                        contour.push(*to);
+                    }
+                }
+            }
+            let ends = contour.iter().zip(contour.iter().cycle().skip(1));
+            curves.extend(ends.filter(|(a, b)| a != b).map(|(a, b)| PathCurve::line(*a, *b)));
+            contour.clear();
+        };
+        let mut contour: Vec<Point<f32>> = Vec::new();
+        for curve in &*self.curves {
+            let down = curve.sign > 0.;
+            let (from, to) = if down { (curve.p0, curve.p1) } else { (curve.p1, curve.p0) };
+            if contour.last() != Some(&from) {
+                cut(&mut contour);
+                contour.push(from);
+            }
+            if curve.a != Point::default() {
+                contour.extend((1..PARTS).map(|i| {
+                    let t = i as f32 / PARTS as f32;
+                    let t = if down { t } else { 1. - t };
+                    curve.p0 + curve.b * t + curve.a * (t * t)
+                }));
+            }
+            contour.push(to);
+        }
+        cut(&mut contour);
+        Self {
+            curves: curves.into(),
+            even_odd: self.even_odd,
+        }
+    }
+
     pub fn cut(&self, scale: f32) -> CutPath {
         CutPath {
             tiles: Rc::new(self.bin(scale)),

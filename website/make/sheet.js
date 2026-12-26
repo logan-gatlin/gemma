@@ -81,7 +81,7 @@ export async function sheet(all, page) {
   return el("html", { lang: "en" },
     el("head", null, raw(`<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1">`),
       el("title", null, first ? "Docs of Gemma" : `${page.title}, docs of Gemma`), raw(html(el("meta", { name: "description", content: page.lead ? words(page.lead.children) : "" })).replace("></meta>", ">")),
-      raw(`<link rel="icon" href="../icon.svg">\n<link rel="preload" as="font" href="../fonts/besley.woff2" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="card.css">\n<link rel="stylesheet" href="docs.css">\n<script type="module" src="reader.js"></script>`)),
+      raw(`<link rel="icon" href="../icon.svg">\n<link rel="preload" as="font" href="../fonts/besley.woff2" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="card.css">\n<link rel="stylesheet" href="plate.css">\n<link rel="stylesheet" href="docs.css">\n<script type="module" src="reader.js"></script>`)),
     el("body", { "data-page": page.slug, class: first ? "home" : undefined }, raw(all.defs), bar(all, page, !first && sections.length > 1),
       el("main", null,
         !first && sections.length > 1 && el("nav", { class: "ports", "aria-label": "On this page" }, el("ol", null, sections.map(({ id, said, name, level }) => el("li", { class: name ? "small" : level > 2 ? "small" : undefined }, el("a", { href: "#" + id }, el("span", null, name ?? said), jack("optional"))))), el("span", { class: "cord", "aria-hidden": "true" }, plug(false, [0]))),

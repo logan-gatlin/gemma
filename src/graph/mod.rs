@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
-use serde_json::{Number, Value};
+use serde_json::Value;
 use thiserror::Error;
 
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
@@ -42,37 +42,27 @@ impl Default for Graph {
     }
 }
 
-#[derive(Clone, Debug, Default, Eq, Serialize, Deserialize)]
-#[serde(transparent)]
+#[derive(Clone, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
+#[serde(from = "Values")]
 pub struct Settings(Arc<Values>);
 
-impl PartialEq for Settings {
-    fn eq(&self, other: &Self) -> bool {
-        let mut all = self.iter();
-        Arc::ptr_eq(&self.0, &other.0)
-            || self.len() == other.len()
-                && all.all(|(key, value)| same_value(Some(value), other.get(key)))
-    }
-}
-
-pub fn same_value(one: Option<&Value>, other: Option<&Value>) -> bool {
-    let below = |number: &Number| number.as_f64().is_some_and(f64::is_sign_negative);
-    match (one, other) {
-        (Some(Value::Number(a)), Some(Value::Number(b))) => a == b && below(a) == below(b),
-        (Some(Value::Array(a)), Some(Value::Array(b))) => {
-            let mut pairs = a.iter().zip(b);
-            a.len() == b.len() && pairs.all(|(a, b)| same_value(Some(a), Some(b)))
+impl Settings {
+    pub fn normalize(values: &mut Values) {
+        fn visit(value: &mut Value) {
+            match value {
+                Value::Number(n) if n.is_f64() && n.as_f64() == Some(0.) => *n = 0.into(),
+                Value::Array(items) => items.iter_mut().for_each(visit),
+                Value::Object(fields) => fields.values_mut().for_each(visit),
+                _ => {}
+            }
         }
-        (Some(Value::Object(a)), Some(Value::Object(b))) => {
-            let mut all = a.iter();
-            a.len() == b.len() && all.all(|(key, value)| same_value(Some(value), b.get(key)))
-        }
-        _ => one == other,
+        values.values_mut().for_each(visit);
     }
 }
 
 impl From<Values> for Settings {
-    fn from(values: Values) -> Self {
+    fn from(mut values: Values) -> Self {
+        Self::normalize(&mut values);
         Self(values.into())
     }
 }

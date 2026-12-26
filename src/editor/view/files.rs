@@ -15,6 +15,7 @@ use super::{
     *,
 };
 pub(in crate::editor) use browser::Browser;
+pub(super) use browser::folder;
 pub(crate) use browser::inspect;
 use browser::{Berth, BrowserEvent, Start, Wish};
 pub(in crate::editor) use cover::Fold;

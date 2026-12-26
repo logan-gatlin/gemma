@@ -1,3 +1,4 @@
+use super::files::folder::{self, Kind};
 use super::*;
 use crate::editor::{
     catalog::{Library, NodeKind},
@@ -10,6 +11,10 @@ use crate::editor::{
     tabs::TabEvent,
     workspace::{MISSING, NO_PROJECT, Workspace, visit_presses},
 };
+use futures::{
+    FutureExt as _,
+    future::{LocalBoxFuture, Shared},
+};
 use gemma::words;
 use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent, Task};
 use serde_json::json;
@@ -21,7 +26,8 @@ const CUT_SHORT: &str = "Not all files arrived. Drop fewer at once, or their fol
 
 pub(in crate::editor) struct Haul {
     paths: Vec<PathBuf>,
-    found: Result<Found, Task<()>>,
+    found: Shared<LocalBoxFuture<'static, Rc<Found>>>,
+    _hover: Task<()>,
     card: Option<String>,
 }
 
@@ -40,7 +46,7 @@ struct Item {
 impl Found {
     fn of(paths: Vec<PathBuf>) -> Self {
         let count = paths.len();
-        let answers = each(paths, PATIENCE, Item::of, || true);
+        let answers = each(paths, PATIENCE, Item::of);
         let silent = answers.iter().any(Option::is_none);
         let files: Vec<_> = answers.into_iter().flatten().flatten().collect();
         let loss = (files.len() < count).then_some(match (files.is_empty(), silent) {
@@ -97,12 +103,13 @@ pub(in crate::editor) fn listed(text: &str) -> Option<Vec<PathBuf>> {
 
 impl Item {
     fn of(path: &Path) -> Option<Self> {
-        let folder = path.metadata().ok()?.is_dir();
-        let project = if folder {
-            Some(path.join(USUAL)).filter(|within| within.is_file())
-        } else {
-            let ending = path.extension().is_some_and(|ending| ending == "json");
-            ending.then(|| path.to_owned())
+        let kind = folder::look(path, true)?.kind;
+        let folder = kind.is_folder();
+        let project = match kind {
+            Kind::Project { folder: true } => Some(path.join(USUAL)),
+            Kind::Project { folder: false } => Some(path.to_owned()),
+            Kind::Lost | Kind::Silent => return None,
+            _ => None,
         };
         Some(Self {
             path: path.to_owned(),
@@ -181,20 +188,22 @@ impl Editor {
         if known.is_some_and(|haul| haul.paths == paths) {
             return;
         }
-        let found = Found::look(paths.clone());
-        let looks = cx.spawn(async move |this, cx| {
-            let found = found.await;
+        let found = Found::look(paths.clone())
+            .map(Rc::new)
+            .boxed_local()
+            .shared();
+        let hover = found.clone();
+        let task = cx.spawn(async move |this, cx| {
+            hover.await;
             let _ = this.update(cx, |this, cx| {
-                if let Some(haul) = &mut this.haul {
-                    haul.found = Ok(found);
-                }
                 this.aim_haul(cx);
                 cx.notify();
             });
         });
         self.haul = Some(Haul {
             paths,
-            found: Err(looks),
+            found,
+            _hover: task,
             card: None,
         });
     }
@@ -213,7 +222,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn brings_project(&self) -> bool {
-        let found = self.haul.as_ref().and_then(|haul| haul.found.as_ref().ok());
+        let found = self.haul.as_ref().and_then(|haul| haul.found.peek());
         self.at_home() && found.is_some_and(|found| found.project().is_some())
     }
 
@@ -230,8 +239,8 @@ impl Editor {
     }
 
     fn aim_haul(&mut self, cx: &mut Context<Self>) {
-        let found = self.haul.as_ref().map(|haul| haul.found.as_ref());
-        let Some(Ok(found)) = found.filter(|_| self.takes_files(cx)) else {
+        let found = self.haul.as_ref().and_then(|haul| haul.found.peek());
+        let Some(found) = found.filter(|_| self.takes_files(cx)) else {
             return;
         };
         let at = self.pointer;
@@ -314,27 +323,20 @@ impl Editor {
             return;
         };
         cx.notify();
-        if let Ok(found) = haul.found {
+        if let Some(found) = haul.found.peek() {
             return self.land_haul(found, at, window, cx);
         }
-        let found = Found::look(haul.paths);
         cx.spawn_in(window, async move |this, cx| {
-            let found = found.await;
+            let found = haul.found.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                this.land_haul(found, at, window, cx);
+                this.land_haul(&found, at, window, cx);
                 cx.notify();
             });
         })
         .detach();
     }
 
-    fn land_haul(
-        &mut self,
-        mut found: Found,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
+    fn land_haul(&mut self, found: &Found, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
         if self.hidden {
             return;
         }
@@ -348,16 +350,16 @@ impl Editor {
         if !self.takes_files(cx) {
             return;
         }
-        let slot = self.slot_at(&found, at);
+        let slot = self.slot_at(found, at);
         self.drop_all();
         self.act_at(at);
         self.begin_step();
         self.focus.focus(window, cx);
         match slot {
             Err(refusal) => self.refuse(refusal),
-            Ok(Some(target)) => self.set_path(target, found.files.remove(0).path, cx),
+            Ok(Some(target)) => self.set_path(target, found.files[0].path.clone(), cx),
             Ok(None) if self.panel_up() => {}
-            Ok(None) => self.add_files(&found, Some(at), window.viewport_size()),
+            Ok(None) => self.add_files(found, Some(at), window.viewport_size()),
         }
     }
 
@@ -428,6 +430,18 @@ mod tests {
         for text in ["", "a.png", "/a/one.png and more\nb", "https://a.org/a.png"] {
             assert_eq!(listed(text), None, "{text}");
         }
+    }
+
+    #[test]
+    fn a_drop_keeps_data_files_and_finds_the_project_among_them() {
+        let root = tempfile::tempdir().unwrap();
+        let data = root.path().join("package.json");
+        let project = root.path().join("Scene.JSON");
+        std::fs::write(&data, "{}").unwrap();
+        std::fs::write(&project, r#"{"nodes":{}}"#).unwrap();
+        let found = Found::of(vec![data.clone(), project.clone()]);
+        assert_eq!(found.project(), Some(&project));
+        assert_eq!(found.files[0].path, data);
     }
 
     #[test]

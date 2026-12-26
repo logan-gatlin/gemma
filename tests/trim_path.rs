@@ -1,4 +1,4 @@
-use crate::common::{cable, library_node, shipped, wired};
+use crate::common::{close, library_node, shipped};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
@@ -34,30 +34,6 @@ async fn library(code: &str) -> Value {
     engine.register("probe", source).await.unwrap();
     let none = Values::new();
     engine.execute("probe", &none, &none).unwrap()["result"].clone()
-}
-
-#[track_caller]
-fn close(actual: &Value, expected: &Value, tolerance: f64) {
-    fn same(a: &Value, b: &Value, tolerance: f64) -> bool {
-        match (a, b) {
-            (Value::Number(a), Value::Number(b)) => {
-                (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= tolerance
-            }
-            (Value::Array(a), Value::Array(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, tolerance))
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b, tolerance)))
-            }
-            _ => a == b,
-        }
-    }
-    assert!(
-        same(actual, expected, tolerance),
-        "got      {actual}\nexpected {expected}"
-    );
 }
 
 #[tokio::test]
@@ -354,42 +330,23 @@ async fn a_path_is_trimmed_and_never_made_up() {
     assert_eq!(count(both), 2);
 }
 
-fn graph(nodes: &[(&str, &str, Value)], wires: &[&str]) -> Graph {
-    let nodes = nodes
-        .iter()
-        .map(|(id, kind, config)| (*id, json!({"kind":kind,"settings":config})));
-    let wires = wires.iter().map(|wire| wire.split_once(' ').unwrap());
-    wired(nodes.collect(), wires.map(|(from, to)| cable(from, to)))
-}
-
 fn point(value: &Value) -> [f64; 2] {
     [0, 1].map(|axis| value[axis].as_f64().unwrap())
 }
 
 #[test]
 fn a_node_can_place_beads_at_regular_distances_on_a_path() {
-    let graph = graph(
-        &[
-            (
-                "curve",
-                "fixed",
-                json!({"value":line(&[[0., 0.], [100., 0.]])}),
-            ),
-            ("beads", "beads", json!({"gap":30})),
-        ],
-        &["curve.value beads.path"],
-    );
     let mut engine = shipped().engine(&Graph::default()).unwrap();
-    engine
-        .register_at("fixed", &library_node("fixed"), None)
-        .unwrap();
     let near = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics/beads.js");
     let source = include_str!("fixtures/beads.js");
     engine
         .register_at("beads", source, Some(near.as_ref()))
         .unwrap();
-    let results = engine.compile(&graph).unwrap().run().unwrap();
-    let dots = results["beads"]["path"]["contours"].as_array().unwrap();
+    let inputs = values(json!({"path": line(&[[0., 0.], [100., 0.]])}));
+    let results = engine
+        .execute("beads", &values(json!({"gap":30})), &inputs)
+        .unwrap();
+    let dots = results["path"]["contours"].as_array().unwrap();
     let places: Vec<_> = dots.iter().map(|dot| point(&dot["knots"][0])).collect();
     assert_eq!(places, [[0., 0.], [30., 0.], [60., 0.], [90., 0.]]);
 }

@@ -12,23 +12,22 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let (errand, kind, endings) = match action {
-            Press::File { filters, .. } => {
-                let kind = filters.first().map_or("files", |(kind, _)| kind);
-                let endings = filters
+        let wish = match action {
+            Press::File { filters, .. } => Wish {
+                errand: Errand::File,
+                filter: filters.first().map(|(name, _)| name.clone()),
+                endings: filters
                     .iter()
                     .flat_map(|(_, ext)| ext)
-                    .map(|e| e.to_lowercase());
-                (Errand::File, kind, endings.collect())
-            }
-            Press::Folder { .. } => (Errand::Folder, "Folders", vec![]),
-            Press::Target { endings, .. } => (Errand::Target, "Targets", endings.clone()),
+                    .map(|e| e.to_lowercase())
+                    .collect(),
+            },
+            Press::Folder { .. } => Wish::new(Errand::Folder),
+            Press::Target { endings, .. } => Wish {
+                endings: endings.clone(),
+                ..Wish::new(Errand::Target)
+            },
             _ => unreachable!(),
-        };
-        let wish = Wish {
-            errand,
-            kind: kind.into(),
-            endings,
         };
         if let Some(current) = self.path_setting(&target).map(str::to_owned)
             && self.browse_files(wish, current, None, window, cx)
@@ -43,11 +42,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let wish = Wish {
-            errand: Errand::Package,
-            kind: "Packages".into(),
-            endings: vec!["tgz".into()],
-        };
+        let wish = Wish::new(Errand::Package);
         self.browse_files(wish, current, None, window, cx);
     }
 

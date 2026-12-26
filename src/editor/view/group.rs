@@ -101,8 +101,8 @@ impl Editor {
         let wires = snapshot.insides[&group.id].wires.iter();
         let threads = wires.filter_map(|&number| {
             let wire = &snapshot.graph.connections[number];
-            let from = self.try_socket_point(&wire.from, false)?;
-            let to = self.try_socket_point(&wire.to, true)?;
+            let from = self.socket_point(&wire.from, false)?;
+            let to = self.socket_point(&wire.to, true)?;
             Some(Thread {
                 from: view.project(from),
                 to: view.project(to),
@@ -197,21 +197,18 @@ impl Editor {
         let troubles = self.troubles(group);
         let title = data.layout.short_title.as_ref();
         let named = self.name_field(&Input::Name(Target::new(&group.id, "")), 16., scale, cx);
-        let typing = named.is_some();
         let name = named.map(|field| field.flex_1().h(u(23.)));
         let header = instruments::header(
             symbol("group.svg", u(16.), IVORY),
             name.unwrap_or_else(|| {
-                let title = title.map_or(&*group.name, |title| title);
-                instruments::title(self.film_waits(&group.id).unwrap_or(title), scale)
+                let shown = title.map_or(&*group.name, |title| title);
+                let shown = self.film_waits(&group.id).unwrap_or(shown);
+                let hint = title.and_then(|_| self.hint(&group.id, &group.name));
+                instruments::title(shown, scale).relative().children(hint)
             }),
             data.layout,
             scale,
-        )
-        .when(title.is_some() && !typing, |s| {
-            s.relative()
-                .children(self.full_title(&group.id, &group.name))
-        });
+        );
         let issues = troubles.iter().flat_map(|trouble| &trouble.issues);
         let issues: Vec<_> = issues.copied().collect();
         let film = self.film_lamp(&group.id, cx);
@@ -240,12 +237,12 @@ impl Editor {
             self.trouble(&group.id, &issues).map(Rim::Of),
             self.chosen(data).then_some(Rim::Chosen),
         ];
-        self.shell(cx)
+        self.shell(data.layout, cx)
             .child(self.rails(data.layout))
             .child(header)
             .child(self.window_inside(data, group, &troubles))
-            .children(self.port_labels(data, true, false, cx))
-            .children(outlines(scale, lines))
+            .children(self.port_labels(data, false, cx))
+            .children(outlines(scale, data.layout.corner, lines))
     }
 
     pub(super) fn moving_doors(&self, shown: &[&Placed]) -> Vec<String> {
@@ -303,11 +300,12 @@ impl Editor {
             data.layout,
             scale,
         );
-        self.shell(cx)
+        self.shell(data.layout, cx)
             .child(header.child(instruments::grip(scale)))
-            .children(self.port_labels(data, true, true, cx))
+            .children(self.port_labels(data, true, cx))
             .children(outlines(
                 scale,
+                data.layout.corner,
                 [
                     self.trouble(data.id, &[]).map(Rim::Of),
                     self.chosen(data).then_some(Rim::Chosen),

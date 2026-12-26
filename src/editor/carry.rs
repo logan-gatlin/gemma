@@ -5,7 +5,7 @@ use super::{
 };
 use std::time::Instant;
 
-const FIRM: f64 = 4.;
+pub(super) const FIRM: f64 = 4.;
 
 pub(super) struct Carry {
     anchor: Pos,

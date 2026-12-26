@@ -98,6 +98,15 @@ impl Grip {
         }
     }
 
+    pub fn hand(&mut self, at: Pos, part: Bounds<Pixels>, shift: bool, held: bool) -> Value {
+        let mut event = self.to(at, part, Some(part), shift);
+        let point = at - part.origin;
+        event["x"] = (f32::from(point.x) / self.scale).into();
+        event["y"] = (f32::from(point.y) / self.scale).into();
+        event["held"] = held.into();
+        event
+    }
+
     fn travel(&mut self, at: Pos, fine: f64) -> [f64; 2] {
         let way = at - *self.press.get_or_insert(at);
         let [x, y] = [way.x, way.y].map(f32::from);

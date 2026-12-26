@@ -1,8 +1,9 @@
-import { instruments, node, output, texture, ui, type Output, type Picture, type Port, type Table, setting, string, boolean, typeOf } from "@gemma/core";
+import { node, output, texture, typeOf, type Output, type Picture, type Table, setting, boolean } from "@gemma/core";
+import { field, plate, readout, screen } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
-import { arrived, isPicture, row } from "./program.ts";
-import { codeOf, judge, page, program, shaded, type Inputs } from "./shading.ts";
-import { pixels, sizeField, sizePort } from "./size.ts";
+import { arrived, controls, isPicture } from "./program.ts";
+import { codeOf, judge, program, shaded, sourceType, type Inputs } from "./shading.ts";
+import { extent, pixels, sizePort } from "./size.ts";
 
 const start = `input image: texture, "The texture to work on.";
 fn draw(at: vec2f) -> vec4f {
@@ -18,7 +19,7 @@ export default node({
     <rect x="1.5" y="2.5" width="15" height="13" rx="2"/><path d="M6.5 6.5 4 9l2.5 2.5M11.5 6.5 14 9l-2.5 2.5M9.8 5.5l-1.6 7"/>
   </svg>`,
   settings: {
-    source: setting(string({ language: "wgsl" }), start, "", { check: async (text: string) => judge(text, codeOf) }),
+    source: setting(sourceType, start, "", { check: async (text: string) => judge(text, codeOf) }),
     resize: setting(boolean(), false),
   },
   inputs: ({ source }) => ({
@@ -34,17 +35,17 @@ export default node({
     if (made.fault === null) foresee(() => [codeOf(made)]);
     return shaded(source, { ...given, size: own ? pixels(size) : undefined } as Inputs);
   },
-  display(context) {
-    const { config, ports, outputs, error } = context, { inputs, outputs: added, textures } = program(config.source), [lead, ...rest] = inputs;
-    const main = lead?.type === "texture" ? lead.name : null, image = outputs.image;
-    const wired = ports.size.connected, first = textures.map(({ name }) => (ports as Table<Port>)[name].value).find(isPicture);
-    const strip = first && ui.select("resize", { labels: [instruments.extent(first), "Own size"] });
-    return [
-      ui.ports(instruments.picturePanel(image, { fault: error ?? undefined }), { ...main && { input: main }, output: "image" }),
-      ...(main ? rest : inputs).map(field => ui.ports(row(context, field), { input: field.name })),
-      ...added.map(({ name }) => ui.ports(ui.readout(instruments.extent(outputs[name])), { output: name })),
-      ui.ports(wired || !strip ? sizeField(context) : config.resize ? ui.column([strip, sizeField(context)], { gap: "tight" }) : strip, { input: "size" }),
-      page(),
-    ];
+  display(given, now) {
+    const { source, resize } = given;
+    const { inputs, outputs, textures } = program(source), [lead] = inputs, main = lead?.type === "texture" ? lead.name : undefined;
+    const first = textures.map(({ name }) => Reflect.get(given, name)).find(isPicture);
+    return plate(
+      screen(now.image, { width: 266, height: 154 }).ports({ input: main, output: "image" }),
+      ...controls(inputs, main),
+      ...outputs.map(({ name }) => readout(extent(now[name]), { color: "cable" }).ports({ output: name })),
+      first && !typeOf("size") && field("resize", { label: "", names: [extent(first), "Own size"] }).ports({ input: "size" }),
+      (resize || !first || !!typeOf("size")) && field("size"),
+      field("source"),
+    );
   },
 });

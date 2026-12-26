@@ -14,7 +14,7 @@ if (wrong) {
   process.exit(1);
 }
 globalThis[Symbol.for("gemma.media")] ??= { mediaError: () => null, nodeError: () => null, glance: () => null };
-export const toolkit = Function("currentMotion", kit().ui)(() => null);
+export const toolkit = Function("current", kit().ui)(() => ({}));
 
 const between = (code, from, to) => code.slice(code.indexOf(from), code.indexOf(to, code.indexOf(from)));
 export const fields = [...between(text("src/kinds.ts"), "definitionKeys", "]").matchAll(/"(\w+)"/g)].map(([, name]) => name);

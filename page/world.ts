@@ -1,6 +1,6 @@
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Canvas, Clocks, Core, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
+import type { Canvas, Clocks, Core, Disk, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
 import { AsyncLocalStorage, Atoms, Buffer, Bun, makeProcess, ports as joined, realmOf, scopeOf, sources, came, missing, stirred, wall, type Asset, type Joined, type Missed, type Realm } from "./shims.ts";
 import { stand } from "./stand.ts";
 import { weaver } from "./weaver.ts";
@@ -13,7 +13,7 @@ export interface Kit {
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
 export interface Scene { readonly kinds: Table<number>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
-interface Outlook { readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; drives?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
+interface Outlook extends Pick<Disk, "opened"> { readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; drives?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
 interface Went { readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly driven: readonly Table<unknown>[] }
@@ -30,12 +30,12 @@ const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page
 class Memory extends ArrayBuffer {}
 let time: Clocks | undefined;
 
-export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown) {
+export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mode: "page" | "rehearsal") {
   const homes = new Map<number, Asset>(), asset: Asset = (path, whole) => {
     const [, home, file] = /^\/at\/(\d+)\/(.*)$/s.exec(path) ?? [], own = homes.get(Number(home));
     return home ? own?.(file, whole) ?? own?.("/" + file, whole) : shared(path);
   };
-  const realm = globalThis, builtin = sources({ asset, webgpu }), process = makeProcess(builtin), far = new Map<string, ReturnType<Joined["channel"]>[0]>(), { channel, settled } = joined();
+  const realm = globalThis, builtin = sources({ asset, webgpu, mode }), process = makeProcess(builtin), far = new Map<string, ReturnType<Joined["channel"]>[0]>(), { channel, settled } = joined();
   const given = (outer: Ground, self: Ground, require: Grounds[7] = builtin): Grounds => [outer, self, Memory, Bun, process, Buffer, Atoms, require];
   const { clock, telling } = base(...given(realm, realm)), told = telling({ budget: () => 2000, here: () => "/gemma/" }), clocks = time ??= clock(AsyncLocalStorage);
 
@@ -54,7 +54,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown) {
   }
 
   function instance(hz: number, kinds: Scene["kinds"], requests: readonly Registering[], own: Home) {
-    const files = sources({ asset: (path, whole) => asset(path, whole) ?? own.asset(path, whole), webgpu }), outer = realmOf(), ports: ReturnType<typeof helped>[] = [], { core, ui, ...parts } = engine(...given(outer, outer));
+    const files = sources({ asset: (path, whole) => asset(path, whole) ?? own.asset(path, whole), webgpu, mode }), outer = realmOf(), ports: ReturnType<typeof helped>[] = [], { core, ui, ...parts } = engine(...given(outer, outer));
     outer[Symbol.for("gemma.core")] = core;
     outer[Symbol.for("gemma.image")] = decode;
     outer[Symbol.for("gemma.less")] = own.less;
@@ -68,7 +68,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown) {
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const bench = stand({
       load: name => parts[name], core, clocks, telling: told, wall, resolve: own.resolve, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
-      graphics: file => packed().graphics[file],
+      graphics: file => packed().graphics[file], opened: own.opened,
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
     });

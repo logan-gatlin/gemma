@@ -15,7 +15,7 @@ export type Said = readonly [id: number, name: "watches", controls: readonly str
   | readonly [id: number, name: "ready" | "live" | "dark"] | readonly [id: number, name: "state", state: State];
 
 const files = new Map<string, ArrayBuffer>(), loads = new Map<string, Promise<unknown>>(), scenes = new Map<number, Scene>(), longest = 1 / 15, away = 3000, often = 1000, soon = 10_000, fewest = 4, [FAR, NEAR, SEEN] = [0, 1, 2];
-const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu), own = location.pathname.split("/").at(-1);
+const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu, "page"), own = location.pathname.split("/").at(-1);
 const spread = async (bytes: ArrayBuffer) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 let looping = false, seats = 16;
 
@@ -105,7 +105,7 @@ class Scene {
     if (!this.card) throw none;
     if (!this.seated) this.card.leave();
     this.onto = this.card.onto;
-    return worlds(shared, decode, this.card.webgpu);
+    return worlds(shared, decode, this.card.webgpu, "page");
   }
 
   async open(url: string) {

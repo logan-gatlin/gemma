@@ -764,7 +764,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
 }
 
 #[test]
-fn a_zero_with_another_sign_is_another_value() {
+fn changing_the_sign_of_zero_is_not_an_edit() {
     let library = Library::default();
     let parts = |zero: f64, like: Option<&Parts>| {
         let node = json!({"nodes": {"n": {"kind": "number", "settings": {"value": [zero]}}}});
@@ -774,7 +774,7 @@ fn a_zero_with_another_sign_is_another_value() {
     let below = parts(-0., None);
     assert!(below == parts(-0., Some(&below)));
     let above = parts(0., Some(&below));
-    assert!(below != above);
+    assert!(below == above);
     let value = above.nodes[0].config["value"][0].as_f64().unwrap();
     assert!(value.is_sign_positive());
 }

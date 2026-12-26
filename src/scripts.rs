@@ -17,7 +17,6 @@ pub const CORE: [(&str, &str); 3] = [
 const TOOLKIT: &str = "
     alone,
     compose,
-    defaultDisplay,
     editedNumber,
     editedWords,
     editSetting,
@@ -25,14 +24,19 @@ const TOOLKIT: &str = "
     gp,
     hand,
     instruments,
+    kit,
     line,
     lower,
     openEdit,
+    press,
     partsOf,
+    pieces,
     portCap,
     readPath,
     settingActions,
+    standard,
     ui,
+    whole,
     within,
 ";
 
@@ -164,7 +168,7 @@ pub fn embedded_ui() -> &'static str {
 
 pub fn toolkit() -> String {
     let ui = wrapped(embedded_ui());
-    format!("export default function (currentMotion\n) {{\n{ui}\n}}\n")
+    format!("export default function (current\n) {{\n{ui}\n}}\n")
 }
 
 pub fn wrapped(ui: &str) -> String {

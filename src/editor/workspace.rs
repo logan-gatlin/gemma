@@ -7,7 +7,7 @@ use super::{
     document::Document,
     files::{Failure, Put},
     panel::Panel,
-    placement::Seat,
+    placement::Placement,
     pos,
     projects::home,
     sources::{Code, Paths},
@@ -224,16 +224,7 @@ impl Viewport {
 
 pub(super) fn visit_presses(widgets: &[Widget], visit: &mut dyn FnMut(&Press)) {
     for widget in widgets {
-        match widget {
-            Widget::Surface(s) => s.root.visit(&mut |element| {
-                element.press.iter().for_each(&mut *visit);
-            }),
-            Widget::Ports { widget, .. } => visit_presses(std::slice::from_ref(widget), visit),
-            Widget::Row { children, .. } | Widget::Column { children, .. } => {
-                visit_presses(children, visit)
-            }
-            _ => (),
-        }
+        widget.visit_surfaces(&mut |part| part.press.iter().for_each(&mut *visit));
     }
 }
 
@@ -415,6 +406,15 @@ impl Workspace {
 
     pub fn text(&self) -> String {
         self.sheet().text()
+    }
+
+    pub(super) fn checked(&self) -> io::Result<String> {
+        Self::check(self.text())
+    }
+
+    fn check(json: String) -> io::Result<String> {
+        readable(Self::parse(json.as_bytes()).map(drop))?;
+        Ok(json)
     }
 
     pub fn belongs(&self, file: &Path, root: &Path) -> Result<(), String> {
@@ -847,7 +847,14 @@ impl Editor {
         *self.positions = layout.places();
         let seats = self.positions.keys().map(|id| {
             let found = layout.found.contains(id);
-            (id.clone(), if found { Seat::Found } else { Seat::Read })
+            (
+                id.clone(),
+                if found {
+                    Placement::Found
+                } else {
+                    Placement::Read
+                },
+            )
         });
         self.crowd = seats.collect();
         self.controls.closed = layout.sockets();
@@ -1213,6 +1220,12 @@ pub(super) fn readable(said: Result<(), String>) -> io::Result<()> {
     said.map_err(|said| io::Error::other(format!("Gemma could not read it again. {said}")))
 }
 
+fn draft(path: &Path, json: &str) -> io::Result<tempfile::NamedTempFile> {
+    let mut file = blank(path.parent().unwrap())?;
+    file.write_all(json.as_bytes())?;
+    Ok(file)
+}
+
 fn save(
     path: &Path,
     disk: &mut Revision,
@@ -1225,13 +1238,12 @@ fn save(
     if matches!(known, Ok(Some(text)) if text.as_ref() == json) {
         return Ok(true);
     }
-    readable(Workspace::parse(json.as_bytes()).map(drop))?;
+    let json = Workspace::check(json)?;
     let new = match known {
         Ok(text) => text.is_none(),
         Err(e) => return Err(io::Error::other(e.clone())),
     };
-    let mut file = blank(path.parent().unwrap())?;
-    file.as_file_mut().write_all(json.as_bytes())?;
+    let file = draft(path, &json)?;
     let _turn = shared.replacing.lock().unwrap();
     let current = Revision::read(path)?;
     if current.contents != *known || shared.is_left() {
@@ -1333,8 +1345,7 @@ fn create(
         let code = std::mem::take(&mut workspace.code);
         let copied = home::copy(&root, (&place, &file), &code, |carry| {
             workspace.carry_files(carry)?;
-            let json = workspace.text();
-            readable(Workspace::parse(json.as_bytes()).map(drop))?;
+            let json = workspace.checked()?;
             put.leash.held()?;
             Ok(json)
         });
@@ -1359,17 +1370,11 @@ fn create(
     let near = Paths::around(&path);
     let far = |root: &PathBuf| near.as_ref() != Some(root) && root.to_str().is_some();
     workspace.project = workspace.project.filter(far);
-    let json = workspace.text();
-    let write = || -> Result<_, Failure> {
-        readable(Workspace::parse(json.as_bytes()).map(drop))?;
-        let mut file = blank(path.parent().unwrap())?;
-        file.as_file_mut().write_all(json.as_bytes())?;
-        if let Some(rights) = &old {
-            file.as_file().set_permissions(rights.clone())?;
-        }
-        Ok(file)
-    };
-    let file = write()?;
+    let json = workspace.checked()?;
+    let file = draft(&path, &json)?;
+    if let Some(rights) = old {
+        file.as_file().set_permissions(rights)?;
+    }
     let stamp = Stamp::entry(file.path())?;
     let turn = (path == active).then(|| present.replacing.lock().unwrap());
     put.leash.held()?;

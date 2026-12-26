@@ -15,7 +15,8 @@ interface NumberPane extends Shown, Faced {
 interface Readout extends Shown, Faced { readonly type: "readout"; readonly source?: Source; readonly value?: unknown }
 interface TextLine extends Shown, Pane { readonly type: "textLine"; readonly binding: string; readonly hint: string; readonly press?: Press }
 interface Select extends Shown, Pane {
-  readonly type: "select"; readonly binding: string; readonly groups: readonly Group[]; readonly from?: Literal; readonly action?: string; readonly pitch?: number;
+  readonly type: "select"; readonly binding: string; readonly groups: readonly Group[]; readonly from?: Literal; readonly action?: string; readonly pitch?: number; readonly path?: string; readonly whole?: unknown;
+  readonly tall?: number; readonly sets?: (option: Literal) => Sets;
 }
 interface TextEditor extends Shown { readonly type: "textEditor"; readonly binding: string }
 type Seat = NumberPane | Readout | TextLine | Select;
@@ -127,10 +128,13 @@ const kindsAt = (kind: Kind | undefined, [step, ...rest]: Path = []): readonly K
 const saidOf = (key: string, path?: Path) => kindsAt(media().kindOf(key), path);
 const numeric = (key: string, path?: Path) => saidOf(key, path).find(({ type }) => type === "number" || path && type === "vector");
 const textOf = (key: string) => saidOf(key).find(({ type }) => type === "string");
-function rulesOf(key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base: Limits = {}) {
-  const { min, max, step, unit } = numeric(key, path) ?? {}, { format = unit === "%" ? "percentage" : unit === "s" ? "duration" : undefined } = own;
-  return numberRules({ ...base, ...given({ min, max, step, ...format !== "percentage" && format !== "duration" && { unit }, ...given(own), format }) });
+const formatFor = (unit?: string) => unit === "%" ? "percentage" : unit === "s" ? "duration" : undefined;
+function ruled({ min, max, step, unit }: Partial<Shape> = {}, own: Limits & { readonly words?: boolean }, base: Limits = {}) {
+  const { format = formatFor(own.unit ?? unit), ...rest } = own, timed = format === "percentage" || format === "duration";
+  if (timed && ["%", "s"].includes(rest.unit ?? "")) delete rest.unit;
+  return numberRules({ ...base, ...given({ min, max, step, ...!timed && { unit }, ...given(rest), format }) });
 }
+const rulesOf = (key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base?: Limits) => ruled(numeric(key, path), own, base);
 
 const endingsOf = (key: string) => media().fileFilters(textOf(key)?.address ?? "");
 const devices: Table<readonly [Outlet, Outlet]> = { "sound:": ["microphone", "sound"], "camera:": ["camera", "camera"], "midi:": ["midiInput", "midi"], "serial:": ["serial", "serial"] };
@@ -161,7 +165,11 @@ function readout(of: unknown, look: Field = {}): Readout {
   const source = portOf(of);
   return { ...look, type: "readout", ...(source ? { source } : { value: of && typeof of === "object" && !Array.isArray(of) ? instruments.caption(of) : of ?? null }) };
 }
-const press = (type: string, more: object): Press => ({ type, ...more });
+function press<T extends string, M extends object>(type: T, more: M) {
+  const action = { type, ...more };
+  presses.add(action);
+  return action;
+}
 const ui = Object.freeze({
   fixed: (width, height, root): Surface => slot({ width, height }, root),
   fill: ({ width = fieldSize.width, height = fieldSize.height }, root): Surface => slot({ width, height, grow: true }, root),
@@ -191,9 +199,9 @@ const ui = Object.freeze({
     return press("slide", { binding, rules });
   },
   scrub: (binding, own = {}) => press("scrub", { binding, rules: rulesOf(binding, own) }),
-  action: (name, data?: unknown) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
-  again: () => ({ type: "action", name: "$gemma.again" }),
-  step: (binding, values, by, from) => ({ type: "action", name: "$gemma.step", data: { binding, values, by, from } }),
+  action: (name, data?: unknown) => press("action", { name, ...(data === undefined ? {} : { data }) }),
+  again: () => press("action", { name: "$gemma.again" }),
+  step: (binding, values, by, from) => press("action", { name: "$gemma.step", data: { binding, values, by, from } }),
   number: numberPane,
   readout,
   select(key, { options = choicesOf(key), labels = saidOf(key).find(({ type }) => type === "boolean")?.names, groups = [{ options, labels }], ...look } = {}): Select {
@@ -234,8 +242,6 @@ function settingOf(key: string, value: unknown, context: Face, words: Naming) {
   if (text || typeof value === "string") return ui.textLine(key);
   if (typeof value === "number" || value === null && numeric(key)) return ui.number(key);
 }
-const defaultDisplay = (context: Face, words: Naming) =>
-  Object.entries(context.config).map(([key, value]) => settingOf(key, value, context, words)).filter(widget => widget !== undefined);
 
 function expand(widget: Widget, context: Face, words: Naming, depth = 0): Widget {
   if (depth > 32) throw RangeError("Widgets are nested too deeply");
@@ -364,9 +370,8 @@ function line(widgets: readonly Widget[], key: string, context: Face, words: Nam
   return alone(loose(lineIn(widgets, key, setting) ?? expand(plain(), context, words)), fieldSize.width, context).widget;
 }
 
-interface Facts { readonly config: Table<unknown>; readonly inputs: Table<unknown>; readonly labels: Table<string>; readonly groups: Table<unknown>; readonly words: Naming; readonly several: boolean; readonly out: Naming }
 interface Titled { readonly key: string; readonly path: Numbers; name?: string; readonly sets: readonly string[] }
-function partsOf(widgets: readonly Widget[], { config, inputs, labels, groups, words, several, out }: Facts) {
+function partsOf(widgets: readonly Widget[], { config, inputs, labels, groups, words, several, out }: CardFacts) {
   const parts: Titled[] = [], known = new Map<string, number>();
   let drawings = 0;
   const add = (widget: Widget, path: Numbers, ends: readonly Ends[]) => {

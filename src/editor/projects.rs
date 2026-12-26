@@ -127,7 +127,7 @@ impl Bar {
     }
 }
 
-fn stem(path: &Path) -> String {
+pub(crate) fn stem(path: &Path) -> String {
     let own = path.file_name().is_none_or(|name| name != USUAL);
     let name = if own {
         path.file_stem()
@@ -332,12 +332,9 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
     let mut seen = HashSet::new();
     let mut resolve = |paths: Vec<PathBuf>, limit| {
-        let real = each(
-            paths.clone(),
-            PATIENCE,
-            |path| path.real().ok().filter(|real| real.is_file()),
-            || true,
-        );
+        let real = each(paths.clone(), PATIENCE, |path| {
+            path.real().ok().filter(|real| real.is_file())
+        });
         paths
             .into_iter()
             .zip(real)
@@ -466,7 +463,7 @@ pub(super) fn folders(kind: &str) -> Vec<PathBuf> {
     let known: Option<Folders> = memory(FOLDERS_USED).map(|list| remembered(&list));
     let known = known.and_then(|mut known| known.remove(kind));
     let usual = match kind {
-        "Images" | "Pictures" => dirs::picture_dir(),
+        "Images" => dirs::picture_dir(),
         "Films" => dirs::video_dir(),
         "Sounds" => dirs::audio_dir(),
         _ => None,

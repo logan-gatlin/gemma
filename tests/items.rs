@@ -1,6 +1,6 @@
-use crate::common::{cable, wired};
+use crate::common::every_ms;
 use crate::patience::until;
-use gemma::{Connection, Endpoint, Engine, Graph, LiveGraph, Presenter, Shape};
+use gemma::{Connection, Endpoint, Engine, LiveGraph, Presenter, Shape};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 
@@ -156,34 +156,10 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
     engine
 }
 
-fn plan(nodes: Value, wires: &[&str]) -> Graph {
-    let nodes: Value = nodes
-        .as_object()
-        .unwrap()
-        .iter()
-        .map(|(id, node)| {
-            let node = match node {
-                Value::String(kind) => json!({"kind": kind}),
-                Value::Array(parts) if TYPES.iter().any(|(kind, _)| parts[0] == *kind) => {
-                    json!({"kind": parts[0], "settings": {"ticks": parts[1..]}})
-                }
-                Value::Array(parts) => json!({"kind": parts[0], "settings": parts[1]}),
-                _ => panic!("{node}"),
-            };
-            (id.clone(), node)
-        })
-        .collect();
-    let wires = wires.iter().map(|wire| wire.split_once(" > ").unwrap());
-    Graph {
-        ticks: 1000,
-        ..wired(nodes, wires.map(|(from, to)| cable(from, to)))
-    }
-}
-
 impl Lab {
-    fn new(nodes: Value, wires: &[&str]) -> Self {
+    fn new(nodes: Value) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let live = engine(&folder).live(&plan(nodes, wires)).unwrap();
+        let live = engine(&folder).live(&every_ms(nodes)).unwrap();
         Self {
             folder,
             live,
@@ -230,15 +206,13 @@ impl Lab {
 
 #[test]
 fn a_port_for_one_runs_its_node_once_per_item_and_a_port_for_a_list_takes_it_whole() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2, 3]], "one": ["number", 10], "double": "double", "add": "add", "sum": "sum"}),
-        &[
-            "source.out > double.x",
-            "double.y > add.a",
-            "one.out > add.b",
-            "add.y > sum.list",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3]]}},
+        "one": {"kind": "number", "settings": {"ticks": [10]}},
+        "double": {"kind": "double", "inputs": {"x": "source.out"}},
+        "add": {"kind": "add", "inputs": {"a": "double.y", "b": "one.out"}},
+        "sum": {"kind": "sum", "inputs": {"list": "add.y"}}
+    }));
     lab.step();
     assert_eq!(lab.see("double", "y"), json!([2, 4, 6]));
     assert_eq!(lab.see("add", "y"), json!([12, 14, 16]));
@@ -252,31 +226,29 @@ fn a_port_for_one_runs_its_node_once_per_item_and_a_port_for_a_list_takes_it_who
 
 #[test]
 fn a_single_thing_at_a_port_for_a_list_is_a_list_of_one() {
-    let mut lab = Lab::new(
-        json!({
-            "one": ["number", 4, null, 5], "word": ["word", "abc"], "three": ["three", [1, 2, 3]],
-            "row": ["numbers", [1, 2]], "grid": ["grid", [[1, 2], [3]]], "points": ["points", [[1, 2, 3]]],
-            "any": ["rows", 4, [1, 2], null, "x"], "mixed": ["mixed", 6, [1, 2], null],
-            "sum": "sum", "parts": "sum", "rows": "sum", "loose": "sum", "either": "sum",
-            "text": "many", "vector": "many", "list": "many", "lists": "many", "vectors": "many",
-            "nest": "nest", "nests": "nest", "unknown": "many",
-        }),
-        &[
-            "one.out > sum.list",
-            "three.out > parts.list",
-            "grid.out > rows.list",
-            "any.out > loose.list",
-            "mixed.out > either.list",
-            "word.out > text.list",
-            "three.out > vector.list",
-            "row.out > list.list",
-            "grid.out > lists.list",
-            "points.out > vectors.list",
-            "row.out > nest.list",
-            "grid.out > nests.list",
-            "any.out > unknown.list",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "one": {"kind": "number", "settings": {"ticks": [4, null, 5]}},
+        "word": {"kind": "word", "settings": {"ticks": ["abc"]}},
+        "three": {"kind": "three", "settings": {"ticks": [[1, 2, 3]]}},
+        "row": {"kind": "numbers", "settings": {"ticks": [[1, 2]]}},
+        "grid": {"kind": "grid", "settings": {"ticks": [[[1, 2], [3]]]}},
+        "points": {"kind": "points", "settings": {"ticks": [[[1, 2, 3]]]}},
+        "any": {"kind": "rows", "settings": {"ticks": [4, [1, 2], null, "x"]}},
+        "mixed": {"kind": "mixed", "settings": {"ticks": [6, [1, 2], null]}},
+        "sum": {"kind": "sum", "inputs": {"list": "one.out"}},
+        "parts": {"kind": "sum", "inputs": {"list": "three.out"}},
+        "rows": {"kind": "sum", "inputs": {"list": "grid.out"}},
+        "loose": {"kind": "sum", "inputs": {"list": "any.out"}},
+        "either": {"kind": "sum", "inputs": {"list": "mixed.out"}},
+        "text": {"kind": "many", "inputs": {"list": "word.out"}},
+        "vector": {"kind": "many", "inputs": {"list": "three.out"}},
+        "list": {"kind": "many", "inputs": {"list": "row.out"}},
+        "lists": {"kind": "many", "inputs": {"list": "grid.out"}},
+        "vectors": {"kind": "many", "inputs": {"list": "points.out"}},
+        "nest": {"kind": "nest", "inputs": {"list": "row.out"}},
+        "nests": {"kind": "nest", "inputs": {"list": "grid.out"}},
+        "unknown": {"kind": "many", "inputs": {"list": "any.out"}}
+    }));
     let vector = json!({"type": "vector", "items": {"type": "number"}, "length": 3});
     let alone = json!({"type": "array", "items": vector, "length": 1});
     assert_eq!(lab.shape("vector", "list"), alone);
@@ -317,10 +289,11 @@ fn a_single_thing_at_a_port_for_a_list_is_a_list_of_one() {
 
 #[test]
 fn lists_that_meet_must_be_equally_long() {
-    let mut lab = Lab::new(
-        json!({"a": ["numbers", [1, 2], [1, 2, 3], [1]], "b": ["numbers", [5, 6]], "add": "add"}),
-        &["a.out > add.a", "b.out > add.b"],
-    );
+    let mut lab = Lab::new(json!({
+        "a": {"kind": "numbers", "settings": {"ticks": [[1, 2], [1, 2, 3], [1]]}},
+        "b": {"kind": "numbers", "settings": {"ticks": [[5, 6]]}},
+        "add": {"kind": "add", "inputs": {"a": "a.out", "b": "b.out"}}
+    }));
     assert_eq!(lab.step().see("add", "y"), json!([6, 8]));
     assert_eq!(lab.step().see("add", "y"), Value::Null);
     let error = lab.error("add").unwrap();
@@ -332,29 +305,22 @@ fn lists_that_meet_must_be_equally_long() {
 
 #[test]
 fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
-    let mut lab = Lab::new(
-        json!({
-            "three": ["three", [2, 3, 6]], "points": ["points", [[2, 3, 6], [0, 3, 4]]],
-            "numbers": ["numbers", [1, 2, 3]], "grid": ["grid", [[1, 2], [], [3]]],
-            "norm": "norm", "norms": "norm", "whole": "either", "each": "either",
-            "double": "double", "sums": "sum", "add": "add", "row": ["numbers", [10, 20, 30]],
-            "moved": "add", "scaled": "add",
-        }),
-        &[
-            "three.out > norm.v",
-            "points.out > norms.v",
-            "three.out > whole.v",
-            "numbers.out > each.v",
-            "grid.out > double.x",
-            "grid.out > sums.list",
-            "grid.out > add.a",
-            "row.out > add.b",
-            "points.out > moved.a",
-            "three.out > moved.b",
-            "three.out > scaled.a",
-            "row.out > scaled.b",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "three": {"kind": "three", "settings": {"ticks": [[2, 3, 6]]}},
+        "points": {"kind": "points", "settings": {"ticks": [[[2, 3, 6], [0, 3, 4]]]}},
+        "numbers": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3]]}},
+        "grid": {"kind": "grid", "settings": {"ticks": [[[1, 2], [], [3]]]}},
+        "norm": {"kind": "norm", "inputs": {"v": "three.out"}},
+        "norms": {"kind": "norm", "inputs": {"v": "points.out"}},
+        "whole": {"kind": "either", "inputs": {"v": "three.out"}},
+        "each": {"kind": "either", "inputs": {"v": "numbers.out"}},
+        "double": {"kind": "double", "inputs": {"x": "grid.out"}},
+        "sums": {"kind": "sum", "inputs": {"list": "grid.out"}},
+        "add": {"kind": "add", "inputs": {"a": "grid.out", "b": "row.out"}},
+        "row": {"kind": "numbers", "settings": {"ticks": [[10, 20, 30]]}},
+        "moved": {"kind": "add", "inputs": {"a": "points.out", "b": "three.out"}},
+        "scaled": {"kind": "add", "inputs": {"a": "three.out", "b": "row.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("norm", "y"), json!(7));
     assert_eq!(lab.see("norms", "y"), json!([7, 5]));
@@ -384,21 +350,19 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
 fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
     let many: Vec<_> = (0..100).map(|i| json!([i, i + 1, 9])).collect();
     let flat: Vec<_> = (0..100).map(|i| json!([i, i + 1])).collect();
-    let mut lab = Lab::new(
-        json!({
-            "three": ["three", [1, 2, 3]], "points": ["points", [[1, 2, 3], [4, 5, 6]]], "many": ["points", many],
-            "any": ["rows", [1, 2, 3]], "color": ["tint", [1, 0, 0]],
-            "one": "place", "each": "place", "long": "place", "loose": "place", "sole": "spots", "list": "spots",
-        }),
-        &[
-            "three.out > one.at",
-            "points.out > each.at",
-            "many.out > long.at",
-            "any.out > loose.at",
-            "three.out > sole.list",
-            "points.out > list.list",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "three": {"kind": "three", "settings": {"ticks": [[1, 2, 3]]}},
+        "points": {"kind": "points", "settings": {"ticks": [[[1, 2, 3], [4, 5, 6]]]}},
+        "many": {"kind": "points", "settings": {"ticks": [many]}},
+        "any": {"kind": "rows", "settings": {"ticks": [[1, 2, 3]]}},
+        "color": {"kind": "tint", "settings": {"ticks": [[1, 0, 0]]}},
+        "one": {"kind": "place", "inputs": {"at": "three.out"}},
+        "each": {"kind": "place", "inputs": {"at": "points.out"}},
+        "long": {"kind": "place", "inputs": {"at": "many.out"}},
+        "loose": {"kind": "place", "inputs": {"at": "any.out"}},
+        "sole": {"kind": "spots", "inputs": {"list": "three.out"}},
+        "list": {"kind": "spots", "inputs": {"list": "points.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("one", "at"), json!([1, 2]));
     assert_eq!(lab.see("each", "at"), json!([[1, 2], [4, 5]]));
@@ -415,25 +379,21 @@ fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
 
 #[test]
 fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
-    let mut lab = Lab::new(
-        json!({
-            "on": ["flags", [true, false]], "size": ["number", 37.7749295, null], "sizes": ["numbers", [1, 0.25]],
-            "yes": ["rows", true], "half": ["rows", 0.1 + 0.2],
-            "part": "gate", "count": "double", "rest": "double", "bit": "double", "kind": "either",
-            "word": "say", "words": "say", "loose": "say",
-        }),
-        &[
-            "on.out > count.x",
-            "on.out > part.x",
-            "on.out > part.open",
-            "part.y > rest.x",
-            "yes.out > bit.x",
-            "yes.out > kind.v",
-            "size.out > word.x",
-            "sizes.out > words.x",
-            "half.out > loose.x",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "on": {"kind": "flags", "settings": {"ticks": [[true, false]]}},
+        "size": {"kind": "number", "settings": {"ticks": [37.7749295, null]}},
+        "sizes": {"kind": "numbers", "settings": {"ticks": [[1, 0.25]]}},
+        "yes": {"kind": "rows", "settings": {"ticks": [true]}},
+        "half": {"kind": "rows", "settings": {"ticks": [0.1 + 0.2]}},
+        "part": {"kind": "gate", "inputs": {"x": "on.out", "open": "on.out"}},
+        "count": {"kind": "double", "inputs": {"x": "on.out"}},
+        "rest": {"kind": "double", "inputs": {"x": "part.y"}},
+        "bit": {"kind": "double", "inputs": {"x": "yes.out"}},
+        "kind": {"kind": "either", "inputs": {"v": "yes.out"}},
+        "word": {"kind": "say", "inputs": {"x": "size.out"}},
+        "words": {"kind": "say", "inputs": {"x": "sizes.out"}},
+        "loose": {"kind": "say", "inputs": {"x": "half.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("word", "y"), "37.7749295");
     for (from, to, tip) in [
@@ -465,19 +425,14 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
 
 #[test]
 fn a_port_for_anything_goes_along_when_another_port_runs_the_node_per_item() {
-    let mut lab = Lab::new(
-        json!({
-            "words": ["words", ["a", "b"]], "three": ["three", [1, 2, 3]], "on": ["flags", [true, false]],
-            "whole": "gate", "each": "gate", "shared": "gate",
-        }),
-        &[
-            "words.out > whole.x",
-            "words.out > each.x",
-            "on.out > each.open",
-            "three.out > shared.x",
-            "on.out > shared.open",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "words": {"kind": "words", "settings": {"ticks": [["a", "b"]]}},
+        "three": {"kind": "three", "settings": {"ticks": [[1, 2, 3]]}},
+        "on": {"kind": "flags", "settings": {"ticks": [[true, false]]}},
+        "whole": {"kind": "gate", "inputs": {"x": "words.out"}},
+        "each": {"kind": "gate", "inputs": {"x": "words.out", "open": "on.out"}},
+        "shared": {"kind": "gate", "inputs": {"x": "three.out", "open": "on.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("whole", "y"), json!(["a", "b"]));
     assert_eq!(lab.see("each", "y"), json!(["a", null]));
@@ -486,23 +441,18 @@ fn a_port_for_anything_goes_along_when_another_port_runs_the_node_per_item() {
 
 #[test]
 fn a_port_for_one_of_any_type_takes_the_items_of_a_list() {
-    let mut lab = Lab::new(
-        json!({
-            "words": ["words", ["a", "b"]], "points": ["points", [[1, 2, 3], [3, 2, 1]]], "three": ["three", [1, 2, 3]],
-            "grid": ["grid", [[1, 2], [3]]], "x": ["number", 1], "loose": "loose",
-            "empty": "same", "point": "same", "cell": "same", "unknown": "same",
-        }),
-        &[
-            "words.out > empty.a",
-            "points.out > point.a",
-            "three.out > point.b",
-            "grid.out > cell.a",
-            "x.out > cell.b",
-            "words.out > loose.x",
-            "loose.y > unknown.a",
-            "words.out > unknown.b",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "words": {"kind": "words", "settings": {"ticks": [["a", "b"]]}},
+        "points": {"kind": "points", "settings": {"ticks": [[[1, 2, 3], [3, 2, 1]]]}},
+        "three": {"kind": "three", "settings": {"ticks": [[1, 2, 3]]}},
+        "grid": {"kind": "grid", "settings": {"ticks": [[[1, 2], [3]]]}},
+        "x": {"kind": "number", "settings": {"ticks": [1]}},
+        "loose": {"kind": "loose", "inputs": {"x": "words.out"}},
+        "empty": {"kind": "same", "inputs": {"a": "words.out"}},
+        "point": {"kind": "same", "inputs": {"a": "points.out", "b": "three.out"}},
+        "cell": {"kind": "same", "inputs": {"a": "grid.out", "b": "x.out"}},
+        "unknown": {"kind": "same", "inputs": {"a": "loose.y", "b": "words.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("empty", "y"), json!([false, false]));
     assert_eq!(lab.see("point", "y"), json!([true, false]));
@@ -512,20 +462,15 @@ fn a_port_for_one_of_any_type_takes_the_items_of_a_list() {
 
 #[test]
 fn three_numbers_are_one_value_as_a_vector_and_three_items_as_a_list() {
-    let mut lab = Lab::new(
-        json!({
-            "three": ["three", [1, 2, 3]], "trio": ["trio", [1, 2, 3]], "on": ["flags", [true, false, true]],
-            "part": "double", "each": "double", "vector": "gate", "list": "gate",
-        }),
-        &[
-            "three.out > part.x",
-            "trio.out > each.x",
-            "part.y > vector.x",
-            "each.y > list.x",
-            "on.out > vector.open",
-            "on.out > list.open",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "three": {"kind": "three", "settings": {"ticks": [[1, 2, 3]]}},
+        "trio": {"kind": "trio", "settings": {"ticks": [[1, 2, 3]]}},
+        "on": {"kind": "flags", "settings": {"ticks": [[true, false, true]]}},
+        "part": {"kind": "double", "inputs": {"x": "three.out"}},
+        "each": {"kind": "double", "inputs": {"x": "trio.out"}},
+        "vector": {"kind": "gate", "inputs": {"x": "part.y", "open": "on.out"}},
+        "list": {"kind": "gate", "inputs": {"x": "each.y", "open": "on.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("list", "y"), json!([2, null, 6]));
     let whole = json!([2, 4, 6]);
@@ -534,10 +479,11 @@ fn three_numbers_are_one_value_as_a_vector_and_three_items_as_a_list() {
 
 #[test]
 fn an_empty_list_gives_an_empty_list_and_no_list_gives_nothing() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [], null, [4]], "double": "double", "sum": "sum"}),
-        &["source.out > double.x", "double.y > sum.list"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[], null, [4]]}},
+        "double": {"kind": "double", "inputs": {"x": "source.out"}},
+        "sum": {"kind": "sum", "inputs": {"list": "double.y"}}
+    }));
     assert_eq!(
         lab.ticks(3, "double", "y"),
         [json!([]), Value::Null, json!([8])]
@@ -546,10 +492,10 @@ fn an_empty_list_gives_an_empty_list_and_no_list_gives_nothing() {
 
 #[test]
 fn memory_belongs_to_a_position_or_to_an_id() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2], [1, 2, 3], null, [1], [1, 1]], "total": "total"}),
-        &["source.out > total.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2], [1, 2, 3], null, [1], [1, 1]]}},
+        "total": {"kind": "total", "inputs": {"x": "source.out"}}
+    }));
     assert_eq!(
         lab.ticks(5, "total", "y"),
         [
@@ -562,10 +508,10 @@ fn memory_belongs_to_a_position_or_to_an_id() {
     );
     let item = |id: &str, x: u32| json!({"id": id, "x": x});
     let (a, b, c) = (item("a", 1), item("b", 10), item("c", 100));
-    let mut lab = Lab::new(
-        json!({"source": ["records", [a, b], [c, b, a], [a], [a, b], [a, a]], "tally": "tally"}),
-        &["source.out > tally.item"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "records", "settings": {"ticks": [[a, b], [c, b, a], [a], [a, b], [a, a]]}},
+        "tally": {"kind": "tally", "inputs": {"item": "source.out"}}
+    }));
     assert_eq!(
         lab.ticks(5, "tally", "y"),
         [
@@ -580,29 +526,30 @@ fn memory_belongs_to_a_position_or_to_an_id() {
 
 #[test]
 fn memory_survives_an_edit_and_goes_when_the_list_becomes_one_value() {
-    let nodes = json!({"source": ["numbers", [1, 2]], "one": ["number", 5], "total": "total", "add": "add"});
-    let mut lab = Lab::new(nodes.clone(), &["source.out > total.x", "total.y > add.a"]);
+    let mut nodes = json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2]]}},
+        "one": {"kind": "number", "settings": {"ticks": [5]}},
+        "total": {"kind": "total", "inputs": {"x": "source.out"}},
+        "add": {"kind": "add", "inputs": {"a": "total.y"}}
+    });
+    let mut lab = Lab::new(nodes.clone());
     lab.step().step();
     let mut next = nodes.clone();
-    next["add"] = json!(["add", {"b": 7}]);
-    lab.live
-        .update(&plan(next, &["source.out > total.x", "total.y > add.a"]))
-        .unwrap();
+    next["add"]["settings"] = json!({"b": 7});
+    lab.live.update(&every_ms(next)).unwrap();
     assert_eq!(lab.step().see("add", "y"), json!([10, 13]));
-    lab.live
-        .update(&plan(nodes, &["one.out > total.x", "total.y > add.a"]))
-        .unwrap();
+    nodes["total"]["inputs"]["x"] = "one.out".into();
+    lab.live.update(&every_ms(nodes)).unwrap();
     assert_eq!(lab.step().see("total", "y"), json!(5));
 }
 
 #[test]
 fn a_node_reacts_when_one_of_its_lists_goes_and_comes_back() {
-    let mut lab = Lab::new(
-        json!({
-            "stays": ["numbers", [1, 2]], "goes": ["numbers", [3, 4], null, [3, 5]], "add": "add",
-        }),
-        &["stays.out > add.a", "goes.out > add.b"],
-    );
+    let mut lab = Lab::new(json!({
+        "stays": {"kind": "numbers", "settings": {"ticks": [[1, 2]]}},
+        "goes": {"kind": "numbers", "settings": {"ticks": [[3, 4], null, [3, 5]]}},
+        "add": {"kind": "add", "inputs": {"a": "stays.out", "b": "goes.out"}}
+    }));
     assert_eq!(
         lab.ticks(3, "add", "y"),
         [json!([4, 6]), json!([null, null]), json!([4, 7])]
@@ -611,16 +558,16 @@ fn a_node_reacts_when_one_of_its_lists_goes_and_comes_back() {
 
 #[test]
 fn a_node_at_rest_runs_again_only_for_what_changed() {
-    let mut lab = Lab::new(
-        json!({"source": ["number", 1, 1, 5, 5, 5, 2, 2], "idle": "idle"}),
-        &["source.out > idle.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "number", "settings": {"ticks": [1, 1, 5, 5, 5, 2, 2]}},
+        "idle": {"kind": "idle", "inputs": {"x": "source.out"}}
+    }));
     lab.ticks(7, "idle", "y");
     assert_eq!(lab.log(), "1 5 5 5 2 ");
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2], [1, 2], [1, 5], [1, 5], [3, 1], null, null], "idle": "idle"}),
-        &["source.out > idle.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2], [1, 2], [1, 5], [1, 5], [3, 1], null, null]}},
+        "idle": {"kind": "idle", "inputs": {"x": "source.out"}}
+    }));
     let seen = lab.ticks(7, "idle", "y");
     assert_eq!(seen[3..5], [json!([1, 5]), json!([3, 1])]);
     assert_eq!(seen[6], json!(null));
@@ -629,27 +576,22 @@ fn a_node_at_rest_runs_again_only_for_what_changed() {
 
 #[test]
 fn a_node_that_only_remembers_runs_when_its_input_changes() {
-    let mut lab = Lab::new(
-        json!({"source": ["number", 1, 1, 5, 5], "runs": "runs"}),
-        &["source.out > runs.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "number", "settings": {"ticks": [1, 1, 5, 5]}},
+        "runs": {"kind": "runs", "inputs": {"x": "source.out"}}
+    }));
     assert_eq!(lab.ticks(4, "runs", "y"), [1, 1, 2, 2]);
 }
 
 #[test]
 fn the_inputs_of_a_group_arrive_as_a_list() {
-    let mut lab = Lab::new(
-        json!({
-            "one": ["number", 1, 5], "two": ["number", 2], "many": ["numbers", [3, 4]],
-            "whole": "terms", "items": "terms",
-        }),
-        &[
-            "one.out > whole.term0",
-            "two.out > whole.term2",
-            "many.out > items.term0",
-            "two.out > items.term2",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "one": {"kind": "number", "settings": {"ticks": [1, 5]}},
+        "two": {"kind": "number", "settings": {"ticks": [2]}},
+        "many": {"kind": "numbers", "settings": {"ticks": [[3, 4]]}},
+        "whole": {"kind": "terms", "inputs": {"term0": "one.out", "term2": "two.out"}},
+        "items": {"kind": "terms", "inputs": {"term0": "many.out", "term2": "two.out"}}
+    }));
     let first = r#"[[1,2],null,false,["term0","term2"]]"#;
     let next = r#"[[5,2],[1,2],true,["term0","term2"]]"#;
     let still = r#"[[5,2],[5,2],false,["term0","term2"]]"#;
@@ -660,19 +602,20 @@ fn the_inputs_of_a_group_arrive_as_a_list() {
 
 #[test]
 fn a_node_with_memory_goes_on_when_its_list_goes() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [3, 4], null], "later": "later"}),
-        &["source.out > later.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[3, 4], null]}},
+        "later": {"kind": "later", "inputs": {"x": "source.out"}}
+    }));
     let none = json!([null, null]);
     assert_eq!(
         lab.ticks(4, "later", "y"),
         [none.clone(), none.clone(), json!([3, 4]), none.clone()]
     );
-    let gone = json!({"source": ["numbers", null], "later": "later"});
-    lab.live
-        .update(&plan(gone, &["source.out > later.x"]))
-        .unwrap();
+    let gone = json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [null]}},
+        "later": {"kind": "later", "inputs": {"x": "source.out"}}
+    });
+    lab.live.update(&every_ms(gone)).unwrap();
     assert_eq!(lab.step().see("later", "y"), none);
     lab.live.reset().unwrap();
     lab.next = 0;
@@ -681,19 +624,14 @@ fn a_node_with_memory_goes_on_when_its_list_goes() {
 
 #[test]
 fn an_item_that_fails_leaves_a_hole_and_the_others_go_on() {
-    let mut lab = Lab::new(
-        json!({
-            "source": ["numbers", [1, -2, 3, -4], [1, 2, 3, -4], [1, 2, 3, 4]], "strict": "strict",
-            "double": "double", "sum": "sum", "length": "length", "pass": "pass",
-        }),
-        &[
-            "source.out > strict.x",
-            "strict.y > double.x",
-            "strict.y > sum.list",
-            "strict.y > pass.x",
-            "pass.y > length.list",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, -2, 3, -4], [1, 2, 3, -4], [1, 2, 3, 4]]}},
+        "strict": {"kind": "strict", "inputs": {"x": "source.out"}},
+        "double": {"kind": "double", "inputs": {"x": "strict.y"}},
+        "sum": {"kind": "sum", "inputs": {"list": "strict.y"}},
+        "length": {"kind": "length", "inputs": {"list": "pass.y"}},
+        "pass": {"kind": "pass", "inputs": {"x": "strict.y"}}
+    }));
     lab.step();
     assert_eq!(lab.see("double", "y"), json!([2, null, 6, null]));
     assert_eq!(lab.see("sum", "y"), json!(4));
@@ -716,20 +654,16 @@ fn an_item_that_fails_leaves_a_hole_and_the_others_go_on() {
 
 #[test]
 fn a_node_decides_what_an_empty_item_means() {
-    let mut lab = Lab::new(
-        json!({
-            "source": ["numbers", [1, -2, 3]], "strict": "strict", "plus": "plus", "gaps": "gaps",
-            "after": "plus", "sum": "sum", "nothing": ["numbers", null], "none": "plus",
-        }),
-        &[
-            "source.out > strict.x",
-            "strict.y > plus.a",
-            "strict.y > gaps.list",
-            "gaps.list > after.a",
-            "gaps.list > sum.list",
-            "nothing.out > none.a",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, -2, 3]]}},
+        "strict": {"kind": "strict", "inputs": {"x": "source.out"}},
+        "plus": {"kind": "plus", "inputs": {"a": "strict.y"}},
+        "gaps": {"kind": "gaps", "inputs": {"list": "strict.y"}},
+        "after": {"kind": "plus", "inputs": {"a": "gaps.list"}},
+        "sum": {"kind": "sum", "inputs": {"list": "gaps.list"}},
+        "nothing": {"kind": "numbers", "settings": {"ticks": [null]}},
+        "none": {"kind": "plus", "inputs": {"a": "nothing.out"}}
+    }));
     lab.step();
     assert_eq!(lab.see("plus", "y"), json!([1, 0, 3]));
     assert_eq!(lab.see("gaps", "list"), json!([1, null, 0, 3]));
@@ -740,10 +674,11 @@ fn a_node_decides_what_an_empty_item_means() {
 
 #[test]
 fn only_the_items_that_changed_run_again() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2, 3], [1, 5, 3], [1, 5, 3, 4], [1, 5]], "by": ["number", 1, 1, 1, 1, 2], "log": "log"}),
-        &["source.out > log.x", "by.out > log.by"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3], [1, 5, 3], [1, 5, 3, 4], [1, 5]]}},
+        "by": {"kind": "number", "settings": {"ticks": [1, 1, 1, 1, 2]}},
+        "log": {"kind": "log", "inputs": {"x": "source.out", "by": "by.out"}}
+    }));
     lab.ticks(5, "log", "y");
     assert_eq!(lab.log(), "1 2 3 5 4 1 5 ");
     assert_eq!(lab.see("log", "y"), json!([2, 10]));
@@ -756,10 +691,10 @@ fn a_saved_state_is_copied_once_and_can_not_be_changed() {
         ("points", json!([[1, 2, 3]])),
         ("numbers", json!(vec![7; 100])),
     ] {
-        let mut lab = Lab::new(
-            json!({"source": [kind, list], "keep": "keep"}),
-            &["source.out > keep.x"],
-        );
+        let mut lab = Lab::new(json!({
+            "source": {"kind": kind, "settings": {"ticks": [list]}},
+            "keep": {"kind": "keep", "inputs": {"x": "source.out"}}
+        }));
         let seen = lab.ticks(4, "keep", "y");
         assert_eq!(lab.error("keep"), None);
         let n = list.as_array().unwrap().len();
@@ -769,10 +704,11 @@ fn a_saved_state_is_copied_once_and_can_not_be_changed() {
 
 #[test]
 fn a_background_node_works_through_the_items_that_changed() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2, 3], [1, 7, 3]], "slow": "slow", "double": "double"}),
-        &["source.out > slow.x", "slow.y > double.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3], [1, 7, 3]]}},
+        "slow": {"kind": "slow", "inputs": {"x": "source.out"}},
+        "double": {"kind": "double", "inputs": {"x": "slow.y"}}
+    }));
     until(|| {
         lab.live.settle(Duration::from_millis(50)).unwrap();
         lab.step().see("double", "y") == json!([4, 28, 12])
@@ -782,16 +718,20 @@ fn a_background_node_works_through_the_items_that_changed() {
 
 #[test]
 fn a_background_node_works_through_its_items_during_a_pause() {
-    let nodes =
-        |to: Value| json!({"source": ["set", {"to": to}], "slow": "slow", "double": "double"});
-    let wires = ["source.out > slow.x", "slow.y > double.x"];
-    let mut lab = Lab::new(nodes(json!([1, 2, 3])), &wires);
+    let nodes = |to: Value| {
+        json!({
+            "source": {"kind":"set","settings":{"to":to}},
+            "slow": {"kind":"slow","inputs":{"x":"source.out"}},
+            "double": {"kind":"double","inputs":{"x":"slow.y"}}
+        })
+    };
+    let mut lab = Lab::new(nodes(json!([1, 2, 3])));
     lab.step();
     for (to, seen) in [
         (json!([1, 2, 3]), json!([4, 8, 12])),
         (json!([1, 7, 3]), json!([4, 28, 12])),
     ] {
-        lab.live.update(&plan(nodes(to), &wires)).unwrap();
+        lab.live.update(&every_ms(nodes(to))).unwrap();
         until(|| {
             lab.live.settle(Duration::from_millis(50)).unwrap();
             let progress = lab.live.advance_to(Duration::ZERO, 1).unwrap();
@@ -804,10 +744,10 @@ fn a_background_node_works_through_its_items_during_a_pause() {
 
 #[test]
 fn a_connected_node_receives_every_item_that_changed() {
-    let mut lab = Lab::new(
-        json!({"source": ["numbers", [1, 2, 3], [1, 7, 3]], "send": "send"}),
-        &["source.out > send.x"],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3], [1, 7, 3]]}},
+        "send": {"kind": "send", "inputs": {"x": "source.out"}}
+    }));
     lab.step().step();
     until(|| {
         lab.live.settle(Duration::from_millis(5)).unwrap();
@@ -818,21 +758,18 @@ fn a_connected_node_receives_every_item_that_changed() {
 
 #[test]
 fn a_card_shows_one_item_and_can_read_them_all() {
-    let mut lab = Lab::new(
-        json!({
-            "source": ["numbers", [1, 2, 3]], "face": "face", "alone": ["face", {}],
-            "none": ["numbers", null], "bare": "face",
-            "rows": ["grid", [[1, 2], [3, 4, 5]]], "deep": "face",
-            "more": ["numbers", (1..=100).collect::<Vec<_>>()], "wide": "face", "sum": "sum",
-        }),
-        &[
-            "more.out > wide.x",
-            "source.out > face.x",
-            "none.out > bare.x",
-            "source.out > sum.list",
-            "rows.out > deep.x",
-        ],
-    );
+    let mut lab = Lab::new(json!({
+        "source": {"kind": "numbers", "settings": {"ticks": [[1, 2, 3]]}},
+        "face": {"kind": "face", "inputs": {"x": "source.out"}},
+        "alone": {"kind": "face", "settings": {}},
+        "none": {"kind": "numbers", "settings": {"ticks": [null]}},
+        "bare": {"kind": "face", "inputs": {"x": "none.out"}},
+        "rows": {"kind": "grid", "settings": {"ticks": [[[1, 2], [3, 4, 5]]]}},
+        "deep": {"kind": "face", "inputs": {"x": "rows.out"}},
+        "more": {"kind": "numbers", "settings": {"ticks": [(1..=100).collect::<Vec<_>>()]}},
+        "wide": {"kind": "face", "inputs": {"x": "more.out"}},
+        "sum": {"kind": "sum", "inputs": {"list": "source.out"}}
+    }));
     lab.step();
     let mut presenter = Presenter::default();
     let mut card = |picks: &[usize], id: &str| {
@@ -870,16 +807,21 @@ fn a_card_shows_one_item_and_can_read_them_all() {
 #[test]
 fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round() {
     let feeds = [
-        json!(["number", 7]),
-        json!(["numbers", [1, 2]]),
-        json!(["grid", [[1, 2], [3]]]),
+        ("number", json!(7)),
+        ("numbers", json!([1, 2])),
+        ("grid", json!([[1, 2], [3]])),
     ];
-    let wires = ["source.out > face.x"];
-    let mut lab = Lab::new(json!({"source": feeds[0], "face": "face"}), &wires);
+    let nodes = |i: usize| {
+        json!({
+            "source": {"kind":feeds[i].0,"settings":{"ticks":[feeds[i].1]}},
+            "face": {"kind":"face","inputs":{"x":"source.out"}}
+        })
+    };
+    let mut lab = Lab::new(nodes(0));
     let mut from = 0;
     for to in [0, 1, 1, 2, 2, 0, 2, 1, 0] {
         lab.step().refresh();
-        let next = plan(json!({"source": feeds[to], "face": "face"}), &wires);
+        let next = every_ms(nodes(to));
         lab.live.update(&next).unwrap();
         let show = lab.live.prepare_preview(&["face".into()], None, true);
         let frame = show(&mut Presenter::default()).unwrap();
@@ -892,10 +834,10 @@ fn a_card_starts_empty_when_its_one_value_becomes_a_list_or_the_other_way_round(
 #[test]
 fn a_list_of_the_wrong_items_is_refused_by_what_the_items_are() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let graph = plan(
-        json!({"source": ["words", ["a"]], "double": "double"}),
-        &["source.out > double.x"],
-    );
+    let graph = every_ms(json!({
+        "source": {"kind": "words", "settings": {"ticks": [["a"]]}},
+        "double": {"kind": "double", "inputs": {"x": "source.out"}}
+    }));
     let error = engine(&folder).check(&graph).unwrap_err().to_string();
     let said = "double: x takes a number, not texts.";
     assert_eq!(error, said);
@@ -938,48 +880,42 @@ fn a_long_list_gives_what_a_short_one_gives() {
             ids.map(|id| json!({"id": format!("s{id}"), "x": some(id, tick)}))
                 .collect()
         };
-        let mut lab = Lab::new(
-            json!({
-                "parts": ["numbers", parts(0), parts(1), parts(2), parts(3)], "some": "tag", "twice": "double",
-                "named": ["records", named(0), named(1), named(2), named(3)], "tally": "tally",
-                "rows": ["rows", rows(0), rows(1), rows(1)], "cells": "cells", "same": "pass",
-                "deep": ["deep", deep(0), deep(1), deep(1)], "loose": "loose", "trim": "trim", "away": "away", "break": "break",
-                "source": ["numbers", numbers(0), numbers(1), numbers(1)],
-                "at": ["points", points(0), points(1), points(1)],
-                "runs": "runs", "age": "age", "strict": "strict", "double": "double", "flip": "flip", "norm": "norm", "later": "later",
-                "slow": "slow", "before": "before", "back": "before", "pass": "pass", "spoil": "spoil",
-                "tag": "tag", "recall": "recall", "kind": "kind", "wrap": "wrap", "peek": "peek", "fussy": "fussy", "late": ["numbers", late(0), late(1), late(2)],
-            }),
-            &[
-                "source.out > runs.x",
-                "source.out > age.x",
-                "source.out > strict.x",
-                "strict.y > double.x",
-                "at.out > flip.v",
-                "flip.v > norm.v",
-                "source.out > later.x",
-                "source.out > slow.x",
-                "double.y > before.x",
-                "at.out > back.x",
-                "flip.v > pass.x",
-                "at.out > spoil.list",
-                "source.out > tag.x",
-                "source.out > recall.x",
-                "late.out > kind.x",
-                "source.out > wrap.x",
-                "rows.out > cells.rows",
-                "rows.out > same.x",
-                "parts.out > some.x",
-                "parts.out > twice.x",
-                "named.out > tally.item",
-                "deep.out > loose.x",
-                "loose.y > trim.list",
-                "loose.y > away.list",
-                "deep.out > break.list",
-                "away.list > peek.x",
-                "away.list > fussy.x",
-            ],
-        );
+        let mut lab = Lab::new(json!({
+            "parts": {"kind": "numbers", "settings": {"ticks": [parts(0), parts(1), parts(2), parts(3)]}},
+            "some": {"kind": "tag", "inputs": {"x": "parts.out"}},
+            "twice": {"kind": "double", "inputs": {"x": "parts.out"}},
+            "named": {"kind": "records", "settings": {"ticks": [named(0), named(1), named(2), named(3)]}},
+            "tally": {"kind": "tally", "inputs": {"item": "named.out"}},
+            "rows": {"kind": "rows", "settings": {"ticks": [rows(0), rows(1), rows(1)]}},
+            "cells": {"kind": "cells", "inputs": {"rows": "rows.out"}},
+            "same": {"kind": "pass", "inputs": {"x": "rows.out"}},
+            "deep": {"kind": "deep", "settings": {"ticks": [deep(0), deep(1), deep(1)]}},
+            "loose": {"kind": "loose", "inputs": {"x": "deep.out"}},
+            "trim": {"kind": "trim", "inputs": {"list": "loose.y"}},
+            "away": {"kind": "away", "inputs": {"list": "loose.y"}},
+            "break": {"kind": "break", "inputs": {"list": "deep.out"}},
+            "source": {"kind": "numbers", "settings": {"ticks": [numbers(0), numbers(1), numbers(1)]}},
+            "at": {"kind": "points", "settings": {"ticks": [points(0), points(1), points(1)]}},
+            "runs": {"kind": "runs", "inputs": {"x": "source.out"}},
+            "age": {"kind": "age", "inputs": {"x": "source.out"}},
+            "strict": {"kind": "strict", "inputs": {"x": "source.out"}},
+            "double": {"kind": "double", "inputs": {"x": "strict.y"}},
+            "flip": {"kind": "flip", "inputs": {"v": "at.out"}},
+            "norm": {"kind": "norm", "inputs": {"v": "flip.v"}},
+            "later": {"kind": "later", "inputs": {"x": "source.out"}},
+            "slow": {"kind": "slow", "inputs": {"x": "source.out"}},
+            "before": {"kind": "before", "inputs": {"x": "double.y"}},
+            "back": {"kind": "before", "inputs": {"x": "at.out"}},
+            "pass": {"kind": "pass", "inputs": {"x": "flip.v"}},
+            "spoil": {"kind": "spoil", "inputs": {"list": "at.out"}},
+            "tag": {"kind": "tag", "inputs": {"x": "source.out"}},
+            "recall": {"kind": "recall", "inputs": {"x": "source.out"}},
+            "kind": {"kind": "kind", "inputs": {"x": "late.out"}},
+            "wrap": {"kind": "wrap", "inputs": {"x": "source.out"}},
+            "peek": {"kind": "peek", "inputs": {"x": "away.list"}},
+            "fussy": {"kind": "fussy", "inputs": {"x": "away.list"}},
+            "late": {"kind": "numbers", "settings": {"ticks": [late(0), late(1), late(2)]}}
+        }));
         let mut seen = Vec::new();
         for _ in 0..6 {
             lab.step();

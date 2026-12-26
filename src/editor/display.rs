@@ -1,4 +1,4 @@
-pub(super) use super::widget::{Blank, Language, Page, Piece, Widget, single_line};
+pub(super) use super::widget::{Blank, Language, LongText, Page, Piece, Widget, single_line};
 use super::{parts::Part, surface::Surface, widget::same_layout};
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
@@ -36,6 +36,8 @@ pub struct Popup {
 #[derive(Clone, Default, Deserialize)]
 #[serde(default)]
 pub struct Display {
+    #[serde(skip)]
+    pub source: Option<Arc<serde_json::value::RawValue>>,
     pub widgets: Vec<Widget>,
     pub popup: Option<Popup>,
     pub parts: Vec<Control>,
@@ -53,6 +55,7 @@ pub struct Display {
 #[serde(deny_unknown_fields)]
 pub struct Control {
     pub key: String,
+    #[serde(default)]
     pub path: Vec<usize>,
     pub name: Option<String>,
     pub sets: Vec<String>,
@@ -113,6 +116,13 @@ impl Display {
             })
     }
 
+    pub fn same_card(&self, next: &Self) -> bool {
+        match (&self.widgets[..], &next.widgets[..]) {
+            ([Widget::Card { root: a, .. }], [Widget::Card { root: b, .. }]) => a == b,
+            _ => true,
+        }
+    }
+
     pub fn changed(&self, next: &Self, spec: &gemma::Interface) -> Vec<bool> {
         let mut changed = vec![];
         self.compare(next, spec, (&self.widgets, &next.widgets), &mut changed);
@@ -127,6 +137,12 @@ impl Display {
         changed: &mut Vec<bool>,
     ) {
         for (a, b) in old.iter().zip(new) {
+            if let (Widget::Card { face: a, .. }, Widget::Card { face: b, .. }) = (a, b) {
+                let old = a.iter().flat_map(|face| &face.children).collect::<Vec<_>>();
+                let new = b.iter().flat_map(|face| &face.children).collect::<Vec<_>>();
+                changed.extend((0..new.len()).map(|i| old.get(i) != new.get(i)));
+                continue;
+            }
             if let Some(parts) = a.parts().zip(b.parts())
                 && !b.unused(spec)
             {

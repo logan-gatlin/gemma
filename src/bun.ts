@@ -429,11 +429,11 @@ const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))
 const weaver: Given["weaver"] = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F };
 const told = telling({ budget: () => budget, here }), { moves, moved, troubleOf, tookTooLong, explain, Retold } = told;
 
-const inFunction = (text: string) => `export default function (currentMotion\n) {\n${text}\n}\n`;
+const inFunction = (text: string) => `export default function (current\n) {\n${text}\n}\n`;
 async function built(text: string | null): Promise<Parameters<Cards["installUi"]>[0]> {
   if (!text) return undefined;
   try {
-    return { text, build: (await load(inFunction(text), join(here(), "src", "ui.ts"))).default as (motion: () => object) => Toolkit };
+    return { text, build: (await load(inFunction(text), join(here(), "src", "ui.ts"))).default as (current: () => object) => Toolkit };
   } catch (error) {
     const [, ...files] = text.split(/^\/\/ @gemma-ui (.*)\n/m), scan = new Bun.Transpiler({ loader: "ts" });
     for (let i = 0; i < files.length; i += 2) try {

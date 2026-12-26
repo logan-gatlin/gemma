@@ -2132,7 +2132,7 @@
         "join-text": {
           "kind": "join-text",
           "inputs": { "parts": "total.soFar" },
-          "settings": { "with": "Lines" }
+          "settings": { "mark": "\n" }
         },
         "total": {
           "kind": "total",
@@ -2170,7 +2170,7 @@
     },
     "lines": {
       "inputs": { "parts": "list.value" },
-      "settings": { "with": "Lines" },
+      "settings": { "mark": "\n" },
       "nodes": {
         "list": {
           "kind": "list",
@@ -2183,7 +2183,7 @@
     },
     "spaces": {
       "inputs": { "parts": "split-text.parts" },
-      "settings": { "with": "Spaces" },
+      "settings": { "mark": " " },
       "nodes": {
         "split-text": { "kind": "split-text", "inputs": { "text": "text.text" } },
         "text": {

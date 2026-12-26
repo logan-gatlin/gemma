@@ -1,13 +1,13 @@
 mod cards;
 mod store;
 
-use super::{Editor, worker::Snapshot, workspace::Workspace};
+use super::{Editor, tabs::TabEvent, view::pictures, worker::Snapshot, workspace::Workspace};
 pub(super) use cards::{Cards, last};
 #[cfg(test)]
 pub(super) use cards::{pack, unpack};
 use gemma::{Node, Picture, Shape};
 use gemma_shared::Real as _;
-use gpui::{AsyncApp, Context, Task, WeakEntity};
+use gpui::{AppContext as _, AsyncApp, Context, Task, WeakEntity};
 use image::{ExtendedColorType, ImageEncoder as _, RgbaImage, codecs::png, imageops};
 use std::{
     cmp::Reverse,
@@ -90,7 +90,7 @@ fn results(snapshot: &Snapshot) -> Vec<&str> {
     nodes
 }
 
-fn encode(picture: Picture) -> Option<Vec<u8>> {
+fn encode(picture: Picture) -> Option<(Vec<u8>, RgbaImage)> {
     let mut picture = RgbaImage::from_raw(picture.width, picture.height, picture.pixels)?;
     let (width, height) = picture.dimensions();
     let scale = (ROOM.0 as f32 / width as f32).min(ROOM.1 as f32 / height as f32);
@@ -108,7 +108,7 @@ fn encode(picture: Picture) -> Option<Vec<u8>> {
             ExtendedColorType::Rgba8,
         )
         .ok()?;
-    Some(png)
+    Some((png, picture))
 }
 
 #[derive(Default)]
@@ -119,7 +119,10 @@ pub(super) struct Camera {
 }
 
 impl Editor {
-    fn develop(&self, nodes: Vec<&str>) -> impl FnOnce() -> Option<Vec<u8>> + Send + use<> {
+    fn develop(
+        &self,
+        nodes: Vec<&str>,
+    ) -> impl FnOnce() -> Option<(Vec<u8>, RgbaImage)> + Send + use<> {
         let nodes: Vec<_> = nodes.into_iter().take(MOST).map(str::to_owned).collect();
         let picture = (!nodes.is_empty()).then(|| self.worker.picture(nodes));
         move || encode(picture?.recv_timeout(PATIENCE).ok()??)
@@ -136,7 +139,8 @@ impl Editor {
         let (own, others): (Vec<_>, Vec<_>) =
             results.into_iter().partition(|id| cards.contains(*id));
         let next = others.into_iter().rev().filter(|id| beyond.contains(id));
-        self.develop(own.into_iter().chain(next).collect())
+        let make = self.develop(own.into_iter().chain(next).collect());
+        move || Some(make()?.0)
     }
 
     fn kept_file(&self) -> Option<PathBuf> {
@@ -159,25 +163,38 @@ impl Editor {
         })
     }
 
-    fn keep_picture(&self, store: Store) -> Option<impl FnOnce() -> bool + Send + use<>> {
+    fn keep_picture(&self, store: Store, cx: &mut Context<Self>) -> Option<Task<bool>> {
         let worker = &self.worker;
         let file = self.kept_file()?;
         let cards = self.keep_cards();
         let results = results(&worker.snapshot);
         let blank = results.is_empty();
         let picture = self.develop(results);
-        Some(move || {
+        let (send, ready) = futures::channel::oneshot::channel();
+        cx.spawn(async move |editor, cx| {
+            if let Ok((path, picture)) = ready.await {
+                let _ = editor.update(cx, |_, cx| cx.emit(TabEvent::Preview(path, picture)));
+            }
+        })
+        .detach();
+        Some(cx.background_spawn(async move {
             let Ok(file) = file.real() else {
                 return true;
             };
             let picture = picture();
             let kept = blank || picture.is_some();
-            if kept {
-                let _ = store.save(&file, picture.as_deref());
+            if let Some((bytes, pixels)) = picture {
+                let _ = store.save(&file, Some(&bytes));
+                let size = pixels.dimensions();
+                let mut picture = pictures::developed(pixels.into(), size);
+                picture.lessen();
+                let _ = send.send((file, picture));
+            } else if blank {
+                let _ = store.save(&file, None);
             }
             cards.into_iter().for_each(|keep| keep());
             kept
-        })
+        }))
     }
 
     pub(super) fn edition(&self) -> u64 {
@@ -189,12 +206,11 @@ impl Editor {
         let store = Store::open();
         if let Some(keep) = store
             .filter(|_| due)
-            .and_then(|store| self.keep_picture(store))
+            .and_then(|store| self.keep_picture(store, cx))
         {
-            let work = async move { _ = keep() };
-            cx.background_executor().spawn(work).detach();
+            keep.detach();
         } else if let Some(keep) = self.keep_cards() {
-            cx.background_executor().spawn(async { keep() }).detach();
+            cx.background_spawn(async { keep() }).detach();
         }
     }
 
@@ -210,18 +226,18 @@ impl Editor {
                 cx.background_executor()
                     .timer(REST * 2_u32.pow(tries))
                     .await;
-                let keep = editor.update(cx, |editor, _| {
+                let keep = editor.update(cx, |editor, cx| {
                     let changed = editor.album.changed.as_ref();
                     let early = changed.is_some_and(|at| at.elapsed() < REST);
                     if early || editor.controls.busy() || editor.drag.is_some() {
                         return Some(None);
                     }
                     editor.album.changed = None;
-                    editor.keep_picture(store.clone()).map(Some)
+                    editor.keep_picture(store.clone(), cx).map(Some)
                 });
                 let Ok(Some(keep)) = keep else { break };
                 let Some(keep) = keep else { continue };
-                let kept = cx.background_executor().spawn(async move { keep() }).await;
+                let kept = keep.await;
                 let changed = editor.update(cx, |editor, cx| {
                     editor.album.edition += u64::from(kept);
                     cx.notify();

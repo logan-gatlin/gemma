@@ -1,4 +1,5 @@
-import { instruments, node, number, output, ui, setting } from "@gemma/core";
+import { node, number, output, setting } from "@gemma/core";
+import { field, knob, plate, row } from "@gemma/ui";
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -8,6 +9,6 @@ export default node({
   settings: { value: setting(number(), 0) },
   outputs: { value: output(number(), "The number on the node.") },
   execute: ({ value }) => ({ value }),
-  display: context => [ui.ports(instruments.encoder(context, "value"), { output: "value" })],
+  display: () => plate(row(knob("value"), field("value", { label: "" }).width(123).height(43).fontSize(22))),
   description: "A number that you set", tags: ["scalar", "constant", "value", "type", "parameter", "fixed", "knob", "slider", "input"],
 });

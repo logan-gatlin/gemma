@@ -1,4 +1,4 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{close, graph, library_node, wire, wired};
 use crate::hand::Hand;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -37,30 +37,6 @@ async fn library(code: &str) -> Value {
     engine.register("probe", source).await.unwrap();
     let none = Values::new();
     engine.execute("probe", &none, &none).unwrap()["result"].clone()
-}
-
-#[track_caller]
-fn close(actual: &Value, expected: &Value, tolerance: f64) {
-    fn same(a: &Value, b: &Value, tolerance: f64) -> bool {
-        match (a, b) {
-            (Value::Number(a), Value::Number(b)) => {
-                (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= tolerance
-            }
-            (Value::Array(a), Value::Array(b)) => {
-                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, tolerance))
-            }
-            (Value::Object(a), Value::Object(b)) => {
-                a.len() == b.len()
-                    && a.iter()
-                        .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b, tolerance)))
-            }
-            _ => a == b,
-        }
-    }
-    assert!(
-        same(actual, expected, tolerance),
-        "got      {actual}\nexpected {expected}"
-    );
 }
 
 #[tokio::test]
@@ -1276,7 +1252,7 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
         engine.register_at(kind, source, None).unwrap();
         nodes[kind]["kind"] = kind.into();
     }
-    let graph = wired(nodes, []);
+    let graph = graph(nodes);
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["wave".into(), "ruler".into(), "moon".into()])
         .unwrap();

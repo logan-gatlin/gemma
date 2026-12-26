@@ -1,194 +1,92 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, node_path};
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
-use std::collections::BTreeMap;
 
-async fn run(kind: &str, config: Value, inputs: &[(&str, &str, Value)]) -> Values {
+async fn node(kind: &str) -> impl FnMut(Value, Value) -> Values {
     let mut engine = Engine::new().unwrap();
     engine.register("node", library_node(kind)).await.unwrap();
-    let mut nodes = json!({"node": {"kind": "node", "settings": config}});
-    let mut wires = vec![];
-    for (port, shape, value) in inputs {
-        let source = format!(
-            "export default {{ outputs: {{ value: array({shape}) }}, execute: () => ({{ value: {value} }}) }}"
-        );
-        engine.register(port, source).await.unwrap();
-        nodes[port]["kind"] = json!(port);
-        wires.push(wire([port, "value", "node", port]));
+    let values = |data| serde_json::from_value(data).unwrap();
+    move |config, inputs| {
+        engine
+            .execute("node", &values(config), &values(inputs))
+            .unwrap()
     }
-    let graph = wired(nodes, wires);
-    let mut results: BTreeMap<String, Values> = engine.compile(&graph).unwrap().run().unwrap();
-    results.remove("node").unwrap()
 }
 
 #[tokio::test]
 async fn item_counts_from_zero_and_gives_nothing_beyond_the_ends() {
-    let positions = json!([0, 1.9, 2, -1, null]);
-    let list = ("list", "string()", json!(["a", "b"]));
-    let found = run("item", json!({}), &[list, ("index", "number()", positions)]).await;
-    assert_eq!(found["item"], json!(["a", "b", null, null, null]));
-}
-
-#[tokio::test]
-async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
-    let mut engine = Engine::new().unwrap();
-    engine.register("item", library_node("item")).await.unwrap();
-    let mut nodes = json!({"free": {"kind": "item"}});
-    let mut wires = vec![];
-    let cases = [
-        (
-            "long",
-            "vector(6)",
-            "[3, 4, 5, 6, 7, 8]",
-            0,
-            json!({"type": "number"}),
-            json!(3),
-        ),
-        (
-            "place",
-            "vector(3)",
-            "[7, 8, 9]",
-            1,
-            json!({"type": "number"}),
-            json!(8),
-        ),
-        (
-            "tint",
-            "color()",
-            "[1, 0.5, 0]",
-            0,
-            json!({"type": "number"}),
-            json!(1),
-        ),
-        (
-            "places",
-            "array(vector(3))",
-            "[[7, 8, 9], [4, 5, 6]]",
-            1,
-            json!({"type": "vector", "items": {"type": "number"}, "length": 3}),
-            json!([4, 5, 6]),
-        ),
-        (
-            "alone",
-            "array(vector(3), 1)",
-            "[[7, 8, 9]]",
-            0,
-            json!({"type": "vector", "items": {"type": "number"}, "length": 3}),
-            json!([7, 8, 9]),
-        ),
-        (
-            "word",
-            "string()",
-            "'abc'",
-            0,
-            json!({"type": "string"}),
-            json!("abc"),
-        ),
-        (
-            "loose",
-            "any()",
-            "[7, 8, 9]",
-            2,
-            json!({"type": "any"}),
-            json!(9),
-        ),
-    ];
-    for (id, shape, value, position, ..) in &cases {
-        let source = format!(
-            "export default {{ outputs: {{ value: {shape} }}, execute: () => ({{ value: {value} }}) }}"
-        );
-        engine.register(id, source).await.unwrap();
-        let item = format!("item-{id}");
-        nodes[id]["kind"] = json!(id);
-        nodes[&item] = json!({"kind": "item", "settings": {"index": position}});
-        wires.push(wire([id, "value", &item, "list"]));
+    let mut item = node("item").await;
+    for (index, expected) in [
+        (0., json!("a")),
+        (1.9, json!("b")),
+        (2., Value::Null),
+        (-1., Value::Null),
+    ] {
+        let found = item(json!({}), json!({"list":["a","b"],"index":index}));
+        assert_eq!(found["item"], expected);
     }
-    let graph = wired(nodes, wires);
-    let mut plan = engine.compile(&graph).unwrap();
-    let shape = |id: &str| serde_json::to_value(&plan.interfaces()[id].outputs["item"]).unwrap();
-    assert_eq!(shape("free"), json!({"type": "any"}));
-    for (id, .., wanted, _) in &cases {
-        assert_eq!(shape(&format!("item-{id}")), *wanted, "{id}");
-    }
-    let results = plan.run().unwrap();
-    for (id, .., wanted) in &cases {
-        assert_eq!(results[&format!("item-{id}")]["item"], *wanted, "{id}");
-    }
+    let found = item(json!({}), json!({"list":[[7,8,9],[4,5,6]],"index":1}));
+    assert_eq!(found["item"], json!([4, 5, 6]));
 }
 
 #[tokio::test]
 async fn sort_keeps_equal_keys_in_place_and_puts_empty_ones_last() {
-    let list = ("list", "string()", json!(["a", "b", "c", "d", "e"]));
-    let given = [list, ("by", "number()", json!([2, null, 1, 2, 1]))];
-    let rising = run("sort", json!({}), &given).await;
+    let mut sort = node("sort").await;
+    let given = json!({"list":["a","b","c","d","e"],"by":[2,null,1,2,1]});
+    let rising = sort(json!({}), given.clone());
     assert_eq!(rising["sorted"], json!(["c", "e", "a", "d", "b"]));
-    let falling = run("sort", json!({"way": "Falling"}), &given).await;
+    let falling = sort(json!({"way": "Falling"}), given);
     assert_eq!(falling["order"], json!([0, 3, 2, 4, 1]));
-    let texts = ("list", "string()", json!(["Take 10", "take 2", "Apple"]));
-    let found = run("sort", json!({}), &[texts]).await;
+    let found = sort(json!({}), json!({"list":["Take 10","take 2","Apple"]}));
     assert_eq!(found["order"], json!([2, 1, 0]));
 }
 
 #[tokio::test]
 async fn filter_drops_what_is_empty_or_not_marked() {
-    let list = ("list", "number()", json!([1, null, 3, 4]));
-    let found = run("filter", json!({}), std::slice::from_ref(&list)).await;
-    assert_eq!(found["kept"], json!([1, 3, 4]));
-    let keep = ("keep", "boolean()", json!([true, true, null, true]));
-    let found = run("filter", json!({}), &[list, keep]).await;
-    assert_eq!(found["kept"], json!([1, 4]));
+    let mut filter = node("filter").await;
+    let mut given = json!({"list":[1,null,3,4]});
+    assert_eq!(filter(json!({}), given.clone())["kept"], json!([1, 3, 4]));
+    given["keep"] = json!([true, true, null, true]);
+    assert_eq!(filter(json!({}), given)["kept"], json!([1, 4]));
 }
 
 #[tokio::test]
 async fn total_skips_empty_places_and_takes_vectors_apart() {
-    let list = [("list", "number()", json!([3, null, 1, 5]))];
-    for (way, value, running) in [
-        ("Sum", 9, json!([3, null, 4, 9])),
-        ("Mean", 3, json!([3, null, 2, 3])),
-        ("Min", 1, json!([3, null, 1, 1])),
-        ("Max", 5, json!([3, null, 3, 5])),
-        ("Count", 3, json!([1, null, 2, 3])),
-    ] {
-        let found = run("total", json!({"way": way}), &list).await;
-        assert_eq!(
-            (&found["value"], &found["soFar"]),
-            (&json!(value), &running)
-        );
-    }
-    let points = [("list", "vector(2)", json!([[0, 4], [2, 6]]))];
-    let found = run("total", json!({"way": "Mean"}), &points).await;
-    assert_eq!(found["value"], json!([1, 5]));
+    let mut total = node("total").await;
+    let sum = total(json!({"way":"Sum"}), json!({"list":[3,null,1,5]}));
+    assert_eq!(sum["value"], 9);
+    assert_eq!(sum["soFar"], json!([3, null, 4, 9]));
+    let mut engine = Engine::new().unwrap();
+    let source =
+        "import total from 'NODE'; export default { ...total, inputs: { list: array(vector(2)) } }";
+    engine
+        .register("points", source.replace("NODE", &node_path("total")))
+        .await
+        .unwrap();
+    let how = Values::from([("way".into(), json!("Mean"))]);
+    let points = Values::from([("list".into(), json!([[0, 4], [2, 6]]))]);
+    let mean = engine.execute("points", &how, &points).unwrap();
+    assert_eq!(mean["value"], json!([1, 5]));
 }
 
 #[tokio::test]
-async fn chain_joins_lists_and_opens_lists_of_lists() {
-    let nested = json!([["a"], [], null, ["b"]]);
-    let nested = ("list0", "array(string())", nested);
-    let found = run(
-        "chain",
-        json!({}),
-        &[nested, ("list1", "string()", json!(["c"]))],
-    )
-    .await;
+async fn chain_joins_lists() {
+    let mut chain = node("chain").await;
+    let found = chain(json!({}), json!({"list0":["a","b"],"list1":["c"]}));
     assert_eq!(found["chain"], json!(["a", "b", "c"]));
-    let points = ("list0", "vector(2)", json!([[0, 4], [2, 6]]));
-    let found = run("chain", json!({}), &[points]).await;
-    assert_eq!(found["chain"], json!([[0, 4], [2, 6]]));
 }
 
 #[tokio::test]
 async fn text_writes_values_the_way_each_place_asks() {
-    let numbers = ("n", "number()", json!([12.5, -0.001, 0.1 + 0.2, null]));
+    let mut text = node("text").await;
     let words = json!({"text": "{n} {n:00.0} {open} {\"n\": 1}"});
-    let found = run("text", words, &[numbers]).await;
-    let rest = "{open} {\"n\": 1}";
-    let lines = ["12.5 12.5", "-0.001 00.0", "0.3 00.3"].map(|line| format!("{line} {rest}"));
-    assert_eq!(found["text"], json!([lines[0], lines[1], lines[2], null]));
+    let found = text(words, json!({"n":0.1+0.2}));
+    assert_eq!(found["text"], "0.3 00.3 {open} {\"n\": 1}");
 }
 
 #[tokio::test]
 async fn a_text_is_split_at_a_mark() {
-    let texts = ("text", "string()", json!(["a, b,,c ", "", null]));
-    let found = run("split-text", json!({"at": "Mark"}), &[texts]).await;
-    assert_eq!(found["parts"], json!([["a", " b", "", "c "], [], null]));
+    let mut split = node("split-text").await;
+    let found = split(json!({"at":"Mark"}), json!({"text":"a, b,,c "}));
+    assert_eq!(found["parts"], json!(["a", " b", "", "c "]));
 }

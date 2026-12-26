@@ -1,0 +1,14 @@
+.node.own { background: none; box-shadow: none; }
+.node .slot.own { overflow: visible; display: block; }
+.slot.own .part { pointer-events: none; }
+.slot.own .part[data-live] { pointer-events: auto; }
+.slot.own .hand[data-shaped] { pointer-events: none; }
+.slot.own .hand > svg { display: block; overflow: visible; }
+.slot.own .hand path { pointer-events: all; }
+.slot.own .hand path[fill="none"] { pointer-events: stroke; }
+.slot.own .hand path[stroke="none"] { pointer-events: fill; }
+.slot.own .line { white-space: pre-wrap; }
+.slot.own .line[data-single], .slot.own [title] > .line { white-space: pre; overflow: clip; overflow-clip-margin: 2px; }
+.slot.own .badge { left: 50%; top: 50%; margin: -10.5px; }
+.slot.own .line, .slot.own .tally { pointer-events: none; }
+.slot.own .sheet { box-shadow: none; }

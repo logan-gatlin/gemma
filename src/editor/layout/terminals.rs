@@ -58,6 +58,9 @@ impl CardLayout {
         let mut card = Self {
             bounds: Bounds::default(),
             header: Bounds::default(),
+            corner: CORNER,
+            own: false,
+            empty: false,
             short_title: None,
             ports,
             widgets: vec![],
@@ -65,6 +68,12 @@ impl CardLayout {
             legends,
             doors: vec![],
             pending: vec![],
+            title: String::new(),
+            riders: HashMap::new(),
+            pushes: HashMap::new(),
+            parts: HashMap::new(),
+            places: vec![],
+            face: None,
             original: None,
         };
         let heading = width(title, Type::Title).min(px(MAX_TITLE));

@@ -10,5 +10,10 @@
   "goods.ts",
   "keys.ts",
   "instruments.ts",
-  "controls.ts"
+  "controls.ts",
+  "meshes.ts",
+  "pen.ts",
+  "fields.ts",
+  "kit.ts",
+  "pieces.ts"
 ]

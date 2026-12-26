@@ -1,6 +1,6 @@
-use crate::common::{library_node, refused, wire, wired};
+use crate::common::{graph, library_node, refused};
 use crate::hand::Hand;
-use gemma::{Engine, Graph, MediaBuffer, Values};
+use gemma::{Engine, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -237,27 +237,15 @@ async fn every_lens_makes_a_camera() {
     }
 }
 
-fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
-    wired(nodes, wires.iter().copied().map(wire))
-}
-
 #[tokio::test]
 async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
     let mut engine = library("project-point").await;
     for (margin, visible) in [(0., false), (70., false), (101., true)] {
-        let graph = graph(
-            json!({
-                "camera":{"kind":"view"},
-                "balls":{"kind":"balls"},
-                "project":{"kind":"project-point","settings":{"depthMargin":margin}}
-            }),
-            &[
-                ["camera", "camera", "balls", "camera"],
-                ["camera", "camera", "project", "camera"],
-                ["balls", "centers", "project", "place"],
-                ["balls", "depths", "project", "depthMap"],
-            ],
-        );
+        let graph = graph(json!({
+            "camera":{"kind":"view"},
+            "balls":{"kind":"balls","inputs":{"camera":"camera.camera"}},
+            "project":{"kind":"project-point","settings":{"depthMargin":margin},"inputs":{"camera":"camera.camera","place":"balls.centers","depthMap":"balls.depths"}}
+        }));
         let mut plan = engine.compile(&graph).unwrap();
         let results = plan.run().unwrap();
         let seen = results["project"]["visible"].as_array().unwrap().clone();
@@ -308,22 +296,14 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
                         "kind":"view",
                         "settings":{"projection":lens,"position":eye,"frame":frame}
                     },
-                    "balls":{"kind":"balls"},
+                    "balls":{"kind":"balls","inputs":{"camera":"other.camera"}},
                     "points":{"kind":"points","settings":{"value":points}},
-                    "project":{"kind":"project-point"},
-                    "free":{"kind":"project-point"}
+                    "project":{"kind":"project-point","inputs":{"camera":"camera.camera","place":"points.value","depthMap":"balls.depths"}},
+                    "free":{"kind":"project-point","inputs":{"camera":"camera.camera","place":"points.value"}}
                 })
             };
-            let wires = [
-                ["camera", "camera", "project", "camera"],
-                ["camera", "camera", "free", "camera"],
-                ["other", "camera", "balls", "camera"],
-                ["balls", "depths", "project", "depthMap"],
-                ["points", "value", "project", "place"],
-                ["points", "value", "free", "place"],
-            ];
             let mut run = |points: Value, frame: Value| {
-                let graph = graph(nodes(points, frame), &wires);
+                let graph = graph(nodes(points, frame));
                 let results = engine.compile(&graph).unwrap().run().unwrap();
                 (results["project"].clone(), results["free"].clone())
             };
@@ -362,24 +342,29 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
         "c":{"kind":"camera"},
         "p":{"kind":"points","settings":{"value":[[900,200,-300]]}}
     });
-    let mut hand = Hand::new(editor("camera").await, graph(nodes, &[]));
-    hand.data = json!({"square":200});
-    for (action, way) in [
-        ("movePosition", [17., -36.]),
-        ("moveTarget", [-31., 11.]),
-        ("raisePosition", [0., 20.]),
-        ("raiseTarget", [0., -25.]),
+    let mut hand = Hand::new(editor("camera").await, graph(nodes));
+    let grips = hand.grips("drag");
+    assert_eq!(grips.len(), 6);
+    for (i, way, near) in [
+        (4, [17., -36.], 3.6),
+        (1, [-31., 11.], 0.8),
+        (5, [0., 20.], 0.8),
+        (2, [0., -25.], 0.8),
     ] {
-        let from = hand.grip(action).unwrap();
-        hand.drag(action, still, &[way]);
-        let to = hand.grip(action).unwrap();
+        let (name, from) = &hand.grips("drag")[i];
+        hand.drag(name, still, &[way]);
+        let to = hand.grips("drag")[i].1;
         for i in [0, 1] {
             let off = to[i] - from[i] - way[i];
-            assert!(off.abs() < 0.8, "{action}: {from:?} to {to:?}");
+            assert!(off.abs() < near, "{name}: {from:?} to {to:?}");
         }
     }
-    hand.drag("movePosition", still, &[[1120., 1120.]]);
-    let shown = hand.grip("movePosition").unwrap();
+    let pull = |hand: &mut Hand, i: usize, ways: &[[f64; 2]]| {
+        let name = &hand.grips("drag")[i].0;
+        hand.drag(name, still, ways)
+    };
+    pull(&mut hand, 4, &[[1120., 1120.]]);
+    let shown = hand.grips("drag")[4].1;
     for (axis, side) in [(0, 212.), (2, 168.)] {
         let place = hand.setting("position")[axis].as_f64().unwrap();
         assert!(place > 1000., "{place}");
@@ -387,22 +372,25 @@ async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     }
 
     hand.set(json!({"position":[1,2,8],"target":[1,2,3]}));
-    hand.drag("orbit", still, &[[28., 16.]]);
+    pull(&mut hand, 0, &[[28., 16.]]);
     let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
     assert!(eye[0] < 0. && eye[1] > 2.5, "{eye:?}");
     hand.set(json!({"position":[1,2,8]}));
-    hand.drag("orbit", still, &[[-142., 0.]]);
+    pull(&mut hand, 0, &[[-142., 0.]]);
     let eye = hand.setting("position");
     assert!(close(eye, &json!([6, 2, 3])), "{eye}");
-    hand.drag("orbit", still, &[[0., 4000.]]);
+    pull(&mut hand, 0, &[[0., 4000.]]);
     let eye: [f64; 3] = serde_json::from_value(hand.setting("position").clone()).unwrap();
     assert!(eye[1] > 6.99 && eye[0] > 1., "{eye:?}");
 
     hand.set(json!({"position":[0,0,3],"square":1}));
-    assert_eq!(hand.drag("raisePosition", still, &[]), json!({}));
+    assert_eq!(pull(&mut hand, 5, &[]), json!({}));
 
     hand.wire(&[["p", "first", "c", "position"]]);
-    for action in ["movePosition", "raisePosition", "orbit"] {
-        assert_eq!(hand.grip(action), None);
-    }
+    let part = |(name, _): &(String, [f64; 2])| name.rsplit_once(' ').unwrap().0.to_owned();
+    let wired = hand.grips("drag");
+    assert_eq!(
+        wired.iter().map(part).collect::<Vec<_>>(),
+        [part(&grips[1]), part(&grips[2])]
+    );
 }

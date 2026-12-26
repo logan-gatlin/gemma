@@ -123,7 +123,7 @@ export default (api: Shared) => {
       settled.add(own);
       return own;
     }
-    const before = counted, done = lasts && isSettled(value);
+    const before = counted, done = lasts ? isSettled(value) : settled.has(value);
     let copy: object = value;
     if (!done) {
       counted = before;

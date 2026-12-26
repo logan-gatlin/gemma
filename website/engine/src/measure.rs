@@ -107,6 +107,16 @@ pub const fn point<T>(x: T, y: T) -> Point<T> {
     Point { x, y }
 }
 
+impl Point<Pixels> {
+    pub fn min(&self, other: &Self) -> Self {
+        point(self.x.min(other.x), self.y.min(other.y))
+    }
+
+    pub fn max(&self, other: &Self) -> Self {
+        point(self.x.max(other.x), self.y.max(other.y))
+    }
+}
+
 impl<T: Add<Output = T>> Add for Point<T> {
     type Output = Self;
 
@@ -174,6 +184,12 @@ pub const fn size<T>(width: T, height: T) -> Size<T> {
     Size { width, height }
 }
 
+impl<T> Size<T> {
+    pub fn map<U>(self, f: impl Fn(T) -> U) -> Size<U> {
+        size(f(self.width), f(self.height))
+    }
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub struct Bounds<T> {
     pub origin: Point<T>,
@@ -183,6 +199,26 @@ pub struct Bounds<T> {
 impl Bounds<Pixels> {
     pub fn new(origin: Point<Pixels>, size: Size<Pixels>) -> Self {
         Self { origin, size }
+    }
+
+    pub fn from_corners(from: Point<Pixels>, to: Point<Pixels>) -> Self {
+        Self::new(from, size(to.x - from.x, to.y - from.y))
+    }
+
+    pub fn contains(&self, at: &Point<Pixels>) -> bool {
+        let (from, to) = (self.origin, self.bottom_right());
+        at.x >= from.x && at.x < to.x && at.y >= from.y && at.y < to.y
+    }
+
+    pub fn center(&self) -> Point<Pixels> {
+        point(
+            self.origin.x + self.size.width / 2.,
+            self.origin.y + self.size.height / 2.,
+        )
+    }
+
+    pub fn bottom_right(&self) -> Point<Pixels> {
+        point(self.right(), self.bottom())
     }
 
     pub fn left(&self) -> Pixels {

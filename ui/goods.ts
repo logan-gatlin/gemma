@@ -66,7 +66,7 @@ function goods() {
       return (roomy ? Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") : gist(value, { digits, bare, whole, letters })) || name;
     }
     const told: boolean = roomy && value.length && value.length < 13 && value.every(item => item === null || typeof item !== "object") || isVector(value);
-    return told ? value.map(part).join(", ") : media().plural(value.length, "item");
+    return told ? value.map(part).join(", ") : media().plural(value.length, members(shape).find(({ items }) => items)?.items?.name ?? "item");
   }
 
   const heard = (value: unknown): value is Sound => (value as Told)?.sound !== undefined;

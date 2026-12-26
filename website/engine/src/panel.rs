@@ -1,4 +1,4 @@
-use super::{Parts, layout, told, tree};
+use super::{Parts, boxed, layout, told, tree, widget::Widget};
 use controls::Target;
 use fit::Fit;
 use gemma::{Graph, Interfaces, Zone};
@@ -44,11 +44,16 @@ mod display {
     #[derive(Default, Deserialize)]
     #[serde(default)]
     pub struct Display {
+        pub widgets: Vec<Widget>,
         pub parts: Vec<Control>,
         pub faces: Vec<Face>,
     }
 
     impl Display {
+        pub fn own(&self) -> bool {
+            matches!(self.widgets[..], [Widget::Card { .. }])
+        }
+
         pub fn control(&self, key: &str) -> Option<&Control> {
             self.parts.iter().find(|part| part.key == key)
         }
@@ -104,10 +109,11 @@ impl PanelView {
     }
 
     pub fn asks(&self) -> Value {
-        let mut asks = BTreeMap::<&str, Vec<_>>::new();
+        let mut asks = BTreeMap::<&str, BTreeMap<_, Vec<_>>>::new();
         for control in self.panel.controls() {
             let ask = json!({"key": control.key, "room": fit::room(control.cell.w)});
-            asks.entry(&control.node).or_default().push(ask);
+            let own = asks.entry(&control.node).or_default();
+            own.entry("parts").or_default().push(ask);
         }
         json!(asks)
     }
@@ -137,7 +143,7 @@ impl PanelView {
                 .iter()
                 .position(|face| face.key == key && face.room == room)?;
             let spec = interfaces.get(node)?;
-            let layout = layout::piece(spec, &faces[at].widget, room);
+            let layout = layout::piece(spec, &faces[at].widget, room, None)?;
             Some((at, spec, &faces[at].widget, layout))
         };
         let [width, _] = self.panel.size();
@@ -172,9 +178,18 @@ impl PanelView {
             let made = laid(&control.node, &control.key, control.cell.w);
             let made = made.map(|(at, spec, widget, layout)| {
                 let fit = Fit::of(&layout);
+                let mut item = tree(spec, widget, &layout);
+                let own = displays
+                    .get(&control.node)
+                    .is_some_and(display::Display::own);
+                if let Widget::Surface(surface) = widget
+                    && own
+                {
+                    item["made"] = boxed(&surface.root, layout.bounds.size);
+                }
                 json!({
                     "face": at, "scale": fit.scale(control.cell),
-                    "size": [fit.whole, fit.high], "item": tree(spec, widget, &layout),
+                    "size": [fit.whole, fit.high], "item": item,
                 })
             });
             json!({

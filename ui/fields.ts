@@ -1,0 +1,197 @@
+function writing(binding: string, label: string, { rows, language, help, hint }: Writing) {
+  const code = language === "javascript" || language === "json";
+  const page = language ? { size: 12, monospace: true, wrap: false, footer: false, hint: hint ?? "Edit code…" } : { hint };
+  return given({ binding, label, language, help, ...!code && { page: given({ rows: rows ?? (language ? 4 : 5), ...page }) } });
+}
+const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
+  interface Dress { readonly bare?: boolean; readonly color?: string; readonly size?: number; readonly align?: Align }
+  type Sort = "color" | "choice" | "number" | "vector" | "text" | "screen" | "words";
+  type Spot = ReturnType<typeof spotOf>;
+  type Making = (spot: Spot, label: string, width: number, height: number | undefined, own: Writing, dress: Dress) => Made;
+  const line = fieldSize.height, tall = 22, usual = fieldSize.width;
+
+  const inside = (kinds: readonly Kind[], [step, ...rest]: readonly string[]): readonly Kind[] =>
+    step === undefined ? kinds : inside(kinds.flatMap(kind => kind.type === "vector" ? [{ ...kind, type: "number", names: undefined } as Kind] : members(kind.fields?.[step] ?? kind.items)), rest);
+  const sorts: readonly (readonly [Sort, (kind: Kind) => boolean])[] = [
+    ["color", ({ name }) => name === "color"], ["choice", ({ type, literal }) => type === "boolean" || literal !== undefined], ["number", ({ type }) => type === "number"], ["vector", ({ type }) => type === "vector"],
+    ["text", ({ type }) => type === "string"], ["screen", ({ type, name }) => ["texture", "sound", "mesh"].includes(type) || name === "drawing"],
+  ];
+  function sortOf(kinds: readonly Kind[], value: unknown): Sort {
+    const sure = kinds.length && sorts.find(([, test]) => kinds.every(test));
+    if (sure) return sure[0];
+    if (typeof value === "number") return "number";
+    if (typeof value === "boolean") return "choice";
+    if (typeof value === "string") return "text";
+    const { texture, sound, mesh, layers } = Object(value) as Table<unknown>;
+    return texture || sound || mesh || layers ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
+  }
+  function fitting(kinds: readonly Kind[], value: unknown) {
+    const fit = kinds.filter(({ type, length }) => Array.isArray(value) ? type === "vector" && length === value.length : type === typeof value);
+    return fit.length ? fit : kinds;
+  }
+  function spotOf(name: string) {
+    const card = currentCard(), place = placeOf(name), { key, path, output } = place, at = path ? writePath(path) : "", value = valueAt(card.value(key, output), at), kinds = fitting(inside(members(card.kind(key, output)), path ?? []), value);
+    return { ...place, name, at, kinds, value, sort: sortOf(kinds, value), driven: output || card.wired(key) || !card.held(key), port: output || Object.hasOwn(card.inputs, key) };
+  }
+  const onlyNamed = (name: string) => {
+    const { inputs, groups, members: grown, kind } = currentCard(), key = groups.includes(name) ? grown(name)[0] : name;
+    return !key || Object.hasOwn(inputs, key) && sortOf(members(kind(key)), null) === "screen";
+  };
+
+  function optionsOf(kinds: readonly Kind[], names?: readonly string[]) {
+    const options = kinds.flatMap(({ literal, type }) => literal !== undefined ? [literal] : type === "boolean" ? [false, true] : []);
+    return { options, labels: options.map((option, i) => names?.[i] ?? (typeof option === "boolean" ? option ? "On" : "Off" : String(option))) };
+  }
+
+  const lay = (root: Data | Element, left: Length, top: number, width: Length, height: number) => new Element({ style: { position: "Absolute", inset: { left: length(left), top: length(top) }, size: { width: length(width), height: length(height) } }, children: root instanceof Element ? undefined : [root] }).children(root instanceof Element ? [root] : []);
+  const laid = (parts: readonly Element[], width: number, height: number): Made => ({ width, height, root: new Element().sizeFull().children(parts) });
+  function titled(label: string, width: number, made: Made): Made {
+    if (!label) return made;
+    const title = gp.text(label).truncate().fontSize(13).color(instruments.legend).style({ text: { line_height: length(16) } });
+    return laid([lay(title, 0, 0, width, 16), lay(made.root, 0, tall, width, made.height)], width, made.height + tall);
+  }
+
+  const held = ({ key, at, path, output, driven }: Spot, more: object = {}): Edited | null | undefined => output ? undefined : driven ? null : given({ binding: key, path: at, below: pairs(belowOf({ key, path, output }), writePath), ...more });
+  const pairs = <T, U>(value: T | undefined, use: (value: T) => U) => value === undefined ? undefined : use(value);
+  const box = (width: number, height: number, root: Data): Made => ({ width, height, root });
+  function number(spot: Spot, label: string, width: number, height: number, own: Writing, dress: Dress, peers?: Numbers): Data {
+    const { value, kinds, name } = spot, kind = kinds.find(({ type }) => type === "number"), rules = ruled(kind, own), { span = kind?.span } = own;
+    return pane(typeof value === "boolean" ? Number(value) : value ?? null, held(spot, { rules }), { ...dress, key: name, label, width, height, span, peers, unit: rules.unit, format: rules.profile }).root;
+  }
+  const makings: Record<Sort, Making> = {
+    number: (spot, label, width, height = line, own, dress) => box(width, height, number(spot, label, width, height, own, dress)),
+    vector({ kinds: [kind], ...spot }, label, width, height = line, own, dress) {
+      const { length: count = 0, names = [] } = { ...kind, ...given(own) } as Shape, wide = (width - (count - 1) * spacing.joined) / count, values = Array.isArray(spot.value) ? spot.value as Numbers : [], part = { ...kind, type: "number", span: undefined } as Kind;
+      return titled(label, width, laid(Array.from({ length: count }, (_, i) => {
+        const path = [...spot.path ?? [], String(i)], one = { ...spot, name: `${spot.name}.${i}`, path, at: writePath(path), kinds: [part], value: values[i] };
+        return lay(number(one, names[i] ?? "XYZW"[i] ?? String(i), wide, height, own, dress, values), `${100 * i * (wide + spacing.joined) / width}%`, 0, `${100 * wide / width}%`, height);
+      }), width, height));
+    },
+    choice(spot, label, width, height = line, { names = spot.kinds.find(({ type }) => type === "boolean")?.names }, dress) {
+      const { kinds, key, at, value, output, driven } = spot, { options, labels } = optionsOf(kinds, names);
+      if (output && typeof value !== "string") return box(width, height, instruments.face(width, height, p => {
+        p.well(0, 0, width, height);
+        if (label) paintLabel(p.draw, paneEdge, height / 2 + 0.364 * labelSize, label);
+        p.lamp(value, width - 17, height / 2);
+      }).build(width, height));
+      if (output) return box(width, height, pane(value ?? null, undefined, { ...dress, label, width, height }).root);
+      const keys = ui.select(key, { options, labels, label, width });
+      return select({ ...keys, ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
+    },
+    text(spot, label, width, height = line, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {
+      const { rows, language, help } = { ...spot.kinds.find(({ type }) => type === "string"), ...given(own) } as Shape, press = spot.output || spot.path ? undefined : chosen(spot.key);
+      if ((rows || language || help) && !spot.output && !spot.path) {
+        const words = writing(spot.key, label || currentCard().label(spot.key), { rows, language, help, hint });
+        return box(width, words.page ? 19 * words.page.rows + (language ? 18 : 36) : 56, { words });
+      }
+      return box(width, height, pane(spot.value ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") }).root);
+    },
+    color(spot, label, width, height = line) {
+      const { context } = currentCard();
+      return titled(label, width, { width, height, root: colors.box(context, spot.key, { width, height, path: spot.path, color: spot.value as Color | null ?? null, alpha: spot.kinds.some(({ length }) => length === 4), opens: true, connected: spot.driven }) });
+    },
+    screen(spot, label, width, height) {
+      if (!spot.output) return laid(label ? [lay(gp.row().sizeFull().child(gp.text(label).fontSize(13).color(instruments.legend)), 0, 0, width, height ?? line)] : [], width, height ?? line);
+      const high = height ?? Math.round(0.58 * width);
+      return titled(label, width, { width, height: high, root: glass(spot.value, width, high) });
+    },
+    words: ({ value, kinds, name }, label, width, height = line, own, dress) => box(width, height, pane(value ?? null, undefined, { ...dress, key: name, label, width, height, shape: kinds[0] }).root),
+  };
+
+  function elastic(width: number, make: Seating["make"], { brings, ...more }: Partial<Seating> & { readonly brings?: Brought } = {}) {
+    const element = new Element();
+    element.seat = { width, make, least: leastPane, ...more }, element.brings = brings;
+    return element;
+  }
+  const partOf = ({ key, path = [], output }: Place) => (output && currentCard().known(key) ? ">" : "") + [key, ...path].join(".");
+  const broughtBy = ({ key, output }: Place): Brought => {
+    const { inputs, outputs } = currentCard();
+    return output ? { output: key } : given({ input: Object.hasOwn(inputs, key) ? key : undefined, output: outputs.includes(key) ? key : undefined });
+  };
+  function fieldFor(name: string, { label, ...own }: Writing, dress: Dress = {}): Element {
+    const spot = spotOf(name), { key, path, output, port, sort } = spot, last = path?.at(-1), said = label ?? (last === undefined ? currentCard().label(key, output) : /^\d+$/.test(last) ? "" : last[0].toUpperCase() + last.slice(1));
+    return elastic(usual, (width, height, name, words) => (name === "none" && sort === "screen" && !output ? makings.words : makings[sort])(spot, name === "none" || label === undefined && name === "rail" && port && !path ? "" : said, width, height, own, { ...dress, ...given({ size: pixelsOf(words?.font_size), color: words?.color as string | undefined }) }), {
+      part: partOf(spot), label: label ?? (output && currentCard().outputs.length < 2 ? undefined : said), lines: true, least: leastPane * (sort === "vector" ? spot.kinds[0].length ?? 1 : 1),
+    });
+  }
+
+  function row(name: string, options: Writing): Element {
+    const card = currentCard(), part = fieldFor(name, options), free = !card.wired(name) && card.held(name) && card.inputs[name] === "optional" && card.value(name) !== null;
+    part.brings = { input: name };
+    if (!free) return part;
+    const { make, label, part: own } = part.seat!, cross = 24;
+    return elastic(usual, (width, height, printed) => {
+      const made = make(width - cross, height, printed);
+      return laid([lay(made.root, 0, 0, width - cross, made.height), lay(instruments.crossKey({ [name]: undefined }, cross, line) as Element, width - cross, 0, cross, line)], width, made.height);
+    }, { brings: part.brings, label, part: own });
+  }
+  function field(name: string, options: Writing = {}): Element {
+    const card = currentCard();
+    if (!card.groups.includes(name)) {
+      const part = fieldFor(name, options);
+      part.brings = broughtBy(placeOf(name));
+      return part;
+    }
+    const rows = card.members(name).map(member => row(member, options));
+    if (!card.vacant.includes(name)) rows.push(elastic(usual, (width, height = line) => laid([], width, height), { brings: { input: name } }));
+    return kit.column(...rows) as Element;
+  }
+
+  const glass = (value: unknown, width: number, height: number) => painted(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    p.show(value, 5, 5, width - 10, height - 10);
+  });
+  const screen = (value: unknown, { width, height }: Partial<Size> = {}) => {
+    const part = elastic(usual, (width, height = Math.round(0.58 * width)) => ({ width, height, root: glass(value, width, height) }));
+    if (width !== undefined) part.width(width);
+    return height === undefined ? part : part.height(height);
+  };
+  const readout = (value: unknown, { label, fill = "glass", stroke, radius, lift, glow, size = 15, ...look }: PenLook = {}) => elastic(usual, (width, height = Math.max(line, Math.round(1.9 * size))) => {
+    const from = label ? Math.min(labelWidth(label), labelRoom(width)) + labelGap : 0;
+    return { width, height, root: painted(width, height, p => {
+      p.rect(0, 0, width, height, given({ fill, stroke, radius, lift, glow }));
+      if (label) p.show(label, paneEdge, 0, from, height, { size: labelSize, align: "start", color: "quiet" });
+      p.show(value, paneEdge + from, 0, width - 2 * paneEdge - from, height, { align: "end", size, ...look });
+    }) };
+  }, { label });
+
+  function numberAt(name: string) {
+    const spot = spotOf(name), kind = spot.kinds.find(({ type }) => type === "number"), { span: [low, high] = [kind?.min, kind?.max] } = kind ?? {}, value = isNumber(spot.value) ? spot.value : null;
+    return { ...spot, low, high, value, rules: ruled(kind, {}), pull: (press: Press): Act | undefined => spot.driven ? undefined : { ...press, ...spot.at && { path: spot.at } } };
+  }
+  const pulled = (element: Element, drag: Act | undefined) => {
+    if (drag) element.data.drag = drag;
+    else element.locked();
+    return element;
+  };
+  const knobFor = (name: string): Element => {
+    const place = numberAt(name), { low, high, value, rules, driven, pull, key } = place;
+    return elastic(knobSize, (width, height = width) => {
+      const side = Math.min(width, height), face: Element = driven ? dialFace(value, [low, high], side) : knobFace(value, [low, high], side).cursor("ns-resize");
+      return { width, height, root: pulled(face, pull(press("scrub", { binding: key, rules }))) };
+    }, { least: knobSize, part: partOf(place) });
+  };
+  const knob = (name: string) => {
+    const part = knobFor(name);
+    part.brings = broughtBy(placeOf(name));
+    return part;
+  };
+  const fader = (name: string) => {
+    const place = numberAt(name), { low = 0, high = 1, value, rules, driven, pull, key } = place, share = value === null ? 0 : (value - low) / (high - low), middle = low < 0 && high > 0 ? low / (low - high) : 0;
+    return elastic(usual, width => {
+      const face = colors.slider(share, (draw, x, y, w, h) => draw.rect(x + w * Math.min(share, middle), y + h / 2 - 1.5, w * Math.abs(share - middle), 3, { radius: 1.5, fill: instruments.amber }), { width, wired: driven, off: value === null, middle });
+      return { width, height: 40, root: pulled(face as Element, pull(press("slide", { binding: key, rules: { ...rules, min: low, max: high } }))) };
+    }, { brings: broughtBy(place), part: partOf(place) });
+  };
+  const wheel = (name: string) => {
+    const spot = spotOf(name), { key, at, value, driven } = spot, shade = Array.isArray(value) ? colors.split(value as unknown as Color) : null, wired = { hue: driven, saturation: driven, value: driven };
+    const { side, gap, strip } = colors, usual = side + gap + strip;
+    return elastic(usual, (width, height) => {
+      const scale = Math.min(width / usual, (height ?? Infinity) / side), high = side * scale, left = (width - usual * scale) / 2;
+      const [dial, bar] = colors.mixing(shade, part => !driven && ui.action("$gemma.color", given({ binding: key, part, path: at || undefined, scale })), wired);
+      return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
+    }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
+  };
+  const lineOf = (name: string) => fieldFor(name, {}).seat!;
+  return { field, fieldFor, optionsOf, lineOf, onlyNamed, screen, readout, knob, knobFor, fader, wheel };
+})();

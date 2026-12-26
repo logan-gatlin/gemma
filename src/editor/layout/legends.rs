@@ -116,10 +116,10 @@ pub(super) fn feet(legends: &[Legend]) -> [Vec<f32>; 2] {
 
 impl CardLayout {
     pub fn rail(&self, input: bool) -> f32 {
-        if self.ports.is_bare(input) {
-            BARE_RAIL
-        } else {
+        if self.ports.has_rail(input) {
             RAIL
+        } else {
+            BARE_RAIL
         }
     }
 

@@ -1,5 +1,5 @@
-use crate::common::{cable, wired};
-use gemma::{Connection, Engine, Graph, LiveGraph};
+use crate::common::every_ms;
+use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -15,20 +15,6 @@ const NODES: [(&str, &str); 9] = [
     ("sender", "export default { channel: 'transmits', inputs: { value: any() }, outputs: {}, execute: () => ({}) }"),
     ("receiver", "export default { channel: 'receives', inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value: value ?? null }) }"),
 ];
-
-fn graph(nodes: Value, cables: &[&str]) -> Graph {
-    let cables = cables.iter().map(|text| {
-        let (from, to) = text.split_once(" > ").unwrap();
-        Connection {
-            late: from.starts_with('~'),
-            ..cable(from.trim_start_matches('~'), to)
-        }
-    });
-    Graph {
-        ticks: 1000,
-        ..wired(nodes, cables)
-    }
-}
 
 fn live(graph: &Graph) -> LiveGraph {
     let mut engine = Engine::new().unwrap();
@@ -54,22 +40,31 @@ fn play(live: &mut LiveGraph, ports: &[&str]) -> Value {
 
 #[test]
 fn the_cable_that_closes_a_loop_brings_what_was_there_a_tick_ago() {
-    let nodes = json!({"a": {"kind": "plus"}, "b": {"kind": "plus"}, "told": {"kind": "told"}});
     let first = json!([[1, 2, "2"], [3, 4, "4"], [5, 6, "6"]]);
     let second = json!([[2, 1, "1"], [4, 3, "3"], [6, 5, "5"]]);
-    for (cables, expected) in [
-        (["a.y > b.x", "b.y > a.x", "b.y > told.x"], &first),
-        (["b.y > a.x", "a.y > b.x", "b.y > told.x"], &second),
-        (["~a.y > b.x", "b.y > a.x", "b.y > told.x"], &second),
+    for (a, b, told, swap, expected) in [
+        ("b.y", "a.y", "b.y", true, &first),
+        ("b.y", "a.y", "b.y", false, &second),
+        ("b.y", "~a.y", "b.y", true, &second),
         (
-            ["a.y > b.x", "~b.y > a.x", "~b.y > told.x"],
+            "~b.y",
+            "a.y",
+            "~b.y",
+            true,
             &json!([[1, 2, "null"], [3, 4, "2"], [5, 6, "4"]]),
         ),
     ] {
-        let mut graph = graph(nodes.clone(), &cables);
+        let mut graph = every_ms(json!({
+            "a": {"kind": "plus", "inputs": {"x": a}},
+            "b": {"kind": "plus", "inputs": {"x": b}},
+            "told": {"kind": "told", "inputs": {"x": told}}
+        }));
+        if swap {
+            graph.connections.swap(0, 1);
+        }
         for _ in 0..2 {
             let seen = play(&mut live(&graph), &["a.y", "b.y", "told.was"]);
-            assert_eq!(seen, *expected, "{cables:?}");
+            assert_eq!(seen, *expected, "{a} {b} {told} {swap}");
             graph.nodes.reverse();
         }
     }
@@ -77,48 +72,38 @@ fn the_cable_that_closes_a_loop_brings_what_was_there_a_tick_ago() {
 
 #[test]
 fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
-    let nodes = json!({"a": {"kind": "plus"}, "g": {
-        "name": "G",
-        "inputs": {"in": null},
-        "outputs": {"out": null},
-        "nodes": {"b": {"kind": "plus"}, "told": {"kind": "told"}}
-    }});
     for (into, out, expected) in [
         ("", "", json!([[1, 2, "1"], [3, 4, "3"], [5, 6, "5"]])),
         ("~", "", json!([[2, 1, "null"], [4, 3, "2"], [6, 5, "4"]])),
         ("", "~", json!([[1, 2, "1"], [3, 4, "3"], [5, 6, "5"]])),
     ] {
-        let (into, out) = (format!("{into}a.y > g.in"), format!("{out}g.out > a.x"));
-        let cables = [
-            &*into,
-            "g/in.in > b.x",
-            "g/in.in > told.x",
-            "b.y > g/out.out",
-            &*out,
-        ];
-        let graph = graph(nodes.clone(), &cables);
+        let graph = every_ms(json!({
+            "g": {
+                "name": "G", "inputs": {"in": format!("{into}a.y")}, "outputs": {"out": "b.y"},
+                "nodes": {
+                    "b": {"kind": "plus", "inputs": {"x": "in.in"}},
+                    "told": {"kind": "told", "inputs": {"x": "in.in"}}
+                }
+            },
+            "a": {"kind": "plus", "inputs": {"x": format!("{out}g.out")}}
+        }));
         assert_eq!(
             play(&mut live(&graph), &["a.y", "b.y", "told.was"]),
             expected,
             "{into}, {out}"
         );
     }
-    let nodes = json!({
-        "a": {"kind": "plus"},
-        "send": {"kind": "sender", "settings": {"transmits": "Air"}},
-        "hear": {"kind": "receiver", "settings": {"receives": "Air"}},
-        "too": {"kind": "receiver", "settings": {"receives": "Air"}},
-        "told": {"kind": "told"}
-    });
     for (into, expected) in [
         ("", json!([[1, null, "1"], [2, 1, "2"], [3, 2, "3"]])),
         ("~", json!([[1, null, "null"], [2, 1, "1"], [3, 2, "2"]])),
     ] {
-        let into = format!("{into}a.y > send.value");
-        let graph = graph(
-            nodes.clone(),
-            &[&into, "hear.value > a.x", "too.value > told.x"],
-        );
+        let graph = every_ms(json!({
+            "send": {"kind": "sender", "settings": {"transmits": "Air"}, "inputs": {"value": format!("{into}a.y")}},
+            "a": {"kind": "plus", "inputs": {"x": "hear.value"}},
+            "hear": {"kind": "receiver", "settings": {"receives": "Air"}},
+            "too": {"kind": "receiver", "settings": {"receives": "Air"}},
+            "told": {"kind": "told", "inputs": {"x": "too.value"}}
+        }));
         assert_eq!(
             play(&mut live(&graph), &["a.y", "hear.value", "told.was"]),
             expected,
@@ -131,17 +116,10 @@ fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
 fn items_of_a_list_go_round_a_loop_each_with_its_own_memory() {
     let nodes = json!({
         "list": {"kind": "list", "settings": {"list": [1, 2, null, 4]}},
-        "adds": {"kind": "adds"},
-        "told": {"kind": "told"}
+        "adds": {"kind": "adds", "inputs": {"step": "list.list", "x": "adds.y"}},
+        "told": {"kind": "told", "inputs": {"x": "~adds.y"}}
     });
-    let graph = graph(
-        nodes,
-        &[
-            "list.list > adds.step",
-            "adds.y > adds.x",
-            "~adds.y > told.x",
-        ],
-    );
+    let graph = every_ms(nodes);
     let seen = play(&mut live(&graph), &["adds.y", "adds.runs"]);
     let round = |n: i32| json!([[n, 2 * n, 0, 4 * n], [n, n, n.min(2), n]]);
     assert_eq!(seen, json!([round(1), round(2), round(3)]));
@@ -150,20 +128,14 @@ fn items_of_a_list_go_round_a_loop_each_with_its_own_memory() {
 #[test]
 fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
     let nodes = json!({
-        "a": {"kind": "plus"},
-        "send-a": {"kind": "sender", "settings": {"transmits": "One"}},
+        "a": {"kind": "plus", "inputs": {"x": "hear-a.value"}},
+        "send-a": {"kind": "sender", "settings": {"transmits": "One"}, "inputs": {"value": "a.y"}},
         "hear-a": {"kind": "receiver", "settings": {"receives": "Two"}},
-        "b": {"kind": "plus"},
-        "send-b": {"kind": "sender", "settings": {"transmits": "Two"}},
+        "b": {"kind": "plus", "inputs": {"x": "hear-b.value"}},
+        "send-b": {"kind": "sender", "settings": {"transmits": "Two"}, "inputs": {"value": "b.y"}},
         "hear-b": {"kind": "receiver", "settings": {"receives": "One"}}
     });
-    let cables = [
-        "hear-a.value > a.x",
-        "a.y > send-a.value",
-        "hear-b.value > b.x",
-        "b.y > send-b.value",
-    ];
-    let mut graph = graph(nodes, &cables);
+    let mut graph = every_ms(nodes);
     for _ in 0..2 {
         let seen = play(&mut live(&graph), &["a.y", "b.y"]);
         assert_eq!(seen, json!([[1, 2], [3, 4], [5, 6]]));
@@ -175,7 +147,7 @@ fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
 fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
     for (cables, list, expected) in [
         (
-            ["adds.y > same.x", "~same.y > adds.x"],
+            ["adds.y", "~same.y"],
             json!([[1, 2, 3], [10]]),
             json!([
                 [[[4, 8, 3], [40]], 0],
@@ -184,7 +156,7 @@ fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
             ]),
         ),
         (
-            ["~adds.y > same.x", "same.y > adds.x"],
+            ["~adds.y", "same.y"],
             json!([[1, 2, 3], [10, 20]]),
             json!([
                 [[null, [40, 80]], 1],
@@ -196,10 +168,10 @@ fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
         let of = |list: Value| {
             let nodes = json!({
                 "rows": {"kind": "rows", "settings": {"list": list}},
-                "adds": {"kind": "adds"},
-                "same": {"kind": "same"}
+                "adds": {"kind": "adds", "inputs": {"step": "rows.list", "x": cables[1]}},
+                "same": {"kind": "same", "inputs": {"x": cables[0]}}
             });
-            graph(nodes, &["rows.list > adds.step", cables[0], cables[1]])
+            every_ms(nodes)
         };
         let mut live = live(&of(json!([[1, 2], [10, 20]])));
         play(&mut live, &["adds.y"]);
@@ -216,11 +188,12 @@ fn an_item_that_is_new_in_a_loop_starts_with_nothing_and_the_others_go_on() {
 
 #[test]
 fn what_a_background_run_brings_crosses_the_closing_cable_a_tick_later() {
-    let nodes = json!({"slow": {"kind": "slow"}, "a": {"kind": "plus"}, "b": {"kind": "plus"}});
-    let mut live = live(&graph(
-        nodes,
-        &["b.y > slow.x", "slow.y > a.x", "~slow.y > b.x"],
-    ));
+    let nodes = json!({
+        "slow": {"kind": "slow", "inputs": {"x": "b.y"}},
+        "a": {"kind": "plus", "inputs": {"x": "slow.y"}},
+        "b": {"kind": "plus", "inputs": {"x": "~slow.y"}}
+    });
+    let mut live = live(&every_ms(nodes));
     let ids = ["a", "b"].map(String::from);
     let mut seen = vec![];
     for tick in 0..3 {

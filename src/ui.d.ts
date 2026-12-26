@@ -1,3 +1,3 @@
 import type { Toolkit } from "./types.ts";
 
-export default function (motion: () => object): Toolkit;
+export default function (current: () => object): Toolkit;

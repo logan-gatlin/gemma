@@ -29,6 +29,41 @@ const SMALL: [(&str, &str); 10] = [
         execute: ({ a, b, c }) => ({ value: a ?? b ?? c })"),
 ];
 
+#[track_caller]
+pub fn close(actual: &Value, expected: &Value, tolerance: f64) {
+    fn same(a: &Value, b: &Value, tolerance: f64) -> bool {
+        match (a, b) {
+            (Value::Number(a), Value::Number(b)) => {
+                (a.as_f64().unwrap() - b.as_f64().unwrap()).abs() <= tolerance
+            }
+            (Value::Array(a), Value::Array(b)) => {
+                a.len() == b.len() && a.iter().zip(b).all(|(a, b)| same(a, b, tolerance))
+            }
+            (Value::Object(a), Value::Object(b)) => {
+                a.len() == b.len()
+                    && a.iter()
+                        .all(|(key, a)| b.get(key).is_some_and(|b| same(a, b, tolerance)))
+            }
+            _ => a == b,
+        }
+    }
+    assert!(
+        same(actual, expected, tolerance),
+        "got      {actual}\nexpected {expected}"
+    );
+}
+
+pub fn graph(nodes: Value) -> Graph {
+    serde_json::from_value(json!({"nodes": nodes})).unwrap()
+}
+
+pub fn every_ms(nodes: Value) -> Graph {
+    Graph {
+        ticks: 1000,
+        ..graph(nodes)
+    }
+}
+
 pub fn wire([from, output, to, input]: [&str; 4]) -> Connection {
     let [from, to] = [(from, output), (to, input)].map(|(node, port)| Endpoint {
         node: node.into(),
@@ -37,13 +72,8 @@ pub fn wire([from, output, to, input]: [&str; 4]) -> Connection {
     Connection::new(from, to)
 }
 
-pub fn cable(from: &str, to: &str) -> Connection {
-    let [from, to] = [from, to].map(|end| end.trim().rsplit_once(['.', ':']).unwrap());
-    wire([from.0, from.1, to.0, to.1])
-}
-
 pub fn wired(nodes: Value, wires: impl IntoIterator<Item = Connection>) -> Graph {
-    let mut graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
+    let mut graph = graph(nodes);
     graph.connections.extend(wires);
     graph
 }

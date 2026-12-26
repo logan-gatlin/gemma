@@ -4,7 +4,6 @@ use super::*;
 enum Line {
     Control,
     Fraction(f32),
-    Offset(f32),
 }
 
 #[derive(Clone)]
@@ -16,12 +15,8 @@ struct Mount {
 
 impl Mount {
     fn new(spec: &gemma::Interface, input: Option<&str>, output: Option<&str>, line: Line) -> Self {
-        let input = input.and_then(|key| {
-            spec.inputs
-                .get_index_of(key)
-                .or_else(|| spec.groups.get_index_of(key).map(|i| spec.inputs.len() + i))
-        });
-        let output = output.and_then(|key| spec.outputs.get_index_of(key));
+        let input = input.and_then(|key| row_of(spec, key, true));
+        let output = output.and_then(|key| row_of(spec, key, false));
         Self {
             input,
             output,
@@ -33,7 +28,6 @@ impl Mount {
         match self.line {
             Line::Control => item.axis(),
             Line::Fraction(f) => item.bounds.size.height * f,
-            Line::Offset(y) => px(y),
         }
     }
 
@@ -104,16 +98,6 @@ impl Sockets {
         }
     }
 
-    pub fn nested(spec: &gemma::Interface, anchor: &Anchor, ports: &mut PortLayout, y: f32) {
-        Mount::new(
-            spec,
-            anchor.input.as_deref(),
-            anchor.output.as_deref(),
-            Line::Offset(y),
-        )
-        .install(ports, y);
-    }
-
     pub fn columns(cells: &[WidgetLayout], requested: usize) -> usize {
         let fits = |count| {
             cells.chunks(count).all(|row| {
@@ -170,20 +154,43 @@ impl Span {
         self.ends[side].get_or_insert(end).join(end);
     }
 
+    pub fn add(&mut self, side: usize, y: Pixels, foot: Pixels) {
+        let (first, last) = (y, y);
+        self.join(side, End { first, last, foot });
+    }
+
+    pub fn merge(&mut self, other: Self) {
+        for (side, end) in other.ends.into_iter().enumerate() {
+            if let Some(end) = end {
+                self.join(side, end);
+            }
+        }
+    }
+
+    pub fn abreast(spans: &[Self]) -> Self {
+        let ends = [0, 1].map(|side| {
+            let ends = spans.iter().filter_map(|span| span.ends[side]);
+            let mut whole = ends.clone().reduce(|mut whole, end| {
+                whole.join(end);
+                whole
+            })?;
+            let high = ends.map(|end| end.last - end.first + end.foot + px(PORT_RADIUS));
+            let high = high.fold(px(0.), |sum, high| sum + high) - whole.foot - px(PORT_RADIUS);
+            let more = (high - (whole.last - whole.first)).max(px(0.)) * 0.5;
+            whole.first -= more;
+            whole.last += more;
+            Some(whole)
+        });
+        Self { ends }
+    }
+
     pub fn include(&mut self, item: &WidgetLayout, top: Pixels, feet: &[Vec<f32>; 2]) {
         for mount in &item.sockets.mounts {
             let y = top + mount.y(item);
             for (side, index) in [mount.input, mount.output].into_iter().enumerate() {
                 if let Some(index) = index {
                     let foot = px(feet[side][index]);
-                    self.join(
-                        side,
-                        End {
-                            first: y,
-                            last: y,
-                            foot,
-                        },
-                    );
+                    self.add(side, y, foot);
                 }
             }
         }
@@ -191,11 +198,7 @@ impl Span {
         for child in &item.children {
             rows.include(child, top + child.bounds.top(), feet);
         }
-        for (side, rows) in rows.ends.into_iter().enumerate() {
-            if let Some(rows) = rows {
-                self.join(side, rows);
-            }
-        }
+        self.merge(rows);
     }
 
     pub fn place_after(&mut self, row: Self, mut top: Pixels) -> Pixels {

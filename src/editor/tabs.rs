@@ -13,7 +13,7 @@ use super::{
         line_input,
         look::Face,
         offer::{Offer, Restart},
-        pictures::Pictures,
+        pictures::{Picture, Pictures},
     },
     ways::{self, Pose, Stage, Stood, Ways},
 };
@@ -45,6 +45,7 @@ pub(super) enum TabEvent {
     Version,
     Asks(Command),
     Goes(PathBuf),
+    Preview(PathBuf, Picture),
     Stays,
     Exports(PathBuf),
     Fails(String),
@@ -379,6 +380,14 @@ impl Tabs {
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Stays => this.stop_finding(window, cx),
                 TabEvent::Goes(path) => this.go_to(path, None, window, cx),
+                TabEvent::Preview(path, picture) => {
+                    if let Some(gallery) = this.gallery(cx) {
+                        gallery.update(cx, |gallery, cx| {
+                            gallery.preview(path, picture, &this.faces);
+                            cx.notify();
+                        });
+                    }
+                }
                 TabEvent::Exports(path) => {
                     let deed = Some((Deed::Export, middle(window)));
                     this.go_to(path, deed, window, cx);
@@ -970,7 +979,7 @@ impl Tabs {
                 stack: pose.stack,
                 open,
             };
-            gallery.update(cx, |gallery, _| gallery.scene = scene);
+            gallery.update(cx, |gallery, _| gallery.stage(scene));
         }
         self.cut.set(pose.leaf.tab());
         pose

@@ -1,5 +1,6 @@
-import { array, boolean, color, createTexture, gp, input, instruments, number, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
+import { array, boolean, color, createTexture, gp, input, instruments, number, string, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
+import { field } from "@gemma/ui";
 import type { Stored } from "./pass-worker.ts";
 import { check, levelsOf, paintedOf } from "./pass.ts";
 
@@ -233,6 +234,7 @@ export function language({ hint, words, ...tongue }: Omit<Tongue, "most"> & Part
   }
   return {
     program,
+    sourceType: string({ language: "wgsl", help }),
     async judge(text: string, shader: (made: Program) => string) {
       const made = program(text), { fault, spot, body, declared } = made;
       if (fault !== null) throw { message: fault.split("\n")[0], place: spot };
@@ -294,6 +296,9 @@ export function packed({ integers }: Program, numbers: Numbers, first: Numbers =
 }
 
 export const structOf = (name: string, fields: readonly string[]) => `struct ${name} { ${(fields.length ? fields : ["none: f32"]).map(field => "@size(16) " + field).join(", ")} }`;
+
+export const controls = (inputs: readonly Entry[], main?: string) =>
+  inputs.filter(({ name }) => name !== main).map(({ name, options }) => field(name, options));
 
 export function row(context: Face<Table<unknown>, Table<Port>>, { name, type, value: start, options, parts = types[type].parts }: Entry & { readonly parts?: readonly string[] }) {
   const port = context.ports[name], { read } = types[type];

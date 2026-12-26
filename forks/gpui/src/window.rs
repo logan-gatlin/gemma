@@ -854,6 +854,35 @@ impl HitboxId {
     }
 }
 
+#[derive(Clone, Copy, Debug, Default)]
+pub struct MouseButtons(u8);
+
+impl MouseButtons {
+    pub(crate) const ALL: Self = Self(u8::MAX);
+
+    fn bit(button: MouseButton) -> u8 {
+        match button {
+            MouseButton::Left => 1,
+            MouseButton::Right => 2,
+            MouseButton::Middle => 4,
+            MouseButton::Navigate(crate::NavigationDirection::Back) => 8,
+            MouseButton::Navigate(crate::NavigationDirection::Forward) => 16,
+        }
+    }
+
+    pub(crate) fn insert(&mut self, button: MouseButton) {
+        self.0 |= Self::bit(button);
+    }
+
+    pub fn contains(self, button: MouseButton) -> bool {
+        self.0 & Self::bit(button) != 0
+    }
+}
+
+pub trait HitboxTest: std::fmt::Debug {
+    fn distance(&self, id: HitboxId, position: Point<Pixels>, button: Option<MouseButton>) -> f32;
+}
+
 /// A rectangular region that potentially blocks hitboxes inserted prior.
 /// See [Window::insert_hitbox] for more details.
 #[derive(Clone, Debug, Deref)]
@@ -867,6 +896,9 @@ pub struct Hitbox {
     pub content_mask: ContentMask<Pixels>,
     /// Flags that specify hitbox behavior.
     pub behavior: HitboxBehavior,
+    pub interactive: bool,
+    pub buttons: MouseButtons,
+    pub test: Option<Rc<dyn HitboxTest>>,
 }
 
 impl Hitbox {
@@ -1201,6 +1233,10 @@ impl Frame {
     }
 
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
+        self.hit_test_for(position, None)
+    }
+
+    fn hit_test_for(&self, position: Point<Pixels>, button: Option<MouseButton>) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
         let outside = self
@@ -1210,7 +1246,11 @@ impl Frame {
         let outside: SmallVec<[_; 4]> = outside.map(|(range, _)| range).collect();
         for (index, hitbox) in self.hitboxes.iter().enumerate().rev() {
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            if bounds.contains(&position) && !outside.iter().any(|range| range.contains(&index)) {
+            let inside = match &hitbox.test {
+                Some(test) => test.distance(hitbox.id, position, button) == 0.,
+                None => bounds.contains(&position),
+            };
+            if inside && !outside.iter().any(|range| range.contains(&index)) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -6837,6 +6877,9 @@ impl Window {
             bounds,
             content_mask,
             behavior,
+            interactive: false,
+            buttons: MouseButtons::default(),
+            test: None,
         };
         self.next_frame.hitboxes.push(hitbox.clone());
         hitbox
@@ -7505,7 +7548,12 @@ impl Window {
     }
 
     fn dispatch_mouse_event(&mut self, event: &dyn Any, cx: &mut App) {
-        self.mouse_hit_test = self.rendered_frame.hit_test(self.mouse_position());
+        let button = event
+            .downcast_ref::<crate::MouseDownEvent>()
+            .map(|e| e.button)
+            .or_else(|| event.downcast_ref::<MouseUpEvent>().map(|e| e.button))
+            .or_else(|| event.downcast_ref::<MouseMoveEvent>()?.pressed_button);
+        self.mouse_hit_test = self.rendered_frame.hit_test_for(self.mouse_position(), button);
 
         #[cfg(any(feature = "inspector", debug_assertions))]
         if self.is_inspector_picking(cx) {

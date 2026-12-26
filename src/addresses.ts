@@ -89,8 +89,10 @@ export default (api: Surroundings) => {
     moves = true;
     if (files) reads.set(id, new Map(files));
     else reads.delete(id);
-    if (paths) opened.set(id, paths);
-    else opened.delete(id);
+    if (paths) {
+      opened.set(id, paths);
+      disk.opened?.(id, paths);
+    } else opened.delete(id);
   }
 
   const readersOf = (key: string) => reads.entries().filter(([, files]) => files.has(key)).map(([id]) => id);

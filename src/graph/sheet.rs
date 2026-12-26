@@ -1274,7 +1274,7 @@ mod tests {
     }
 
     #[test]
-    fn a_changed_sign_or_order_is_a_change() {
+    fn order_matters_but_zero_has_no_sign() {
         let graph = |inputs: &str, zero: &str| -> Graph {
             let text = format!(
                 r#"{{"nodes": {{"a": {{"kind": "k", "settings": {{"x": {zero}}}}},
@@ -1282,9 +1282,14 @@ mod tests {
             );
             Sheet::read(&text, Form::Project).unwrap().graph
         };
-        let one = graph(r#"{"x": null, "y": null}"#, "0.0");
+        let one = graph(r#"{"x": null, "y": null}"#, "0");
         assert!(one.same(&graph(r#"{"x": null, "y": null}"#, "0.0")));
-        assert!(!one.same(&graph(r#"{"x": null, "y": null}"#, "-0.0")));
+        let negative = graph(r#"{"x": null, "y": null}"#, "-0.0");
+        assert!(one.same(&negative));
+        assert_eq!(
+            serde_json::to_string(&negative.nodes[0].config).unwrap(),
+            r#"{"x":0}"#
+        );
         assert!(!one.same(&graph(r#"{"y": null, "x": null}"#, "0.0")));
     }
 }

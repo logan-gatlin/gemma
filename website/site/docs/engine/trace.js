@@ -1,7 +1,7 @@
 const plainly = value => value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
 
 export function tracer() {
-  const made = new WeakMap(), patched = new WeakSet();
+  const made = new WeakMap(), patched = new WeakSet(), faces = new WeakMap();
 
   function lines(error, file) {
     const stack = String(error?.stack ?? ""), mark = "./" + file + ":", found = [];
@@ -84,6 +84,7 @@ export function tracer() {
       put(path, thing);
       if (thing?.type === "ports") return widget(thing.widget, path);
       if (thing?.root) part(thing.root, path + ":");
+      if (thing?.face) part(thing.face, path + ":~");
       thing?.children?.forEach?.((child, i) => widget(child, `${path}/${i}`));
     };
     widgets.forEach((thing, i) => widget(thing, String(i)));
@@ -98,7 +99,21 @@ export function tracer() {
     } });
   }
 
-  return { watched, kept, told, read, lines };
+  function displayed(note, face) {
+    if (Array.isArray(face)) note.parts = told(face);
+    else if (face && typeof face === "object") faces.set(face, note);
+    return face;
+  }
+
+  function toolkit(kit) {
+    return { ...kit, whole(face) {
+      const card = kit.whole(face), note = faces.get(face);
+      if (card && note) note.parts = told([card]);
+      return card;
+    } };
+  }
+
+  return { watched, kept, displayed, toolkit, read, lines };
 }
 
 const exact = new Intl.NumberFormat("en", { maximumSignificantDigits: 4, useGrouping: false });

@@ -105,7 +105,7 @@ pub(super) fn restore(
     use io::ErrorKind::{IsADirectory, NotFound};
     let extra = asked.as_ref().filter(|p| !bar.open.contains(p));
     bar.open.extend(extra.cloned());
-    let mut ids = each(bar.open.clone(), PATIENCE, Identity::of, || true).into_iter();
+    let mut ids = each(bar.open.clone(), PATIENCE, Identity::of).into_iter();
     let mut seen = Vec::<(Identity, PathBuf)>::new();
     let mut trouble = None;
     let mut front = asked.clone().or(bar.front);
@@ -191,7 +191,7 @@ impl Occupied {
             .filter(|p| Some(p.as_path()) != except);
         let all = writes.map(|p| (p, true)).chain(known.map(|p| (p, false)));
         let paths = std::iter::once(path.to_owned()).chain(all.clone().map(|(p, _)| p.clone()));
-        let found = each(paths.collect(), PATIENCE, Identity::of, || true);
+        let found = each(paths.collect(), PATIENCE, Identity::of);
         let mut ids = found.into_iter().map(|id| id.and_then(Result::ok));
         let own = ids.next().flatten().ok_or(SILENT)?;
         let mut same = None;
@@ -372,7 +372,6 @@ pub(super) fn each<R: Send + 'static>(
     items: Vec<PathBuf>,
     patience: Duration,
     work: impl Fn(&Path) -> R + Send + Sync + 'static,
-    wanted: impl Fn() -> bool,
 ) -> Vec<Option<R>> {
     let count = items.len();
     let (items, work) = (Arc::new(items), Arc::new(work));
@@ -394,9 +393,6 @@ pub(super) fn each<R: Send + 'static>(
             let result = told.recv_timeout(patience).ok();
             let silent = result.is_none();
             done.push(result.flatten());
-            if !wanted() {
-                return done;
-            }
             if silent {
                 silences += 1;
                 break;
@@ -592,12 +588,12 @@ mod tests {
             item.ends_with("a")
         };
         let own = [items(["a", "b"]), items(["c", "d"])].concat();
-        let done = each(own, Duration::from_millis(500), work, || true);
+        let done = each(own, Duration::from_millis(500), work);
         assert_eq!(done, [Some(true), None, Some(false), Some(false)]);
         let own = items(["b", "c"]).to_vec();
         until(|| reserve(&own[0], false).is_none());
         let begun = Instant::now();
-        let done = each(own, Duration::from_secs(9), |_| (), || true);
+        let done = each(own, Duration::from_secs(9), |_| ());
         assert_eq!(done, [None, Some(())]);
         assert!(begun.elapsed() < Duration::from_secs(5));
         drop(hold);
@@ -605,7 +601,6 @@ mod tests {
             (0..9).map(|n| format!("dead/{n}").into()).collect(),
             Duration::from_millis(20),
             |_| thread::park(),
-            || true,
         );
         assert_eq!(done, [None; 9]);
     }

@@ -351,17 +351,7 @@ impl Editor {
 
     fn value_face(&self, sender: &str, cx: &mut Context<Self>) -> Option<Div> {
         let display = self.worker.previews.displays.get(sender)?;
-        let tree = Tree {
-            node: sender,
-            display,
-            scale: SMALL,
-            measuring: None,
-            armed: false,
-            controls: None,
-            sent: None,
-            sign: None,
-            frame: Default::default(),
-        };
+        let tree = Tree::plain(sender, display, SMALL);
         let mut face = None;
         for widget in &display.widgets {
             widget.visit_surfaces(&mut |part| {
