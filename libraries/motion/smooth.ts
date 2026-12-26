@@ -16,8 +16,8 @@ export default node({
   everyTick: true,
   inputs: {
     value: input(followed, null, "The value to follow."),
-    rise: input(number(), 0.3, "How long it takes to climb to a higher value, in seconds."),
-    fall: input(number(), 0.3, "How long it takes to drop to a lower value, in seconds."),
+    rise: input(number({ min: 0, unit: "s" }), 0.3, "How long it takes to climb to a higher value, in seconds."),
+    fall: input(number({ min: 0, unit: "s" }), 0.3, "How long it takes to drop to a lower value, in seconds."),
   },
   outputs: followedOf,
   execute: context => follow(context, ({ gap }, shift) => {
@@ -25,7 +25,7 @@ export default node({
     const rest = gap * left(delta, time(gap)) + shift;
     return { gap: time(rest) > 0 ? rest : 0 };
   }),
-  display: context => [chase(context), ...["rise", "fall"].map(key => bent(key, { min: 0, format: "duration" }, (p, plot) => {
+  display: context => [chase(context), ...["rise", "fall"].map(key => bent(key, (p, plot) => {
     const reach = stretch(plot.value), up = key === "rise";
     draw(p, plot, t => {
       const s = left(t, reach);

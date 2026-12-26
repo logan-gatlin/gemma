@@ -1,4 +1,4 @@
-import { choice, input, number, output, ui } from "@gemma/core";
+import { choice, input, number, output, ui, setting } from "@gemma/core";
 
 const ways = { Clock: ["hours", "minutes"], Days: ["days"] };
 const worth = { days: 86400, hours: 3600, minutes: 60 };
@@ -6,10 +6,8 @@ const worth = { days: 86400, hours: 3600, minutes: 60 };
 export default {
   name: "Seconds In",
   description: "How many seconds a time has",
-  config: { way: "Clock" },
-  validate: { way: choice(...Object.keys(ways)) },
-  inputs: ({ config }) =>
-    Object.fromEntries(ways[config.way].map(name => [name, input(number(), 1)])),
+  settings: { way: setting(choice(...Object.keys(ways)), "Clock") },
+  inputs: ({ way }) => Object.fromEntries(ways[way].map(name => [name, input(number(), 1)])),
   outputs: { seconds: output(number(), "The time in seconds.") },
   execute({ inputs }) {
     const parts = Object.entries(inputs);
@@ -18,7 +16,7 @@ export default {
   },
   display({ config, outputs }) {
     return [
-      ui.select("way", { options: Object.keys(ways) }),
+      ui.select("way"),
       ...ways[config.way].map(name => ui.number(name, { min: 0 })),
       ui.ports(ui.readout(outputs.seconds), { output: "seconds" }),
     ];

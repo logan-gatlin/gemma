@@ -1,4 +1,4 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, refused, wire, wired};
 use gemma::{Engine, Graph, Values};
 use gemma_shared::Real as _;
 use resvg::{tiny_skia, usvg};
@@ -323,7 +323,7 @@ async fn a_text_comes_apart_into_letters_words_and_lines() {
 async fn a_changed_text_is_set_as_if_it_were_new() {
     let mut engine = library("text-layout").await;
     engine
-        .register("source", "export default { config: { text: '' }, outputs: { text: string() }, execute: ({ config }) => config }")
+        .register("source", "export default { settings: { text: setting(string(), '') }, outputs: { text: string() }, execute: ({ config }) => config }")
         .await
         .unwrap();
     let texts = [
@@ -428,7 +428,7 @@ async fn a_range_picks_letters_words_or_lines() {
     let mut engine = library("pick-text").await;
     let pieces = format!(
         "import {{ cut, typeset }} from '{}/libraries/graphics/index.ts';
-        export default {{ config: {{ unit: '' }}, outputs: {{ pieces: any() }}, execute({{ config: {{ unit }} }}) {{
+        export default {{ settings: {{ unit: setting(string(), '') }}, outputs: {{ pieces: any() }}, execute({{ config: {{ unit }} }}) {{
             const settings = {{ position: [0, 0], size: 100, leading: 1, tracking: 0, align: 'Left', weight: 'Regular' }};
             return {{ pieces: cut(typeset({{ text: 'one two\\nthree', ...settings }}), unit, [0, 0, 0, 1]) }};
         }} }}",
@@ -439,12 +439,11 @@ async fn a_range_picks_letters_words_or_lines() {
         |unit: &str| run(&mut engine, "pieces", json!({"unit":unit}), json!({}))["pieces"].clone();
     let [letters, words, lines] = UNITS.map(&mut cut);
     let mut pick = |elements: &Value, by: &str, first: f64, count: f64| {
-        let config = json!({"by":by,"first":first,"count":count});
         let out = run(
             &mut engine,
             "pick-text",
-            config,
-            json!({"textPieces":elements}),
+            json!({ "by": by }),
+            json!({"textPieces":elements,"first":first,"count":count}),
         );
         let [picked, rest] = ["pickedPieces", "restPieces"].map(|port| each(&out[port], "order"));
         assert_eq!(
@@ -591,11 +590,7 @@ async fn settings_outside_their_choices_are_refused() {
         ("unit", json!("Glyphs")),
         ("square", json!(0)),
     ] {
-        let config = values(json!({(key):wrong}));
-        let error = engine
-            .execute("text-layout", &config, &values(json!({"text":"Hi"})))
-            .unwrap_err()
-            .to_string();
+        let error = refused(&mut engine, "text-layout", &json!({key: wrong}));
         assert!(error.to_lowercase().contains(key), "{key}: {error}");
     }
 }

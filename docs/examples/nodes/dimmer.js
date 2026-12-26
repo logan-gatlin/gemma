@@ -1,10 +1,10 @@
-import { instruments, number, output, ui } from "@gemma/core";
+import { instruments, number, output, ui, setting } from "@gemma/core";
 
 export default {
   name: "Dimmer",
   description: "A number from 0 to 1, set with a fader",
   accent: "#ffcf6b",
-  config: { level: 0.6 },
+  settings: { level: setting(number(), 0.6) },
   outputs: { level: output(number(), "How far the fader is pushed.") },
   execute({ config }) {
     return { level: config.level };

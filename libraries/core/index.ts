@@ -1,183 +1,94 @@
-import { homedir } from "node:os";
-import { isAbsolute, join } from "node:path";
 import type { Instruments, Surfaces, Widgets } from "./face.ts";
 import type {
-  Color, Config, Definition, Fields, Filled, Input, Inputs, Items, Kind, Literal, Made, Media, Mesh, Numbers, Output, Outputs, Picture, Placed, Points, Port, Role, Rows, Rules, Same, Shape, Side, Sound, Table, Transform, Transforms,
-  Types, ValueOf, Variadic, Vector, Vector2, Vector3, Vectors, Wave,
+  Color, Config, Definition, Fields, Input, Inputs, Kind, Literal, Made, Media, Mesh, Numbers, Output, Outputs, Picture, Placed, Points, Range, Rows, Setting, Settings, Shape, Sound, Table, Transform, Transforms,
+  Types, ValueOf, Vector, Vector2, Vector3, Wave, Writing,
 } from "./types.ts";
+import { each, vectors } from "./internal.ts";
 
 export type * from "./types.ts";
 export type * from "./face.ts";
 
 export function node<
-  C extends Table<unknown> = {}, V extends Rules = {}, I extends Inputs = {}, O extends Outputs = {}, T extends Types = {}, const R extends Made<O> = Made<O>, L = unknown, const A extends Table<Partial<Config<C, V, I, W>>> = {},
+  I extends Inputs, S extends Settings = {}, O extends Outputs = {}, T extends Types = {}, const R extends Made<O> = Made<O>, L = unknown, const A extends Table<Partial<Config<S, I, W>>> = {},
   Remembers extends boolean = false, Ticks extends boolean = false, Plays extends boolean = false, Drives extends boolean = false, Saves extends boolean = false, Ahead extends string | undefined = undefined, W extends Wave = never,
->(definition: Definition<C, V, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W>) {
+>(definition: Definition<S, I, O, T, R, L, A, Remembers, Ticks, Plays, Drives, Saves, Ahead, W>): object {
   return definition;
 }
 
-const kindOf = <T>(shape: Shape | string) => shape as Kind<T>;
-
-export function number() {
-  return kindOf<number>("number");
+type Saying<T> = Pick<Setting<T>, "label" | "check">;
+export function input<T, const V extends NoInfer<T> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Input<T, V> {
+  return { input: type, value, words, ...options };
 }
-export function boolean() {
-  return kindOf<boolean>("boolean");
+export function output<T>(type: Kind<T> | undefined, words = "", options?: { readonly label?: string }): Output<T> {
+  return { output: type, words, ...options };
 }
-export function string() {
-  return kindOf<string>("string");
-}
-
-export function input<T, const V extends NoInfer<T> | null = null>(kind: Kind<T>, value = null as V, words = "", options?: { readonly role?: Role }): Input<T, V> {
-  return { input: kind, value, words, ...options };
+export function setting<T, const V extends NoInfer<T> | null = null>(type: Kind<T>, value = null as V, words = "", options?: Saying<NoInfer<T>>): Setting<T, V> {
+  return { setting: type, value, words, ...options };
 }
 
-export function output<T>(kind: Kind<T>, words = ""): Output<T> {
-  return { output: kind, words };
-}
+const kindOf = <T>(shape: Shape) => shape as Kind<T>;
 
 export function any() {
-  return kindOf<unknown>("any");
+  return kindOf<unknown>({ type: "any" });
 }
-
-export function one() {
-  return kindOf<unknown>("one");
+export function number(options: Range & Pick<Shape, "span"> = {}) {
+  return kindOf<number>({ type: "number", ...options });
 }
-
-export const endings = {
-  Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
-  Films: ["mp4", "mov", "m4v", "mkv", "webm", "avi", "mts", "m2ts", "ts", "mpg", "mpeg", "mxf", "wmv", "flv", "ogv", "gif"],
-  Sounds: ["wav", "flac", "mp3", "m4a", "aac", "ogg", "oga", "opus", "aiff", "aif", "caf", "mka", "webm", "mkv", "mp4", "mov"],
-  Models: ["glb", "gltf", "obj", "stl", "ply"],
-  Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
-};
-
-const refused = (what: string) => `Gemma may not read this ${what}`, faults: Table<(what: string) => string> = {
-  ENOENT: what => `There is no such ${what}`, EACCES: refused, EPERM: refused,
-  EISDIR: () => "This is a folder, not a file", ENOTDIR: () => "This is a file, not a folder",
-};
-export function fileFault(error: unknown, path: string, what = "file") {
-  const { code = "", message = String(error) } = typeof error === "object" && error ? error as Partial<NodeJS.ErrnoException> : {};
-  return `${faults[code]?.(what) ?? message}: ${path}`;
+export function boolean(options: Pick<Shape, "names"> = {}) {
+  return kindOf<boolean>({ type: "boolean", ...options });
 }
-
-const places: Table<() => string> = {
-  darwin: () => join(homedir(), "Library", "Caches"),
-  win32: () => process.env.LOCALAPPDATA || join(homedir(), "AppData", "Local"),
-}, caches = places[process.platform] ?? (() => {
-  const { XDG_CACHE_HOME: own = "" } = process.env;
-  return isAbsolute(own) ? own : join(homedir(), ".cache");
-});
-
-export const cacheFolder = (...names: string[]) => join(caches(), "gemma", ...names);
-
-export function plural(count: number, thing: string) {
-  return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
+export function string(options: Writing = {}) {
+  return kindOf<string>({ type: "string", ...options });
 }
-
-export const now = () => performance.now() / 1000;
-type Clocked = { readonly inputs: { readonly time: number | null }; readonly connected: readonly string[] } | { readonly ports: { readonly time: Port<number> } };
-export function momentOf(context: Clocked) {
-  if ("ports" in context) return context.ports.time.connected ? context.ports.time.value : now();
-  return context.connected.includes("time") ? context.inputs.time : now();
+export function address(what: string, options: Pick<Shape, "save"> = {}) {
+  return kindOf<string>({ type: "address", address: what, ...options });
 }
-export function wrapped(position: number, length: number): number;
-export function wrapped(position: number | null, length: number | null, loop?: boolean | null): number | null;
-export function wrapped(position: number | null, length: number | null, loop: boolean | null = true) {
-  if (position === null || loop === null) return null;
-  if (!loop || !length || length < 0) return position;
-  const rest = position % length;
-  return rest < 0 ? rest + length : rest;
+export function texture() {
+  return kindOf<Picture>({ type: "texture" });
 }
-
-export const keysOf = <K extends string>(table: Readonly<Record<K, unknown>>) => Object.keys(table) as K[];
-
-export function filled<T extends object, K extends keyof T = keyof T>(values: T, ...names: readonly K[]): values is Filled<T, K> {
-  return !(names.length ? names.map(name => values[name]) : Object.values(values)).includes(null);
-}
-
-export const clamp = (n: number, low = 0, high = 1) => Math.max(low, Math.min(high, n));
-export function rangeOf(list: Iterable<number>): [number, number] {
-  let low = Infinity, high = -Infinity;
-  for (const n of list) low = Math.min(low, n), high = Math.max(high, n);
-  return [low, high];
-}
-
-export function memo<Key extends object, T>(build: (key: Key) => T) {
-  const known = new WeakMap<Key, { readonly made: T }>();
-  return (key: Key) => {
-    let old = known.get(key);
-    if (!old) known.set(key, old = { made: build(key) });
-    return old.made;
-  };
-}
-
-type Long = { readonly length: number };
-export function mustMatch(names: readonly [string, string], a: Long, b: Long) {
-  if (a.length !== b.length) throw `${names[0]} has ${plural(a.length, "item")}, but ${names[1]} has ${b.length.toLocaleString("en")}`;
-}
-export function atMost(count: number, most: number, things: string) {
-  if (count > most) throw `At most ${most.toLocaleString("en")} ${things} work, not ${count.toLocaleString("en")}`;
-}
-
-export function texture(options: { readonly width?: Side; readonly height?: Side } = {}) {
-  return kindOf<Picture>({ texture: { width: "*", height: "*", ...options } });
-}
-
 export function sound() {
-  return kindOf<Sound>("sound");
+  return kindOf<Sound>({ type: "sound" });
 }
-
-export function mesh(attributes: Table<Kind>) {
-  return kindOf<Mesh>({ mesh: attributes });
+export function mesh(columns: Table<Kind>) {
+  return kindOf<Mesh>({ type: "mesh", mesh: columns });
 }
-
-export function array<T>(items: Kind<T>, length: Side = "*") {
-  if (length !== "*" && (!Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
-    throw new RangeError('array length must be "*" or a non-negative integer up to 4294967295');
-  }
-  return kindOf<readonly T[]>({ length, items });
+export function array<T>(items: Kind<T>, length?: number) {
+  return kindOf<readonly T[]>({ type: "array", items, ...length !== undefined && { length } });
 }
-
-export function vector<N extends number = number>(...given: [length: N] | []) {
-  const [length] = given;
-  if (given.length && (length === undefined || !Number.isInteger(length) || length < 0 || length > 0xffffffff)) {
-    throw new RangeError("vector length must be a non-negative integer up to 4294967295");
-  }
-  return kindOf<Vector<N>>({ length: length ?? "*", items: number(), vector: true });
+export function vector<N extends number>(length: N, options: Range & Pick<Shape, "names"> = {}) {
+  return kindOf<Vector<N>>({ type: "vector", items: number(), length, ...options });
 }
-
-export function color(): Kind<Color>;
-export function color<N extends 3 | 4>(channels: N): Kind<Vector<N>>;
-export function color(channels?: 3 | 4): Kind {
-  return channels ? kindOf({ ...vector(channels) as Shape, name: "color" }) : union(color(3), color(4));
+export function color() {
+  return kindOf<Color>({ type: "color", union: [3, 4].map(length => kindOf<Color>({ ...vector(length, { min: 0, max: 1 }), name: "color" })) });
 }
-
-export function variadic<T, const V extends NoInfer<T> | null | ((row: number) => NoInfer<T>) = null>(
-  kind: Kind<T>, value = null as V, words = "", options?: { readonly role?: Role; readonly min?: number },
-): Variadic<T, V> {
-  return { variadic: kind, value, words, ...options };
-}
-
 export function struct<F extends Table<Kind>>(fields: F, name?: string) {
-  return kindOf<Fields<F>>(name === undefined ? { fields } : { fields, name });
+  return kindOf<Fields<F>>({ type: "struct", fields, ...name !== undefined && { name } });
 }
-export function points<F extends Table<Kind>>(columns: F, name?: string, length?: Side) {
-  return kindOf<Points<Fields<F>>>({ ...array(struct(columns, name), length) as Shape, points: true });
+export function points<F extends Table<Kind>>(columns: F, name?: string, length?: number) {
+  return kindOf<Points<Fields<F>>>({ ...array(struct(columns, name), length), type: "points" });
 }
-export function tuple<const K extends readonly Kind[]>(...items: K) {
-  return kindOf<{ readonly [I in keyof K]: ValueOf<K[I]> }>({ tuple: items });
+export function transform<N extends 2 | 3>(dimensions: N) {
+  if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
+  const names = ["x", "y", "z"].slice(0, dimensions);
+  return kindOf<Transform<N>>(struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"));
 }
-export function optional<T>(shape: Kind<T>) {
-  return kindOf<T | undefined>({ optional: shape });
+export function optional<T>(type: Kind<T>) {
+  return { ...kindOf<T | undefined>({ type: "optional" }), optional: type };
 }
 export function literal<const T extends Literal>(value: T) {
-  if (typeof value === "number" && !Number.isFinite(value)) throw new TypeError("literal requires a finite number, boolean, string or null");
-  return kindOf<T>({ literal: value });
+  return kindOf<T>({ type: "literal", literal: value });
 }
-export function union<K extends readonly Kind[]>(...shapes: K) {
-  if (!shapes.length) throw new TypeError("union requires at least one shape");
-  return kindOf<ValueOf<K[number]>>({ union: shapes });
+export function union<K extends readonly Kind[]>(...types: K) {
+  return kindOf<ValueOf<K[number]>>({ type: "union", union: types });
+}
+export function choice<const T extends Literal>(...values: T[]) {
+  return kindOf<T>({ type: "choice", union: values.map(value => literal(value)) });
+}
+
+export function typeOf(input: string): Kind | undefined;
+export function typeOf<T>(input: string): T | undefined;
+export function typeOf(input: string) {
+  return media("typeOf")(input);
 }
 
 function toolkit<T extends object>(name: string): T {
@@ -196,69 +107,6 @@ function toolkit<T extends object>(name: string): T {
 export const ui = toolkit<Widgets>("ui");
 export const gp = toolkit<Surfaces>("gp");
 export const instruments = toolkit<Instruments>("instruments");
-
-export function choice<const T extends Literal>(...values: T[]) {
-  return kindOf<T>({ union: values.map(value => literal(value)) });
-}
-
-export function integer({ min = Number.MIN_SAFE_INTEGER, max = Number.MAX_SAFE_INTEGER } = {}) {
-  if (!Number.isSafeInteger(min) || !Number.isSafeInteger(max) || min > max)
-    throw RangeError("Invalid integer bounds");
-  const low = min > Number.MIN_SAFE_INTEGER, high = max < Number.MAX_SAFE_INTEGER;
-  const range = low && high ? ` from ${min} to ${max}` : low ? ` of at least ${min}` : high ? ` of at most ${max}` : "";
-  return (value: number) => {
-    if (!Number.isSafeInteger(value) || value < min || value > max) throw `This needs a whole number${range}`;
-  };
-}
-
-export function mapLength<T>(shape: Kind<T>, transform: (length: number) => Side): Kind<readonly Items<T>[]>;
-export function mapLength(shape: Kind, transform: (length: number) => Side): Kind {
-  if (shape.union) return union(...shape.union.map(item => mapLength(item, transform)));
-  if (shape.literal === null) return shape;
-  const n = shape.tuple?.length ?? shape.length;
-  const members = shape.tuple && [...new Set(shape.tuple)];
-  const items = shape.items ?? (members && members.length > 1 ? union(...members) : members?.[0] ?? number());
-  return array(items, typeof n === "number" ? transform(n) : "*");
-}
-
-export const members = (shape: Kind): readonly Kind[] => shape.union ? shape.union.flatMap(members) : shape.literal === null ? [] : [shape];
-
-export const inWords = (shape: Kind, form = "one") => "\ue000" + JSON.stringify({ [form]: shape }) + "\ue001";
-
-export const isList = (shape: Kind) => members(shape).some(({ items, vector }) => items !== undefined && !vector);
-
-export function itemOf<T>(shape: Kind<T>): Kind<Items<T>>;
-export function itemOf(shape: Kind): Kind {
-  const items = members(shape).flatMap(list => list.tuple ?? list.items ?? []).flatMap(members);
-  const kinds = [...new Map(items.map(item => [JSON.stringify(item), item])).values()];
-  return !kinds.length || kinds.includes(any()) ? any() : kinds.length > 1 ? union(...kinds) : kinds[0];
-}
-
-export function lengthOf(shape: Kind): Side {
-  const lengths = new Set(members(shape).map(({ tuple, items, length }) => tuple?.length ?? (items !== undefined && typeof length === "number" ? length : "*")));
-  const [length = "*", ...others] = lengths;
-  return others.length ? "*" : length;
-}
-
-export function transform<N extends 2 | 3>(dimensions: N) {
-  if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
-  const names = ["x", "y", "z"].slice(0, dimensions), fields = Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)]));
-  return kindOf<Transform<N>>({ fields, name: dimensions + "D transform" });
-}
-
-const each = <V extends Numbers>(v: V, change: (n: number, i: number) => number) => v.map(change) as Same<V>;
-export const vectors: Vectors = Object.freeze({
-  plus: <V extends Numbers>(a: V, b: Numbers, share = 1) => each(a, (n, i) => n + share * b[i]),
-  minus: <V extends Numbers>(a: V, b: Numbers) => each(a, (n, i) => n - b[i]),
-  times: <V extends Numbers>(a: V, share: number) => each(a, n => n * share),
-  mix: <V extends Numbers>(a: V, b: Numbers, share: number) => each(a, (n, i) => n + (b[i] - n) * share),
-  dot: (a: Numbers, b: Numbers) => a[0] * b[0] + a[1] * b[1] + (a.length > 2 ? a[2] * b[2] : 0),
-  cross: (a: Vector3, b: Vector3): Vector3 => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]],
-  unit<V extends Numbers>(v: V) {
-    const length = Math.hypot(...v);
-    return length > 0 && length < Infinity ? each(v, n => n / length + 0) : null;
-  },
-});
 
 export const transforms = ((): Transforms => {
   const { plus, times, dot, cross, unit } = vectors;
@@ -360,27 +208,6 @@ export const transforms = ((): Transforms => {
 
   const identity = (dimensions: 2 | 3) => from(dimensions === 3 ? { rotation: [0, 0, 0] } : {});
   return Object.freeze({ identity, axes, from, join, inverse, solid, point, direction, normal, rotation, matrix }) as Transforms;
-})();
-
-export const light = (() => {
-  const linear = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;
-  const display = (c: number) => c <= 0.0031308 ? c * 12.92 : 1.055 * c ** (1 / 2.4) - 0.055;
-  return Object.freeze({
-    linear, display, bytes: Float32Array.from({ length: 256 }, (_, n) => linear(n / 255)),
-    brightness: (r: number, g: number, b: number) => (2126 * r + 7152 * g + 722 * b) / 10000,
-    wgsl: `fn linearRGB(c: vec3f) -> vec3f {
-  return select(pow(max(vec3f(0), (c + 0.055) / 1.055), vec3f(2.4)), c / 12.92, c <= vec3f(0.04045));
-}
-fn displayRGB(c: vec3f) -> vec3f {
-  return select(1.055 * pow(max(c, vec3f(0)), vec3f(1.0 / 2.4)) - 0.055, c * 12.92, c <= vec3f(0.0031308));
-}
-fn brightnessOf(picture: vec4f) -> f32 {
-  return dot(picture.rgb, vec3f(0.2126, 0.7152, 0.0722));
-}
-fn paintedOf(picture: vec4f) -> f32 {
-  return displayRGB(vec3f(brightnessOf(picture) / max(picture.a, 1e-5))).r * picture.a;
-}`,
-  });
 })();
 
 const media = <K extends keyof Media>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Media[K];

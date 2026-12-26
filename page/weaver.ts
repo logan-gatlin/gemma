@@ -98,7 +98,7 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
   const own: Omit<Row, "take"> = { clone: a => a, same: (a, b) => a === b };
 
   function scalar(spec: Kind): Row {
-    const { literal } = spec, kind = String(spec), fits = literal !== undefined ? (x: unknown) => x === literal : kind === "number" ? (x: unknown) => typeof x === "number" && x * 0 === 0 : (x: unknown) => typeof x === kind;
+    const { literal, type: kind } = spec, fits = literal !== undefined ? (x: unknown) => x === literal : kind === "number" ? (x: unknown) => typeof x === "number" && x * 0 === 0 : (x: unknown) => typeof x === kind;
     return { ...own, take: x => !fits(x) ? undefined : typeof x === "number" ? x + 0 : x };
   }
 
@@ -132,11 +132,11 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
     };
   }
 
-  function list({ tuple, items = "any" as Kind, length }: Kind): Row {
-    const few = typeof length === "number" && length <= SHORT ? length : 0, short = tuple || few === length, parts = (tuple ?? (short ? new Array<Kind>(few).fill(items) : [items])).map(part), at = (i: number) => short ? parts[i] : parts[0];
+  function list({ items = { type: "any" } as Kind, length }: Kind): Row {
+    const few = length !== undefined && length <= SHORT ? length : 0, short = few === length, parts = (short ? new Array<Kind>(few).fill(items) : [items]).map(part), at = (i: number) => short ? parts[i] : parts[0];
     return {
       take(x, wide) {
-        if (!Array.isArray(x) || length !== "*" && x.length !== (short ? parts.length : length)) return;
+        if (!Array.isArray(x) || length !== undefined && x.length !== (short ? parts.length : length)) return;
         const made = new Array<unknown>(x.length);
         for (let i = 0; i < x.length; i++) if (missing(made[i] = at(i).take(x[i], wide))) return;
         return made;
@@ -152,8 +152,8 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
     const pick = (a: unknown) => a === null || typeof a !== "object" ? own : Array.isArray(a) ? lists : records;
     return {
       take(x, wide) {
-        for (const part of parts) {
-          const v = part.take(x, wide);
+        for (const loosely of wide ? [false, true] : [false]) for (const part of parts) {
+          const v = part.take(x, loosely);
           if (v !== undefined) return v;
         }
       },
@@ -163,7 +163,7 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
   }
 
   function part(spec: Kind): Row {
-    if (spec === "any" || spec.union?.some(part => part === "any")) return walk;
+    if (spec.type === "any" || spec.union?.some(({ type }) => type === "any")) return walk;
     if (spec.union) return either(spec.union);
     const kind = kindOf(spec);
     return kind === "scalar" ? scalar(spec) : spec.fields ? record(spec.fields) : list(spec);

@@ -1,4 +1,4 @@
-import { createSound, input, now, number, output, sound, string, ui } from "@gemma/core";
+import { createSound, input, number, output, sound, string, ui } from "@gemma/core";
 
 export default {
   name: "Play File",
@@ -13,7 +13,7 @@ export default {
     if (!inputs.file) return null;
     const file = openSound(inputs.file);
     if (!file) return null;
-    const position = now() % file.seconds;
+    const position = performance.now() / 1000 % file.seconds;
     const clip = createSound("clip", { file: inputs.file, position, loop: true });
     return { sound: clip, length: file.seconds };
   },

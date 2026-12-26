@@ -14,7 +14,7 @@ export default {
     const count = previous?.outputs.count ?? 0;
     return { count: inputs.reset ? 0 : count + (rises("add") ? 1 : 0) };
   },
-  display: [
+  display: () => [
     ui.readout({ output: "count" }),
     instruments.springKeys([[ui.hold("add"), "Add"], [ui.hold("reset"), "Reset"]]),
   ],

@@ -1,11 +1,10 @@
-import { input, instruments, texture, ui } from "@gemma/core";
+import { input, instruments, texture, ui, setting, string } from "@gemma/core";
 
 export default {
   name: "Wall",
   description: "Show a picture on a whole monitor",
   accent: "#b7c4ff",
-  config: { monitor: "" },
-  view: ["monitor"],
+  settings: { monitor: setting(string(), "") },
   window: { monitor: "monitor" },
   inputs: { image: input(texture(), null, "The picture to show.") },
   display({ ports, windows: { monitors, open } }) {

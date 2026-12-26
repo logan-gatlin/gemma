@@ -1,4 +1,5 @@
-import { vectors, type Vector2, type Vector3 } from "@gemma/core";
+import type { Vector2, Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 
 export type Rows = readonly [Vector3, Vector3, Vector3];
 export type Corners = readonly [Vector2, Vector2, Vector2];

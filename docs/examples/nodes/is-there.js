@@ -1,9 +1,9 @@
-import { any, boolean, input, output, ui } from "@gemma/core";
+import { any, boolean, input, output, ui, union, array } from "@gemma/core";
 
 export default {
   name: "Is There",
   description: "Tell whether anything comes in",
-  inputs: { value: input(any(), null, "The value to look for.") },
+  inputs: { value: input(union(any(), array(any())), null, "The value to look for.") },
   outputs: { there: output(boolean(), "True while something comes in.") },
   execute({ inputs }) {
     return { there: inputs.value !== null };

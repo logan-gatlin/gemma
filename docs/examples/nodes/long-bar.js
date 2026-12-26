@@ -1,4 +1,4 @@
-import { gp, instruments, number, output, ui } from "@gemma/core";
+import { gp, instruments, number, output, ui, setting } from "@gemma/core";
 
 const width = 212, height = 58, left = 14, long = width - 2 * left;
 
@@ -20,7 +20,7 @@ export default {
   name: "Long Bar",
   description: "A number above 0, set by pulling the end of a bar",
   accent: "#76f0cd",
-  config: { value: 7 },
+  settings: { value: setting(number(), 7) },
   outputs: { value: output(number(), "How long the bar is.") },
   execute: ({ config }) => ({ value: config.value }),
   actions: {

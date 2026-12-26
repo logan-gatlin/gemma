@@ -1,4 +1,4 @@
-import { boolean, choice, gp, input, instruments, node, output, ui } from "@gemma/core";
+import { boolean, choice, gp, input, instruments, node, output, ui, setting } from "@gemma/core";
 
 const ops = ["AND", "OR", "XOR", "NOT"] as const;
 const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
@@ -54,24 +54,22 @@ export default node({
   accent: "#c5acff",
   name: "Logic", description: "Combine true and false signals, or invert one",
   tags: ["and", "boolean", "or", "xor", "not", "logic gate", "both", "all", "any", "conditions", "if"],
-  inputs: {
+  settings: { op: setting(choice(...ops), "AND") },
+  inputs: ({ op }) => ({
     a: input(boolean(), null, "The first signal."),
-    b: input(boolean(), null, "The second signal."),
-  },
-  config: { op: "AND" },
-  validate: { op: choice(...ops) },
-  when: { b: ({ config }) => config.op !== "NOT" },
+    ...op !== "NOT" && { b: input(boolean(), null, "The second signal.") },
+  }),
   outputs: { result: output(boolean(), "Whether the rule holds for the signals.") },
   execute({ inputs: { a, b }, config: { op } }) {
-    if (a === null || (op !== "NOT" && b === null)) return null;
-    return { result: { AND: a && b, OR: a || b, XOR: a !== b, NOT: !a }[op] };
+    if (a === null || b === null) return null;
+    return { result: { AND: a && !!b, OR: a || !!b, XOR: a !== b, NOT: !a }[op] };
   },
   display(context) {
     const { ports: { a, b }, config: { op } } = context;
-    const lamp = gate({ a: a.value, b: b.value, result: context.outputs.result, op });
+    const lamp = gate({ a: a.value, b: b?.value ?? null, result: context.outputs.result, op });
     return [
       instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { result: y }),
-      ui.select("op", { options: ops }),
+      ui.select("op"),
     ];
   },
 });

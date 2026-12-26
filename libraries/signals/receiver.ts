@@ -1,4 +1,4 @@
-import { any, input, node, output } from "@gemma/core";
+import { any, input, node, output, union, array, typeOf } from "@gemma/core";
 import { radio } from "./radio.ts";
 
 export default node({
@@ -9,8 +9,8 @@ export default node({
   name: "Receiver", description: "The value of a channel, wherever it is sent from",
   tags: ["wireless", "radio", "receive", "channel", "listen", "variable", "global", "remote", "share", "named", "cable", "wire", "reroute", "tunnel"],
   channel: "receives",
-  inputs: ({ config }) => config.receives ? { value: input(any(), null, "The value on the channel.") } : {},
-  outputs: ({ shapes }) => ({ value: output(shapes.value ?? any(), "What the transmitter of the channel sends now.") }),
+  inputs: ({ receives }) => receives ? { value: input(union(any(), array(any())), null, "The value on the channel.") } : {},
+  outputs: () => ({ value: output(typeOf("value") ?? any(), "What the transmitter of the channel sends now.") }),
   execute: ({ config, forward }) => ({ value: config.receives ? forward("value") : null }),
   display: ({ ports: { value }, outputs }) => radio("receives", outputs.value, value?.shape),
 });

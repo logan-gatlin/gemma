@@ -1,12 +1,14 @@
-import { clamp, gp, type Color, type Kind, type Numbers, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { any, color, gp, setting, type Color, type Kind, type Numbers, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 export type Stop = readonly [at: number, r: number, g: number, b: number, a: number];
 type Held = Readonly<Record<string, number>>;
 const { abs, hypot, max } = Math;
 
-const carriesAlpha = (shape: Kind): boolean => (shape.tuple ?? shape).length === 4 || !!shape.union?.some(carriesAlpha);
-interface Colored { readonly shapes: { readonly color: readonly Kind[] }; readonly names: { readonly color: readonly string[] }; readonly connected: readonly string[] }
-export const seeThrough = ({ shapes, names, connected }: Colored) => shapes.color.some((shape, i) => connected.includes(names.color[i]) && carriesAlpha(shape));
+type Colors = readonly (Color | null | undefined)[];
+export const seeThrough = (colors: Colors) => colors.some(color => color?.length === 4);
+
+export const colorOf = (clear: boolean) => color().union?.[clear ? 1 : 0] as Kind<Color>;
 
 export const rgba = ([r, g, b, a = 1]: Color): Vector4 => [r, g, b, clamp(a)];
 
@@ -20,12 +22,10 @@ export function places(stops: Held, names: readonly string[], { ends = false }: 
   return names.map((name, i) => reached = i && i < last || ends ? max(reached, stops[name] ?? i / last) : i ? 1 : 0);
 }
 
-export function stopsRule(stops: Held) {
-  if (!stops || !Object.values(stops).every(n => n >= 0 && n <= 1)) throw "Every stop lies between 0 and 1";
-}
+export const stopsSetting = setting(any() as Kind<Held>, {}, "", { check(stops) { if (!stops || !Object.values(stops).every(n => n >= 0 && n <= 1)) throw "Every stop lies between 0 and 1"; } });
 
-export function ramp(values: readonly (Color | null)[], names: readonly string[], stops: Held, options?: { readonly ends?: boolean }) {
-  const colors = values.filter(color => color !== null), used = names.filter((_, i) => values[i] !== null);
+export function ramp(values: Colors, names: readonly string[], stops: Held, options?: { readonly ends?: boolean }) {
+  const colors = values.filter(color => color != null), used = names.filter((_, i) => values[i]);
   return used.length > 1 ? { used, colors: colors.map(rgba), stops: places(stops, used, options) } : null;
 }
 

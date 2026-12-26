@@ -34,7 +34,7 @@ export default node({
       ui.ports(plate(value === null ? [] : [words(value)], { asked: ["Send or move", "the control to follow"] }), { output: "value" }),
       learn("address", { wish, locked: address.connected || !isPort(port.value) }),
       ui.ports(ui.textLine("address"), { input: "address" }),
-      ui.number("port", { format: "integer", ...numbers }),
+      ui.number("port", { ...numbers }),
     ];
   },
 });

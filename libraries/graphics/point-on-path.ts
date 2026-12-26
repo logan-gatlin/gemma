@@ -1,4 +1,5 @@
-import { gp, input, instruments, node, number, output, transform, ui, vector, vectors, type Part, type Tools, type Transform, type Vector2, type View } from "@gemma/core";
+import { gp, input, instruments, node, number, output, transform, ui, vector, type Part, type Tools, type Transform, type Vector2, type View, setting } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { apart, arrow, board, fitted, outline, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
@@ -59,9 +60,10 @@ export default node({
     <path d="M2.5 14.5C2.5 9.5 5.5 9.5 8 9.5S15.5 9 15.5 3.5" stroke="#b18cff"/>
     <path d="M8 9.5V3.4M6.2 5.2L8 3.4l1.8 1.8" stroke="#ffd27a"/><circle cx="8" cy="9.5" r="2" fill="#ffd27a"/>
   </svg>`,
+  settings: { square: setting(number(), null, "", { check: squareRule }) },
   inputs: {
     path: input(path(), null, "The path to follow."),
-    progress: input(number(), 0.5, "How far along the path to go, from 0 to 1."),
+    progress: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far along the path to go, from 0 to 1."),
   },
   outputs: {
     position: output(vector(2), "The place reached on the path."),
@@ -72,9 +74,6 @@ export default node({
     length: output(number(), "How long the whole path is."),
   },
   types: {} as { data: { ride: { readonly square: number } } },
-  config: { square: null as number | null },
-  view: ["square"],
-  validate: { square: squareRule },
   execute({ inputs: { path, progress } }) {
     if (path === null) return null;
     const { place, length } = survey(path, progress);
@@ -115,7 +114,7 @@ export default node({
 
     return [
       ui.ports(face, { input: "path" }),
-      ui.number("progress", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("progress", { min: 0, max: 1 }),
       register(outputs),
     ];
   },

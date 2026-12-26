@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 const PICTURE: &str = r#"export default {
-    config: { width: 1, height: 1, format: "rgba8", bytes: [] },
+    settings: { width: setting(number(), 1), height: setting(number(), 1), format: setting(string(), "rgba8"), bytes: setting(array(any()), []) },
     outputs: { image: texture() },
     execute: ({ config: { width, height, format, bytes } }) =>
         ({ image: createTexture({ width, height, format }, bytes) }),
@@ -452,7 +452,7 @@ async fn mask_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_r
 
 async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], controls: [&str; 2]) {
     const INK: &str = r#"export default {
-        config: { torn: false }, outputs: { image: texture() },
+        settings: { torn: setting(boolean(), false) }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 4, height: 4 }, () => {
             if (config.torn) throw Error("torn ink");
             return new Uint8Array(64).fill(255);

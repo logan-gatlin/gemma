@@ -1,4 +1,4 @@
-import { gp, input, instruments, mediaError, node, texture, ui, type Monitor, type Picture, type Tools } from "@gemma/core";
+import { gp, input, instruments, mediaError, node, texture, ui, type Monitor, type Picture, type Tools, setting, string } from "@gemma/core";
 
 const width = 252, height = 124, { min, max } = Math;
 
@@ -47,8 +47,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>
   </svg>`,
-  config: { monitor: "" },
-  view: ["monitor"],
+  settings: { monitor: setting(string(), "") },
   window: { monitor: "monitor" },
   inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},

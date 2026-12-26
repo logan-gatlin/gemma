@@ -1,9 +1,8 @@
-import { any, array, boolean, input, node, number, output, string, ui, union } from "@gemma/core";
-import { chosen, nearest, plate, towards } from "./learn.ts";
+import { any, array, boolean, input, node, number, output, string, ui, union, setting, optional } from "@gemma/core";
+import { chosen, plate, towards } from "./learn.ts";
 import { words } from "./osc-message.ts";
 
-const speeds = { min: 50, max: 4_000_000 };
-const line = (speed: number | null) => speed === null ? null : `Line at ${nearest(speed, speeds)}`;
+const line = (speed: number | null) => speed === null ? null : `Line at ${Math.round(speed)}`;
 const one = union(number(), boolean(), string());
 const spelled = (value: unknown): string => Array.isArray(value) ? value.map(spelled).join(",") : typeof value === "boolean" ? String(Number(value)) : String(value ?? "");
 
@@ -15,10 +14,10 @@ export default node({
   name: "Serial", description: "Talk with an Arduino or another board, line by line",
   tags: ["arduino", "usb", "sensor", "microcontroller", "esp32", "uart", "com port", "baud", "read", "send", "input", "output"],
   drives: true,
-  config: { device: "" },
+  settings: { device: setting(string(), "") },
   inputs: {
-    value: input(array(union(one, array(one))), null, "What to send to the board.", { role: "optional" }),
-    speed: input(number(), 9600, "How fast the two talk, in baud; the board needs the same number."),
+    value: input(optional(array(union(one, array(one)))), null, "What to send to the board."),
+    speed: input(number({ min: 50, max: 4_000_000, step: 1 }), 9600, "How fast the two talk, in baud; the board needs the same number."),
   },
   outputs: { value: output(any(), "The last line that the board sent.") },
   connect({ config, watch, emit }) {
@@ -43,7 +42,7 @@ export default node({
     const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
     return [
       ui.ports(plate(said), { input: "value", output: "value" }),
-      ui.number("speed", { format: "integer", ...speeds }),
+      ui.number("speed"),
       chosen(config.device, "serial", line(ports.speed.value)),
     ];
   },

@@ -1,4 +1,5 @@
-import { vectors, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import type { Numbers, Vector2, Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { contourOf, corners, segments, split, straight, type Contour, type Side } from "@gemma/graphics/knots.ts";
 
 export type Line = Vector3;

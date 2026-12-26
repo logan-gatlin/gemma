@@ -1,4 +1,5 @@
-import { clamp, createSound, filled, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { createSound, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { seconds, viewOf } from "./timeline.ts";
 
 const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = width - 2 * rim, tall = foot - top;
@@ -35,31 +36,29 @@ export default node({
   </svg>`,
   inputs: {
     sound: input(sound(), null, "The sound to repeat."),
-    delay: input(number(), 0.3, "How long until the next repeat, in seconds."),
-    feedback: input(number(), 0.5, "How loud each repeat is next to the one before, from 0 to 1."),
+    delay: input(number({ min: shortest, max: longest, unit: "s" }), 0.3, "How long until the next repeat, in seconds."),
+    feedback: input(number({ min: 0, max: most, unit: "%" }), 0.5, "How loud each repeat is next to the one before, from 0 to 1."),
   },
   outputs: { sound: output(sound(), "The sound with its repeats.") },
   execute({ inputs: { sound, delay, feedback }, connected }) {
     if (!connected.includes("sound") || delay === null || feedback === null) return null;
-    return { sound: createSound("echo", {
-      from: createSound("mix", { from: sound }), time: clamp(delay, shortest, longest), feedback: clamp(feedback, 0, most),
-    }) };
+    return { sound: createSound("echo", { from: createSound("mix", { from: sound }), time: delay, feedback }) };
   },
   actions: {
     move({ start, dx, dy, moved }) {
       if (!filled(start, "delay", "feedback")) return {};
       const view = viewOf(start.delay, 2);
-      return { delay: moved(start.delay, dx, view / span, { min: shortest, max: view }), feedback: moved(start.feedback, -dy, 1 / tall, { min: 0, max: most }) };
+      return { delay: moved(start.delay, dx, view / span, { max: view }), feedback: moved(start.feedback, -dy, 1 / tall) };
     },
   },
   display(context) {
     const { ports } = context, { delay, feedback } = instruments.samples(context, ["delay", "feedback"]);
     const free = !(ports.delay.connected && ports.feedback.connected);
-    const face = scope(delay === null ? null : clamp(delay, shortest, longest), feedback === null ? null : clamp(feedback, 0, most), free, ports.sound.value !== null);
+    const face = scope(delay, feedback, free, ports.sound.value !== null);
     return [
       instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("move"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("delay", { format: "duration", min: shortest, max: longest }),
-      ui.number("feedback", { format: "percentage", min: 0, max: most }),
+      ui.number("delay"),
+      ui.number("feedback"),
     ];
   },
 });

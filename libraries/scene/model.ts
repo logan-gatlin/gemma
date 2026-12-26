@@ -1,13 +1,13 @@
-import { array, endings, gp, input, instruments, mediaError, mesh, node, optional, output, plural, string, struct, ui, vector, vectors, type Kind, type Mesh, type Vector2, type Vector3 } from "@gemma/core";
+import { array, gp, input, instruments, mediaError, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Vector2, type Vector3, address } from "@gemma/core";
+import { plural, vectors } from "@gemma/core/internal.ts";
 import { readModel, stampOf } from "./model-file.ts";
-import { angles, home, lookAround, orbit, scaleBar } from "./orbit.ts";
+import { lookAround, orbit, scaleBar, viewSetting } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
 import { rigShape } from "./rig.ts";
 import { materialShape, placement } from "./shapes.ts";
 import type { Solid } from "./model-plain.ts";
 
 const { max } = Math, { minus } = vectors, pane = { width: 290, height: 254, rim: 24 }, { width, height } = pane;
-const kinds = { filters: [["3D files", endings.Models]] as const };
 const part = struct({ name: string(), geometry: mesh({ position: vector(3), normal: vector(3) }), placement: optional(placement), material: optional(materialShape), rig: optional(rigShape) }, "object") as Kind<Solid & { readonly geometry: Mesh }>;
 
 export default node({
@@ -24,10 +24,8 @@ export default node({
     state: { readonly files: readonly (readonly [path: string, stamp: string])[]; readonly lacks: readonly unknown[] };
     report: { readonly lacks: readonly unknown[]; readonly parts: number; readonly moves: number; readonly triangles: number };
   },
-  config: { view: home },
-  view: ["view"],
-  validate: { view: angles },
-  inputs: { file: input(string(), "", "The path of the 3D file.") },
+  settings: { view: viewSetting },
+  inputs: { file: input(address("model/*"), "", "The path of the 3D file.") },
   outputs: { objects: output(array(part), "The parts of the file, each with its place and material.") },
   async execute({ inputs: { file }, previous, again, changed, signal, watchFile, saveState, report }) {
     if (!file?.trim()) return null;
@@ -63,7 +61,7 @@ export default node({
     if (seen) panel.onDrag(ui.action("look"), { follows: true });
     return [
       ui.ports(ui.fixed(width, height, panel), { output: "objects" }),
-      ui.textLine("file", { press: ui.file("file", kinds) }),
+      ui.textLine("file"),
     ];
   },
 });

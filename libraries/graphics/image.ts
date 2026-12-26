@@ -1,12 +1,11 @@
-import { createTexture, endings, input, instruments, node, output, string, texture, ui, type Format } from "@gemma/core";
+import { createTexture, input, instruments, node, output, texture, ui, type Format, address } from "@gemma/core";
 import { readImage } from "./image-file.ts";
 
 const height = 148;
-const kinds = { filters: [["Images", endings.Images]] } as const;
 
 export default node({
   name: "Image",
-  inputs: { file: input(string(), "", "The path of the picture.") },
+  inputs: { file: input(address("image/*"), "", "The path of the picture.") },
   types: {} as { report: { readonly brightest: number } },
   restart: ["file"],
   outputs: { image: output(texture(), "The picture in the file.") },
@@ -23,7 +22,7 @@ export default node({
         width: 212, height, sized: true,
         paint: p => above && p.text(`Up to ${brightest < 10 ? brightest.toFixed(1) : Math.round(brightest)} × white`, 10, height - 7.5, instruments.amber, 11, "start"),
       }), {}, { image: height / 2 }),
-      ui.textLine("file", { press: ui.file("file", kinds) }),
+      ui.textLine("file"),
     ];
   },
 

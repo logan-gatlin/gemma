@@ -1,9 +1,10 @@
-import { array, clamp, input, instruments, node, number, plural, ui, union } from "@gemma/core";
+import { array, input, instruments, node, number, ui, union } from "@gemma/core";
+import { clamp, plural } from "@gemma/core/internal.ts";
 import { host, sender, sendTo } from "./network.ts";
 
 const { amber, low } = instruments;
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
-const universes = { min: 0, max: 32767 }, port = 6454, room = 512, pace = 25, again = 800;
+const port = 6454, room = 512, pace = 25, again = 800;
 
 function packets(levels: readonly number[], universe: number, sequence: number) {
   return Array.from({ length: Math.ceil(levels.length / room) }, (_, i) => {
@@ -30,7 +31,7 @@ export default node({
   inputs: {
     levels: input(array(union(number(), array(number()))), null, "How bright each channel is, from 0 to 1."),
     sendTo: host("The network address of the lamp or its control box."),
-    universe: input(number(), 0, "Which group of 512 channels to set, counted from 0."),
+    universe: input(number({ min: 0, max: 32767, step: 1 }), 0, "Which group of 512 channels to set, counted from 0."),
   },
   outputs: {},
   connect(node) {
@@ -49,7 +50,7 @@ export default node({
     node.signal.addEventListener("abort", () => clearTimeout(timer));
     return async ({ inputs: { levels, sendTo: host, universe } }) => {
       if (levels === null || host === null || universe === null) return;
-      frame = { levels: levels.flat(), host, universe: clamp(Math.round(universe), universes.min, universes.max) };
+      frame = { levels: levels.flat(), host, universe: Math.round(universe) };
       const wait = due - performance.now();
       if (wait > 0) later(wait);
       else await show();
@@ -79,7 +80,7 @@ export default node({
     return [
       ui.ports(ui.fixed(width, height, board), { input: "levels" }),
       sendTo(ports.sendTo.value),
-      ui.number("universe", { format: "integer", ...universes }),
+      ui.number("universe"),
     ];
   },
 });

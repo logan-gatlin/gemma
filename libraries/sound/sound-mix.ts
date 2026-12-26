@@ -1,4 +1,5 @@
-import { array, clamp, createSound, instruments, literal, node, output, sound, ui, union, variadic, type Heard, type Press, type Table } from "@gemma/core";
+import { array, createSound, instruments, literal, node, output, sound, ui, union, type Heard, type Kind, type Press, type Table, setting, any, input, optional } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { loudness } from "./analysis.ts";
 import { lamps } from "./meter.ts";
 
@@ -30,17 +31,18 @@ export default node({
     <path d="M4 2v14M9 2v14M14 2v14"/><path d="M2.4 11h3.2M7.4 5.5h3.2M12.4 9h3.2" stroke-width="3"/>
   </svg>`,
   types: {} as { report: Table<number>; data: { fade: string } },
-  config: { levels: {} as Table<number> },
-  validate: { levels(levels: Table<number>) { if (!Object.values(levels).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } },
-  inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to mix in.") },
-  outputs: { sound: output(sound(), "All sounds together.") },
+  settings: {
+    levels: setting(any() as Kind<Table<number>>, {}, "", { check(levels) { if (!Object.values(levels).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } }),
+  },
+  inputs: { sound: () => input(optional(array(union(sound(), literal(null)))), null, "A sound to mix in.") },
+  outputs: { mixed: output(sound(), "All sounds together.") },
   execute({ inputs, names, config: { levels }, listen, report }) {
     const channels = inputs.sound.map((value, i) => {
-      const name = names.sound[i], from = (value ?? []).filter(sound => sound !== null);
+      const name = names.sound[i], from = (value ?? []).filter(sound => sound != null);
       return { name, played: from.length > 0, sound: createSound("mix", { from, levels: from.map(() => levels[name] ?? 1) }) };
     });
     report(Object.fromEntries(channels.filter(({ played }) => played).map(({ name, sound }) => [name, peak(listen(sound))])));
-    return channels.some(({ played }) => played) ? { sound: createSound("mix", { from: channels.map(({ sound }) => sound) }) } : null;
+    return channels.some(({ played }) => played) ? { mixed: createSound("mix", { from: channels.map(({ sound }) => sound) }) } : null;
   },
   actions: {
     fade({ start: { levels }, connected, data: name, dx, moved }) {
@@ -53,6 +55,6 @@ export default node({
   display({ ports, report, config: { levels } }) {
     const rows = ports.sound.map(({ name }) =>
       ui.ports(strip(levels[name] ?? 1, report?.[name] ?? 0, ui.action("fade", name)), { input: name }));
-    return [ui.ports(ui.column([...rows, ui.ports(strip(undefined, 0), { input: "sound" })], { gap: "joined" }), { output: "sound" })];
+    return [ui.ports(ui.column([...rows, ui.ports(strip(undefined, 0), { input: "sound" })], { gap: "joined" }), { output: "mixed" })];
   },
 });

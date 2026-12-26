@@ -24,8 +24,8 @@ export default {
   description: "How far a ball flies when nothing slows it down",
   accent: "#ffb45f",
   inputs: {
-    angle: input(number(), 45, "How steep it flies off, in degrees."),
-    speed: input(number(), 20, "How fast it flies off, in meters a second."),
+    angle: input(number({ unit: "°" }), 45, "How steep it flies off, in degrees."),
+    speed: input(number({ span: [0, 22], unit: "m/s" }), 20, "How fast it flies off."),
   },
   outputs: { distance: output(number(), "How far it comes down again, in meters.") },
   execute({ inputs: { angle, speed } }) {
@@ -37,10 +37,10 @@ export default {
     const { ports, outputs } = context;
     return [
       ui.ports(plot(ports.angle.value, ports.speed.value), { output: "distance" }),
-      ui.ports(instruments.encoder(context, "angle", { unit: "°", min: 0, max: 90, step: 1 }), {
+      ui.ports(instruments.encoder(context, "angle", { min: 0, max: 90, step: 1 }), {
         input: "angle",
       }),
-      ui.number("speed", { unit: "m/s", min: 0, max: 22, step: 0.5, span: [0, 22] }),
+      ui.number("speed", { min: 0, max: 22, step: 0.5 }),
       ui.readout(outputs.distance, { unit: "m" }),
     ];
   },

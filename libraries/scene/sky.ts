@@ -1,4 +1,5 @@
-import { memo, type Picture } from "@gemma/core";
+import type { Picture } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { compute } from "@gemma/graphics/pass.ts";
 
 const cell = [128, 64], steps = [0.25, 0.4, 0.6, 0.8, 1], count = steps.length, sharp = steps[0] / 2;

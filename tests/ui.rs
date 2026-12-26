@@ -37,8 +37,8 @@ fn arrived(
 async fn nested_elements_share_the_validation_of_ports_and_actions() {
     let mut engine = editor();
     engine.register("bad",r#"
-        export default {
-          inputs:{a:number()}, outputs:{v:number()}, config:{bad:0,flag:true},
+        export default { settings: { bad: setting(number({ unit: "%" }), 0), flag: setting(boolean(), true) },
+          inputs: { a:number() }, outputs:{v:number()},
           execute:() => ({v:3}),
           display(context) {
             const field = gp.text("a");
@@ -49,7 +49,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 4: field.ports({}); break;
               case 5: field.onPress(ui.action("unknown")); break;
               case 6: field.onPress(ui.flip("bad")); break;
-              case 7: field.onDrag(ui.slide("bad",{min:3,max:2})); break;
+              case 7: field.onDrag(ui.slide("bad",{min:3,max:3})); break;
               case 8: return [ui.fixed(0,12,field)];
               case 9: return [ui.readout({ input: "missing" })];
               case 10: field.onPress(ui.hold("flag")).onDrag(ui.slide("bad")); break;
@@ -67,10 +67,10 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
               case 22: gp.linear("red","green",Infinity); break;
               case 23: return [ui.row([], {gap:"tiny"})];
               case 24: return [ui.row("gone")];
-              case 25: return [ui.select("bad", {action:"unknown"})];
-              case 26: return [ui.select("bad", {options:[]})];
+              case 25: return [ui.select("bad", {options:["a"], action:"unknown"})];
+              case 26: return [ui.select("bad")];
               case 27: return [ui.number("bad", {format:"gone"})];
-              case 28: return [ui.number("bad", {format:"percentage",step:1})];
+              case 28: return [ui.number("bad", { format:"integer", step:0.5 })];
               case 29: field.onPress(ui.again()); break;
               case 30: field.edit("bad").onPress(ui.flip("flag")); break;
               case 31: field.edit("gone"); break;
@@ -112,7 +112,7 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "unknown action",
         "list of choices",
         "Unknown number format",
-        "its own step",
+        "a whole step",
         "only an async execute",
         "a drag or typing",
         "unknown setting",
@@ -153,8 +153,8 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
         .await
         .unwrap();
     engine.register("pad",r#"
-        export default {
-          inputs:{level:input(number(),0.1), tint:input(vector(3),[0,0.2,0])}, config:{count:0},
+        export default { settings: { count: setting(number(), 0) },
+          inputs: { level:input(number(),0.1), tint:input(vector(3),[0,0.2,0]) },
           actions:{
             move(event) {
               if(!Object.isFrozen(event) || !Object.isFrozen(event.config.tint)) throw Error("mutable input");
@@ -163,7 +163,7 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
             invalid:()=>({unknown:1}),
             async later(){return {count:5}},
           },
-          display:[ui.field(gp.text("Move").onDrag(ui.action("move"))), ui.field(gp.text("Go").onPress(ui.action("move", {by:2})))]
+          display: () => [ui.field(gp.text("Move").onDrag(ui.action("move"))), ui.field(gp.text("Go").onPress(ui.action("move", {by:2})))]
         }"#).await.unwrap();
     let graph = serde_json::from_value(json!({"nodes":{
         "src":{"kind":"source"},
@@ -200,7 +200,16 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             "cells",
             r#"
         export default {
-          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[], turns:2, size:null },
+          settings: {
+            title: setting(string(), "Old"),
+            words: setting(array(string()), ["one","two"]),
+            amounts: setting(array(number()), [1.5,0.25]),
+            ink: setting(array(number()), [0,0,0]),
+            tint: setting(any()),
+            tints: setting(array(any()), []),
+            turns: setting(number(), 2),
+            size: setting(any()),
+          },
           actions:{ fill:({path, text}) => ({ words:[text, typeof path[0], String(path[0] + 1)] }) },
           display:({config:{title, words, amounts}}) => [ui.field(gp.row().children([
             gp.text(title).edit("title"),
@@ -277,6 +286,49 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
 }
 
 #[tokio::test]
+async fn a_card_without_a_face_pulls_by_the_step_and_lists_what_an_address_names() {
+    let mut engine = editor();
+    engine
+        .register(
+            "plain",
+            r#"
+        export default {
+          settings: {
+            share: setting(number({ unit: "%", step: 0.1 }), 0.24),
+            pause: setting(number({ unit: "s", step: 0.5 }), 1),
+            hears: setting(address("midi:"), ""),
+            plays: setting(address("midi:", { save: true }), ""),
+            takes: setting(address(".json, image/*", { save: true }), ""),
+          },
+        }"#,
+        )
+        .await
+        .unwrap();
+    let mut live = engine.live(&single("plain")).unwrap();
+    let card = look(&mut live, &["n".into()], None).displays["n"].clone();
+    let mut act = |i: usize, more: Value| {
+        let edit = &card["widgets"][i]["root"]["edit"];
+        let mut event =
+            json!({"begin":true,"binding":edit["binding"],"path":"","rules":edit["rules"]});
+        let event = event.as_object_mut().unwrap();
+        event.extend(more.as_object().unwrap().clone());
+        json!(live.ui_action("n", "$gemma.edit", &json!(event)).unwrap())
+    };
+    for (i, pixels, text, pulled, typed) in [
+        (0, 4., "33.3", json!({"share":0.4}), json!({"share":0.333})),
+        (1, 3., "1.3 s", json!({"pause":2}), json!({"pause":1.3})),
+    ] {
+        let pull = json!({"gesture":"drag","room":100,"pixels":pixels});
+        assert_eq!(act(i, pull), pulled);
+        assert_eq!(act(i, json!({"gesture":"type","text":text})), typed);
+    }
+    let said = [2, 3, 4].map(|i| card["widgets"][i].to_string());
+    assert!(said[0].contains(r#""of":"midiInput""#), "{}", said[0]);
+    assert!(said[1].contains(r#""of":"midi""#), "{}", said[1]);
+    assert!(said[2].contains(r#""endings":["json","#), "{}", said[2]);
+}
+
+#[tokio::test]
 async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
     let mut engine = editor();
     let toolkit = |heading: &str| {
@@ -293,7 +345,7 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
         export default {
           outputs:{n:number(),seconds:number()},
           execute:()=>({n:++executions,seconds:performance.now() / 1000}),
-          display:[ui.readout(5,{format:"heading"}),ui.readout({ output: "n" }),ui.readout({ output: "seconds" }, {label:"Time"})]
+          display: () => [ui.readout(5,{format:"heading"}),ui.readout({ output: "n" }),ui.readout({ output: "seconds" }, {label:"Time"})]
         }"#,
         )
         .await
@@ -327,10 +379,10 @@ async fn replacing_the_toolkit_keeps_the_clock_plot_and_running_module() {
 async fn a_row_of_keys_is_built_once_while_the_rest_of_its_face_changes() {
     let mut engine = editor();
     let source = r#"export default {
-        config: {shape: "Sine"}, outputs: {now: number()},
+        settings: { shape: setting(choice("Sine", "Square"), "Sine") }, outputs: {now: number()},
         execute: () => ({now: performance.now()}),
         display: ({outputs}) => [
-            ui.select("shape", {options: ["Sine", "Square"]}),
+            ui.select("shape"),
             ui.readout(outputs.now), ui.readout(outputs.now, {format: "built"}),
         ],
     }"#;
@@ -355,7 +407,8 @@ async fn a_row_of_keys_is_built_once_while_the_rest_of_its_face_changes() {
 #[tokio::test]
 async fn a_short_list_and_a_record_stay_the_same_objects_while_nothing_in_them_changes() {
     let mut engine = editor();
-    let source = r#"import { memo } from "@gemma/core";
+    let source = r#"import { number, struct, array } from "@gemma/core";
+    import { memo } from "@gemma/core/internal.ts";
     let made = 0;
     const known = memo(() => ++made);
     export default {
@@ -410,9 +463,9 @@ async fn automatic_anchors_respect_explicit_placement() {
             "panel",
             r#"
         export default {
-          inputs:{level:input(number(),0), tint:input(vector(3),[0,0,0]), term:variadic(number())},
+          inputs: { level:input(number(),0), tint:input(vector(3),[0,0,0]), term:() => input(optional(number()), null) },
           outputs:{level:number(), signal:number()},
-          display:[
+          display: () => [
             ui.fixed(200,120,gp.div().children([
               gp.text("Level").onDrag(ui.slide("level")),
               gp.text("Tint").ports({input:"tint"}),
@@ -459,7 +512,7 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
         )
         .await
         .unwrap();
-    let wrong = "export default { display: () => [ui.number('n', { step: 0 })] };";
+    let wrong = "export default { settings: { n: setting(number(), 0) }, display: () => [ui.number('n', { min: 3, max: 2 })] };";
     engine.register("wrong", wrong).await.unwrap();
     let mut live = engine.live(&single("wrong")).unwrap();
     let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
@@ -564,7 +617,7 @@ async fn isolated_previews_preserve_media() {
     let listed = "export default {
         outputs: { image: texture() },
         execute: () => ({ image: createTexture({ width: 1, height: 1 }, [255, 0, 0, 255]) }),
-        display: [ui.readout({ output: 'image' })],
+        display: () => [ui.readout({ output: 'image' })],
     }";
     engine.register("listed", listed).await.unwrap();
     let graph = json!({"nodes":{"n":{"kind":"media"},"listed":{"kind":"listed"}}});
@@ -606,7 +659,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         const digest = (read, look = readBuffer) => [["color"], ["gray", "r8"], ["depth", "r32f"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
             .map(([port, attribute]) => Bun.hash(look(read(port), attribute))).join();
         export default {
-            config: { seed: 0, stop: "" }, outputs: { ...outputs, digest: string() },
+            settings: { seed: setting(number(), 0), stop: setting(string(), "") }, outputs: { ...outputs, digest: string() },
             EXECUTE({ config }) {
                 if (config.stop === "simulation") process.exit(1);
                 const media = make(config.seed);
@@ -661,7 +714,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
 async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
     let mut engine = editor();
     let source = r#"export default {
-        config: { seed: 0 }, outputs: { list: array(texture(), 3) },
+        settings: { seed: setting(number(), 0) }, outputs: { list: array(texture(), 3) },
         execute: ({ config }) => ({ list: [0, 1, 2].map(i => createTexture({ width: 1, height: 1 }, () => {
             if (i === 1) throw Error("torn");
             return new Uint8Array([config.seed, i, 7, 255]);
@@ -727,7 +780,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
     let source = r#"const color = [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255], gray = [0,7,128,255];
     const fourTimes = (pixels, wide) => [0, 1, 0, 1].flatMap(row => [0, 1, 0, 1].flatMap(column => pixels.slice(wide * (2 * row + column)).slice(0, wide)));
     export default {
-        config: { read: false }, outputs: Object.fromEntries(["color", "colors", "gray", "grays", "number", "vector"].map(name => [name, texture()])),
+        settings: { read: setting(boolean(), false) }, outputs: Object.fromEntries(["color", "colors", "gray", "grays", "number", "vector"].map(name => [name, texture()])),
         execute: () => ({
             color: createTexture({ width: 2, height: 2 }, color),
             colors: createTexture({ width: 4, height: 4 }, fourTimes(color, 4)),
@@ -831,7 +884,7 @@ async fn a_face_that_read_something_gets_it_at_once_from_then_on() {
         let source = format!(
             "let runs = 0;
             export default {{
-                config: {{ n: 0 }}, outputs: {{ port: {port} }},
+                settings: {{ n: setting(number(), 0) }}, outputs: {{ port: {port} }},
                 execute: ({{ config: {{ n }} }}) => ({{ port: {given} }}),
                 display({{ outputs }}) {{ runs++; return [ui.field(gp.text({read} + ' in run ' + runs))]; }},
             }}"
@@ -917,7 +970,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         (
             "card",
             r#"export default {
-                everyTick: true, config: { at: 0 },
+                everyTick: true, settings: { at: setting(number(), 0) },
                 inputs: { list: array(texture()), n: input(number(), 0) }, outputs: { tries: number() },
                 execute: () => ({ tries }),
                 display: ({ config, ports }) => [ui.field(gp.text(glance(ports.list.value[config.at]).data.join()))],
@@ -925,7 +978,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         ),
         (
             "number",
-            "export default { config: { value: 0 }, outputs: { value: number() }, execute: ({ config }) => ({ value: config.value }) }",
+            "export default { settings: { value: setting(number(), 0) }, outputs: { value: number() }, execute: ({ config }) => ({ value: config.value }) }",
         ),
     ] {
         engine.register(kind, source).await.unwrap();
@@ -964,7 +1017,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let budget = Duration::from_millis(100);
     let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), budget).unwrap();
     let ink = r#"export default {
-        config: { slow: true }, outputs: { image: texture() },
+        settings: { slow: setting(boolean(), true) }, outputs: { image: texture() },
         execute({ config: { slow } }) {
             const tick = Math.round(performance.now());
             return { image: createTexture({ width: 1, height: 1 }, () => {
@@ -1092,7 +1145,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         .register(
             "gauge",
             r##"export default {
-                remembers:true, everyTick:true, config:{rate:1, die:false, quit:false},
+                remembers:true, everyTick:true, settings: { rate: setting(number(), 1), die: setting(boolean(), false), quit: setting(boolean(), false) },
                 outputs:{level:number(), picture:texture(), note:string(), rows:any(), page:string()},
                 execute({config, previous}) {
                     if (config.die) process.exit(1);
@@ -1124,7 +1177,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
     let face = "export default {display: () => [ui.field(gp.text(String(performance.now())))]}";
     engine.register("face", face).await.unwrap();
     let lever =
-        "export default {config:{on:false}, outputs:{on:boolean()}, execute: ({config}) => config,
+        "export default {settings: { on: setting(boolean(), false) }, outputs:{on:boolean()}, execute: ({config}) => config,
         display: ({config}) => [ui.field(gp.text(String(config.on)))]}";
     engine.register("lever", lever).await.unwrap();
     engine
@@ -1464,7 +1517,7 @@ async fn a_hand_moves_by_round_steps_and_lets_go_of_what_it_no_longer_names() {
         .register(
             "hand",
             r#"export default {
-                config: { a: 0, b: 0 },
+                settings: { a: setting(number(), 0), b: setting(number(), 0) },
                 actions: {
                     pull: ({ dx, moved, data: [from, by, limits] }) => ({ a: moved(from, dx, by, limits) }),
                     turn: ({ dx, turned, data }) => ({ a: turned(dx, data) }),
@@ -1517,8 +1570,8 @@ async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
     engine
         .register(
             "pad",
-            r#"export default {
-                inputs: { level: input(number(), 5), free: input(number(), 7) }, config: { seen: [] },
+            r#"export default { settings: { seen: setting(array(any()), []) },
+                inputs: { level: input(number(), 5), free: input(number(), 7) },
                 actions: { move: ({ from, start, inputs, x }) => ({ seen: [from, start.level, inputs.level, start.free, x] }) },
             }"#,
         )
@@ -1548,48 +1601,14 @@ async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
 }
 
 #[tokio::test]
-async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() {
+async fn a_setting_that_only_the_card_reads_runs_nothing() {
     let mut engine = editor();
-    for (view, inputs) in [
-        ("other", ""),
-        ("size", "inputs: { size: input(number(), 1) },"),
-    ] {
-        let source = format!("export default {{ {inputs} view: ['{view}'] }}");
-        let error = engine.register("wrong", source).await.unwrap_err();
-        assert!(error.to_string().contains(view), "{error}");
-    }
-    let given = gemma::Values::new;
-    for (i, reads) in [
-        "execute: ({ config }) => ({ a: config.angle })",
-        "everyTick: true, execute: ({ config: { angle } }) => ({ a: angle })",
-        "inputs: ({ config }) => ({ b: input(number(), config.angle) })",
-        "outputs: ({ config }) => ({ a: config.angle ? number() : string() })",
-        "labels: ({ config }) => ({ title: String(config.angle) })",
-        "inputs: { b: input(number(), 0) }, when: { b: ({ config }) => config.angle > 0 }",
-    ]
-    .into_iter()
-    .enumerate()
-    {
-        let kind = format!("reads {i}");
-        let source = format!(
-            "export default {{ config: {{ angle: 10 }}, view: ['angle'], outputs: {{ a: number() }}, execute: () => ({{ a: 1 }}), {reads} }}"
-        );
-        let error = match engine.register(&kind, source).await {
-            Ok(()) => engine.execute(&kind, &given(), &given()).unwrap_err(),
-            Err(error) => error,
-        };
-        let words = "config.angle: only the face of the node and its actions can read";
-        assert!(error.to_string().contains(words), "{reads}: {error}");
-    }
     let source = r#"
         let runs = 0;
-        const sees = ({ config }) => String(Object.keys({ ...config }).includes("angle"));
         export default {
-            config: { size: 2, angle: 10 }, view: ["angle"], validate: { angle(n) { if (n >= 100) throw "Too far"; } },
-            inputs: context => ({ [sees(context)]: input(number(), 0) }),
-            outputs: context => ({ runs: number(), [sees(context)]: string() }),
-            labels: context => ({ title: sees(context) }),
-            execute: context => ({ runs: ++runs, false: sees(context) }),
+            settings: { size: setting(number(), 2), angle: setting(number(), 10) },
+            outputs: { runs: number() },
+            execute: ({ config }) => ({ runs: config.size && ++runs }),
             actions: { turn: ({ start, config, dx }) => ({ angle: start.angle + dx, size: config.angle }) },
             display: ({ config, outputs }) => [ui.field(gp.text(`${config.size} at ${config.angle}, run ${outputs.runs}`))],
         }"#;
@@ -1603,42 +1622,30 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
         let card = live.prepare_preview(&ids, None, false, None)(&mut painter).unwrap();
         let card = card.displays["n"].to_string();
         assert!(card.contains(words), "{words}: {card}");
-        assert!(json!(live.refresh(&ids).unwrap()).is_boolean());
     };
-    let angle = |angle: i64| gemma::Values::from([("angle".into(), json!(angle))]);
     shows(&mut live, "2 at 10, run 1");
-    let spec = live.interfaces()["n"].clone();
-    assert!(spec.inputs.keys().eq(["false"]) && spec.outputs.keys().eq(["runs", "false"]));
-    assert_eq!(spec.labels.title.as_deref(), Some("false"));
-    assert_eq!(spec.config["angle"], 10);
-
-    assert!(live.look(&graph.nodes[0], &angle(20)).unwrap());
-    assert_eq!(live.interfaces()["n"].config["angle"], 20);
+    let mut set = |live: &mut gemma::LiveGraph, name: &str, value: i64| {
+        graph.nodes[0].config.insert(name.into(), json!(value));
+        live.update(&graph).unwrap();
+    };
+    set(&mut live, "angle", 20);
     shows(&mut live, "2 at 20, run 1");
     let turn = |live: &mut gemma::LiveGraph, dx: i64| {
         let event = json!({"gesture":"drag","dx":dx,"dy":0,"begin":dx == 0});
         live.ui_action("n", "turn", &event).unwrap()
     };
     turn(&mut live, 0);
-    assert!(live.look(&graph.nodes[0], &angle(22)).unwrap());
-    let turned = turn(&mut live, 5);
-    assert_eq!(json!(turned), json!({"angle":25,"size":22}));
-    assert!(live.look(&graph.nodes[0], &angle(200)).is_err());
-    assert!(!live.look(&graph.nodes[0], &turned).unwrap());
-
-    graph.nodes[0].config = angle(30).into();
-    live.update(&graph).unwrap();
-    shows(&mut live, "2 at 30, run 1");
-    graph.nodes[0].config.insert("size".into(), json!(3));
-    live.update(&graph).unwrap();
-    shows(&mut live, "3 at 30, run 2");
+    set(&mut live, "angle", 22);
+    assert_eq!(json!(turn(&mut live, 5)), json!({"angle":25,"size":22}));
+    set(&mut live, "size", 3);
+    shows(&mut live, "3 at 22, run 2");
 }
 
 #[tokio::test]
 async fn controls_held_at_once_keep_what_the_others_did() {
     let mut engine = editor();
     let source = r#"export default {
-        config: { levels: {}, turned: [0, 0] },
+        settings: { levels: setting(any(), {}), turned: setting(array(number()), [0, 0]) },
         actions: {
             fade: ({ start: { levels }, data, dx }) => ({ levels: { ...levels, [data]: (levels[data] ?? 1) + dx } }),
             turn: ({ start: { turned }, data, dx }) => ({ turned: turned.map((n, i) => n + (i === data ? dx : dx / 2)) }),
@@ -1682,8 +1689,8 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     engine
         .register(
             "list",
-            r#"export default {
-                inputs: { points: input(array(vector(2)), [[10, 20], [30, 40]]) }, config: { at: 1 },
+            r#"export default { settings: { at: setting(number(), 1) },
+                inputs: { points: input(array(vector(2)), [[10, 20], [30, 40]]) },
                 display: ({ config }) => [ui.number("points", { path: [config.at, 0], label: "X" })],
             }"#,
         )
@@ -1827,7 +1834,7 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
     engine
         .register(
             "list",
-            "export default {config:{value:[0]},outputs:({config})=>({value:array(number(), config.value.length)}),execute:({config})=>({value:config.value})}",
+            "export default {settings: { value: setting(array(number()), [0]) },outputs: ({ value }) => ({value:array(number(), value.length)}),execute:({config})=>({value:config.value})}",
         )
         .await
         .unwrap();
@@ -1862,7 +1869,7 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
         .register(
             "timer",
             r#"export default {
-        config:{time:1},display:[ui.number("time",{format:"duration",min:0.00001})]
+        settings: { time: setting(number({ unit: "s" }), 1) },display: () => [ui.number("time",{ min:0.00001 })]
     }"#,
         )
         .await
@@ -1917,7 +1924,10 @@ async fn times_are_read_in_every_form_and_come_back_exact() {
 async fn a_dragged_number_lands_on_round_values() {
     let mut engine = editor();
     engine
-        .register("n", "export default { config:{x:-1} }")
+        .register(
+            "n",
+            "export default { settings: { x: setting(number(), -1) }, }",
+        )
         .await
         .unwrap();
     let mut live = engine.live(&single("n")).unwrap();
@@ -1962,7 +1972,7 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
         .register(
             "gain",
             r#"export default {
-        config:{level:2},display:({config})=>[ui.number("level",{format:"gain"}),ui.readout(config.level,{format:"gain"})]
+        settings: { level: setting(number(), 2) },display:({config})=>[ui.number("level",{format:"gain"}),ui.readout(config.level,{format:"gain"})]
     }"#,
         )
         .await
@@ -2001,14 +2011,29 @@ async fn number_profiles_reload_in_the_presenter_and_live_editor() {
 #[tokio::test]
 async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
     let mut engine = editor();
-    engine.register("fields", r#"export default {
-      config:{level:1.23456789012345,ratio:0.29,time:0.000001,count:32,big:1e120,tiny:-1e-110,items:[0.123456789],sum:0.1+0.2},
-      display:[
-        ui.number("level"), ui.number("ratio",{format:"percentage"}),
-        ui.number("time",{format:"duration"}), ui.number("count",{format:"integer",span:[0,50]}),
+    engine
+        .register(
+            "fields",
+            r#"export default {
+      settings: {
+        level: setting(number(), 1.23456789012345),
+        ratio: setting(number({ unit: "%" }), 0.29),
+        time: setting(number({ unit: "s" }), 0.000001),
+        count: setting(number({ step: 1, span: [0,50] }), 32),
+        big: setting(number(), 1e120),
+        tiny: setting(number(), -1e-110),
+        items: setting(array(number()), [0.123456789]),
+        sum: setting(number(), 0.1+0.2),
+      },
+      display: () => [
+        ui.number("level"), ui.number("ratio"),
+        ui.number("time"), ui.number("count"),
         ui.number("big"), ui.number("tiny"), ui.number("items",{path:[0]}), ui.number("sum")
       ]
-    }"#).await.unwrap();
+    }"#,
+        )
+        .await
+        .unwrap();
     let mut live = engine.live(&single("fields")).unwrap();
     let frame = look(&mut live, &["n".into()], None);
     let d = &frame.displays["n"];
@@ -2036,7 +2061,7 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
 #[tokio::test]
 async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let ink = r#"export default {
-        config: { torn: true }, outputs: { image: texture() },
+        settings: { torn: setting(boolean(), true) }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
             if (config.torn) throw Error("torn ink");
             return new Uint8Array([1, 2, 3, 4]);
@@ -2045,7 +2070,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let card = |extra: &str, body: &str| {
         format!(
             r#"export default {{ {extra}
-                config: {{ gain: 1 }}, inputs: {{ image: texture() }},
+                settings: {{ gain: setting(number(), 1) }}, inputs: {{ image: texture() }},
                 display({{ ports }}) {{
                     const image = ports.image.value, tell = () => mediaError(image)?.split("\n")[0] ?? glance(image).data.join();
                     {body}
@@ -2133,7 +2158,7 @@ async fn a_card_holds_any_number_of_jacks_on_one_widget() {
             "bank",
             r#"
         export default {
-          inputs: { list: variadic(number()) },
+          inputs: { list: () => input(optional(number()), null) },
           display: ({ ports }) => [ports.list.reduce((part, { name }) => ui.ports(part, { input: name }), ui.field(gp.text("Bank")))],
         }
     "#,

@@ -71,7 +71,7 @@ pub(super) fn legends(
         let names = ports
             .keys()
             .map(|name| single_line(spec.label(input, name)).trim().to_owned());
-        let more = spec.variadic.keys().filter(|_| input).map(|name| {
+        let more = spec.groups.keys().filter(|_| input).map(|name| {
             let label = spec.label(true, name);
             let mut letters = label.chars();
             let first = letters.next().into_iter().flat_map(char::to_lowercase);
@@ -116,12 +116,11 @@ pub(super) fn feet(legends: &[Legend]) -> [Vec<f32>; 2] {
 
 impl CardLayout {
     pub fn rail(&self, input: bool) -> f32 {
-        let ports = if input {
-            &self.ports.inputs
+        if self.ports.is_bare(input) {
+            BARE_RAIL
         } else {
-            &self.ports.outputs
-        };
-        if ports.is_empty() { BARE_RAIL } else { RAIL }
+            RAIL
+        }
     }
 
     pub fn inner(&self, input: bool) -> Pixels {

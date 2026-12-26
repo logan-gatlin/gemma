@@ -22,6 +22,7 @@ export interface Drawing {
   image(picture: Picture, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number }): void;
 }
 
+export type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial";
 export interface Press { readonly type: string }
 export interface Named extends Press { readonly type: "action"; readonly name: string }
 export type Look = (look: Box) => Box;
@@ -126,10 +127,10 @@ export interface Widgets {
   learn(name: string, wish?: { readonly part?: string; readonly device?: string }): Press;
   window(name: string, monitor: string): Press;
   sign(name: string, options?: { readonly top?: number }): Box;
-  device(name: string, kind?: "sound" | "microphone" | "camera" | "midi" | "serial"): Press;
+  device(name: string, kind?: Outlet): Press;
   file(name: string, options?: { readonly filters?: readonly (readonly [string, readonly string[]])[] }): Press;
   folder(name: string): Press;
-  target(name: string, endings: readonly string[]): Press;
+  target(name: string, endings?: readonly string[]): Press;
   remove(input: string): Press;
   slide(name: string, rules?: Limits): Press;
   scrub(name: string, rules?: Limits): Press;
@@ -138,7 +139,7 @@ export interface Widgets {
   step(name: string, values: readonly number[], by: 1 | -1, from?: number): Press;
   number(name: string, options: Field & Size): Slot;
   number(name: string, options?: Field): Part;
-  vector(name: string, labels: readonly string[], options?: Omit<Field, "from"> & { readonly from?: readonly number[]; readonly used?: number }): Part;
+  vector(name: string, labels?: readonly string[], options?: Omit<Field, "from"> & { readonly from?: readonly number[]; readonly used?: number }): Part;
   readout(value: unknown, options: Field & Size & { readonly key?: string }): Slot;
   readout(value: unknown, options?: Field & { readonly key?: string }): Part;
   select(name: string, options?: Pane & Choices & { readonly groups?: readonly Choices[]; readonly from?: Literal; readonly action?: string; readonly pitch?: number }): Part;
@@ -204,7 +205,7 @@ type Pull = Pick<Hand, "from" | "taken" | "settled">;
 type Wired = { readonly [K in keyof Shade]?: boolean };
 type Track = { readonly width?: number; readonly min?: number; readonly max?: number; readonly stops?: number | readonly number[] };
 type Rail = { readonly width?: number; readonly off?: boolean; readonly wired?: boolean; readonly middle?: number };
-type Whole<P> = P extends Port<infer T> ? T | null : unknown;
+type Whole<P> = P extends undefined ? never : P extends Port<infer T> ? T | null : unknown;
 type Sampled<C, P, K> = K extends keyof P ? Whole<P[K]> : K extends keyof C ? C[K] : unknown;
 export interface Instruments {
   readonly jack: number;

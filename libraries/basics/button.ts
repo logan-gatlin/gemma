@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, node, output, ui } from "@gemma/core";
+import { boolean, gp, instruments, node, output, ui, setting } from "@gemma/core";
 
 const size = 124, c = size / 2, collar = c - 7, cap = collar - 9;
 
@@ -28,7 +28,7 @@ export default node({
   accent: "#82bfff",
   name: "Button", description: "True while the button is pressed",
   tags: ["gate", "trigger", "manual", "press", "click", "push"],
-  config: { pressed: false },
+  settings: { pressed: setting(boolean(), false) },
   outputs: { pressed: output(boolean(), "On while the button is held down.") },
   execute: ({ config }) => ({ pressed: config.pressed }),
   display({ config }) {

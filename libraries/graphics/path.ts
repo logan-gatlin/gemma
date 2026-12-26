@@ -1,4 +1,5 @@
-import { array, choice, clamp, gp, input, instruments, literal, node, number, output, ui, union, vector, type Numbers, type Vector2, type Vector4, type View } from "@gemma/core";
+import { array, choice, gp, input, instruments, literal, node, number, output, ui, union, vector, type Numbers, type Vector2, type Vector4, type View, setting } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { apart, board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { through } from "./outlines.ts";
@@ -83,15 +84,17 @@ export default node({
     <path d="M3 14C3 5 15 13 15 4" stroke="#b18cff"/>
     <circle cx="3" cy="14" r="1.6" fill="#ffd27a"/><circle cx="15" cy="4" r="1.6" fill="#ffd27a"/>
   </svg>`,
-  inputs: { points: input(array(union(vector(2), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
+  settings: {
+    bend: setting(choice(...shapes), "Auto"),
+    bends: setting(array(union(choice(...shapes), literal(null))), []),
+    handles: setting(array(union(vector(4), literal(null))), []),
+    selected: setting(union(number(), literal(null))),
+    ends: setting(choice("Open", "Closed"), "Open"),
+    square: setting(number(), null, "", { check: squareRule }),
+  },
+  inputs: { points: input(array(union(vector(2, { step: 10 }), literal(null))), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
   outputs: { path: output(path(), "The curve.") },
   types: {} as { data: { draw: { readonly square: number }; bend: Bend } },
-  config: { bend: "Auto", bends: [], handles: [], selected: null as number | null, ends: "Open", square: null as number | null },
-  view: ["selected", "square"],
-  validate: {
-    bend: choice(...shapes), bends: array(union(choice(...shapes), literal(null))), handles: array(union(vector(4), literal(null))),
-    selected: union(number(), literal(null)), ends: choice("Open", "Closed"), square: squareRule,
-  },
   execute({ inputs: { points }, config }) {
     if (!points) return null;
     const { points: known, own } = present(points, config);
@@ -197,13 +200,13 @@ export default node({
           .map((at, i) => instruments.grip(at, undefined, undefined, 18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);
 
-    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected ?? order.length, axis], label, step: 10, unused: all }));
+    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected ?? order.length, axis], label, unused: all }));
     const bend = own.bends[max(0, selected)] ?? config.bend;
     return [
       ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
-      ui.select("bend", { options: shapes, from: all && own.bends.some(other => other !== bend) ? null : bend, action: "bend" }),
+      ui.select("bend", { from: all && own.bends.some(other => other !== bend) ? null : bend, action: "bend" }),
       ui.row([...place, instruments.springKeys([["all", "All", !points.length, { down: all }], ["remove", "Remove", wired || !points.length]], { width: 126 })]),
-      ui.select("ends", { options: ["Open", "Closed"] }),
+      ui.select("ends"),
     ];
   },
 });

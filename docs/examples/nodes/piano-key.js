@@ -1,4 +1,4 @@
-import { instruments, number, output, ui } from "@gemma/core";
+import { instruments, number, output, ui, setting } from "@gemma/core";
 
 const width = 372;
 
@@ -6,8 +6,7 @@ export default {
   name: "Piano Key",
   description: "The pitch of a key on the piano, in hertz",
   accent: "#ffb45f",
-  config: { key: 69 },
-  validate: { key: number() },
+  settings: { key: setting(number(), 69) },
   outputs: { pitch: output(number(), "How often the string swings in a second.") },
   execute({ config }) {
     return { pitch: 440 * 2 ** ((config.key - 69) / 12) };

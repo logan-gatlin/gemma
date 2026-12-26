@@ -1,4 +1,4 @@
-import { any, boolean, gp, input, instruments, node, output, ui, type Port, type Vector2 } from "@gemma/core";
+import { any, boolean, gp, input, instruments, node, output, ui, type Port, type Vector2, union, array, typeOf } from "@gemma/core";
 
 const width = 176, height = 118, live = 19, slip = 88, left = 30;
 const from = left + 9, to = width - 9, column = to - 8, top = 62, out = 112, tooth = (to - from) / 30;
@@ -35,10 +35,10 @@ export default node({
   tags: ["store", "sample and hold", "edge", "memory", "state", "capture", "timestamp", "time"],
   remembers: true,
   inputs: {
-    value: input(any(), null, "The value to take over."),
-    trigger: input(boolean(), false, "Takes over the value each time this turns on.", { role: "required" }),
+    value: input(union(any(), array(any())), null, "The value to take over."),
+    trigger: input(boolean(), null, "Takes over the value each time this turns on."),
   },
-  outputs: ({ shapes }) => ({ stored: output(shapes.value, "The value taken over last.") }),
+  outputs: () => ({ stored: output(typeOf("value"), "The value taken over last.") }),
   execute({ inputs, previous, rises }) {
     return { stored: rises("trigger") ? inputs.value : previous?.outputs.stored ?? null };
   },

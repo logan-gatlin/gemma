@@ -1,4 +1,4 @@
-import { instruments, now, number, output, ui } from "@gemma/core";
+import { instruments, number, output, ui } from "@gemma/core";
 
 function dial(seconds) {
   return instruments.screen(140, ({ draw, width, height }) => {
@@ -16,7 +16,7 @@ export default {
   description: "A hand that goes around once a minute",
   outputs: { seconds: output(number(), "The seconds since the project began to run.") },
   execute() {
-    return { seconds: now() };
+    return { seconds: performance.now() / 1000 };
   },
   display({ outputs }) {
     return [ui.ports(dial(outputs.seconds), { output: "seconds" })];

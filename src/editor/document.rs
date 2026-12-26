@@ -8,7 +8,7 @@ use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashSet},
     sync::Arc,
 };
 
@@ -23,7 +23,6 @@ mod variants;
 
 pub use channels::{Air, Radio, channel_name};
 pub use clipboard::excerpt;
-pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
 pub use refusal::{Misplaced, Refusal};
 
@@ -35,9 +34,7 @@ pub struct Document {
     pub graph: Graph,
     pub(super) next_id: usize,
     brought: BTreeMap<String, variants::Brought>,
-    pub(super) loose: Loose,
     pub(super) note: Option<Note>,
-    pub(super) looked: bool,
     pub(super) windows: Windows,
     pub(super) held: Vec<String>,
     pub(super) popup: Option<Target>,
@@ -98,18 +95,42 @@ fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
     slots
 }
 
-fn heir<'a>(old: &'a Interface, new: &'a Interface, port: &str) -> Option<&'a String> {
-    let own = |spec: &'a Interface| spec.inputs.keys().filter(|port| !spec.lacks(port));
-    let (old, new): (Vec<_>, Vec<_>) = (own(old).collect(), own(new).collect());
-    let place = old.iter().position(|name| *name == port)?;
-    let stays = |name: &&String| new.contains(name);
-    let before = old[..place].iter().rposition(stays);
-    let start = before.map_or(0, |at| at + 1);
-    let gone = old[start..].iter().take_while(|name| !stays(name)).count();
-    let from = before.and_then(|at| new.iter().position(|name| *name == old[at]));
-    let come = new[from.map_or(0, |at| at + 1)..].iter();
-    let come: Vec<_> = come.take_while(|name| !old.contains(name)).collect();
-    (gone == come.len()).then(|| *come[place - start])
+fn renamed<'a>(
+    old: &'a Interface,
+    new: &'a Interface,
+    input: bool,
+    texts: &[(&str, &str)],
+) -> Option<[&'a String; 2]> {
+    let ports = |spec: &'a Interface| -> Vec<_> {
+        let ports = if input { &spec.inputs } else { &spec.outputs };
+        let ports = ports.keys().filter(|port| !spec.covers(input, port));
+        ports.collect()
+    };
+    let (old, new) = (ports(old), ports(new));
+    let only = |ports: &[&'a String], others: &[&String]| {
+        let mut left = (0..ports.len()).filter(|&at| !others.contains(&ports[at]));
+        left.next().filter(|_| left.next().is_none())
+    };
+    let place = only(&old, &new).filter(|place| only(&new, &old) == Some(*place))?;
+    let [gone, come] = [old[place], new[place]];
+    let places = |text: &str, name: &str| -> Vec<[usize; 2]> {
+        let part = |c: char| c.is_alphanumeric() || c == '_';
+        let whole = |&(at, _): &(usize, &str)| {
+            !text[..at].ends_with(part) && !text[at + name.len()..].starts_with(part)
+        };
+        let found = text.match_indices(name).filter(whole);
+        found.map(|(at, _)| [at, at + name.len()]).collect()
+    };
+    let written = |(was, now): &(&str, &str)| {
+        let now_at = places(now, come);
+        places(was, gone).iter().any(|[from, to]| {
+            let same = |[start, end]: &[usize; 2]| {
+                was[..*from] == now[..*start] || was[*to..] == now[*end..]
+            };
+            now_at.iter().any(same)
+        })
+    };
+    texts.iter().any(written).then_some([gone, come])
 }
 
 fn fresh_id(graph: &Graph, kind: &str, next: &mut usize) -> String {
@@ -128,7 +149,7 @@ fn hold_rows(graph: &mut Graph, specs: &Interfaces) {
         let Some(spec) = specs.get(&node.id) else {
             continue;
         };
-        for (prefix, group) in spec.variadic.iter().filter(|(_, group)| group.stays) {
+        for (prefix, group) in spec.groups.iter().filter(|(_, group)| group.stays) {
             let usual = (0..group.min).map(|n| format!("{prefix}{n}"));
             if !usual.eq(group.members.iter().cloned()) {
                 node.open.extend(group.members.iter().cloned());
@@ -157,9 +178,7 @@ impl Document {
             graph: Graph::default(),
             next_id: 1,
             brought: BTreeMap::new(),
-            loose: Loose::default(),
             note: None,
-            looked: false,
             windows: Windows::default(),
             held: vec![],
             popup: None,
@@ -200,9 +219,7 @@ impl Document {
     }
 
     fn commit_wires(&mut self, candidate: Graph, ends: &[Endpoint]) -> Result<(), Refusal> {
-        let reached = ends.iter().flat_map(|to| candidate.reached(to));
-        let reached: Vec<_> = reached.map(str::to_owned).collect();
-        self.commit_with(candidate, &reached, ends)
+        self.commit_with(candidate, &[], ends)
     }
 
     fn commit_with(
@@ -222,7 +239,12 @@ impl Document {
         ends: &[Endpoint],
     ) -> Result<(), Error> {
         let mut next = self.live.prepare(candidate)?;
-        if self.follow_names(candidate, changed, next.interfaces()) {
+        let mut renamed = false;
+        for id in changed {
+            self.typed(candidate, id, next.interfaces())?;
+            renamed |= self.follow_name(candidate, id, next.interfaces());
+        }
+        if renamed {
             next = self.live.prepare(candidate)?;
         }
         if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
@@ -234,41 +256,85 @@ impl Document {
             wire.late = late.contains(&wire.to);
         }
         self.live.install(next)?;
-        self.loose.keep(candidate);
         self.graph = std::mem::take(candidate);
         Ok(())
     }
 
-    fn follow_names(&self, candidate: &mut Graph, changed: &[String], next: &Interfaces) -> bool {
-        let mut moves = HashMap::new();
-        for id in changed {
-            let old = self.live.interfaces().get(id);
-            let Some((old, new)) = old.zip(next.get(id)) else {
+    fn typed(&self, candidate: &Graph, id: &str, next: &Interfaces) -> Result<(), Error> {
+        let node = |graph: &Graph| graph.nodes.iter().find(|node| node.id == id).cloned();
+        let Some((old, new)) = node(&self.graph).zip(node(candidate)) else {
+            return Ok(());
+        };
+        let refused = next.get(id).into_iter().flat_map(|spec| &spec.refused);
+        for (key, message) in refused {
+            if old.config.get(key) != new.config.get(key) {
+                return Err(Error::Resolve {
+                    id: new.id,
+                    kind: new.kind,
+                    message: message.clone(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn follow_name(&self, candidate: &mut Graph, id: &str, next: &Interfaces) -> bool {
+        let old = self.live.interfaces().get(id);
+        let nodes = candidate.nodes.iter_mut();
+        let (Some((old, new)), Some(node)) = (
+            old.zip(next.get(id)),
+            nodes.into_iter().find(|node| node.id == id),
+        ) else {
+            return false;
+        };
+        let choices = self.live.metadata(&node.kind).map(|kind| &kind.choices);
+        let mut texts = vec![];
+        for (key, now) in &new.config {
+            let was = old.config.get(key).and_then(Value::as_str);
+            let chosen = |text: &str| {
+                choices.is_some_and(|all| all.get(text).is_some_and(|own| own.contains_key(key)))
+            };
+            if let Some(pair) = was.zip(now.as_str())
+                && pair.0 != pair.1
+                && !chosen(pair.0)
+            {
+                texts.push(pair);
+            }
+        }
+        let mut moved = false;
+        for input in [true, false] {
+            let Some([gone, come]) = renamed(old, new, input, &texts) else {
                 continue;
             };
-            for port in new.lacking().filter(|port| !old.lacks(port)) {
-                if let Some(heir) = heir(old, new, port) {
-                    moves.insert((&**id, &**port), heir);
+            for wire in &mut candidate.connections {
+                let end = if input { &mut wire.to } else { &mut wire.from };
+                if end.node == id && end.port == *gone {
+                    end.port.clone_from(come);
+                    moved = true;
                 }
             }
-        }
-        for wire in &mut candidate.connections {
-            if let Some(heir) = moves.get(&(&*wire.to.node, &*wire.to.port)) {
-                wire.to.port.clone_from(heir);
+            if input && let Some(value) = node.config.shift_remove(gone) {
+                node.config.insert(come.clone(), value);
+                moved = true;
             }
         }
-        !moves.is_empty()
+        moved
     }
 
     fn unfit(&self, candidate: &Graph, ends: &[Endpoint], next: &Interfaces) -> Option<GraphError> {
         let wires = candidate.connections.iter();
         let wires: Vec<_> = wires.filter(|wire| ends.contains(&wire.to)).collect();
-        let gone = wires.iter().find(|wire| {
-            let spec = next.get(&wire.from.node);
-            spec.is_some_and(|spec| spec.gone.contains(&wire.from.port))
-        });
-        if let Some(wire) = gone {
-            return Some(GraphError::UnknownOutput(wire.from.clone()));
+        let covers = |input: bool, end: &Endpoint| {
+            let spec = next.get(&end.node);
+            spec.is_some_and(|spec| spec.covers(input, &end.port))
+        };
+        for Connection { from, to, .. } in &wires {
+            if covers(false, from) {
+                return Some(GraphError::UnknownOutput(from.clone()));
+            }
+            if covers(true, to) {
+                return Some(GraphError::UnknownInput(to.clone()));
+            }
         }
         let reached: HashSet<_> = wires
             .iter()
@@ -338,7 +404,7 @@ impl Document {
             .iter()
             .filter(|c| c.to.node == id)
             .collect();
-        for (prefix, group) in &defaults.variadic {
+        for (prefix, group) in &defaults.groups {
             let first = if group.stays { group.members.len() } else { 0 };
             for index in first..first + incoming.len() {
                 defaults
@@ -363,12 +429,15 @@ impl Document {
                     });
                 ports.retain(|&port| {
                     let (name, _) = defaults.inputs.get_index(port).unwrap();
-                    *name == c.to.port || !defaults.unused.contains(name)
+                    *name == c.to.port || !defaults.covers(true, name)
                 });
                 let role = old.role(&c.to.port);
                 ports.sort_by_key(|&port| {
-                    let (name, _) = defaults.inputs.get_index(port).unwrap();
-                    *name != c.to.port && defaults.role(name) != role
+                    let (name, input) = defaults.inputs.get_index(port).unwrap();
+                    let other = *name != c.to.port;
+                    let given = &source.outputs[&c.from.port];
+                    let fits = input.accepts(&source.meant(&c.from.port, given, input));
+                    (other && !fits, other && defaults.role(name) != role)
                 });
                 ports
             })
@@ -387,7 +456,7 @@ impl Document {
                 candidate.connections.push(wire);
             }
         }
-        for (prefix, group) in &defaults.variadic {
+        for (prefix, group) in &defaults.groups {
             let row = |c: &Connection| c.to.port.strip_prefix(prefix)?.parse::<u32>().ok();
             let taken = candidate.connections.iter().filter(|c| c.to.node == new_id);
             let first = group.members.len();
@@ -496,7 +565,7 @@ impl Document {
             .live
             .interfaces()
             .get(&to.node)
-            .and_then(|spec| spec.variadic.get(&to.port))
+            .and_then(|spec| spec.groups.get(&to.port))
         {
             let next = match group.members.last() {
                 None => 0,
@@ -540,7 +609,7 @@ impl Document {
             .find(|n| n.id == input.node)
             .ok_or(NODE_GONE)?;
         let spec = &self.live.interfaces()[&input.node];
-        let mut groups = spec.variadic.values();
+        let mut groups = spec.groups.values();
         let rows = groups.find(|group| group.stays && group.members.contains(&input.port));
         if let Some(group) = rows {
             if group.members.len() <= group.min {
@@ -549,7 +618,11 @@ impl Document {
             node.open.extend(group.members.iter().cloned());
             node.config.shift_remove(&input.port);
         }
-        if !node.open.remove(&input.port) {
+        let left = spec.stray.contains(&input.port);
+        if left {
+            node.config.shift_remove(&input.port);
+        }
+        if !node.open.remove(&input.port) && !left {
             return Err("That pinned input is no longer available.".into());
         }
         graph.connections.retain(|c| &c.to != input);
@@ -597,12 +670,6 @@ impl Document {
     pub fn set(&mut self, id: &str, values: Values) -> Result<Vec<String>, Refusal> {
         let nodes = self.graph.nodes.iter();
         let at = nodes.clone().position(|n| n.id == id).ok_or(NODE_GONE)?;
-        let looked = self.live.look(&self.graph.nodes[at], &values);
-        if looked.map_err(|error| self.failure(error))? {
-            self.graph.nodes[at].config.extend(values);
-            self.looked = true;
-            return Ok(vec![id.to_owned()]);
-        }
         let mut graph = self.graph.clone();
         let mut changed = vec![id.to_owned()];
         for ends in self.graph.open_inputs() {
@@ -656,15 +723,11 @@ mod tests {
             ),
             (
                 "knob",
-                "{ config: { value: 0 }, outputs: { value: number() }, execute: ({ config }) => config }",
+                "{ settings: { value: setting(number(), 0) }, outputs: { value: number() }, execute: ({ config }) => config }",
             ),
             (
                 "pair",
-                "{ inputs: { in: variadic(number(), 0, '', { min: 2 }) }, outputs: { out: vector(2) }, execute: ({ inputs }) => ({ out: inputs.in }) }",
-            ),
-            (
-                "half",
-                "{ config: { width: 0 }, outputs: { out: number() }, execute: ({ config }) => ({ out: config.width / 2 }), settingsFor: ({ value }) => ({ width: 2 * value }) }",
+                "{ inputs: { in: i => input(i < 2 ? number() : optional(number()), 0, '') }, outputs: { out: vector(2) }, execute: ({ inputs }) => ({ out: inputs.in }) }",
             ),
             (
                 "times",
@@ -672,7 +735,7 @@ mod tests {
             ),
             (
                 "small",
-                "{ outputs: { out: number() }, execute: () => ({ out: 1 }), settingsFor() { throw 'Too large'; } }",
+                "{ settings: { out: setting(number({ min: 0 }), 0, '', { check(n) { if (n > 9) throw 'Too large'; } }) }, outputs: { out: number() }, execute: ({ config }) => config }",
             ),
         ] {
             engine
@@ -681,7 +744,7 @@ mod tests {
                 .unwrap();
         }
         let graph = Graph {
-            nodes: ["box", "knob", "pair", "half", "times", "small"]
+            nodes: ["box", "knob", "pair", "times", "small"]
                 .map(|kind| Node::new(kind, kind))
                 .into(),
             ..Graph::default()
@@ -690,25 +753,18 @@ mod tests {
         doc.graph = graph;
         for (card, input, config) in [
             ("knob", "width", json!({"value": 100})),
-            ("half", "width", json!({"width": 200})),
             ("times", "width", json!({})),
+            ("small", "width", json!({})),
             ("pair", "place", json!({"in0": 3, "in1": 4})),
         ] {
             let wire = WireSource::EmptyInput(port("box", input));
             let wire = doc.plug(&wire, card, &[]).unwrap();
-            doc.keep_value(&wire).unwrap();
+            doc.keep_value(&wire);
             let node = doc.graph.nodes.iter().find(|node| node.id == card);
             assert_eq!(json!(node.unwrap().config), config);
         }
         let wire = WireSource::Output(port("knob", "value"));
         assert_eq!(doc.plug(&wire, "pair", &[]).unwrap().to.port, "in0");
-        let wire = WireSource::EmptyInput(port("box", "width"));
-        let wire = doc.plug(&wire, "small", &[]).unwrap();
-        let fault = doc.keep_value(&wire).unwrap_err();
-        assert_eq!(
-            (&*fault.text, &*fault.cards),
-            ("Too large", &["small".to_string()][..])
-        );
     }
 
     #[tokio::test]
@@ -718,9 +774,8 @@ mod tests {
             .register(
                 "pair",
                 r#"export default {
-                    config: { extra: true, words: false },
-                    outputs: ({ config: { extra, words } }) =>
-                        ({ a: words ? string() : number(), ...(extra && { b: number() }) }),
+                    settings: { extra: setting(boolean(), true), words: setting(boolean(), false) },
+                    outputs: ({ extra, words }) => ({ a: words ? string() : number(), ...(extra && { b: number() }) }),
                     execute: ({ config: { extra, words } }) =>
                         ({ a: words ? "one" : 1, ...(extra && { b: 2 }) })
                 }"#,
@@ -735,10 +790,10 @@ mod tests {
             ),
             (
                 "either",
-                "{ inputs: { in: any() },
-                outputs: ({ shapes, connected }) => ({ out: number(),
-                    ...(connected.includes('in') && shapes.in.fields && { more: number() }) }),
-                execute: () => ({ out: 0 }) }",
+                r#"{ inputs: { in: union(any(), array(any())) },
+                outputs: () => ({ out: number(),
+                    ...(typeOf('in') !== undefined && typeOf("in").fields && { more: number() }) }),
+                execute: () => ({ out: 0 }) }"#,
             ),
             (
                 "record",
@@ -782,12 +837,12 @@ mod tests {
         let before = picture(&doc);
         assert_eq!(sum(&mut doc), 3);
         for (key, value, left, why) in [
-            ("extra", false, 8, "pair has no output “B” any more."),
-            ("words", true, 7, "A takes a number, not text."),
+            ("extra", false, 1, &[][..]),
+            ("words", true, 7, &["A takes a number, not text."]),
         ] {
             set(&mut doc, key, value);
             assert_eq!(wired(&doc, "sum"), ["a>a", "b>b"]);
-            assert_eq!(whys(&doc), [why]);
+            assert_eq!(whys(&doc), why);
             assert_eq!(sum(&mut doc), left);
             set(&mut doc, key, !value);
             assert_eq!(whys(&doc), [""; 0]);
@@ -800,13 +855,10 @@ mod tests {
         doc.connect(port("pair", "a"), port("either", "in"))
             .unwrap();
         assert_eq!(wired(&doc, "sum"), ["a>a", "more>b"]);
-        assert_eq!(whys(&doc), ["either has no output “More” any more."]);
+        assert!(doc.live.interfaces()["either"].covers(false, "more"));
+        assert_eq!(whys(&doc), [""; 0]);
         for (from, to, why) in [
-            (
-                ["either", "more"],
-                "a",
-                "either has no output “More” any more.",
-            ),
+            (["either", "more"], "a", "either has no output “More”."),
             (["pair", "a"], "c", "sum has no input “c”."),
         ] {
             let from = port(from[0], from[1]);
@@ -820,8 +872,34 @@ mod tests {
         let graph: Graph = serde_json::from_str(&saved).unwrap();
         doc.live.update(&Graph::default()).unwrap();
         doc.live.update(&graph).unwrap();
-        assert_eq!(doc.live.interfaces()["either"].name(false, "more"), "more");
-        assert_eq!(whys(&doc), ["either has no output “more”."]);
+        assert_eq!(doc.live.interfaces()["either"].name(false, "more"), "More");
+        assert!(doc.live.interfaces()["either"].covers(false, "more"));
+    }
+
+    #[tokio::test]
+    async fn a_setting_that_covers_an_input_leaves_its_cable_there() {
+        let mut doc = Document::demo().await.unwrap();
+        let either = "export default { settings: { n: setting(number(), 2) },
+            inputs: ({ n }) => ({ ...n === 2 && { a: input(number(), 3) }, ...n === 3 && { b: input(number(), 3) } }) }";
+        doc.live.register("either", either).await.unwrap();
+        let id = doc.add("either").unwrap();
+        let values = [("b".into(), json!(55)), ("lost".into(), json!(7))];
+        doc.set(&id, Values::from(values)).unwrap();
+        let number = doc.add("number").unwrap();
+        doc.connect(port(&number, "value"), port(&id, "a")).unwrap();
+        for (n, covered) in [(3, true), (2, false)] {
+            doc.set(&id, Values::from([("n".into(), json!(n))]))
+                .unwrap();
+            let end = port(&id, "a");
+            assert!(doc.graph.connections.iter().any(|wire| wire.to == end));
+            let spec = &doc.live.interfaces()[&id];
+            assert_eq!(spec.covers(true, "a"), covered);
+            assert_eq!(spec.covers(true, "b"), !covered);
+        }
+        doc.remove_input(&port(&id, "lost")).unwrap();
+        let mut nodes = doc.graph.nodes.iter();
+        let node = nodes.find(|node| node.id == id).unwrap();
+        assert_eq!(json!(node.config), json!({"n": 2, "b": 55}));
     }
 
     #[tokio::test]
@@ -843,16 +921,18 @@ mod tests {
         write(&mut doc, "{name} and {other}").unwrap();
         doc.connect(port(&number, "value"), port(&text, "other"))
             .unwrap();
-        write(&mut doc, "{first name} or {last name}").unwrap();
+        write(&mut doc, "{name} and {last name}").unwrap();
         assert_eq!(wired(&doc), "last name");
+        write(&mut doc, "{name} or {other name}!").unwrap();
+        assert_eq!(wired(&doc), "last name");
+        write(&mut doc, "{first name} or {last name}").unwrap();
         write(&mut doc, "{title} {first} {last name}").unwrap();
         write(&mut doc, "{title} {first} {name}").unwrap();
         assert_eq!(wired(&doc), "name");
         let before = doc.live.interfaces().clone();
         write(&mut doc, "{title} {given name}").unwrap();
         assert_eq!(wired(&doc), "name");
-        let why = &doc.misfits(&doc.routes())[&text]["name"];
-        assert_eq!(why, "Text has no input “name” any more.");
+        assert!(doc.live.interfaces()[&text].covers(true, "name"));
         write(&mut doc, "{title} {first} {name}").unwrap();
         assert_eq!(*doc.live.interfaces(), before);
     }
@@ -864,7 +944,7 @@ mod tests {
             .register(
                 "rows",
                 r#"export default {
-                    inputs: { in: variadic(number()) },
+                    inputs: { in: () => input(optional(number()), null) },
                     outputs: { count: number() },
                     execute: () => ({ count: 1 }),
                 }"#,
@@ -885,7 +965,7 @@ mod tests {
         assert!(doc.live.interfaces()["b"].removable("in0"));
         assert!(doc.graph.connections.is_empty());
         doc.remove_input(&row).unwrap();
-        assert!(doc.live.interfaces()["b"].variadic["in"].members.is_empty());
+        assert!(doc.live.interfaces()["b"].groups["in"].members.is_empty());
     }
 
     #[tokio::test]
@@ -897,10 +977,10 @@ mod tests {
         assert!(doc.remove_input(&first).is_err());
         doc.open_input(add.clone()).unwrap();
         assert_eq!(
-            doc.live.interfaces()[&id].variadic["case"].members,
+            doc.live.interfaces()[&id].groups["case"].members,
             ["case0", "case1", "case2"]
         );
-        doc.set(&id, Values::from([("index".into(), json!("case2"))]))
+        doc.set(&id, Values::from([("chosen".into(), json!("case2"))]))
             .unwrap();
         let kept = doc.add("number").unwrap();
         doc.set(&kept, Values::from([("value".into(), json!(1))]))
@@ -956,7 +1036,7 @@ mod tests {
         for _ in 0..2 {
             doc.open_input(port(&id, "case")).unwrap();
         }
-        doc.set(&id, Values::from([("index".into(), json!("case3"))]))
+        doc.set(&id, Values::from([("chosen".into(), json!("case3"))]))
             .unwrap();
         for (i, value) in [10, 20, 30, 40].into_iter().enumerate() {
             let number = doc.add("number").unwrap();
@@ -975,8 +1055,8 @@ mod tests {
             .commit(serde_json::from_str(&saved).unwrap())
             .unwrap();
         let spec = &reopened.live.interfaces()[&id];
-        assert_eq!(spec.variadic["case"].members, ["case1", "case2"]);
-        assert_eq!(spec.config["index"], "case3");
+        assert_eq!(spec.groups["case"].members, ["case1", "case2"]);
+        assert_eq!(spec.config["chosen"], "case3");
         refresh(&mut reopened);
         assert_eq!(reopened.live.results()[&id]["selected"], 20);
     }
@@ -1020,7 +1100,7 @@ mod tests {
         .unwrap();
         doc.disconnect(&port("mix-3", "color1"), true).unwrap();
         let spec = &doc.live.interfaces()["mix-3"];
-        assert_eq!(spec.variadic["color"].members, ["color0", "color2"]);
+        assert_eq!(spec.groups["color"].members, ["color0", "color2"]);
         refresh(&mut doc);
         assert_eq!(
             doc.live.results()["mix-3"]["mixed"],
@@ -1030,7 +1110,7 @@ mod tests {
         doc.connect(port("color-2", "color"), port("mix-3", "color"))
             .unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            doc.live.interfaces()["mix-3"].groups["color"].members,
             ["color0", "color2", "color3"]
         );
         doc.delete(&HashSet::from([black])).unwrap();
@@ -1047,9 +1127,7 @@ mod tests {
             assert!(doc.connect(output, ghost.clone()).is_err());
             assert_eq!(doc.graph.connections, before);
             assert_eq!(
-                doc.live.interfaces()["mix-3"].variadic["color"]
-                    .members
-                    .len(),
+                doc.live.interfaces()["mix-3"].groups["color"].members.len(),
                 2
             );
         }
@@ -1058,7 +1136,7 @@ mod tests {
         let ids = ["mix-3".into()];
         doc.live.refresh(&ids).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            doc.live.interfaces()["mix-3"].groups["color"].members,
             ["color0", "color1", "color2"]
         );
     }
@@ -1076,10 +1154,10 @@ mod tests {
                 r#"
             export default {
                 inputs: () => ({
-                    image: texture({width:2}),
-                    depth: texture({width:2}),
-                    points: mesh({position:vector(3)}),
-                    samples: vector(2)
+                  image: texture({width:2}),
+                  depth: texture({width:2}),
+                  points: mesh({position:vector(3)}),
+                  samples: vector(2),
                 }),
                 outputs: () => ({out:vector(2)}),
                 execute: ({ inputs: {image} }) => ({out:image ? Array(image.texture.width).fill(1) : null})
@@ -1223,7 +1301,7 @@ mod tests {
         let cables = doc.graph.connections.iter();
         let rows: Vec<_> = cables.map(|c| c.to.port.as_str()).collect();
         assert_eq!(rows, ["case0", "case1", "case2", "case3"]);
-        assert_eq!(doc.live.interfaces()[&new].variadic["case"].members, rows);
+        assert_eq!(doc.live.interfaces()[&new].groups["case"].members, rows);
         assert_eq!(doc.note, None);
     }
 
@@ -1283,7 +1361,7 @@ mod tests {
         assert!(doc.rewire(original, port("mix-3", "color1")).is_err());
         doc.rewire(moved, port("mix-3", "color")).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            doc.live.interfaces()["mix-3"].groups["color"].members,
             ["color1", "color2", "color3"]
         );
         assert!(!doc.graph.connections.iter().any(|w| w.to == empty));
@@ -1396,18 +1474,18 @@ mod tests {
         assert!(doc.live.interfaces().is_empty() && doc.graph.connections.is_empty());
         let color = doc.add("color").unwrap();
         let mix = doc.add("mix").unwrap();
-        let rows = &doc.live.interfaces()[&mix].variadic["color"];
+        let rows = &doc.live.interfaces()[&mix].groups["color"];
         assert!(rows.members.is_empty());
         refresh(&mut doc);
         assert!(doc.live.results().contains_key(&color));
-        assert!(doc.live.results()[&mix].is_empty());
+        assert!(doc.live.results()[&mix]["mixed"].is_null());
         doc.connect(port(&color, "color"), port(&mix, "color"))
             .unwrap();
         refresh(&mut doc);
         assert_eq!(doc.live.results()[&mix]["mixed"], json!([1, 0.5, 0]));
         doc.disconnect(&port(&mix, "color0"), true).unwrap();
         refresh(&mut doc);
-        assert!(doc.live.results()[&mix].is_empty());
+        assert!(doc.live.results()[&mix]["mixed"].is_null());
         assert!(doc.live.results().contains_key(&color));
         assert!(doc.graph.connections.is_empty());
         assert_eq!(doc.graph.nodes.len(), 2);
@@ -1429,6 +1507,9 @@ mod tests {
             "Color 1 takes a color, not a list of numbers."
         );
         let output = &doc.live.interfaces()[&repeat].outputs["repeated"];
-        assert_eq!(json!(output), json!({"length":"*", "items":"number"}));
+        assert_eq!(
+            json!(output),
+            json!({"type":"array", "items":{"type":"number"}})
+        );
     }
 }

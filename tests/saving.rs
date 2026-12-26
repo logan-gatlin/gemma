@@ -432,7 +432,7 @@ fn a_file_ends_with_the_item_that_writes_it() {
             return { name: saver.name };
         } }";
     const NAMES: &str =
-        "export default { config: { count: 2 }, outputs: { names: array(string()) },
+        "export default { settings: { count: setting(number(), 2) }, outputs: { names: array(string()) },
         execute: ({ config: { count } }) => ({ names: ['a', 'b'].slice(0, count) }) }";
     let folder = tempfile::tempdir_in("target").unwrap();
     let prelude = include_str!("../src/prelude.ts");

@@ -212,7 +212,7 @@ impl Socket {
         let Endpoint { node, port } = &self.endpoint;
         snapshot.interfaces.get(node).is_some_and(|spec| {
             port == NEW_PORT
-                || self.input && spec.variadic.contains_key(port)
+                || self.input && spec.groups.contains_key(port)
                 || if self.input {
                     spec.inputs.contains_key(port)
                 } else {
@@ -249,7 +249,7 @@ impl Socket {
         if self.input {
             spec.inputs.contains_key(port)
                 && !spec
-                    .variadic
+                    .groups
                     .values()
                     .any(|group| group.members.contains(port))
         } else {
@@ -1002,7 +1002,7 @@ impl Editor {
                     if old.is_none_or(|old| {
                         !old.inputs.keys().eq(spec.inputs.keys())
                             || !old.outputs.keys().eq(spec.outputs.keys())
-                            || old.variadic != spec.variadic
+                            || old.groups != spec.groups
                     }) {
                         changed.insert(id.clone());
                     }
@@ -1037,16 +1037,15 @@ impl Editor {
                 }
             }
         }
-        let (mut pasted, mut fitted, note, fault) = match &mut reply {
+        let (mut pasted, mut fitted, note) = match &mut reply {
             Reply::Edited(e) => (
                 e.pasted.take(),
                 e.fitted.take(),
                 e.note.take().map(|note| *note),
-                e.fault.take(),
             ),
-            Reply::Ready { note, .. } if !self.alone => (None, None, note.take(), None),
-            Reply::Transport(_, note) => (None, None, note.take(), None),
-            _ => (None, None, None, None),
+            Reply::Ready { note, .. } if !self.alone => (None, None, note.take()),
+            Reply::Transport(_, note) => (None, None, note.take()),
+            _ => (None, None, None),
         };
         if let Reply::Edited(Edited { moved, .. }) = &mut reply
             && let Some((from, to)) = moved.take().map(|moved| *moved)
@@ -1204,9 +1203,6 @@ impl Editor {
         }
         if let Some(note) = note {
             self.say(self.place.filter(|_| edited), note, cx);
-        }
-        if let Some(fault) = fault {
-            self.refuse(fault);
         }
         if refresh_ports {
             self.controls
@@ -1452,11 +1448,14 @@ impl Editor {
             let spec = card.spec;
             let layout = &card.layout.ports;
             for (input, ports) in [(true, &spec.inputs), (false, &spec.outputs)] {
-                let ghosts = spec.variadic.keys().filter(|_| input);
+                let ghosts = spec.groups.keys().filter(|_| input);
                 let spare = card.layout.has_spare(spec, input).then_some(NEW_PORT);
                 let names = ports.keys().chain(ghosts).map(String::as_str);
                 for (i, port) in names.chain(spare).enumerate() {
-                    let delta = local - layout.offset(input, i);
+                    let Some(place) = layout.place(input, i) else {
+                        continue;
+                    };
+                    let delta = local - place;
                     let add_port = i >= ports.len();
                     let low = if add_port {
                         layout.foot(input, i)
@@ -1565,8 +1564,7 @@ impl Editor {
             return Some(Edit::AddPort(end.node.clone()));
         }
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
-        (socket.input && spec.variadic.contains_key(&end.port))
-            .then(|| Edit::OpenInput(end.clone()))
+        (socket.input && spec.groups.contains_key(&end.port)).then(|| Edit::OpenInput(end.clone()))
     }
 
     fn cancel_wire(&mut self) {
@@ -1593,7 +1591,7 @@ impl Editor {
 
     fn unused(&self, socket: &Socket) -> bool {
         let spec = self.worker.snapshot.interfaces.get(&socket.endpoint.node);
-        socket.input && spec.is_some_and(|spec| spec.unused.contains(&socket.endpoint.port))
+        spec.is_some_and(|spec| spec.covers(socket.input, &socket.endpoint.port))
     }
 
     fn port_click(&self, socket: &Socket) -> Option<(&'static str, Option<Edit>)> {
@@ -1605,13 +1603,17 @@ impl Editor {
         if self.unused_port(socket) {
             return Some(("remove", Some(Edit::RemovePort(end.clone()))));
         }
-        if self.capped(socket) {
-            return None;
+        let wired = socket.wired(snapshot);
+        let disconnect = wired.then(|| ("disconnect", Some(Edit::Disconnect(socket.clone()))));
+        let spec = snapshot.interfaces.get(&end.node);
+        let remove = || Some(("remove", Some(Edit::RemoveInput(end.clone()))));
+        if self.unused(socket) {
+            let left = socket.input && spec?.stray.contains(&end.port);
+            return disconnect.or_else(|| left.then(remove)?);
         }
         if self.controls.closed.contains(socket) {
             return Some(("unplug", None));
         }
-        let wired = socket.wired(snapshot);
         if socket.closes(snapshot) {
             let mut wires = self.worker.pending_connections();
             let coming = wires.any(|(source, target)| {
@@ -1629,11 +1631,10 @@ impl Editor {
                 ("plug", None)
             });
         }
-        let spec = snapshot.interfaces.get(&end.node)?;
-        if socket.input && spec.removable(&end.port) {
-            return Some(("remove", Some(Edit::RemoveInput(end.clone()))));
+        if socket.input && spec?.removable(&end.port) {
+            return remove();
         }
-        wired.then(|| ("disconnect", Some(Edit::Disconnect(socket.clone()))))
+        disconnect
     }
 
     fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {

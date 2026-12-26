@@ -1,4 +1,5 @@
-import { createMesh, memo, mesh, number, vector, vectors, type Bounds, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { createMesh, mesh, number, vector, type Bounds, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { memo, vectors } from "@gemma/core/internal.ts";
 import { columnOf, goOn, isColumn } from "@gemma/graphics/pass.ts";
 import { boxAround, numbersOf, originOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -32,7 +33,7 @@ export const surfaceOf = memo((mesh: Mesh) => {
   return {
     count: mesh.vertices, width, columns: {
       position: columnOf(mesh, "position"), normal: read("normal", mesh.mesh.normal) ?? flatNormals(numbersOf(mesh, "position")),
-      uv: read("uv", mesh.mesh.uv?.length === 2), face: read("face", mesh.mesh.face === "number"), color: read("color", width),
+      uv: read("uv", mesh.mesh.uv?.length === 2), face: read("face", mesh.mesh.face?.type === "number"), color: read("color", width),
     },
   };
 });

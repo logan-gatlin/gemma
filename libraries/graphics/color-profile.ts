@@ -1,4 +1,5 @@
-import { light, type Vector2 } from "@gemma/core";
+import type { Vector2 } from "@gemma/core";
+import { light } from "@gemma/core/internal.ts";
 import { applied, each, flipped, inverse, product, three, toXyz, xyzOf, type Rows } from "./matrices.ts";
 
 interface Rules { readonly curves: readonly [Float64Array, Float64Array, Float64Array]; readonly matrix: Rows }

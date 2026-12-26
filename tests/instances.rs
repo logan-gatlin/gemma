@@ -1,4 +1,4 @@
-use crate::common::{cable, graphics, library_node, node_file, wired};
+use crate::common::{cable, graphics, library_node, node_file, refused, wired};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -16,6 +16,10 @@ fn values(value: Value) -> Values {
 }
 
 async fn probe(kind: &str, code: &str) -> Value {
+    probe_fed(kind, json!({}), code).await
+}
+
+async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
     let node = match kind {
         "" => String::new(),
@@ -37,7 +41,7 @@ async fn probe(kind: &str, code: &str) -> Value {
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
         import {{ columnOf, computeColumns }} from "{ROOT}/libraries/graphics/pass.ts";
         const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
-        const fresh = node => ({{ ...node.config, ...Object.fromEntries(Object.entries(node.inputs).map(([key, port]) => [key, port.value])) }});
+        const fresh = ports => Object.fromEntries(Object.entries(ports).map(([key, {{ input, value }}]) => [key, value ?? (input?.optional ? undefined : null)]));
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
         const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
             [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
@@ -60,13 +64,14 @@ async fn probe(kind: &str, code: &str) -> Value {
         }};
         const expect = (condition, ...about) => {{ if (!condition) throw Error("unexpected: " + JSON.stringify(about)); }};
         export default {{
+            inputs: {{ items: optional(union(any(), array(any()))) }},
             outputs: {{ result: any() }},
             execute: () => ({{ result: (() => {{ {code} }})() ?? true }}),
         }};"#
     );
     engine.register("probe", source).await.unwrap();
-    let none = Values::new();
-    engine.execute("probe", &none, &none).unwrap()["result"].clone()
+    let found = engine.execute("probe", &Values::new(), &values(inputs));
+    found.unwrap()["result"].clone()
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
@@ -288,8 +293,8 @@ async fn a_layout_without_an_answer_says_why() {
     for (config, inputs, count) in [
         (json!({"count":0}), json!({}), 0),
         (json!({"count":-3}), json!({}), 0),
-        (json!({"count":2.9,"rows":1.99}), json!({}), 2),
-        (json!({"layout":"Line","count":0.5}), json!({}), 0),
+        (json!({}), json!({"count":2.9,"rows":1.99}), 2),
+        (json!({"layout":"Line"}), json!({"count":0.5}), 0),
         (
             json!({"layout":"Path"}),
             json!({"guide":{"contours":[]}}),
@@ -467,11 +472,12 @@ async fn a_copy_is_scaled_then_turned_then_moved_to_its_place() {
 
 #[tokio::test]
 async fn a_pose_goes_as_far_as_its_strength() {
-    probe(
-        "pose", r#"
-        const posed = (item, values) => pose.execute({ inputs: { ...fresh(pose), ...values }, shapes: { items: types.array(item) }, connected: Object.keys(values), config: pose.config, report() {} });
-        const place = types.struct({ position: types.vector(3) }), way = v => transforms.from({ rotation: v });
-        const at = (own, values) => items(posed(place, { items: [own], strength: [1], ...values }).items)[0];
+    let posed = "const posed = values => pose.execute({ inputs: { ...fresh(pose.inputs), ...values }, connected: Object.keys(values), config: fresh(pose.settings), report() {} });";
+    let area = json!({"layers":[{"path":{"contours":[{"closed":true,"knots":[[0, 0, 0, 0, 0, 0], [20, 0, 0, 0, 0, 0]]}]},"fill":[0, 0, 0, 1]}]});
+    probe_fed(
+        "pose", json!({"items": [{"position": [0, 0, 0]}]}), &format!("{posed}{}", r#"
+        const way = v => transforms.from({ rotation: v });
+        const at = (own, values) => items(posed({ items: [own], strength: [1], ...values }).items)[0];
         const wall = { position: [1, 2, 3], rotation: [0, 90, 0], scale: [2, 3, 4], color: [0, 0, 1, 0.5], opacity: 0.5 };
         const half = at(wall, { strength: [0.5], move: [2, 4, 0], rotation: [0, 0, 90], scale: [3, 1, 0], color: [1, 0, 0], opacity: 0.5 });
         expect(near(half.position, [1, 4, 2]) && near(half.scale, [4, 3, 2]) && half.opacity === 0.375, half);
@@ -480,18 +486,32 @@ async fn a_pose_goes_as_far_as_its_strength() {
             const whole = way(at({ position: [0, 0, 0], rotation: own }, { rotation: turn }).rotation), both = transforms.join(way(own), way(turn));
             for (const axis of ["x", "y", "z"]) expect(near(whole[axis], both[axis]), own, turn);
         }
-        const steps = items(posed(place, { items: [0, 0, 0, 0], strength: [0, 1, 1.5, -1], move: [10, 0, 0], scale: 0, opacity: 0 }).items);
+        const steps = items(posed({ items: [0, 0, 0, 0], strength: [0, 1, 1.5, -1], move: [10, 0, 0], scale: 0, opacity: 0 }).items);
         expect(near(steps.map(({ position: [x] }) => x), [0, 10, 15, -10]) && near(steps.map(({ scale: [x] }) => x), [1, 0, 0, 2]));
         expect(near(steps.map(({ opacity }) => opacity), [1, 0, 0, 1]));
-
+        "#),
+    )
+    .await;
+    probe_fed(
+        "pose", json!({"items": [{"position": [100, 50], "drawing": area, "text": "A"}]}), &format!("{posed}{}", r#"
         const box = area([0, 0], [20, 0], [20, 10]), piece = { position: [100, 50], drawing: box, text: "A" };
-        const { items: [turned], drawing } = posed(types.struct({ position: types.vector(2), drawing: g.drawing() }),
-            { items: [piece], strength: 1, move: [5, 6, 0], rotation: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
+        const { items: [turned], drawing } = posed({ items: [piece], strength: 1, move: [5, 6, 0], rotation: 90, scale: 2, color: [1, 1, 1], opacity: 0.5 });
         expect(near(turned.position, [105, 56]) && turned.text === "A" && near(knots(turned.drawing.layers[0])[2], [-20, 40]) && near(knots(drawing.layers[0])[2], [85, 96]), turned);
         expect(near(turned.drawing.layers[0].fill, [1, 1, 1, 0.5]));
-        const [large] = posed(g.drawing(), { items: [box], scale: 3 }).items;
+        "#),
+    )
+    .await;
+    probe_fed(
+        "pose",
+        json!({"items": [area]}),
+        &format!(
+            "{posed}{}",
+            r#"
+        const box = area([0, 0], [20, 0], [20, 10]);
+        const [large] = posed({ items: [box], scale: 3 }).items;
         expect(near(knots(large.layers[0]).flat(), [-20, -10, 40, -10, 40, 20]), large);
-        "#,
+        "#
+        ),
     )
     .await;
 }
@@ -560,8 +580,8 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
 async fn a_turn_of_the_view_makes_no_other_copies() {
     probe(
         "instance", r#"
-        const inputs = { ...fresh(instance), original: solid(), places: [[0, 0, 0], [2, 0, 0]] };
-        const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...instance.config, ...config }, connected: Object.keys(inputs), report() {} }).copies;
+        const inputs = { ...fresh(instance.inputs), original: solid(), places: [[0, 0, 0], [2, 0, 0]] };
+        const run = (values = {}, config = {}) => instance.execute({ inputs: { ...inputs, ...values }, config: { ...fresh(instance.settings), ...config }, connected: Object.keys(inputs), report() {} }).copies;
         const first = run();
         expect(run({}, { view: [10, 20] }) === first);
         for (const other of [run({ places: [[0, 0, 0], [3, 0, 0]] }), run({}, { held: "Base" }), run({ original: solid() })])
@@ -804,22 +824,21 @@ async fn a_missing_value_leaves_no_copies() {
     }
 
     for config in [json!({"held":"Top"}), json!({"view":[0, 91]})] {
-        let nodes = json!({"n":{"kind":"instance","settings":config}});
-        assert!(engine.compile(&graph(nodes, &[])).is_err(), "{config}");
+        assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
     }
 }
 
 #[tokio::test]
 async fn equal_instances_do_not_share_their_faults() {
     let source = format!(
-        r#"import {{ createMesh, mesh, union, vector }} from "@gemma/core";
+        r#"import {{ createMesh, mesh, union, vector, setting, boolean }} from "@gemma/core";
         import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.ts";
         import {{ spots }} from "{ROOT}/libraries/scene/places.ts";
         const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
         const triangle = createMesh(corners, {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }});
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
         export default {{
-            config: {{ slow: false }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
+            settings: {{ slow: setting(boolean(), false) }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
             execute: ({{ config: {{ slow }} }}) => ({{
                 original: slow ? heavy : triangle, places: Array.from({{ length: slow ? 10_000 : 3 }}, (_, i) => ({{ position: [5 * i, 0, 0] }})),
             }}),
@@ -869,8 +888,8 @@ async fn equal_instances_do_not_share_their_faults() {
 #[tokio::test]
 async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { vector, withGaps } from "@gemma/core";
-        export default { config: { at: [] }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
+    let balls = r#"import { vector, withGaps, setting, array, any, points } from "@gemma/core";
+        export default { settings: { at: setting(array(any()), []) }, outputs: { balls: points({ position: vector(3), scale: vector(3) }) },
         execute: ({ config: { at } }) => ({ balls: withGaps(at.map(x => x === null ? null : { position: [x, 0, 0], scale: [8, 8, 8] })) }) }"#;
     engine.register("balls", balls).await.unwrap();
     let scene = |at: Value| {
@@ -917,13 +936,18 @@ async fn bodies_fall_exactly_and_go_on_when_another_one_leaves() {
 #[tokio::test]
 async fn bodies_with_the_same_ids_at_two_inputs_keep_apart() {
     let mut engine = library("rigid-bodies").await;
-    let balls = r#"import { number, vector } from "@gemma/core";
-        export default { config: { ids: [], x: 0 }, outputs: { balls: points({ position: vector(3), scale: vector(3), id: number() }) },
+    let balls = r#"import { number, vector, setting, array, any, points } from "@gemma/core";
+        export default { settings: { ids: setting(array(any()), []), x: setting(number(), 0) }, outputs: { balls: points({ position: vector(3), scale: vector(3), id: number() }) },
         execute: ({ config: { ids, x } }) => ({ balls: ids.map(id => ({ position: [x, 0, 90 * id], scale: [8, 8, 8], id })) }) }"#;
     engine.register("balls", balls).await.unwrap();
     let scene = |ids: Value| {
+        let own = if ids.is_null() {
+            json!([])
+        } else {
+            ids.clone()
+        };
         let nodes = json!({
-            "a":{"kind":"balls","settings":{"ids":ids}},
+            "a":{"kind":"balls","settings":{"ids":own}},
             "b":{"kind":"balls","settings":{"ids":[0,1],"x":90}},
             "rigid":{"kind":"rigid-bodies"}
         });

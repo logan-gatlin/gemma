@@ -62,7 +62,7 @@ The node got a port on its right side. Pull a cable out of it to use the number 
 ```step steps/breath-4
 ```
 
-Now `execute` asks for the time. `now()` gives the seconds since the project began to run.
+Now `execute` asks for the time. `performance.now()` gives the milliseconds since the project began to run.
 
 The cosine turns the minutes into a wave that goes from 0 up to 1 and back again, 12 times a minute.
 
@@ -84,9 +84,9 @@ Gemma notices that this node reads the time. It runs the node again on every [ti
 ```step steps/breath-6
 ```
 
-`config` holds the settings. A setting is a value that belongs to the node. It has no port, and it is saved with the project.
+`settings` holds the settings. A setting is a value that belongs to the node. It has no port, and it is saved with the project.
 
-`validate` says which values are allowed. `choice("Calm", "Steady")` allows only these two.
+`choice("Calm", "Steady")` allows only these two values.
 
 `ui.select` puts the choice on the face. `execute` gets the setting as `config.way` and looks up the matching wave in `ways`.
 

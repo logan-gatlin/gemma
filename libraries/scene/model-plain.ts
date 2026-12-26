@@ -1,4 +1,5 @@
-import { clamp, type Mesh, type Picture, type Size, type Transform, type Vector2, type Vector4 } from "@gemma/core";
+import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { triangles } from "./triangles.ts";
 import type { Rig } from "./rig.ts";
 import type { Material } from "./shapes.ts";

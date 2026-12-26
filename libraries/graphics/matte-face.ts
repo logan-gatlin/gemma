@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, mediaError, ui, type Face, type Picture, type Port } from "@gemma/core";
+import { gp, instruments, mediaError, ui, type Face, type Picture, type Port } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { absent, widest } from "./matte.ts";
 import { offer, work, workHeight, type Progress } from "./model-card.ts";
 import type { Models } from "./matte-sources.ts";
@@ -20,7 +21,7 @@ function hair(from: number, y: number, bend: number, length: number, reach: numb
   return path;
 }
 
-const band = ui.number("edgeWidth", { format: "percentage", min: 0, max: widest, width: wide, height: 54, inset: 160, sign(p, { value, color }) {
+const band = () => ui.number("edgeWidth", { width: wide, height: 54, inset: 160, sign(p, { value, color }) {
   const left = 5, right = 160, high = p.height - 10, edge = (left + right) / 2, reach = travel("edge", 72 * clamp(value / widest));
   p.draw.rect(left, 5, edge - left, high, { fill: gp.fade(color, 0.3) });
   if (reach) {
@@ -46,6 +47,6 @@ export function face(context: Card, models: Models) {
         picturePanel(outputs.mask, { ...small, fault: null }),
       ], { gap }), { input: "mask", output: "mask" }),
     ], { gap }),
-    band,
+    band(),
   ];
 }

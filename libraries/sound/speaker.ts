@@ -1,4 +1,4 @@
-import { array, createSound, gp, instruments, literal, node, sound, ui, union, variadic, type Tools } from "@gemma/core";
+import { array, createSound, gp, instruments, literal, node, sound, ui, union, type Tools, setting, string, input, optional } from "@gemma/core";
 import { measure, meter, width } from "./meter.ts";
 
 const height = 124, pitch = instruments.jack, cone = 56;
@@ -32,11 +32,11 @@ export default node({
   </svg>`,
   types: {} as { report: readonly number[] },
   speaker: true,
-  config: { device: "" },
-  inputs: { sound: variadic(array(union(sound(), literal(null))), null, "A sound to play.") },
+  settings: { device: setting(string(), "") },
+  inputs: { sound: () => input(optional(array(union(sound(), literal(null)))), null, "A sound to play.") },
   outputs: {},
   execute({ inputs, config: { device }, play, listen, report }) {
-    const sounds = inputs.sound.flat().filter(sound => sound !== null);
+    const sounds = inputs.sound.flat().filter(sound => sound != null);
     if (!sounds.length) return {};
     const mixed = createSound("mix", { from: sounds });
     play(mixed, device);

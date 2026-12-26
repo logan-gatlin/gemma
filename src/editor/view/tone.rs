@@ -8,12 +8,12 @@ pub(super) fn tone(shape: &Shape) -> u32 {
     match shape {
         Shape::Number => YELLOW,
         Shape::Boolean => GREEN,
-        Shape::String => CREAM,
+        Shape::String | Shape::Address => CREAM,
         Shape::Sound => SKY,
-        Shape::Texture { .. } => RED,
+        Shape::Texture => RED,
         Shape::Mesh { .. } => VIOLET,
-        Shape::Array { points: true, .. } => ROYAL,
-        Shape::Array {
+        Shape::Points { .. } => ROYAL,
+        Shape::Vector {
             name: Some(name), ..
         }
         | Shape::Record {
@@ -23,7 +23,7 @@ pub(super) fn tone(shape: &Shape) -> u32 {
             "path" | "drawing" => ROYAL,
             _ => ORANGE,
         },
-        Shape::Array { items, .. } => tone(items),
+        Shape::Array { items, .. } | Shape::Vector { items, .. } => tone(items),
         Shape::Optional { optional } => tone(optional),
         Shape::Union { union } => {
             let mut tones = union
@@ -43,6 +43,6 @@ pub(super) fn tone(shape: &Shape) -> u32 {
             Literal::String(_) => CREAM,
             Literal::Null => DEAD,
         },
-        Shape::Any | Shape::One | Shape::Record { .. } | Shape::Tuple { .. } => ORANGE,
+        Shape::Any | Shape::One | Shape::Record { .. } => ORANGE,
     }
 }

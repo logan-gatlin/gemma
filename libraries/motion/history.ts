@@ -1,4 +1,5 @@
-import { any, array, clamp, input, isList, node, number, output, ui } from "@gemma/core";
+import { any, array, input, node, number, output, ui, union, typeOf } from "@gemma/core";
+import { isList } from "@gemma/core/internal.ts";
 import { between, filled, media } from "./past.ts";
 import { track } from "./track.ts";
 
@@ -15,13 +16,13 @@ export default node({
   remembers: true,
   everyTick: true,
   inputs: {
-    value: input(any(), null, "The value to remember."),
-    duration: input(number(), 1, "How far back the list goes, in seconds."),
-    count: input(number(), 10, "How many values the list has, spread evenly over Duration."),
+    value: input(union(any(), array(any())), null, "The value to remember."),
+    duration: input(number({ min: 0, max: longest, unit: "s" }), 1, "How far back the list goes, in seconds."),
+    count: input(number({ min: 1, max: most, step: 1 }), 10, "How many values the list has, spread evenly over Duration."),
   },
-  outputs({ shapes, connected }) {
-    if (media(shapes.value)) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
-    return { history: output(array(connected.includes("value") ? shapes.value : any()), "The remembered values, from the oldest to the present one.") };
+  outputs() {
+    if (media(typeOf("value"))) throw "History keeps numbers, points and texts, not pictures, sounds or meshes";
+    return { history: output(array(typeOf("value") ?? any()), "The remembered values, from the oldest to the present one.") };
   },
   execute({ inputs: { value, duration, count }, previous, delta, simulationHz, saveState, rest }) {
     if (value === null) {
@@ -29,7 +30,7 @@ export default node({
       rest();
       return null;
     }
-    const old = previous?.state ?? { pages: [], open: [], same: 0, span: 0 }, span = duration === null ? old.span : clamp(duration, 0, longest) * simulationHz;
+    const old = previous?.state ?? { pages: [], open: [], same: 0, span: 0 }, span = duration === null ? old.span : duration * simulationHz;
     const room = Math.ceil(span) + 1, ticks = Math.round(delta * simulationHz);
     const pages = [...old.pages], before = old.open[old.open.length - 1], open = [...old.open, ...old.open.length ? filled(before, value, ticks, room) : [], value];
     while (open.length > page) pages.push(open.splice(0, page));
@@ -39,7 +40,7 @@ export default node({
     if (same > last) rest();
     if (duration === null || count === null) return null;
     const past = (tick: number) => pages[Math.floor(tick / page)]?.[tick % page] ?? open[tick - page * pages.length];
-    const parts = clamp(Math.floor(count), 1, most) - 1;
+    const parts = Math.floor(count) - 1;
     return { history: Array.from({ length: parts + 1 }, (_, i) => {
       const at = Math.max(0, last - (parts && span * (parts - i) / parts)), tick = Math.floor(at);
       return at === tick ? past(tick) : between(past(tick), past(tick + 1), at - tick);
@@ -47,7 +48,7 @@ export default node({
   },
   display: context => [
     ui.ports(track(context.outputs.history, isList(context.ports.value.shape ?? any())), { input: "value", output: "history" }),
-    ui.number("duration", { format: "duration", min: 0, max: longest }),
-    ui.number("count", { format: "integer", min: 1, max: most }),
+    ui.number("duration"),
+    ui.number("count"),
   ],
 });

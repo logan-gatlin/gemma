@@ -36,8 +36,8 @@ export default {
   description: "A disc with rays around it",
   accent: "#ffb45f",
   inputs: {
-    size: input(number(), 400, "How wide the disc is."),
-    rays: input(number(), 12, "How many rays it has."),
+    size: input(number({ step: 10 }), 400, "How wide the disc is."),
+    rays: input(number({ step: 1 }), 12, "How many rays it has."),
     color: input(color(), [1, 0.62, 0.2], "The color of the rays and the rim."),
   },
   outputs: { drawing: output(drawing(), "The sun, painted.") },
@@ -49,8 +49,8 @@ export default {
     const { drawing } = context.outputs;
     return [
       ui.ports(ui.fixed(width, height, view(drawing)), { output: "drawing" }),
-      ui.number("size", { min: 0, step: 10 }),
-      ui.number("rays", { min: 0, max: 60, step: 1, format: "integer" }),
+      ui.number("size", { min: 0 }),
+      ui.number("rays", { min: 0, max: 60 }),
       ui.ports(instruments.colorField(context, "color"), { input: "color" }),
     ];
   },

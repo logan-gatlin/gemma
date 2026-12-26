@@ -1,5 +1,6 @@
-import { clamp, color, gp, input, instruments, mediaError, node, number, output, texture, ui, variadic, type Color, type Table, type Vector3, type Vector4 } from "@gemma/core";
-import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsRule, type Stop } from "./stops.ts";
+import { color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Table, type Vector3, type Vector4, optional } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
+import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsSetting, type Stop } from "./stops.ts";
 import { toneOf } from "./pass.ts";
 import { pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
@@ -11,7 +12,7 @@ fn draw(at: vec2f) -> vec4f {
 }`;
 const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 }, needle = 18;
 
-const shaded = (values: readonly (Color | null)[], names: readonly string[], stops: Table<number>) => ramp(values, names, stops, { ends: true });
+const shaded = (values: readonly (Color | null | undefined)[], names: readonly string[], stops: Table<number>) => ramp(values, names, stops, { ends: true });
 const stopped = ({ stops, colors }: Pick<NonNullable<ReturnType<typeof ramp>>, "stops" | "colors">) => stops.map((at, i): Stop => [at, ...colors[i]]);
 
 export default node({
@@ -23,24 +24,22 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>
   </svg>`,
+  settings: { stops: stopsSetting },
   inputs: {
-    image: input(texture(), null, "The picture to recolor.", { role: "optional" }),
+    image: input(optional(texture()), null, "The picture to recolor."),
     place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last."),
-    color: variadic(color(), fresh, "A new color; the first replaces the dark parts, the last the bright ones.", { min: 2, role: "optional" }),
+    color: (i, count) => input(i < 2 ? color() : optional(color()), fresh(i), "A new color; the first replaces the dark parts, the last the bright ones.", { label: i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i }),
   },
-  outputs: context => ({
+  outputs: {
     image: output(texture(), "The recolored picture."),
-    color: output(color(seeThrough(context) ? 4 : 3), "The color at the place."),
-  }),
-  labels: { inputs: { color: (i, count) => i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i } },
+    placeColor: output(color(), "The color at the place.", { label: "Color" }),
+  },
   types: {} as { data: { slide: { readonly i: number } } },
-  config: { stops: {} as Table<number> },
-  validate: { stops: stopsRule },
   execute(context) {
     const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
     if (!shade) return null;
-    const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(context) ? [r, g, b, a] : [r, g, b];
-    return { color: place === null ? null : picked, image: image && pass(code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length), { image, ...inked(shade.colors, shade.stops) }).image };
+    const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(inputs.color) ? [r, g, b, a] : [r, g, b];
+    return { placeColor: place === null ? null : picked, image: image ? pass(code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length), { image, ...inked(shade.colors, shade.stops) }).image : null };
   },
   actions: {
     pick: ({ start, dx, moved }) => ({ place: moved(clamp(start.place ?? 0), dx, 1 / room.w, { min: 0, max: 1 }) }),
@@ -92,12 +91,12 @@ export default node({
     ]);
     const lamp = instruments.face(strip.width, 48, p => {
       p.well(0, 0, strip.width, 48);
-      const fill = instruments.colorHex(outputs.color);
+      const fill = instruments.colorHex(outputs.placeColor);
       if (fill) p.draw.checks(6, 6, strip.width - 12, 36, 6), p.draw.rect(6, 6, strip.width - 12, 36, { radius: 2, fill });
     });
     return [
       ui.ports(ports.place.connected && !ports.image.connected ? ui.fixed(strip.width, 48, lamp) : instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
-      ui.ports(ui.fixed(strip.width, strip.height, face), { input: "place", output: "color" }),
+      ui.ports(ui.fixed(strip.width, strip.height, face), { input: "place", output: "placeColor" }),
       instruments.colorList(context, "color", { width: strip.width, min: 2 }),
     ];
   },

@@ -1,4 +1,4 @@
-import { boolean, equalValues, gp, input, instruments, node, one, output, ui, type Vector4 } from "@gemma/core";
+import { boolean, equalValues, gp, input, instruments, node, output, ui, type Vector4, any } from "@gemma/core";
 
 const width = 100, height = 72, y = height / 2, a = y - instruments.jack / 2, b = y + instruments.jack / 2;
 const bars: readonly Vector4[] = [[-6.6, -3.6, 6.6, -3.6], [-6.6, 3.6, 6.6, 3.6]], struck: readonly Vector4[] = [...bars, [-3.8, 7.8, 3.8, -7.8]];
@@ -33,8 +33,8 @@ export default node({
   name: "Equals", description: "Test whether two values match",
   tags: ["equal", "compare", "condition", "empty", "has value", "choice", "same", "exactly", "identical"],
   inputs: {
-    a: input(one(), null, "The first value."),
-    b: input(one(), null, "The value that should match it."),
+    a: input(any(), null, "The first value."),
+    b: input(any(), null, "The value that should match it."),
   },
   outputs: { result: output(boolean(), "Whether both are the same.") },
   execute: ({ inputs: { a, b } }) => ({ result: equalValues(a, b) }),

@@ -1,4 +1,5 @@
-import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, node, number, output, ui, withGaps, type Good, type Kind } from "@gemma/core";
+import { any, array, gp, input, instruments, node, number, output, ui, withGaps, type Good, type Kind, typeOf } from "@gemma/core";
+import { atMost, clamp, itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { example } from "./lists.ts";
 
 const maxItems = 16 * 1024 * 1024;
@@ -6,9 +7,9 @@ const bounds = { min: 0, max: 0xffffffff };
 const countOf = (copies: number) => clamp(Math.floor(copies), bounds.min, bounds.max);
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
-function outputLength(size: number, copies: number) {
-  const total = size * copies;
-  return copies === 1 || total <= maxItems ? total : "*";
+function outputLength(size: number | undefined, copies: number) {
+  if (copies === 1 || size === undefined) return size;
+  return size * copies <= maxItems ? size * copies : undefined;
 }
 
 function printer(list: readonly unknown[] | null, kind: Kind, copies: number, preview: boolean) {
@@ -59,10 +60,10 @@ export default node({
   name: "Repeat",
   inputs: {
     list: input(array(any()), null, "The list whose items are repeated."),
-    count: input(number(), 2, "How many times each item appears."),
+    count: input(number({ ...bounds, step: 1 }), 2, "How many times each item appears."),
   },
-  outputs: ({ shapes, config, connected }) => ({
-    repeated: output(connected.includes("list") ? mapLength(shapes.list, n => connected.includes("count") ? "*" : outputLength(n, countOf(config.count))) : array(any()), "The list with every item repeated."),
+  outputs: ({ count }) => ({
+    repeated: output(array(itemOf(typeOf("list")), typeOf("count") ? undefined : outputLength(lengthOf(typeOf("list")), countOf(count))), "The list with every item repeated."),
   }),
   execute({ inputs: { list, count: given } }) {
     if (list === null || given === null) return null;
@@ -82,7 +83,7 @@ export default node({
       : ui.fixed(width, height, printer(given === null ? null : list, kind, copies, preview));
     return [
       instruments.mount(face, { list: rows.list }, { repeated: rows.tape }),
-      ui.number("count", { format: "integer", ...bounds }),
+      ui.number("count"),
     ];
   },
 

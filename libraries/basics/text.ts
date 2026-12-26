@@ -1,4 +1,4 @@
-import { boolean, gp, input, instruments, node, number, output, string, ui, union, type Port, type Table } from "@gemma/core";
+import { boolean, gp, input, instruments, node, number, output, string, ui, union, type Port, type Table, setting, optional } from "@gemma/core";
 import { words } from "./slips.ts";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
@@ -70,11 +70,10 @@ export default node({
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="currentColor">
     <path d="M4 2h10v1.6H10V15H8V3.6H4Z"/>
   </svg>`,
-  config: { text: "" },
-  inputs: ({ config }) => Object.fromEntries(names(config.text).map(name =>
-    [name, input(union(number(), string(), boolean()), null, "What goes in the place of this name.", { role: "optional" })])),
+  settings: { text: setting(string(), "") },
+  inputs: ({ text }) => Object.fromEntries(names(text).map(name =>
+    [name, input(optional(union(number(), string(), boolean())), null, "What goes in the place of this name.", { label: name })])),
   outputs: { text: output(string(), "The text with every name filled in.") },
-  labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
   execute({ config, inputs, connected }) {
     if (connected.some(name => inputs[name] === null)) return null;
     let text = "";

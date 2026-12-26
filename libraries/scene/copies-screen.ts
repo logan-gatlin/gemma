@@ -1,4 +1,5 @@
-import { gp, instruments, mediaError, ui, vectors, type Bounds, type Box, type Face, type Hand, type Off, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, mediaError, ui, type Bounds, type Box, type Face, type Hand, type Off, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { picture } from "@gemma/graphics/board.ts";
 import { front, orbit, scaleBar, type Eye } from "./orbit.ts";
 import { frameOf, height, width } from "./portrait.ts";

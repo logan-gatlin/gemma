@@ -1,4 +1,5 @@
-import { gp, instruments, ui, vectors, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { behind, counts, orbit, scaleBar, shade } from "./orbit.ts";
 import { digits } from "./viewer.ts";
 import type { Cap, Section, Spot, Wall } from "./section.ts";

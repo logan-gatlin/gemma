@@ -1,12 +1,13 @@
-import { clamp, gp, instruments, memo, rangeOf, ui, vectors, type Box, type Face, type Hand, type Numbers, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { gp, instruments, ui, type Box, type Face, type Hand, type Numbers, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { data, markup, once, type Drawing, type Sheet } from "./drawing.ts";
 import { flatten, mapped, type Path } from "./knots.ts";
 
 export const pitch = 22;
 export const scaleHeight = 25;
 
-export function squareRule(square: number | null) {
-  if (square !== null && !(square > 0 && square < Infinity)) throw "A square needs a size above 0";
+export function squareRule(square: number) {
+  if (!(square > 0)) throw "A square needs a size above 0";
 }
 
 interface Ruled extends Size { readonly square: number; readonly shown?: number }

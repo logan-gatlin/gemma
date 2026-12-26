@@ -1,7 +1,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::{Endpoint, Graph, GraphError, Routes, Step};
-use crate::{Interface, Interfaces};
+use crate::Interfaces;
 
 pub type Misfits = BTreeMap<String, GraphError>;
 
@@ -9,7 +9,6 @@ impl GraphError {
     pub fn giver(&self) -> Option<&Endpoint> {
         match self {
             Self::Mismatch { from, .. } | Self::Complaint { from, .. } => Some(from),
-            Self::UnknownOutput(from) => Some(from),
             _ => None,
         }
     }
@@ -19,37 +18,12 @@ impl GraphError {
     }
 }
 
-impl Interface {
-    pub fn lacks(&self, input: &str) -> bool {
-        matches!(self.misfits.get(input), Some(GraphError::UnknownInput(_)))
-    }
-
-    pub fn lost(&self, input: bool, port: &str) -> bool {
-        match input {
-            true => self.lacks(port),
-            false => self.gone.contains(port),
-        }
-    }
-
-    pub fn lacking(&self) -> impl Iterator<Item = &String> {
-        self.misfits.keys().filter(|port| self.lacks(port))
-    }
-}
-
 impl Step<'_> {
     pub fn loosen(&mut self, error: &GraphError) -> bool {
         let here = |to: &Endpoint| to.node == self.node.id;
         let ports: Vec<_> = match error {
-            GraphError::UnknownInput(to)
-            | GraphError::Mismatch { to, .. }
-            | GraphError::Complaint { to, .. }
-                if here(to) =>
-            {
+            GraphError::Mismatch { to, .. } | GraphError::Complaint { to, .. } if here(to) => {
                 vec![to.port.clone()]
-            }
-            GraphError::UnknownOutput(lost) => {
-                let sources = self.sources.iter().filter(|(_, from)| *from == lost);
-                sources.map(|(port, _)| port.clone()).collect()
             }
             GraphError::FeedbackType(ids) if ids.contains(&self.node.id) => {
                 let mut late = self.late.iter();
@@ -63,11 +37,7 @@ impl Step<'_> {
         };
         for port in &ports {
             self.sources.remove(port);
-            if matches!(error, GraphError::UnknownInput(_)) {
-                self.open.remove(port);
-            } else {
-                self.open.insert(port.clone());
-            }
+            self.open.insert(port.clone());
             self.misfits.insert(port.clone(), error.clone());
         }
         !ports.is_empty()
@@ -76,18 +46,12 @@ impl Step<'_> {
 
 impl Graph {
     pub fn astray(&self, routes: &Routes, nodes: &Interfaces) -> HashMap<Endpoint, GraphError> {
-        let whole = |spec: &Interface| spec.misfits.is_empty() && spec.gone.is_empty();
-        if nodes.values().all(|spec| whole(spec)) {
+        if nodes.values().all(|spec| spec.misfits.is_empty()) {
             return HashMap::new();
         }
         let mut found = HashMap::new();
         let (mut carrying, mut idle) = (HashSet::new(), HashMap::new());
         for wire in &self.connections {
-            let given = nodes.get(&wire.from.node);
-            if given.is_some_and(|spec| spec.gone.contains(&wire.from.port)) {
-                let error = GraphError::UnknownOutput(wire.from.clone());
-                found.insert(wire.to.clone(), error);
-            }
             let Some(spec) = nodes.get(&wire.to.node) else {
                 continue;
             };

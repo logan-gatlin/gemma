@@ -12,7 +12,7 @@ const NODES: &[(&str, &str)] = &[
         execute: ({ inputs: { a, b } }) => ({ y: (a ?? 0) + (b ?? 0) })"),
     ("sum", "inputs: { list: array(number()) }, outputs: { y: number() },
         execute: ({ inputs: { list } }) => list === null ? null : { y: list.reduce((a, b) => a + b, 0) }"),
-    ("length", "inputs: { list: any() }, outputs: { y: number() },
+    ("length", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() },
         execute: ({ inputs: { list } }) => ({ y: list?.length ?? -1 })"),
     ("norm", "inputs: { v: vector(3) }, outputs: { y: number() },
         execute: ({ inputs: { v } }) => v === null ? null : { y: Math.hypot(...v) }"),
@@ -33,7 +33,7 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x }, rest }) { appendFileSync('log', x + ' '); if (x !== 5) rest(); return { y: x }; }"),
     ("runs", "remembers: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ previous }) => ({ y: (previous?.outputs.y ?? 0) + 1 })"),
-    ("terms", "remembers: true, inputs: { term: variadic(number()) }, outputs: { y: string() },
+    ("terms", "remembers: true, inputs: { term: () => input(optional(number()), null) }, outputs: { y: string() },
         execute: ({ inputs: { term }, previous, changed, names }) => ({ y: JSON.stringify([term, previous?.inputs.term, changed('term'), names.term]) })"),
     ("age", "everyTick: true, inputs: { x: number() }, outputs: { y: number() },
         execute: ({ inputs: { x }, tick }) => ({ y: x + 100 * tick })"),
@@ -46,7 +46,7 @@ const NODES: &[(&str, &str)] = &[
     ("later", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: number() },
         execute({ inputs: { x }, previous, saveState }) { const [next, y] = previous?.state ?? [null, null]; saveState([x, next]); return { y }; }"),
     ("say", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("keep", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: { y: string() },
+    ("keep", "remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: { y: string() },
         execute({ inputs: { x }, previous, saveState }) {
             const past = [...(previous?.state ?? []), x], seen = globalThis.seen ??= [];
             past.slice(0, -1).forEach((item, i) => { if (seen[i] !== undefined && item !== seen[i]) throw Error('copied ' + i); seen[i] = item; });
@@ -55,7 +55,7 @@ const NODES: &[(&str, &str)] = &[
             if (mine && !(Object.isFrozen(mine) && mine.every(row => typeof row !== 'object' || Object.isFrozen(row)))) throw Error('open');
             return { y: JSON.stringify(past.map(list => list.length)) + last.length };
         }"),
-    ("set", "config: { to: [] }, outputs: { out: array(number()) }, execute: ({ config: { to } }) => ({ out: to })"),
+    ("set", "settings: { to: setting(array(any()), []) }, outputs: { out: array(number()) }, execute: ({ config: { to } }) => ({ out: to })"),
     ("slow", "inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) {
             await Bun.sleep(1);
             appendFileSync('log', x + ' ');
@@ -64,8 +64,8 @@ const NODES: &[(&str, &str)] = &[
         }"),
     ("send", "inputs: { x: number() }, outputs: {},
         connect: () => ({ inputs: { x } }) => appendFileSync('log', x + ' ')"),
-    ("gate", "inputs: { x: any(), open: input(boolean(), true) }, outputs: ({ shapes }) => ({ y: shapes.x }),
-        execute: ({ inputs: { x, open } }) => ({ y: open ? x : null })"),
+    ("gate", r#"inputs: { x: any(), open: input(boolean(), true) }, outputs: () => ({ y: typeOf("x") }),
+        execute: ({ inputs: { x, open } }) => ({ y: open ? x : null })"#),
     ("gaps", "inputs: { list: array(union(number(), literal(null))) }, outputs: { list: array(union(number(), literal(null))) },
         execute: ({ inputs: { list } }) => ({ list: list?.map(x => x ?? 0).toSpliced(1, 0, null) ?? null })"),
     ("face", "inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x * 2 }),
@@ -73,8 +73,8 @@ const NODES: &[(&str, &str)] = &[
             ', ' + (item + 1) + ' of ' + ports.x.all.map((x, i) => x + '-' + allOutputs.y[i]).join(' ')))]"),
     ("flip", "inputs: { v: vector(3) }, outputs: { v: vector(3) },
         execute: ({ inputs: { v } }) => v === null ? null : { v: v.toReversed() }"),
-    ("before", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }),
-        execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"),
+    ("before", r#"remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }),
+        execute: ({ previous }) => ({ y: previous?.inputs.x ?? null })"#),
     ("recall", "remembers: true, everyTick: true, inputs: { x: number() }, outputs: { y: string() },
         execute({ inputs: { x }, previous, changed, tick, saveState, rest }) {
             if (tick === 2 && x < 0) throw Error('below zero');
@@ -83,18 +83,18 @@ const NODES: &[(&str, &str)] = &[
             if (runs > 3) rest();
             return { y: JSON.stringify([runs, state?.last ?? null, inputs?.x ?? null, outputs?.y.length ?? 0, changed('x')]) };
         }"),
-    ("same", "inputs: { a: one(), b: one() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
-    ("loose", "inputs: { x: any() }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
-    ("spoil", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
-    ("break", "inputs: { list: any() }, outputs: { y: number() }, execute({ inputs: { list } }) { list[2].more.tags[1] = 'x'; return { y: 1 }; }"),
-    ("cells", "inputs: { rows: any() }, outputs: { name: array(string()), n: array(number()) },
+    ("same", "inputs: { a: any(), b: any() }, outputs: { y: boolean() }, execute: ({ inputs: { a, b } }) => ({ y: equalValues(a, b) })"),
+    ("loose", "inputs: { x: union(any(), array(any())) }, outputs: { y: any() }, execute: ({ inputs: { x } }) => ({ y: x })"),
+    ("spoil", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ inputs: { list } }) { list[0] = 9; return { y: 1 }; }"),
+    ("break", "inputs: { list: union(any(), array(any())) }, outputs: { y: number() }, execute({ inputs: { list } }) { list[2].more.tags[1] = 'x'; return { y: 1 }; }"),
+    ("cells", "inputs: { rows: union(any(), array(any())) }, outputs: { name: array(string()), n: array(number()) },
         execute: ({ inputs, column }) => Object.fromEntries(['name', 'n'].map(key => [key, column('rows', key) ?? withGaps(inputs.rows.map(row => row[key]))]))"),
-    ("many", "inputs: { list: array(any()) }, outputs: ({ shapes }) => ({ list: shapes.list }), execute: ({ inputs: { list } }) => ({ list })"),
+    ("many", r#"inputs: { list: array(any()) }, outputs: () => ({ list: typeOf("list") }), execute: ({ inputs: { list } }) => ({ list })"#),
     ("nest", "inputs: { list: array(array(number())) }, outputs: { list: array(array(number())) }, execute: ({ inputs: { list } }) => ({ list })"),
     ("spots", "inputs: { list: array(vector(2)) }, outputs: { list: array(vector(2)) }, execute: ({ inputs: { list } }) => ({ list })"),
     ("trim", "inputs: { list: array(struct({ id: number(), at: union(vector(2), literal(null)) })) }, outputs: { list: any() }, execute: ({ inputs: { list } }) => ({ list })"),
     ("away", "inputs: { list: array(any()) }, outputs: { list: array(any()) }, async execute({ inputs: { list } }) { return { list: [...list] }; }"),
-    ("pass", "inputs: { x: any() }, outputs: ({ shapes }) => ({ y: shapes.x }), execute: ({ forward }) => ({ y: forward('x') })"),
+    ("pass", r#"inputs: { x: union(any(), array(any())) }, outputs: () => ({ y: typeOf("x") }), execute: ({ forward }) => ({ y: forward('x') })"#),
     ("kind", "inputs: { x: number() }, outputs: { y: struct({ kind: union(literal('dot'), literal('line')), x: number() }) },
         execute: ({ inputs: { x } }) => ({ y: x === 0 ? null : { kind: x < 0 ? 'box' : 'dot', x } })"),
     ("peek", "inputs: { x: struct({ id: number(), at: union(vector(2), literal(null)) }) }, outputs: { y: string() },
@@ -151,7 +151,7 @@ fn engine(folder: &tempfile::TempDir) -> Engine {
         add(
             kind,
             &format!(
-                "everyTick: true, config: {{ ticks: [] }}, outputs: {{ out: {shape} }},
+                "everyTick: true, settings: {{ ticks: setting(array(any()), []) }}, outputs: {{ out: {shape} }},
                 execute: ({{ config: {{ ticks }}, tick }}) => ({{ out: ticks[Math.min(tick, ticks.length - 1)] }})"
             ),
         );
@@ -248,9 +248,9 @@ fn a_port_for_one_runs_its_node_once_per_item_and_a_port_for_a_list_takes_it_who
     assert_eq!(lab.see("sum", "y"), json!(42));
     assert_eq!(
         lab.shape("add", "y"),
-        json!({"items": "number", "length": "*"})
+        json!({"type": "array", "items": {"type": "number"}})
     );
-    assert_eq!(lab.shape("sum", "y"), json!("number"));
+    assert_eq!(lab.shape("sum", "y"), json!({"type": "number"}));
 }
 
 #[test]
@@ -280,12 +280,12 @@ fn a_single_thing_at_a_port_for_a_list_is_a_list_of_one() {
             "any.out > unknown.list",
         ],
     );
-    let vector = json!({"items": "number", "length": 3, "vector": true});
-    let alone = json!({"items": vector, "length": 1});
+    let vector = json!({"type": "vector", "items": {"type": "number"}, "length": 3});
+    let alone = json!({"type": "array", "items": vector, "length": 1});
     assert_eq!(lab.shape("vector", "list"), alone);
     assert_eq!(
         lab.shape("text", "list"),
-        json!({"items": "string", "length": 1})
+        json!({"type": "array", "items": {"type": "string"}, "length": 1})
     );
     lab.step();
     for (node, port, value) in [
@@ -368,14 +368,14 @@ fn vectors_stay_whole_and_lists_of_lists_run_the_outer_list_first() {
     let shape = lab.shape("double", "y");
     assert_eq!(
         shape,
-        json!({"items": {"items": "number", "length": "*"}, "length": "*"})
+        json!({"type": "array", "items": {"type": "array", "items": {"type": "number"}}})
     );
     assert_eq!(lab.see("add", "y"), json!([[11, 12], [], [33]]));
     assert_eq!(lab.see("moved", "y"), json!([[4, 6, 12], [2, 6, 10]]));
-    let vector = json!({"items": "number", "length": 3, "vector": true});
+    let vector = json!({"type": "vector", "items": {"type": "number"}, "length": 3});
     assert_eq!(
         lab.shape("moved", "y"),
-        json!({"items": vector, "length": "*"})
+        json!({"type": "array", "items": vector})
     );
     assert_eq!(
         lab.see("scaled", "y"),
@@ -410,7 +410,8 @@ fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
     assert_eq!(lab.see("sole", "list"), json!([[1, 2]]));
     assert_eq!(lab.see("list", "list"), json!([[1, 2], [4, 5]]));
     let two: Shape =
-        serde_json::from_value(json!({"items": "number", "length": 2, "vector": true})).unwrap();
+        serde_json::from_value(json!({"type": "vector", "items": {"type": "number"}, "length": 2}))
+            .unwrap();
     assert!(two.takes(&lab.live.interfaces()["three"].outputs["out"]));
     assert!(!two.accepts(&lab.live.interfaces()["color"].outputs["out"]));
 }
@@ -455,11 +456,12 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
     assert_eq!(lab.see("bit", "y"), 2);
     assert_eq!(lab.see("kind", "y"), "number");
     assert_eq!(lab.see("words", "y"), json!(["1", "0.25"]));
-    assert_eq!(lab.see("loose", "y"), "0.3");
+    assert_eq!(lab.see("loose", "y"), "0.30000000000000004");
     assert_eq!(lab.step().see("word", "y"), Value::Null);
     let shape = |kind| serde_json::from_value::<Shape>(kind).unwrap();
-    let [flag, number, text] = ["boolean", "number", "string"].map(|kind| shape(json!(kind)));
-    let either = shape(json!({"union": ["string", "number"]}));
+    let [flag, number, text] =
+        ["boolean", "number", "string"].map(|kind| shape(json!({"type": kind})));
+    let either = shape(json!({"type": "union", "union": [{"type": "string"}, {"type": "number"}]}));
     assert!(number.rewrites(&flag) && text.rewrites(&number) && !either.rewrites(&number));
     assert!(!text.takes(&flag) && !number.takes(&text) && !flag.takes(&number));
 }

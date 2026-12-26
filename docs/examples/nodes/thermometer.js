@@ -23,7 +23,7 @@ export default {
   name: "Thermometer",
   description: "Turn degrees Celsius into degrees Fahrenheit",
   accent: "#ff7a5c",
-  inputs: { heat: input(number(), 21, "The temperature in degrees Celsius.") },
+  inputs: { heat: input(number({ unit: "°C" }), 21, "The temperature in degrees Celsius.") },
   outputs: { fahrenheit: output(number(), "The same temperature in degrees Fahrenheit.") },
   execute({ inputs: { heat } }) {
     if (heat === null) return null;
@@ -33,7 +33,7 @@ export default {
     const face = ui.fixed(width, height, glass(ports.heat.value));
     return [
       face,
-      ui.number("heat", { unit: "°C", min: low, max: high, step: 0.5 }),
+      ui.number("heat", { min: low, max: high, step: 0.5 }),
       ui.ports(ui.readout(outputs.fahrenheit, { unit: "°F" }), { output: "fahrenheit" }),
     ];
   },

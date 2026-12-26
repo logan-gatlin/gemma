@@ -1,4 +1,4 @@
-import { now, type Picture } from "@gemma/core";
+import type { Picture } from "@gemma/core";
 import { missing, parts, type Net } from "./onnx-runtime.ts";
 import { follow, nothing, visible, type State, type Steps } from "./tracked-follow.ts";
 import type { About, Progress } from "./model-card.ts";
@@ -48,7 +48,7 @@ export async function tracked(context: Tracking, model: Model) {
   if (without && !await fetched(context, model)) return null;
   const steps = await model.open(() => {}), { look } = await import("./tracked-look.ts");
   if (!image || count === null) return report(null), null;
-  const at = now(), { width, height } = image.texture, fresh = !previous?.state || changed("image") || changed("count");
+  const at = performance.now() / 1000, { width, height } = image.texture, fresh = !previous?.state || changed("image") || changed("count");
   const last = previous?.inputs.image?.texture, known = last?.width === width && last.height === height ? previous?.state : null;
   const state = follow(known ?? nothing, { view: look(image), fresh, now: at, most: max(0, round(count)), thorough: exporting }, steps);
   if (state.open) againIn(0.1);

@@ -67,6 +67,7 @@ export default (api: Surroundings) => {
       if (data.connect) return thread.connect?.(data);
       const { run } = thread;
       if (threads.get(id) !== thread || !run) return;
+      if (data.read !== undefined) return (run as Errand).step.media.reads.note(data.read, (run as Errand).step.values[data.read]);
       if ("report" in data) {
         run.report = freezeTree(data.report);
         reported ||= !run.cancelled;
@@ -138,7 +139,7 @@ export default (api: Surroundings) => {
     run.again ||= job.again;
     job.again = false;
     job.until = undefined;
-    const errand: Errand = job.run = job.last = Object.assign(run, values, packed);
+    const errand: Errand = job.run = job.last = Object.assign(run, values, packed, { fresh: !!job.made && !job.made.step.media.reads.fits(values.step.values) });
     jobs.set(job.id, job);
     if (!packed.error) return waiting.add(errand);
     waiting.delete(errand);
@@ -159,7 +160,7 @@ export default (api: Surroundings) => {
       if (reply.passing) repeat(job, run.again);
       if (!late) job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if (!late && (step.def.remembers || step.spread.length) && run.posted)
-        job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
+        job.previous = Object.freeze({ inputs, outputs: value, config: step.values, state });
     }
     pump();
   }
@@ -193,9 +194,9 @@ export default (api: Surroundings) => {
     }, thread.native() ? NATIVE_GRACE : GRACE);
   }
 
-  const edited = (a: Step, b: Step) => a !== b && !(sameValue(a.config, b.config) && sameValue(a.bindings, b.bindings));
+  const edited = (a: Step, b: Step) => a !== b && !(a.media.reads.fits(b.values) && sameValue(a.bindings, b.bindings));
   const same = (a: Paired, b: Paired) => sameValue(a.inputs, b.inputs) && (a.step === b.step ||
-    sameValue(a.step.config, b.step.config) && sameValue(a.step.def.connected, b.step.def.connected));
+    a.step.media.reads.fits(b.step.values) && sameValue(a.step.def.connected, b.step.def.connected));
 
   function want(job: Job, values: Wanted) {
     const { run } = job;
@@ -390,7 +391,7 @@ export default (api: Surroundings) => {
     while (!reply) {
       Atomics.wait(thread.flag, 0, 0);
       Atomics.store(thread.flag, 0, 0);
-      do reply = thread.take(); while (reply && "report" in reply);
+      do reply = thread.take(); while (reply && ("report" in reply || reply.read !== undefined));
     }
     release(thread, reply.fatal);
     const { value, error, state } = result(run, reply);
@@ -458,6 +459,7 @@ export default (api: Surroundings) => {
         const { value: given, handles } = unpack(task), [inputs, previous] = given as readonly [Results, Memory | null];
         draft = {
           signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again || task.fresh, film: task.patience === "export" ? { tick: task.tick, hz: task.hz } : null,
+          heard: read => reply({ read }),
           report(value: unknown) {
             if (run !== current) return;
             news = value;

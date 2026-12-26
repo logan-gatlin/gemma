@@ -1,4 +1,5 @@
-import { clamp, filled, gp, instruments, ui, type Face, type Hand, type Numbers, type Port, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Face, type Hand, type Numbers, type Port, type Vector3 } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { perlin } from "./perlin.ts";
 
 const width = 212, height = 92, middle = width / 2, unit = 48, pitch = 2;
@@ -12,7 +13,7 @@ interface Ground extends Face<unknown, { readonly place: Port }> { readonly outp
 export const smallest = 0.001;
 export const startOf = (place: unknown) => place !== null && typeof place === "object" ? 200 : 1;
 export const level = (place: Numbers, { size, detail, seed }: Look) =>
-  perlin(place.map(n => n / Math.max(smallest, size)), clamp(detail), Math.floor(seed));
+  perlin(place.map(n => n / size), detail, Math.floor(seed));
 
 export function terrain(context: Ground, { place, start, ...look }: { readonly place: Vector3 | null; readonly start: number } & Read) {
   const { face, mint } = instruments, locked = context.ports.place.connected, value = context.outputs.value;

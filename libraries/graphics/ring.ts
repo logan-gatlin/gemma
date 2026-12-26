@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, type Hand, type Picture, type Port, type Tools, type Vector2 } from "@gemma/core";
+import { gp, instruments, type Hand, type Picture, type Port, type Tools, type Vector2 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
 
 const { abs, atan2, cos, hypot, max, PI, round, sin, sqrt } = Math;

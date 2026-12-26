@@ -1,10 +1,9 @@
-import { integer, number, output, ui } from "@gemma/core";
+import { number, output, ui, setting } from "@gemma/core";
 
 export default {
   name: "Doorbell",
   description: "Count how often somebody opens a page on this computer",
-  config: { port: 4000 },
-  validate: { port: integer({ min: 1024, max: 65535 }) },
+  settings: { port: setting(number({ min: 1024, max: 65535, step: 1 }), 4000) },
   outputs: { rings: output(number(), "How often it rang.") },
   connect({ config, emit, signal }) {
     let rings = 0;
@@ -22,8 +21,8 @@ export default {
     signal.addEventListener("abort", () => server.stop());
     emit({ rings });
   },
-  display: [
-    ui.number("port", { format: "integer", min: 1024, max: 65535 }),
+  display: () => [
+    ui.number("port", { min: 1024, max: 65535 }),
     ui.ports(ui.readout({ output: "rings" }), { output: "rings" }),
   ],
 };

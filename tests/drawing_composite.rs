@@ -29,7 +29,7 @@ export default {
 }"#;
 const TALLY: &str = r#"let painted = 0;
 export default {
-    config: { fails: -1 },
+    settings: { fails: setting(number(), -1) },
     outputs: { image: texture(), painted: number() },
     execute({ config: { fails } }) {
         const tick = Math.round(performance.now());

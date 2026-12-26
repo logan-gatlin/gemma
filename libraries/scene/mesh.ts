@@ -1,14 +1,15 @@
-import { atMost, choice, input, node, number, output, ui } from "@gemma/core";
-import { angles, home, lookAround } from "./orbit.ts";
+import { choice, input, node, number, output, ui, setting } from "@gemma/core";
+import { atMost } from "@gemma/core/internal.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { largest, surfaceOf } from "./primitives.ts";
 import { Surface } from "./surface.ts";
 import { resize, viewer, type Dimension, type Pull } from "./viewer.ts";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"] as const, dimensions = ["width", "height", "depth"] as const;
 
-const stepsOf = (divisions: number | null) => divisions === null ? null : Math.max(1, Math.round(divisions));
-const sizesOf = (shape: string, read: (key: Dimension) => number | null) => dimensions.map((key, axis) =>
-  shape === "Plane" && axis === 2 ? 0 : read(key));
+const stepsOf = (divisions: number | null) => divisions === null ? null : Math.round(divisions);
+const sizesOf = (shape: string, read: (key: Dimension) => number | null | undefined) => dimensions.map((key, axis) =>
+  shape === "Plane" && axis === 2 ? 0 : read(key) ?? null);
 
 export default node({
   name: "Mesh", accent: "#8fd0ff",
@@ -19,16 +20,13 @@ export default node({
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/>
   </svg>`,
   types: {} as { data: { resize: Pull } },
-  config: { shape: "Box", view: home },
-  view: ["view"],
-  inputs: {
+  settings: { shape: setting(choice(...shapes), "Box"), view: viewSetting },
+  inputs: ({ shape }) => ({
     width: input(number(), 100, "How wide it is."),
     height: input(number(), 100, "How high it is."),
-    depth: input(number(), 100, "How deep it is."),
-    divisions: input(number(), 16, "How many pieces each side is cut into; more look smoother and bend better."),
-  },
-  when: { depth: ({ config }) => ["Box", "Sphere"].includes(config.shape) },
-  validate: { shape: choice(...shapes), view: angles },
+    ...["Box", "Sphere"].includes(shape) && { depth: input(number(), 100, "How deep it is.") },
+    divisions: input(number({ min: 1, step: 1, span: [1, 32] }), 16, "How many pieces each side is cut into; more look smoother and bend better."),
+  }),
   outputs: { mesh: output(Surface, "The finished mesh.") },
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
@@ -37,17 +35,17 @@ export default node({
     if (divisions !== null) atMost(divisions, finest, "divisions");
     return { mesh: surfaceOf(shape, size, divisions) };
   },
-  actions: { look: lookAround, resize },
+  actions: { look: event => lookAround(event), resize: event => resize(event) },
   display(context) {
     const { shape } = context.config, flat = shape === "Plane";
-    const wired = Object.values(context.ports).some(port => port.connected);
+    const wired = Object.values(context.ports).some(port => port?.connected);
     const mesh = context.outputs.mesh || wired ? context.outputs.mesh
       : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions));
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
-      ui.select("shape", { options: shapes }),
+      ui.select("shape"),
       ...dimensions.map(key => ui.number(key, { min: 0, step: 1 })),
-      ui.number("divisions", { format: "integer", min: 1, max: finest, span: [1, 32] }),
+      ui.number("divisions", { max: finest }),
     ];
   },
 });

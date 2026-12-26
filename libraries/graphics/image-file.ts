@@ -1,6 +1,7 @@
 import { readFile, stat } from "node:fs/promises";
 import { inflateSync } from "node:zlib";
-import { fileFault, type Size, type Table } from "@gemma/core";
+import type { Size, Table } from "@gemma/core";
+import { fileFault } from "@gemma/core/internal.ts";
 import { toSrgb } from "./color-profile.ts";
 import { isDeep } from "./deep-png.ts";
 import type { Answer, Kind, Reader } from "./light-worker.ts";

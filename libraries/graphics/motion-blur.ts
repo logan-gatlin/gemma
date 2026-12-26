@@ -1,4 +1,5 @@
-import { filled, gp, input, instruments, node, number, output, texture, ui, union, vector, vectors, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { filled, vectors } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
 import { lever, middle } from "./ring.ts";
 import { smearer } from "./smear.ts";
@@ -22,10 +23,9 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to smear."),
-    motion: input(union(vector(2), texture()), [120, 0], "How far and which way it smears, in pixels, or a motion map for every pixel."),
-    amount: input(number(), 1, "How much of the motion counts, where 1 is all of it."),
+    motion: input(union(vector(2, { unit: "px" }), texture()), [120, 0], "How far and which way it smears, in pixels, or a motion map for every pixel."),
+    amount: input(number({ unit: "%" }), 1, "How much of the motion counts, where 1 is all of it."),
   },
-  validate: { motion: vector(2) },
   outputs: { image: output(texture(), "The smeared picture.") },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
@@ -60,8 +60,8 @@ export default node({
     } : {};
     return [
       ui.ports(instruments.picturePanel(outputs.image, arrow), { input: "image", output: "image" }),
-      motion && "texture" in motion ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { unit: "px", step: 1 }),
-      ui.number("amount", { format: "percentage", min: 0 }),
+      motion && "texture" in motion ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { step: 1 }),
+      ui.number("amount", { min: 0 }),
     ];
   },
 });

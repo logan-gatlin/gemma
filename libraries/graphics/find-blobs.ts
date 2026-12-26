@@ -1,4 +1,5 @@
-import { createPoints, createTexture, gp, input, instruments, light, node, number, output, points, readBuffer, texture, ui, vector, vectors, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { createPoints, createTexture, gp, input, instruments, node, number, output, points, readBuffer, texture, ui, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { light, vectors } from "@gemma/core/internal.ts";
 import { compute, order, toneOf } from "./pass.ts";
 
 type Look = ReturnType<typeof look>;
@@ -129,7 +130,7 @@ export default node({
   everyTick: true,
   inputs: {
     image: input(texture(), null, "The picture to search for bright areas."),
-    smallest: input(number(), 20, "How wide an area must be to count, in pixels."),
+    smallest: input(number({ min: 0, unit: "px" }), 20, "How wide an area must be to count, in pixels."),
   },
   outputs: { blobs: output(points(blob, "blob"), "The place, size and number of each area.") },
   execute({ inputs: { image, smallest }, changed, tick, simulationHz, previous, saveState, report, rest }) {
@@ -172,7 +173,7 @@ export default node({
     } });
     return [
       ui.ports(panel, { input: "image", output: "blobs" }),
-      ui.number("smallest", { unit: "px", min: 0, step: 1 }),
+      ui.number("smallest", { step: 1 }),
     ];
   },
 });

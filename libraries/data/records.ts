@@ -1,4 +1,5 @@
-import { any, array, boolean, color, instruments, members, number, plural, string, withGaps, type Color, type Kind, type Table } from "@gemma/core";
+import { any, array, boolean, color, instruments, number, string, withGaps, type Color, type Kind, type Table } from "@gemma/core";
+import { plural, kindsOf } from "@gemma/core/internal.ts";
 
 const types = { number: number(), string: string(), boolean: boolean(), color: color(), any: any() };
 export type Type = keyof typeof types;
@@ -83,16 +84,17 @@ export function typeAt(data: unknown, path: Path, tint?: Tint) {
 }
 
 function shapeAt(shape: Kind | undefined, path: Path): Kind | undefined {
-  const kinds = shape === undefined || shape === "any" ? [] : members(shape.optional ?? shape);
-  if (kinds.length !== 1) return;
-  const [{ items, vector, fields }] = kinds, [step, ...rest] = path;
-  if (!path.length) return JSON.stringify(shape).includes('"any"') ? undefined : kinds[0];
+  const kinds = kindsOf(shape?.optional ?? shape), shade = kinds.length > 1 && isTint(kinds), [step, ...rest] = path;
+  if (kinds.length !== 1 && !shade) return;
+  const [{ type, items, fields }] = kinds;
+  if (!path.length) return JSON.stringify(shape).includes('"any"') ? undefined : shade ? color() : kinds[0];
   if (typeof step === "string") return fields && own(fields, step) ? shapeAt(fields[step], rest) : undefined;
-  if (items === undefined || step === true && vector) return;
+  if (!items || step === true && type === "vector") return;
   const inner = shapeAt(items, rest);
   return step === true && inner ? array(inner) : inner;
 }
 
+const isTint = (kinds: readonly Kind[]) => kinds.every(({ name }) => name === "color");
 const isShade = (value: unknown) => isColor(value) && value.every((part = 0) => part >= 0 && part <= 1);
 
 export function tintAt(shape: Kind | undefined, path: Path, data: unknown): Tint | undefined {
@@ -102,8 +104,8 @@ export function tintAt(shape: Kind | undefined, path: Path, data: unknown): Tint
     const found = gather(data, path, 9).filter(known);
     return found.length && found.every(isShade) ? { type: "color", lists: 0 } : undefined;
   }
-  while (at.items && !at.vector) [at, lists] = [at.items, lists + 1];
-  return members(at).every(({ name }) => name === "color") ? { type: "color", lists } : undefined;
+  while (at.items && at.type !== "vector") [at, lists] = [at.items, lists + 1];
+  return isTint(kindsOf(at)) ? { type: "color", lists } : undefined;
 }
 
 export const given = (shape: Kind | undefined, pick: Picked): Picked => shapeAt(shape, pick.path) ? { ...pick, type: "any", lists: 0 } : pick;

@@ -394,9 +394,9 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
         &root,
         "nodes/demo.ts",
         r#"
-        import {number} from "@gemma/core";
+        import { number, setting } from "@gemma/core";
         import {twice} from "../modules/scale.ts";
-        export default {config:{n:0},outputs:{result:number()},execute:({config})=>({result:twice(config.n)})};
+        export default {settings: { n: setting(number(), 0) },outputs:{result:number()},execute:({config})=>({result:twice(config.n)})};
     "#,
     );
     let project = Project::open(&root).unwrap();
@@ -459,7 +459,7 @@ fn every_port_says_in_one_sentence_what_it_does() {
     let mut engine = open(&project.root);
     let mut wrong = std::collections::BTreeSet::new();
     let mut read = |kind: &str, interface: &gemma::Interface| {
-        let inputs = interface.inputs.keys().chain(interface.variadic.keys());
+        let inputs = interface.inputs.keys().chain(interface.groups.keys());
         let inputs = inputs.map(|port| (true, port));
         let outputs = interface.outputs.keys().map(|port| (false, port));
         for (input, port) in inputs.chain(outputs) {

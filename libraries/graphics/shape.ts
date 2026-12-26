@@ -1,4 +1,5 @@
-import { choice, filled, gp, input, instruments, keysOf, node, number, output, ui, vector, type Hand, type Vector2 } from "@gemma/core";
+import { choice, gp, input, instruments, node, number, output, ui, vector, type Hand, type Vector2, setting } from "@gemma/core";
+import { filled, keysOf } from "@gemma/core/internal.ts";
 import { board, clip, fitted, kept, limits, outline, pin, pitch, slid, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.ts";
@@ -14,7 +15,8 @@ type Given = Parameters<typeof polygon>[0];
 type Dragged = Pick<Hand, "dx" | "dy" | "moved"> & {
   readonly start: { readonly position: Vector2 | null; readonly width: number | null; readonly height: number | null }; readonly connected: readonly string[]; readonly data: { readonly square: number };
 };
-function draw(shape: keyof typeof shapes, values: { readonly [K in keyof Given]: Given[K] | null }) {
+function draw(shape: keyof typeof shapes, { position = [0, 0], width = 0, height = 0, cornerRadius = 0, sides = 3 }: { readonly [K in keyof Given]?: Given[K] | null }) {
+  const values = { position, width, height, cornerRadius, sides };
   return filled(values) ? shapes[shape](values) : null;
 }
 
@@ -43,34 +45,31 @@ export default node({
     <circle cx="6.4" cy="6.4" r="4.6" stroke="#6db8ff"/><path d="M7.5 9.5H16V16H7.5Z" stroke="#ffd27a"/>
   </svg>`,
   types: {} as { data: { move: Dragged["data"]; resize: Dragged["data"]; first: Dragged["data"]; last: Dragged["data"] } },
-  inputs: {
-    position: input(vector(2), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture."),
-    width: input(number(), 400, "How wide the shape is."),
-    height: input(number(), 300, "How high the shape is."),
-    cornerRadius: input(number(), 0, "How round the corners are."),
-    sides: input(number(), 6, "How many sides the polygon has."),
-  },
-  when: { cornerRadius: ({ config }) => ["Rectangle", "Polygon"].includes(config.shape), sides: ({ config }) => config.shape === "Polygon" },
+  settings: { shape: setting(choice(...names), "Rectangle"), square: setting(number(), null, "", { check: squareRule }) },
+  inputs: ({ shape }) => ({
+    position: input(vector(2, { step: 10 }), [0, 0], "Where the middle lies, in pixels right of and above the middle of the picture."),
+    width: input(number({ step: 10 }), 400, "How wide the shape is."),
+    height: input(number({ step: 10 }), 300, "How high the shape is."),
+    ...["Rectangle", "Polygon"].includes(shape) && { cornerRadius: input(number({ min: 0, step: 5 }), 0, "How round the corners are.") },
+    ...shape === "Polygon" && { sides: input(number({ min: 3, max: maxSides, step: 1 }), 6, "How many sides the polygon has.") },
+  }),
   outputs: { path: output(path(), "The outline of the shape.") },
-  config: { shape: "Rectangle", square: null as number | null },
-  view: ["square"],
-  validate: { shape: choice(...names), square: squareRule },
   execute({ inputs, config: { shape } }) {
     const path = draw(shape, inputs);
     return path && { path };
   },
   actions: {
-    move: slid(size),
+    move: event => slid(size)(event),
     resize({ start: { width, height }, dx, dy, moved, data: { square } }) {
       if (width === null || height === null || !dx && !dy) return {};
       const unit = 2 * square / pitch;
       return { width: moved(width, dx, unit, { min: 0 }), height: moved(height, dy, unit, { min: 0 }) };
     },
-    first: pull(-1),
-    last: pull(1),
+    first: event => pull(-1)(event),
+    last: event => pull(1)(event),
   },
   display(context) {
-    const { config, ports } = context, { shape } = config, locked = (key: typeof keys[number]) => ports[key].connected;
+    const { config, ports } = context, { shape } = config, locked = (key: typeof keys[number]) => !!ports[key].connected;
     const values = instruments.samples(context, keys);
     const path = context.outputs.path ?? draw(shape, values), sheet = { ...size, ...fitted(context, path && boxOf(path), size) }, at = view(sheet);
     const pins: { readonly at: Vector2; readonly action: string; readonly locked: boolean; readonly cross?: boolean }[] = [], rim: Vector2[] = [];
@@ -91,13 +90,13 @@ export default node({
     }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action, { square: sheet.square })));
     return [
       ui.ports(face, { output: "path" }),
-      ui.select("shape", { options: names }),
+      ui.select("shape"),
       ui.column([
-        ui.vector("position", ["X", "Y"], { step: 10 }),
-        ui.number("width", { step: 10, ...shape !== "Line" && { min: 0 } }),
-        ui.number("height", { step: 10, ...shape !== "Line" && { min: 0 } }),
-        ui.number("cornerRadius", { step: 5, min: 0 }),
-        ui.number("sides", { format: "integer", min: 3, max: maxSides }),
+        ui.vector("position", ["X", "Y"]),
+        ui.number("width", { ...shape !== "Line" && { min: 0 } }),
+        ui.number("height", { ...shape !== "Line" && { min: 0 } }),
+        ui.number("cornerRadius"),
+        ui.number("sides"),
       ]),
     ];
   },

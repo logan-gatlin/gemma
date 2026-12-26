@@ -198,13 +198,13 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
 #[tokio::test]
 async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     let columns = [
-        (["#f80", "", "#336699"], json!("color 3")),
-        (["#f80", "", "#33669980"], json!("color 4")),
-        (["#f80", "", "ruby"], json!("any")),
-        (["1", "", "2,5"], json!("number")),
-        (["true", "", "False"], json!("boolean")),
-        (["Oslo", "", "Rome"], json!("string")),
-        (["", "", ""], json!("any")),
+        (["#f80", "", "#336699"], json!("color")),
+        (["#f80", "", "#33669980"], json!("color")),
+        (["#f80", "", "ruby"], json!({"type": "any"})),
+        (["1", "", "2,5"], json!({"type": "number"})),
+        (["true", "", "False"], json!({"type": "boolean"})),
+        (["Oslo", "", "Rome"], json!({"type": "string"})),
+        (["", "", ""], json!({"type": "any"})),
     ];
     let rows: Vec<Vec<_>> = (0..3)
         .map(|i| columns.iter().map(|(cells, _)| cells[i]).collect())
@@ -220,17 +220,9 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     let shape = serde_json::to_value(&live.interfaces()["t"].outputs["data"]).unwrap();
     for (k, (_, wanted)) in columns.iter().enumerate() {
         let shape = &shape["items"]["fields"][format!("Column {k}")];
-        let shape = if shape["union"][1] == json!({"literal": null}) {
-            &shape["union"][0]
-        } else {
-            shape
-        };
-        let told = if shape["name"] == "color" {
-            json!(format!("color {}", shape["length"]))
-        } else {
-            shape.clone()
-        };
-        assert_eq!(told, *wanted, "column {k}");
+        let first = shape["union"].get(0).unwrap_or(shape);
+        let told = first.get("name").unwrap_or(first);
+        assert_eq!(told, wanted, "column {k}");
     }
     let half = 128. / 255.;
     let orange = 136. / 255.;

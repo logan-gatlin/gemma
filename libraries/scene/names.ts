@@ -10,7 +10,7 @@ export function climbs(ids: Ids, count = ids.length) {
 }
 
 export function namesOf(places: Seats, seats?: Numbers | null) {
-  const column = isTable(places) && places.points.id === "number" ? columnOf(places, "id") : null, own = isColumn(column) ? column.read() : column;
+  const column = isTable(places) && places.points.id?.type === "number" ? columnOf(places, "id") : null, own = isColumn(column) ? column.read() : column;
   return own && (climbs(own) || new Set<number>(own).size === own.length) ? own : Float64Array.from(seats ?? { length: places.length }, (seat: number | undefined, i) => seat ?? i);
 }
 

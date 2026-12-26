@@ -1,4 +1,5 @@
-import { array, boolean, filled, input, node, number, string, ui, union } from "@gemma/core";
+import { array, boolean, input, node, number, string, ui, union } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { plate } from "./learn.ts";
 import { host, portInput, ports as numbers, sender, sendTo, slashed } from "./network.ts";
 import { message, words } from "./osc-message.ts";
@@ -33,7 +34,7 @@ export default node({
       ui.ports(plate(value.value == null ? [] : [words(value.value)], { across: 242 }), { input: "value" }),
       ui.textLine("address"),
       sendTo(host.value),
-      ui.number("port", { format: "integer", ...numbers }),
+      ui.number("port", { ...numbers }),
     ];
   },
 });

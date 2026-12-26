@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, node, output, ui } from "@gemma/core";
+import { boolean, gp, instruments, node, output, ui, setting } from "@gemma/core";
 
 const { jack, low, mint } = instruments, width = 236, height = 2 * jack, page = 78, left = 12, top = 8, tall = height - 2 * top;
 const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground: "#161d2b", line: "#55607a", mark: "#8fb4ff" }];
@@ -12,7 +12,7 @@ export default node({
   accent: "#ffb45c",
   name: "Preferences", description: "See whether the visitor of a web page wants dark colors or less motion",
   tags: ["web", "website", "html", "browser", "dark mode", "light mode", "night", "theme", "color scheme", "reduced motion", "accessibility", "visitor", "input"],
-  config: { dark: false, lessMotion: false },
+  settings: { dark: setting(boolean(), false), lessMotion: setting(boolean(), false) },
   outputs: {
     dark: output(boolean(), "On when the visitor or the page asks for dark colors."),
     lessMotion: output(boolean(), "On when the visitor asked for less motion on the screen."),

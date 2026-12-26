@@ -80,8 +80,9 @@ impl Cue {
         }
         let mut nodes = self.clip.graph.nodes.into_iter();
         let node = nodes.find(|node| node.id == self.main);
-        let mut node = node.ok_or("This setup has no node.")?;
-        doc.foresee(&mut node).map_err(|e| e.to_string())
+        let node = node.ok_or("This setup has no node.")?;
+        let foreseen = doc.live.preview_node(&node, Default::default());
+        foreseen.map_err(|e| e.to_string())
     }
 
     pub fn cast(self, doc: &mut Document, catalog: &Catalog) -> Result<Cast, String> {
@@ -95,9 +96,8 @@ impl Cue {
         let mut positions = Tracked::<HashMap<_, _>>::default();
         positions.extend(places.into_iter().map(|(id, at)| (held(&id), at)));
         set_apart(&mut clip.graph);
-        let (nodes, displays) = doc
-            .rehearse(&mut clip.graph, shown)
-            .map_err(|e| e.to_string())?;
+        let rehearsed = doc.live.rehearse(&clip.graph, shown);
+        let (nodes, displays) = rehearsed.map_err(|e| e.to_string())?;
         let displays = displays.into_iter().map(|(id, display)| {
             let display = Display::deserialize(display).map_err(|e| e.to_string())?;
             Ok((id, Arc::new(display)))
@@ -146,7 +146,7 @@ impl Cast {
         let end = *whole.places(want).first()?;
         let row = row_of(self.snapshot.interfaces.get(&end.node)?, &end.port, input)?;
         let at = *self.positions.get(&end.node)? - *self.positions.get(&self.card)?;
-        Some(at + self.layouts.get(&end.node)?.ports.offset(input, row))
+        Some(at + self.layouts.get(&end.node)?.ports.place(input, row)?)
     }
 
     pub fn layout(&self, alone: bool) -> &CardLayout {

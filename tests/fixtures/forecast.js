@@ -1,9 +1,9 @@
-import { input, instruments, number, string, ui } from "@gemma/core";
+import { input, instruments, number, string, ui, setting } from "@gemma/core";
 
 export default {
   name: "Forecast",
-  config: { address: "http://localhost:8000/forecast" },
-  display: [
+  settings: { address: setting(string(), "http://localhost:8000/forecast") },
+  display: () => [
     instruments.springKeys([[ui.again(), "Refresh"]]),
     ui.readout({ output: "text" }, { label: "Forecast" }),
   ],

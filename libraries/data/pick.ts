@@ -1,4 +1,4 @@
-import { any, array, equalValues, gp, input, instruments, integer, node, output, struct, ui, union, type Press, type Tools } from "@gemma/core";
+import { any, array, equalValues, gp, input, instruments, node, output, struct, ui, union, type Kind, type Press, type Tools, setting, number, typeOf } from "@gemma/core";
 import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
 const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
@@ -60,22 +60,19 @@ function drop({ config: { picks } }: { readonly config: { readonly picks: readon
 export default node({
   name: "Pick",
   types: {} as { data: { toggle: { path: Path; tint?: ReturnType<typeof tintAt> }; remove: string; enter: Path; scroll: number } },
-  config: { picks: [] as Picked[], place: [] as Path, top: 0 },
-  view: ["place", "top"],
-  validate: {
-    picks(picks: readonly Picked[]) {
+  settings: {
+    picks: setting(any() as Kind<readonly Picked[]>, [], "", { check(picks: readonly Picked[]) {
       const known = Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
         isPath(path) && isType(type) && Number.isInteger(lists) && lists >= 0 && lists < 16);
       if (!known || new Set(picks.map(({ port }) => port)).size < picks.length) throw "Every value that is picked needs a path, a type and a name of its own";
-    },
-    place(path: Path) { if (!isPath(path)) throw "A path is a list of names and places"; },
-    top: integer({ min: 0 }),
+    } }),
+    place: setting(any() as Kind<Path>, [], "", { check(path: Path) { if (!isPath(path)) throw "A path is a list of names and places"; } }),
+    top: setting(number({ min: 0, step: 1 }), 0),
   },
   inputs: { data: input(union(any(), struct({}), array(struct({}))), null, "The record, or list of records, to take values from.") },
-  outputs: ({ config, shapes }) => Object.fromEntries(config.picks.map(pick => [pick.port, output(shapeOf(shapes.data, pick), "The value under this name.")])),
-  labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(({ port }) => [port, port])) }),
-  execute: ({ config, inputs, shapes, column }) => Object.fromEntries(config.picks.map(chosen => {
-    const pick = given(shapes.data, chosen), { port, path: [every, name, ...rest], type, lists } = pick;
+  outputs: ({ picks }) => Object.fromEntries(picks.map(pick => [pick.port, output(shapeOf(typeOf("data"), pick), "The value under this name.", { label: pick.port })])),
+  execute: ({ config, inputs, column }) => Object.fromEntries(config.picks.map(chosen => {
+    const pick = given(typeOf("data"), chosen), { port, path: [every, name, ...rest], type, lists } = pick;
     const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type) : null;
     return [port, whole ?? pickFrom(inputs.data, pick)];
   })),

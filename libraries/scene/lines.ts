@@ -1,4 +1,5 @@
-import { memo, number } from "@gemma/core";
+import { number } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { columnOf, createPoints, isColumn, type Data } from "@gemma/graphics/pass.ts";
 import { copiedDots, enough, floats, padded, tableOf } from "./dots.ts";
 import { linksOnCard, usedOnCard, type Ends } from "./on-card.ts";

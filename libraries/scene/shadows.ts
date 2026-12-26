@@ -1,4 +1,5 @@
-import { vectors, type Numbers, type Size, type Transform, type Vector3, type Vector4 } from "@gemma/core";
+import type { Numbers, Size, Transform, Vector3, Vector4 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { draw, type Inner } from "@gemma/graphics/pass.ts";
 import { fitShadows, type Room } from "./shadow-fit.ts";
 import { seenIn, type Seen } from "./seen.ts";

@@ -1,4 +1,5 @@
-import { atMost, filled, keysOf, number, string, transforms, vector, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { number, string, transforms, vector, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { atMost, filled, keysOf } from "@gemma/core/internal.ts";
 import { layersOf, together } from "@gemma/graphics";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { isFlat, scatter, type Guide } from "./scatter.ts";
@@ -104,16 +105,18 @@ function numbered(length: number, id: (i: number) => string) {
   return columns;
 }
 
-export function arrange({ layout, guide, ...settings }: { readonly [K in keyof Setting]: Setting[K] | null } & { readonly layout: Layout; readonly guide: Guide | null }) {
-  if (!filled(settings) || (layout === "Path" || layout === "Scatter") && !guide) return null;
-  const { plane, turn, position } = settings, laid = plane === "Floor";
-  const wanted = total(layout, settings);
+type Chosen = Pick<Setting, "plane" | "turn"> & { readonly layout: Layout };
+type Sizes = { readonly [K in Exclude<keyof Setting, "plane" | "turn">]?: Setting[K] | null };
+export function arrange({ layout, plane, turn, guide = null, items, count = 0, rows = 0, spacing = 0, radius = 0, rotation: turned = 0, position = [0, 0, 0], seed = 0 }: Chosen & Sizes & { readonly guide?: Guide | null }) {
+  const settings = { plane, turn, count, rows, spacing, radius, rotation: turned, position, seed };
+  if (!filled(settings) || items === null || (layout === "Path" || layout === "Scatter") && !guide) return null;
+  const laid = plane === "Floor", wanted = total(layout, { ...settings, items });
   atMost(wanted, limit, "places");
   if (layout === "Scatter") {
     const { length, ...columns } = scatter(guide as Guide, { count: wanted, seed: settings.seed, laid, follow: turn !== "Upright" });
     return createPoints(fields, { ...numbered(length, String), ...columns });
   }
-  const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(position, plane);
+  const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(settings.position, plane);
   const { length, id, stand } = stands[layout]({ ...settings, guide, length: wanted });
   const columns = { ...numbered(length, id), position: new Float64Array(3 * length), rotation: new Float64Array(3 * length) };
   const { position: at, rotation } = columns, spot = { x: 0, y: 0, lean: 0 };

@@ -186,7 +186,7 @@ A lamp that lights up for a moment whenever the node sends something with [`driv
 
 A field for a color, with its code beside it.
 
-A click on the color opens a wheel to mix it. A click on the code lets one type, such as `#F80` or `#FF8800`. When the input takes [four numbers](types.md#color-channels), the wheel has a slider for the opacity too.
+A click on the color opens a wheel to mix it. A click on the code lets one type, such as `#F80` or `#FF8800`. When the [color](types.md#color) can have an opacity, the wheel has a slider for the opacity too.
 
 The field brings no port along, so it needs [`ui.ports`](faces.md#ui-ports-part-input-output-at).
 

@@ -66,55 +66,13 @@ fn share<T: PartialEq + Clone>(old: Option<&Arc<T>>, new: &T) -> Arc<T> {
 pub struct Parts {
     ticks: u32,
     nodes: Vec<Arc<Node>>,
-    looks: HashMap<String, Values>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
     brought: Arc<BTreeMap<String, String>>,
 }
 
-fn same_settings(old: &Values, new: &Values, view: &[String]) -> bool {
-    let count = |all: &Values| all.keys().filter(|key| !view.contains(key)).count();
-    let same = |(key, value)| view.contains(key) || same_value(old.get(key), Some(value));
-    std::ptr::eq(old, new) || count(old) == count(new) && new.iter().all(same)
-}
-
-fn only_looks(old: &Snapshot, new: &Snapshot, library: &Library) -> bool {
-    let (was, is) = (&old.graph, &new.graph);
-    let mut nodes = was.nodes.iter().zip(&is.nodes);
-    old.loose == new.loose
-        && was.ticks == is.ticks
-        && was.connections == is.connections
-        && was.groups == is.groups
-        && was.nodes.len() == is.nodes.len()
-        && nodes.all(|(old, new)| alike(old, new, looks(library, new)))
-}
-
-fn alike(old: &Node, new: &Node, view: &[String]) -> bool {
-    old.id == new.id
-        && old.kind == new.kind
-        && shaped(old, new)
-        && same_settings(&old.config, &new.config, view)
-}
-
 fn shaped(old: &Node, new: &Node) -> bool {
     old.name == new.name && old.open == new.open
-}
-
-fn looks<'a>(library: &'a Library, node: &Node) -> &'a [String] {
-    let definition = library.get(&node.kind);
-    definition.map_or(&[], |definition| &definition.metadata.view)
-}
-
-fn keep_look(node: &mut Node, from: &Node, view: &[String]) {
-    if view.is_empty() {
-        return;
-    }
-    for key in view {
-        node.config.shift_remove(key);
-    }
-    let kept = from.config.iter().filter(|(key, _)| view.contains(key));
-    let kept = kept.map(|(key, value)| (key.clone(), value.clone()));
-    node.config.extend(kept);
 }
 
 impl PartialEq for Parts {
@@ -139,29 +97,18 @@ impl Parts {
     ) -> Self {
         let known = like.into_iter().flat_map(|like| &like.nodes);
         let known: HashMap<_, _> = known.map(|node| (node.id.as_str(), node)).collect();
-        let view = |node: &Node| looks(library, node);
-        let looks = graph.nodes.iter().filter_map(|node| {
-            let keys = view(node).iter();
-            let look = keys.filter_map(|key| Some((key.clone(), node.config.get(key)?.clone())));
-            let look: Values = look.collect();
-            (!look.is_empty()).then(|| (node.id.clone(), look))
-        });
         let nodes = graph.nodes.iter().map(|node| {
             let definition = library.get(&node.kind);
             let kind = definition.map_or(&node.kind, |definition| &definition.stem);
             let old = known.get(node.id.as_str()).copied();
             if let Some(old) = old
                 && old.kind == *kind
-                && same_settings(&old.config, &node.config, view(node))
+                && old.config == node.config
                 && shaped(old, node)
             {
                 return old.clone();
             }
-            let view = view(node);
             let mut node = node.clone();
-            if view.iter().any(|key| node.config.contains_key(key)) {
-                node.config.retain(|key, _| !view.contains(key));
-            }
             if let Some(definition) = definition {
                 let display = displays.get(&node.id).map(|display| &**display);
                 workspace::make_portable(&mut node, definition, display);
@@ -171,7 +118,6 @@ impl Parts {
         Self {
             ticks: graph.ticks,
             nodes: nodes.collect(),
-            looks: looks.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
             brought: share(like.map(|like| &like.brought), brought),
@@ -179,13 +125,7 @@ impl Parts {
     }
 
     fn graph(&self) -> Graph {
-        let nodes = self.nodes.iter().map(|node| {
-            let mut node = (**node).clone();
-            if let Some(look) = self.looks.get(&node.id) {
-                node.config.extend(look.clone());
-            }
-            node
-        });
+        let nodes = self.nodes.iter().map(|node| (**node).clone());
         Graph {
             ticks: self.ticks,
             nodes: nodes.collect(),
@@ -213,13 +153,7 @@ impl Parts {
         for node in &graph.nodes {
             catalog.ensure(doc, &node.kind)?;
         }
-        let old = doc.loose.whole(&doc.graph);
-        let known: HashMap<_, _> = old.nodes.iter().map(|node| (&node.id, node)).collect();
-        for node in &mut graph.nodes {
-            if let Some(old) = known.get(&node.id).filter(|old| old.kind == node.kind) {
-                keep_look(node, old, &catalog.entries[&node.kind].metadata.view);
-            }
-        }
+        let old = &doc.graph;
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
             && old.ticks == graph.ticks
@@ -233,7 +167,7 @@ impl Parts {
         let changed = changed.filter(|(old, new)| settings && old.config != new.config);
         let changed: Vec<_> = changed.map(|(_, new)| new.id.clone()).collect();
         if !settings || !changed.is_empty() {
-            doc.loose = doc.fit(&graph)?;
+            doc.fit(&graph)?;
             doc.next_id = doc.next_id.max(next_id);
         }
         doc.recall((*self.brought).clone());
@@ -315,8 +249,13 @@ impl State {
 
     fn leads_to(&self, next: &Snapshot, worker: &Worker) -> bool {
         let (library, displays) = (&worker.library, &worker.previews.displays);
-        let graph = next.loose.whole(&next.graph);
-        let next = Parts::of(&graph, &next.brought, library, displays, Some(&self.parts));
+        let next = Parts::of(
+            &next.graph,
+            &next.brought,
+            library,
+            displays,
+            Some(&self.parts),
+        );
         self.parts != next
     }
 
@@ -576,7 +515,7 @@ impl History {
         let parts = match trip {
             Some(goal) => goal.parts.clone(),
             None => Parts::of(
-                &snapshot.loose.whole(&snapshot.graph),
+                &snapshot.graph,
                 &snapshot.brought,
                 &view.worker.library,
                 &view.worker.previews.displays,
@@ -604,8 +543,7 @@ impl History {
             };
             return self.record_with(step, name, self.state(view), aside.reversed());
         }
-        if self.open == Some(step) || only_looks(&view.worker.snapshot, next, &view.worker.library)
-        {
+        if self.open == Some(step) {
             return;
         }
         let before = self.state(view);

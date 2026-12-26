@@ -4,8 +4,8 @@ const attributes = { position: vector(3), weight: number() };
 export default {
   name: "Media sample",
   outputs: {
-    image: texture({ width: 2, height: 1 }),
-    depth: texture({ width: 2, height: 2 }),
+    image: texture(),
+    depth: texture(),
     points: mesh(attributes),
   },
   execute: () => ({

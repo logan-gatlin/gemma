@@ -29,7 +29,8 @@ impl Deck {
         engine
             .register_at("tape", &library_node("tape"), None)
             .unwrap();
-        let time = "export default { config: { at: 0 }, outputs: { at: number() },
+        let time =
+            "export default { settings: { at: setting(number(), 0) }, outputs: { at: number() },
             execute: ({ config }) => ({ at: config.at }) }";
         engine.register_at("time", time, None).unwrap();
         let config = json!({"file": ""});

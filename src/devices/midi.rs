@@ -162,6 +162,12 @@ fn ports_out(output: &MidiOutput) -> BTreeMap<String, MidiOutputPort> {
     named(ports.map(|port| (output.port_name(&port).ok(), port)))
 }
 
+pub fn inputs() -> Vec<String> {
+    let input = MidiInput::new(OURS).ok();
+    let found = input.as_ref().map(ports).unwrap_or_default();
+    found.into_keys().collect()
+}
+
 pub fn outputs() -> Vec<String> {
     let output = MidiOutput::new(OURS).ok();
     let found = output.as_ref().map(ports_out).unwrap_or_default();

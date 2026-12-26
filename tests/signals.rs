@@ -1,4 +1,4 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, refused, wire, wired};
 use crate::shown::look;
 use gemma::{Engine, Graph, Node, Values};
 use serde_json::{Value, json};
@@ -38,7 +38,7 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
         .register(
             "gain",
             r#"export default {
-        inputs: {factor: input(number(), 2), mode: input(choice("x","y"), "x")},
+        inputs: { factor: input(number(), 2), mode: input(choice("x","y"), "x") },
         outputs: {result: number()},
         execute: ({inputs}) => ({result: inputs.factor})
     }"#,
@@ -57,11 +57,7 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
             expected
         );
     }
-    assert!(
-        engine
-            .resolve("gain", &Values::from([("mode".into(), json!("z"))]))
-            .is_err()
-    );
+    assert_ne!(refused(&mut engine, "gain", &json!({"mode": "z"})), "");
     engine
         .register("empty", "export default {outputs:{value:number()}}")
         .await
@@ -113,7 +109,7 @@ async fn wired_switch_index_uses_visible_positions_after_removal() {
     let mut g = graph(
         json!({
             "flag":{"kind":"fixed","settings":{"value":true}},
-            "s":{"kind":"switch","settings":{"index":"case1"}}
+            "s":{"kind":"switch","settings":{"chosen":"case1"}}
         }),
         &[("flag", "value", "s", "index")],
     );
@@ -211,10 +207,19 @@ async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
         .ui_action("on", "type", &json!({"text":"#808080"}))
         .unwrap();
     assert_eq!((gray.get("hue"), &gray["saturation"]), (None, &json!(0)));
-    let mut told = |value| json!(live.settings_for("on", &value).unwrap());
-    let half = json!({"hue":120, "saturation":1, "brightness":1, "alpha":true, "opacity":0.5});
-    assert_eq!(told(json!([0, 1, 0, 0.5])), half);
-    assert_eq!(told(json!([])), json!({}));
+}
+
+#[tokio::test]
+async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
+    let mut engine = library(&["color"]).await;
+    for color in [json!([0, 1, 0]), json!([0, 1, 0, 0.5])] {
+        let g = graph(
+            json!({"c":{"kind":"color","settings":{"color":color}}}),
+            &[],
+        );
+        let result = engine.compile(&g).unwrap().run().unwrap();
+        assert_eq!(result["c"]["color"], color);
+    }
 }
 
 #[tokio::test]

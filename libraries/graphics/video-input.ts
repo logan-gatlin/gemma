@@ -1,4 +1,4 @@
-import { instruments, node, output, texture, ui } from "@gemma/core";
+import { instruments, node, output, texture, ui, setting, string } from "@gemma/core";
 
 const width = 266, height = 172, foot = 22, base = height - foot / 2;
 const { amber, low, mint } = instruments;
@@ -10,7 +10,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <rect x="1.6" y="5" width="10" height="8.6" rx="1.6"/><path d="m11.6 8.2 4.8-2.6v7.4l-4.8-2.6"/>
   </svg>`,
-  config: { device: "" },
+  settings: { device: setting(string(), "") },
   outputs: { image: output(texture(), "The live picture.") },
   execute({ config: { device }, openLive }) {
     const live = device && openLive(device);

@@ -5,7 +5,7 @@ use crate::{
     saving::Failure,
 };
 use gemma::{
-    Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
+    CORE, Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
     embedded_prelude, libraries, project::linked, toolkit,
 };
 use gemma_shared::Real as _;
@@ -99,7 +99,7 @@ struct Made {
 
 fn drawn<'a>(interfaces: &'a Interfaces, node: &str) -> Option<&'a String> {
     let mut outputs = interfaces.get(node)?.outputs.iter();
-    let drawn = outputs.find(|(_, shape)| matches!(shape, Shape::Texture { .. }));
+    let drawn = outputs.find(|(_, shape)| matches!(shape, Shape::Texture));
     drawn.map(|(port, _)| port)
 }
 
@@ -113,7 +113,7 @@ pub fn picture(
         let node = graph.nodes.iter().find(|node| node.id == wire.to.node)?;
         let from = routes.source(&wire.from).filter(|_| hangs(&node.kind))?;
         let shape = interfaces.get(&from.node)?.outputs.get(&from.port)?;
-        matches!(shape, Shape::Texture { .. }).then(|| from.clone())
+        matches!(shape, Shape::Texture).then(|| from.clone())
     });
     if screen.is_some() {
         return Ok(screen);
@@ -404,7 +404,7 @@ fn scene(
     }
     if !matches!(
         interfaces[&from.node].outputs.get(&from.port),
-        Some(Shape::Texture { .. })
+        Some(Shape::Texture)
     ) {
         return Err(format!("{}.{} is not a picture.", from.node, from.port).into());
     }
@@ -472,6 +472,11 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
         for (name, text) in texts {
             fs::write(folder.join(place).join(format!("{name}.ts")), text)?;
         }
+    }
+    for (name, place) in CORE {
+        let place = folder.join(place);
+        fs::create_dir_all(place.parent().unwrap())?;
+        fs::write(place, &kit.engine[name])?;
     }
     fs::write(folder.join("src/ui.ts"), toolkit())?;
     let mut packer = bun_command()

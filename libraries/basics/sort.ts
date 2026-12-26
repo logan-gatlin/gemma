@@ -1,4 +1,5 @@
-import { any, array, boolean, choice, input, instruments, itemOf, lengthOf, literal, mapLength, mustMatch, node, number, output, string, ui, union, withGaps, type Kind, type Table, type Tools } from "@gemma/core";
+import { any, array, boolean, choice, input, instruments, literal, node, number, output, string, ui, union, withGaps, type Kind, type Table, type Tools, setting, optional, typeOf } from "@gemma/core";
+import { itemOf, lengthOf, mustMatch } from "@gemma/core/internal.ts";
 import { cord, cordColors, example } from "./lists.ts";
 
 const ways = ["Rising", "Falling"] as const, ranks: Table<number> = { boolean: 0, number: 1, string: 2 };
@@ -100,18 +101,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round">
     <path d="M3 14.8v-3.2M7 14.8V9M11 14.8V6.2M15 14.8V3"/>
   </svg>`,
-  config: { way: "Rising" },
-  validate: { way: choice(...ways) },
+  settings: { way: setting(choice(...ways), "Rising") },
   inputs: {
     list: input(array(any()), null, "The list to put in order."),
-    by: input(array(union(number(), string(), boolean(), literal(null))), null, "A number or text for each item to sort by, instead of the items themselves.", { role: "optional" }),
+    by: input(optional(array(union(number(), string(), boolean(), literal(null)))), null, "A number or text for each item to sort by, instead of the items themselves."),
   },
-  outputs: ({ shapes }) => ({
-    sorted: output(mapLength(shapes.list, n => n), "The list in its new order."),
-    order: output(array(number(), lengthOf(shapes.list)), "The old index of each item, in the new order."),
+  outputs: () => ({
+    sorted: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "The list in its new order."),
+    order: output(array(number(), lengthOf(typeOf("list"))), "The old index of each item, in the new order."),
   }),
-  execute({ inputs: { list, by }, config, connected }) {
-    const keys = connected.includes("by") ? by : list;
+  execute({ inputs: { list, by }, config }) {
+    const keys = by === undefined ? list : by;
     if (!list || !keys || !keys.every(sortable)) return null;
     mustMatch(["List", "By"], list, keys);
     const order = orderOf(keys, config.way);
@@ -123,7 +123,7 @@ export default node({
     const panel = face({ ...shown, by: by.connected ? by.value : null, wired: by.connected, way, preview });
     return [
       instruments.mount(ui.fixed(width, height, panel), { list: rows.list, by: rows.by }, { sorted: rows.sorted, order: rows.order }),
-      ui.select("way", { options: ways }),
+      ui.select("way"),
     ];
   },
 });

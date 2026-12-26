@@ -13,9 +13,9 @@ export default node({
   types: {} as { state: State; report: boolean },
   remembers: true,
   everyTick: true,
-  config: keys.config,
+  settings: keys.settings,
   inputs: {
-    duration: input(number(), 1, "How long it counts down, in seconds."),
+    duration: input(number({ min: 0, unit: "s" }), 1, "How long it counts down, in seconds."),
     ...keys.inputs,
   },
   outputs: {
@@ -38,7 +38,7 @@ export default node({
   },
   display: context => [
     instruments.mount(countdown(context), {}, { remaining: 14, ringing: 14 + instruments.jack }),
-    ui.number("duration", { format: "duration", min: 0 }),
+    ui.number("duration"),
     keys.display(context, 248),
   ],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">

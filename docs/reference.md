@@ -5,7 +5,7 @@ After this page you can find every name that a node imports. Each one has its se
 They all come from one place:
 
 ```js
-import { number, now, ui } from "@gemma/core";
+import { number, output, ui } from "@gemma/core";
 ```
 
 Names that a node gets without importing them stand on pages of their own: the [fields of a node](definition.md#all-fields), what [`execute` gets](execute.md#what-it-gets) and what [`display` gets](faces.md#what-it-gets).
@@ -18,43 +18,31 @@ Names that a node gets without importing them stand on pages of their own: the [
 ## Ports
 
 ```exports
-node input output variadic integer
-```
-
-## Time
-
-```exports
-now momentOf wrapped
+node input output setting typeOf
 ```
 
 ## Numbers and lists
 
 ```exports
-clamp rangeOf atMost equalValues withGaps filled keysOf memo
+equalValues withGaps
 ```
 
 ## Sentences for faults
 
 ```exports
-mustMatch plural mediaError fileFault
+mediaError
 ```
 
 ## Pictures and sounds
 
 ```exports
-createTexture readBuffer glance light createSound describeSound
+createTexture readBuffer glance createSound describeSound
 ```
 
 ## Shapes in space
 
 ```exports
-createMesh createPoints vectors transforms
-```
-
-## Files
-
-```exports
-cacheFolder endings
+createMesh createPoints transforms
 ```
 
 ## Parts of a face

@@ -1,4 +1,5 @@
-import { choice, input, instruments, memo, node, number, output, ui, union, vector, type Field, type Numbers, type Tools, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { choice, input, instruments, node, number, output, setting, ui, union, vector, type Numbers, type Tools, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { place, positionOf } from "./elements.ts";
 import { directionOf, pullCenter, pullFront, pullSoft, radar, type Center, type Front, type Soft, type Zone } from "./radar.ts";
 
@@ -8,8 +9,8 @@ interface Values {
   readonly position: Vector2 | Vector3 | null;
   readonly reach: number | null;
   readonly fadeWidth: number | null;
-  readonly rotation: number | null;
-  readonly tilt: number | null;
+  readonly rotation?: number | null;
+  readonly tilt?: number | null;
 }
 interface Form { readonly shape: typeof shapes[number]; readonly mode: typeof modes[number] }
 
@@ -19,9 +20,9 @@ const spotOf = (element: ValueOf<typeof place>) => "position" in element ? eleme
 function fieldOf(values: Values, { shape, mode }: Form): Zone | null {
   const { position, reach, fadeWidth, rotation, tilt } = values, center = positionOf(position);
   if (!center || reach === null || fadeWidth === null) return null;
-  const zone = { center, reach, soft: Math.max(0, fadeWidth), normal: null, edge: mode === "Edge" };
+  const zone = { center, reach, soft: fadeWidth, normal: null, edge: mode === "Edge" };
   if (shape === "Circle") return zone;
-  return rotation === null || tilt === null ? null : { ...zone, normal: directionOf(rotation, tilt) };
+  return rotation == null || tilt == null ? null : { ...zone, normal: directionOf(rotation, tilt) };
 }
 
 let given: Partial<Values & Form> = {}, field: Zone | null = null;
@@ -74,23 +75,23 @@ export default node({
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
   types: {} as { data: { move: Center; front: Front; soften: Soft } },
-  inputs: {
+  settings: { shape: setting(choice(...shapes), "Line"), mode: setting(choice(...modes), "Fill") },
+  inputs: ({ shape }) => ({
     place: input(place, null, "The place to weigh, or a list of places."),
     position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the effect starts from."),
     reach: input(number(), 200, "How far from its position the effect stays full."),
-    fadeWidth: input(number(), 200, "How far it takes to fade from full to nothing."),
-    rotation: input(number(), 0, "The direction of the line, in degrees."),
-    tilt: input(number(), 0, "How far the line leans into the depth, in degrees."),
-  },
-  config: { shape: "Line", mode: "Fill" },
-  validate: { shape: choice(...shapes), mode: choice(...modes) },
-  when: { rotation: ({ config }) => config.shape === "Line", tilt: ({ config }) => config.shape === "Line" },
+    fadeWidth: input(number({ min: 0 }), 200, "How far it takes to fade from full to nothing."),
+    ...shape === "Line" && {
+      rotation: input(number({ unit: "°" }), 0, "The direction of the line, in degrees."),
+      tilt: input(number({ unit: "°" }), 0, "How far the line leans into the depth, in degrees."),
+    },
+  }),
   outputs: { weight: output(number(), "How strong the effect is at each place, from 0 to 1.") },
   execute({ inputs, config }) {
     const field = sameField(inputs, config), { place } = inputs;
     return { weight: field && place && weightAt(field, spotOf(place)) };
   },
-  actions: { move: pullCenter, front: pullFront, soften: pullSoft },
+  actions: { move: event => pullCenter(event), front: event => pullFront(event), soften: event => pullSoft(event) },
   display(context) {
     const values = instruments.samples(context, settings), { shape, mode } = context.config;
     const place = context.ports.place.value, spot = place && spotOf(place), places = placesOf(context.ports.place.all);
@@ -102,19 +103,19 @@ export default node({
       free: { soft: free("fadeWidth"), center: free("position"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
     });
     const rail = 91, h = radar.height / 5;
-    const setting = (key: keyof typeof signs, rules?: Field) => ui.number(key, { step: 1, ...rules, width: rail, height: h, inset: 32,
+    const dial = (key: keyof typeof signs) => ui.number(key, { step: 1, width: rail, height: h, inset: 32,
       sign: (p, { color }) => signs[key](p, color, mode === "Edge") });
     const sidebar = ui.column([
       ui.ports(ui.readout(spot?.length === 3 && spot[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "place" }),
-      setting("reach"), setting("fadeWidth", { min: 0 }), setting("rotation", { unit: "°", step: 1 }), setting("tilt", { unit: "°", step: 1 }),
+      dial("reach"), dial("fadeWidth"), dial("rotation"), dial("tilt"),
     ], { gap: "joined" });
     return [
       ui.column([
         ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
         ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
       ], { gap: "tight" }),
-      ui.select("shape", { options: shapes }),
-      ui.select("mode", { options: modes }),
+      ui.select("shape"),
+      ui.select("mode"),
     ];
   },
 });

@@ -1,4 +1,4 @@
-import { boolean, color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Picture } from "@gemma/core";
+import { boolean, color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Picture, optional } from "@gemma/core";
 import { glass } from "./rows.ts";
 import { lightShape } from "./shapes.ts";
 
@@ -25,20 +25,20 @@ export default node({
     <circle cx="9" cy="9" r="3.2" fill="currentColor"/><path d="M13 3.6a6.8 6.8 0 0 1 0 10.8M5 14.4A6.8 6.8 0 0 1 5 3.6"/>
   </svg>`,
   inputs: {
-    intensity: input(number(), 0.3, "How bright the light is, where 1 is normal."),
+    intensity: input(number({ min: 0, unit: "%" }), 0.3, "How bright the light is, where 1 is normal."),
     color: input(color(), [1, 1, 1], "The color of the light."),
-    image: input(texture(), null, "The surroundings that shine and are mirrored, as a picture all around.", { role: "optional" }),
-    corners: input(boolean(), true, "Whether less of this light gets into corners and gaps."),
+    image: input(optional(texture()), null, "The surroundings that shine and are mirrored, as a picture all around."),
+    corners: input(boolean({ names: ["Even", "Dark corners"] }), true, "Whether less of this light gets into corners and gaps."),
   },
   outputs: { light: output(lightShape, "The light, for Render.") },
-  execute({ inputs: { intensity, color, image, corners }, connected }) {
-    return intensity === null || !color || corners === null || connected.includes("image") && !image ? null
-      : { light: { color: [color[0], color[1], color[2]], intensity: Math.max(0, intensity), corners, ...(image && { image }) } };
+  execute({ inputs: { intensity, color, image, corners } }) {
+    return intensity === null || !color || corners === null || image === null ? null
+      : { light: { color: [color[0], color[1], color[2]], intensity, corners, ...(image && { image }) } };
   },
   display: context => [
-    ui.ports(ui.number("intensity", { format: "percentage", min: 0 }), { input: "intensity", output: "light" }),
+    ui.ports(ui.number("intensity"), { input: "intensity", output: "light" }),
     ui.ports(instruments.colorField(context, "color", { alpha: false }), { input: "color" }),
     ui.ports(surroundings(context.ports.image.value), { input: "image" }),
-    ui.select("corners", { labels: ["Even", "Dark corners"] }),
+    ui.select("corners"),
   ],
 });

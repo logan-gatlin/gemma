@@ -1,4 +1,4 @@
-import { array, boolean, literal, number, optional, string, struct, tuple, union, vector } from "@gemma/core";
+import { array, boolean, literal, number, optional, struct, union, vector } from "@gemma/core";
 
 function particle(dimensions) {
   return struct({
@@ -6,7 +6,7 @@ function particle(dimensions) {
     velocity: vector(dimensions),
     mass: number(),
     active: boolean(),
-    tag: optional(tuple(string(), union(literal("hot"), literal("cold")))),
+    tag: optional(array(union(literal("A"), literal("hot"), literal("cold")), 2)),
   });
 }
 

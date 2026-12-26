@@ -1,4 +1,4 @@
-import { choice, clamp, gp, input, instruments, node, number, output, ui, vector, type Face, type Port, type Table, type Vector2 } from "@gemma/core";
+import { choice, gp, input, instruments, node, number, output, ui, vector, type Face, type Port, type Table, type Vector2, setting } from "@gemma/core";
 import { pixels, sizeField, sizePort } from "@gemma/graphics/size.ts";
 import { lenses, lensShape, optics, type Lens } from "./view.ts";
 
@@ -32,8 +32,8 @@ function barrel(context: Face<Table<unknown>, Table<Port>>, settings: { readonly
   });
   ring.cursor("ew-resize").onDrag(!locked && ui.action("focus", { key, unit: step / (round * turn) }));
   const window = { width: fields, height: 33 };
-  return ui.row([ui.column([ui.number("viewAngle", { ...window, unit: "°", min: 1, max: 179, step: 1 }),
-    ui.number("viewHeight", { ...window, min: 0.1, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
+  return ui.row([ui.column([ui.number("viewAngle", { ...window, step: 1 }),
+    ui.number("viewHeight", { ...window, step: 1 })], { gap: "joined" }), ui.fixed(ringWidth, 66, ring)]);
 }
 
 export default node({
@@ -44,23 +44,20 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7.5"/><circle cx="9" cy="9" r="4.5"/><path d="M6.5 9a2.5 2.5 0 0 1 2.5-2.5"/>
   </svg>`,
-  inputs: {
-    viewAngle: input(number(), optics.angle, "How wide the view is, in degrees; more shows more of the scene."),
-    viewHeight: input(number(), optics.height, "How much of the scene fits in the picture from bottom to top."),
+  settings: { projection: setting(choice(...lenses), lenses[0]) },
+  inputs: ({ projection }) => ({
+    ...projection === "Perspective" && { viewAngle: input(number({ min: 1, max: 179, unit: "°" }), optics.angle, "How wide the view is, in degrees; more shows more of the scene.") },
+    ...projection === "Orthographic" && { viewHeight: input(number({ min: 0.1 }), optics.height, "How much of the scene fits in the picture from bottom to top.") },
     size: sizePort,
     clipping: input(vector(2), clip, "The nearest and the farthest distance that is drawn."),
-  },
+  }),
   types: {} as { data: { focus: { key: "viewAngle" | "viewHeight"; unit: number } } },
-  config: { projection: lenses[0] },
-  validate: { projection: choice(...lenses) },
-  when: { viewAngle: ({ config }) => config.projection === "Perspective", viewHeight: ({ config }) => config.projection === "Orthographic" },
   outputs: { lens: output(lensShape, "The lens, for Camera.") },
   execute({ inputs, config }) {
-    const { size, clipping } = inputs, { projection } = config, flat = projection === "Orthographic";
-    const angle = flat ? config.viewAngle : inputs.viewAngle, height = flat ? inputs.viewHeight : config.viewHeight;
+    const { size, clipping, viewAngle: angle = optics.angle, viewHeight: height = optics.height } = inputs;
     if (angle === null || height === null || !size || !clipping) return null;
     return { lens: {
-      projection, angle: clamp(angle, 1, 179), height: Math.max(0.1, height),
+      projection: config.projection, angle, height,
       frame: pixels(size), clip: ordered(clipping),
     } };
   },
@@ -71,7 +68,7 @@ export default node({
     const [near, far] = ordered(instruments.sample(context, "clipping") ?? clip);
     const settings = { projection: context.config.projection, ...instruments.samples(context, ["viewAngle", "viewHeight"]) };
     return [
-      ui.select("projection", { options: lenses }),
+      ui.select("projection"),
       ui.ports(barrel(context, settings), { output: "lens" }),
       ui.ports(sizeField(context), { input: "size" }),
       ui.ports(ui.row([

@@ -1,9 +1,7 @@
-import { boolean, clamp, createSound, endings, input, instruments, memo, momentOf, node, number, output, sound, string, ui, wrapped, type SoundFile } from "@gemma/core";
+import { boolean, createSound, input, instruments, node, number, output, sound, ui, type SoundFile, optional, address } from "@gemma/core";
+import { clamp, memo, momentOf, wrapped } from "@gemma/core/internal.ts";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
-const kinds = {
-  filters: [["Sounds", endings.Sounds]],
-} as const;
 
 const outline = memo((shape: readonly number[]) => {
   const step = (width - 2 * rim) / columns, place = (k: number, side: number) => `${(rim + k * step).toFixed(1)} ${(middle + side).toFixed(1)}`;
@@ -41,9 +39,9 @@ export default node({
     <path d="M2 7.6v2.8M4.8 5v8M7.6 2.6v12.8M10.4 6v6M13.2 3.8v10.4M16 7.6v2.8"/>
   </svg>`,
   inputs: {
-    file: input(string(), "", "The path of the sound file."),
-    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
-    loop: input(boolean(), true, "Whether it starts again after the end."),
+    file: input(address("audio/*"), "", "The path of the sound file."),
+    time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
+    loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
   },
   outputs: {
     sound: output(sound(), "The sound of the file."),
@@ -68,8 +66,8 @@ export default node({
     const file = path ? report : null, panel = tape(error, file, file && momentOf(context), loop);
     return [
       instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
-      ui.textLine("file", { press: ui.file("file", kinds) }),
-      ui.select("loop", { labels: ["Once", "Loop"] }),
+      ui.textLine("file"),
+      ui.select("loop"),
     ];
   },
 });

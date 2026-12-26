@@ -1,3 +1,4 @@
+import { endings, light, plural } from "../libraries/core/internal.ts";
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Options } from "./simulation.ts";
 import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Order, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Shown, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
@@ -7,7 +8,7 @@ type Compiled = NonNullable<Shared["graph"]["compiled"]>;
 
 export default (given: Given) => {
   "use strict";
-  const { lists, watch, defaultHz, probe, clocks, sharing, graphics, Retold, troubleOf, disk, spawn, make, calm } = given;
+  const { lists, watch, core: { literal }, defaultHz, probe, clocks, sharing, graphics, Retold, troubleOf, disk, spawn, make, calm } = given;
   const { freezeTree } = lists;
   const graph = {} as Shared["graph"];
   const shared: Shared = {
@@ -22,11 +23,11 @@ export default (given: Given) => {
   const kinds = make.kinds({ ...shared, ...values });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
-  const { buffers, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, kept, sameValue, whole, bundler } = values, fail: Fail = values.fail;
-  const { definitions, clearDefinition, printLabels, register, recoverPorts, resolveInputs, misfits, resolveOutputs } = kinds;
+  const { buffers, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, whole, bundler, reading } = values, fail: Fail = values.fail;
+  const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, within, speakFor, doubtful, judged } = kinds;
   const { createTexture, createMesh, lateMesh, createPoints, columnOf, bufferFor, readBuffer, pack, opening, unpack, sizeOf, pictures } = media;
   const {
-    each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, localValues, resolveValues, regard, buildPlan,
+    each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, contextOf, runNode, resolveValues, buildPlan,
     carry, stuckAt, evaluate, items,
   } = steps;
 
@@ -75,7 +76,7 @@ export default (given: Given) => {
     }
   }
 
-  function reading(id: string, work: () => void) {
+  function inspected(id: string, work: () => void) {
     try {
       patiently(work);
     } catch (error) {
@@ -149,7 +150,7 @@ export default (given: Given) => {
     return needed;
   }
 
-  const inFilm = ({ def, config }: Pick<Step, "def" | "config">) => typeof def.inFilm === "function" ? def.inFilm({ config }) : def.inFilm;
+  const inFilm = ({ def, values: config }: Pick<Step, "def" | "values">) => typeof def.inFilm === "function" ? def.inFilm({ config }) : def.inFilm;
 
   function feeds(id: string, port: string) {
     const { samples, observed = samples } = graph.live.state;
@@ -244,43 +245,28 @@ export default (given: Given) => {
   }
 
   const received = (step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown) => step.spread?.length && !step.def.connect ? items.receive(step as Step, value as Results) : Object.freeze(checkedOutputs(step.outputs, value));
-  const io = make.io({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, bundler, outside: clocks.outside, wall: clocks.wall, outputs: received });
+  const io = make.io({ lists, sameValue, sizeOf, emptyOutputs, trace, whole, crowded, bundler, reading, outside: clocks.outside, wall: clocks.wall, outputs: received });
 
   const known = (kind: string) => definitions.get(kind) ?? fail(kind, "unknown node kind");
 
   function standalone(kind: string, config: Config, given: Results, draft?: Draft) {
-    const { config: settings, inputs: declared, variadic, locals, unused } =
-      resolveInputs(kind, config, Object.keys(given));
-    const values = Object.fromEntries(Object.entries(given).filter(([key]) => !unused.includes(key)));
-    const raw = freezeTree(
-      Object.fromEntries(
-        Object.keys(declared).map((name) => [
-          name,
-          Object.hasOwn(values, name) ? values[name] : null,
-        ]),
-      ),
-    );
-    const def = known(kind);
-    const wired = new Set(Object.keys(values));
-    const inputs = Object.freeze(localValues(raw, locals, wired));
-    for (const key of Object.keys(values)) {
-      const value = values[key], shape: Kind | string = declared[key];
-      if (shape === "any" || shape === "one") declared[key] = valueShape(value);
-      const variants = declared[key]?.union;
-      if (variants?.every(s => s.items === "number" && Number.isInteger(s.length))) {
-        if (value === null) declared[key] = { literal: null } as Partial<Kind> as Kind;
-        else if (Array.isArray(value)) {
-          const branch = variants.find(s => s.length === value.length);
-          if (branch) declared[key] = branch;
-        }
-      }
-    }
-    const names = namesOf(variadic), [outputs] = resolveOutputs(def, settings, declared, Object.keys(values), names);
-    const instance = { ...def, names, connected: Object.freeze(Object.keys(values)) };
+    const def = known(kind), cables = Object.keys(given);
+    const typesOf = (wants: Table<Kind>) => freezeTree(Object.fromEntries(cables.filter(name => Object.hasOwn(wants, name)).map(name => [name, arrived(wants[name], given[name])])));
+    let now = declared(def, config, cables);
+    for (let turn = 0; turn < 2; turn++) now = declared(def, config, cables, typesOf(now.wants));
+    const { values: settings, slots, order, unused, locals, wants, facts: { types, def: { names } } } = now, connected = Object.freeze(cables.filter(name => Object.hasOwn(types, name)));
+    const inputs = Object.freeze(Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? limited(slots[name].kind, given[name]) : locals[name] ?? (slots[name].free ? undefined : null)])));
+    const instance = { ...def, names, connected }, facts = { types, def: instance }, { outputs } = resolveOutputs(def, settings, types, names);
     const clock = { tick: 0, delta: 0, simulationHz: defaultHz };
     if (def.background && spawn)
-      return background.wait({ id: kind, def: instance, outputs, call: [kind, config, values] }, null, clock, {});
-    return runNode({ def: instance, Context: contextOf(instance, settings, declared, declared, outputs) }, inputs, outputs, clock, null, draft);
+      return background.wait({ id: kind, def: instance, outputs, call: [kind, config, given] }, null, clock, {});
+    speakFor(facts);
+    return within(facts, () => runNode({ def: instance, Context: contextOf(instance, settings, wants, outputs) }, inputs, outputs, clock, null, draft));
+  }
+
+  function arrived(kind: Kind, value: unknown): Kind {
+    const fits = kind.union?.find(({ items, length }) => items && length !== undefined && length === (value as readonly unknown[] | null)?.length);
+    return value === null ? literal(null) : fits ?? (["any", "one"].includes(kind.type) ? valueShape(value) : kind);
   }
 
   function sounds({ state: { tick, samples }, speakers }: Pick<Simulation, "state" | "speakers">) {
@@ -425,8 +411,12 @@ export default (given: Given) => {
   const background = make.background({
     io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned, stuckAt,
     outputs: received,
-    perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
-      : (buildPlan([id], entry ? [entry] : []).get(id) ?? fail(id, "unknown node")).run(inputs, null, previous, draft),
+    perform({ id, entry, call }, inputs, previous, draft) {
+      if (call) return standalone(...call, draft);
+      const step = buildPlan([id], entry ? [entry] : [], undefined, draft.heard).get(id) ?? fail(id, "unknown node");
+      speakFor(step);
+      return step.run(inputs, null, previous, draft);
+    },
   });
   graph.live = new Simulation(new Map(), defaultHz);
   let learned = false, said: Results | undefined;
@@ -471,7 +461,7 @@ export default (given: Given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
@@ -481,13 +471,13 @@ export default (given: Given) => {
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
         return view;
       },
-      equalValues: sameValue, withGaps: lists.mark, createSound: sound.create, describeSound: sound.describe,
+      typeOf, kindOf, equalValues: sameValue, withGaps: lists.mark, createSound: sound.create, describeSound: sound.describe, plural, endings, light,
       get card() { return pictures.card; },
     }),
   });
 
   return (payload: Order, module?: Module) => {
-    const [operation, arg, config, values, extra, more, names] = payload;
+    const [operation, arg, config, values, extra, more] = payload;
     switch (operation) {
       case "installUi": return installUi(arg, config);
       case "uiAction": {
@@ -495,7 +485,6 @@ export default (given: Given) => {
         return JSON.stringify(act(step, config, values, graph.live.state.tick, () => inputsOf(arg)));
       }
       case "letGo": return letGo();
-      case "settingsFor": return JSON.stringify(settingsFor(stepOf(arg), config, graph.live.state.tick));
       case "disable": {
         const step = graph.live.plan.get(arg);
         if (step) disable(step, { display: config }, true);
@@ -511,12 +500,12 @@ export default (given: Given) => {
         return;
       case "buffer": {
         let buffer = undefined as ReturnType<typeof bufferFor> | undefined;
-        reading(arg, () => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); }));
+        inspected(arg, () => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); }));
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "filmed": {
         let view = null as ReturnType<typeof media.filmed> | null;
-        reading(arg, () => each([exposed.get(arg)?.get(config)], handle => {
+        inspected(arg, () => each([exposed.get(arg)?.get(config)], handle => {
           if (textured(handle)) view = media.filmed(handle);
         }));
         return view && { json: JSON.stringify(view.size), blocks: [view.data] };
@@ -536,19 +525,15 @@ export default (given: Given) => {
         return register(arg, module?.default as Module["default"], payload);
       case "recoverPorts":
         return recoverPorts();
+      case "judged": return background.settle(arg, () => !doubtful()).then(() => JSON.stringify(judged()));
       case "misfits":
         return JSON.stringify(misfits(arg, config));
+      case "print": return JSON.stringify(print(arg));
       case "inputs":
-        return JSON.stringify(resolveInputs(arg, config, values, extra));
-      case "outputs": {
-        const def = known(arg), [ports, words] = resolveOutputs(def, config, values, extra, names, more);
-        return JSON.stringify([ports, printLabels(def.labels({ config, connected: extra }).outputs, ports), words]);
-      }
+        return JSON.stringify(resolveInputs(arg, config, values, extra, more));
+      case "outputs": return JSON.stringify(resolveOutputs(known(arg), config, values, more as Table<readonly string[]>, extra));
       case "execute":
         return patiently(() => withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values) as Results)))));
-      case "look":
-        regard(stepOf(arg), config);
-        return;
       case "previewPlan": {
         const plan = buildPlan(arg, config, graph.live.hz === values ? graph.live : undefined);
         forgetRows(plan);

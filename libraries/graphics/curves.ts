@@ -1,4 +1,5 @@
-import { array, choice, clamp, filled, gp, input, instruments, integer, mediaError, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3 } from "@gemma/core";
+import { array, choice, gp, input, instruments, mediaError, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3, setting, number } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { holdsNumbers, toneOf } from "./pass.ts";
 import { pass, shaded } from "./shading.ts";
@@ -102,15 +103,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-linecap="round">
     <path d="M2.5 2.5v13h13" stroke-width="1.3" stroke-opacity=".6"/><path d="M4.5 13.5C9 13.5 8.6 4 15 4" stroke-width="1.8"/><circle cx="9.3" cy="8.7" r="1.9" fill="currentColor" stroke="none"/>
   </svg>`,
+  settings: { channel: setting(choice(...names), "All"), selected: setting(number({ min: 0, step: 1 }), 1) },
   inputs: {
     image: input(texture(), null, "The picture to change."),
-    all: curved("all colors together"), red: curved("red"), green: curved("green"), blue: curved("blue"), alpha: curved("alpha"),
+    all: curved("all colors together"),
+    red: curved("red"),
+    green: curved("green"),
+    blue: curved("blue"),
+    alpha: curved("alpha"),
   },
   outputs: { image: output(texture(), "The changed picture.") },
   types: {} as { data: { pull: { readonly i: number }; add: { readonly at: number }; remove: { readonly i: number } } },
-  config: { channel: "All", selected: 1 },
-  view: ["channel", "selected"],
-  validate: { channel: choice(...names), selected: integer({ min: 0 }) },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { image, ...given } = inputs, curves = keys.map(key => pointsOf(given[key]));
@@ -166,7 +169,7 @@ export default node({
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);
       return ui.number(key, { path: [chosen, axis], from: points?.[chosen][axis], label: "XY"[axis], min: least, max: max(least, most), format: "percentage" });
     };
-    const choice = ui.select("channel", { options: names, width: rail, pitch: seat });
+    const choice = ui.select("channel", { width: rail, pitch: seat });
     return [
       ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
       ui.row([

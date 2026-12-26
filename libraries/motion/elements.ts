@@ -1,4 +1,5 @@
-import { rangeOf, struct, union, vector, type Numbers, type Vector3 } from "@gemma/core";
+import { struct, union, vector, type Numbers, type Vector3 } from "@gemma/core";
+import { rangeOf } from "@gemma/core/internal.ts";
 
 const spot = union(vector(2), vector(3));
 export const place = union(spot, struct({ position: spot }, "place"));

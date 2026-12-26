@@ -1,4 +1,5 @@
-import { choice, clamp, input, keysOf, node, number, output, texture, ui } from "@gemma/core";
+import { choice, input, node, number, output, texture, ui, setting } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { monitors } from "./monitor.ts";
 import { laid } from "./pixels.ts";
 import { pass } from "./shading.ts";
@@ -75,25 +76,24 @@ export default node({
     <path d="M6 5.6V2h10.2v9h-3.6"/>
     <rect x="1.8" y="5.6" width="10.8" height="10.4" rx="1" fill="currentColor" fill-opacity="0.35"/>
   </svg>`,
+  settings: { mode: setting(choice(...modes), "Over") },
   inputs: {
     foreground: input(texture(), null, "The picture on top."),
     background: input(texture(), null, "The picture below, which sets the size."),
-    opacity: input(number(), 1, "How strongly the top picture shows, from 0 to 1."),
+    opacity: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How strongly the top picture shows, from 0 to 1."),
   },
-  config: { mode: "Over" },
-  validate: { mode: choice(...modes) },
   outputs: { image: output(texture(), "Both pictures in one.") },
   execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
     if (opacity === null) return null;
-    return pass(code(mode), { foreground, background, opacity: clamp(opacity) });
+    return pass(code(mode), { foreground, background, opacity });
   },
   display(context) {
     const { foreground, background } = context.ports;
     return [
       monitors(context, { foreground: foreground.value, background: background.value }, 251),
-      ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
-      ui.select("mode", { options: modes }),
+      ui.number("opacity"),
+      ui.select("mode"),
     ];
   },
 });

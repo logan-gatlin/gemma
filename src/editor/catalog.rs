@@ -222,7 +222,10 @@ impl NodeKind {
         let inert = live
             .recover_ports()
             .ok()
-            .map(|spec| Self::inert(&spec))
+            .map(|spec| {
+                let none = std::collections::BTreeSet::new();
+                Self::inert(None, &spec.config, &spec.inputs, &none, &spec.outputs)
+            })
             .unwrap_or_else(|| "export default {}".into());
         let key = format!("#placeholder#{stem}");
         live.register_at(&key, &inert, None)
@@ -243,12 +246,54 @@ impl NodeKind {
         refused.map_or(Ok(()), |rejected| Err(rejected.trace.to_string()))
     }
 
-    fn inert(spec: &Interface) -> String {
-        let config = serde_json::to_string(&spec.config).unwrap();
-        let inputs = serde_json::to_string(&spec.inputs).unwrap();
-        let outputs = serde_json::to_string(&spec.outputs).unwrap();
+    fn inert(
+        name: Option<&str>,
+        config: &gemma::Config,
+        inputs: &gemma::Ports,
+        groups: &std::collections::BTreeSet<&str>,
+        outputs: &gemma::Ports,
+    ) -> String {
+        use gemma::Shape;
+        use serde_json::{Map, json};
+        let free = |shape: &Shape| Shape::Optional {
+            optional: shape.clone().into(),
+        };
+        let single = |key: &str| {
+            let group = key.trim_end_matches(|c: char| c.is_ascii_digit());
+            group == key || !groups.contains(group)
+        };
+        let wave = [TRANSMITS, RECEIVES]
+            .into_iter()
+            .find(|wave| config.contains_key(*wave));
+        let settings: Map<_, _> = config
+            .iter()
+            .filter(|(key, _)| single(key) && !inputs.contains_key(*key))
+            .filter(|(key, _)| wave != Some(key))
+            .map(|(key, value)| (key.clone(), json!({"setting": Shape::Any, "value": value})))
+            .collect();
+        let ports: Map<_, _> = inputs
+            .iter()
+            .filter(|(key, _)| single(key))
+            .map(|(key, shape)| {
+                let port = config.get(key).map(|value| match value.is_null() {
+                    true => json!(free(shape)),
+                    false => json!({"input": shape, "value": value}),
+                });
+                (key.clone(), port.unwrap_or_else(|| json!(shape)))
+            })
+            .collect();
+        let row = json!({"input": free(&Shape::Any), "value": 0});
+        let rows: String = groups
+            .iter()
+            .map(|group| format!(", {}: () => ({row})", json!(group)))
+            .collect();
         format!(
-            "export default {{config: {config}, inputs:{inputs}, outputs:{outputs}, display:[]}}"
+            "export default {{ {}{}settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
+            name.map_or_else(String::new, |name| format!("name: {}, ", json!(name))),
+            wave.map_or_else(String::new, |wave| format!("channel: {}, ", json!(wave))),
+            json!(settings),
+            json!(ports),
+            json!(outputs),
         )
     }
 
@@ -394,7 +439,6 @@ impl Catalog {
     }
 
     pub fn stand_in(&mut self, doc: &mut Document, graph: &gemma::Graph) -> Result<(), String> {
-        use serde_json::json;
         let stems = graph.nodes.iter().map(|node| &node.kind);
         for stem in stems.collect::<std::collections::BTreeSet<_>>() {
             let existing = self.entries.iter().find(|(_, entry)| entry.stem == *stem);
@@ -404,17 +448,13 @@ impl Catalog {
             {
                 continue;
             }
-            let mut config = json!({});
-            let mut inputs = json!({});
-            let mut outputs = json!({});
+            let mut config = gemma::Config::new();
+            let mut inputs = gemma::Ports::new();
+            let mut outputs = gemma::Ports::new();
             let mut groups = std::collections::BTreeSet::new();
-            let mut wave = None;
             for node in graph.nodes.iter().filter(|n| n.kind == *stem) {
                 for key in node.config.keys() {
-                    match key.as_str() {
-                        TRANSMITS | RECEIVES => wave = Some(key),
-                        _ => config[key] = json!(null),
-                    }
+                    config.insert(key.clone(), serde_json::Value::Null);
                 }
                 for name in &node.open {
                     let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -424,36 +464,28 @@ impl Catalog {
                 }
                 for wire in &graph.connections {
                     if wire.to.node == node.id {
-                        inputs[&wire.to.port] = json!("any");
+                        inputs.insert(wire.to.port.clone(), gemma::Shape::Any);
                     }
                     if wire.from.node == node.id {
-                        outputs[&wire.from.port] = json!({"literal":null});
+                        outputs.insert(wire.from.port.clone(), gemma::Shape::NULL);
                     }
                 }
             }
-            for prefix in groups {
-                inputs
-                    .as_object_mut()
-                    .unwrap()
-                    .retain(|key, _| key.trim_end_matches(|c: char| c.is_ascii_digit()) != prefix);
-                inputs[prefix] = json!({"variadic":"any"});
-            }
-            match wave.map(String::as_str) {
-                Some(TRANSMITS) => inputs["value"] = json!("any"),
-                Some(_) => outputs["value"] = json!("any"),
-                None => {}
-            }
+            let wave = [TRANSMITS, RECEIVES]
+                .into_iter()
+                .find(|wave| config.contains_key(*wave));
+            match wave {
+                Some(TRANSMITS) => inputs.insert("value".into(), gemma::Shape::Any),
+                Some(_) => outputs.insert("value".into(), gemma::Shape::Any),
+                None => None,
+            };
             let (key, original) = match existing {
                 Some((key, entry)) => (key.clone(), Some(entry.clone())),
                 None => (self.next_kind(doc), None),
             };
             let name = original.as_ref().map(|entry| entry.metadata.name.clone());
             let name = name.unwrap_or_else(|| format!("Missing · {stem}"));
-            let mut stub = json!({"name":name, "config":config,"inputs":inputs,"outputs":outputs,"display":[]});
-            if let Some(wave) = wave {
-                stub["channel"] = json!(wave);
-            }
-            let source = format!("export default JSON.parse({:?});", stub.to_string());
+            let source = NodeKind::inert(Some(&name), &config, &inputs, &groups, &outputs);
             doc.live
                 .register_at(&key, &source, None)
                 .map_err(NodeKind::diagnostic)?;
@@ -913,7 +945,7 @@ impl Catalog {
                     .map_err(|e| format!("{}: {e}", entry.metadata.name))?;
             }
         }
-        Document::new(stage).fit(&doc.loose.whole(&doc.graph))?;
+        Document::new(stage).fit(&doc.graph)?;
         super::packages::write(path, expected, Some(source))
             .map(drop)
             .map_err(could_not_save)
@@ -1014,7 +1046,7 @@ impl Catalog {
                 .register_at(&kind, &source, Some(&path))
                 .map_err(NodeKind::diagnostic)?;
             definition = NodeKind::resolve(&mut doc.live, &kind, &source)?;
-            let original = (doc.graph.clone(), doc.loose.clone());
+            let original = doc.graph.clone();
             let mut graph = doc.graph.clone();
             for node in graph.nodes.iter_mut().filter(|node| node.kind == *old) {
                 node.kind.clone_from(&kind);
@@ -1031,9 +1063,8 @@ impl Catalog {
         let definition = definition.with_file(&stem, &self.sources);
         let saved = self.sources.save(&definition.stem, expected, Some(&source));
         if let Err(error) = saved {
-            if let Some((graph, loose)) = rollback {
+            if let Some(graph) = rollback {
                 doc.commit(graph)?;
-                doc.loose = loose;
             }
             return Err(could_not_save(error));
         }
@@ -1102,7 +1133,7 @@ mod tests {
                 format!(
                     r#"
                 export default {{
-                    config: {{ count: 0 }}, validate: {{ count: integer({{ max: {max} }}) }},
+                    settings: {{ count: setting(number({{ max: {max}, step: 1 }}), 0) }},
                     display: ({{ config }}) => [ui.readout(config.count, {{ format: "{name}" }})],
                 }}
             "#
@@ -1126,7 +1157,7 @@ mod tests {
         catalog.reload_checked(&mut doc, renamed, &checks).unwrap();
         assert_eq!(label(&mut doc), "Renamed 3");
         catalog.reload(&mut doc, version("Strict", 1)).unwrap();
-        assert_eq!(label(&mut doc), "Strict 0");
+        assert_eq!(label(&mut doc), "Strict 1");
         catalog.reload(&mut doc, version("Fixed", 4)).unwrap();
         assert_eq!(label(&mut doc), "Fixed 3");
     }
@@ -1207,7 +1238,7 @@ mod tests {
             "broken".into(),
             r#"
             export default {
-                config: { size: 1 }, validate: { size() { throw new Error("missing data"); } },
+                settings: { size: setting(number(), 1, "", { check() { throw new Error("missing data"); } }) },
                 outputs: () => ({foo: number(), bar: string()}),
                 execute: () => ({foo: 8, bar: "wrong"})
             }
@@ -1222,7 +1253,7 @@ mod tests {
             .unwrap();
         let rejected = entry.rejected.as_ref().unwrap();
         assert!(rejected.placeholder);
-        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at size"));
+        assert!(rejected.trace.contains("missing data") && rejected.trace.contains("at check"));
         assert!(doc.live.metadata(key).is_none());
         catalog.ensure(&mut doc, key).unwrap();
         let id = doc.add(key).unwrap();
@@ -1234,7 +1265,7 @@ mod tests {
         files.nodes.insert(
             "broken".into(),
             r#"export default {
-            outputs:()=>({foo:number(),bar:string()}), execute:()=>({foo:9,bar:"ok"})
+            outputs: () => ({foo:number(),bar:string()}), execute:()=>({foo:9,bar:"ok"})
         }"#
             .into(),
         );
@@ -1251,10 +1282,11 @@ mod tests {
         let mut files = catalog.sources.clone();
         let original = files.nodes["color"].clone();
         let links = doc.graph.connections.clone();
-        let changed = original.replace(
+        let checked =
+            r#"input(number(), 30, "", { check(hue) { if (hue === 8) throw "too red"; } })"#;
+        let changed = original.replace("input(number(), 30)", checked).replace(
             r##"accent: "#ff927d","##,
-            r#"execute: () => ({color:[0,1,0]}),
-            validate: { hue(hue) { if (hue === 8) throw "too red"; } },"#,
+            "execute: () => ({color:[0,1,0]}),",
         );
         files.nodes.insert("color".into(), changed);
         let mix = files.nodes["mix"].replace(r#""Mix""#, r#""Blend""#);
@@ -1274,11 +1306,9 @@ mod tests {
             catalog.entries[node_kind(&doc, "mix-3")].metadata.name,
             "Blend"
         );
-        assert_ne!(doc.loose, Default::default());
         assert_eq!(doc.graph.connections, links);
         files.nodes.insert("color".into(), original);
         catalog.reload(&mut doc, files).unwrap();
-        assert_eq!(doc.loose, Default::default());
         assert_eq!(doc.graph.connections, links);
         doc.live.refresh(&ids).unwrap();
         assert_eq!(doc.live.results()["color-1"]["color"][0], 1.);
@@ -1293,11 +1323,11 @@ mod tests {
         let mut files = catalog.sources.clone();
         files.nodes.insert(
             "a".into(),
-            "export default {outputs:()=>({x:number()}),execute:()=>({x:42})}".into(),
+            "export default {outputs: () => ({x:number()}),execute:()=>({x:42})}".into(),
         );
         files.nodes.insert(
             "b".into(),
-            "export default {inputs:()=>({y:number()})}".into(),
+            "export default {inputs: () => ({ y:number() })}".into(),
         );
         catalog.reload(&mut doc, files.clone()).unwrap();
         let key = |name: &str| {
@@ -1331,11 +1361,11 @@ mod tests {
             .insert("color".into(), color.replace(r#""Color""#, r#""Updated""#));
         files.nodes.insert(
             "a".into(),
-            "export default {outputs:()=>({x:string()}),execute:()=>({x:'ok'})}".into(),
+            "export default {outputs: () => ({x:string()}),execute:()=>({x:'ok'})}".into(),
         );
         files.nodes.insert(
             "b".into(),
-            "export default {inputs:()=>({y:string()})}".into(),
+            "export default {inputs: () => ({ y:string() })}".into(),
         );
         catalog.reload(&mut doc, files).unwrap();
         assert_eq!(node_kind(&doc, "color-1"), node_kind(&doc, "color-2"));
@@ -1524,7 +1554,7 @@ mod tests {
 
         for bad in [
             "export default {",
-            "export default {outputs:()=>({p:'bad'})}",
+            "export default {outputs: () => ({p:'bad'})}",
             "export default {display:()=>[ui.number('missing')]}",
             "export default {icon: '<svg><path></svg>'}",
             "export default {display:()=>[ui.field(gp.svg('<svg><path></svg>'))]}",
@@ -1547,7 +1577,7 @@ mod tests {
         for (wire, link) in doc.graph.connections.iter().zip(&links) {
             assert_eq!((&wire.from, &wire.to), (&link.from, &link.to));
         }
-        assert_eq!(doc.misfits(&doc.routes())["mix-3"].len(), links.len());
+        assert!(doc.live.interfaces()["color-1"].covers(false, "color"));
         let revised = node_kind(&doc, &third).to_string();
         assert_eq!(node_kind(&doc, "color-1"), revised);
         assert_eq!(node_kind(&doc, "color-2"), revised);
@@ -1574,7 +1604,7 @@ mod tests {
             let source = r##"export default {
               name: "Message", tags: ["Caption", "Sign"],
               icon: `<svg viewBox="0 0 8 8"><path d="M0 0H8V8Z" fill="currentColor"/></svg>`,
-              description: "Edit labels", accent: "#abcdef", config: { code: "1" },
+              description: "Edit labels", accent: "#abcdef", settings: { code: setting(string(), "1") },
               display: () => [ui.textEditor("code", { language: "javascript" })]
             }"##;
             catalog

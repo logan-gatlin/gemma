@@ -1,5 +1,6 @@
+import { plural } from "../libraries/core/internal.ts";
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Answer, Asked, Background, Body, Columns, Config, Def, Draft, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Rule, Seen, Shared, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
+import type { Asked, Background, Body, Columns, Config, Def, Draft, Entry, Face, Fail, Far, Glimpse, Kinds, Line, Media, Pixels, Plan, Point, Results, Seen, Shared, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
   readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
@@ -32,7 +33,7 @@ interface Motion {
   readonly now: number; readonly still: boolean; moving: boolean; tracks?: unknown; view?: unknown; readonly beside?: { faces?: Motion; lines?: Motion }; until?: number; late?: boolean;
 }
 interface Sheet { readonly pass: number; readonly used: number[]; readonly roots: Body[]; readonly before: readonly Body[]; number(data: unknown, used?: readonly number[]): number }
-interface Shown extends Pick<Step, "settings"> {
+interface Shown {
   readonly step: Step; readonly cache?: Seen; readonly toolkit: Toolkit; readonly windows?: Windows; readonly pulled: boolean; readonly opened: string | null; readonly asked?: readonly Asked[]; readonly timeout: Step["displayTimeout"]; readonly text: string;
   readonly used: readonly number[]; readonly roots: readonly Body[]; readonly tracks: unknown; readonly view: unknown; readonly beside: Motion["beside"]; readonly until?: number; readonly moving: boolean;
 }
@@ -46,9 +47,9 @@ interface Described {
 export default (api: Surroundings) => {
   "use strict";
   const {
-    core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
+    core: { ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
-    reason, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
+    reason, mapRecord, named, Print, snapshot, sentence, resolveInputs, tabled, hand, limited, reading, spoiled, localValues, namesOf, buildPlan, within,
     pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
   const { freezeTree } = lists;
@@ -155,48 +156,15 @@ export default (api: Surroundings) => {
   const reportOf = (step: Step | undefined, sample: Seen | undefined): unknown => background.report(step, sample) ?? (step?.spread.length ? items.toldBy(step, sample?.previous?.state) : sample?.told) ?? null;
   const lookOf = (step: Step | undefined, sample: Seen | undefined) => !sample || sample.error && !step?.spread.length ? undefined : step?.media.look;
 
-  function ask(rule: Rule, value: unknown) {
-    const answer: Answer = { rule, value, verdict: "late" };
-    const takes = () => { answer.verdict = true; }, refuses = (error: unknown) => { answer.verdict = { message: trace(error), place: troubleOf(error).place }; };
-    try {
-      const given = rule.asks(value);
-      if (rule.waits) (given as Promise<unknown>).then(takes, refuses);
-      else takes();
-    } catch (error) {
-      refuses(error);
-    }
-    return answer;
-  }
-
-  let asked: Answer | undefined;
-  function checked(id: string, key: string, text: unknown) {
-    const step = graph.live.plan.get(id), rule = step && ruleFor(step.def, key, step.variadic);
-    if (!rule) return null;
-    if (asked?.rule !== rule || asked.value !== text) asked = ask(rule, text);
-    return asked.verdict;
-  }
-
-  function verdictsOf({ def: { slow }, settings, variadic, media }: Step): readonly Answer[] {
-    if (!slow.length) return [];
-    const known = [asked, ...media.verdicts ?? []];
-    return media.verdicts = slow.flatMap(([key, rule]) => (variadic[key]?.members ?? [key]).filter(name => Object.hasOwn(settings, name)).map(name =>
-      known.find(one => one?.rule === rule && sameValue(one.value, settings[name])) ?? ask(rule, settings[name])));
-  }
-
-  function refusalOf(step: Step) {
-    const { value, verdict } = verdictsOf(step).find(({ verdict }) => typeof verdict === "object") ?? {};
-    if (typeof verdict !== "object" || pictures.shownIn(step.id).list.some(view => "error" in view && view.error)) return null;
-    const line = verdict.place && typeof value === "string" && value.split("\n")[verdict.place[0] - 1];
-    return line ? verdict.message + "\n" + line.trim() : verdict.message;
-  }
-
-  const complaintOf = (step: Step, sample: Seen | undefined) => sample?.error ?? faultOf(step.id) ?? lookOf(step, sample)?.fault ?? refusalOf(step);
+  const checked = (id: string, key: string, text: unknown) => graph.live.plan.get(id)?.judge(key, text) ?? null;
+  const complaintOf = (step: Step, sample: Seen | undefined, { list } = pictures.shownIn(step.id)) => sample?.error ?? faultOf(step.id) ?? lookOf(step, sample)?.fault ??
+    (list.some(view => "error" in view && view.error) ? undefined : Object.values(step.entry.interface.refused ?? {})[0]) ?? null;
 
   const SHARE = 1 / 8, PAUSE = 500;
 
   function lookAt(step: Step, { raw, inputs = {}, value }: Seen, report: unknown, { wait, count }: { readonly wait?: boolean; readonly count: number }) {
-    const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected, names } = def, bundle = bundler(names);
-    const basis = [config, shapes, connected, inputs, value, report];
+    const { id, def, values: config, types, media: { look: old } } = step, { preview, connected, names } = def, bundle = bundler(names);
+    const basis = [config, types, connected, inputs, value, report];
     if (old && !old.late && sameValue(old.basis, basis)) return;
     const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
@@ -206,7 +174,7 @@ export default (api: Surroundings) => {
     const frame = enter(step, raw, { clock: moment, draft, look });
     try {
       const made = clocks.within(moment, () => snapshot(preview?.(Object.freeze({
-        inputs: bundle(open(step.wants, inputs)), outputs: open(step.outputs, value), config, shapes: bundle(shapes), connected, names, report,
+        inputs: bundle(open(step.wants, inputs)), outputs: open(step.outputs, value), config, connected, names, report,
       })) ?? null, "preview", true), () => {});
       if (!lists.settle(def)) spoiled();
       look.made = made;
@@ -337,8 +305,8 @@ export default (api: Surroundings) => {
       const inputs = sample?.inputs, value = sample?.value ?? null, points = sample?.tracePoints;
       const { item, all, busy = works(step, sample) } = sample ?? {};
       const looks = pictures.shownIn(id), report = reportOf(step, sample), look = lookOf(step, sample), preview = look?.made ?? null;
-      const error = step ? complaintOf(step, sample) : null, waits = !!(sample?.passing?.trouble || look?.waits);
-      late ||= pictures.late(id) || !!look?.late || !!step && verdictsOf(step).some(({ verdict }) => verdict === "late") || busy && !step?.storage && !step?.def.background && !sample?.job;
+      const error = step ? complaintOf(step, sample, looks) : null, waits = !!(sample?.passing?.trouble || look?.waits);
+      late ||= looks.late || !!look?.late || busy && !step?.storage && !step?.def.background && !sample?.job;
       if (old && old.looks.length === looks.list.length && old.looks.every((view, i) => view === looks.list[i]) &&
           old.points === points && old.wants === wants.size && old.busy === busy &&
           old.report === report && old.preview === preview && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
@@ -504,49 +472,40 @@ export default (api: Surroundings) => {
     if (!handler) fail("action", "unknown action " + name);
     clocks.enter(Math.max(0, tick), graph.live.hz);
     const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {};
-    const came = () => bundler(step.def.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
+    const came = () => bundler(namesOf(step.groups))(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
     const grip = JSON.stringify([id, name, values?.binding, values?.path, values?.data]);
     let own = grabbed.get(grip);
     if (begin || gesture !== "drag" || !own) {
-      const start: Record<string, unknown> = { ...step.settings };
+      const start: Record<string, unknown> = { ...step.config };
       if (!edit) for (const [key, value] of Object.entries(came())) if (step.wired.has(key) || !Object.hasOwn(start, key)) start[key] = value;
-      own = { id, settings: step.settings, start: Object.freeze(start), from: { x, y }, dx, dy, touched: new Set() };
+      own = { id, settings: step.config, start: Object.freeze(start), from: { x, y }, dx, dy, touched: new Set() };
       if (gesture === "drag") grabbed.set(grip, own);
       else grabbed.delete(grip);
     }
     const { start, touched } = own;
     own.last = { dx, dy };
-    const event: Hand = { ...values, config: step.settings, start, ...edit && { first: step.def.config[values?.binding ?? ""] } };
+    const event: Hand = { ...values, config: step.config, start, ...edit && { first: step.slots[values?.binding ?? ""]?.value } };
     if (!edit) {
       if (event.rules?.words) event.text = toolkit.editedWords(event);
       else if (event.rules && ["type", "drag"].includes(event.gesture ?? "")) event.value = toolkit.editedNumber(event);
       if (event.path !== undefined) event.path = toolkit.readPath(event.path as string).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
       Object.assign(event, { from: own.from, dx: dx - own.dx, dy: dy - own.dy });
       Object.assign(event, toolkit.hand(event));
-      Object.assign(event, { connected: step.def.connected, names: step.def.names });
+      Object.assign(event, { connected: step.def.connected, names: namesOf(step.groups) });
     }
     Object.values(event).forEach(freezeTree);
     let present: Results | undefined;
     if (!edit) Object.defineProperty(event, "inputs", { get: () => present ??= came(), enumerable: true });
-    const updates = mapRecord(handler(Object.freeze(event)) as Config, "action", snapshot);
+    const updates = mapRecord(within(step, () => handler(Object.freeze(event))) as Config, "action", snapshot);
     if (!edit && (Object.keys(updates).length || !event.dx && !event.dy)) for (const key of touched) if (!Object.hasOwn(updates, key)) updates[key] = own.settings[key];
-    const [, seen] = parted(updates, step.def.view);
-    step.def.sees({ ...step.def.look, ...seen });
-    for (const [key, value] of Object.entries(updates)) {
-      if (!Object.hasOwn(step.settings,key)) fail("action","unknown setting " + key);
-      if (step.wired.has(key) && Object.hasOwn(step.locals,key) || sameValue(value, step.settings[key])) delete updates[key];
+    for (const key of Object.keys(updates)) {
+      if (!Object.hasOwn(step.config, key)) fail("action", "unknown setting " + key);
+      const value = updates[key] = limited(step.slots[key].kind, updates[key], true);
+      if (step.wired.has(key) && step.fields.has(key) || sameValue(value, step.config[key])) delete updates[key];
       else touched.add(key);
     }
-    for (const other of grabbed.values()) if (other !== own && other.id === id) meet(other, step.settings, updates);
+    for (const other of grabbed.values()) if (other !== own && other.id === id) meet(other, step.config, updates);
     return updates;
-  }
-
-  function settingsFor({ def, settings }: Step, value: unknown, tick: number) {
-    if (!def.settingsFor) return {};
-    clocks.enter(Math.max(0, tick), graph.live.hz);
-    const found = mapRecord(def.settingsFor(freezeTree({ value })) as Config | null ?? {}, "settingsFor", snapshot);
-    for (const key in found) if (!Object.hasOwn(settings, key)) fail("settingsFor", "unknown setting " + key);
-    return found;
   }
 
   const BRIEF = 50;
@@ -585,14 +544,12 @@ export default (api: Surroundings) => {
   }
 
   function withSettings(step: Step, updates: Config): Step {
-    if (Object.entries(updates).every(([key, value]) => sameValue(step.settings[key], value))) return step;
-    const { id, kind, entry } = step, spec = entry.interface, [plain, look] = parted({ ...step.settings, ...updates }, step.def.view);
-    if (!Object.keys(parted(updates, step.def.view)[0]).length) return regard({ ...step }, look);
-    const rows = Object.values(spec.variadic).flatMap(({ members }) => members);
-    const { config, locals, inputs, roles, unused } = resolveInputs(kind, plain, step.def.connected, rows);
+    if (Object.entries(updates).every(([key, value]) => sameValue(step.config[key], value))) return step;
+    const { id, kind, entry, def: { connected }, types } = step, spec = entry.interface, rows = Object.values(spec.groups).flatMap(({ members }) => members);
+    const { config, locals, inputs, roles, unused, labels } = resolveInputs(kind, { ...step.config, ...updates }, connected, rows, types);
     if (!sameValue(Object.keys(inputs).sort(), Object.keys(spec.inputs).sort())) fail(id, "the setting changes its ports");
-    const next: Entry = { ...entry, look, interface: { ...spec, config, locals, roles, unused } };
-    return buildPlan([id], [next], { plan: new Map([[id, step]]) }).get(id) ?? step;
+    const next: Entry = { ...entry, signature: undefined, interface: { ...spec, config, locals, roles, unused, labels: { ...spec.labels, ...labels } } };
+    return buildPlan([id], [next], { plan: new Map([[id, { ...step, media: { ...step.media, reads: reading(step.values) } }]]) }).get(id) ?? step;
   }
 
   const showsClock = () => graph.live.plan.values().some(step => step.clockTick !== undefined);
@@ -700,7 +657,7 @@ export default (api: Surroundings) => {
       const old = shown.displays.get(id), asked = faces?.[id];
       const points = cache?.tracePoints;
       if (points && points.length > 1 && scrolls(points, cursor)) animate = true;
-      if (old && !old.moving && old.step === step && old.settings === step.settings && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
+      if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
           old.timeout === step.displayTimeout && !(old.until !== undefined && old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
@@ -730,7 +687,7 @@ export default (api: Surroundings) => {
           lines: display.lines?.map(line => ({ ...line, widget: shareParts(line.widget, sheet) })),
         } : display);
       painted.push([id, {
-        step, settings: step.settings, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
+        step, cache, toolkit, windows, pulled, opened, asked, timeout: step.displayTimeout, text, used: sheet.used, roots: sheet.roots,
         tracks: frame.tracks, view: frame.view, beside: frame.beside, until: frame.until,
         moving: moving || display.error !== undefined || step.clockTick !== undefined || !!step.layout?.traced,
       }]);
@@ -803,9 +760,8 @@ export default (api: Surroundings) => {
   }
 
   function describe(node: Step | undefined, cache?: Seen, tick = Math.max(0, graph.live.state.tick), cursor = tick / graph.live.hz, frame?: Motion, windows?: Windows, pulled = false, opened: string | null = null, asked?: readonly Asked[]): Described {
-    const step = node ?? fail("display", "unknown node"), { settings: config, shapes, outputs, bindings } = step;
-    const kindOf = (key: string): Kind | undefined => ruleFor(step.def, key, step.variadic)?.kind ?? step.wants[key];
-    const display = step.def.display ?? ((context: object) => toolkit.defaultDisplay(context, kindOf, sentence));
+    const step = node ?? fail("display", "unknown node"), { config, shapes, outputs, bindings } = step;
+    const display = step.def.display ?? ((context: object) => toolkit.defaultDisplay(context, sentence));
     const busy = cache?.busy ?? works(step, cache);
     const facts: Results & Pick<Seen, "error" | "busy"> = {
       busy, item: cache?.all?.at ?? cache?.item?.[0]?.[0] ?? 0, report: cache?.report ?? reportOf(step, cache), preview: cache?.preview ?? null, error: reason(cache?.error ?? faultOf(step.id)), waits: cache?.waits ?? !!cache?.passing?.trouble,
@@ -856,7 +812,7 @@ export default (api: Surroundings) => {
               name: key,
               connected: !!source,
               label: step.labels[key],
-              shape: shapes[key],
+              shape: named(shapes[key]),
               get value() {
                 const value = input(key);
                 reads.set(key, value);
@@ -871,7 +827,7 @@ export default (api: Surroundings) => {
         let surface: Widget | undefined;
         const told: Record<string, unknown> = {};
         const context = Object.freeze({
-          config, ports: bundler(step.def.names)(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)),
+          config, ports: bundler(namesOf(step.groups))(Object.freeze(ports)), outputs: given(outputs, one), allOutputs: given(outputs, key => everyItem("outputs", key)),
           get busy() { return told.busy = facts.busy; },
           get item() { return told.item = facts.item; },
           get report() { return told.report = facts.report; },
@@ -899,7 +855,7 @@ export default (api: Surroundings) => {
         const grown = expanded(raw), widgets = snapshot(toolkit.compose(grown, context), "display");
         if (!lists.settle(step)) fail("display", "the face of a node must not change a list that it shows. Change a copy, such as [...list]");
         const anchors: Readonly<Record<Side, Set<string>>> = { input: new Set(), output: new Set() };
-        const sides: Readonly<Record<Side, object>> = { input: { ...shapes, ...step.variadic }, output: outputs };
+        const sides: Readonly<Record<Side, object>> = { input: { ...shapes, ...step.groups }, output: outputs };
         function anchor(side: Side, key: string) {
           if (typeof key !== "string" || !Object.hasOwn(sides[side], key)) fail("display", "unknown " + side + " " + key);
           if (anchors[side].has(key)) fail("display", "duplicate " + side + " anchor " + key);
@@ -926,7 +882,7 @@ export default (api: Surroundings) => {
         let elements = 0;
         function bind(binding = "", element: Body) {
           if (!Object.hasOwn(config, binding)) fail("surface", "unknown setting " + binding);
-          if (Object.hasOwn(step.locals, binding) && !editors.has(binding)) editors.set(binding, { element });
+          if (step.fields.has(binding) && !editors.has(binding)) editors.set(binding, { element });
         }
         function collectElement(element: Body, depth = 0) {
           if (depth > 32 || ++elements > 4096) fail("surface", "element limit exceeded");
@@ -949,7 +905,7 @@ export default (api: Surroundings) => {
             if (type === "open") {
               if (Object.hasOwn(config, name)) bind(name, element);
             } else if (type === "remove") {
-              if (!Object.values(step.variadic).some(({ stays, members }) => stays && members.includes(input)))
+              if (!Object.values(step.groups).some(({ stays, members }) => stays && members.includes(input)))
                 fail("surface", input + " is not a row of a list");
             } else if (type === "action" && built(name)) bind(data?.binding, element);
             else if (type === "action" && name === AGAIN) {
@@ -986,13 +942,13 @@ export default (api: Surroundings) => {
             if (widget.type === "ports") {
               const { ends, widget: inner } = widget as Ported;
               ends.forEach(collectAnchor);
-              if (ends.every(ends => ends.input === undefined) && inner.binding && Object.hasOwn(step.locals, inner.binding)) editors.set(inner.binding, { list, index });
+              if (ends.every(ends => ends.input === undefined) && inner.binding && step.fields.has(inner.binding)) editors.set(inner.binding, { list, index });
               collect([inner], true);
               continue;
             }
             if (widget.children) collect(widget.children);
             if (widget.root) collectElement(widget.root);
-            if (!explicit && widget.binding && Object.hasOwn(step.locals, widget.binding) && !editors.has(widget.binding))
+            if (!explicit && widget.binding && step.fields.has(widget.binding) && !editors.has(widget.binding))
               editors.set(widget.binding, { list, index });
             if ("binding" in widget && !Object.hasOwn(config, widget.binding ?? "")) {
               fail("display", "unknown setting " + widget.binding);
@@ -1040,14 +996,14 @@ export default (api: Surroundings) => {
             anchors[side].add(key);
           }
         }
-        const free = (port: string) => !anchors.input.has(port), row = (port: string) => ui.ports(ui.readout({ input: port }), { input: port }) as Widget;
-        const groups = Object.entries(step.variadic).map(([prefix, { members }]) => [
+        const free = (port: string) => !anchors.input.has(port), row = (port: string) => ui.ports(step.fields.has(port) ? toolkit.line([], port, context, sentence) : ui.readout({ input: port }), { input: port }) as Widget;
+        const groups = Object.entries(step.groups).map(([prefix, { members }]) => [
           ...members.filter(free).map(name => row(name)), ...(free(prefix) ? [toolkit.instruments.addInput(prefix)] : [])]);
-        const rest = expanded(groups.filter(lines => lines.length).map(lines => ui.column(lines) as Widget));
+        const lost = (step.entry.interface.stray ?? []).filter(free).map(row);
+        const rest = expanded([...groups, lost].filter(lines => lines.length).map(lines => ui.column(lines) as Widget));
         widgets.push(...toolkit.compose(rest, context, widgets));
         grown.push(...rest);
-        const parts = editorUi ? toolkit.partsOf(widgets, { config, inputs: shapes, labels: step.labels, groups: step.variadic, words: sentence, several: Object.keys(outputs).length > 1,
-          out: (key: string) => printLabels(step.def.labels({ config, connected: step.def.connected }).outputs, outputs)[key] }) : undefined;
+        const parts = editorUi ? toolkit.partsOf(widgets, { config, inputs: shapes, labels: step.labels, groups: step.groups, words: sentence, several: Object.keys(outputs).length > 1, out: (key: string) => step.entry.interface.labels.outputs?.[key] ?? sentence(key) }) : undefined;
         const openEdits = (element: Body) => {
           if (element.edit) element.edit = toolkit.openEdit(element.edit, config);
           element.children?.forEach(openEdits);
@@ -1066,7 +1022,7 @@ export default (api: Surroundings) => {
         }));
         const lines = editorUi && step.doors.length ? apart(frame, "lines", () => step.doors.flatMap(port => {
           if (!Object.hasOwn(shapes, port)) return [];
-          const copy = snapshot(toolkit.line(grown, port, context, kindOf, sentence), "display");
+          const copy = snapshot(toolkit.line(grown, port, context, sentence), "display");
           open(copy);
           return [{ port, widget: copy }];
         })) : undefined;
@@ -1075,12 +1031,13 @@ export default (api: Surroundings) => {
         step.layout = { widgets, surface: own ?? surface, parts, asked, faces, lines, mediaErrors: faults, facts: told, moving: frame?.moving, until: frame?.until, traced: scrolls(cache?.tracePoints, cursor), reads: [...reads], results: [...results], wholes };
       } else if (frame) frame.until = step.layout.until;
       const driven: Record<string, unknown> = Object.create(null);
-      for (const key of Object.keys(step.locals)) {
+      for (const key of step.fields) {
         if (step.wired.has(key) && Object.hasOwn(config, key)) {
           const current = input(key);
           driven[key] = buffers.has(current) ? wireValue(current) : lists.open(current);
         }
       }
+      const isList = ({ type, optional, union }: Kind): boolean => optional ? isList(optional) : union?.some(isList) ?? ["array", "points"].includes(type);
       const listed = step.listed ??= [shapes, outputs].map(ports => Object.keys(ports).filter(key => isList(ports[key])));
       const counts = [input, result].map((read, side) =>
         Object.fromEntries(listed[side].flatMap((key): (readonly [string, number])[] => {
@@ -1114,6 +1071,6 @@ export default (api: Surroundings) => {
   }
 
   return {
-    grabbedStarts, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe,
+    grabbedStarts, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, paintSnapshot, describe,
   };
 };

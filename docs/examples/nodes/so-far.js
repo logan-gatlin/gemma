@@ -14,5 +14,7 @@ export default {
     saveState({ sum, count });
     return { average: sum / count };
   },
-  display: [ui.ports(ui.readout({ output: "average" }), { input: "value", output: "average" })],
+  display: () => [
+    ui.ports(ui.readout({ output: "average" }), { input: "value", output: "average" }),
+  ],
 };

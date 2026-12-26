@@ -1,4 +1,4 @@
-import { color, input, instruments, now, number, output, texture, ui } from "@gemma/core";
+import { color, input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pass } from "@gemma/graphics";
 
 const code = `
@@ -21,7 +21,7 @@ export default {
   outputs: { image: output(texture(), "The rings.") },
   execute({ inputs: { speed, ink } }) {
     if (speed === null) return null;
-    return pass(code, { size: [640, 400], time: now() * speed, ink });
+    return pass(code, { size: [640, 400], time: performance.now() / 1000 * speed, ink });
   },
   display(context) {
     const panel = instruments.picturePanel(context.outputs.image);

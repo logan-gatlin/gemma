@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, transforms, ui, vectors, type Box, type Face, type Hand, type Numbers, type Off, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, transforms, ui, type Box, type Face, type Hand, type Numbers, type Off, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, vectors } from "@gemma/core/internal.ts";
 import { boundsOf, positionOf } from "./elements.ts";
 
 const width = 234, height = 216;
@@ -243,7 +244,7 @@ export interface Front extends Center, Omit<Arc, "reach"> {
 }
 interface Pull<D> extends Hand {
   readonly start: { readonly position: Vector2 | Vector3 | null; readonly reach: number | null; readonly fadeWidth: number | null };
-  readonly config: { readonly rotation: number; readonly tilt: number };
+  readonly config: { readonly rotation?: number; readonly tilt?: number };
   readonly data: D;
 }
 
@@ -253,7 +254,7 @@ export function pullCenter({ start, dx, dy, moved, data: { right, up, unit } }: 
   return { position };
 }
 
-export function pullFront({ config, start, dx, dy, moved, settled, turned, data }: Pull<Front>) {
+export function pullFront({ config: { rotation = 0, tilt = 0 }, start, dx, dy, moved, settled, turned, data }: Pull<Front>) {
   const { right, up, through, unit, lever, side, distance, slope, rise, below, round, free } = data;
   if (!dx && !dy || start.reach === null) return {};
   const by = [dx * unit, -dy * unit], held = Math.hypot(...lever), pulled = plus(lever, by), length = Math.hypot(...pulled);
@@ -264,8 +265,8 @@ export function pullFront({ config, start, dx, dy, moved, settled, turned, data 
     const normal = [0, 0, 0], degrees = (n: number) => n * 180 / Math.PI;
     for (const [[axis, sign], n] of [[right, pulled[0]], [up, pulled[1]]] as const) normal[axis] = sign * side * n / length * slope;
     normal[through] = rise;
-    next.tilt = turned(degrees(Math.asin(Math.max(-1, Math.min(1, normal[2])))), config.tilt);
-    next.rotation = Math.hypot(normal[0], normal[1]) > 1e-9 ? turned(degrees(Math.atan2(normal[1], normal[0])), config.rotation) : config.rotation;
+    next.tilt = turned(degrees(Math.asin(Math.max(-1, Math.min(1, normal[2])))), tilt);
+    next.rotation = Math.hypot(normal[0], normal[1]) > 1e-9 ? turned(degrees(Math.atan2(normal[1], normal[0])), rotation) : rotation;
   }
   return next;
 }

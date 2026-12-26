@@ -1,9 +1,10 @@
-import { boolean, color, gp, input, instruments, keysOf, light as rules, number, ui, type Color, type Face, type Hand, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { boolean, color, gp, input, instruments, number, typeOf, ui, type Color, type Face, type Hand, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { keysOf, light as rules } from "@gemma/core/internal.ts";
 import { lightFrom } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 interface Aimed { readonly rotation: number | null; readonly tilt: number | null; readonly intensity: number | null; readonly color: Color | null }
-type Beam = { readonly [K in keyof typeof aimed]: K extends "color" ? Color : K extends "shadows" ? boolean : number } & { readonly size: number };
+interface Beam { readonly rotation?: number; readonly tilt?: number; readonly intensity: number; readonly color: Color; readonly size: number; readonly shadows: boolean; readonly shadowDetail?: number }
 type Dialed = Face<{ readonly [K in keyof typeof aimed]: unknown }, { readonly [K in keyof typeof aimed]: Port }>;
 const dish = 98, wide = 134, middle = dish / 2, knob = 7, ball = 32, ring = middle - 1 - knob - ball, behind = 75;
 const radians = Math.PI / 180;
@@ -14,7 +15,7 @@ function seat([x, y, z]: Vector3): Vector2 {
   return flat > 1e-9 ? [middle + x / flat * reach, middle - y / flat * reach] : [middle, middle - reach];
 }
 
-function aim({ start: { rotation, tilt }, taken, turned }: Pick<Hand, "taken" | "turned"> & { readonly start: Pick<Aimed, "rotation" | "tilt"> }) {
+export function aim({ start: { rotation, tilt }, taken, turned }: Pick<Hand, "taken" | "turned"> & { readonly start: Pick<Aimed, "rotation" | "tilt"> }) {
   if (rotation === null || tilt === null) return {};
   const at = taken(seat(lightFrom(rotation, tilt)), knob + 2);
   if (!at) return {};
@@ -69,34 +70,36 @@ function dial({ rotation, tilt, color, intensity }: Aimed, fixed: boolean, round
   return ui.fixed(dish, dish, face.cursor("crosshair").onDrag(!fixed && !round && !!seen && ui.action("aim")));
 }
 
-export const aimed = {
-  rotation: input(number(), -20, "The compass direction the light comes from, in degrees."),
-  tilt: input(number(), 50, "How high the light stands, in degrees; 90 is straight above."),
-  intensity: input(number(), 1, "How bright the light is, where 1 is normal."),
+const aimed = {
+  rotation: input(number({ unit: "°" }), -20, "The compass direction the light comes from, in degrees."),
+  tilt: input(number({ unit: "°" }), 50, "How high the light stands, in degrees; 90 is straight above."),
+  intensity: input(number({ min: 0, unit: "%" }), 1, "How bright the light is, where 1 is normal."),
   color: input(color(), [1, 1, 1], "The color of the light."),
-  shadows: input(boolean(), true, "Whether things cast shadows in this light."),
-  shadowDetail: input(number(), 1, "How finely the shadows are drawn; less is coarser and faster."),
+  shadows: input(boolean({ names: ["No shadows", "Shadows"] }), true, "Whether things cast shadows in this light."),
+  shadowDetail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the shadows are drawn; less is coarser and faster."),
 };
-export const casts = ({ config, connected }: { readonly config: { readonly shadows: boolean }; readonly connected: readonly string[] }) => connected.includes("shadows") || config.shadows;
-export const actions = { aim };
-export const beam = ({ rotation, tilt, intensity, color: [r, g, b], size, shadows, shadowDetail }: Beam) =>
-  ({ toward: lightFrom(rotation, tilt), color: [r, g, b] as const, intensity: Math.max(0, intensity), size: Math.max(0, size), shadows, detail: shadowDetail });
+export function lit(shadows: boolean, aims = true) {
+  const { rotation, tilt, shadowDetail, ...always } = aimed;
+  return { ...aims && { rotation, tilt }, ...always, ...(shadows || typeOf("shadows") !== undefined) && { shadowDetail } };
+}
+export const beam = ({ rotation = 0, tilt = 0, intensity, color: [r, g, b], size, shadows, shadowDetail = 1 }: Beam) =>
+  ({ toward: lightFrom(rotation, tilt), color: [r, g, b] as const, intensity, size, shadows, detail: shadowDetail });
 
-export function panel(context: Dialed, unit: { readonly unit?: string; readonly step?: number; readonly max?: number }, round = false) {
+export function panel(context: Dialed, options: { readonly step?: number } = {}, round = false) {
   const values = instruments.samples(context, keysOf(aimed)) as Aimed;
   const { rotation, tilt } = context.ports;
   return [
     ui.row([
       ui.column([
-        ui.number("rotation", { unit: "°", step: 1, height: 32 }),
-        ui.number("tilt", { unit: "°", step: 1, min: -90, max: 90, height: 32 }),
-        ui.number("intensity", { format: "percentage", min: 0, height: 32 }),
+        ui.number("rotation", { step: 1, height: 32 }),
+        ui.number("tilt", { step: 1, min: -90, max: 90, height: 32 }),
+        ui.number("intensity", { height: 32 }),
       ], { gap: "joined" }),
       ui.ports(dial(values, rotation.connected || tilt.connected, round), { output: "light" }),
     ]),
     ui.ports(instruments.colorField(context, "color", { width: wide + 8 + dish, alpha: false }), { input: "color" }),
-    ui.number("size", { ...unit, min: 0 }),
-    ui.select("shadows", { labels: ["No shadows", "Shadows"] }),
-    ui.number("shadowDetail", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+    ui.number("size", options),
+    ui.select("shadows"),
+    ui.number("shadowDetail"),
   ];
 }

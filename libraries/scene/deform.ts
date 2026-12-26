@@ -1,4 +1,5 @@
-import { input, light, memo, node, output, plural, ui, type Mesh } from "@gemma/core";
+import { input, node, output, ui, type Mesh, setting, string, typeOf } from "@gemma/core";
+import { light, memo, plural } from "@gemma/core/internal.ts";
 import { columnOf, computeColumns } from "@gemma/graphics/pass.ts";
 import { arrived, feed, language, packed, row, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf } from "./moved.ts";
@@ -76,25 +77,23 @@ function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullab
 }
 
 export default node({
-  name: "Deform",
+  name: ({ source }) => program(source).title ?? "Deform",
   description: "Move the points of a mesh with WGSL code. Its input lines become ports and controls",
   tags: ["place", "vertex", "vertices", "shader", "mesh", "displacement", "bend", "wgsl", "displace", "bumps", "dents", "ripples", "surface"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
   </svg>`,
-  config: { source: initial },
-  inputs: ({ config }) => ({
+  settings: { source: setting(string({ language: "wgsl" }), initial, "", { check: async (text: string) => judge(text, moving) }) },
+  inputs: ({ source }) => ({
     mesh: input(geometry, null, "The mesh to bend."),
-    ...program(config.source).ports,
+    ...program(source).ports,
   }),
-  outputs: ({ shapes }) => ({ result: output(shapes.mesh, "The bent mesh.") }),
-  labels: ({ config }) => ({ title: program(config.source).title }),
-  validate: { source: async (text: string) => judge(text, moving) },
-  execute({ config, inputs, connected }) {
+  outputs: () => ({ result: output(typeOf("mesh"), "The bent mesh.") }),
+  execute({ config, inputs }) {
     const made = program(config.source), { mesh, ...rest } = inputs;
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, arrived(made, rest, connected));
+    const given = feed(made, arrived(made, rest));
     if (!mesh || !given) return null;
     return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, given)) : mesh };
   },

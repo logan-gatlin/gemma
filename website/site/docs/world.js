@@ -490,7 +490,7 @@ export class Floor extends Bench {
 
   shape({ node, port }, side) {
     const spec = this.desk.interfaces[node];
-    return side === "output" ? spec.outputs[port] : spec.inputs[port] ?? groupOf(spec.variadic, port)?.shape;
+    return side === "output" ? spec.outputs[port] : spec.inputs[port] ?? groupOf(spec.groups, port)?.shape;
   }
 
   cabling() {

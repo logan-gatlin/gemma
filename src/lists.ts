@@ -7,7 +7,7 @@ interface Column { readonly id: number; readonly width: number }
 interface Table { readonly points: Readonly<Record<string, Kind>>; readonly columns: Readonly<Record<string, Column>>; readonly length: number; readonly box?: Bounds }
 interface Sent { readonly columns: readonly Strip[]; readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; readonly length: number; readonly holed: boolean }
 
-export default (weaver: Weaver, written: (value: number) => string) => {
+export default (weaver: Weaver) => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, TURNS = 16, GLANCE = 256, KINDS: Readonly<Record<string, number>> = { string: -1, boolean: -2 }, MIXED = -3;
   type List = Packed | readonly unknown[];
@@ -249,7 +249,8 @@ export default (weaver: Weaver, written: (value: number) => string) => {
   }
   const dataOf = (column: unknown) => columns.get(column as Column);
   const token = (data: Strip, width: number) => tokens.get(data) ?? new Token(data, width);
-  const typeOf = (width: number) => (width > 0 ? Object.freeze({ length: width, items: "number", vector: true }) : ["number", "string", "boolean", "any"][-width]) as Kind;
+  const kinds = ["number", "string", "boolean", "any"].map(type => Object.freeze({ type }) as Kind);
+  const typeOf = (width: number) => width > 0 ? Object.freeze({ type: "vector", items: kinds[0], length: width }) as Kind : kinds[-width];
 
   function tabled(entries: readonly Row[], length: number, box?: Bounds): Table {
     const points: Record<string, Kind> = {}, held: Record<string, Column> = {};
@@ -298,7 +299,7 @@ export default (weaver: Weaver, written: (value: number) => string) => {
     const { held, layout: { bare, fields, loose }, length }: Packed = value, holed = holes.has(value), f = fields.findIndex(([known]) => known === name);
     if (bare || f < 0) return null;
     const width = fields[f][1];
-    if (width > 0 || type !== "any" && typeOf(width) !== type || loose && holed) return pluck(value, name, type);
+    if (width > 0 || type !== "any" && typeOf(width).type !== type || loose && holed) return pluck(value, name, type);
     const data = numbersOf(held[f], width);
     let known = alone.get(data);
     if (known === undefined) alone.set(data, known = data.every(none) ? null : new Packed(Object.freeze([data]), bareOf(width), length, (loose || holed) && data.some(none)));
@@ -388,12 +389,13 @@ export default (weaver: Weaver, written: (value: number) => string) => {
     if (!known) soles.set(value, known = seal([value]));
     return known;
   }
-  type Way = "flat" | "number" | "text";
-  const turned: Record<Way, WeakMap<object, unknown>> = { flat: new WeakMap(), number: new WeakMap(), text: new WeakMap() };
-  const single: Record<Way, (value: unknown) => unknown> = { flat: value => value, number: value => typeof value === "boolean" ? Number(value) : value, text: value => typeof value === "number" ? written(value) : value };
+  type Way = "flat" | "solid" | "number" | "text";
+  const kept: Partial<Record<Way, number>> = { flat: 2, solid: 3 };
+  const turned: Record<Way, WeakMap<object, unknown>> = { flat: new WeakMap(), solid: new WeakMap(), number: new WeakMap(), text: new WeakMap() };
+  const single: Record<Way, (value: unknown) => unknown> = { flat: value => value, solid: value => value, number: value => typeof value === "boolean" ? Number(value) : value, text: value => typeof value === "number" ? String(value) : value };
   function turn(way: Way, value: unknown): unknown {
     if (!Array.isArray(value) && !isPacked(value)) return single[way](value);
-    const known = turned[way].get(value), made = known ?? (way === "flat" ? flattened(value) : turnedEach(way, value));
+    const known = turned[way].get(value), size = kept[way], made = known ?? (size ? cut(way, size, value) : turnedEach(way, value));
     if (!known) turned[way].set(value, made);
     return made;
   }
@@ -402,14 +404,14 @@ export default (weaver: Weaver, written: (value: number) => string) => {
     const list = isPacked(value) ? value.open() : value, made = list.map(item => turn(way, item));
     return made.every((item, i) => item === list[i]) ? value : gather(made);
   }
-  function flattened(value: List): List {
-    if (value.length === 3 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, 2));
+  function cut(way: Way, size: number, value: List): List {
+    if (value.length === size + 1 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, size));
     const list = isPacked(value) ? value : pack(value) ?? value;
-    if (!isPacked(list)) return seal(list.map(item => turn("flat", item)));
-    if (list.layout !== bareOf(3)) return value;
-    const { columns: [from], length } = list, to = room(length, 2);
-    for (let i = 0; i < length; i++) to[2 * i] = from[3 * i], to[2 * i + 1] = from[3 * i + 1];
-    return new Packed([to], bareOf(2), length, holes.has(list));
+    if (!isPacked(list)) return seal(list.map(item => turn(way, item)));
+    if (list.layout !== bareOf(size + 1)) return value;
+    const { columns: [from], length } = list, to = room(length, size);
+    for (let i = 0; i < length; i++) for (let part = 0; part < size; part++) to[size * i + part] = from[(size + 1) * i + part];
+    return new Packed([to], bareOf(size), length, holes.has(list));
   }
   const blanks = new Map<number, readonly null[]>();
   function nulls(length: number) {

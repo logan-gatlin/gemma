@@ -1,8 +1,6 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, refused, wire, wired};
 use crate::shown::look;
-use gemma::{
-    ArrayLength, Connection, Engine, Error, Graph, GraphError, LiveGraph, Node, Shape, Values,
-};
+use gemma::{Connection, Engine, Error, Graph, GraphError, LiveGraph, Node, Shape, Values};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -17,7 +15,7 @@ fn single(kind: &str) -> Graph {
 }
 
 const BLEND: &str = "export default {
-    inputs: { color: variadic(color(3)), weights: array(number()) }, outputs: { mixed: color(3) },
+    inputs: { color: () => input(optional(color()), null), weights: array(number()) }, outputs: { mixed: color() },
     execute({ inputs: { color: all } }) {
         return { mixed: [0, 1, 2].map(i => all.reduce((sum, color) => sum + color[i], 0) / all.length) };
     },
@@ -38,27 +36,19 @@ fn mixer() -> (Engine, Graph) {
 }
 
 #[tokio::test]
-async fn vector_validates_lengths_at_the_call_site() {
+async fn the_length_of_a_vector_is_a_whole_number() {
     let mut engine = Engine::new().unwrap();
     for length in [
-        "-1",
-        "1.5",
-        "NaN",
-        "Infinity",
-        "2 ** 32",
-        "'3'",
-        "'*'",
-        "null",
-        "undefined",
+        "-1", "1.5", "NaN", "Infinity", "2 ** 32", "'3'", "'*'", "null",
     ] {
-        let source = format!("vector({length});");
+        let source = format!("export default {{ outputs: {{ x: vector({length}) }} }}");
         let err = engine
             .register("invalid", source)
             .await
             .unwrap_err()
             .to_string();
         assert!(
-            err.contains("vector length must be a non-negative integer"),
+            err.contains("outputs.x: expected a length"),
             "{length}: {err}"
         );
     }
@@ -67,7 +57,6 @@ async fn vector_validates_lengths_at_the_call_site() {
             "empty",
             r#"
         export default {
-          config: {}, inputs: () => ({}),
           outputs: () => ({ x: vector(0) }),
           execute: () => ({ x: [] })
         }"#,
@@ -77,8 +66,8 @@ async fn vector_validates_lengths_at_the_call_site() {
     let spec = engine.resolve("empty", &Values::new()).unwrap();
     assert!(matches!(
         spec.outputs["x"],
-        Shape::Array {
-            length: ArrayLength::Fixed(0),
+        Shape::Vector {
+            length: Some(0),
             ..
         }
     ));
@@ -92,7 +81,7 @@ async fn vector_validates_lengths_at_the_call_site() {
 async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
     let mut engine = Engine::new().unwrap();
     engine.register("mix", library_node("mix")).await.unwrap();
-    let config = Values::from([("weights".into(), json!({"color0":3, "color1":1}))]);
+    let config = Values::from([("faders".into(), json!({"color0":3, "color1":1}))]);
     for (left, right, expected) in [
         (
             json!([1, 0, 0, 0]),
@@ -118,7 +107,7 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
 }
 
 #[tokio::test]
-async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints() {
+async fn groups_expand_only_real_wires_and_share_dimension_constraints() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -133,8 +122,8 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
         .unwrap();
     engine.register("join", r#"
         export default {
-          inputs: () => ({ point: variadic(vector()), bias: number(), label: variadic(string()) }),
-          outputs: ({ shapes }) => ({ first: shapes.point[0] ?? vector(), keys: array(string()) }),
+          inputs: () => ({ point: () => input(optional(vector()), null), bias: number(), label: () => input(optional(string()), null) }),
+          outputs: () => ({ first: Object.values(typeOf("point") ?? {})[0] ?? vector(), keys: array(string()) }),
           execute: ({ inputs, names }) => ({ first: inputs.point[0], keys: [...names.point, ...names.label, ...Object.keys(inputs)] })
         }"#).await.unwrap();
     let mut g = graph(json!({"nodes":{
@@ -144,7 +133,7 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
     {
         let mut compiled = engine.compile(&g).unwrap();
         let spec = &compiled.interfaces()["j"];
-        assert_eq!(spec.variadic["point"].members, ["point2", "point11"]);
+        assert_eq!(spec.groups["point"].members, ["point2", "point11"]);
         assert_eq!(
             spec.outputs["first"],
             compiled.interfaces()["s"].outputs["rgb"]
@@ -158,24 +147,22 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
     }
     for malformed in ["point", "point01", "point-1", "point4294967296"] {
         g.connections[0].to.port = malformed.into();
-        assert!(matches!(
-            engine.check(&g),
-            Err(Error::Graph(GraphError::UnknownInput(_)))
-        ));
+        let spec = engine.check(&g).unwrap().remove("j").unwrap();
+        assert!(spec.covers(true, malformed), "{malformed}");
     }
 }
 
 #[tokio::test]
-async fn open_inputs_round_trip_per_group_and_supply_null_until_connected() {
+async fn open_inputs_round_trip_per_group_and_are_left_free_until_connected() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
             "pair",
             r#"
         export default {
-          inputs: () => ({ left: variadic(number()), right: variadic(number()), right01: number() }),
+          inputs: () => ({ left: () => input(optional(number()), null), right: () => input(optional(number()), null), right01: number() }),
           outputs: () => ({ out: number() }),
-          execute: ({ inputs }) => ({ out: Object.values(inputs).flat().filter(x => x === null).length })
+          execute: ({ inputs }) => ({ out: Object.values(inputs).flat().filter(x => x === undefined).length })
         }"#,
         )
         .await
@@ -193,24 +180,24 @@ async fn open_inputs_round_trip_per_group_and_supply_null_until_connected() {
     {
         let mut compiled = engine.compile(&restored).unwrap();
         let b = &compiled.interfaces()["b"];
-        assert_eq!(b.variadic["left"].members, ["left3", "left10"]);
-        assert!(b.variadic["left"].pinned.iter().eq(["left10"]));
-        assert!(b.variadic["right"].pinned.iter().eq(["right2"]));
-        assert_eq!(compiled.run().unwrap()["b"]["out"], 3);
+        assert_eq!(b.groups["left"].members, ["left3", "left10"]);
+        assert!(b.groups["left"].pinned.iter().eq(["left10"]));
+        assert!(b.groups["right"].pinned.iter().eq(["right2"]));
+        assert_eq!(compiled.run().unwrap()["b"]["out"], 2);
     }
     for invalid in ["fixed", "left", "right01", "gone2"] {
         restored.nodes[1].open = [invalid.to_string()].into();
         let b = &engine.check(&restored).unwrap()["b"];
-        assert!(b.variadic.values().all(|group| group.pinned.is_empty()));
+        assert!(b.groups.values().all(|group| group.pinned.is_empty()));
     }
 }
 
 #[tokio::test]
 async fn a_port_with_the_name_of_an_input_of_a_group_is_refused() {
     let mut engine = Engine::new().unwrap();
-    let source = "export default { inputs: { x: variadic(number()), x0: string() } }";
-    engine.register("n", source).await.unwrap();
-    let error = engine.resolve("n", &Values::new()).unwrap_err().to_string();
+    let source =
+        "export default { inputs: { x: () => input(optional(number()), null), x0: string() } }";
+    let error = engine.register("n", source).await.unwrap_err().to_string();
     assert!(error.contains("numbered port name is reserved"), "{error}");
 }
 
@@ -221,52 +208,49 @@ async fn config_is_static_and_validated_before_callbacks() {
         .register(
             "split",
             r#"
-        const config = {
-          enabled: true, count: 2, label: "name", mode: "xy"
-        };
         export default {
-          config,
-          validate: { count: integer({ min: 0, max: 5 }), mode: choice("xy", "xyz") },
-          inputs({ config: c }) {
-            config.count = 99;
-            if (!Object.isFrozen(c)) throw Error("mutable");
-            if (c.enabled) throw Error("deliberate");
+          settings: {
+            enabled: setting(boolean(), false), count: setting(number({ min: 0, max: 5, step: 1 }), 2),
+            label: setting(string(), "name"), mode: setting(choice("xy", "xyz"), "xy"),
+          },
+          inputs({ enabled }) {
+            if (enabled) throw Error("deliberate");
             return {};
           },
-          outputs: ({ config: c }) => Object.fromEntries(Array.from({length:c.count}, (_,i) =>
-            [c.label+i, {length:c.mode.length, items:"number"}])),
+          outputs: c => Object.fromEntries(Array.from({length:c.count}, (_,i) =>
+            [c.label+i, vector(c.mode.length)])),
           execute: () => ({})
         }"#,
         )
         .await
         .unwrap();
     assert_eq!(engine.config("split").unwrap().len(), 4);
-    let whole = "This needs a whole number from 0 to 5";
     for (name, value, words) in [
-        ("count", json!(-1), whole),
-        ("count", json!(1.5), whole),
-        ("count", json!(6), whole),
         ("enabled", json!(1), "Enabled needs"),
         ("label", json!(false), "Label needs"),
         ("mode", json!("rgb"), "Mode needs"),
     ] {
-        let err = engine
-            .resolve("split", &Values::from([(name.into(), value)]))
-            .unwrap_err()
-            .to_string();
+        let err = refused(&mut engine, "split", &json!({name: value}));
         assert!(err.contains(words), "{err}");
     }
-    let still = "export default { config: { count: 2 }, outputs: {}, execute: () => ({}) }";
+    let on = Values::from([("enabled".into(), json!(true))]);
+    let err = engine.resolve("split", &on).unwrap_err().to_string();
+    assert!(err.contains("deliberate"), "{err}");
+    for (count, held) in [(-1.0, 0), (1.5, 2), (6.0, 5)] {
+        let config = Values::from([("count".into(), json!(count))]);
+        let ports = engine.resolve("split", &config).unwrap();
+        assert_eq!(ports.outputs.len(), held);
+    }
+    let still = "export default { settings: { count: setting(number(), 2) }, outputs: {}, execute: () => ({}) }";
     engine.register("still", still).await.unwrap();
     let other = Values::from([("other".into(), json!(0))]);
-    let err = engine.resolve("still", &other).unwrap_err().to_string();
-    assert!(err.contains("config.other"), "{err}");
+    let spec = engine.resolve("still", &other).unwrap();
+    assert!(spec.unused.contains("other"));
     for count in [0, 1, 4] {
         let ports = engine
             .resolve(
                 "split",
                 &Values::from([
-                    ("enabled".into(), json!(false)),
                     ("count".into(), json!(count)),
                     ("mode".into(), json!("xyz")),
                 ]),
@@ -274,21 +258,10 @@ async fn config_is_static_and_validated_before_callbacks() {
             .unwrap();
         assert_eq!(ports.outputs.len(), count);
         if count > 0 {
-            assert_eq!(
-                ports.outputs["name0"],
-                Shape::Array {
-                    length: ArrayLength::Fixed(3),
-                    items: Box::new(Shape::Number),
-                    vector: false,
-                    points: false,
-                    name: None,
-                }
-            );
+            assert_eq!(ports.outputs["name0"], Shape::vector(Some(3), None));
         }
     }
-    let ports = engine
-        .resolve("split", &Values::from([("enabled".into(), json!(false))]))
-        .unwrap();
+    let ports = engine.resolve("split", &Values::new()).unwrap();
     assert_eq!(ports.outputs.len(), 2);
 }
 
@@ -298,13 +271,13 @@ async fn rejects_malformed_definitions_and_shapes() {
     for source in [
         "export default {",
         "export default {inputs: null}",
-        "export default {config(){}, inputs(){}, outputs(){}, execute(){}}",
-        "export default {get config(){return {}}, inputs(){}, outputs(){}, execute(){}}",
+        "export default {settings(){}, inputs() {}, outputs() {}, execute(){}}",
+        "export default {get settings(){return {}}, inputs() {}, outputs() {}, execute(){}}",
         "export default {execute: 1}",
-        "export default {config:{x:{type:'number',default:NaN}}, inputs(){}, outputs(){}, execute(){}}",
-        "export default {config:{x:1}, validate: false, inputs(){}, outputs(){}, execute(){}}",
-        "export default {config:{x:1}, validate:{x:x => x > 0}}",
-        "export default {config:{}, display: {}, inputs(){}, outputs(){}, execute(){}}",
+        "export default {settings: { x: setting(any(), {type:'number',default:NaN}) }, inputs() {}, outputs() {}, execute(){}}",
+        "export default {settings: { x: setting(number(), 1) }, inputs() {}, outputs() {}, execute(){}}",
+        r#"export default {settings: { x: setting(number(), 1, "", { check(x) { if (x > 0) throw "no"; } }) } }"#,
+        "export default {display: {}, inputs() {}, outputs() {}, execute(){}}",
     ] {
         assert!(
             matches!(
@@ -317,18 +290,24 @@ async fn rejects_malformed_definitions_and_shapes() {
     }
     for (i, shape) in [
         "'bogus'",
-        "undefined",
-        "{length:-1,items:'number'}",
-        "{length:'3',items:'number'}",
-        "{length:'*',items:'bogus'}",
-        "{fields:{p:42}}",
-        "{items:'number'}",
+        "null",
+        "{...array(number()),length:-1}",
+        "{...array(number()),length:'3'}",
+        "{type:'array',items:'bogus'}",
+        "{type:'struct',fields:{p:42}}",
+        "{type:'vector'}",
     ]
     .iter()
     .enumerate()
     {
         let kind = format!("malformed{i}");
-        engine.register(&kind,format!("export default {{config:{{}}, inputs:()=>({{}}), outputs:()=>({{p:{shape}}}), execute(){{}}}}")).await.unwrap();
+        engine
+            .register(
+                &kind,
+                format!("export default {{outputs: () => ({{p:{shape}}}), execute(){{}}}}"),
+            )
+            .await
+            .unwrap();
         let err = engine.check(&single(&kind)).unwrap_err().to_string();
         assert!(err.contains("outputs.p"), "{err}");
     }
@@ -341,7 +320,7 @@ async fn rejects_malformed_definitions_and_shapes() {
 #[tokio::test]
 async fn topology_errors_are_reported_without_execution() {
     let mut engine = Engine::new().unwrap();
-    engine.register("pass", "export default {config:{}, inputs:()=>({i:'string'}), outputs:()=>({o:'string'}), execute(){throw Error('must not run')}}").await.unwrap();
+    engine.register("pass", "export default {inputs: () => ({ i:string() }), outputs: () => ({o:string()}), execute(){throw Error('must not run')}}").await.unwrap();
     let check = |engine: &mut Engine, wires: Vec<Connection>| {
         engine.check(&wired(
             json!({"x":{"kind":"pass"},"y":{"kind":"pass"}}),
@@ -358,14 +337,10 @@ async fn topology_errors_are_reported_without_execution() {
         check(&mut engine, vec![wire(["x", "o", "z", "i"])]),
         Err(Error::Graph(GraphError::UnknownNode(_)))
     ));
-    assert!(matches!(
-        check(&mut engine, vec![wire(["x", "no", "y", "i"])]),
-        Err(Error::Graph(GraphError::UnknownOutput(_)))
-    ));
-    assert!(matches!(
-        check(&mut engine, vec![wire(["x", "o", "y", "no"])]),
-        Err(Error::Graph(GraphError::UnknownInput(_)))
-    ));
+    let lost = check(&mut engine, vec![wire(["x", "no", "y", "i"])]).unwrap();
+    assert!(lost["x"].gone.contains("no"));
+    let lost = check(&mut engine, vec![wire(["x", "o", "y", "no"])]).unwrap();
+    assert!(lost["y"].unused.contains("no"));
     let mut g = single("pass");
     g.nodes.push(g.nodes[0].clone());
     assert!(matches!(
@@ -389,23 +364,28 @@ async fn topology_errors_are_reported_without_execution() {
 #[tokio::test]
 async fn shared_outputs_are_immutable_and_ports_resolve_once_per_plan() {
     let mut engine = Engine::new().unwrap();
-    engine.register("source", r#"
+    engine
+        .register(
+            "source",
+            r#"
         let runs = 0, resolutions = 0;
         export default {
-          config:{}, inputs:()=>({}),
           outputs() {
             if (++resolutions !== 1) throw Error("resolved again");
-            return {frame:{fields:{active:"boolean",pixels:{length:1,items:{length:2,items:"number"}}}}};
+            return {frame:struct({ active: boolean(), pixels: array(vector(2), 1) })};
           },
           execute:()=>({frame:{active:true,pixels:[[++runs,2]]}})
-        }"#).await.unwrap();
+        }"#,
+        )
+        .await
+        .unwrap();
     engine
         .register(
             "sink",
             r#"
-        const shape = {fields:{pixels:{length:1,items:{length:2,items:"number"}},active:"boolean"}};
+        const shape = struct({ pixels: array(vector(2), 1), active: boolean() });
         export default {
-          config:{}, inputs:()=>({a:shape,b:shape}), outputs:()=>({}),
+          inputs: () => ({ a:shape, b:shape }), outputs: () => ({}),
           execute({ inputs: {a,b} }) {
             if (!Object.isFrozen(a.pixels[0]) || a !== b || !b.active) throw Error("bad input");
             return {};
@@ -436,8 +416,7 @@ async fn checks_every_output_on_every_run_before_forwarding() {
             r#"
         let tick = 0;
         export default {
-          config:{}, inputs:()=>({}),
-          outputs:()=>({x:"number", unused:{fields:{position:{length:2,items:"number"}}}}),
+          outputs: () => ({x:number(), unused:struct({ position: vector(2) })}),
           execute:()=>({x:++tick, unused:{position:[0,tick === 2 ? "oops" : 1]}})
         }"#,
         )
@@ -449,7 +428,7 @@ async fn checks_every_output_on_every_run_before_forwarding() {
             r#"
         let count = 0;
         export default {
-          config:{}, inputs:()=>({x:"number"}), outputs:()=>({count:"number"}),
+          inputs: () => ({ x:number() }), outputs: () => ({count:number()}),
           execute:()=>({count:++count})
         }"#,
         )
@@ -492,8 +471,7 @@ async fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
                 format!(
                     r#"
             export default {{
-              config: {{}}, inputs:()=>({{}}),
-              outputs:()=>({{p:{{length:1,items:"number"}}}}),
+              outputs: () => ({{p:vector(1)}}),
               execute:()=>({result})
             }}"#
                 ),
@@ -518,7 +496,7 @@ async fn zero_ports_still_executes_and_reports_exceptions() {
             "empty",
             r#"
         export default {
-          config:{}, inputs:()=>({}), outputs:()=>({}),
+          outputs: () => ({}),
           execute(){ throw Error("render failed"); }
         }"#,
         )
@@ -556,7 +534,7 @@ async fn individual_nodes_trust_inputs_and_check_outputs() {
             "wrong",
             r#"
         export default {
-          config: {}, inputs: () => ({}), outputs: () => ({tag:"string"}),
+          outputs: () => ({tag:string()}),
           execute: () => ({tag:true})
         }"#,
         )
@@ -588,11 +566,11 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
     );
 
     engine.register("ordered", r#"
-        const color = {length:3, items:"number"};
+        const color = vector(3);
         export default {
-          config:{z:"z", a:"a"},
-          inputs:()=>({second:color, first:color}),
-          outputs:()=>({order:"string"}),
+          settings: { z: setting(string(), "z"), a: setting(string(), "a") },
+          inputs: () => ({ second:color, first:color }),
+          outputs: () => ({order:string()}),
           execute:({ inputs, config })=>({order:Object.keys(inputs).concat(Object.keys(config)).join(",")})
         }"#).await.unwrap();
     graph.nodes[0].kind = "ordered".into();
@@ -612,8 +590,6 @@ async fn variable_vectors_change_length_without_recompiling() {
             r#"
         const frames = [[], [1, 2, 3], [4], [5, "oops"], Array(1)];
         export default {
-          config: {},
-          inputs: () => ({}),
           outputs: () => ({ samples: vector() }),
           execute: () => ({ samples: frames.shift() })
         }"#,
@@ -624,9 +600,8 @@ async fn variable_vectors_change_length_without_recompiling() {
         .register(
             "double",
             r#"
-        const vector = { length: "*", items: "number" };
+        const vector = array(number());
         export default {
-          config: {},
           inputs: () => ({ samples: vector }),
           outputs: () => ({ result: vector }),
           execute: ({ inputs: { samples } }) => ({ result: samples.map(x => x * 2) })
@@ -648,13 +623,7 @@ async fn variable_vectors_change_length_without_recompiling() {
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(
         plan.interfaces()["a"].outputs["samples"],
-        Shape::Array {
-            length: ArrayLength::Any,
-            items: Box::new(Shape::Number),
-            vector: true,
-            points: false,
-            name: None,
-        }
+        Shape::vector(None, None)
     );
     for expected in [json!([]), json!([2, 4, 6]), json!([8])] {
         assert_eq!(plan.run().unwrap()["b"]["result"], expected);
@@ -675,19 +644,10 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
         .register(
             "points",
             r#"
-        const shape = ({ variable, dimensions }) => ({
-          fields: { points: {
-            length: variable ? "*" : 2,
-            items: { length: dimensions, items: "number" }
-          } }
-        });
+        const shape = ({ variable, dimensions }) => (struct({ points: array(vector(dimensions), variable ? undefined : 2) }));
         export default {
-          config: {
-            variable: false,
-            dimensions: 2
-          },
-          inputs: () => ({}),
-          outputs: ({ config: c }) => ({ data: shape(c) }),
+          settings: { variable: setting(boolean(), false), dimensions: setting(number(), 2) },
+          outputs: c => ({ data: shape(c) }),
           execute: () => ({ data: {points: [[1, 2], [3, 4]]} })
         }"#,
         )
@@ -698,13 +658,11 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
             "count",
             r#"
         export default {
-          config: { variable: true },
-          inputs: ({ config: { variable } }) => ({
-            data: { fields: { points: {
-              length: variable ? "*" : 2, items: { length: 2, items: "number" }
-            } } }
+          settings: { variable: setting(boolean(), true) },
+          inputs: ({ variable }) => ({
+            data: struct({ points: array(vector(2), variable ? undefined : 2) }),
           }),
-          outputs: () => ({ count: "number" }),
+          outputs: () => ({ count: number() }),
           execute: ({ inputs: { data } }) => ({ count: data.points.length })
         }"#,
         )
@@ -740,10 +698,10 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             "pass",
             r#"
         export default {
-          config: {},
-          inputs: () => ({ x: { length: "*", items: "number" } }),
-          outputs({ shapes: { x } }) {
-            if (!Object.isFrozen(x)) throw Error("mutable input shape");
+          inputs: () => ({ x: array(number()) }),
+          outputs() {
+            const x = typeOf("x");
+            if (x && !Object.isFrozen(x)) throw Error("mutable input shape");
             return { y: x };
           },
           execute: ({ inputs: { x } }) => ({ y: x })
@@ -756,8 +714,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
             "sink",
             r#"
         export default {
-          config: {},
-          inputs: () => ({ x: array(color(3), 2) }),
+          inputs: () => ({ x: array(color(), 2) }),
           outputs: () => ({}),
           execute: () => ({})
         }"#,
@@ -771,7 +728,7 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         "c":{"kind":"tint","settings":{"color":[1,0,0]}}
     }}));
     let open = engine.check(&g).unwrap();
-    assert_eq!(open["r"].outputs["repeated"], open["p"].inputs["x"]);
+    assert_eq!(open["p"].outputs["y"], Shape::Any);
     g.connections.push(wire(["c", "color", "p", "x"]));
     g.connections.push(wire(["r", "repeated", "end", "x"]));
     let checked = engine.check(&g).unwrap();
@@ -899,7 +856,7 @@ async fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_befo
         } }";
     let mut engine = Engine::new().unwrap();
     engine.register("list", source).await.unwrap();
-    let pair = "export default { config: { from: 0, count: 0 }, outputs: { from: number(), count: number() },
+    let pair = "export default { settings: { from: setting(number(), 0), count: setting(number(), 0) }, outputs: { from: number(), count: number() },
         execute: ({ config }) => config }";
     engine.register("pair", pair).await.unwrap();
     let list = |from: u32, count: u32| {
@@ -1002,9 +959,9 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
                 narrow: list => list,
             };
             export default {
-                config: { edit: 'none' },
+                settings: { edit: setting(string(), 'none') },
                 inputs: { list: list(string()) },
-                outputs: ({ config }) => ({ list: list(config.edit === 'narrow' ? literal('a') : string()) }),
+                outputs: ({ edit }) => ({ list: list(edit === 'narrow' ? literal('a') : string()) }),
                 execute: ({ config, inputs }) => ({ list: edits[config.edit](inputs.list) }),
             }",
         ),
@@ -1074,16 +1031,16 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
                 write: list => { list[0] = 1; return list; },
             };
             export default {
-                config: { edit: 'none', length: 0 },
+                settings: { edit: setting(string(), 'none'), length: setting(number(), 0) },
                 inputs: { list: vector() },
-                outputs: ({ config }) => ({ list: array(config.edit === 'words' ? string() : number(), config.length || '*') }),
+                outputs: ({ edit, length }) => ({ list: array(edit === 'words' ? string() : number(), length || undefined) }),
                 execute: ({ config, inputs }) => ({ list: edits[config.edit](inputs.list) }),
             }",
         ),
         (
             "compare",
             "export default {
-                inputs: { a: vector(), b: any() },
+                inputs: { a: vector(), b: union(any(), array(any())) },
                 outputs: { same: boolean(), equal: boolean() },
                 execute: ({ inputs: { a, b } }) => ({
                     same: a === b, equal: a.length === b.length && a.every((n, i) => n === b[i]),
@@ -1161,21 +1118,21 @@ async fn points_hand_on_the_columns_they_do_not_change() {
         (
             "source",
             "export default {
-                config: { length: 0, sparse: false }, outputs: { list: array(struct({ position: vector(3), size: optional(number()), id: string() })) },
+                settings: { length: setting(number(), 0), sparse: setting(boolean(), false) }, outputs: { list: array(struct({ position: vector(3), size: optional(number()), id: string() })) },
                 execute: ({ config: { length, sparse } }) => ({ list: Array.from({ length }, (_, i) =>
                     ({ position: [i, 0, -i], ...!(sparse && i % 2) && { size: i / 4 }, id: 'p' + i })) }),
             }",
         ),
         (
             "move",
-            "export default {
-                inputs: { list: points({ position: vector(3) }) }, outputs: ({ shapes }) => ({ list: shapes.list }),
+            r#"export default {
+                inputs: { list: points({ position: vector(3) }) }, outputs: () => ({ list: typeOf("list") }),
                 execute({ inputs: { list } }) {
                     const position = readBuffer(list, 'position');
                     for (let i = 0; i < position.length; i += 3) position[i] += 1;
                     return { list: createPoints(list.points, { ...list.columns, position }) };
                 },
-            }",
+            }"#,
         ),
         (
             "compare",
@@ -1238,9 +1195,8 @@ async fn points_travel_inside_a_struct() {
 async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     let mut engine = Engine::new().unwrap();
     let source = "export default {
-            config: { length: 0, tuple: false },
-            outputs: ({ config: { length, tuple: fixed } }) =>
-                ({ list: fixed ? tuple(...Array(length).fill(number())) : vector() }),
+            settings: { length: setting(number(), 0), tuple: setting(boolean(), false) },
+            outputs: ({ length, tuple: fixed }) => ({ list: vector(fixed ? length : undefined) }),
             execute({ config: { length } }) {
                 const list = Array.from({ length }, (_, i) => i);
                 delete list[2];
@@ -1261,7 +1217,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         round.deep = round;
         const kinds = {
             gappy: [struct({ id: number(), hue: optional(vector(3)) }), i => i % 2 ? { id: i } : { id: i, hue: [i, 0, 1] },
-                { id: NaN }, { id: 5, hue: [1, 2] }, { id: 5, more: 1 }, { hue: [1, 2, 3] }, { id: 5, hue: undefined }, null],
+                { id: NaN }, { id: 5, hue: [1, 2] }, { id: 5, more: ':2' }, { hue: [1, 2, 3] }, { id: 5, hue: undefined }, null],
             nullable: [struct({ at: union(vector(2), literal(null)), kind: union(literal('dot'), literal('line')) }), i => ({ at: i % 2 ? null : [i, 1], kind: 'dot' }),
                 { at: 'x', kind: 'dot' }, { at: null, kind: 'box' }, { at: [1, Infinity], kind: 'line' }],
             nested: [struct({ place: struct({ x: number() }), tags: array(string()) }), i => ({ place: { x: i }, tags: Array(i % 3).fill('a') }),
@@ -1270,8 +1226,8 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
                 { id: 5, tags: [NaN], deep: [] }, { id: () => 1, tags: [], deep: [] }, undefined, round],
         };
         export default {
-            config: { kind: 'gappy', count: 0, wrong: 0 },
-            outputs: ({ config: { kind } }) => ({ list: array(kinds[kind][0]) }),
+            settings: { kind: setting(string(), 'gappy'), count: setting(number(), 0), wrong: setting(number(), 0) },
+            outputs: ({ kind }) => ({ list: array(kinds[kind][0]) }),
             execute: ({ config: { kind, count, wrong } }) => {
                 const [, item, ...others] = kinds[kind], list = Array.from({ length: count }, (_, i) => item(i));
                 if (wrong) list[5] = others[wrong - 1];
@@ -1281,8 +1237,8 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     let kinds = source.split_once("export default").unwrap().0;
     let each = format!(
         "{kinds} export default {{
-            config: {{ kind: 'gappy', wrong: 0 }}, inputs: {{ i: number() }},
-            outputs: ({{ config: {{ kind }} }}) => ({{ item: kinds[kind][0] }}),
+            settings: {{ kind: setting(string(), 'gappy'), wrong: setting(number(), 0) }}, inputs: {{ i: number() }},
+            outputs: ({{ kind }}) => ({{ item: kinds[kind][0] }}),
             execute({{ config: {{ kind, wrong }}, inputs: {{ i }} }}) {{
                 const [, item, ...others] = kinds[kind];
                 return {{ item: wrong && i === 5 ? others[wrong - 1] : item(i) }};
@@ -1290,7 +1246,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         }}"
     );
     engine.register("each", each).await.unwrap();
-    let count = "export default { config: { count: 0 }, outputs: { list: array(number()) },
+    let count = "export default { settings: { count: setting(number(), 0) }, outputs: { list: array(number()) },
         execute: ({ config: { count } }) => ({ list: Array.from({ length: count }, (_, i) => i) }) }";
     engine.register("count", count).await.unwrap();
     engine.register("kinds", source).await.unwrap();
@@ -1317,7 +1273,9 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
                     .map_err(|error| error.to_string())
             };
             let short = run(10);
+            let more = [("gappy", 3), ("nested", 1)].contains(&(kind, wrong));
             match &short {
+                Ok(list) if more => assert!(!json!(list[5]).to_string().contains(":2")),
                 Ok(list) => assert!(wrong == 0 || each && list[5].is_null(), "{kind} {wrong}"),
                 Err(error) => {
                     let named = error.contains("list[5]") || error.contains("Item 5");
@@ -1340,8 +1298,8 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
             r#"
         let calls = 0;
         export default {
-          config: { value: 0 },
-          inputs: () => ({}), outputs: () => ({out: "number", calls: "number"}),
+          settings: { value: setting(number(), 0) },
+          outputs: () => ({out: number(), calls: number()}),
           execute: ({ config: {value} }) => ({out: value, calls: ++calls})
         }"#,
         )
@@ -1353,8 +1311,8 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
             r#"
         let calls = 0;
         export default {
-          config: {}, inputs: () => ({x: "number"}),
-          outputs: () => ({out: "number", calls: "number"}),
+          inputs: () => ({ x: number() }),
+          outputs: () => ({out: number(), calls: number()}),
           execute: ({ inputs: {x} }) => ({out: x, calls: ++calls})
         }"#,
         )
@@ -1404,7 +1362,7 @@ async fn edits_of_a_sleeping_graph_run_only_what_they_change() {
     for kind in ["source", "consumer"] {
         let source = r#"let calls = 0;
             export default {
-                config: { value: 1 }, inputs: { x: number() },
+                settings: { value: setting(number(), 1) }, inputs: { x: number() },
                 outputs: { out: number(), report: string() },
                 execute({ config: { value }, inputs: { x } }) {
                     const out = value + (x ?? 0);
@@ -1463,7 +1421,6 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
             r#"
         let calls = 0;
         export default {
-          config: {}, inputs: () => ({}),
           outputs: () => ({fixed: vector(1), tick: vector(1), timing: vector(2)}),
           execute(context) {
             if (!Object.isFrozen(context)) throw Error("mutable context");
@@ -1479,8 +1436,8 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
             r#"
         let calls = 0;
         export default {
-          config: {}, inputs: () => ({x: vector(1)}),
-          outputs: () => ({calls: "number", x: "number"}),
+          inputs: () => ({ x: vector(1) }),
+          outputs: () => ({calls: number(), x: number()}),
           execute: ({ inputs: {x} }) => ({calls: ++calls, x: x[0]})
         }"#,
         )
@@ -1526,7 +1483,6 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             "source",
             r#"
         export default {
-          config: {}, inputs: () => ({}),
           outputs: () => ({samples: array(number())}),
           execute: () => ({samples: Array(performance.now() + 1).fill(0)})
         }"#,
@@ -1538,7 +1494,7 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
             "bad",
             r#"
         export default {
-          config: {}, inputs: () => ({samples: array(number())}),
+          inputs: () => ({ samples: array(number()) }),
           outputs: () => ({out: array(number())}),
           execute: ({ inputs: {samples} }) => ({out: samples.length === 2 ? ["two"] : samples})
         }"#,
@@ -1583,7 +1539,7 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
             "sink",
             r#"
         export default {
-          config: {}, inputs: () => ({a: number(), b: number()}),
+          inputs: () => ({ a: number(), b: number() }),
           outputs: () => ({}), execute({ inputs: {a,b} }) { if (a === null || b !== null) throw Error("sink ran"); return {}; }
         }"#,
         )
@@ -1610,8 +1566,7 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
 async fn clocks_work_outside_the_editor() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default {
-        config: {}, inputs: () => ({}),
-        outputs: () => ({now:"number"}), execute: () => ({now: performance.now()})
+        outputs: () => ({now:number()}), execute: () => ({now: performance.now()})
     }"#;
     engine.register("clock", source).await.unwrap();
     assert_eq!(
@@ -1632,8 +1587,8 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     let slow = r#"
         import { writeFileSync } from "node:fs";
         export default {
-          config: {slow: true},
-          inputs: () => ({}), outputs: () => ({ok: "boolean"}),
+          settings: { slow: setting(boolean(), true) },
+          outputs: () => ({ok: boolean()}),
           execute({ config: {slow} }) {
             if (slow) writeFileSync("STARTED", "");
             for (let i = 0; slow && i < 5e9; i++);
@@ -1667,7 +1622,7 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
     engine
         .register(
             "n",
-            "export default {config:{v:1},outputs:{v:number(),none:number()},execute:({config})=>({v:config.v,none:null})}",
+            "export default {settings: { v: setting(number(), 1) },outputs:{v:number(),none:number()},execute:({config})=>({v:config.v,none:null})}",
         )
         .await
         .unwrap();
@@ -1708,12 +1663,10 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
         assert_eq!(plan.results()["v"]["value"], expected);
         assert_eq!(
             plan.interfaces()["v"].outputs["value"],
-            Shape::Array {
-                length: ArrayLength::Fixed(length),
-                items: Box::new(Shape::Number),
-                vector: kind == "Vector",
-                points: false,
-                name: None,
+            if kind == "Vector" {
+                Shape::vector(Some(length), None)
+            } else {
+                Shape::array(Shape::Number, Some(length))
             }
         );
     }
@@ -1728,7 +1681,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             "s",
             r#"export default {
               outputs: { n: number(), none: number(), text: string(), pick: choice("a", "b"),
-                color: color(3), pair: vector(2), maybe: union(literal(null), string()),
+                color: color(), pair: vector(2), maybe: union(literal(null), string()),
                 mixed: union(number(), string()), unknown: any(), small: struct({ n: number(), x: number() }),
                 large: struct({ n: union(number(), literal(null)), x: string(), size: number() }),
                 part: struct({ n: number(), x: number() }, "thing"), thing: struct({ n: union(string(), number()) }, "thing") },
@@ -1742,7 +1695,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             "open",
             r#"export default {
               inputs: { x: union(number(), string()) },
-              outputs: ({ shapes, connected }) => ({ y: connected.length ? shapes.x : union(number(), string()) }),
+              outputs: () => ({ y: typeOf("x") ?? union(number(), string()) }),
               execute: ({ inputs: { x } }) => ({ y: x }),
             }"#
             .into(),
@@ -1751,9 +1704,10 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             "strict",
             r#"export default {
               remembers: true, inputs: { x: any() },
-              outputs({ shapes: { x } }) {
-                if (x.union) throw "One kind only";
-                return { y: x };
+              outputs() {
+                const x = typeOf("x");
+                if (x?.union) throw "One kind only";
+                return { y: x ?? any() };
               },
               execute: ({ inputs: { x } }) => ({ y: x }),
             }"#
@@ -1769,36 +1723,46 @@ async fn a_list_holds_the_type_of_its_first_cable() {
             .map(|(i, port)| wire(["s", port, "l", &format!("in{i}")]));
         wired(json!({"s":{"kind":"s"},"l":{"kind":"list"}}), wires)
     };
-    let numbers = |length: Value| json!({"length":length,"items":"number","vector":true});
     let mut plan = engine.live(&Graph::default()).unwrap();
+    let colors = [3, 4].map(
+        |length| json!({"type":"vector","items":{"type":"number"},"length":length,"name":"color"}),
+    );
     for (ports, items, value) in [
         (
             &["color", "color"][..],
-            json!({"length":3,"items":"number","vector":true,"name":"color"}),
+            json!({"type":"union","union":colors}),
             json!([[1, 0, 0.5], [1, 0, 0.5]]),
         ),
         (
             &["color", "pair"],
-            numbers(json!("*")),
+            json!({"type":"union","union":[colors[0], colors[1], {"type":"vector","items":{"type":"number"},"length":2}]}),
             json!([[1, 0, 0.5], [3, 4]]),
         ),
         (
             &["text", "pick", "maybe"],
-            json!("string"),
+            json!({"type":"string"}),
             json!(["hi", "b", "yes"]),
         ),
-        (&["unknown", "text"], json!("string"), json!([null, "hi"])),
-        (&["unknown"], json!("any"), json!([null])),
+        (
+            &["unknown", "text"],
+            json!({"type":"string"}),
+            json!([null, "hi"]),
+        ),
+        (&["unknown"], json!({"type":"any"}), json!([null])),
         (
             &["small", "large"],
-            json!({"fields": {
-                "n": {"union": ["number", {"literal": null}]}, "x": "any", "size": {"optional": "number"},
+            json!({"type": "struct", "fields": {
+                "n": {"type": "union", "union": [{"type": "number"}, {"type": "literal", "literal": null}]},
+                "x": {"type": "any"}, "size": {"type": "optional", "optional": {"type": "number"}},
             }}),
             json!([{"n": 1, "x": 2}, {"n": null, "x": "a", "size": 3}]),
         ),
         (
             &["part", "thing"],
-            json!({"fields": {"n": {"union": ["number", "string"]}, "x": {"optional": "number"}}, "name": "thing"}),
+            json!({"type": "struct", "fields": {
+                "n": {"type": "union", "union": [{"type": "number"}, {"type": "string"}]},
+                "x": {"type": "optional", "optional": {"type": "number"}},
+            }, "name": "thing"}),
             json!([{"n": 1, "x": 2}, {"n": "a"}]),
         ),
     ] {
@@ -1807,7 +1771,7 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         assert_eq!(plan.results()["l"]["value"], value, "{ports:?}");
         assert_eq!(
             serde_json::to_value(&plan.interfaces()["l"].outputs["value"]).unwrap(),
-            json!({"length":ports.len(),"items":items}),
+            json!({"type":"array","length":ports.len(),"items":items}),
             "{ports:?}"
         );
     }
@@ -1856,12 +1820,11 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
           if(!Object.isFrozen(point)) throw Error("mutable setting");
         }
         export default {
-          config: { point: v },
-          validate: {
-            point(point) { if (!Array.isArray(point) || !point.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) throw "invalid"; },
+          settings: {
+            point: setting(any(), v, "", { check(point) { if (!Array.isArray(point) || !point.every(x => Number.isFinite(x) && x >= 0 && x <= 1)) throw "invalid"; } }),
           },
-          inputs({ config }){check(config); v[0] = 4; return {};},
-          outputs({ config }){check(config); return {p:vector()};},
+          inputs(config) {check(config); v[0] = 4; return {};},
+          outputs(config) {check(config); return {p:vector()};},
           execute({ config }){check(config);return {p:config.point};}
         }"#;
     for invalid in ["[NaN]", "[Infinity]", "['1']", "[2]", "[,,]", "0"] {
@@ -1879,7 +1842,9 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
     drop(plan);
     for invalid in [json!([1.5]), json!([-1]), json!([null]), json!("abc")] {
         g.nodes[0].config.insert("point".into(), invalid);
-        assert!(engine.check(&g).is_err());
+        assert_eq!(engine.check(&g).unwrap()["n"].refused.len(), 1);
+        let first = engine.compile(&g).unwrap().run().unwrap();
+        assert_eq!(first["n"]["p"], json!([0.5]));
     }
     assert_eq!(
         engine.execute("v", &Values::new(), &Values::new()).unwrap()["p"],
@@ -1890,8 +1855,8 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
         .register(
             "words",
             r#"export default {
-              config: { text: "gain bias" },
-              inputs: ({ config }) => Object.fromEntries(config.text.split(" ")
+              settings: { text: setting(string(), "gain bias") },
+              inputs: ({ text }) => Object.fromEntries(text.split(" ")
                 .map(name => [name, name === "name" ? input(string(), "none") : input(number(), 1)])),
               outputs: { told: string() },
               execute: ({ inputs }) => ({ told: JSON.stringify(inputs) }),
@@ -1915,22 +1880,28 @@ async fn settings_are_checked_and_frozen_and_ports_from_code_keep_theirs() {
     }
 
     for (kind, key, fields) in [
-        ("strict", "code", "config: { code: 'fine' }"),
+        (
+            "strict",
+            "code",
+            "settings: { code: setting(string(), 'fine', '', { check }) }",
+        ),
         (
             "codes",
             "code1",
-            "inputs: { code: variadic(string(), 'fine') }",
+            "inputs: { code: () => input(optional(string()), 'fine', '', { check }) }",
         ),
     ] {
         let source = format!(
-            "export default {{ {fields}, validate: {{ async code(code) {{ if (code.includes('bad')) throw {{ message: 'Never say bad', place: [2, 3] }}; }} }} }}"
+            "async function check(code) {{ if (code.includes('bad')) throw {{ message: 'Never say bad', place: [2, 3] }}; }}
+            export default {{ {fields} }}"
         );
         plan.register(kind, &source).await.unwrap();
         let (mut g, ids) = (single(kind), ["n".to_owned()]);
         for (code, error) in [("so\n  bad", Some("Never say bad\nbad")), ("so good", None)] {
             g.nodes[0].config.insert(key.into(), code.into());
             plan.update(&g).unwrap();
-            look(&mut plan, &ids, None);
+            while plan.judged().unwrap().is_pending() {}
+            plan.update(&g).unwrap();
             let frame = look(&mut plan, &ids, None);
             assert_eq!(frame.errors.get("n").map(String::as_str), error, "{kind}");
         }
@@ -1945,8 +1916,7 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
             "source",
             r#"
         export default {
-          config: {}, inputs: () => ({}),
-          outputs: () => ({ samples: array(number()), active: "boolean" }),
+          outputs: () => ({ samples: array(number()), active: boolean() }),
           execute() {
             const now = performance.now();
             if (now === 0) return null;
@@ -1965,8 +1935,8 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
             "read",
             r#"
         export default {
-          config: {}, inputs: () => ({ x: vector(), open: vector(), active: "boolean" }),
-          outputs: () => ({ n: "number", active: "boolean" }),
+          inputs: () => ({ x: vector(), open: vector(), active: boolean() }),
+          outputs: () => ({ n: number(), active: boolean() }),
           execute({ inputs: {x, open, active} }) {
             if (open !== null) throw Error("unwired socket");
             return { n: x === null ? -1 : x.length, active };
@@ -2018,35 +1988,36 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
     engine
         .register(
             "text",
-            r#"export default {outputs:{value:"string"},execute:()=>({value:"Ring"})}"#,
+            r#"export default {outputs:{value:string()},execute:()=>({value:"Ring"})}"#,
         )
         .await
         .unwrap();
     engine
         .register(
             "number",
-            r#"export default {outputs:{value:"number"},execute:()=>({value:9})}"#,
+            r#"export default {outputs:{value:number()},execute:()=>({value:9})}"#,
         )
         .await
         .unwrap();
     engine
         .register(
             "layout",
-            r#"const is = (...kinds) => ({ config, connected }) => connected.includes("kind") || kinds.includes(config.kind);
-          const free = rule => facts => rule(facts) && !facts.connected.includes("guide");
-          export default {
-          config:{plain:"On", note:"Hi"},
-          inputs:{
-            guide:any(), kind:input(string(),"Line"), radius:input(number(),2), at:input(vector(2),[1,2]),
-            rows:input(number(),3), extra:number(),
-          },
-          when:{
-            radius:is("Ring"), at:free(is("Line", "Ring")), rows:free(is("Grid")), extra:facts => facts.config.plain === "Off" || is("Spiral")(facts),
-            note:({ config }) => config.plain === "Off",
+            r#"export default {
+          settings: ({ plain }) => ({ plain: setting(choice("On", "Off"), "On"), ...plain === "Off" && { note: setting(string(), "Hi") } }),
+          inputs({ plain, kind }) {
+            const is = (...kinds) => typeOf("kind") || kinds.includes(kind), free = !typeOf("guide");
+            return {
+              guide:union(any(), array(any())),
+              kind:input(string(),"Line"),
+              ...is("Ring") && { radius:input(number(),2) },
+              ...is("Line", "Ring") && free && { at:input(vector(2),[1,2]) },
+              ...is("Grid") && free && { rows:input(number(),3) },
+              ...(plain === "Off" || is("Spiral")) && { extra:number() },
+            };
           },
           outputs:{value:any()},
           display:() => [ui.number("radius"), ui.number("rows")],
-          execute:({inputs:{radius,at,extra}}) => ({value:[radius, at[0], extra]}),
+          execute:({inputs:{radius = 2,at = [1],extra}}) => ({value:[radius, at[0], extra ?? null]}),
         }"#,
         )
         .await
@@ -2122,8 +2093,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
             "source",
             r#"
         export default {
-          config:{}, inputs:()=>({}),
-          outputs:()=>({first:"number", vector:vector(2)}),
+          outputs: () => ({first:number(), vector:vector(2)}),
           execute() {
             const now = performance.now();
             return {first:12,vector:now===1?null:[now,2]};
@@ -2137,8 +2107,8 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
             "view",
             r#"
         export default {
-          config:{gain:2}, inputs:()=>({pos:vector()}),
-          outputs:()=>({scaled:vector(2)}),
+          settings: { gain: setting(number(), 2) }, inputs: () => ({ pos:vector() }),
+          outputs: () => ({scaled:vector(2)}),
           display({ config, ports: {pos} }) {
             if (!Object.isFrozen(config) || !Object.isFrozen(pos.shape)) throw Error("mutable");
             return [
@@ -2174,7 +2144,7 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
     let frame = look(&mut live, &ids, None);
     assert_eq!(
         frame.displays["v"]["widgets"][0]["root"]["text"],
-        "false/*/empty"
+        "false//empty"
     );
 }
 
@@ -2308,7 +2278,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
             r#"
         let calls = 0;
         export default {
-          config:{}, inputs:()=>({}), outputs:()=>({unused:"number",level:"number"}),
+          outputs: () => ({unused:number(),level:number()}),
           display() { return [ui.field(gp.text(++calls)), ui.readout({ output: "level" })]; },
           execute() { return {unused:42, level:performance.now()}; }
         }"#,
@@ -2320,7 +2290,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
             "bad",
             r#"
         export default {
-          config:{}, inputs:()=>({}), outputs:()=>({}),
+          outputs: () => ({}),
           display(){return [ui.number("missing")]}, execute(){return {}}
         }"#,
         )
@@ -2352,7 +2322,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
 async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default {
-        config:{}, inputs:()=>({}), outputs:()=>({}), execute:()=>({})
+        outputs: () => ({}), execute:()=>({})
     }"#;
     engine.register("plain", source).await.unwrap();
     assert_eq!(engine.name("plain"), Some("plain"));
@@ -2361,7 +2331,7 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
             engine
                 .register(
                     "named",
-                    source.replace("config:", &format!("name:{bad}, config:"))
+                    source.replace("outputs:", &format!("name:{bad}, outputs:"))
                 )
                 .await
                 .is_err()
@@ -2370,7 +2340,7 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
     engine
         .register(
             "named",
-            source.replace("config:", "name:'Linear Blend', config:"),
+            source.replace("outputs:", "name:'Linear Blend', outputs:"),
         )
         .await
         .unwrap();
@@ -2384,10 +2354,12 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
 async fn a_node_tells_which_words_name_its_choices() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default {
-        config: { mood: "Calm", way: "Loud", shown: "Loud", size: 1 },
+        settings: {
+          mood: setting(choice("Calm", "Loud"), "Calm"),
+          way: setting(choice("Loud", "Left"), "Loud"),
+          size: setting(number(), 1),
+        },
         inputs: { voice: input(choice("Loud", "Low"), "Low") },
-        validate: { mood: choice("Calm", "Loud"), way: choice("Loud", "Left"), shown: choice("Loud", "Seen"), size: number() },
-        view: ["shown"]
     }"#;
     engine.register("moods", source).await.unwrap();
     let choices = json!({
@@ -2405,7 +2377,7 @@ async fn a_widget_can_align_both_ports() {
             "aligned",
             r#"
         export default {
-          config: {}, inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
+          inputs: () => ({ x: vector() }), outputs: () => ({ x: vector() }),
           display: () => [ui.ports(ui.readout({ output: "x" }), { input: "x", output: "x" })],
           execute: () => ({ x: [1, 2] })
         }"#,
@@ -2479,7 +2451,7 @@ async fn minimal_modules_get_defaults_while_explicit_contracts_remain_checked() 
         .register(
             "stub",
             r#"export default {
-        config: { message: "hello", number: 1, enabled: true },
+        settings: { message: setting(string(), "hello"), number: setting(number(), 1), enabled: setting(boolean(), true) },
         outputs: () => ({ p: number() })
     }"#,
         )
@@ -2637,8 +2609,7 @@ async fn math_takes_one_or_two_operands_and_tells_why_there_is_no_result() {
         assert_eq!(run(Some(op), Value::Null, json!(7)), Ok(None), "{op} null");
     }
     for op in [json!("cosh"), json!("toString"), Value::Null] {
-        let config = Values::from([("op".into(), op)]);
-        assert!(engine.resolve("math", &config).is_err());
+        assert_ne!(refused(&mut engine, "math", &json!({"op": op})), "");
     }
     for op in ["Add", "Root"] {
         let config = Values::from([("op".into(), json!(op))]);
@@ -2719,7 +2690,7 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
             "slow",
             r#"
         export default {
-            config: { slow: true },
+            settings: { slow: setting(boolean(), true) },
             outputs: () => ({ a: number() }),
             execute({ config: {slow} }) { while(slow) {} return {a:3}; },
             display({ config: {slow} }) { while(slow) Bun.sleepSync(1); return []; }
@@ -2760,7 +2731,7 @@ async fn execute_receives_null_and_returns_a_named_struct_even_with_one_output()
         let calls = 0;
         const ports = { x: number() };
         export default {
-            config: { gain: 2 },
+            settings: { gain: setting(number(), 2) },
             inputs: ports,
             outputs: { point: struct({ point: number(), calls: number() }) },
             execute({ inputs, config }) {
@@ -2805,7 +2776,6 @@ async fn authoring_errors_suggest_a_fix_at_the_offending_field() {
         ("excute() {}", "Did you mean execute?"),
         ("outputs: { x: number }", "number()?"),
         ("compute() {}", "unknown node property"),
-        ("validate: { typo: number() }", "validate.typo"),
     ] {
         let err = engine
             .register("bad", format!("export default {{ {source} }}"))
@@ -2850,20 +2820,25 @@ async fn authoring_errors_suggest_a_fix_at_the_offending_field() {
 async fn declarative_checks_validate_defaults_and_overrides_before_ports() {
     let mut engine = Engine::new().unwrap();
     let source = r#"export default {
-        config: { n: 2, mode: "a", pos: [1,2], enabled: true, gain: 1, name: "Hello" },
-        validate: { n: integer({ min: 1, max: 3 }), mode: choice("a", "b"), pos: vector(2) },
-        inputs({ config }) { return { value: vector(config.n), cost: variadic(number(), 5, "", { min: 2 }) }; }
+        settings: {
+          n: setting(number({ min: 1, max: 3, step: 1 }), 2),
+          mode: setting(choice("a", "b"), "a"),
+          pos: setting(vector(2), [1,2]),
+          enabled: setting(boolean(), true),
+          gain: setting(number(), 1),
+          name: setting(string(), "Hello"),
+        },
+        inputs: ({ n }) => ({ value: vector(n), cost: i => input(i < 2 ? number() : optional(number()), 5) })
     }"#;
     assert!(
         engine
-            .register("bad", source.replace("n: 2", "n: 0"))
+            .register("bad", source.replace("vector(2), [1,2]", "vector(2), [1]"))
             .await
             .is_err()
     );
     engine.register("checked", source).await.unwrap();
     for (key, bad) in [
-        ("n", json!(1.5)),
-        ("n", json!(4)),
+        ("n", json!("2")),
         ("mode", json!("c")),
         ("pos", json!([2])),
         ("pos", json!([1, false])),
@@ -2871,8 +2846,11 @@ async fn declarative_checks_validate_defaults_and_overrides_before_ports() {
         ("gain", json!("1")),
         ("name", json!(null)),
     ] {
-        let config = Values::from([(key.into(), bad)]);
-        assert!(engine.resolve("checked", &config).is_err(), "{key}");
+        assert_ne!(
+            refused(&mut engine, "checked", &json!({key: bad})),
+            "",
+            "{key}"
+        );
     }
     let config = Values::from([
         ("n".into(), json!(3)),
@@ -2885,33 +2863,33 @@ async fn declarative_checks_validate_defaults_and_overrides_before_ports() {
 }
 
 #[tokio::test]
-async fn a_rule_reaches_every_input_of_a_group_and_of_a_function() {
-    for (kind, key, own, first, inputs) in [
+async fn a_check_reaches_every_input_of_a_group_and_of_a_function() {
+    for (kind, own, first, inputs) in [
         (
             "group",
-            "cost",
             "cost1",
             6,
-            "{ cost: variadic(number(), i => 5 + i, '', { min: 2 }) }",
+            "{ cost: i => input(i < 2 ? number() : optional(number()), 5 + i, '', { check }) }",
         ),
         (
             "open",
             "size",
-            "size",
             5,
-            "() => ({ size: input(number(), 5) })",
+            "() => ({ size: input(number(), 5, '', { check }) })",
         ),
     ] {
         let mut engine = Engine::new().unwrap();
-        let rule = format!("validate: {{ {key}: integer({{ min: 1 }}) }}");
-        let source = format!("export default {{ inputs: {inputs}, {rule} }}");
+        let source = format!(
+            "function check(n) {{ if (n < 1) throw 'No less than one'; }}
+            export default {{ inputs: {inputs} }}"
+        );
         engine.register(kind, source).await.unwrap();
         let given = |n: u32| Values::from([(own.into(), json!(n))]);
         let fresh = engine.resolve(kind, &Values::new()).unwrap();
         assert_eq!(fresh.config[own], first);
         assert_eq!(engine.resolve(kind, &given(2)).unwrap().config[own], 2);
-        let error = engine.resolve(kind, &given(0)).unwrap_err().to_string();
-        assert!(error.contains("whole number"), "{error}");
+        let error = refused(&mut engine, kind, &json!({own: 0}));
+        assert!(error.contains("No less than one"), "{error}");
         let mut live = engine.live(&Graph::default()).unwrap();
         assert_eq!(live.misfits(kind, &given(0)).unwrap(), [own]);
     }
@@ -2925,7 +2903,7 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
             "preview",
             r#"export default {
         outputs: { a: number(), b: number(), c: number() },
-        display: [
+        display: () => [
             ui.readout({ output: "a" }), ui.readout({ output: "a" }),
             ui.readout({ output: "b" }), ui.ports(ui.field(gp.text("label")), { output: "b" }),
             ui.row([ui.readout({ output: "c" })]),
@@ -2954,8 +2932,8 @@ async fn counted() -> (Engine, Graph) {
         (
             "source",
             r#"let asked = 0; export default {
-                config:{n:2, die:false}, remembers:true, everyTick:true,
-                outputs({config}) { asked++; return {v:vector(config.n), asked:number(), runs:number()} },
+                settings: { n: setting(number(), 2), die: setting(boolean(), false) }, remembers:true, everyTick:true,
+                outputs({ n }) { asked++; return {v:vector(n), asked:number(), runs:number()} },
                 execute({config, previous}) {
                     if (config.die) process.exit(3);
                     return {v:Array(config.n).fill(config.n), asked, runs:(previous?.outputs.runs ?? 0) + 1};
@@ -2966,8 +2944,8 @@ async fn counted() -> (Engine, Graph) {
         (
             "pass",
             r#"let asked = 0; export default {
-                everyTick:true, inputs:{v:vector()},
-                outputs({shapes}) { asked++; return {v:shapes.v, asked:number()} },
+                everyTick:true, inputs: { v:vector() },
+                outputs() { asked++; return {v:typeOf("v"), asked:number()} },
                 execute: ({inputs}) => ({v:inputs.v, asked}),
                 display: ({ports}) => [ui.field(gp.text(JSON.stringify([ports.v.shape, ports.v.value])))],
             }"#,
@@ -3017,13 +2995,7 @@ async fn an_edit_asks_only_for_the_declarations_it_can_change() {
     assert_eq!(live.results()["b"]["v"], json!([3, 3, 3]));
     assert_eq!(
         live.interfaces()["b"].outputs["v"],
-        Shape::Array {
-            length: ArrayLength::Fixed(3),
-            items: Box::new(Shape::Number),
-            vector: true,
-            points: false,
-            name: None,
-        }
+        Shape::vector(Some(3), None)
     );
 
     g.nodes[0].config.insert("n".into(), json!(2));
@@ -3137,10 +3109,10 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
         ),
         (
             "keep",
-            "export default {
-                remembers: true, everyTick: true, inputs: { x: any() }, outputs: ({ shapes }) => ({ x: shapes.x }),
+            r#"export default {
+                remembers: true, everyTick: true, inputs: { x: union(any(), array(any())) }, outputs: () => ({ x: typeOf("x") }),
                 execute: ({ inputs, previous }) => ({ x: inputs.x ?? previous?.outputs.x ?? null }),
-            }",
+            }"#,
         ),
         ("double", DOUBLE),
     ] {
@@ -3171,11 +3143,11 @@ fn a_port_says_what_it_does_whatever_kind_of_port_it_is() {
     let mut engine = Engine::new().unwrap();
     let node = r#"export default {
         inputs: () => ({
-            radius: input(number(), 20, "How far it spreads."),
-            image: input(any(), null, "The picture to soften."),
-            map: input(any(), null, "Where it spreads.", { role: "optional" }),
-            item: variadic(any(), null, "One more."),
-            quiet: any(),
+          radius: input(number(), 20, "How far it spreads."),
+          image: input(union(any(), array(any())), null, "The picture to soften."),
+          map: input(optional(union(any(), array(any()))), null, "Where it spreads."),
+          item: () => input(optional(union(any(), array(any()))), null, "One more."),
+          quiet: union(any(), array(any())),
         }),
         outputs: { image: output(any(), "The soft picture.") },
     }"#;
@@ -3189,7 +3161,7 @@ fn a_port_says_what_it_does_whatever_kind_of_port_it_is() {
     assert_eq!(words.words(false, "image"), Some("The soft picture."));
     assert_eq!(words.role("map"), gemma::Role::Optional);
     assert_eq!(words.locals["radius"], 20);
-    let node = "export default { inputs: { image: input(any(), null, 3) } }";
+    let node = "export default { inputs: { image: input(union(any(), array(any())), null, 3) } }";
     assert!(
         engine.register_at("wrong", node, None).is_err()
             || engine.resolve("wrong", &Values::new()).is_err()

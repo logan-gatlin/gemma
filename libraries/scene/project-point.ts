@@ -1,23 +1,22 @@
-import { boolean, glance, gp, input, instruments, memo, node, number, output, readBuffer, texture, ui, vector, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { boolean, glance, gp, input, instruments, node, number, output, readBuffer, texture, ui, vector, type Picture, type Tools, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { place, positionOf } from "@gemma/motion/elements.ts";
 import { finder, finderSize, mount, type Mounted } from "./panels.ts";
 import { cameraShape, covered, mapFits, project, scaleAt, type Camera } from "./view.ts";
 
 interface Seen { readonly position: Vector2; readonly depth: number; readonly state: keyof typeof states }
-interface Mapped { readonly depthMap: Picture | null; readonly depthMargin: number | null }
 const { width, height: glass } = finderSize, line = instruments.jack;
 const states = {
   visible: "Visible", hidden: "Hidden", outside: "Outside", behind: "Behind camera", near: "Too near", far: "Too far",
 };
 
-const isClear = (camera: Camera, { depthMap, depthMargin }: Mapped, mapped: boolean) =>
-  !mapped || depthMap !== null && depthMargin !== null && mapFits(camera, depthMap.texture);
+const isClear = (camera: Camera, depthMap: Picture | null | undefined, margin: number | null) => depthMap === undefined || depthMap !== null && margin !== null && mapFits(camera, depthMap.texture);
 
 const mapOf = memo((depthMap: Picture) => readBuffer(depthMap, "r32f"));
 
-function survey(camera: Camera, point: Vector3, depthMap: Picture | null, margin: number): Seen {
+function survey(camera: Camera, point: Vector3, depthMap: Picture | null | undefined, margin: number | null): Seen {
   const seen = project(camera, point);
-  const hidden = depthMap && seen.state === "visible" && covered(camera, depthMap.texture, mapOf(depthMap), seen, margin);
+  const hidden = depthMap && seen.state === "visible" && covered(camera, depthMap.texture, mapOf(depthMap), seen, margin ?? 0);
   return hidden ? { ...seen, state: "hidden" } : seen;
 }
 
@@ -131,37 +130,32 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <rect x="1.8" y="6.2" width="10" height="10" rx="1"/><path d="M14.4 3.6L8 9.9"/><circle cx="15.2" cy="2.9" r="1.1" fill="currentColor"/><circle cx="6.9" cy="10.9" r="1.1" fill="currentColor"/>
   </svg>`,
-  inputs: {
+  inputs: () => ({
     camera: input(cameraShape, null, "The camera to look through."),
     place: input(place, null, "The point in space to look for."),
-    depthMap: input(texture(), null, "The depth map from Render, to notice things standing in front.", { role: "optional" }),
-    depthMargin: input(number(), 0, "How far a point may lie behind a surface and still count as seen."),
-  },
-  when: { depthMargin: ({ connected }) => connected.includes("depthMap") },
+    depthMap: input(optional(texture()), null, "The depth map from Render, to notice things standing in front."),
+    ...typeOf("depthMap") !== undefined && { depthMargin: input(number(), 0, "How far a point may lie behind a surface and still count as seen.") },
+  }),
   outputs: {
     position: output(vector(2), "Where the point falls in the picture, in pixels right of and above the middle."),
     depth: output(number(), "How far it is from the camera."),
     visible: output(boolean(), "Whether the camera sees it."),
   },
-  execute({ inputs, connected }) {
-    const { camera, depthMap, depthMargin } = inputs, point = positionOf(inputs.place), mapped = connected.includes("depthMap");
+  execute({ inputs: { camera, place, depthMap, depthMargin = 0 } }) {
+    const point = positionOf(place);
     if (camera === null || point === null) return null;
-    const clear = isClear(camera, inputs, mapped), { position, depth, state } = survey(camera, point, mapped && clear ? depthMap : null, depthMargin ?? 0);
+    const clear = isClear(camera, depthMap, depthMargin), { position, depth, state } = survey(camera, point, clear ? depthMap : null, depthMargin);
     return { position: fromMiddle(camera, position), depth, visible: clear ? state === "visible" : null };
   },
-  display({ config, ports, outputs, allOutputs, item }) {
-    const mapped = ports.depthMap.connected;
-    const inputs = {
-      camera: ports.camera.value, point: positionOf(ports.place.value), depthMap: ports.depthMap.value,
-      depthMargin: ports.depthMargin.connected ? ports.depthMargin.value : config.depthMargin,
-    };
-    const { camera, point, depthMap } = inputs;
-    const clear = camera !== null && isClear(camera, inputs, mapped), seen = camera !== null && point !== null ? judged(camera, point, outputs.visible) : null;
-    const verdict = !mapped || !camera || clear ? undefined : [depthMap, inputs.depthMargin].includes(null) ? "—" : "Wrong map shape";
+  display(context) {
+    const { ports, outputs, allOutputs, item } = context, mapped = ports.depthMap.connected, camera = ports.camera.value, point = positionOf(ports.place.value);
+    const depthMap = mapped ? ports.depthMap.value : undefined, margin = instruments.sample(context, "depthMargin");
+    const clear = camera !== null && isClear(camera, depthMap, margin), seen = camera !== null && point !== null ? judged(camera, point, outputs.visible) : null;
+    const verdict = !camera || clear ? undefined : !depthMap || margin === null ? "—" : "Wrong map shape";
 
     const view = ui.fixed(width, glass, instruments.face(width, glass, p => {
       finder(p, camera, { width, height: glass },
-        view => mapped && clear && camera && depthMap && relief(p, camera, depthMap, view));
+        view => clear && camera && depthMap && relief(p, camera, depthMap, view));
       if (!camera) return;
       const visible = allOutputs.visible;
       const others = ports.place.all.flatMap((place, i) => {
@@ -177,7 +171,7 @@ export default node({
       instruments.mount(view, { camera: (glass - line) / 2, place: (glass + line) / 2 }),
       instruments.mount(ui.fixed(width, 3 * line, results), {}, { position: line / 2, depth: 1.5 * line, visible: 2.5 * line }),
       ui.column([
-        ui.ports(ui.readout(instruments.extent(depthMap, true)), { input: "depthMap" }),
+        ui.ports(ui.readout(instruments.extent(ports.depthMap.value, true)), { input: "depthMap" }),
         ui.number("depthMargin", { min: 0 }),
       ]),
     ];

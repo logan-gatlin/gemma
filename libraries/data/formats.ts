@@ -131,7 +131,7 @@ const readers = {
 } satisfies Table<(words: string) => unknown>;
 export type Cell = keyof typeof readers;
 
-const types: Readonly<Record<Cell, Kind>> = { number: number(), comma: number(), truth: boolean(), color: color(3), glass: color(4), text: string() };
+const types: Readonly<Record<Cell, Kind>> = { number: number(), comma: number(), truth: boolean(), color: color(), glass: color(), text: string() };
 
 export const typeOf = (kind: Cell, gaps: boolean) => gaps ? union(types[kind], literal(null)) : types[kind];
 

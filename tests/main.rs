@@ -29,6 +29,7 @@ mod motion;
 mod packages;
 mod passes;
 mod patience;
+mod ports;
 mod profiler;
 mod progress;
 mod progress_clock;

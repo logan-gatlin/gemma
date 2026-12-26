@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, memo, rangeOf, readBuffer, ui, vectors, type Action, type Mesh, type Numbers, type Tools, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { gp, instruments, readBuffer, ui, type Action, type Mesh, type Numbers, type Tools, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { bounds, flatten, markup } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.ts";
 import { gathered, repaint, type Drawing } from "@gemma/graphics/drawing.ts";

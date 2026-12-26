@@ -1043,7 +1043,7 @@ impl Editor {
         let (free, shows) = (!self.file_bar.read(cx).busy(), self.is_a_show());
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
-        let drawn = shapes.any(|shape| matches!(shape, gemma::Shape::Texture { .. }));
+        let drawn = shapes.any(|shape| matches!(shape, gemma::Shape::Texture));
         let ready = self.ship.is_none() && shows;
         [
             Choice::new(Item::File(File::Export), "Program").able(free && ready),

@@ -1,4 +1,5 @@
-import { choice, filled, glance, gp, input, instruments, memo, node, number, output, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { choice, glance, gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector4, setting } from "@gemma/core";
+import { filled, memo } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
 import { edgeKinds, taps, type Edges } from "./resample.ts";
 import { pass } from "./shading.ts";
@@ -127,13 +128,12 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 2H16V16H2Z" fill="currentColor" fill-opacity=".2"/><path d="M6.7 2C9.5 6.5 4 11.5 6.7 16M11.3 2C14.1 6.5 8.6 11.5 11.3 16M2 6.7C6.5 9.5 11.5 4 16 6.7M2 11.3C6.5 14.1 11.5 8.6 16 11.3"/>
   </svg>`,
+  settings: { edges: setting(choice(...edgeKinds), "Held") },
   inputs: {
     image: input(texture(), null, "The picture to push around."),
     map: input(texture(), null, "Which way each pixel is pushed: red for across, green for up."),
     amount: input(union(vector(2), number()), [100, 100], "How far the pixels are pushed at most, in pixels."),
   },
-  config: { edges: "Held" },
-  validate: { amount: vector(2), edges: choice(...edgeKinds) },
   outputs: { image: output(texture(), "The pushed picture.") },
   execute({ inputs, config: { edges } }) {
     if (!filled(inputs)) return null;
@@ -169,7 +169,7 @@ export default node({
     return [
       instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
       ui.vector("amount", ["Across", "Up"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
-      ui.select("edges", { options: edgeKinds }),
+      ui.select("edges"),
     ];
   },
 });

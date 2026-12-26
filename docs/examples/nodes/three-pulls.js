@@ -1,4 +1,4 @@
-import { boolean, instruments, number, output, ui } from "@gemma/core";
+import { boolean, instruments, number, output, ui, setting } from "@gemma/core";
 
 const width = 212, height = 34;
 
@@ -19,7 +19,11 @@ export default {
   name: "Three Pulls",
   description: "What a pull can do to a setting",
   accent: "#ffb45f",
-  config: { share: 0.4, turns: 12, up: false },
+  settings: {
+    share: setting(number(), 0.4),
+    turns: setting(number(), 12),
+    up: setting(boolean(), false),
+  },
   outputs: {
     share: output(number(), "How far the bar reaches, from 0 to 1."),
     turns: output(number(), "The number in the middle."),

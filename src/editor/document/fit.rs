@@ -1,27 +1,9 @@
-use std::{borrow::Cow, collections::HashMap};
+use std::collections::BTreeSet;
 
-use gemma::{Error, Graph, LiveGraph, Node, Rehearsal, same_value, words};
-use serde_json::Value;
+use gemma::{Error, Graph, words};
 
 use super::{Document, Refusal};
 use crate::editor::stash::Note;
-
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Loose {
-    settings: Vec<Setting>,
-}
-
-#[derive(Clone, Debug, PartialEq)]
-struct Setting {
-    node: String,
-    key: String,
-    value: Value,
-    left: Option<Value>,
-}
-
-fn by_id(nodes: &[Node]) -> HashMap<&str, &Node> {
-    nodes.iter().map(|node| (&*node.id, node)).collect()
-}
 
 pub(super) fn misfits(count: usize, noun: &str) -> Option<Note> {
     let fit = if count == 1 { "fits" } else { "fit" };
@@ -29,118 +11,28 @@ pub(super) fn misfits(count: usize, noun: &str) -> Option<Note> {
     (count > 0).then(said)
 }
 
-impl Loose {
-    fn between(whole: &Graph, fitted: &Graph) -> Self {
-        let mut loose = Self::default();
-        let nodes = by_id(&fitted.nodes);
-        for node in &whole.nodes {
-            let left = nodes[&*node.id];
-            for (key, value) in node.config.iter() {
-                let now = left.config.get(key);
-                if !same_value(now, Some(value)) {
-                    loose.settings.push(Setting {
-                        node: node.id.clone(),
-                        key: key.clone(),
-                        value: value.clone(),
-                        left: now.cloned(),
-                    });
-                }
-            }
-        }
-        loose
-    }
-
-    pub(super) fn keep(&mut self, graph: &Graph) {
-        if *self == Self::default() {
-            return;
-        }
-        let nodes = by_id(&graph.nodes);
-        self.settings.retain(|setting| {
-            let node = nodes.get(&*setting.node);
-            node.is_some_and(|node| {
-                same_value(node.config.get(&setting.key), setting.left.as_ref())
-            })
-        });
-    }
-
-    pub(super) fn forget(&mut self, node: &str) {
-        self.settings.retain(|setting| setting.node != node);
-    }
-
-    pub fn whole<'a>(&self, graph: &'a Graph) -> Cow<'a, Graph> {
-        if *self == Self::default() {
-            return Cow::Borrowed(graph);
-        }
-        let mut graph = graph.clone();
-        for node in &mut graph.nodes {
-            for setting in self
-                .settings
-                .iter()
-                .filter(|setting| setting.node == node.id)
-            {
-                node.config
-                    .insert(setting.key.clone(), setting.value.clone());
-            }
-        }
-        Cow::Owned(graph)
-    }
-}
-
-pub(super) fn trim(live: &mut LiveGraph, node: &mut Node) -> Result<(), Error> {
-    for key in live.misfits(&node.kind, &node.config)? {
-        node.config.shift_remove(&key);
-    }
-    Ok(())
-}
-
 impl Document {
-    pub fn rehearse(&mut self, graph: &mut Graph, shown: bool) -> Result<Rehearsal, Error> {
-        for node in &mut graph.nodes {
-            trim(&mut self.live, node)?;
-        }
-        self.live.rehearse(graph, shown)
+    fn refused(&self) -> BTreeSet<(String, String)> {
+        let nodes = self.live.interfaces().iter();
+        let refused = nodes.flat_map(|(id, spec)| spec.refused.keys().map(move |key| (id, key)));
+        refused.map(|(id, key)| (id.clone(), key.clone())).collect()
     }
 
-    pub fn foresee(&mut self, node: &mut Node) -> Result<gemma::Interface, Error> {
-        trim(&mut self.live, node)?;
-        self.live.preview_node(node, Default::default())
-    }
-
-    pub fn fit(&mut self, graph: &Graph) -> Result<Loose, Refusal> {
-        self.try_fit(graph)
+    pub fn fit(&mut self, graph: &Graph) -> Result<(), Refusal> {
+        self.recode(graph)
             .map_err(|error| self.refuse(error, graph))
     }
 
-    fn try_fit(&mut self, graph: &Graph) -> Result<Loose, Error> {
-        let known = by_id(&self.graph.nodes);
-        let mut fitted = graph.clone();
-        for node in &mut fitted.nodes {
-            let old = known.get(&*node.id);
-            if old.is_none_or(|old| old.kind != node.kind || old.config != node.config) {
-                trim(&mut self.live, node)?;
-            }
-        }
-        self.apply_graph(&mut fitted, &[], &[])?;
-        Ok(Loose::between(graph, &self.graph))
-    }
-
     pub fn admit(&mut self, graph: Graph) -> Result<(), Refusal> {
-        let loose = self.fit(&graph)?;
-        self.hold(loose);
+        let before = self.refused();
+        self.fit(&graph)?;
+        self.note = misfits(self.refused().difference(&before).count(), "setting");
         Ok(())
     }
 
-    pub(super) fn hold(&mut self, loose: Loose) {
-        let lost = loose.settings.iter();
-        let lost = lost.filter(|setting| setting.left.is_none());
-        self.note = misfits(lost.count(), "setting");
-        self.loose.settings.extend(loose.settings);
-    }
-
     pub fn recode(&mut self, graph: &Graph) -> Result<(), Error> {
-        let whole = self.loose.whole(graph).into_owned();
         let brought = self.untouched();
-        self.loose = self.try_fit(&whole)?;
+        self.apply_graph(&mut graph.clone(), &[], &[])?;
         self.recall(brought);
         Ok(())
     }
@@ -153,11 +45,11 @@ mod tests {
     use serde_json::json;
 
     const WHOLE: &str = r#"export default {
-        config: { size: 1, weights: {} },
-        inputs: { in: { variadic: "number" } },
+        settings: { size: setting(number(), 1), weights: setting(any(), {}) },
+        inputs: { in: () => input(optional(number()), null) },
         outputs: { sum: number() }, execute: () => ({ sum: 1 }) }"#;
     const HALF: &str = r#"export default {
-        config: { size: "big" },
+        settings: { size: setting(string(), "big") },
         outputs: { total: number() }, execute: () => ({ total: 1 }) }"#;
 
     fn port(node: &str, port: &str) -> Endpoint {
@@ -206,10 +98,12 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(ends(&half), ends(&before));
-        let whys = doc.misfits(&doc.routes());
-        assert!(whys["sum"].keys().eq(["in0", "in1"]));
-        assert!(whys["end"].keys().eq(["a"]));
-        assert_eq!(half.nodes[2].config.get("size"), None);
+        assert!(doc.misfits(&doc.routes()).is_empty());
+        let spec = &doc.live.interfaces()["sum"];
+        let covered: Vec<_> = spec.unused.iter().map(String::as_str).collect();
+        assert_eq!(covered, ["in0", "in1", "in2", "weights"]);
+        assert!(spec.gone.contains("sum"));
+        assert_eq!(spec.config["size"], "big");
         doc.set("a", Values::from([("value".into(), json!(7))]))
             .unwrap();
         write(&mut doc, "still", HALF);
@@ -218,7 +112,6 @@ mod tests {
         after.nodes[0] = before.nodes[0].clone();
         after.nodes[2].kind = "whole".into();
         assert_eq!(after, before);
-        assert_eq!(doc.loose, Loose::default());
         assert!(doc.misfits(&doc.routes()).is_empty());
     }
 
@@ -238,6 +131,6 @@ mod tests {
             .map(|wire| wire.to.to_string())
             .collect();
         assert_eq!(wires, ["sum.in1"]);
-        assert_eq!(after.nodes[1].config.get("size"), None);
+        assert_eq!(doc.live.interfaces()["sum"].config["size"], 1);
     }
 }

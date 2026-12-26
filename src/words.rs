@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashSet};
 
-use crate::{ArrayLength, Literal, Ports, Shape};
+use crate::{Literal, Ports, Shape};
 
 const CHOICES: usize = 4;
 
@@ -161,59 +161,35 @@ impl Noun {
         }
     }
 
-    fn sized(mut self, size: &str) -> Self {
-        for form in [
-            &mut self.bare,
-            &mut self.one,
-            &mut self.single,
-            &mut self.many,
-        ] {
-            form.push_str(size);
-        }
-        self
-    }
-
     fn of(shape: &Shape) -> Self {
         match shape {
             Shape::Any | Shape::One => Self::counted("anything", "value"),
             Shape::Number => Self::thing("number"),
             Shape::Boolean => Self::counted("true or false", "true or false value"),
-            Shape::String => Self::counted("text", "text"),
+            Shape::String | Shape::Address => Self::counted("text", "text"),
             Shape::Sound => Self::thing("sound"),
             Shape::Mesh { .. } => Self::thing("mesh"),
-            Shape::Texture { texture } => {
-                let picture = Self::thing("image");
-                match (texture.width, texture.height) {
-                    (ArrayLength::Fixed(w), ArrayLength::Fixed(h)) => {
-                        picture.sized(&format!(" of {w} × {h}"))
-                    }
-                    _ => picture,
-                }
-            }
-            Shape::Array {
+            Shape::Texture => Self::thing("image"),
+            Shape::Vector {
                 name: Some(name), ..
             }
             | Shape::Record {
                 name: Some(name), ..
             } => Self::thing(name),
-            Shape::Array {
-                length,
-                items,
-                vector,
+            Shape::Vector {
+                length: Some(n @ 1..),
                 ..
-            } => {
+            } => Self::set(count(*n as usize, "number")),
+            Shape::Array { items, length }
+            | Shape::Points { items, length }
+            | Shape::Vector { items, length, .. } => {
                 let item = Self::of(&there(items));
                 match length {
-                    ArrayLength::Fixed(0) => Self::thing("empty list"),
-                    ArrayLength::Fixed(n) if *vector => Self::set(count(*n as usize, "number")),
-                    ArrayLength::Fixed(1) => Self::list(&format!("1 {}", item.single)),
-                    ArrayLength::Fixed(n) => Self::list(&format!("{n} {}", item.many)),
-                    _ => Self::list(&item.many),
+                    Some(0) => Self::thing("empty list"),
+                    Some(1) => Self::list(&format!("1 {}", item.single)),
+                    Some(n) => Self::list(&format!("{n} {}", item.many)),
+                    None => Self::list(&item.many),
                 }
-            }
-            Shape::Tuple { tuple } => {
-                let ones = tuple.iter().map(|item| Self::of(item).one);
-                Self::set(joined(ones.collect(), "and", CHOICES).unwrap_or_default())
             }
             Shape::Record { fields, .. } if fields.is_empty() => Self::thing("record"),
             Shape::Record { fields, .. } => {
@@ -270,12 +246,8 @@ impl Noun {
         if let Some(shape) = open.or(shapes.first().filter(|_| shapes.len() == 1)) {
             return Self::of(shape);
         }
-        let item = |list: &Shape| match list {
-            Shape::Array {
-                length: ArrayLength::Any,
-                items,
-                ..
-            } => Some(there(items)),
+        let item = |list: &Shape| match list.list() {
+            Some((None, items)) => Some(there(items)),
             _ => None,
         };
         let alone = |item: &Shape| {
@@ -290,12 +262,9 @@ impl Noun {
         };
         let size = |shape: &Shape| match shape {
             Shape::Number => Some(1),
-            Shape::Array {
-                length: ArrayLength::Fixed(n),
-                vector: true,
-                name: None,
-                ..
-            } => Some(*n),
+            Shape::Vector {
+                length, name: None, ..
+            } => *length,
             _ => None,
         };
         shapes.retain(|shape| {
@@ -315,8 +284,8 @@ impl Noun {
             words.push(Self::set(format!("{sizes} numbers")));
         }
         let open = |shape: &&Shape| match shape {
-            Shape::Array { name: None, .. } => item(shape),
-            _ => None,
+            Shape::Vector { name: Some(_), .. } => None,
+            _ => item(shape),
         };
         let lists: Vec<_> = shapes.iter().filter_map(open).collect();
         shapes.retain(|shape| !among(&lists, shape));
@@ -349,11 +318,6 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
         (Shape::Union { union }, _) => {
             return union.iter().find_map(|shape| lacking(shape, actual));
         }
-        (Shape::Array { items, .. }, Shape::Array { items: given, .. }) => {
-            return lacking(items, given);
-        }
-        (Shape::Array { items, .. }, _) => return lacking(items, actual),
-        (_, Shape::Array { items: given, .. }) => return lacking(expected, given),
         (Shape::Mesh { mesh }, Shape::Mesh { .. }) => missing(mesh, |mesh| Shape::Mesh { mesh }),
         (
             Shape::Record {
@@ -364,7 +328,12 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
                 name: Some(given), ..
             },
         ) if name == given => missing(fields, |fields| Shape::Record { fields, name: None }),
-        _ => None,
+        _ => match (expected.list(), actual.list()) {
+            (Some((_, items)), Some((_, given))) => return lacking(items, given),
+            (Some((_, items)), None) => return lacking(items, actual),
+            (None, Some((_, given))) => return lacking(expected, given),
+            _ => None,
+        },
     };
     field.map(|(key, _)| key.as_str())
 }
@@ -390,8 +359,10 @@ impl Only {
         for member in members(shape) {
             let only = match member {
                 Shape::Any | Shape::One => return None,
-                Shape::Array {
-                    name: None, items, ..
+                Shape::Array { items, .. }
+                | Shape::Points { items, .. }
+                | Shape::Vector {
+                    items, name: None, ..
                 } => Self {
                     alone: false,
                     listed: true,
@@ -434,28 +405,14 @@ fn arrival(expected: &Shape, actual: &Shape) -> Noun {
     let wanted = members(expected);
     let given = refused(actual).unwrap_or(actual);
     match given {
-        Shape::Array {
-            items,
-            name: None,
-            vector: false,
-            ..
-        } => {
-            let sized = |kind: &&Shape| match kind {
-                Shape::Array { items: part, .. } => part.accepts(items),
-                _ => false,
-            };
+        Shape::Array { items, .. } | Shape::Points { items, .. } => {
+            let sized = |kind: &&Shape| kind.list().is_some_and(|(_, part)| part.accepts(items));
             match refused(items).filter(|_| !wanted.iter().any(sized)) {
                 Some(item) => Noun::mass(arrival(expected, item).many),
                 None => Noun::of(given),
             }
         }
-        Shape::Tuple { .. } => Noun::thing("list"),
         Shape::Record { name: None, .. } => Noun::thing("record"),
-        Shape::Texture { .. }
-            if Only::of(expected).is_none_or(|only| only.noun.bare != "image") =>
-        {
-            Noun::thing("image")
-        }
         Shape::Literal { literal }
             if !wanted
                 .iter()
@@ -475,10 +432,7 @@ fn arrival(expected: &Shape, actual: &Shape) -> Noun {
 pub fn refusal(taker: &str, port: &str, expected: &Shape, actual: &Shape) -> String {
     if let Some(part) = lacking(expected, actual) {
         let mut whole = actual;
-        while let Shape::Array {
-            name: None, items, ..
-        } = whole
-        {
+        while let Some((_, items)) = whole.list() {
             whole = items;
         }
         return format!("{taker} needs {} with “{part}”.", a_kind(whole));
@@ -565,14 +519,14 @@ mod tests {
             let shape = json!({ form: shape });
             format!("\u{e000}{shape}\u{e001}")
         };
-        let place = json!({"fields": {"a\"b": "number"}});
+        let place = json!({"type": "struct", "fields": {"a\"b": {"type": "number"}}});
         for (text, words) in [
             ("no shape \u{e000}".into(), "no shape \u{e000}".into()),
             ("\u{e000}\u{e001}".into(), "\u{e000}\u{e001}".into()),
             (
                 format!(
                     "{} or {}",
-                    mark("one", json!("number")),
+                    mark("one", json!({"type": "number"})),
                     mark("many", place)
                 ),
                 "a number or sets of a\"b".to_owned(),
@@ -601,26 +555,26 @@ mod tests {
 
     #[test]
     fn a_refusal_names_what_came_and_not_every_type() {
-        let list = |items| json!({"length": "*", "items": items});
-        let color =
-            |length| json!({"length": length, "items": "number", "vector": true, "name": "color"});
-        let numbers = |length| json!({"length": length, "items": "number", "vector": true});
-        let any = |union: &[serde_json::Value]| json!({ "union": union });
-        let null = json!({"literal": null});
-        let small = json!({"texture": {"width": 4, "height": 4}});
+        let list = |items| json!({"type": "array", "items": items});
+        let color = |length| json!({"type": "vector", "length": length, "items": {"type": "number"}, "name": "color"});
+        let numbers =
+            |length| json!({"type": "vector", "length": length, "items": {"type": "number"}});
+        let any = |union: &[serde_json::Value]| json!({ "type": "union", "union": union });
+        let null = json!({"type": "literal", "literal": null});
+        let small = json!({"type": "texture"});
         let mesh = |parts: &[&str]| {
             let parts = parts
                 .iter()
-                .map(|part| (part.to_string(), list(json!("number"))));
-            json!({"mesh": parts.collect::<serde_json::Map<_, _>>()})
+                .map(|part| (part.to_string(), list(json!({"type": "number"}))));
+            json!({"type": "mesh", "mesh": parts.collect::<serde_json::Map<_, _>>()})
         };
-        let (number, text) = (json!("number"), json!("string"));
+        let (number, text) = (json!({"type": "number"}), json!({"type": "string"}));
         let paint = any(&[color(3), color(4)]);
         let several = any(&[
             number.clone(),
             numbers(2),
             numbers(3),
-            json!("boolean"),
+            json!({"type": "boolean"}),
             paint.clone(),
         ]);
         for (takes, gives, said) in [
@@ -642,7 +596,7 @@ mod tests {
             ),
             (
                 &several,
-                &json!({"literal": "a"}),
+                &json!({"type": "literal", "literal": "a"}),
                 "Smooth can't use text here.",
             ),
             (
@@ -663,7 +617,7 @@ mod tests {
             ),
             (
                 &any(&[number.clone(), numbers(2)]),
-                &json!({"fields": {"x": "number"}}),
+                &json!({"type": "struct", "fields": {"x": {"type": "number"}}}),
                 "Rate takes numbers, not a record.",
             ),
             (
@@ -680,41 +634,44 @@ mod tests {
 
     #[test]
     fn types_read_like_words() {
-        let numbers = |length| json!({"length": length, "items": "number", "vector": true});
-        let color =
-            |length| json!({"length": length, "items": "number", "vector": true, "name": "color"});
-        let list = |items| json!({"length": "*", "items": items});
-        let sized = |length, items| json!({"length": length, "items": items});
+        let numbers =
+            |length| json!({"type": "vector", "length": length, "items": {"type": "number"}});
+        let color = |length| json!({"type": "vector", "length": length, "items": {"type": "number"}, "name": "color"});
+        let list = |items| json!({"type": "array", "items": items});
+        let sized = |length, items| json!({"type": "array", "length": length, "items": items});
         let choice = |names: &[&str]| {
-            let names = names.iter().map(|name| json!({ "literal": name }));
-            json!({"union": names.collect::<Vec<_>>()})
+            let names = names
+                .iter()
+                .map(|name| json!({ "type": "literal", "literal": name }));
+            json!({"type": "union", "union": names.collect::<Vec<_>>()})
         };
-        let picture = json!({"texture": {"width": "*", "height": "*"}});
-        let place = json!({"fields": {"x": "number", "y": "number"}, "name": "place"});
-        let named = |name| json!({"fields": {"at": numbers(json!(3))}, "name": name});
+        let picture = json!({"type": "texture"});
+        let place = json!({"type": "struct", "fields": {"x": {"type": "number"}, "y": {"type": "number"}}, "name": "place"});
+        let named =
+            |name| json!({"type": "struct", "fields": {"at": numbers(json!(3))}, "name": name});
         let (lines, object, lens) = (named("lines"), named("object"), named("lens"));
-        let mesh = json!({"mesh": {"position": numbers(json!(3))}});
+        let mesh = json!({"type": "mesh", "mesh": {"position": numbers(json!(3))}});
         for (shape, bare, one) in [
-            (json!("number"), "number", "a number"),
-            (json!("boolean"), "true or false", "true or false"),
+            (json!({"type": "number"}), "number", "a number"),
+            (json!({"type": "boolean"}), "true or false", "true or false"),
             (numbers(json!(3)), "3 numbers", "3 numbers"),
             (
-                list(json!("number")),
+                list(json!({"type": "number"})),
                 "list of numbers",
                 "a list of numbers",
             ),
             (
-                sized(3, json!("number")),
+                sized(3, json!({"type": "number"})),
                 "list of 3 numbers",
                 "a list of 3 numbers",
             ),
             (
-                sized(2, json!("string")),
+                sized(2, json!({"type": "string"})),
                 "list of 2 texts",
                 "a list of 2 texts",
             ),
             (
-                sized(1, json!("boolean")),
+                sized(1, json!({"type": "boolean"})),
                 "list of 1 true or false value",
                 "a list of 1 true or false value",
             ),
@@ -728,79 +685,89 @@ mod tests {
                 "list of sets of 2 numbers",
                 "a list of sets of 2 numbers",
             ),
-            (json!({"union": [color(3), color(4)]}), "color", "a color"),
             (
-                json!({"union": [color(3), color(4), list(json!({"union": [color(3), color(4), {"literal": null}]}))]}),
+                json!({"type": "union", "union": [color(3), color(4)]}),
+                "color",
+                "a color",
+            ),
+            (
+                json!({"type": "union", "union": [color(3), color(4), list(json!({"type": "union", "union": [color(3), color(4), {"type": "literal", "literal": null}]}))]}),
                 "one or more colors",
                 "one or more colors",
             ),
             (
-                json!({"union": ["number", numbers(json!(2)), numbers(json!(3))]}),
+                json!({"type": "union", "union": [{"type": "number"}, numbers(json!(2)), numbers(json!(3))]}),
                 "1, 2 or 3 numbers",
                 "1, 2 or 3 numbers",
             ),
             (
-                json!({"union": [picture, list(json!({"union": [picture, {"literal": null}]}))]}),
+                json!({"type": "union", "union": [picture, list(json!({"type": "union", "union": [picture, {"type": "literal", "literal": null}]}))]}),
                 "one or more images",
                 "one or more images",
             ),
             (
-                json!({"union": ["number", "boolean", {"literal": null}]}),
+                json!({"type": "union", "union": [{"type": "number"}, {"type": "boolean"}, {"type": "literal", "literal": null}]}),
                 "number, true, false or nothing",
                 "a number, true, false or nothing",
             ),
             (
-                json!({"union": ["number", picture, "string", "boolean"]}),
+                json!({"type": "union", "union": [{"type": "number"}, picture, {"type": "string"}, {"type": "boolean"}]}),
                 "number, image, text, true or false",
                 "a number, an image, text, true or false",
             ),
             (
-                list(json!({"union": ["number", "boolean", "string", picture, "sound"]})),
+                list(
+                    json!({"type": "union", "union": [{"type": "number"}, {"type": "boolean"}, {"type": "string"}, picture, {"type": "sound"}]}),
+                ),
                 "list of numbers, texts, images or 2 more",
                 "a list of numbers, texts, images or 2 more",
             ),
             (
-                json!({"union": [place, list(place.clone())]}),
+                json!({"type": "union", "union": [place, list(place.clone())]}),
                 "one or more places",
                 "one or more places",
             ),
             (
-                list(json!({"union": [mesh, lines, object, {"literal": null}]})),
+                list(
+                    json!({"type": "union", "union": [mesh, lines, object, {"type": "literal", "literal": null}]}),
+                ),
                 "list of meshes, lines or objects",
                 "a list of meshes, lines or objects",
             ),
             (
-                json!({"union": ["any", list(json!({"fields": {}}))]}),
+                json!({"type": "union", "union": [{"type": "any"}, list(json!({"type": "struct", "fields": {}}))]}),
                 "anything",
                 "anything",
             ),
             (
-                list(json!({"fields": {}})),
+                list(json!({"type": "struct", "fields": {}})),
                 "list of records",
                 "a list of records",
             ),
             (
-                json!({"union": [lines, object]}),
+                json!({"type": "union", "union": [lines, object]}),
                 "lines or object",
                 "lines or an object",
             ),
             (
-                json!({"optional": {"union": [lens, list(lens.clone())]}}),
+                json!({"type": "optional", "optional": {"type": "union", "union": [lens, list(lens.clone())]}}),
                 "one or more lenses",
                 "one or more lenses",
             ),
             (
-                json!({"union": [list(place.clone()), list(json!({"union": [lens, {"literal": null}]}))]}),
+                json!({"type": "union", "union": [list(place.clone()), list(json!({"type": "union", "union": [lens, {"type": "literal", "literal": null}]}))]}),
                 "list of places or lenses",
                 "a list of places or lenses",
             ),
             (
-                list(json!({"union": [place, "number", numbers(json!("*"))]})),
+                list(
+                    json!({"type": "union", "union": [place, {"type": "number"}, numbers(json!(null))]}),
+                ),
                 "list of one or more numbers or places",
                 "a list of one or more numbers or places",
             ),
             (
-                json!({"union": [lens, list(json!({"union": [lens, object]})), list(place)]}),
+                json!({"type": "union", "union": [lens, list(json!({"type": "union", "union": [lens, object]})), list(place)]}),
                 "list of lenses, objects or places",
                 "a list of lenses, objects or places",
             ),
@@ -814,17 +781,19 @@ mod tests {
             assert_eq!((&*kind(&shape), &*a_kind(&shape)), (bare, one));
         }
         let camera = |depth| {
-            let shape =
-                json!({"fields": {"at": numbers(json!(3)), "depth": depth}, "name": "camera"});
+            let shape = json!({"type": "struct", "fields": {"at": numbers(json!(3)), "depth": depth}, "name": "camera"});
             serde_json::from_value::<Shape>(shape).unwrap()
         };
-        let given = [camera(json!("number")), camera(json!("boolean"))];
+        let given = [
+            camera(json!({"type": "number"})),
+            camera(json!({"type": "boolean"})),
+        ];
         assert_eq!(lacking(&given[0], &given[1]), Some("depth"));
         assert_eq!(lacking(&given[0], &given[0]), None);
         let picture = serde_json::from_value(picture).unwrap();
         assert_eq!(kind_of("Image", &picture), None);
         assert_eq!(kind_of("Shape", &picture).unwrap(), "image");
-        let size = json!({ "union": ["number", { "literal": null }] });
+        let size = json!({ "type": "union", "union": [{"type": "number"}, { "type": "literal", "literal": null }] });
         let size = serde_json::from_value(size).unwrap();
         assert_eq!(kind_of("Size", &size).unwrap(), "number");
         assert_eq!(kind_of("Selected", &Shape::NULL), None);

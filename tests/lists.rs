@@ -37,19 +37,27 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
     let mut wires = vec![];
     let cases = [
         (
+            "long",
+            "vector(6)",
+            "[3, 4, 5, 6, 7, 8]",
+            0,
+            json!({"type": "number"}),
+            json!(3),
+        ),
+        (
             "place",
             "vector(3)",
             "[7, 8, 9]",
             1,
-            json!("number"),
+            json!({"type": "number"}),
             json!(8),
         ),
         (
             "tint",
-            "color(3)",
+            "color()",
             "[1, 0.5, 0]",
             0,
-            json!("number"),
+            json!({"type": "number"}),
             json!(1),
         ),
         (
@@ -57,7 +65,7 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
             "array(vector(3))",
             "[[7, 8, 9], [4, 5, 6]]",
             1,
-            json!({"items": "number", "length": 3, "vector": true}),
+            json!({"type": "vector", "items": {"type": "number"}, "length": 3}),
             json!([4, 5, 6]),
         ),
         (
@@ -65,7 +73,7 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
             "array(vector(3), 1)",
             "[[7, 8, 9]]",
             0,
-            json!({"items": "number", "length": 3, "vector": true}),
+            json!({"type": "vector", "items": {"type": "number"}, "length": 3}),
             json!([7, 8, 9]),
         ),
         (
@@ -73,10 +81,17 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
             "string()",
             "'abc'",
             0,
-            json!("string"),
+            json!({"type": "string"}),
             json!("abc"),
         ),
-        ("loose", "any()", "[7, 8, 9]", 2, json!("any"), json!(9)),
+        (
+            "loose",
+            "any()",
+            "[7, 8, 9]",
+            2,
+            json!({"type": "any"}),
+            json!(9),
+        ),
     ];
     for (id, shape, value, position, ..) in &cases {
         let source = format!(
@@ -91,7 +106,7 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
     let graph = wired(nodes, wires);
     let mut plan = engine.compile(&graph).unwrap();
     let shape = |id: &str| serde_json::to_value(&plan.interfaces()[id].outputs["item"]).unwrap();
-    assert_eq!(shape("free"), "any");
+    assert_eq!(shape("free"), json!({"type": "any"}));
     for (id, .., wanted, _) in &cases {
         assert_eq!(shape(&format!("item-{id}")), *wanted, "{id}");
     }

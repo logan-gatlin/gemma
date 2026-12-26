@@ -1,4 +1,5 @@
-import { vectors, type Numbers, type Vector3 } from "@gemma/core";
+import type { Numbers, Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import type { Camera, Pose } from "./view.ts";
 
 type Span = [low: number, high: number];

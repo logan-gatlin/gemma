@@ -1,12 +1,13 @@
-import { input, keysOf, node, number, output, type Values } from "@gemma/core";
+import { input, node, number, output, type Values } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 import { either, isSound, kindOf, mix } from "./sounds.ts";
 
 const ends = { toLow: "At 0", toHigh: "At 1" };
 const inputs = {
   progress: input(number(), null, "Where to go between the two ends, from 0 to 1."),
-  toLow: input(either, 0, "What comes out when Progress is 0."),
-  toHigh: input(either, 1, "What comes out when Progress is 1."),
+  toLow: input(either, 0, "What comes out when Progress is 0.", { label: ends.toLow }),
+  toHigh: input(either, 1, "What comes out when Progress is 1.", { label: ends.toHigh }),
 };
 
 function remap({ progress, toLow, toHigh }: Values<typeof inputs>) {
@@ -28,8 +29,7 @@ export default node({
     <path d="M5.5 3.5h7M2.5 14.5h13M5.5 3.5L2.5 14.5M12.5 3.5l3 11"/>
   </svg>`,
   inputs,
-  outputs: facts => ({ result: output(kindOf(facts, keysOf(ends)), "The value between the two ends.") }),
-  labels: { inputs: ends },
+  outputs: () => ({ result: output(kindOf(keysOf(ends), ["progress"]), "The value between the two ends.") }),
   execute: ({ inputs }) => ({ result: remap(inputs) }),
   display(context) {
     const progress = context.ports.progress.value, result = context.outputs.result;

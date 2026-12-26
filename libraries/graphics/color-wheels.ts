@@ -1,4 +1,5 @@
-import { color, filled, gp, input, instruments, keysOf, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
+import { color, gp, input, instruments, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
+import { filled, keysOf } from "@gemma/core/internal.ts";
 import { pass } from "./shading.ts";
 
 const code = `input image: texture;
@@ -22,13 +23,13 @@ fn draw(at: vec2f) -> vec4f {
 
 const parts = { shadows: "Shadows", middle: "Middle", highlights: "Highlights" }, keys = keysOf(parts);
 type Key = keyof typeof parts;
-const levelOf = <K extends Key>(key: K) => `${key}Level` as const, levels = keys.map(levelOf), bright = (n: number) => Math.max(-1, Math.min(1, n));
+const levelOf = <K extends Key>(key: K) => `${key}Level` as const, levels = keys.map(levelOf);
 const dial = instruments.smallDial, rail = 146, field = 32, board = dial.side - field;
 const neutral: Vector3 = [1, 1, 1];
 const tinted = (tone: string) => input(color(), neutral, `The color to tint the ${tone} parts with.`);
-const brighter = (tone: string) => input(number(), 0, `How much brighter the ${tone} parts get, from -1 to 1.`);
+const brighter = (tone: string) => input(number({ min: -1, max: 1, unit: "%" }), 0, `How much brighter the ${tone} parts get, from -1 to 1.`, { label: "Brightness" });
 
-const slider = (level: number | null, wired: boolean) => instruments.slider(level === null ? 0.5 : (bright(level) + 1) / 2, (draw, ...room) => draw.rect(...room, { fill: gp.linear("#000000", "#ffffff", 90) }), { width: rail, wired, middle: 0.5 });
+const slider = (level: number | null, wired: boolean) => instruments.slider(level === null ? 0.5 : (level + 1) / 2, (draw, ...room) => draw.rect(...room, { fill: gp.linear("#000000", "#ffffff", 90) }), { width: rail, wired, middle: 0.5 });
 
 export default node({
   name: "Color Wheels",
@@ -41,16 +42,18 @@ export default node({
   types: {} as { data: { turn: { readonly key: Key }; slide: { readonly key: typeof levels[number] } } },
   inputs: {
     image: input(texture(), null, "The picture to change."),
-    shadows: tinted("dark"), shadowsLevel: brighter("dark"),
-    middle: tinted("middle"), middleLevel: brighter("middle"),
-    highlights: tinted("bright"), highlightsLevel: brighter("bright"),
+    shadows: tinted("dark"),
+    shadowsLevel: brighter("dark"),
+    middle: tinted("middle"),
+    middleLevel: brighter("middle"),
+    highlights: tinted("bright"),
+    highlightsLevel: brighter("bright"),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  labels: { inputs: Object.fromEntries(levels.map(key => [key, "Brightness"])) },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { image, ...given } = inputs;
-    return pass(code, { image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => bright(given[key])) });
+    return pass(code, { image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => given[key]) });
   },
   actions: {
     turn(event) {
@@ -73,7 +76,7 @@ export default node({
           instruments.mount(ui.fixed(dial.side, dial.side, wheel.cursor("crosshair").onDrag(!locked && ui.action("turn", { key }))), { [key]: 30, [level]: dial.side - field / 2 }),
           ui.column([
             ui.fixed(rail, board, gp.div().relative().size(rail, board).child(word).child(strip)),
-            ui.number(level, { format: "percentage", min: -1, max: 1, width: rail, height: field }),
+            ui.number(level, { width: rail, height: field }),
           ], { gap: "joined" }),
         ], { gap: "tight" });
       }),

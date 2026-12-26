@@ -1,11 +1,11 @@
-import { input, instruments, number, ui } from "@gemma/core";
+import { input, instruments, number, ui, setting, string } from "@gemma/core";
 
 export default {
   name: "Turn Knob",
   description: "Turn knob 21 of a synthesizer",
   accent: "#ffb45c",
   drives: true,
-  config: { device: "" },
+  settings: { device: setting(string(), "") },
   inputs: { value: input(number(), 0, "How far it is turned, from 0 to 1.") },
   execute({ inputs: { value }, config: { device }, drive }) {
     if (device && value !== null) drive(`Knob 21 to ${device}`, value);

@@ -108,7 +108,7 @@ Every run goes a piece of the way, from the last value toward the target. How lo
 
 Lets a node run on every [tick](time.md#ticks), also when nothing changes.
 
-It is for a node that makes its next value out of the last one, such as something that follows, falls or swings. So it often stands together with `remembers`. A node that only needs the time asks for [`now()`](time.md#now) and runs on every tick without it.
+It is for a node that makes its next value out of the last one, such as something that follows, falls or swings. So it often stands together with `remembers`. A node that only needs the time asks for [`performance.now()`](time.md#performance-now) and runs on every tick without it.
 
 With `everyTick: true`, `execute` also gets the six things that follow here.
 

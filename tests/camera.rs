@@ -1,4 +1,4 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, refused, wire, wired};
 use crate::hand::Hand;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -9,7 +9,7 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     engine.register(kind, library_node(kind)).await.unwrap();
     let points = "export default {
-        config: { value: [] }, validate: { value: array(vector(3)) },
+        settings: { value: setting(array(vector(3)), []) },
         outputs: { value: array(vector(3)), first: vector(3) },
         execute: ({ config: { value } }) => ({ value, first: value[0] ?? null }),
     }";
@@ -19,8 +19,9 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let view = format!(
         "import {{ cameraShape, createCamera, lensShape, optics, stand }} from '{ROOT}/libraries/scene/view.ts';
         export default {{
-            inputs: {{ lens: input(lensShape, null, '', {{ role: 'optional' }}) }},
-            config: {{ ...stand, ...optics, projection: 'Perspective' }}, outputs: {{ camera: cameraShape }},
+            inputs: {{ lens: input(optional(lensShape), null, '') }},
+            settings: Object.fromEntries(Object.entries({{ ...stand, ...optics, projection: 'Perspective' }}).map(([name, value]) => [name, setting(any(), value)])),
+            outputs: {{ camera: cameraShape }},
             execute({{ inputs, connected, config }}) {{
                 const lens = connected.includes('lens') ? inputs.lens : config;
                 return {{ camera: createCamera({{ ...stand, up: [0, 1, 0], ...config, ...lens, lens: lens.projection }}) }};
@@ -213,10 +214,9 @@ async fn a_view_without_a_roll_or_a_direction_is_still_defined() {
         assert!(close(&axes(&view), &expected), "{config}: {}", axes(&view));
     }
     let on_target = json!({"position":[1,2,3],"target":[1,2,3]});
-    let refused = engine.execute("camera", &values(on_target), &Values::new());
-    assert!(refused.unwrap_err().to_string().contains("the same point"));
-    let square = engine.resolve("camera", &values(json!({"square":0})));
-    assert!(square.is_err());
+    let same = engine.execute("camera", &values(on_target), &Values::new());
+    assert!(same.unwrap_err().to_string().contains("the same point"));
+    assert_ne!(refused(&mut engine, "camera", &json!({"square": 0})), "");
 }
 
 #[tokio::test]

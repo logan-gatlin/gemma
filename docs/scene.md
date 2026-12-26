@@ -59,18 +59,6 @@ Without `box` and `closed`, the nodes that need them go through all corners to f
 
 A finished mesh says how many corners it has: `mesh.vertices`. [`readBuffer(mesh, "position")`](pictures.md#readbuffer-value-name) gives its numbers.
 
-### vectors
-
-Functions that calculate with directions and places, written as lists of numbers.
-
-- `vectors.plus(a, b)` adds. `vectors.plus(a, b, 0.5)` adds half of `b`.
-- `vectors.minus(a, b)` gives the way from `b` to `a`.
-- `vectors.times(a, 2)` makes it twice as long.
-- `vectors.mix(a, b, 0.5)` gives the point halfway between.
-- `vectors.dot(a, b)` says how much two directions agree.
-- `vectors.cross(a, b)` gives the direction that stands upright on both.
-- `vectors.unit(a)` makes it as long as 1, or gives `null` when it has no length.
-
 ## Many dots
 
 ```graph

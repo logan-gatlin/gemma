@@ -123,11 +123,11 @@ class Element implements Box {
     this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
-  edit(binding: string, { path, below, next, previous, action, text, ...rules }: Edit = {}) {
-    const to = (path?: Path) => path && writePath(path);
+  edit(binding: string, { path, below, next, previous, action, text, ...own }: Edit = {}) {
+    const to = (path?: Path) => path && writePath(path), ruled = Object.keys(given(own)).length || text === undefined && !action && numeric(named(binding), path);
     this.data.edit = given({
-      binding: named(binding), path: to(path), below: to(below), next: to(next), previous: to(previous), action, text,
-      rules: Object.keys(given(rules)).length ? numberRules(rules) : undefined,
+      binding, path: to(path), below: to(below), next: to(next), previous: to(previous), action, text,
+      rules: ruled ? rulesOf(named(binding), { path, ...own }) : undefined,
     });
     return this;
   }
@@ -315,10 +315,10 @@ class Drawing implements Paper {
 }
 
 const world = (name: string): unknown => Reflect.get(globalThis, Symbol.for("gemma." + name));
-const core = () => world("core") as Core, media = () => world("media") as Media;
+const media = () => world("media") as Media;
 
 function tinted(numbers: ArrayLike<number>, step: number) {
-  const { display } = core().light, out = new Uint8Array(4 * numbers.length / step);
+  const { display } = media().light, out = new Uint8Array(4 * numbers.length / step);
   const length = (i: number) => step === 2 ? Math.hypot(numbers[i], numbers[i + 1]) : Math.abs(numbers[i]);
   let most = 1;
   for (let i = 0; i < numbers.length; i += step) if (length(i) > most && length(i) < Infinity) most = length(i);

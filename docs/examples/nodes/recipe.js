@@ -1,12 +1,10 @@
-import { array, input, instruments, integer, number, output, string, ui } from "@gemma/core";
+import { array, input, instruments, number, output, string, ui, setting } from "@gemma/core";
 
 export default {
   name: "Recipe",
   description: "Shows a list of texts one at a time",
   accent: "#f0a35e",
-  config: { step: 0 },
-  validate: { step: integer({ min: 0 }) },
-  view: ["step"],
+  settings: { step: setting(number({ min: 0, step: 1 }), 0) },
   inputs: { steps: input(array(string()), null, "What to do, one text for every step.") },
   outputs: { count: output(number(), "How many steps there are.") },
   execute({ inputs: { steps } }) {

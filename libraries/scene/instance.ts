@@ -1,9 +1,10 @@
-import { array, choice, input, instruments, literal, mesh, node, output, plural, ui, union, vector } from "@gemma/core";
+import { array, choice, input, instruments, literal, mesh, node, output, ui, union, vector, setting, typeOf, type Vector3 } from "@gemma/core";
+import { plural } from "@gemma/core/internal.ts";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, geometryOf, holds, isMesh, type Geometry, type Solid } from "./copies.ts";
 import { flatScreen, solidScreen } from "./copies-screen.ts";
 import { markerFor } from "./marker.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { isFrames, placesOf, spotsShape, withoutGaps, type Frames, type Places } from "./places.ts";
 import { portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
@@ -11,7 +12,7 @@ import { linesShape, objectShape, placement } from "./shapes.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
 
 type Original = Drawing | Solid | readonly (Solid | null)[];
-const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
+const sampleGrid = Array.from({ length: 9 }, (_, i): Vector3 => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
 
 const spotsOf = (places: Places | Frames) => isFrames(places) ? placesOf(places.filter(place => place !== null).map(({ origin }) => origin)) : withoutGaps(places);
 const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), places, "Origin").copies;
@@ -25,6 +26,8 @@ function kindOf(value: Original) {
   return [isMesh(value) ? "Mesh" : "links" in value ? "Lines" : plural(things.length, "object"), ...counts.map(([n, word]) => plural(n, word))].join(", ");
 }
 
+const original = union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null))));
+
 export default node({
   name: "Instance",
   description: "Copy a drawing, a mesh, lines or objects to every place or transform of a list",
@@ -33,14 +36,12 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <rect x="2" y="9.5" width="4" height="6" fill="currentColor"/><rect x="7" y="6" width="4" height="9.5"/><rect x="12" y="2.5" width="4" height="13"/>
   </svg>`,
+  settings: { held: setting(choice(...holds), "Origin"), view: viewSetting },
   inputs: {
-    original: input(union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(union(objectShape, literal(null)))), null, "The thing to copy."),
+    original: input(original, null, "The thing to copy."),
     places: input(union(spotsShape, array(union(placement, literal(null)))), null, "Where the copies go, one at each place."),
   },
-  config: { held: "Origin", view: home },
-  view: ["view"],
-  validate: { held: choice(...holds), view: angles },
-  outputs: ({ shapes }) => ({ copies: output(copiesOf(shapes.original), "All copies together.") }),
+  outputs: () => ({ copies: output(copiesOf(typeOf<typeof original>("original") ?? original), "All copies together.") }),
   execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
   preview({ inputs: { original, places }, outputs, config: { held, view }, connected }) {
     const shown = !connected.length ? copied(previewBox(), sampleGrid, held).copies : outputs.copies ?? original ?? (places && marked(places));
@@ -56,7 +57,7 @@ export default node({
       ui.ports(ui.readout(places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"))), { input: "places" }),
       ui.ports(flat ? flatScreen(!drawn ? {} : places ? instruments.attempt(() => copied(drawn, places, held)) : { copies: drawn, extent: boxOf(drawn) })
         : solidScreen(preview, { veiled, error }), { output: "copies" }),
-      ui.select("held", { options: holds, label: "Held at" }),
+      ui.select("held", { label: "Held at" }),
     ])];
   },
 });

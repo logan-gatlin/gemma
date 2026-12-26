@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, ui, type Named, type Vector2 } from "@gemma/core";
+import { gp, instruments, ui, type Named, type Vector2 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import type { Keys, Shape } from "./keys.ts";
 
 export const width = 364, height = 188;

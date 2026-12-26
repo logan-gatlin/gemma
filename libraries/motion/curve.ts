@@ -1,4 +1,5 @@
-import { clamp, input, integer, node, number, output, ui, type Vector2 } from "@gemma/core";
+import { input, node, number, output, ui, type Vector2, setting } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import * as board from "./curve-board.ts";
 import { keypad } from "./keypad.ts";
 import * as curve from "./keys.ts";
@@ -46,22 +47,15 @@ export default node({
     <path d="M2.7 11.7h3.4v3.4H2.7ZM11.9 2.9h3.4v3.4h-3.4Z" fill="currentColor" stroke="none"/>
   </svg>`,
   types: {} as { data: { nudge: curve.Way; shape: curve.Form } },
-  config: {
-    keys: [
-      { at: 0, value: 0, shape: "Bezier" },
-      { at: 1, value: 1, shape: "Bezier" },
-    ] as curve.Keys,
-    selected: 1,
+  settings: {
+    keys: setting(curve.kind, [{ at: 0, value: 0, shape: "Bezier" }, { at: 1, value: 1, shape: "Bezier" }], "", { check(keys) {
+      const reason = curve.flaw(keys);
+      if (reason) throw reason;
+    } }),
+    selected: setting(number({ min: 0, step: 1 }), 1),
   },
   inputs: { progress: input(number(), null, "Where along the curve to read, from 0 to 1.") },
   outputs: { value: output(number(), "How high the curve is there.") },
-  validate: {
-    keys(keys: curve.Keys) {
-      const reason = curve.flaw(keys);
-      if (reason) throw reason;
-    },
-    selected: integer({ min: 0 }),
-  },
   execute({ inputs: { progress }, config: { keys } }) {
     return { value: progress === null ? null : curve.sample(keys, progress) };
   },
@@ -107,7 +101,7 @@ export default node({
         board.foot(),
       ], { gap: "joined" }),
       ui.row([
-        ui.number("selected", { format: "integer", min: 0, max: keys.length - 1, label: "Point" }),
+        ui.number("selected", { min: 0, max: keys.length - 1, label: "Point" }),
         ui.number("keys", { path: [selected, "at"], label: "X", min: from, max: to, step: 0.01 }),
         ui.number("keys", { path: [selected, "value"], label: "Y", min: curve.low, max: curve.high, step: 0.01 }),
       ], { gap: "joined" }),

@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, ui, vectors, type Hand, type Tools, type Vector2 } from "@gemma/core";
+import { gp, instruments, ui, type Hand, type Tools, type Vector2 } from "@gemma/core";
+import { clamp, vectors } from "@gemma/core/internal.ts";
 import { arrow, steady, type Scaled } from "@gemma/graphics/board.ts";
 import { coordinates, free, needed, shrink, snap, tag, windowHeight } from "./table.ts";
 

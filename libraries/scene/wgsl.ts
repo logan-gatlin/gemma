@@ -1,4 +1,4 @@
-import { light } from "@gemma/core";
+import { light } from "@gemma/core/internal.ts";
 import { lighting, shadowing, shares, stages, steep } from "./lighting.ts";
 import { breadth } from "./dots.ts";
 import { bumping } from "./bumps.ts";

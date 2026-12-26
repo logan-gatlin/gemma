@@ -1,4 +1,5 @@
-import { memo, transforms, type Mesh, type Transform } from "@gemma/core";
+import { transforms, type Mesh, type Transform } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { bounds, dash, layersOf, outline } from "@gemma/graphics";
 import { columnOf, computeColumns, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { luck } from "./chance.ts";

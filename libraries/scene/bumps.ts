@@ -1,4 +1,5 @@
-import { light, memo, type Picture } from "@gemma/core";
+import type { Picture } from "@gemma/core";
+import { light, memo } from "@gemma/core/internal.ts";
 import { alike, compute, holdsNumbers, toneOf } from "@gemma/graphics/pass.ts";
 
 type Slot = Picture | typeof empty;

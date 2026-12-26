@@ -16,7 +16,7 @@ use std::{
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
-        config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
+        settings: { color: setting(any(), [0, 0, 0, 1]), size: setting(array(number()), [4, 2]) }, outputs: { image: texture() },
         execute: ({ config }) => pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, config),
     };";
 const SUM: &str = "
@@ -30,7 +30,7 @@ const SUM: &str = "
 const SCALE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
-        config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
+        settings: { factor: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: ({ config, inputs }) => pass(`input image: texture;
             input factor: f32;
             fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...inputs, ...config }),
@@ -67,7 +67,7 @@ const KINDS: &str = "
             const white = createTexture({ width: 19, height: 1 }, new Uint8Array(76).fill(255)), read = image => [...readBuffer(image, 'rgba16f')].filter((_, i) => i % 4 === 0);
             const pair = createTexture({ width: 1, height: 1, format: 'rg32f' }, [3, 4]);
             const inputs = {
-                factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: null, white,
+                factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: undefined, white,
                 held: 9, drift: [0, 9], shut: null, pair, gaps: [null, [7, 8]],
             };
             const { image, passed } = pass(code, inputs), seen = [...read(image), read(passed)[0]];
@@ -81,7 +81,7 @@ const KINDS: &str = "
     };";
 const GRAY: &str = "
     export default {
-        config: { format: 'r8', level: 0 }, outputs: { image: texture() },
+        settings: { format: setting(string(), 'r8'), level: setting(number(), 0) }, outputs: { image: texture() },
         execute: ({ config: { format, level } }) => ({
             image: createTexture({ width: 4, height: 2, format }, Array(format === 'rgba16f' ? 32 : 8).fill(level)),
         }),
@@ -118,7 +118,7 @@ const TRAIL: &str = "
         },
     };";
 const STAGE: &str = "
-    import { transforms } from '@gemma/core';
+    import { transforms, vector } from '@gemma/core';
     import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
     import { createCamera } from 'ROOT/libraries/scene/view.ts';
     const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
@@ -154,7 +154,7 @@ const VIEW: &str = "
     const swapped = image => pass(`input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }`, { image }).image;
     const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
     export default {
-        config: { swaps: false }, inputs: { image: texture() }, outputs: { image: texture() },
+        settings: { swaps: setting(boolean(), false) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: ({ config: { swaps }, inputs: { image } }) => ({ image: image && swaps ? swapped(image) : image }),
         display: ({ ports, outputs }) => ['in ' + text(ports.image.value), 'out ' + text(outputs.image)].map(line => ui.field(gp.text(line))),
     };";
@@ -192,7 +192,7 @@ const TURNS: &str = "
     budget.card = 40 * 1024 * 1024;
     const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }`;
     export default {
-        config: { times: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
+        settings: { times: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: ({ config: { times }, inputs }) => ({ image: Array(times).fill().reduce(image => pass(code, { image }).image, inputs.image) }),
         display: ({ outputs: { image } }) => [ui.field(gp.text(image && (mediaError(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
     };";

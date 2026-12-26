@@ -1,12 +1,14 @@
-import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, node, output, ui, union, variadic, withGaps, type Align, type Good, type Kind, type Tools } from "@gemma/core";
+import { any, array, gp, instruments, node, output, ui, union, withGaps, type Align, type Good, type Kind, type Tools, input, optional, typeOf } from "@gemma/core";
+import { inWords, isList, itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { common, jackets } from "./lists.ts";
 
 const width = 212, pitch = instruments.jack, strip = 46;
 const flat = (shape: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const reach = (shape: Kind) => isList(itemOf(shape)) ? "*" : lengthOf(shape);
-function laid(list: readonly unknown[] | null, shape: Kind) {
+const reach = (shape: Kind) => isList(itemOf(shape)) ? undefined : lengthOf(shape);
+const rows = (): readonly (Kind | undefined)[] => Object.values(typeOf("list") ?? {});
+function laid(list: readonly unknown[] | null | undefined, shape: Kind = any()) {
   const size = reach(shape);
-  if (!list) return size === "*" ? null : Array<unknown>(size).fill(null);
+  if (!list) return size === undefined ? null : Array<unknown>(size).fill(null);
   return isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
 }
 
@@ -72,18 +74,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 5.5h5.4v7H1.8zM10.8 5.5h5.4v7h-5.4zM7.2 9h3.6"/>
   </svg>`,
-  inputs: { list: variadic(array(any()), null, "A list to join on, in order from the top.") },
-  outputs({ shapes, names, connected }) {
-    const wired = shapes.list.map((shape, i) => connected.includes(names.list[i]) ? shape : undefined);
-    const type = common(wired.map(shape => shape && flat(shape)), (a, b) => a.at === b.at
+  inputs: { list: () => input(optional(array(any())), null, "A list to join on, in order from the top.") },
+  outputs() {
+    const wired = rows(), type = common(wired.map(type => type && flat(type)), (a, b) => a.at === b.at
       ? `List ${b.at + 1} holds ${inWords(a.type, "many")} and ${inWords(b.type, "many")}`
       : `List ${b.at + 1} holds ${inWords(b.type, "many")}, but list ${a.at + 1} holds ${inWords(a.type, "many")}`);
-    const lengths = wired.filter(shape => shape !== undefined).map(reach);
-    const total = lengths.length ? lengths.reduce((a, b) => a === "*" || b === "*" ? "*" : a + b) : "*";
+    const lengths = wired.filter(type => type !== undefined).map(reach);
+    const total = lengths.length ? lengths.reduce<number | undefined>((a, b) => a === undefined || b === undefined ? undefined : a + b, 0) : undefined;
     return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
   },
-  execute({ inputs, shapes }) {
-    const lists = inputs.list.map((list, i) => laid(list, shapes.list[i])).filter(list => list !== null);
+  execute({ inputs }) {
+    const types = rows(), lists = inputs.list.map((list, i) => laid(list, types[i])).filter(list => list !== null);
     return lists.length ? { chain: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {

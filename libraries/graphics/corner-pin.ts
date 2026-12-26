@@ -1,4 +1,5 @@
-import { array, gp, input, instruments, integer, node, output, texture, ui, vector, vectors, type Picture, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { array, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Size, type Vector2, type Vector3, setting, number } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { clip, pin } from "./board.ts";
 import { copies, layered, scaled } from "./resample.ts";
 import { pass } from "./shading.ts";
@@ -71,15 +72,13 @@ export default node({
     <path d="M3 5 15 2.8V15.2L3 12Z" fill="currentColor" fill-opacity=".3"/>
     <circle cx="3" cy="5" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="2.8" r="1.7" fill="currentColor" stroke="none"/><circle cx="15" cy="15.2" r="1.7" fill="currentColor" stroke="none"/><circle cx="3" cy="12" r="1.7" fill="currentColor" stroke="none"/>
   </svg>`,
+  settings: { selected: setting(number({ min: 0, max: 3, step: 1 }), 0) },
   inputs: {
     image: input(texture(), null, "The picture to pull into place."),
-    corners: input(array(vector(2)), [], "Where the four corners go, in pixels right of and above the middle."),
+    corners: input(array(vector(2, { unit: "px" })), [], "Where the four corners go, in pixels right of and above the middle."),
   },
   outputs: { image: output(texture(), "The pulled picture.") },
   types: {} as { data: { pull: { readonly i: number } } },
-  config: { selected: 0 },
-  view: ["selected"],
-  validate: { selected: integer({ min: 0, max: 3 }) },
   execute({ inputs: { image, corners } }) {
     if (!image || !corners) return null;
     const points = cornersOf(corners, image.texture);
@@ -128,7 +127,7 @@ export default node({
     });
     return [
       ui.ports(panel, { input: "image", output: "image" }),
-      ui.vector("corners", ["X", "Y"], { path: [selected], from: points?.[selected], action: "place", step: 1, unit: "px" }),
+      ui.vector("corners", ["X", "Y"], { path: [selected], from: points?.[selected], action: "place", step: 1 }),
     ];
   },
 });

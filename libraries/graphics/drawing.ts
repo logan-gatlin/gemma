@@ -1,4 +1,5 @@
-import { array, choice, clamp, memo, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { array, choice, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { clamp, memo } from "@gemma/core/internal.ts";
 import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
 import { finer, type Stop } from "./stops.ts";
 import { dash, outline, penOf } from "./stroke.ts";
@@ -77,7 +78,7 @@ function placed({ path, at }: Part) {
   const { contours } = mappedPath(path, at);
   return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
 }
-export const stacked = <T>(lists: readonly (readonly (T | null)[] | null)[]) => lists.flatMap(list => list ?? []).filter(item => item !== null);
+export const stacked = <T>(lists: readonly (readonly (T | null)[] | null | undefined)[]) => lists.flatMap(list => list ?? []).filter(item => item !== null);
 export const gathered = (path: Layer["path"]): Path => isPath(path) ? path : { contours: path.flatMap(placed) };
 const onePath = (path: Layer["path"]): Path => isPath(path) ? path : { contours: path.flatMap(({ path, at }) => mappedPath(path, at).contours) };
 export const layerOf = (layer: Layer) => ({ path: onePath(layer.path), ...lookOf(layer) });

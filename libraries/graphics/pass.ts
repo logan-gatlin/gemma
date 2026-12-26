@@ -1,4 +1,5 @@
-import { light, type Fields, type Format, type Kind, type Mesh, type Picture, type Points, type Samples, type Size, type Table } from "@gemma/core";
+import type { Fields, Format, Kind, Mesh, Picture, Points, Samples, Size, Table } from "@gemma/core";
+import { light } from "@gemma/core/internal.ts";
 import { corner } from "./corner.ts";
 import type { Meshing } from "./mesh-worker.ts";
 import { planOf, type Plan } from "./plan.ts";

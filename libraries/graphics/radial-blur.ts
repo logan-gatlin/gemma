@@ -1,4 +1,5 @@
-import { filled, gp, input, instruments, node, number, output, texture, ui, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, texture, ui, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { heads, polar } from "./ring.ts";
 import { smearer } from "./smear.ts";
@@ -18,7 +19,7 @@ const face = { width: 266, height: 166 }, rest = 44, frameOf = ({ texture }: Pic
 function stage(image: Picture, position: Vector2, spin: number, zoom: number) {
   const middle = gp.within(frameOf(image).at(position), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
   const at = (angle: number, reach: number): Vector2 => [middle[0] + side * reach * cos(angle), middle[1] - side * reach * sin(angle)];
-  const long = rest * (1 + max(0, zoom)), angle = spin / degrees;
+  const long = rest * (1 + zoom), angle = spin / degrees;
   return { middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
 }
 
@@ -32,14 +33,14 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to smear."),
-    position: input(vector(2), [0, 0], "The point it smears around, in pixels right of and above the middle."),
-    spin: input(number(), 15, "How far it turns while it smears, in degrees."),
-    zoom: input(number(), 0, "How far it grows while it smears."),
+    position: input(vector(2, { unit: "px" }), [0, 0], "The point it smears around, in pixels right of and above the middle."),
+    spin: input(number({ unit: "°" }), 15, "How far it turns while it smears, in degrees."),
+    zoom: input(number({ min: 0, unit: "%" }), 0, "How far it grows while it smears."),
   },
   outputs: { image: output(texture(), "The smeared picture.") },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
-    const { image, position, spin, zoom } = inputs, { width, height } = image.texture, angle = spin / degrees, grown = log(1 + max(0, zoom));
+    const { image, position, spin, zoom } = inputs, { width, height } = image.texture, angle = spin / degrees, grown = log(1 + zoom);
     const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },
@@ -77,9 +78,9 @@ export default node({
     } : {};
     return [
       ui.ports(instruments.picturePanel(outputs.image, { ...face, ...handle }), { input: "image", output: "image" }),
-      ui.vector("position", ["X", "Y"], { unit: "px", step: 1 }),
-      ui.number("spin", { unit: "°", step: 1 }),
-      ui.number("zoom", { format: "percentage", min: 0 }),
+      ui.vector("position", ["X", "Y"], { step: 1 }),
+      ui.number("spin", { step: 1 }),
+      ui.number("zoom"),
     ];
   },
 });

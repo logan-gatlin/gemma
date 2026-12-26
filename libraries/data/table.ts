@@ -1,4 +1,5 @@
-import { any, array, clamp, gp, instruments, integer, memo, node, output, struct, ui, type Vector4 } from "@gemma/core";
+import { any, array, gp, instruments, node, output, struct, ui, type Vector4, setting, string, number } from "@gemma/core";
+import { clamp, memo } from "@gemma/core/internal.ts";
 import { blockOf, clear, columnsOf, kindOf, recordsOf, typeOf, type Cell } from "./formats.ts";
 
 const width = 440, gutter = 48, side = 26, head = 28, pitch = 24, rows = 8, most = 4, bar = 14, room = 10_000;
@@ -8,7 +9,6 @@ interface Sheet { readonly names: readonly string[]; readonly rows: readonly (re
 interface View { readonly table: Sheet; readonly top: number; readonly left: number }
 interface Column { readonly kind: Cell; readonly side?: "Right" | "Center"; readonly gaps: boolean; readonly wanted?: Cell; readonly empty?: boolean; readonly loose?: boolean }
 
-const isTexts = (list: unknown) => Array.isArray(list) && list.every(text => typeof text === "string");
 const sides: { readonly [K in Cell]?: Column["side"] } = { number: "Right", comma: "Right", truth: "Center" };
 
 const reads = (words: string) => {
@@ -40,15 +40,12 @@ function place({ table: { names, rows: lines }, top, left }: View) {
 export default node({
   name: "Table",
   types: {} as { data: { mix: { at: [number, number]; part: string }; row: number; move: number; column: number; down: number; across: number } },
-  config: { table: { names: ["Name", "Value"], rows: [] } as Sheet, top: 0, left: 0 },
-  view: ["top", "left"],
-  validate: {
-    table(table: Sheet) {
-      if (!isTexts(table?.names) || !table.names.length || !Array.isArray(table.rows) || !table.rows.every(isTexts)) throw "A table needs names for its columns and rows of texts";
-    },
-    top: integer({ min: 0 }), left: integer({ min: 0 }),
+  settings: {
+    table: setting(struct({ names: array(string()), rows: array(array(string())) }), { names: ["Name", "Value"], rows: [] } as Sheet, "", { check(table: Sheet) { if (!table.names.length) throw "A table needs a name for a column"; } }),
+    top: setting(number({ min: 0, step: 1 }), 0),
+    left: setting(number({ min: 0, step: 1 }), 0),
   },
-  outputs({ config: { table } }) {
+  outputs({ table }) {
     const titles = columnsOf(table.names);
     const record = struct(Object.fromEntries(columnsIn(table).map(({ kind, gaps, loose }, k) => [titles[k], loose ? any() : typeOf(kind, gaps)])));
     return { data: output(array(record), "One record for each row, with the columns as names.") };

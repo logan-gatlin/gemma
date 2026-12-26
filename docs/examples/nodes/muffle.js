@@ -6,7 +6,7 @@ export default {
   accent: "#f0a35e",
   inputs: {
     sound: input(sound(), null, "The sound to muffle."),
-    cut: input(number(), 400, "Everything above this pitch gets quieter, in hertz."),
+    cut: input(number({ unit: "Hz" }), 400, "Everything above this pitch gets quieter, in hertz."),
   },
   outputs: { sound: output(sound(), "The muffled sound.") },
   execute({ inputs: { sound, cut } }) {
@@ -17,7 +17,7 @@ export default {
     return { sound: muffled };
   },
   display(context) {
-    const knob = instruments.encoder(context, "cut", { min: 50, max: 4000, unit: "Hz" });
+    const knob = instruments.encoder(context, "cut", { min: 50, max: 4000 });
     return [ui.ports(knob, { input: "cut", output: "sound" })];
   },
 };

@@ -12,7 +12,7 @@ export default {
     if (from === null || to === null) return null;
     return { distance: Math.hypot(to[0] - from[0], to[1] - from[1]) };
   },
-  display: [
+  display: () => [
     ui.vector("from", ["X", "Y"], { step: 1 }),
     ui.vector("to", ["X", "Y"], { step: 1 }),
     ui.readout({ output: "distance" }),

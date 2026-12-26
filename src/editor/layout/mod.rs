@@ -145,7 +145,7 @@ impl Measure<'_> {
 }
 
 pub(super) fn piece(spec: &gemma::Interface, widget: &Widget, room: f32) -> WidgetLayout {
-    let inputs = spec.inputs.len() + spec.variadic.len();
+    let inputs = spec.inputs.len() + spec.groups.len();
     let feet = [inputs, spec.outputs.len()].map(|count| vec![0.; count]);
     let measure = Measure { spec, feet: &feet };
     let mut item = measure.widget(widget);
@@ -178,9 +178,15 @@ impl CardLayout {
         title: &str,
         width: &'a dyn Fn(&str, Type) -> Pixels,
     ) -> Self {
-        let legends = legends(spec, None, width);
+        let mut legends = legends(spec, None, width);
         let feet = feet(&legends);
-        let ports = PortLayout::new(0., feet.clone());
+        let names = spec.inputs.keys().enumerate();
+        let absent = names.filter(|(_, name)| {
+            spec.vacant.contains(*name) && !widgets.iter().any(|widget| widget.holds(name))
+        });
+        let absent: Vec<_> = absent.map(|(index, _)| index).collect();
+        legends.retain(|legend| !legend.input || !absent.contains(&legend.index));
+        let ports = PortLayout::new(0., feet.clone()).without(absent);
         let measure = Measure { spec, feet: &feet };
         let mut group = measure.group(widgets, Flow::Column, Packing::default());
         let title_width = width(title, Type::Title).min(px(MAX_TITLE));
@@ -305,7 +311,7 @@ mod tests {
         ];
         let signals = names
             .iter()
-            .map(|k| (k.to_string(), json!("number")))
+            .map(|k| (k.to_string(), json!({"type":"number"})))
             .collect::<serde_json::Map<_, _>>();
         for input in [true, false] {
             let mut spec: gemma::Interface = serde_json::from_value(json!({
@@ -346,10 +352,10 @@ mod tests {
     #[test]
     fn one_loose_socket_does_not_break_a_dense_bank_of_mounted_sockets() {
         let inputs = (0..13)
-            .map(|i| (format!("in{i}"), json!("number")))
+            .map(|i| (format!("in{i}"), json!({"type":"number"})))
             .collect::<serde_json::Map<_, _>>();
         let spec: gemma::Interface = serde_json::from_value(json!({
-            "config":{}, "inputs":inputs, "outputs":{"out":"number"},
+            "config":{}, "inputs":inputs, "outputs":{"out":{"type":"number"}},
         }))
         .unwrap();
         let widgets: Vec<Widget> = (0..12)
@@ -376,7 +382,7 @@ mod tests {
     #[test]
     fn stacked_surface_anchors_do_not_add_spare_rows_before_window_measurement() {
         let spec: gemma::Interface = serde_json::from_value(json!({
-            "config":{}, "inputs":{"a":"number","b":"number","c":"number"}, "outputs":{}
+            "config":{}, "inputs":{"a":{"type":"number"},"b":{"type":"number"},"c":{"type":"number"}}, "outputs":{}
         }))
         .unwrap();
         let widgets: Vec<Widget> = ["a", "b", "c"]
@@ -417,7 +423,7 @@ mod tests {
     #[test]
     fn stacked_signal_traces_line_up_with_their_sockets() {
         let spec: gemma::Interface = serde_json::from_value(json!({
-            "config": {}, "inputs": {"x":"boolean"}, "outputs": {"y":"boolean"}
+            "config": {}, "inputs": {"x":{"type":"boolean"}}, "outputs": {"y":{"type":"boolean"}}
         }))
         .unwrap();
         let widgets: Vec<Widget> = serde_json::from_value(json!([{
@@ -444,7 +450,7 @@ mod tests {
         for (inputs, outputs) in [(false, true), (true, false), (true, true), (false, false)] {
             let ports = |present| {
                 if present {
-                    json!({"value":"boolean"})
+                    json!({"value":{"type":"boolean"}})
                 } else {
                     json!({})
                 }

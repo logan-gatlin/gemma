@@ -1,7 +1,7 @@
 import type * as gemma from "../libraries/core/index.ts";
+import type * as internal from "../libraries/core/internal.ts";
 
 declare global {
-  type Core = typeof gemma;
   type Box = gemma.Box;
   type Color = gemma.Color;
   type Choices = gemma.Choices;
@@ -21,6 +21,7 @@ declare global {
   type Look = gemma.Look;
   type Numbers = gemma.Numbers;
   type Off = gemma.Off;
+  type Outlet = gemma.Outlet;
   type Paint = gemma.Paint;
   type Pane = gemma.Pane;
   type Paper = gemma.Drawing;
@@ -54,6 +55,10 @@ declare global {
     mediaError(picture: Picture): string | null;
     nodeError(): string | null;
     nodeWaits(): string | null;
+    kindOf(key: string): Kind | undefined;
+    plural: typeof internal.plural;
+    readonly endings: typeof internal.endings;
+    readonly light: typeof internal.light;
   }
 
   interface Travel { from: number; to: number; readonly state: unknown; readonly start: number; ms: number }

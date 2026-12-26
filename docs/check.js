@@ -16,7 +16,7 @@ const fault = (page, line, words) => faults.add(`docs/${page.slug ? page.slug + 
 
 globalThis[Symbol.for("gemma.ui")] = toolkit;
 globalThis[Symbol.for("gemma.core")] = core;
-Object.assign(globalThis[Symbol.for("gemma.media")], { card: { limits: {} }, columnOf: () => [] });
+Object.assign(globalThis[Symbol.for("gemma.media")], { card: { limits: {} }, columnOf: () => [], typeOf: () => undefined });
 globalThis[Symbol.for("gemma.connect")] = () => ({});
 plugin({
   name: "gemma",
@@ -87,9 +87,9 @@ table("faces", shown, "what display gets:");
 const given = cells("execute").flatMap(row => coded(row.flat()));
 for (const name of abilities) if (!given.includes(name)) fault("execute.md", 0, "leaves out what execute gets: " + name);
 
-const objects = { ui, gp, instruments, transforms: core.transforms, vectors: core.vectors, draw: Object.fromEntries(drawn.draw.map(name => [name, 1])) };
+const objects = { ui, gp, instruments, transforms: core.transforms, draw: Object.fromEntries(drawn.draw.map(name => [name, 1])) };
 function names(page, line, code) {
-  for (const [, object, name] of code.matchAll(/(?<![\w.$/])(ui|gp|instruments|transforms|vectors|draw)\.(\w+)/g))
+  for (const [, object, name] of code.matchAll(/(?<![\w.$/])(ui|gp|instruments|transforms|draw)\.(\w+)/g))
     if (!(name in objects[object])) fault(page, line, `${object}.${name} does not exist`);
 }
 for (const page of pages.values()) {
@@ -117,9 +117,13 @@ const nodeOf = words => {
   return existsSync(path) ? { kind: basename(words), path, own: true } : found && { kind: found.kind, path: found.file };
 };
 
-const groups = specs => Object.fromEntries(Object.entries(specs).filter(([, spec]) => Object(spec).variadic));
-const grouped = inputs => Object.fromEntries(Object.keys(groups(inputs)).map(key => [key, [key + "0"]]));
-const has = (specs, key) => key in specs || !!groupOf(groups(specs), key);
+const has = (ports, key) => key in ports || typeof groupOf(ports, key) === "function";
+const make = (ports, values) => typeof ports === "function" ? ports(values) : ports ?? {};
+const firsts = ports => Object.fromEntries(Object.entries(ports).map(([key, { value = null }]) => [key, value]));
+function declared(def, given) {
+  const settings = { ...make(def.settings, given), ...def.channel && { [def.channel]: {} } }, inputs = make(def.inputs, { ...firsts(settings), ...given });
+  return { settings, inputs, outputs: make(def.outputs, { ...firsts(inputs), ...firsts(settings), ...given }) };
+}
 
 const scenes = new Map();
 function scene(page, line, more, error) {
@@ -142,29 +146,20 @@ async function portsOf(page, line, words, options) {
   const node = nodeOf(words);
   if (!node) return void fault(page, line, "an unknown node: " + words);
   if (node.own) used.add(words + ".js");
-  const def = await load(node.path), settings = { ...def.config }, set = { config: {}, inputs: {} }, values = {};
+  const def = await load(node.path), set = { config: {}, inputs: {} }, values = {};
   for (const [key, value] of Object.entries(options)) {
     const file = fileOf(value);
     if (file && !existsSync(join(examples, file))) fault(page, line, "an unknown file: " + file);
     if (file) used.add(file);
     values[key] = file ? readFileSync(join(examples, file), "utf8").trimEnd() : value;
-    if (key in settings) settings[key] = set.config[key] = values[key];
   }
-  const shapes = {}, make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
-  const inputs = make(def.inputs);
-  for (const [key, spec] of Object.entries(inputs)) {
-    const { input, variadic, value = null } = Object(spec);
-    shapes[key] = variadic ? [variadic] : input ?? spec;
-    if (value !== null && !variadic && !(key in settings)) settings[key] = value;
-  }
-  Object.assign(settings, options);
-  const outputs = make(def.outputs, { connected: [], shapes, names: grouped(inputs) });
-  for (const [key, value] of Object.entries(options)) {
-    if (key in (def.config ?? {})) continue;
-    if (has(inputs, key)) set.inputs[key] = value;
+  const { settings, inputs, outputs } = declared(def, values);
+  for (const [key, value] of Object.entries(values)) {
+    if (key in settings) set.config[key] = value;
+    else if (has(inputs, key)) set.inputs[key] = options[key];
     else fault(page, line, `${words} has neither an input nor a setting ${key}`);
   }
-  return { ...node, ...set, values, port: def.config?.port, takes: key => has(inputs, key), gives: key => has(outputs, key), outputs: Object.keys(outputs) };
+  return { ...node, ...set, values, port: settings.port?.value, takes: key => has(inputs, key), gives: key => has(outputs, key), outputs: Object.keys(outputs) };
 }
 
 const shots = {}, troubles = JSON.parse(readFileSync(join(examples, "faults.json"), "utf8")), met = new Set();
@@ -323,11 +318,8 @@ async function saved(file, home) {
   async function meet({ kind, config }, ways) {
     const path = pathOf(kind);
     if (!path || !existsSync(path)) return void fault(page, 0, "an unknown node: " + kind);
-    const def = await load(path), own = { ...def.config, ...def.channel && { [def.channel]: null, description: "", icon: "", category: "" } }, settings = { ...own, ...config };
-    const make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
-    const into = make(def.inputs), names = grouped(into), shapes = new Proxy({}, { get: (_, key) => names[key]?.map(() => core.any()) ?? core.any() });
-    const out = make(def.outputs, { connected: ways.into, shapes, names });
-    for (const key of Object.keys(config)) if (!(key in own) && !has(into, key)) fault(page, 0, `${kind} has no setting ${key}`);
+    const def = await load(path), { settings, inputs: into, outputs: out } = declared(def, config), told = def.channel ? ["description", "icon", "category"] : [];
+    for (const key of Object.keys(config)) if (!(key in settings) && !told.includes(key) && !has(into, key)) fault(page, 0, `${kind} has no setting ${key}`);
     for (const key of ways.into) if (!has(into, key)) fault(page, 0, `${kind} has no input ${key}`);
     for (const key of ways.out) if (!has(out, key)) fault(page, 0, `${kind} has no output ${key}`);
   }
@@ -389,8 +381,8 @@ if (stage) {
   cpSync(examples, stage, { recursive: true });
   for (const name of ["package.json", "bun.lock", "libraries"]) cpSync(join(root, name), join(stage, name), { recursive: true });
   symlinkSync(join(root, "node_modules"), join(stage, "node_modules"));
-  writeFileSync(join(stage, "nodes/given.js"), `import { any } from "@gemma/core";
-export default { name: "Given", config: { value: null }, outputs: { value: any() }, execute: ({ config }) => ({ value: config.value }) };\n`);
+  writeFileSync(join(stage, "nodes/given.js"), `import { any, setting } from "@gemma/core";
+export default { name: "Given", settings: { value: setting(any(), null) }, outputs: { value: any() }, execute: ({ config }) => ({ value: config.value }) };\n`);
   for (const file of files()) if (/^(steps\/.*|repairs\/.*\/fixed)\.js$/.test(file))
     writeFileSync(join(stage, "nodes", basename(file.replace("/fixed", ""))), `export { default } from "../${file}";\n`);
   const mine = JSON.parse(readFileSync(join(examples, "nodes/shots.json"), "utf8"));

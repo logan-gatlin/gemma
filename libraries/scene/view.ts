@@ -1,4 +1,5 @@
-import { choice, number, struct, vector, vectors, type Numbers, type Size, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { choice, number, struct, vector, type Numbers, type Size, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 export type Pose = NonNullable<ReturnType<typeof aim>>;

@@ -29,10 +29,12 @@ async fn structural_connections_preserve_metadata_in_compiled_and_editor_plans()
     assert_eq!(&interfaces["b"].outputs["translated"], source);
     let serialized = serde_json::to_value(source).unwrap();
     assert_eq!(serialized["length"], 2);
+    let tags = ["A", "hot", "cold"].map(|word| json!({"type": "literal", "literal": word}));
     assert_eq!(
         serialized["items"]["fields"]["tag"],
         json!({
-            "optional":{"tuple":["string",{"union":[{"literal":"hot"},{"literal":"cold"}]}]}
+            "type": "optional",
+            "optional": {"type": "array", "length": 2, "items": {"type": "union", "union": tags}}
         })
     );
     let mut plan = engine.compile(&graph).unwrap();
@@ -48,7 +50,7 @@ async fn structural_connections_preserve_metadata_in_compiled_and_editor_plans()
     let mut open = graph.clone();
     open.connections.clear();
     live.update(&open).unwrap();
-    assert_eq!(&live.interfaces()["b"].outputs["translated"], input);
+    assert_eq!(live.interfaces()["b"].outputs["translated"], Shape::Any);
     live.refresh(&["b".into()]).unwrap();
     assert!(live.results()["b"]["translated"].is_null());
     live.update(&graph).unwrap();
@@ -62,17 +64,23 @@ async fn graph_rejects_missing_fields_even_when_the_source_would_return_null() {
         .register(
             "source",
             r#"
-      export default {config:{}, inputs:()=>({}),
-        outputs:()=>({particles:array(struct({position:vector(3)}),2)}),
+      export default {
+        outputs: () => ({particles:array(struct({position:vector(3)}),2)}),
         execute:()=>null}
     "#,
         )
         .await
         .unwrap();
-    engine.register("transform",r#"
-      export default {config:{}, inputs:()=>({points:array(struct({position:vector(3),mass:number()}))}),
-        outputs:()=>({}),execute:()=>({})}
-    "#).await.unwrap();
+    engine
+        .register(
+            "transform",
+            r#"
+      export default {inputs: () => ({ points:array(struct({position:vector(3),mass:number()})) }),
+        outputs: () => ({}),execute:()=>({})}
+    "#,
+        )
+        .await
+        .unwrap();
     assert!(matches!(
         engine.check(&pipeline()),
         Err(Error::Graph(GraphError::Mismatch { .. }))
@@ -88,7 +96,7 @@ async fn constructors_and_directional_assignability() {
             r#"
       const base = struct({p:vector()});
       const rich = struct({p:vector(2),mass:number()});
-      export default {config:{},inputs:()=>({}),outputs:()=>({
+      export default {outputs: () => ({
         base,rich, maybe:struct({p:vector(),mass:optional(number())}),
         wrong:struct({p:vector(),mass:string()}),
         required:struct({p:vector(),mass:number()}),
@@ -96,8 +104,8 @@ async fn constructors_and_directional_assignability() {
         mode:union(literal("up"),literal("down")),up:literal("up"), text:string(),
         mixed:union(string(),number()), subset:union(literal(1),literal("a")),
         n:number(), flag:boolean(), yes:literal(true), nothing:literal(null),
-        pair:tuple(string(),number()), tagged:tuple(literal("xy"),literal(7)),
-        reversed:tuple(number(),string()), two:vector(2), nums:tuple(number(),number()),
+        pair:array(union(string(),number()),2), tagged:array(union(literal("xy"),literal(7)),2),
+        two:vector(2), nums:array(number(),2),
         flexible:vector(), nullable:array(union(number(),literal(null))),
         onlyNull:array(literal(null)), maybeNull:struct({x:union(number(),literal(null))}),
         maybeMissing:struct({x:optional(number())})
@@ -127,7 +135,6 @@ async fn constructors_and_directional_assignability() {
         ("flag", "yes", true),
         ("pair", "tagged", true),
         ("tagged", "pair", false),
-        ("pair", "reversed", false),
         ("nums", "two", true),
         ("two", "nums", true),
         ("flexible", "nums", true),
@@ -163,10 +170,10 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
             "data",
             r#"
         const Note = struct({
-          kind:literal("note"), pair:tuple(string(),number()), flag:optional(boolean()),
+          kind:literal("note"), pair:array(union(string(),number()),2), flag:optional(boolean()),
           label:optional(union(string(),literal(null))), mood:optional(choice("Calm","Loud")), sample:union(vector(2),literal(null))
         });
-        export default {config:{value:null},inputs:()=>({}),outputs:()=>({data:array(Note)}),
+        export default {settings: { value: setting(any()) },outputs: () => ({data:array(Note)}),
           execute:({ config: {value} })=>({data:value&&value.map(note=>({...note}))})}
     "#,
         )
@@ -195,7 +202,6 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
         ("pair", json!(["a", false]), "pair[1]"),
         ("pair", json!(["a", 1, 2]), "expected length 2"),
         ("sample", json!([1, null]), "sample[1]"),
-        ("surplus", json!(0), "unexpected surplus"),
     ] {
         let mut data = value.clone();
         data[0][name] = bad;
@@ -205,6 +211,9 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
             "{error}"
         );
     }
+    let mut more = value.clone();
+    more[0]["surplus"] = json!(0);
+    assert_eq!(run(more).unwrap()["data"], value);
     let err = run(json!([{"kind":"note","pair":["a",2]}]))
         .unwrap_err()
         .to_string();
@@ -218,43 +227,47 @@ async fn invalid_shape_compositions_are_rejected_before_execution() {
         "optional(number())",
         "array(optional(number()))",
         "struct({x:optional(optional(string()))})",
-        "tuple(optional(string()))",
         "union()",
         "literal({})",
         "literal(Infinity)",
         "array(number(),-1)",
-        "{tuple:[,]}",
-        "{literal: []}",
-        "{union:[]}",
-        "{fields:{},tuple:[]}",
+        "{type:'literal',literal:[]}",
+        "{type:'union',union:[]}",
+        "{fields:{}}",
     ]
     .iter()
     .enumerate()
     {
         let kind = format!("bad{i}");
-        engine.register(&kind,format!("export default {{config:{{}}, inputs:()=>({{}}), outputs:()=>({{x:{shape}}}), execute:()=>null}}")).await.unwrap();
+        engine
+            .register(
+                &kind,
+                format!("export default {{outputs: () => ({{x:{shape}}}), execute:()=>null}}"),
+            )
+            .await
+            .unwrap();
         assert!(engine.resolve(&kind, &Values::new()).is_err(), "{shape}");
     }
 }
 
 #[tokio::test]
-async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
+async fn input_roles_follow_the_declaration() {
     use gemma::Role::{Optional, Override, Required};
     let mut engine = Engine::new().unwrap();
     engine
         .register(
             "roles",
             r#"export default {
-              config: { row: 0 },
+              settings: { row: setting(number(), 0) },
               inputs: {
-                plain: number(), gain: input(number(), 1),
-                index: input(number(), null, "", { role: "override" }),
-                trigger: input(boolean(), false, "", { role: "required" }),
-                reset: input(boolean(), false, "", { role: "optional" }),
-                in: variadic(number()),
-                case: variadic(any(), null, "", { min: 1 }),
-                cost: variadic(number(), 1, "", { min: 1 }),
-                extra: variadic(number(), null, "", { role: "optional" }),
+                plain: number(),
+                gain: input(number(), 1),
+                index: input(optional(number()), null, ""),
+                trigger: input(boolean(), null, ""),
+                reset: input(optional(boolean()), false, ""),
+                in: () => input(optional(number()), null),
+                case: i => input(i < 1 ? union(any(), array(any())) : optional(union(any(), array(any()))), null, ""),
+                cost: i => input(i < 1 ? number() : optional(number()), 1, ""),
               },
             }"#,
         )
@@ -266,35 +279,24 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
         .unwrap();
     let graph: Graph = serde_json::from_value(json!({"nodes":{
         "n":{"kind":"n"},
-        "r":{"kind":"roles","inputs":{"in0":"n.n","extra0":"n.n"}}
+        "r":{"kind":"roles","inputs":{"in0":"n.n"}}
     }}))
     .unwrap();
     let interface = engine.check(&graph).unwrap().remove("r").unwrap();
     for (name, role) in [
         ("plain", Required),
         ("gain", Override),
-        ("index", Override),
+        ("index", Optional),
         ("trigger", Required),
-        ("reset", Optional),
-        ("in0", Required),
+        ("reset", Override),
+        ("in0", Optional),
         ("case0", Required),
         ("cost0", Override),
-        ("extra0", Optional),
     ] {
         assert!(interface.inputs.contains_key(name), "{name}");
         assert_eq!(interface.role(name), role, "{name}");
     }
-    for (name, role) in [("in", Required), ("cost", Override), ("extra", Optional)] {
-        assert_eq!(interface.variadic[name].role, role, "{name}");
+    for (name, role) in [("in", Optional), ("cost", Override)] {
+        assert_eq!(interface.groups[name].role, role, "{name}");
     }
-    assert_eq!(interface.locals["trigger"], json!(false));
-
-    let error = engine
-        .register(
-            "typo",
-            r#"export default { inputs: { a: input(number(), 1, "", { role: "needed" }) } }"#,
-        )
-        .await
-        .unwrap_err();
-    assert!(error.to_string().contains("role must be"), "{error}");
 }

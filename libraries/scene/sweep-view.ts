@@ -1,4 +1,5 @@
-import { filled, gp, instruments, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { paintSolid, rimsOf, sight, thinned, type Body, type Sight } from "./solid-view.ts";
 import { stepsOf } from "./surface.ts";

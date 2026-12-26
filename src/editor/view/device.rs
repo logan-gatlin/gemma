@@ -11,6 +11,7 @@ fn found(of: Outlet) -> Vec<String> {
         Outlet::Microphone => gemma::sound::devices(true),
         Outlet::Camera => gemma::devices::cameras(),
         Outlet::Midi => gemma::devices::midi_outputs(),
+        Outlet::MidiInput => gemma::devices::midi_inputs(),
         Outlet::Serial => gemma::devices::serial_ports(),
     }
 }
@@ -85,7 +86,7 @@ impl Editor {
         };
         let usual = match of {
             Outlet::Sound | Outlet::Microphone => "System default",
-            Outlet::Camera | Outlet::Midi | Outlet::Serial => "No device",
+            Outlet::Camera | Outlet::Midi | Outlet::MidiInput | Outlet::Serial => "No device",
         };
         let mut list = vec![choice("", usual)];
         list.extend(found.iter().map(|name| choice(name, name)));
@@ -95,7 +96,9 @@ impl Editor {
                 Outlet::Sound | Outlet::Microphone => {
                     "Not connected. The system default is used instead"
                 }
-                Outlet::Camera | Outlet::Midi | Outlet::Serial => "Not connected",
+                Outlet::Camera | Outlet::Midi | Outlet::MidiInput | Outlet::Serial => {
+                    "Not connected"
+                }
             };
             list.push(choice(device, device).under(trouble.into()));
         }

@@ -1,6 +1,7 @@
 import { readdir, stat } from "node:fs/promises";
 import { join } from "node:path";
-import { array, choice, endings, fileFault, filled, gp, input, instruments, keysOf, node, output, plural, string, ui } from "@gemma/core";
+import { array, choice, gp, input, instruments, node, output, string, ui, setting, address } from "@gemma/core";
+import { endings, fileFault, filled, keysOf, plural } from "@gemma/core/internal.ts";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
 const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
@@ -10,9 +11,8 @@ const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].inc
 
 export default node({
   name: "Folder",
-  config: { kind: "All" },
-  validate: { kind: choice(...kinds) },
-  inputs: { folder: input(string(), "", "The path of the folder.") },
+  settings: { kind: setting(choice(...kinds), "All") },
+  inputs: { folder: input(address("/"), "", "The path of the folder.") },
   restart: ["folder"],
   outputs: {
     files: output(array(string()), "The paths of the files in the folder."),
@@ -49,8 +49,8 @@ export default node({
     });
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { files: glass / 2, folders: (glass + 3 + height) / 2 }),
-      ui.textLine("folder", { press: ui.folder("folder") }),
-      ui.select("kind", { options: kinds, width }),
+      ui.textLine("folder"),
+      ui.select("kind", { width }),
     ];
   },
 

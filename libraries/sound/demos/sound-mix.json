@@ -44,7 +44,7 @@
     "tone-3": { "kind": "tone", "settings": { "frequency": 200, "wave": "Saw" } },
     "waveform-4": {
       "kind": "waveform",
-      "inputs": { "sound": "sound-mix.sound" },
+      "inputs": { "sound": "sound-mix.mixed" },
       "settings": { "duration": 0.02, "count": 90 }
     },
     "sound-mix": {

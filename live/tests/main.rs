@@ -12,7 +12,7 @@ use serde_json::json;
 use std::time::{Duration, Instant};
 
 const TELLER: &str = "export default {
-    config: { device: '' }, outputs: { number: number() },
+    settings: { device: setting(string(), '') }, outputs: { number: number() },
     execute({ config: { device }, openLive }) {
         const live = openLive(device);
         if (!live) return null;
@@ -23,7 +23,7 @@ const TELLER: &str = "export default {
 
 const PAPER: &str = "import { pass } from 'ROOT/graphics/index.ts';
 export default {
-    config: { number: 0 }, outputs: { image: texture() },
+    settings: { number: setting(number(), 0) }, outputs: { image: texture() },
     execute: ({ config }) => pass(`input number: f32;
         fn draw(at: vec2f) -> vec4f { return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }`, { size: [64, 16], ...config }),
 };";

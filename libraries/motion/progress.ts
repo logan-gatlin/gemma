@@ -30,9 +30,9 @@ export default node({
   types: {} as { state: number },
   remembers: true,
   everyTick: true,
-  config: keys.config,
+  settings: keys.settings,
   inputs: {
-    duration: input(number(), 1, "How long a run takes, in seconds."),
+    duration: input(number({ min: 0, unit: "s" }), 1, "How long a run takes, in seconds."),
     ...keys.inputs,
   },
   outputs: { progress: output(number(), "How far the run has come, from 0 to 1.") },
@@ -56,7 +56,7 @@ export default node({
   },
   display: context => [
     bar(context.outputs.progress),
-    ui.number("duration", { format: "duration", min: 0.001 }),
+    ui.number("duration", { min: 0.001 }),
     keys.display(context, panelWidth),
   ],
 });

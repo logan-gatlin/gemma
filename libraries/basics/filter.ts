@@ -1,9 +1,10 @@
-import { any, array, boolean, gp, input, instruments, itemOf, literal, mustMatch, node, number, output, ui, union, type Kind } from "@gemma/core";
+import { any, array, boolean, gp, input, instruments, literal, node, number, output, ui, union, type Kind, optional, typeOf } from "@gemma/core";
+import { itemOf, mustMatch } from "@gemma/core/internal.ts";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + instruments.jack, pit: 101 };
 
 type List = readonly unknown[] | null;
-type Keep = readonly (boolean | null)[] | null;
+type Keep = readonly (boolean | null)[] | null | undefined;
 const kept = (list: readonly unknown[], keep: Keep) => (i: number) => list[i] !== null && (!keep || keep[i] === true);
 
 function face(list: List, kind: Kind, keep: Keep, wired: boolean, preview: boolean) {
@@ -63,12 +64,11 @@ export default node({
   </svg>`,
   inputs: {
     list: input(array(any()), null, "The list to choose from."),
-    keep: input(array(union(boolean(), literal(null))), null, "For each item, whether it stays.", { role: "optional" }),
+    keep: input(optional(array(union(boolean(), literal(null)))), null, "For each item, whether it stays."),
   },
-  outputs: ({ shapes }) => ({ kept: output(array(itemOf(shapes.list)), "The items that stay.") }),
-  execute({ inputs: { list, keep }, connected }) {
-    const wired = connected.includes("keep");
-    if (!list || wired && !keep) return null;
+  outputs: () => ({ kept: output(array(itemOf(typeOf("list"))), "The items that stay.") }),
+  execute({ inputs: { list, keep } }) {
+    if (!list || keep === null) return null;
     if (keep) mustMatch(["List", "Keep"], list, keep);
     const passes = kept(list, keep);
     return { kept: list.filter((_, i) => passes(i)) };

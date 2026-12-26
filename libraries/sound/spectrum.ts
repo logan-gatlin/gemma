@@ -1,4 +1,4 @@
-import { array, clamp, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { array, input, instruments, node, number, output, sound, ui } from "@gemma/core";
 import { axis, levels, scale } from "./analysis.ts";
 
 const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
@@ -20,12 +20,12 @@ export default node({
   </svg>`,
   inputs: {
     sound: input(sound(), null, "The sound to measure."),
-    count: input(number(), 32, "How many parts to split the pitches into."),
+    count: input(number({ min: 1, max: most, step: 1 }), 32, "How many parts to split the pitches into."),
   },
   outputs: { levels: output(array(number()), "How loud each part is, from 0 to 1, low pitches first.") },
   execute({ inputs: { sound, count }, listen }) {
     const heard = listen(sound);
-    return heard && count !== null ? { levels: levels(heard, edgesOf(clamp(floor(count), 1, most))) } : null;
+    return heard && count !== null ? { levels: levels(heard, edgesOf(floor(count))) } : null;
   },
   display(context) {
     const { outputs } = context, list = outputs.levels;
@@ -43,7 +43,7 @@ export default node({
     });
     return [
       ui.ports(ui.fixed(width, height, panel), { input: "sound", output: "levels" }),
-      ui.number("count", { format: "integer", min: 1, max: most }),
+      ui.number("count"),
     ];
   },
 });

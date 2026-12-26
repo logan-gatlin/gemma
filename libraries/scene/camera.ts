@@ -1,4 +1,5 @@
-import { clamp, gp, input, instruments, keysOf, node, number, output, transform, ui, union, vector, vectors, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, transform, ui, union, vector, type Hand, type Numbers, type Press, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, setting, optional } from "@gemma/core";
+import { clamp, keysOf, vectors } from "@gemma/core/internal.ts";
 import { squareRule, steady, type Scaled } from "@gemma/graphics/board.ts";
 import { crop } from "./clipping.ts";
 import { box, finder, finderSize } from "./panels.ts";
@@ -7,9 +8,9 @@ import { three } from "@gemma/graphics/matrices.ts";
 
 type Key = "position" | "target";
 type View = ValueOf<typeof lensShape>;
-interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens: View | null }
+interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens?: View | null }
 type Settings = ReturnType<typeof settingsOf>;
-interface Drag extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: Given; readonly inputs: { readonly orbit: number | null }; readonly connected: readonly string[]; readonly data: { readonly square: number } }
+interface Drag extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: Given; readonly inputs: { readonly orbit?: number | null }; readonly connected: readonly string[]; readonly data: { readonly square: number } }
 const { dot, minus, unit } = vectors;
 const pair = ([a, b]: Numbers): Vector2 => [a, b];
 const places = ["position", "target"] as const, plain: View = { projection: lenses[0], angle: optics.angle, height: optics.height, frame: pair(optics.frame), clip: pair(optics.clip) };
@@ -24,7 +25,7 @@ function settingsOf(inputs: Given, connected: readonly string[]) {
   const known = Number.isFinite(orbit) && (!orbit || !!middle), position = place && known ? spun(place, middle) : null;
   const up: Vector3 = pose && known ? spun(pose.y) : [0, 1, 0];
   const target = oriented ? position && minus(position, spun(unit(pose.z) ?? pose.z)) : middle;
-  const lens = connected.includes("lens") ? inputs.lens : plain;
+  const lens = connected.includes("lens") ? inputs.lens ?? null : plain;
   return { lens, position, target, up, oriented, orbit, middle };
 }
 
@@ -45,16 +46,14 @@ const tidy = (place: Vector3, square: number) => {
   return three(i => Number((Math.round(place[i] / snap) * snap).toPrecision(10)));
 };
 
-function slide(key: Key, along: readonly number[]) {
-  return ({ start, inputs, connected, dx, dy, moved, data: { square } }: Drag) => {
-    const from = start[key];
-    if (!dx && !dy || !from || "origin" in from) return {};
-    const { orbit, target } = start, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
-    const place: [number, number, number] = [...spins ? turned(from, orbit ?? 0, target) : from];
-    for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
-    const put = spins ? tidy(turned(place, -(inputs.orbit ?? orbit ?? 0), target), square) : place;
-    return key === "position" ? { position: put } : { target: put };
-  };
+function slide({ start, inputs, connected, dx, dy, moved, data: { square } }: Drag, key: Key, along: readonly number[]) {
+  const from = start[key];
+  if (!dx && !dy || !from || "origin" in from) return {};
+  const { orbit, target } = start, way = [dx, -dy, dy], spins = key === "position" && along.length > 1 && (orbit || connected.includes("orbit"));
+  const place: [number, number, number] = [...spins ? turned(from, orbit ?? 0, target) : from];
+  for (const i of along) place[i] = moved(place[i], way[i], square / pitch);
+  const put = spins ? tidy(turned(place, -(inputs.orbit ?? orbit ?? 0), target), square) : place;
+  return key === "position" ? { position: put } : { target: put };
 }
 
 function orbit({ start, inputs, connected, dx, dy }: Omit<Drag, "data">) {
@@ -193,24 +192,22 @@ export default node({
     <path d="M1.5 5.5h9v7.5h-9zM10.5 9.2l6-4v8.1l-6-4"/>
   </svg>`,
   types: {} as { data: Record<`${"move" | "raise"}${typeof titles[Key]}`, Drag["data"]> },
+  settings: { square: setting(number(), 200, "", { check: squareRule }) },
   inputs: {
     position: input(union(vector(3), transform(3)), three(i => stand.position[i]), "Where the camera stands, or a transform for it to follow."),
     target: input(vector(3), three(i => stand.target[i]), "The point it looks at."),
-    orbit: input(number(), 0, "How far it has gone around its target, in degrees."),
-    lens: input(lensShape, null, "How the camera sees, from Lens, instead of a plain view.", { role: "override" }),
+    orbit: input(number({ unit: "°" }), 0, "How far it has gone around its target, in degrees."),
+    lens: input(optional(lensShape), null, "How the camera sees, from Lens, instead of a plain view."),
   },
-  config: { square: 200 },
-  view: ["square"],
-  validate: { position: vector(3), target: vector(3), square: squareRule },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute({ inputs, connected }) {
     const settings = settingsOf(inputs, connected), { position, target, lens } = settings;
     return position && target && lens ? { camera: framed(settings, position, target, lens) } : null;
   },
   actions: {
-    orbit,
-    movePosition: slide("position", [0, 2]), raisePosition: slide("position", [1]),
-    moveTarget: slide("target", [0, 2]), raiseTarget: slide("target", [1]),
+    orbit: event => orbit(event),
+    movePosition: event => slide(event, "position", [0, 2]), raisePosition: event => slide(event, "position", [1]),
+    moveTarget: event => slide(event, "target", [0, 2]), raiseTarget: event => slide(event, "target", [1]),
   },
   display(context) {
     const { ports, error } = context, connected = keysOf(ports).filter(key => ports[key].connected);
@@ -230,7 +227,7 @@ export default node({
         ui.ports(ui.fixed(width, glass, view.onDrag(camera && !driven && ui.action("orbit"), { follows: true })), { output: "camera" }),
         readout(settings),
         table(settings, camera, context, connected),
-        ui.number("orbit", { unit: "°", step: 1 }),
+        ui.number("orbit", { step: 1 }),
       ], { gap: "tight" }),
     ];
   },

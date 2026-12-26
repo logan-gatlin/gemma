@@ -109,7 +109,7 @@ fn async_writes_stay_in_order() {
         .register_at(
             "combine",
             r#"
-        export default {inputs:{a:number(),b:number()},outputs:{total:number()},
+        export default {inputs: { a:number(), b:number() },outputs:{total:number()},
             execute:({inputs:{a,b}})=>({total:a===null||b===null?null:a+2*b})};
     "#,
             None,
@@ -120,7 +120,7 @@ fn async_writes_stay_in_order() {
             "writer",
             r#"
         import {appendFileSync} from "node:fs";
-        export default {inputs:{n:number()},connect({sent}) {
+        export default {inputs: { n:number() },connect({sent}) {
             return async ({inputs,sequence,time})=>{
                 if (inputs.n===null) return;
                 if (inputs.n===3) await Bun.sleep(25);
@@ -167,7 +167,7 @@ fn stale_results_are_ignored_and_bad_outputs_are_reported_on_the_device() {
     let dir = tempfile::tempdir_in("target").unwrap();
     let mut engine = runtime(dir.path());
     engine.register_at("sensor",r#"
-        export default {config:{mode:1},outputs:{n:number()},connect({config,signal,emit}) {
+        export default {settings: { mode: setting(number(), 1) },outputs:{n:number()},connect({config,signal,emit}) {
           signal.addEventListener("abort",()=>{if (emit({n:80})) throw Error("late response accepted")});
           emit({n:config.mode===2?"wrong":1});
         }};
@@ -298,7 +298,7 @@ fn only_a_setting_that_connect_reads_opens_the_device_again() {
             r#"
         import {appendFileSync} from "node:fs";
         const log = text => appendFileSync("log",text + " ");
-        export default {config:{port:1,color:"red"},inputs:{level:input(number(),0)},outputs:{port:number()},
+        export default {settings: { port: setting(number(), 1), color: setting(string(), "red") },inputs: { level:input(number(),0) },outputs:{port:number()},
             connect({config:{port},signal,emit}) {
                 log("open" + port);
                 signal.addEventListener("abort",() => log("close" + port));
@@ -349,7 +349,7 @@ fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
             "knob",
             r#"
         import {appendFileSync} from "node:fs";
-        export default {config:{control:"Knob",level:0.25},outputs:{n:number(),on:boolean()},
+        export default {settings: { control: setting(string(), "Knob"), level: setting(number(), 0.25) },outputs:{n:number(),on:boolean()},
             connect({config,watch,emit}) {
                 appendFileSync("log",config.control + " ");
                 watch(config.control,(value,shown) => {
@@ -448,7 +448,7 @@ fn a_connected_node_can_change_what_it_watches_and_say_what_is_wrong() {
         .register_at(
             "sender",
             r#"
-        export default {inputs:{from:input(string(),"Knob")},outputs:{},
+        export default {inputs: { from:input(string(),"Knob") },outputs:{},
             connect({watch,complain}) {
                 let stop;
                 return ({inputs:{from}}) => {
@@ -501,11 +501,11 @@ fn an_export_refuses_only_the_live_input_it_needs() {
     for (kind, source) in [
         (
             "knob",
-            "{config:{device:''},outputs:{n:number()},connect() {},inFilm:({config})=>!config.device,execute:()=>({n:1})}",
+            "{settings: { device: setting(string(), '') },outputs:{n:number()},connect() {},inFilm:({config})=>!config.device,execute:()=>({n:1})}",
         ),
         (
             "dial",
-            "{config:{device:'',n:3},outputs:{n:number()},connect() {},inFilm:true,execute:({config:{n},arrived})=>arrived??{n}}",
+            "{settings: { device: setting(string(), ''), n: setting(number(), 3) },outputs:{n:number()},connect() {},inFilm:true,execute:({config:{n},arrived})=>arrived??{n}}",
         ),
         (
             "ear",
@@ -513,11 +513,11 @@ fn an_export_refuses_only_the_live_input_it_needs() {
         ),
         (
             "speaker",
-            "{inputs:{s:sound()},speaker:true,execute({inputs:{s},play}) { play(s); return {}; }}",
+            "{inputs: { s:sound() },speaker:true,execute({inputs:{s},play}) { play(s); return {}; }}",
         ),
         (
             "face",
-            "{inputs:{n:input(number(),0)},outputs:{n:number()},execute:({inputs})=>inputs}",
+            "{inputs: { n:input(number(),0) },outputs:{n:number()},execute:({inputs})=>inputs}",
         ),
     ] {
         let source = format!("export default {source}");

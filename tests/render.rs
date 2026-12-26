@@ -17,7 +17,8 @@ const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 const CAMERA: &str = "
     import { cameraShape, createCamera, lenses, optics, stand } from 'ROOT/libraries/scene/view.ts';
     export default {
-        config: { ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip },
+        settings: Object.fromEntries(Object.entries({ ...stand, projection: lenses[0], viewAngle: optics.angle, orthoHeight: optics.height, frame: optics.frame, clipping: optics.clip })
+            .map(([name, value]) => [name, setting(any(), value)])),
         outputs: { camera: cameraShape },
         execute: ({ config: { projection, viewAngle, orthoHeight, clipping, ...rest } }) => ({
             camera: createCamera({ ...rest, up: [0, 1, 0], lens: projection, angle: viewAngle, height: orthoHeight, clip: clipping }),
@@ -27,15 +28,26 @@ const MESH: &str = "
     import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
     import { Surface } from 'ROOT/libraries/scene/surface.ts';
     export default {
-        config: { shape: 'Box', width: 100, height: 100, depth: 100, divisions: 16 }, outputs: { mesh: Surface },
+        settings: {
+          shape: setting(string(), 'Box'),
+          width: setting(number(), 100),
+          height: setting(number(), 100),
+          depth: setting(number(), 100),
+          divisions: setting(number(), 16),
+        }, outputs: { mesh: Surface },
         execute: ({ config: { shape, width, height, depth, divisions } }) => ({
             mesh: surfaceOf(shape, [width, height, shape === 'Plane' ? 0 : depth], divisions),
         }),
     };";
 const PLACE: &str = "
-    import { transform, transforms } from '@gemma/core';
+    import { transform, transforms, setting, array, number } from '@gemma/core';
     export default {
-        config: { position: [0, 0, 0], rotation: [0, 0, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }, outputs: { transform: transform(3) },
+        settings: {
+          position: setting(array(number()), [0, 0, 0]),
+          rotation: setting(array(number()), [0, 0, 0]),
+          scale: setting(array(number()), [1, 1, 1]),
+          pivot: setting(array(number()), [0, 0, 0]),
+        }, outputs: { transform: transform(3) },
         execute: ({ config }) => ({ transform: transforms.from(config) }),
     };";
 const PROJECT: &str = "
@@ -54,9 +66,9 @@ const PROJECT: &str = "
 const COPIES: &str = "
     import { Surface } from 'ROOT/libraries/scene/surface.ts';
     import { copied } from 'ROOT/libraries/scene/copies.ts';
-    export default {
-        inputs: { original: Surface }, config: { places: [] },
-        outputs: { copies: 'any' },
+    export default { settings: { places: setting(array(any()), []) },
+        inputs: { original: Surface },
+        outputs: { copies: any() },
         execute: ({ inputs: { original }, config: { places } }) => ({ copies: copied(original, places, 'Origin').copies }),
     };";
 const GAPS: &str = "
@@ -74,7 +86,7 @@ const EMPTY: &str = "
         execute: () => ({ camera: null, mesh: null, light: null, meshes: [] }),
     };";
 const STAGE: &str = "
-    import { transform } from '@gemma/core';
+    import { transform, vector, setting, array, any, input, optional } from '@gemma/core';
     import { Surface } from 'ROOT/libraries/scene/surface.ts';
     import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
     const painted = (mesh, color) => {
@@ -83,8 +95,8 @@ const STAGE: &str = "
             color: Array.from({ length: 3 * mesh.vertices }, (_, i) => color[i % 3]) });
     };
     export default {
-        config: { colors: [] },
-        inputs: { mesh: variadic(Surface), place: variadic(transform(3)) },
+        settings: { colors: setting(array(any()), []) },
+        inputs: { mesh: () => input(optional(Surface), null), place: () => input(optional(transform(3)), null) },
         outputs: { objects: array(objectShape) },
         execute: ({ inputs, config: { colors } }) => ({ objects: colors.map((color, i) =>
             ({ geometry: painted(inputs.mesh[i], color), placement: inputs.place[i] })) }),
@@ -92,7 +104,16 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, detail: 1, corners: false, lamp: null, dark: 0 }, outputs: { lights: array(lightShape) },
+        settings: {
+          rotation: setting(number(), -20),
+          tilt: setting(number(), 50),
+          fill: setting(number(), 0.15),
+          size: setting(number(), 0),
+          detail: setting(number(), 1),
+          corners: setting(boolean(), false),
+          lamp: setting(any()),
+          dark: setting(number(), 0),
+        }, outputs: { lights: array(lightShape) },
         execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position, dark } }) => ({ lights: [
             { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
             { color: [1, 1, 1], intensity: fill, corners },
@@ -100,10 +121,10 @@ const LIGHTS: &str = "
         ] }),
     };";
 const SPOTS: &str = "
-    import { transform, transforms } from '@gemma/core';
+    import { transform, transforms, setting, array, any, vector } from '@gemma/core';
     import { Surface, surfacePoints } from 'ROOT/libraries/scene/surface.ts';
-    export default {
-        inputs: { mesh: Surface, place: transform(3) }, config: { spots: [] },
+    export default { settings: { spots: setting(array(any()), []) },
+        inputs: { mesh: Surface, place: transform(3) },
         outputs: { points: array(vector(3)) },
         execute({ inputs, config }) {
             const find = surfacePoints(inputs.mesh);
@@ -112,17 +133,17 @@ const SPOTS: &str = "
     };";
 
 const OBJECTS: &str = "export default {
-    inputs: { a: any(), b: any(), c: any() }, outputs: { objects: any() },
+    inputs: { a: union(any(), array(any())), b: union(any(), array(any())), c: union(any(), array(any())) }, outputs: { objects: any() },
     execute: ({ inputs }) => ({ objects: Object.values(inputs).filter(Boolean).map(geometry => ({ geometry })) }),
 }";
 const PICTURED: &str = "export default {
-    inputs: { lines: any() }, outputs: { objects: any() },
+    inputs: { lines: union(any(), array(any())) }, outputs: { objects: any() },
     execute: ({ inputs: { lines: geometry } }) => ({ objects: withGaps([null, {
         geometry, material: { tint: [1, 1, 1, 1], image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4)) },
     }]) }),
 }";
 const STANDS: &str = "export default {
-    config: { stands: [] },
+    settings: { stands: setting(array(any()), []) },
     outputs: { elements: array(struct({ position: vector(3), rotation: vector(3), scale: number() })), positions: array(vector(3)) },
     execute: ({ config: { stands } }) => ({
         elements: stands.map(([position, turn, scale = 1]) => ({ position, rotation: [0, turn, 0], scale })),
@@ -132,7 +153,7 @@ const STANDS: &str = "export default {
 const STRINGS: &str = "
     import { linesShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
-        config: { points: [], links: [], width: 1, opacity: 1 },
+        settings: { points: setting(array(any()), []), links: setting(array(any()), []), width: setting(number(), 1), opacity: setting(number(), 1) },
         outputs: { lines: linesShape },
         execute: ({ config: { points, links, width, opacity } }) => ({ lines: {
             points: createPoints({ position: vector(3) }, { position: points.flat() }), width,
@@ -141,7 +162,7 @@ const STRINGS: &str = "
         } }),
     };";
 const ROOM: &str = "
-    import { transforms } from '@gemma/core';
+    import { transforms, array } from '@gemma/core';
     import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
     import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
@@ -156,7 +177,7 @@ const ROOM: &str = "
         },
     };";
 const WRAPPED: &str = "
-    import { transforms } from '@gemma/core';
+    import { transforms, array } from '@gemma/core';
     import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
     import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
     export default {
@@ -176,14 +197,14 @@ const WRAPPED: &str = "
         },
     };";
 const AIMS: &str = "export default {
-    config: { spots: [] },
+    settings: { spots: setting(array(any()), []) },
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
 }";
 const SQUARES: &str = "
 import { objectShape } from 'ROOT/libraries/scene/shapes.ts';
 export default {
-    config: { squares: [], wall: [], tint: [1, 1, 1, 1] },
-    outputs: ({ config: { wall } }) => ({
+    settings: { squares: setting(array(any()), []), wall: setting(array(any()), []), tint: setting(array(number()), [1, 1, 1, 1]) },
+    outputs: ({ wall }) => ({
         mesh: mesh({ position: vector(3), normal: vector(3), color: wall.length > 1 ? vector(wall.length) : number() }), object: objectShape,
     }),
     execute({ config: { squares, wall, tint } }) {
@@ -1119,7 +1140,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     };
     assert_eq!(paused()["over"], json!(vec![false; 6]));
     let found = paused();
-    assert_eq!(found["object"], json!([1, 1, 1, 0, null, null]));
+    assert_eq!(found["objectNumber"], json!([1, 1, 1, 0, null, null]));
     assert_eq!(found["item"], json!([0, 0, 1, 0, null, null]));
     assert_eq!(found["copy"], json!([0, 2, 1, 1, null, null]));
 }
@@ -1584,7 +1605,7 @@ async fn cards_keep_their_controls_and_tell_the_cause_when_the_gpu_refuses_a_pro
         return;
     };
     let shader = "import { shaderShape } from 'ROOT/libraries/scene/shapes.ts';
-        export default { config: { source: '' }, outputs: { shader: shaderShape },
+        export default { settings: { source: setting(string(), '') }, outputs: { shader: shaderShape },
             execute: ({ config: { source } }) => ({ shader: { source, numbers: [0, 0, 0, 0], images: [], lists: [] } }) };";
     let shader = shader.replace("ROOT", ROOT);
     engine.register("shader", shader).await.unwrap();

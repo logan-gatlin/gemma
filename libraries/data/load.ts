@@ -1,10 +1,10 @@
-import { endings, fileFault, gp, input, instruments, node, number, output, string, ui } from "@gemma/core";
+import { gp, input, instruments, node, number, output, string, ui, typeOf, address } from "@gemma/core";
+import { fileFault } from "@gemma/core/internal.ts";
 import type { Answer, Loader, Request } from "./loader.ts";
 import { heightOf, linesOf, print, sheet, width } from "./page.ts";
 import { holdsKey, isAddress, shortAddress } from "./texts.ts";
 
 const rows = 5, glass = heightOf(rows), height = glass + 32;
-const kinds = { filters: [["Texts", endings.Texts]] } as const;
 
 const waiting = new Map<number, (answer: Answer) => void>();
 let port: Loader | undefined, serial = 0;
@@ -39,18 +39,17 @@ function clock(at: number, now: number) {
 
 export default node({
   name: "Load",
-  inputs: {
-    file: input(string(), "", "The path of a file or a web address."),
-    every: input(number(), 600, "How long until a web address is asked again, in seconds."),
-  },
+  inputs: ({ file }) => ({
+    file: input(address("text/*"), "", "The path of a file or a web address."),
+    ...(typeOf("file") || isAddress(String(file).trim())) && { every: input(number({ min: 1, unit: "s" }), 600, "How long until a web address is asked again, in seconds.") },
+  }),
   types: {} as { report: Omit<Answer, "text" | "next" | "trouble"> & { readonly trouble: string | null } },
   outputs: { text: output(string(), "The whole text found there.") },
   restart: ["file"],
-  when: { every: ({ config, connected }) => connected.includes("file") || isAddress(config.file.trim()) },
   async execute({ inputs: { file, every }, again, exporting, watchFile, againIn, report, warn }) {
     if (!file?.trim()) return null;
     const path = file.trim(), web = isAddress(path), source = web ? new URL(path).href : watchFile(path);
-    const { text, next, trouble, ...rest } = await ask({ source, every: every === null ? null : Math.max(1, every), again, exporting });
+    const { text, next, trouble, ...rest } = await ask({ source, every: every ?? null, again, exporting });
     if (next !== null) againIn(next);
     const state = { ...rest, trouble: trouble && (!web ? fileFault(trouble, path) : typeof trouble === "string" ? trouble : trouble.message) };
     report(state);
@@ -80,9 +79,9 @@ export default node({
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height));
     return [
       instruments.mount(ui.fixed(width, height, face), {}, { text: glass / 2 }),
-      ui.textLine("file", { hint: "File or https://…", press: web ? ui.again() : ui.file("file", kinds) }),
+      ui.textLine("file", { hint: "File or https://…", press: web ? ui.again() : ui.file("file") }),
       ...typed && holdsKey(file) ? [ui.fixed(width, 26, warning)] : [],
-      ui.number("every", { format: "duration", min: 1 }),
+      ui.number("every"),
     ];
   },
 

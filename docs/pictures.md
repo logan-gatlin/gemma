@@ -90,7 +90,7 @@ glow.image -> middle.image
 ```js nodes/middle-color#execute
 ```
 
-The numbers of a picture are light, and a color on a cable has the numbers of a screen. So a color is divided by the opacity first and then goes through [`light.display`](light.md#light).
+The numbers of a picture are light, and a color on a cable has the numbers of a screen. So a color is divided by the opacity first and then [turns into a screen number](light.md#light-in-pictures).
 
 ## Many pixels take time
 

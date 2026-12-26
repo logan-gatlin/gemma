@@ -1,4 +1,5 @@
-import { boolean, clamp, instruments, node, output, ui, vector, type Tools, type Vector2 } from "@gemma/core";
+import { boolean, instruments, node, output, ui, vector, type Tools, type Vector2, setting } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 const { dim, low, mint } = instruments;
 const width = 212, height = 126, foot = 20, edge = 8, field: Vector2 = [width - 2 * edge, height - 2 * edge], screen: Vector2 = [1920, 1080];
@@ -10,8 +11,7 @@ export default node({
   accent: "#ffb45c",
   name: "Pointer", description: "Follow the mouse or a finger across the window",
   tags: ["mouse", "cursor", "position", "click", "hover", "touch", "finger", "input"],
-  config: { position: [0, 0] },
-  validate: { position: vector(2) },
+  settings: { position: setting(vector(2), [0, 0]) },
   outputs: {
     position: output(vector(2), "Where the mouse or finger is, in pixels from the middle of the window, or of the scene on a page."),
     size: output(vector(2), "The width and height of the window, or of the scene on a web page, in pixels."),

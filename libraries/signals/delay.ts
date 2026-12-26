@@ -1,4 +1,4 @@
-import { any, input, node, number, output, ui } from "@gemma/core";
+import { any, input, node, number, output, ui, union, array, typeOf } from "@gemma/core";
 import { hourglass, period } from "./hourglass.ts";
 
 interface Change { readonly tick: number; readonly value: unknown }
@@ -26,10 +26,10 @@ export default node({
   remembers: true,
   everyTick: true,
   inputs: {
-    value: input(any(), null, "The value to delay."),
-    delay: input(number(), 0.1, "How much later it comes out, in seconds."),
+    value: input(union(any(), array(any())), null, "The value to delay."),
+    delay: input(number({ min: 0, unit: "s" }), 0.1, "How much later it comes out, in seconds."),
   },
-  outputs: ({ shapes }) => ({ value: output(shapes.value, "The value as it was that long ago.") }),
+  outputs: () => ({ value: output(typeOf("value"), "The value as it was that long ago.") }),
   execute({ inputs: { delay }, previous, forward, changed, tick, simulationHz, ticksFor, saveState, report, rest }) {
     if (delay === null) {
       saveState(null);
@@ -58,7 +58,7 @@ export default node({
   },
   display: context => [
     ui.ports(hourglass(context.report), { input: "value", output: "value" }),
-    ui.number("delay", { format: "duration", min: 0, width: 148 }),
+    ui.number("delay", { width: 148 }),
   ],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 2h12M3 16h12M4.5 2v2.5L9 9l4.5-4.5V2M4.5 16v-2.5L9 9l4.5 4.5V16M7 14h4"/>

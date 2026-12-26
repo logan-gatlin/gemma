@@ -116,10 +116,9 @@ impl Document {
         let left = |end: Endpoint, side: &str| {
             let card = self.title(graph, &end.node);
             let spec = spec(&end);
-            let told = spec.and_then(|spec| spec.told(side == "input", &end.port));
-            let (name, ending) = told.map_or((&*end.port, ""), |name| (name, " any more"));
+            let name = spec.map_or(&*end.port, |spec| spec.label(side == "input", &end.port));
             Refusal {
-                text: format!("{card} has no {side} “{name}”{ending}."),
+                text: format!("{card} has no {side} “{name}”."),
                 cards: vec![end.node],
             }
         };
@@ -182,7 +181,7 @@ mod tests {
     fn a_list_of_itself_is_refused_by_the_name_of_its_card() {
         let mut engine = gemma::Engine::new().unwrap();
         let list = "export default { name: 'List', inputs: { in: any() },
-            outputs: ({ shapes }) => ({ value: array(shapes.in) }), execute: () => ({ value: [] }) }";
+            outputs: () => ({ value: array(typeOf('in') ?? any()) }), execute: () => ({ value: [] }) }";
         engine.register_at("list", list, None).unwrap();
         let mut doc = Document::new(engine.live(&Graph::default()).unwrap());
         let list = doc.add("list").unwrap();

@@ -312,7 +312,7 @@ function run<T>(fn: () => T, own = false) {
 
 function helperAt(url: string | URL) {
   const core = ours ? libraries && join(libraries, "core", "index.ts") : Bun.resolveSync("@gemma/core", place);
-  const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core$/ }, () => ({ path: ${JSON.stringify(core)} })); } });`;
+  const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core(\\/|$)/ }, ({ path }) => ({ path: path === "@gemma/core" ? ${JSON.stringify(core)} : ${JSON.stringify(core && dirname(core))} + path.slice(11) })); } });`;
   return new Worker(url, { preload: core ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
 }
 
@@ -405,7 +405,7 @@ async function handle(request: Request): Promise<Result> {
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));

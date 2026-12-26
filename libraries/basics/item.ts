@@ -1,9 +1,11 @@
-import { any, array, input, instruments, itemOf, node, number, output, ui, union, vector, type Kind } from "@gemma/core";
+import { any, array, input, instruments, node, number, output, ui, type Kind, type Numbers, typeOf, union } from "@gemma/core";
+import { itemOf } from "@gemma/core/internal.ts";
 import { along, bed, cover, middle, row, tall, width } from "./belt.ts";
 import { example } from "./lists.ts";
 
 const top = 50, height = top + tall, low = top + row, high = 23;
 type List = readonly unknown[] | null;
+const vector = { type: "vector", items: number() } as Kind<Numbers>;
 const pitchOf = (list: List, kind: Kind) => instruments.chipWidth(list, kind) + 6;
 const at = (list: List, position: number | null) => list && position !== null ? list[Math.floor(position)] ?? null : null;
 
@@ -31,10 +33,10 @@ export default node({
   </svg>`,
   types: {} as { data: { roll: { pitch: number } } },
   inputs: {
-    list: input(union(vector(), array(any())), null, "The list to take from."),
-    index: input(number(), 0, "Which item to take, counted from 0."),
+    list: input(union(vector, array(any())), null, "The list to take from."),
+    index: input(number({ step: 1 }), 0, "Which item to take, counted from 0."),
   },
-  outputs: ({ shapes }) => ({ item: output(itemOf(shapes.list), "The item at that index.") }),
+  outputs: () => ({ item: output(itemOf(typeOf("list")), "The item at that index.") }),
   execute: ({ inputs: { list, index } }) => ({ item: at(list, index) }),
   actions: {
     roll({ start, connected, data: { pitch }, dx }) {
@@ -50,7 +52,7 @@ export default node({
     if (values.length > 1) belt.cursor("ew-resize").onDrag(free && ui.action("roll", { pitch: pitchOf(values, kind) }), { follows: true });
     return [
       instruments.mount(ui.fixed(width, height, belt), { list: low }, { item: high }),
-      ui.number("index", { format: "integer", step: 1 }),
+      ui.number("index"),
     ];
   },
 });

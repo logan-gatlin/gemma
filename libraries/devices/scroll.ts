@@ -1,4 +1,5 @@
-import { clamp, instruments, node, number, output, ui } from "@gemma/core";
+import { instruments, node, number, output, ui, setting } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 type Place = readonly [at: number, most: number, window: number, section: number, long: number, scene: number, high: number, inset: number, stuck: number];
 const { amber, dim, glass, jack, low, mint } = instruments;
@@ -26,7 +27,7 @@ export default node({
   accent: "#ffb45c",
   name: "Scroll", description: "Follow how far a web page has scrolled",
   tags: ["web", "website", "html", "browser", "page", "scrollbar", "wheel", "parallax", "sticky", "progress", "section", "scrub", "input"],
-  config: { page: 0 },
+  settings: { page: setting(number(), 0) },
   outputs: {
     section: output(number(), "How far the scene has come through its section of the page, from 0 to 1."),
     window: output(number(), "How far the scene has moved up through the window, from 0 below it to 1 above it."),

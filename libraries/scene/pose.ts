@@ -1,11 +1,12 @@
-import { array, clamp, color, createPoints, gp, input, instruments, itemOf, lengthOf, literal, members, memo, mustMatch, node, number, output, plural, rangeOf, readBuffer, struct, transforms, ui, union, vector, vectors, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { array, color, createPoints, gp, input, instruments, literal, node, number, output, readBuffer, struct, transforms, ui, union, vector, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, type Drawing } from "@gemma/graphics/drawing.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { copied, reachOf } from "./copies.ts";
 import { markerFor } from "./marker.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { bounded, drawnAt, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
@@ -17,7 +18,7 @@ type Items = Drawing | readonly Item[];
 type Tints = readonly (Color | null)[];
 type Strength = number | readonly (number | null)[];
 type Turned = Change & { readonly transform: Transform<3> };
-interface Look { readonly move: Vector2 | Vector3; readonly rotation: number | Vector3; readonly scale: number | Vector2 | Vector3; readonly color: Color | Tints | null; readonly opacity: number }
+interface Look { readonly move: Vector2 | Vector3; readonly rotation: number | Vector3; readonly scale: number | Vector2 | Vector3; readonly color?: Color | Tints | null; readonly opacity: number }
 interface Setting extends Look { readonly strength: Strength; readonly items: Items | Places }
 type Moved = Settled | readonly Item[];
 interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
@@ -27,17 +28,16 @@ const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
 const drawingsOf = (given: Items) => "layers" in given ? [given] : given;
-const several = (tint: Color | Tints | null): tint is Tints => Array.isArray(tint) && typeof tint[0] !== "number";
+const several = (tint?: Color | Tints | null): tint is Tints => Array.isArray(tint) && typeof tint[0] !== "number";
 const changeOf = ({ move, rotation, scale, color, opacity }: Look): Colored => {
   const change = placeOf({ position: move, rotation, scale, color: several(color) ? null : color, opacity });
   return several(color) ? { ...change, colors: color.map(color => placeOf({ position: [0, 0], color }).color) } : change;
 };
-const colorOf = ({ inputs, config, connected }: { readonly inputs: Pick<Look, "color">; readonly config: { readonly color: Color | null }; readonly connected: readonly string[] }) => connected.includes("color") ? inputs.color : config.color;
 const ready = <T extends { readonly [K in typeof settings[number]]: unknown }>(values: T, connected: readonly string[]): values is Filled<T, "strength" | "move" | "rotation" | "scale" | "opacity"> =>
   settings.every(key => values[key] !== null || key === "color" && !connected.includes(key));
-const kindsOf = (shape: Kind) => members(shape).flatMap(one => one.fields ? [one] : members(itemOf(one)));
+const formsOf = (shape: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
 const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
-const isDrawn = (shape: Kind) => kindsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
+const isDrawn = (shape: Kind) => formsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
 const placed = (kinds: readonly Kind[] = []) => struct({ ...Object.assign({}, ...kinds.map(kind => kind.fields)), ...whole }, "place");
 
 const centered = memo((item: Drawing): Piece => {
@@ -152,42 +152,39 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M2 10.5H7V15.5H2Z"/><path d="M11.4 2 16 5.2 12.8 9.8 8.2 6.6Z" fill="currentColor"/><path d="M9.5 13.5h6M13.2 11.2l2.3 2.3-2.3 2.3" stroke-linecap="round"/>
   </svg>`,
+  settings: { view: viewSetting },
   inputs: {
     items: input(union(drawing(), array(union(drawing(), piece)), spotsShape), null, "The drawings, text pieces or places to change."),
-    strength: input(union(number(), array(union(number(), literal(null)))), 1, "How much of the change each item gets, from 0 to 1."),
+    strength: input(union(number({ span: [0, 1], unit: "%" }), array(union(number({ span: [0, 1], unit: "%" }), literal(null)))), 1, "How much of the change each item gets, from 0 to 1."),
     move: input(union(vector(2), vector(3)), [0, 0, 0], "How far the items move."),
-    rotation: input(union(number(), vector(3)), [0, 0, 0], "How far each item is turned, in degrees."),
-    scale: input(union(number(), vector(2), vector(3)), [1, 1, 1], "How large each item is, where 1 is unchanged."),
-    color: input(union(color(), array(union(color(), literal(null)))), null, "The color the items take on, or a color for each.", { role: "override" }),
-    opacity: input(number(), 1, "How solid the items are, from 0 for clear to 1."),
+    rotation: input(union(number({ unit: "°" }), vector(3, { unit: "°" })), [0, 0, 0], "How far each item is turned, in degrees."),
+    scale: input(union(number({ step: 0.01 }), vector(2, { step: 0.01 }), vector(3, { step: 0.01 })), [1, 1, 1], "How large each item is, where 1 is unchanged."),
+    color: input(optional(union(color(), array(union(color(), literal(null))))), null, "The color the items take on, or a color for each."),
+    opacity: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How solid the items are, from 0 for clear to 1."),
   },
-  config: { view: home, color: null },
-  view: ["view"],
-  validate: {
-    color: union(color(), literal(null)),
-    strength: number(), move: vector(3), rotation: vector(3), scale: vector(3),
-    view: angles,
-  },
-  outputs({ shapes: { items }, connected }): { readonly drawing?: Output<Drawing>; readonly items?: Output<Moved> } {
-    if (!connected.includes("items")) return {
+  outputs(): { readonly drawing?: Output<Drawing>; readonly items?: Output<Moved> } {
+    const items = typeOf("items");
+    if (!items) return {
       drawing: output(drawing(), "All changed items as one drawing."),
       items: output(union(pieces(), array(drawing()), array(placed())) as Kind<Moved>, "The changed items, one by one."),
     };
     if (items.fields?.layers) return { drawing: output(drawing(), "All changed items as one drawing.") };
-    const drawn = isDrawn(items), kinds = drawn ? kindsOf(items) : [placed(kindsOf(items))];
+    const drawn = isDrawn(items), kinds = drawn ? formsOf(items) : [placed(formsOf(items))];
     return {
       ...(drawn && { drawing: output(drawing()) }),
       items: output(array(kinds.length > 1 ? union(...kinds) : kinds[0], lengthOf(items)) as Kind<Moved>, "The changed items, one by one."),
     };
   },
-  execute({ inputs, shapes, connected, config }): Partial<Pick<Arranged, "drawing" | "items">> | null {
-    const { items: given } = inputs;
-    if (!given || !ready(inputs, connected)) return null;
-    const { items, drawing } = arrange({ ...inputs, items: given, color: colorOf({ inputs, config, connected }) }, isDrawn(shapes.items));
+  execute({ inputs, connected }): Partial<Pick<Arranged, "drawing" | "items">> | null {
+    const { items: given } = inputs, kind = typeOf("items");
+    if (!given || !kind || !ready(inputs, connected)) return null;
+    const { items, drawing } = arrange({ ...inputs, items: given }, isDrawn(kind));
     return !drawing ? { items } : "layers" in given ? { drawing } : { drawing, items };
   },
-  preview: ({ inputs, outputs: { items }, config, connected, shapes }) => items && inputs.items && ready(inputs, connected) && !isDrawn(shapes.items)
-    ? solid(items as Settled, { ...inputs, items: inputs.items as Places, color: colorOf({ inputs, config, connected }) }, config.view) : null,
+  preview({ inputs, outputs: { items }, config: { view }, connected }) {
+    const kind = typeOf("items");
+    return items && inputs.items && kind && ready(inputs, connected) && !isDrawn(kind) ? solid(items as Settled, { ...inputs, items: inputs.items as Places }, view) : null;
+  },
   actions: {
     look: lookAround,
     move({ start, connected, dx, dy, settled }) {
@@ -213,13 +210,13 @@ export default node({
     return [ui.row([
       ui.column([
         ui.ports(ui.readout(told, { width: wide }), { input: "items" }),
-        strength === null || typeof strength === "number" ? ui.number("strength", { format: "percentage", span: [0, 1] })
+        strength === null || typeof strength === "number" ? ui.number("strength")
           : ui.ports(ui.fixed(wide, 28, bars(strength.map(share => share ?? 0), wide, 28)), { input: "strength" }),
         ui.vector("move", axes, { step: 1, used }),
-        ui.vector("rotation", axes, { unit: "°", step: 1, from: typeof values.rotation === "number" ? [0, 0, values.rotation] : [] }),
-        ui.vector("scale", axes, { step: 0.01, used }),
+        ui.vector("rotation", axes, { step: 1, from: typeof values.rotation === "number" ? [0, 0, values.rotation] : [] }),
+        ui.vector("scale", axes, { used }),
         ui.ports(several(values.color) ? ui.fixed(wide, 28, swatches(values.color, wide, 28)) : instruments.colorField(context, "color", { width: wide }), { input: "color" }),
-        ui.number("opacity", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+        ui.number("opacity"),
       ]),
       instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(preview, { error }),
         {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),

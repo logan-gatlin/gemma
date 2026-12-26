@@ -1,4 +1,5 @@
-import { choice, color, filled, input, instruments, keysOf, memo, node, number, output, string, ui, vector, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { choice, color, input, instruments, node, number, output, string, ui, vector, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
+import { filled, keysOf, memo } from "@gemma/core/internal.ts";
 import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { weights } from "./font.ts";
@@ -45,23 +46,24 @@ export default node({
     <path d="M4 12 8.9 2.4 13.9 12M5.6 9H12.3" stroke="#a5d86e"/><path d="M2 15.6H16" stroke="#ffd27a"/>
   </svg>`,
   types: {} as { data: { move: { readonly square: number }; resize: { readonly square: number } } },
+  settings: {
+    weight: setting(choice(...weights), "Regular"),
+    align: setting(choice("Left", "Center", "Right"), "Center"),
+    unit: setting(choice(...keysOf(units)), "Letters"),
+    square: setting(number(), null, "", { check: squareRule }),
+  },
   inputs: {
     text: input(string(), "", "The text to set."),
     position: input(vector(2), [0, 0], "Where the text stands, in pixels right of and above the middle of the picture."),
-    size: input(number(), 160, "How large the letters are."),
+    size: input(number({ min: 0, step: 10 }), 160, "How large the letters are."),
     leading: input(number(), 1.2, "The step from one line to the next, where 1 is the size of the letters."),
-    tracking: input(number(), 0, "How much room is added between letters, in thousandths of their size."),
+    tracking: input(number({ step: 10 }), 0, "How much room is added between letters, in thousandths of their size."),
     color: input(color(), [0, 0, 0], "The color of the letters."),
   },
   outputs: {
     drawing: output(drawing(), "The finished text."),
     path: output(path(), "The outlines of the letters."),
     textPieces: output(pieces(), "The letters, words or lines, one by one."),
-  },
-  config: { weight: "Regular", align: "Center", unit: "Letters", square: null as number | null },
-  view: ["square"],
-  validate: {
-    weight: choice(...weights), align: choice("Left", "Center", "Right"), unit: choice(...keysOf(units)), square: squareRule,
   },
   execute({ inputs, config }) {
     const { align, weight, unit } = config;
@@ -107,16 +109,16 @@ export default node({
       ui.column([
         ui.textLine("text"),
         ui.vector("position", ["X", "Y"], { step: 1 }),
-        ui.number("size", { min: 0, step: 10 }),
+        ui.number("size"),
         ui.number("leading"),
-        ui.number("tracking", { step: 10 }),
+        ui.number("tracking"),
         ui.ports(instruments.colorField(context, "color"), { input: "color" }),
       ]),
       ui.column([
         instruments.mount(face, {}, { drawing: middle - instruments.jack, path: middle, textPieces: middle + instruments.jack }),
-        ui.select("weight", { options: weights, label: "Weight" }),
-        ui.select("align", { options: ["Left", "Center", "Right"], label: "Align" }),
-        ui.select("unit", { options: keysOf(units), label: "Split by" }),
+        ui.select("weight", { label: "Weight" }),
+        ui.select("align", { label: "Align" }),
+        ui.select("unit", { label: "Split by" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

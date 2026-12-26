@@ -8,61 +8,52 @@ pub type Interfaces = std::collections::BTreeMap<String, std::sync::Arc<Interfac
 pub type Ports = IndexMap<String, Shape>;
 pub type Config = Values;
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
-pub enum ArrayLength {
-    #[serde(rename = "*")]
-    Any,
-    #[serde(untagged)]
-    Fixed(u32),
-}
+pub type Length = Option<u32>;
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(rename_all = "lowercase", deny_unknown_fields)]
+#[serde(tag = "type", rename_all = "lowercase")]
 pub enum Shape {
     Any,
     One,
     Number,
     Boolean,
     String,
+    Address,
     Sound,
-    #[serde(untagged)]
-    Texture {
-        texture: Texture,
-    },
-    #[serde(untagged)]
+    Texture,
     Mesh {
         mesh: Ports,
     },
-    #[serde(untagged)]
     Array {
-        length: ArrayLength,
         items: Box<Shape>,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        vector: bool,
-        #[serde(default, skip_serializing_if = "std::ops::Not::not")]
-        points: bool,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Length,
+    },
+    Vector {
+        items: Box<Shape>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Length,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
-    #[serde(untagged)]
+    Points {
+        items: Box<Shape>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        length: Length,
+    },
+    #[serde(rename = "struct")]
     Record {
         fields: Ports,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
     },
-    #[serde(untagged)]
-    Tuple {
-        tuple: Vec<Shape>,
-    },
-    #[serde(untagged)]
     Optional {
         optional: Box<Shape>,
     },
-    #[serde(untagged)]
     Literal {
         literal: Literal,
     },
-    #[serde(untagged)]
+    #[serde(alias = "color", alias = "choice")]
     Union {
         union: Vec<Shape>,
     },
@@ -75,28 +66,6 @@ pub enum Literal {
     Boolean(bool),
     String(String),
     Null,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Texture {
-    pub width: ArrayLength,
-    pub height: ArrayLength,
-}
-
-impl std::fmt::Display for ArrayLength {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Any => f.write_str("*"),
-            Self::Fixed(n) => write!(f, "{n}"),
-        }
-    }
-}
-
-impl ArrayLength {
-    pub(crate) fn accepts(self, actual: Self) -> bool {
-        self == Self::Any || self == actual
-    }
 }
 
 impl Shape {
@@ -112,6 +81,37 @@ impl Shape {
         match self {
             Self::One => Self::Any,
             shape => shape.clone(),
+        }
+    }
+
+    pub fn array(items: Self, length: Length) -> Self {
+        Self::Array {
+            items: items.into(),
+            length,
+        }
+    }
+
+    pub fn vector(length: Length, name: Option<String>) -> Self {
+        Self::Vector {
+            items: Self::Number.into(),
+            length,
+            name,
+        }
+    }
+
+    pub fn list(&self) -> Option<(Length, &Self)> {
+        match self {
+            Self::Array { items, length }
+            | Self::Vector { items, length, .. }
+            | Self::Points { items, length } => Some((*length, items)),
+            _ => None,
+        }
+    }
+
+    pub fn item(&self) -> Option<&Self> {
+        match self {
+            Self::Array { items, .. } | Self::Points { items, .. } => Some(items),
+            _ => None,
         }
     }
 
@@ -139,9 +139,6 @@ impl Shape {
                     literal: crate::Literal::Null,
                 },
             ) if port => true,
-            (Texture { texture: a }, Texture { texture: b }) => {
-                a.width.accepts(b.width) && a.height.accepts(b.height)
-            }
             (Mesh { mesh: a }, Mesh { mesh: b }) => a.iter().all(|(k, v)| {
                 b.get(k)
                     .is_some_and(|actual| v.matches(actual, false, open))
@@ -160,41 +157,13 @@ impl Shape {
                 },
             )
             | (
-                String,
-                Literal {
+                String | Address,
+                String
+                | Address
+                | Literal {
                     literal: crate::Literal::String(_),
                 },
             ) => true,
-            (
-                Array { length, items, .. },
-                Array {
-                    length: produced,
-                    items: elements,
-                    ..
-                },
-            ) => length.accepts(*produced) && items.matches(elements, port, open),
-            (Tuple { tuple }, Tuple { tuple: produced }) => {
-                tuple.len() == produced.len()
-                    && tuple
-                        .iter()
-                        .zip(produced)
-                        .all(|(input, output)| input.matches(output, false, open))
-            }
-            (Array { length, items, .. }, Tuple { tuple }) => {
-                length.accepts(ArrayLength::Fixed(tuple.len() as u32))
-                    && tuple.iter().all(|item| items.matches(item, port, open))
-            }
-            (
-                Tuple { tuple },
-                Array {
-                    length: ArrayLength::Fixed(n),
-                    items,
-                    ..
-                },
-            ) => {
-                tuple.len() == *n as usize
-                    && tuple.iter().all(|item| item.matches(items, false, open))
-            }
             (
                 Record { fields, .. },
                 Record {
@@ -208,16 +177,25 @@ impl Shape {
                         optional.matches(actual, false, open)
                     }
                     (Optional { optional }, Some(actual)) => optional.matches(actual, false, open),
+                    (_, None | Some(Optional { .. })) => false,
                     (input, Some(actual)) => input.matches(actual, false, open),
-                    (_, None) => false,
                 }),
-            _ => self == output,
+            _ => match (self.list(), output.list()) {
+                (Some((length, items)), Some((produced, given))) => {
+                    holds(length, produced) && items.matches(given, port, open)
+                }
+                _ => self == output,
+            },
         }
     }
 }
 
+pub(crate) fn holds(wanted: Length, given: Length) -> bool {
+    wanted.is_none() || wanted == given
+}
+
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub struct Variadic {
+pub struct PortGroup {
     pub shape: Shape,
     pub members: Vec<String>,
     #[serde(default, skip_serializing_if = "is_zero")]
@@ -236,7 +214,7 @@ fn is_zero(value: &usize) -> bool {
     *value == 0
 }
 
-pub type InputGroups = IndexMap<String, Variadic>;
+pub type InputGroups = IndexMap<String, PortGroup>;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -283,6 +261,14 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub unused: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub stray: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
+    pub vacant: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
+    pub refused: std::collections::BTreeMap<String, String>,
+    #[serde(default, skip_serializing)]
+    pub asked: std::collections::BTreeSet<String>,
+    #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub undecided: std::collections::BTreeSet<String>,
     #[serde(default)]
     pub labels: Labels,
@@ -290,7 +276,7 @@ pub struct Interface {
     pub words: Words,
     pub inputs: Ports,
     #[serde(default)]
-    pub variadic: InputGroups,
+    pub groups: InputGroups,
     pub outputs: Ports,
 }
 
@@ -299,8 +285,20 @@ impl Interface {
         self.labels.title.as_deref().unwrap_or(kind)
     }
 
+    pub fn holds(&self, input: &str) -> bool {
+        let own = self.locals.get(input);
+        own.is_some_and(|value| !value.is_null())
+    }
+
+    pub fn covers(&self, input: bool, port: &str) -> bool {
+        match input {
+            true => self.unused.contains(port) || self.stray.contains(port),
+            false => self.gone.contains(port),
+        }
+    }
+
     pub fn removable(&self, name: &str) -> bool {
-        self.variadic.values().any(|group| {
+        self.groups.values().any(|group| {
             group.pinned.contains(name)
                 || group.stays
                     && group.members.len() > group.min
@@ -308,17 +306,13 @@ impl Interface {
         })
     }
 
-    pub fn told<'a>(&'a self, input: bool, port: &str) -> Option<&'a str> {
+    pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
         let labels = if input {
             &self.labels.inputs
         } else {
             &self.labels.outputs
         };
-        labels.get(port).map(String::as_str)
-    }
-
-    pub fn label<'a>(&'a self, input: bool, port: &'a str) -> &'a str {
-        self.told(input, port).unwrap_or(port)
+        labels.get(port).map_or(port, String::as_str)
     }
 
     pub fn owner(&self, input: bool, port: &str) -> Option<&str> {
@@ -326,16 +320,13 @@ impl Interface {
             let number = port.strip_prefix(prefix.as_str());
             input && number.is_some_and(|number| number.parse::<u32>().is_ok())
         };
-        self.variadic.keys().find(is_row).map(String::as_str)
+        self.groups.keys().find(is_row).map(String::as_str)
     }
 
     pub fn name(&self, input: bool, port: &str) -> String {
         let label = self.label(input, port);
         let owner = self.owner(input, port);
-        match owner
-            .filter(|_| !self.lost(input, port))
-            .map(|whole| self.label(input, whole))
-        {
+        match owner.map(|whole| self.label(input, whole)) {
             Some(whole) if !label.starts_with(whole) => format!("{whole} {label}"),
             _ => label.to_owned(),
         }
@@ -366,10 +357,7 @@ impl Interface {
     }
 
     pub fn role(&self, input: &str) -> Role {
-        if self.lacks(input) {
-            return Role::Optional;
-        }
-        let group = || self.variadic.get(input).map(|group| group.role);
+        let group = || self.groups.get(input).map(|group| group.role);
         self.roles
             .get(input)
             .copied()

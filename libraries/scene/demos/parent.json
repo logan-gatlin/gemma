@@ -83,7 +83,7 @@
     "sweep": {
       "kind": "sweep",
       "inputs": { "path": "shape.path", "profile": "shape-2.path" },
-      "settings": { "curveSteps": 40 }
+      "settings": { "curveSteps": 32 }
     },
     "shape": {
       "kind": "@gemma/graphics#shape",
@@ -110,7 +110,7 @@
     "sweep-2": {
       "kind": "sweep",
       "inputs": { "path": "shape-3.path", "profile": "shape-4.path" },
-      "settings": { "curveSteps": 40 }
+      "settings": { "curveSteps": 32 }
     },
     "shape-3": {
       "kind": "@gemma/graphics#shape",

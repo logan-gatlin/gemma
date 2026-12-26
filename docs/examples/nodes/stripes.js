@@ -19,7 +19,7 @@ export default {
   accent: "#6db8ff",
   inputs: {
     count: input(number(), 6, "How many stripes there are."),
-    color: input(color(3), [1, 0.55, 0.2], "The color of the stripes."),
+    color: input(color(), [1, 0.55, 0.2], "The color of the stripes."),
   },
   outputs: { image: output(texture(), "The stripes, clear in between.") },
   execute({ inputs: { count, color } }) {

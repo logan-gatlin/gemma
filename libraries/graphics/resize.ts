@@ -1,4 +1,4 @@
-import { choice, filled, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Vector2, type Vector4 } from "@gemma/core";
+import { choice, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Vector2, type Vector4, setting } from "@gemma/core";
 import { resample } from "./resample.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 
@@ -36,24 +36,24 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 9.5V16H8.5V9.5Z" fill="currentColor" fill-opacity=".35"/><path d="M2 6.5V2H16V16H11.5"/><path d="M9.5 8.5 13 5M10.2 5H13V7.8"/>
   </svg>`,
-  inputs: {
+  settings: { fit: setting(choice(...modes), "Whole") },
+  inputs: ({ fit }) => ({
     image: input(texture(), null, "The picture to resize."),
     size: sizePort,
-    align: input(vector(2), [0, 0], "Where the picture sits: 0 is the middle, 1 all the way to the right or the top."),
-  },
-  config: { fit: "Whole" },
-  when: { align: ({ config }) => config.fit !== "Stretch" },
-  validate: { fit: choice(...modes) },
+    ...fit !== "Stretch" && { align: input(vector(2, { names: ["Across", "Up"], min: -1, max: 1, step: 0.1 }), [0, 0], "Where the picture sits: 0 is the middle, 1 all the way to the right or the top.") },
+  }),
   outputs: { image: output(texture(), "The picture in its new size.") },
   execute({ inputs, config: { fit } }) {
-    return filled(inputs) ? { image: resized(inputs.image, pixels(inputs.size), fit, inputs.align) } : null;
+    const { image, size, align = [0, 0] } = inputs;
+    return image && size && align && { image: resized(image, pixels(size), fit, align) };
   },
   actions: {
     move({ start, dx, dy, moved }) {
-      if (!filled(start, "image", "size", "align")) return {};
-      const { image, size, fit, align } = start, { scale, room } = stage(pixels(image), pixels(size), fit, align);
+      const { image, size, fit, align } = start;
+      if (!image || !size || !align) return {};
+      const { scale, room } = stage(pixels(image), pixels(size), fit, align);
       const along = (way: number, i: 0 | 1) => room[i]
-        ? moved(max(-1, min(1, align[i])), way, 2 / (abs(room[i]) * scale), { stops: [-1, 0, 1], min: -1, max: 1 }) : align[i];
+        ? moved(align[i], way, 2 / (abs(room[i]) * scale), { stops: [-1, 0, 1] }) : align[i];
       return { align: [along(dx, 0), along(-dy, 1)] };
     },
   },
@@ -78,8 +78,8 @@ export default node({
     return [
       ui.ports(face, { input: "image", output: "image" }),
       ui.ports(sizeField(context), { input: "size" }),
-      ui.select("fit", { options: modes }),
-      ui.vector("align", ["Across", "Up"], { step: 0.1, min: -1, max: 1 }),
+      ui.select("fit"),
+      ui.vector("align"),
     ];
   },
 });

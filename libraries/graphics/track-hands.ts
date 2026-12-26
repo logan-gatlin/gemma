@@ -1,4 +1,4 @@
-import { array, createPoints, input, instruments, literal, node, number, output, points, texture, ui, union, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { array, createPoints, input, instruments, literal, node, number, output, points, texture, ui, union, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
 import { path, type Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
@@ -61,7 +61,7 @@ export async function find(context: Finding, from = model) {
 export function card(context: Card, from = model) {
   const { ports, outputs, report, config: { picks } } = context, image = ports.image.value, files = from.missing();
   const mounted = (panel: Slot) => instruments.mount(panel, { image: glass.height / 2 }, { hands: glass.height / 2 - 11, bones: glass.height / 2 + 11 });
-  const count = ui.number("count", { format: "integer", min: 1, max: 20, step: 1 });
+  const count = ui.number("count", { min: 1, max: 20 });
   if (files.length) {
     const [panel, key] = page(tall, context, from, files);
     return [ui.column([mounted(panel), key], { gap }), count];
@@ -94,16 +94,16 @@ export default node({
   types: {} as { state: State; report: Report | null; data: { toggle: string } },
   remembers: true,
   downloads: model.parts,
-  config: { picks: [] as readonly string[] },
-  validate: { picks(list: readonly string[]) { if (!Array.isArray(list) || !list.every(name => picks.includes(name)) || new Set(list).size < list.length) throw "Every joint is picked once"; } },
-  inputs: { image: input(texture(), null, "The picture to look for hands in."), count: input(number(), 2, "How many hands to follow at the same time.") },
-  outputs: ({ config }) => ({
+  settings: {
+    picks: setting(array(choice(...picks)), [], "", { check(list) { if (new Set(list).size < list.length) throw "Every joint is picked once"; } }),
+  },
+  inputs: { image: input(texture(), null, "The picture to look for hands in."), count: input(number({ step: 1 }), 2, "How many hands to follow at the same time.") },
+  outputs: ({ picks }) => ({
     hands: output(array(union(points(joint, "joint"), literal(null))), "The 21 joints of every hand; a hand that is gone leaves its place empty."),
     bones: output(path(), "The lines between the joints, ready to paint."),
-    ...Object.fromEntries(config.picks.map(name => [name, name.endsWith(" hand")
-      ? output(points(joint, "joint"), "The 21 joints of this hand.") : output(vector(2), "Where this joint is in the picture.")])),
+    ...Object.fromEntries(picks.map(name => [name, name.endsWith(" hand")
+      ? output(points(joint, "joint"), "The 21 joints of this hand.", { label: name }) : output(vector(2), "Where this joint is in the picture.", { label: name })])),
   }),
-  labels: ({ config }) => ({ outputs: Object.fromEntries(config.picks.map(name => [name, name])) }),
   async execute(context) {
     return find(context);
   },

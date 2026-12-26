@@ -1,4 +1,5 @@
-import { atMost, color, memo, number, optional, transforms, vector, type Fields, type Mesh, type Points, type Vector3 } from "@gemma/core";
+import { color, number, optional, transforms, vector, type Fields, type Mesh, type Points, type Vector3 } from "@gemma/core";
+import { atMost, memo } from "@gemma/core/internal.ts";
 import { columnOf, createPoints, isColumn } from "@gemma/graphics/pass.ts";
 import { copiesAt, geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { breadth, namedDots } from "./dots.ts";
@@ -6,7 +7,7 @@ import { numbersOf } from "./moved.ts";
 import { anglesOf, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
 import { row } from "./on-card.ts";
 import { product, rowOf, rowsOf, still, transformAt } from "./recipe.ts";
-import { sizesOf, type Lines, type Thing, type Things } from "./shapes.ts";
+import { sizesOf, type Lines, type Thing, type Wired } from "./shapes.ts";
 import type { Recipe, Seats } from "./laid.ts";
 import type { Objects } from "./things.ts";
 
@@ -47,7 +48,7 @@ export function onCard(things: Objects) {
   return columns.length > 0;
 }
 
-const idsOf = (places: Seats | undefined) => places && "points" in places && places.points.id === "number" ? numbersOf(places, "id") : null;
+const idsOf = (places: Seats | undefined) => places && "points" in places && places.points.id?.type === "number" ? numbersOf(places, "id") : null;
 const empty: Part = { rows: new Float64Array(0), dots: false, count: 0, length: 1, seats: null, form: null, ids: null, each: 1 };
 const partOf = memo((thing: Solid): Part => {
   const { geometry, placement } = placedOf(thing), laidBy = (own: Float64Array) => placement ? product(rowOf(placement), own) : own;
@@ -193,7 +194,7 @@ export function placed({ things, parts, count, seats, order, asked, looks }: Gat
 
 export const unmoved = (things: Objects) => things.map(thing => thing && placedOf(thing)) as readonly (Thing | null)[];
 
-export function tally(rows: readonly (Things | null)[], { parts }: Pick<Gathered, "parts">) {
+export function tally(rows: Wired, { parts }: Pick<Gathered, "parts">) {
   let at = 0;
   return sizesOf(rows).map(size => parts.slice(at, at += size).reduce((sum, { count }) => sum + count, 0));
 }

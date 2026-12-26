@@ -27,24 +27,27 @@ use std::{
 const STARTERS: [(&str, &str); 3] = [
     (
         "Source",
-        r#"import { input, node, number } from "@gemma/core";
+        r#"import { input, node, number, output } from "@gemma/core";
 
 export default node({
   name: "New node",
-  inputs: { value: input(number(), 1) },
-  outputs: { value: number() },
+  inputs: { value: input(number(), 1, "The number to give on.") },
+  outputs: { value: output(number(), "The same number.") },
   execute: ({ inputs }) => ({ value: inputs.value }),
 });
 "#,
     ),
     (
         "Transform",
-        r#"import { input, node, number } from "@gemma/core";
+        r#"import { input, node, number, output } from "@gemma/core";
 
 export default node({
   name: "New node",
-  inputs: { value: number(), factor: input(number(), 2) },
-  outputs: { result: number() },
+  inputs: {
+    value: input(number(), null, "The number to multiply."),
+    factor: input(number(), 2, "How many times the number is taken."),
+  },
+  outputs: { result: output(number(), "The product.") },
   execute({ inputs }) {
     if (inputs.value === null || inputs.factor === null) return null;
     return { result: inputs.value * inputs.factor };
@@ -54,15 +57,15 @@ export default node({
     ),
     (
         "Animated",
-        r#"import { node, number, ui } from "@gemma/core";
+        r#"import { node, number, output, ui } from "@gemma/core";
 
 export default node({
   name: "New node",
-  outputs: { value: number() },
+  outputs: { value: output(number(), "A wave between -1 and 1.") },
   execute() {
     return { value: Math.sin(performance.now() / 1000) };
   },
-  display: [ui.readout({ output: "value" })],
+  display: () => [ui.readout({ output: "value" })],
 });
 "#,
     ),

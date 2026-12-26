@@ -1,6 +1,7 @@
-import { choice, clamp, filled, input, instruments, node, number, output, plural, ui, vectors, type Hand, type Vector2 } from "@gemma/core";
+import { choice, input, instruments, node, number, output, ui, type Hand, type Vector2, setting } from "@gemma/core";
+import { clamp, filled, plural, vectors } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { knot, path, rectangle } from "@gemma/graphics";
 import { joins } from "@gemma/graphics/drawing.ts";
 import { solidGlass, type Handle } from "./solid-view.ts";
@@ -29,7 +30,7 @@ const slide = (name: Way) => ({ start, config, connected, dx, dy, settled }: Sli
   const way = path && guides(path);
   if (!way || !dx && !dy) return {};
   const { at, right, up } = lookAt(start, path, profile), spot = (share: number) => at([...along(way, share).position, 0]);
-  const ends = { start: clamp(start.start ?? 0), end: clamp(start.end ?? 1) };
+  const ends = { start: start.start ?? 0, end: start.end ?? 1 };
   const spots = { start: spot(ends.start), end: spot(ends.end) };
   let held = name;
   if (!["start", "end"].some(key => connected.includes(key)) && hypot(spots.start[0] - spots.end[0], spots.start[1] - spots.end[1]) < 4) {
@@ -46,7 +47,7 @@ const slide = (name: Way) => ({ start, config, connected, dx, dy, settled }: Sli
     const t = stride && clamp(((hand[0] - ax) * (bx - ax) + (hand[1] - ay) * (by - ay)) / stride ** 2);
     return { share: from + (to - from) * (i + t) / count, off: hypot(ax + (bx - ax) * t - hand[0], ay + (by - ay) * t - hand[1]) };
   });
-  const now = held === name ? clamp(config[held]) : ends[held], pace = long / (to - from), cost = ({ share, off }: typeof near[number]) => off + 0.15 * abs(share - now) * pace;
+  const now = held === name ? config[held] : ends[held], pace = long / (to - from), cost = ({ share, off }: typeof near[number]) => off + 0.15 * abs(share - now) * pace;
   let best = near.reduce((best, spot, i) => cost(spot) < cost(near[best]) ? i : best, 0);
   for (const way of [-1, 1]) while ((near[best + way]?.off ?? Infinity) < near[best].off) best += way;
   const value = max(from, min(to, settled(near[best].share, 1 / pace)));
@@ -68,30 +69,27 @@ export default node({
     <path d="M1.8 15.8C1.8 6.4 5 2.6 12.6 2.6M7.4 15.8C7.4 11 8.8 8.6 12.6 8.6M1.8 15.8H7.4"/>
     <ellipse cx="13" cy="5.6" rx="2.4" ry="3"/>
   </svg>`,
+  settings: { join: setting(choice(...joins), "Sharp"), view: viewSetting },
   inputs: {
     path: input(path(), null, "The way to go along."),
     profile: input(path(), null, "The outline that is carried along."),
-    rotation: input(number(), 0, "How far the outline is turned, in degrees."),
-    start: input(number(), 0, "Where on the path the mesh begins, from 0 to 1."),
-    end: input(number(), 1, "Where on the path the mesh ends, from 0 to 1."),
-    curveSteps: input(number(), 16, "How many pieces each curve is cut into; more look smoother."),
+    rotation: input(number({ unit: "°" }), 0, "How far the outline is turned, in degrees."),
+    start: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 0, "Where on the path the mesh begins, from 0 to 1."),
+    end: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "Where on the path the mesh ends, from 0 to 1."),
+    curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
   },
   outputs: { mesh: output(Surface, "The finished mesh.") },
-  config: { join: "Sharp", view: home },
-  view: ["view"],
-  validate: { join: choice(...joins), view: angles },
   execute({ inputs, config: { join } }) {
     if (!filled(inputs)) return null;
     const { path, profile, rotation, start, end, curveSteps } = inputs;
-    return { mesh: solids(profile, path, stepsOf(curveSteps), join, clamp(start), clamp(end), rotation) };
+    return { mesh: solids(profile, path, stepsOf(curveSteps), join, start, end, rotation) };
   },
   actions: { look: lookAround, turnDie, pullStart: slide("start"), pullEnd: slide("end") },
   display(context) {
     const { ports } = context, preview = !ports.path.connected && !ports.profile.connected;
     const config = { ...context.config, curveSteps: instruments.sample(context, "curveSteps") };
     const able = (path: Path | null) => path && fits(path) ? path : null, path = preview ? bend : able(ports.path.value), profile = preview ? dieShape : able(ports.profile.value);
-    const { rotation, start, end } = instruments.samples(context, ["rotation", "start", "end"]), share = (n: number | null) => n === null ? null : clamp(n);
-    const values = { path, profile, rotation, start: share(start), end: share(end) };
+    const { rotation, start, end } = instruments.samples(context, ["rotation", "start", "end"]), values = { path, profile, rotation, start, end };
     const guide = path && guides(path), note = !path ? "—" : !guide ? "The path has no length" : profile && !sections(profile, 1, true).walls.length ? "The profile is empty" : null;
     const look = note || !path ? null : lookAt(config, path, profile), handles: Handle[] = [];
     if (look && guide && filled(values)) for (const [key, action] of [["start", "pullStart"], ["end", "pullEnd"]] as const) {
@@ -106,13 +104,13 @@ export default node({
         ui.column([
           ui.ports(ui.readout(!profile || preview ? null : profile.contours.length === 1
             ? profile.contours[0].closed ? "Closed" : "Open" : plural(profile.contours.length, "contour")), { input: "profile" }),
-          ui.number("rotation", { unit: "°", step: 1 }),
+          ui.number("rotation", { step: 1 }),
         ], { gap: "tight" }),
         ui.fixed(die, die, dieFace(config, profile, rotation, ports.rotation.connected).onDrag(!ports.rotation.connected && ui.action("turnDie"))),
       ]),
-      ...(["start", "end"] as const).map(key => ui.number(key, { format: "percentage", min: 0, max: 1, span: [0, 1] })),
-      ui.number("curveSteps", { format: "integer", min: 1, max: 32, span: [1, 32] }),
-      ui.select("join", { options: joins, label: "Corners" }),
+      ...(["start", "end"] as const).map(key => ui.number(key)),
+      ui.number("curveSteps"),
+      ui.select("join", { label: "Corners" }),
     ];
   },
 });

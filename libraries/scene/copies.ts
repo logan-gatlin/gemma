@@ -1,4 +1,5 @@
-import { atMost, memo, union, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
+import { union, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
+import { atMost, memo } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
 import { lateMesh } from "@gemma/graphics/pass.ts";
 import { copiedDots, dotsOf, enough } from "./dots.ts";

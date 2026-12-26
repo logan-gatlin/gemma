@@ -272,8 +272,8 @@ mod tests {
         std::fs::write(
             root.join("nodes/dial.js"),
             r#"export default {
-              config: { at: 0.2, more: false }, outputs: { twice: number() },
-              inputs: ({ config }) => ({ at: input(number(), config.at), ...(config.more && { extra: number() }) }),
+              settings: { more: setting(boolean(), false) }, outputs: { twice: number() },
+              inputs: ({ more }) => ({ at: input(number(), 0.2), ...(more && { extra: number() }) }),
               execute: ({ inputs }) => ({ twice: inputs.at * 2 }),
               actions: {
                 turn: ({ start, dx }) => ({ at: start.at + dx }),

@@ -1,4 +1,5 @@
-import { clamp, color, filled, glance, gp, input, instruments, keysOf, light, mediaError, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
+import { color, glance, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
+import { clamp, filled, keysOf, light } from "@gemma/core/internal.ts";
 import { compute } from "./pass.ts";
 
 const code = `struct Settings { key: vec3f, tolerance: f32, order: vec3f, softness: f32, lean: f32, full: f32, tinted: f32 }
@@ -106,8 +107,8 @@ export default node({
   inputs: {
     image: input(texture(), null, "The picture to take the color out of."),
     color: input(color(), [0, 0.7, 0.25], "The color that becomes clear."),
-    tolerance: input(number(), 0.25, "How different a color may be and still vanish, from 0 to 1."),
-    softness: input(number(), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
+    tolerance: input(number({ min: 0, max: 1, unit: "%" }), 0.25, "How different a color may be and still vanish, from 0 to 1."),
+    softness: input(number({ min: 0, unit: "%" }), 0.45, "How gradual the change is from vanished to kept, from 0 to 1."),
   },
   outputs: {
     image: output(texture(), "The picture without that color."),
@@ -117,7 +118,7 @@ export default node({
     if (!filled(inputs)) return null;
     const { image, color: value, tolerance, softness } = inputs, { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);
     return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
-      buffers: [Float32Array.of(...key, clamp(tolerance), ...order, max(hard, softness), lean, full, tinted, 0)] });
+      buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
   },
   actions: {
     pick({ start: { image }, x, y }) {
@@ -157,14 +158,14 @@ export default node({
         if (level) draw.rect(x(i / bars), foot - level * room.h, room.w / bars + 0.3, level * room.h, { fill: color });
       });
       if (!known) return;
-      const start = clamp(tolerance), end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
+      const start = tolerance, end = start + max(hard, softness), cut = min(1, end), top = foot - room.h * (cut - start) / (end - start);
       const line = `M${x(0)} ${foot}H${x(start)}L${x(cut)} ${top}${end < 1 ? `H${x(1)}` : ""}`;
       draw.path(`M${x(0)} ${room.y}V${foot}H${x(start)}L${x(cut)} ${top}V${room.y}Z`, { fill: "#0b1013a0" });
       p.guide(line, fixed ? mint : amber);
       for (const [key, at] of [["tolerance", [x(start), foot]], ["softness", [x(cut), top]]] as const) p.bead(...at, 5.6, driven(key), amber);
     });
     if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide"));
-    const field = (key: Rail) => ui.number(key, { format: "percentage", min: 0, max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {
+    const field = (key: Rail) => ui.number(key, { max: 1, width: rail, height: row, inset: 32, sign({ draw, path }, { color }) {
       const [line, x, y] = signs[key];
       path(line, color, 1.4);
       draw.circle(x, y, 2.6, { fill: color });

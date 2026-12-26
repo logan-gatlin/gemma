@@ -1,4 +1,4 @@
-import { input, instruments, number, output, ui } from "@gemma/core";
+import { input, instruments, number, output, ui, setting } from "@gemma/core";
 
 const width = 212, height = 48, scale = 45;
 
@@ -14,8 +14,8 @@ export default {
   name: "Boat",
   description: "A place that a hand sets and a stream moves",
   accent: "#7fd6d0",
+  settings: { place: setting(number(), 0) },
   inputs: { stream: input(number(), 0, "How far the water has carried the boat.") },
-  config: { place: 0 },
   outputs: { x: output(number(), "Where the boat is. 0 is the middle.") },
   execute({ inputs: { stream }, config }) {
     return stream === null ? null : { x: config.place + stream };

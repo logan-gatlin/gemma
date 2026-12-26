@@ -119,7 +119,7 @@ fn sockets(interface: &Interface, input: bool, sent: Option<&Shape>) -> Vec<Port
     let mut ports: Vec<_> = ports
         .filter(|(name, _)| interface.owner(input, name).is_none())
         .collect();
-    for (name, group) in interface.variadic.iter().filter(|_| input) {
+    for (name, group) in interface.groups.iter().filter(|_| input) {
         ports.insert(group.row.min(ports.len()), (name, &group.shape));
     }
     let port = |(name, shape): (&String, &Shape)| {
@@ -222,7 +222,7 @@ fn legend(interface: &Interface) -> Div {
     ];
     let mut roles: Vec<_> = roles.into_iter().collect();
     roles.retain(|(known, _)| {
-        let mut names = interface.inputs.keys().chain(interface.variadic.keys());
+        let mut names = interface.inputs.keys().chain(interface.groups.keys());
         names.any(|name| interface.role(name) == *known)
     });
     let entry = |(role, words): (Role, &str)| {

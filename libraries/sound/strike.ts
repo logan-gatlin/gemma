@@ -1,4 +1,4 @@
-import { boolean, createSound, describeSound, gp, input, instruments, node, output, sound, ui, type Plan, type Sound, type Tone, type Tools } from "@gemma/core";
+import { boolean, createSound, describeSound, gp, input, instruments, node, output, sound, ui, type Plan, type Sound, type Tone, type Tools, setting, optional } from "@gemma/core";
 
 const width = 236, height = 112, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, pace = (middle - rim) / window;
@@ -91,10 +91,10 @@ export default node({
   types: {} as { state: { readonly starts: readonly Start[]; readonly last: number | null; readonly due: boolean }; report: { readonly starts: readonly Shown[]; readonly struck: number | null } },
   remembers: true,
   everyTick: true,
-  config: { startPressed: false },
+  settings: { startPressed: setting(boolean(), false) },
   inputs: {
     sound: input(sound(), null, "The sound to start."),
-    start: input(boolean(), null, "Starts the sound anew each time this turns on.", { role: "optional" }),
+    start: input(optional(boolean()), null, "Starts the sound anew each time this turns on."),
   },
   outputs: { sound: output(sound(), "All starts that still ring, together.") },
   execute({ inputs, config, connected, previous, tick, simulationHz, saveState, report, rest }) {

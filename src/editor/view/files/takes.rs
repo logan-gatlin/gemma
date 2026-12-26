@@ -27,7 +27,7 @@ impl Editor {
         let layout = self.layouts.get(card)?;
         let spec = self.worker.snapshot.interfaces.get(card)?;
         let outputs = spec.outputs.iter().enumerate();
-        let pictures = outputs.filter(|(_, (_, shape))| matches!(shape, Shape::Texture { .. }));
+        let pictures = outputs.filter(|(_, (_, shape))| matches!(shape, Shape::Texture));
         let pictures: Vec<_> = pictures.map(|(row, (port, _))| (row, port)).collect();
         let local = self.camera.unproject(at) - *self.positions.get(card)?;
         let aimed = pictures.iter().find(|(row, _)| {
@@ -47,7 +47,7 @@ impl Editor {
 
     pub(in crate::editor::view) fn drawing_given(&self, card: &str) -> Option<Endpoint> {
         let cel = self.worker.library.get(CEL).filter(|cel| cel.listed)?;
-        let layer = &cel.interface.variadic.get(LAYER)?.shape;
+        let layer = &cel.interface.groups.get(LAYER)?.shape;
         let spec = self.worker.snapshot.interfaces.get(card)?;
         let mut outputs = spec.outputs.iter();
         let (port, _) = outputs.find(|(_, shape)| seats(layer, shape))?;

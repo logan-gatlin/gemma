@@ -1,4 +1,5 @@
-import { gp, instruments, transforms, ui, vectors, type Numbers, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, transforms, ui, type Numbers, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { arrow } from "@gemma/graphics/board.ts";
 import { project } from "./stage.ts";
 import { coordinates, windowHeight } from "./table.ts";

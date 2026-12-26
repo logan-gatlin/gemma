@@ -1,4 +1,5 @@
-import { gp, instruments, ui, wrapped, type Vector2 } from "@gemma/core";
+import { gp, instruments, ui, type Vector2 } from "@gemma/core";
+import { wrapped } from "@gemma/core/internal.ts";
 
 const width = 212, height = 106, middle = 45, amplitude = 29, left = 78, limit = 1.6, unit = amplitude / limit;
 const pen = (width + left) / 2, turn = 0.8 * (width - left), reach = pen - left, cx = 35, rim = 34, steps = 96;

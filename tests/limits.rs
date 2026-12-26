@@ -30,12 +30,12 @@ fn live(budget: u64, nodes: &[(&str, &str)], graph: &Graph) -> LiveGraph {
     engine.live(graph).unwrap()
 }
 
-const VALUE: &str = "export default { config: { n: 1 }, outputs: { n: number() }, execute: ({ config }) => config };";
+const VALUE: &str = "export default { settings: { n: setting(number(), 1) }, outputs: { n: number() }, execute: ({ config }) => config };";
 const CLOCK: &str =
     "export default { outputs: { n: number() }, execute: () => ({ n: performance.now() }) };";
 const WORK: &str = "let runs = 0;
 export default {
-    config: { runs: 0 }, inputs: { n: number() }, outputs: { n: number() },
+    settings: { runs: setting(number(), 0) }, inputs: { n: number() }, outputs: { n: number() },
     execute({ inputs: { n } }) { runs++; if (n > 1000) for (;;) Bun.sleepSync(1); return { n }; },
     actions: { count: () => ({ runs }) },
 };";
@@ -64,7 +64,8 @@ fn many_quick_nodes_may_take_longer_together_than_one_may_alone() {
 fn only_the_slow_nodes_of_a_row_are_switched_off() {
     let _turn = alone();
     let ids = ["a", "b", "c", "d", "e"].map(String::from);
-    let work = "export default { config: { on: false }, outputs: { n: number() },
+    let work =
+        "export default { settings: { on: setting(boolean(), false) }, outputs: { n: number() },
         execute({ config }) { if (config.on) for (;;) Bun.sleepSync(1); return { n: 1 }; } };";
     let nodes = ids.each_ref().map(|id| {
         let on = ["b", "d"].contains(&id.as_str());
@@ -145,10 +146,10 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     let mut graph = graph(nodes, &[("n.n", "end.n")]);
     let count = "export default { remembers: true, everyTick: true, outputs: { n: number() },
         execute: ({ previous }) => ({ n: (previous?.outputs.n ?? 0) + 1 }) };";
-    let block = "export default { config: { on: true }, outputs: { n: number() },
+    let block = "export default { settings: { on: setting(boolean(), true) }, outputs: { n: number() },
         execute({ config }) { if (config.on && performance.now() > 4) Bun.sleepSync(60_000); return { n: 1 }; },
         display({ config }) { if (config.on) Bun.sleepSync(60_000); return []; } };";
-    let long = "export default { config: { n: 0 }, outputs: { list: array(array(number())) },
+    let long = "export default { settings: { n: setting(number(), 0) }, outputs: { list: array(array(number())) },
         execute: ({ config: { n } }) => ({ list: Array.from({ length: 200 }, () => [n, 1]) }),
         display: ({ outputs }) => [ui.field(gp.text(String(outputs.list[199][0])))] };";
     let nodes = [
@@ -213,7 +214,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
         .collect();
     let mut wires: Vec<_> = ends.iter().map(|(a, b)| (a.as_str(), b.as_str())).collect();
     wires.extend([("bad.image", "dark.p0"), ("p1.image", "dark.p1")]);
-    let ink = "export default { config: { on: false }, outputs: { image: texture() },
+    let ink = "export default { settings: { on: setting(boolean(), false) }, outputs: { image: texture() },
         execute: ({ config }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
             if (config.on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
     let sum = "export default {
@@ -290,7 +291,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
         let later =
             "export default { remembers: true, everyTick: true, inputs: { n: number() }, outputs: { n: number() },
             execute({ inputs, previous, saveState }) { const [next, n] = previous?.state ?? [null, null]; saveState([inputs.n ?? 0, next]); return { n }; } };";
-        let slow = "export default { config: { on: true }, inputs: { n: number() },
+        let slow = "export default { settings: { on: setting(boolean(), true) }, inputs: { n: number() },
             outputs: { n: number(), image: texture() },
             execute({ inputs: { n }, config: { on } }) {
                 if (on && n === 4) for (;;) Bun.sleepSync(1);

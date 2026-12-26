@@ -1,4 +1,5 @@
-import { input, node, output, plural, ui, union, type Mesh } from "@gemma/core";
+import { input, node, output, ui, union, type Mesh, optional } from "@gemma/core";
+import { plural } from "@gemma/core/internal.ts";
 import { isMesh } from "./copies.ts";
 import { namedDots } from "./dots.ts";
 import { isTable, placesOf, spotsShape, withoutGaps, type Places } from "./places.ts";
@@ -16,8 +17,8 @@ export default node({
   </svg>`,
   inputs: {
     geometry: input(union(geometry, linesShape, spotsShape), null, "The mesh, dots or lines to show."),
-    transform: input(placement, null, "Where it stands, how it is turned and how large it is.", { role: "optional" }),
-    material: input(materialShape, null, "How its surface looks.", { role: "optional" }),
+    transform: input(optional(placement), null, "Where it stands, how it is turned and how large it is."),
+    material: input(optional(materialShape), null, "How its surface looks."),
   },
   outputs: { object: output(objectShape, "The object, for Render.") },
   execute({ inputs, connected }) {

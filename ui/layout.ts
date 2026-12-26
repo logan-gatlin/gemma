@@ -24,7 +24,6 @@ interface Bits extends Shown {
   readonly ends?: readonly Ends[]; readonly path?: string; readonly rules?: Measure; readonly source?: Source; readonly root?: Data; readonly widget?: Widget; readonly children?: readonly Widget[];
 }
 type Naming = (key: string) => string;
-type KindOf = (key: string) => Kind | undefined;
 
 function slot({ width, height, grow = false }: Size & { readonly grow?: boolean }, root: Box): Surface {
   dimensionPx(width, "Slot width");
@@ -118,16 +117,51 @@ function numberRules({ format = "default", unit, from, min, max, step, words }: 
   const limits = [min, max, step].filter(n => n !== undefined);
   if (![from ?? 0, ...limits].every(Number.isFinite) || (min ?? -Infinity) > (max ?? Infinity) || (step ?? 1) <= 0)
     throw RangeError("Expected finite limits and a positive step");
-  if (step !== undefined && !["default", "integer"].includes(format)) throw TypeError("The number format " + format + " has its own step");
   if (format === "integer" && !limits.every(Number.isSafeInteger)) throw TypeError("Expected whole limits and a whole step");
   return given({ profile: format === "default" ? undefined : format, unit, from, min, max, step, words });
 }
 
+const members = (kind?: Kind): readonly Kind[] => !kind || kind.literal === null ? [] : kind.optional ? members(kind.optional) : kind.union?.flatMap(members) ?? [kind];
+const kindsAt = (kind: Kind | undefined, [step, ...rest]: Path = []): readonly Kind[] => members(kind).flatMap(kind =>
+  step === undefined || kind.type === "vector" ? [kind] : kindsAt(kind.fields?.[step] ?? kind.items, rest));
+const saidOf = (key: string, path?: Path) => kindsAt(media().kindOf(key), path);
+const numeric = (key: string, path?: Path) => saidOf(key, path).find(({ type }) => type === "number" || path && type === "vector");
+const textOf = (key: string) => saidOf(key).find(({ type }) => type === "string");
+function rulesOf(key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base: Limits = {}) {
+  const { min, max, step, unit } = numeric(key, path) ?? {}, { format = unit === "%" ? "percentage" : unit === "s" ? "duration" : step === 1 ? "integer" : undefined } = own;
+  return numberRules({ ...base, ...given({ min, max, step, ...format !== "percentage" && format !== "duration" && { unit }, ...given(own), format }) });
+}
+
+const familiar: Table<string> = { "image/*": "Images", "video/*": "Films", "audio/*": "Sounds", "model/*": "Models", "text/*": "Texts" };
+function endingsOf(key: string) {
+  const found = new Map<string, readonly string[]>();
+  for (const name of (textOf(key)?.address ?? "").split(",").map(name => name.trim())) {
+    if (Object.hasOwn(familiar, name)) found.set(familiar[name], (media().endings as Table<readonly string[]>)[familiar[name]]);
+    else if (name.startsWith(".")) found.set("Files", [...found.get("Files") ?? [], name.slice(1)]);
+  }
+  return [...found];
+}
+const devices: Table<readonly [Outlet, Outlet]> = { "sound:": ["microphone", "sound"], "camera:": ["camera", "camera"], "midi:": ["midiInput", "midi"], "serial:": ["serial", "serial"] };
+function chosen(key: string): Press | undefined {
+  const { address, save } = textOf(key) ?? {};
+  if (!address) return;
+  if (address === "/") return ui.folder(key);
+  if (address === "channel:") return press("channel", { binding: key });
+  return address.endsWith(":") ? ui.device(key) : save ? ui.target(key) : ui.file(key);
+}
+function deviceOf(key: string) {
+  const { address = "", save } = textOf(key) ?? {};
+  return Object.hasOwn(devices, address) ? devices[address][save ? 1 : 0] : "sound";
+}
+
+const emptyOf = ({ type, of }: Press & { readonly of?: string }) =>
+  type === "device" ? of === "sound" || of === "microphone" ? "System default" : "Choose a device" : type === "channel" ? "Choose a channel" : "From the project folder";
+
 const isChoice = (key: { readonly option: Literal; readonly print: Literal }): key is Choice => typeof key.print === "string";
 function numberPane(key: string, options: Field & Size): NumberPane & Slot;
 function numberPane(key: string, options?: Field): NumberPane;
-function numberPane(key: string, { path, format, unit, from, min, max, step, ...look }: Field = {}): NumberPane {
-  return { ...look, type: "number", binding: named(key), path: path ? writePath(path) : "", rules: numberRules({ format, unit, from, min, max, step }) };
+function numberPane(key: string, { path, format, unit, from, min, max, step, span = numeric(key, path)?.span, ...look }: Field = {}): NumberPane {
+  return { ...look, ...span && { span }, type: "number", binding: named(key), path: path ? writePath(path) : "", rules: rulesOf(key, { path, format, unit, from, min, max, step }) };
 }
 function readout(of: unknown, options: Field & Size): Readout & Slot;
 function readout(of: unknown, options?: Field): Readout;
@@ -148,8 +182,8 @@ const ui = Object.freeze({
   window: (binding, monitor) => press("window", { binding, monitor }),
   sign: (binding, { top = 0 } = {}) => gp.div().absolute().left(0).right(0).top(top).height(34)
     .cursor("pointer").onPress(press("channel", { binding: named(binding) })),
-  device: (binding, of = "sound") => press("device", { binding, of }),
-  file(binding, { filters = [] } = {}) {
+  device: (binding, of = deviceOf(binding)) => press("device", { binding, of }),
+  file(binding, { filters = endingsOf(binding) } = {}) {
     const word = /^\w+$/;
     if (!Array.isArray(filters) || !filters.every(([name, extensions]: readonly [string, readonly string[]]) =>
       typeof name === "string" && extensions?.length && extensions.every(e => word.test(e))))
@@ -157,19 +191,20 @@ const ui = Object.freeze({
     return press("file", { binding, filters });
   },
   folder: binding => press("folder", { binding }),
-  target: (binding, endings) => press("target", { binding, endings }),
+  target: (binding, endings = endingsOf(binding).flatMap(([, names]) => names)) => press("target", { binding, endings }),
   remove: input => press("remove", { input }),
-  slide(binding, { min = 0, max = 1, ...rules } = {}) {
+  slide(binding, own = {}) {
+    const rules = rulesOf(binding, own, { min: 0, max: 1 }), { min = NaN, max = NaN } = rules;
     if (!(min < max) || !Number.isFinite(max - min)) throw RangeError("Expected a finite range to slide over");
-    return press("slide", { binding, rules: numberRules({ min, max, ...rules }) });
+    return press("slide", { binding, rules });
   },
-  scrub: (binding, { step = 0.1, ...rules } = {}) => press("scrub", { binding, rules: numberRules({ step, ...rules }) }),
+  scrub: (binding, own = {}) => press("scrub", { binding, rules: rulesOf(binding, own) }),
   action: (name, data?: unknown) => ({ type: "action", name, ...(data === undefined ? {} : { data }) }),
   again: () => ({ type: "action", name: "$gemma.again" }),
   step: (binding, values, by, from) => ({ type: "action", name: "$gemma.step", data: { binding, values, by, from } }),
   number: numberPane,
   readout,
-  select(key, { options = [false, true], labels, groups = [{ options, labels }], ...look } = {}): Select {
+  select(key, { options = choicesOf(key), labels = saidOf(key).find(({ type }) => type === "boolean")?.names, groups = [{ options, labels }], ...look } = {}): Select {
     const choices = ({ label, options, labels = [] }: Choices): Group => {
       const keys = Array.from(options ?? [], (option, i) => ({ option, print: labels[i] ?? (option === true ? "On" : option === false ? "Off" : option) }));
       if (!keys.length || !keys.every(isChoice)) throw TypeError("Expected a nonempty list of choices");
@@ -177,29 +212,38 @@ const ui = Object.freeze({
     };
     return { ...look, type: "select", binding: named(key), groups: groups.map(choices) };
   },
-  textEditor: (key, options = {}): TextEditor => ({ ...options, type: "textEditor", binding: named(key) }),
-  textLine: (key, { press, hint = press ? "From the project folder" : "", ...look } = {}): TextLine => ({ ...look, type: "textLine", binding: named(key), hint, ...(press && { press }) }),
+  textEditor(key, { page, ...options } = {}): TextEditor {
+    const { language, help, hint, rows } = textOf(key) ?? {}, sheet = { ...given({ hint, rows }), ...page };
+    return { ...given({ language, help }), ...options, ...Object.keys(sheet).length && { page: sheet }, type: "textEditor", binding: named(key) };
+  },
+  textLine: (key, { press = chosen(key), hint = textOf(key)?.hint ?? (press ? emptyOf(press) : ""), ...look } = {}): TextLine => ({ ...look, type: "textLine", binding: named(key), hint, ...(press && { press }) }),
   ports,
-  vector: (key, labels, { path = [], from = [], used = labels.length, ...look } = {}): Ported =>
+  vector: (key, labels = namesOf(key), { path = [], from = [], used = labels.length, ...look } = {}): Ported =>
     ports(group("row", labels.map((label, i) => ui.number(key, { ...look, path: [...path, i], from: from[i], label, unused: i >= used })), { gap: "joined" }), { input: key }),
   row: (children: readonly Widget[], options?) => group("row", children, options),
   column: (children: readonly Widget[], options?) => group("column", children, options),
 } satisfies Widgets);
 
-const isColor = (shape: Kind): boolean => shape.name === "color" || !!shape.union?.every(isColor);
-const takesNumber = (kind?: Kind): boolean => kind === "number" || !!kind?.union?.some(takesNumber);
-function settingOf(key: string, value: unknown, context: Face, kindOf: KindOf, words: Naming) {
-  const kind = kindOf(key), label = words(key), port = portNamed(context, key), at = (widget: Widget) => port ? ui.ports(widget, { input: key }) : widget;
-  if (kind && isColor(kind)) return at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? kind) }));
-  if (Number.isInteger(kind?.length) && kind?.items === "number") return at(bare(ui.vector(key, (value as Numbers).map((_, i) => "XYZW"[i] ?? String(i)))));
-  const options = kind?.union?.map(member => member.literal);
-  if (options?.every(option => typeof option === "string")) return ui.select(key, { options, label });
-  if (typeof value === "string") return ui.textLine(key);
-  if (typeof value === "number" || value === null && takesNumber(kind)) return ui.number(key);
-  if (typeof value === "boolean") return ui.select(key, { label });
+const choicesOf = (key: string) => {
+  const kinds = saidOf(key), options = kinds.map(({ literal }) => literal).filter(literal => literal !== undefined);
+  return options.length ? options : kinds.some(({ type }) => type === "boolean") ? [false, true] : [];
+};
+function namesOf(key: string) {
+  const { names, length = 0 } = saidOf(key).find(({ type }) => type === "vector") ?? {};
+  return Array.from({ length }, (_, i) => names?.[i] ?? "XYZW"[i] ?? String(i));
 }
-const defaultDisplay = (context: Face, kindOf: KindOf, words: Naming) =>
-  Object.entries(context.config).map(([key, value]) => settingOf(key, value, context, kindOf, words)).filter(widget => widget !== undefined);
+function settingOf(key: string, value: unknown, context: Face, words: Naming) {
+  const kinds = saidOf(key), only = (test: (kind: Kind) => unknown) => kinds.length > 0 && kinds.every(test), label = words(key), port = portNamed(context, key), at = (widget: Widget) => port ? ui.ports(widget, { input: key }) : widget;
+  if (only(({ name }) => name === "color")) return at(colors.field(context, key, { alpha: colors.seeThrough(port?.shape ?? media().kindOf(key)) }));
+  if (only(({ type }) => type === "vector")) return at(bare(ui.vector(key)));
+  if (only(({ literal }) => typeof literal === "string") || typeof value === "boolean") return ui.select(key, { label });
+  const text = only(({ type }) => type === "string") ? kinds[0] : undefined;
+  if (text?.rows || text?.language) return at(ui.textEditor(key));
+  if (text || typeof value === "string") return ui.textLine(key);
+  if (typeof value === "number" || value === null && numeric(key)) return ui.number(key);
+}
+const defaultDisplay = (context: Face, words: Naming) =>
+  Object.entries(context.config).map(([key, value]) => settingOf(key, value, context, words)).filter(widget => widget !== undefined);
 
 function expand(widget: Widget, context: Face, words: Naming, depth = 0): Widget {
   if (depth > 32) throw RangeError("Widgets are nested too deeply");
@@ -320,9 +364,9 @@ function rulesIn(widgets: readonly Widget[], key: string) {
   widgets.forEach(walk);
   return found.find(({ unit }) => unit) ?? found[0];
 }
-function line(widgets: readonly Widget[], key: string, context: Face, kindOf: KindOf, words: Naming) {
+function line(widgets: readonly Widget[], key: string, context: Face, words: Naming) {
   const { config } = context, setting = Object.hasOwn(config, key), plain = () => {
-    const own = setting ? settingOf(key, config[key], context, kindOf, words) : undefined, made = own && bare(own);
+    const own = setting ? settingOf(key, config[key], context, words) : undefined, made = own && bare(own);
     return made?.type === "number" ? { ...made, rules: rulesIn(widgets, key) ?? made.rules } : made ?? ui.readout({ input: key });
   };
   return alone(loose(lineIn(widgets, key, setting) ?? expand(plain(), context, words)), fieldSize.width, context).widget;

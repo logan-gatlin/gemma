@@ -1,21 +1,21 @@
-use crate::{ArrayLength, Interface, Literal, Ports, Shape};
+use crate::shapes::{Length, holds};
+use crate::{Interface, Literal, Ports, Shape};
 use serde::Serialize;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
 #[serde(rename_all = "lowercase")]
 pub(crate) enum Turn {
     Flat,
+    Solid,
     Number,
     Text,
 }
 
 impl Turn {
-    const ALL: [Self; 3] = [Self::Flat, Self::Number, Self::Text];
+    const ALL: [Self; 4] = [Self::Flat, Self::Solid, Self::Number, Self::Text];
 
     fn of(self, given: &Shape) -> Option<Shape> {
-        use Shape::{Array, Boolean, Number, String, Union};
-        let bare =
-            |shape: &&Shape| matches!(shape, Boolean | Number | String | Shape::Literal { .. });
+        use Shape::{Array, Boolean, Number, Points, String, Union, Vector};
         let made = match (self, given) {
             (
                 Self::Number,
@@ -33,38 +33,28 @@ impl Turn {
             ) => String,
             (
                 Self::Flat,
-                Array {
-                    vector: true,
-                    length: ArrayLength::Fixed(3),
+                Vector {
+                    length: Some(3),
                     name: None,
-                    items,
-                    points,
+                    ..
                 },
-            ) => Array {
-                vector: true,
-                length: ArrayLength::Fixed(2),
-                name: None,
-                items: items.clone(),
-                points: *points,
-            },
+            ) => Shape::vector(Some(2), None),
             (
-                _,
-                Array {
-                    vector: false,
-                    length,
-                    items,
-                    points,
-                    name,
+                Self::Solid,
+                Vector {
+                    length: Some(4),
+                    name: Some(_),
+                    ..
                 },
-            ) => Array {
-                vector: false,
+            ) => Shape::vector(Some(3), None),
+            (_, Array { items, length }) => Shape::array(self.of(items)?, *length),
+            (_, Points { items, length }) => Points {
+                items: self.of(items)?.into(),
                 length: *length,
-                items: Box::new(self.of(items)?),
-                points: *points,
-                name: name.clone(),
             },
             (_, Union { union }) => {
-                let member = |shape| self.of(shape).or_else(|| Some(shape).filter(bare).cloned());
+                let kept = |shape: &Shape| self.leaves(shape).then(|| shape.clone());
+                let member = |shape| self.of(shape).or_else(|| kept(shape));
                 let members: Option<Vec<_>> = union.iter().map(member).collect();
                 one_of(members?)?
             }
@@ -72,36 +62,59 @@ impl Turn {
         };
         Some(made)
     }
+
+    fn leaves(self, given: &Shape) -> bool {
+        let cut = match self {
+            Self::Flat => Some(3),
+            Self::Solid => Some(4),
+            _ => None,
+        };
+        let long = |length: Length| cut.is_none() || length.is_some() && length != cut;
+        match given {
+            Shape::Any | Shape::One => false,
+            Shape::Vector { length, .. } => long(*length),
+            Shape::Array { items, length } | Shape::Points { items, length } => {
+                self.leaves(items) && (**items != Shape::Number || long(*length))
+            }
+            Shape::Union { union } => union.iter().all(|member| self.leaves(member)),
+            _ => true,
+        }
+    }
 }
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Level {
     pub ports: Vec<String>,
-    pub length: ArrayLength,
+    pub lengths: Vec<u32>,
     pub vector: bool,
 }
 
 impl Level {
-    fn add(&mut self, port: &str, length: ArrayLength, vector: bool) {
+    fn add(&mut self, port: &str, lengths: Vec<u32>, vector: bool) {
         self.vector &= vector;
-        self.length = match (self.length, length) {
-            _ if self.ports.is_empty() => length,
-            (ArrayLength::Fixed(a), ArrayLength::Fixed(b)) if a != b => ArrayLength::Any,
-            (ArrayLength::Fixed(_), _) => self.length,
-            _ => length,
-        };
+        if self.lengths.is_empty() || self.ports.is_empty() {
+            self.lengths = lengths;
+        } else if !lengths.is_empty() {
+            self.lengths.retain(|length| lengths.contains(length));
+        }
         self.ports.push(port.to_owned());
     }
 
     fn collect(&self, item: Shape) -> Shape {
-        Shape::Array {
-            length: self.length,
-            vector: self.vector && item == Shape::Number,
-            points: false,
-            name: None,
-            items: Box::new(item),
+        if self.vector && item == Shape::Number {
+            let lengths = self.lengths.iter();
+            let vectors = lengths.map(|length| Shape::vector(Some(*length), None));
+            return one_of(vectors).unwrap_or(Shape::vector(None, None));
         }
+        Shape::array(item, one(&self.lengths))
     }
+}
+
+fn one(lengths: &[u32]) -> Length {
+    Some(lengths)
+        .filter(|lengths| lengths.len() == 1)?
+        .first()
+        .copied()
 }
 
 fn one_of(shapes: impl IntoIterator<Item = Shape>) -> Option<Shape> {
@@ -118,23 +131,23 @@ fn one_of(shapes: impl IntoIterator<Item = Shape>) -> Option<Shape> {
 }
 
 impl Shape {
-    pub(crate) fn items(&self) -> Option<(ArrayLength, Self)> {
+    pub(crate) fn items(&self) -> Option<(Vec<u32>, Self)> {
         match self {
-            Self::Array { length, items, .. } => Some((*length, (**items).clone())),
-            Self::Tuple { tuple } => {
-                let length = ArrayLength::Fixed(tuple.len() as u32);
-                Some((length, one_of(tuple.iter().cloned())?))
-            }
             Self::Union { union } => {
                 let lists = union.iter().filter(|member| **member != Self::NULL);
                 let lists: Option<Vec<_>> = lists.map(Self::items).collect();
                 let lists = lists?;
-                let length = lists.first()?.0;
-                let same = lists.iter().all(|(other, _)| *other == length);
+                let known = lists.iter().all(|(lengths, _)| !lengths.is_empty());
+                let mut lengths: Vec<u32> = lists.iter().flat_map(|(own, _)| own.clone()).collect();
+                lengths.sort_unstable();
+                lengths.dedup();
                 let items = one_of(lists.into_iter().map(|(_, item)| item))?;
-                Some((if same { length } else { ArrayLength::Any }, items))
+                Some((if known { lengths } else { Vec::new() }, items))
             }
-            _ => None,
+            _ => {
+                let (length, items) = self.list()?;
+                Some((Vec::from_iter(length), items.clone()))
+            }
         }
     }
 
@@ -160,15 +173,10 @@ impl Shape {
     pub(crate) fn members(&self) -> Vec<Self> {
         match self {
             Self::Union { union } => union.iter().flat_map(Self::members).collect(),
-            Self::Array {
-                vector: false,
-                name: None,
-                items,
-                ..
-            } => {
+            Self::Array { items, .. } | Self::Points { items, .. } => {
                 let with = |item| {
                     let mut list = self.clone();
-                    if let Self::Array { items, .. } = &mut list {
+                    if let Self::Array { items, .. } | Self::Points { items, .. } = &mut list {
                         **items = item;
                     }
                     list
@@ -206,17 +214,9 @@ impl Shape {
                 let whole = |member: &Self| member.accepts(output) && !member.wraps(output);
                 union.iter().any(|member| member.wraps(output)) && !union.iter().any(whole)
             }
-            (
-                Self::Array {
-                    vector: false,
-                    length,
-                    items,
-                    ..
-                },
-                _,
-            ) => {
-                let vector = matches!(output, Self::Array { vector: true, .. });
-                length.accepts(ArrayLength::Fixed(1))
+            (Self::Array { items, length } | Self::Points { items, length }, _) => {
+                let vector = matches!(output, Self::Vector { .. });
+                holds(*length, Some(1))
                     && items.accepts(output)
                     && (vector || !self.accepts(output))
             }
@@ -230,27 +230,18 @@ impl Shape {
     }
 
     pub(super) fn wrapped(self) -> Self {
-        Self::Array {
-            length: ArrayLength::Fixed(1),
-            vector: false,
-            points: false,
-            name: None,
-            items: Box::new(self),
-        }
+        Self::array(self, Some(1))
     }
 
     pub fn count(&self) -> Option<usize> {
-        match self.items().filter(|_| self.is_list())?.0 {
-            ArrayLength::Fixed(length) => Some(length as usize),
-            _ => None,
-        }
+        let (lengths, _) = self.items().filter(|_| self.is_list())?;
+        one(&lengths).map(|length| length as usize)
     }
 
     pub fn is_list(&self) -> bool {
         match self {
-            Self::Array { vector, .. } => !vector,
             Self::Union { union } => union.iter().any(Self::is_list),
-            _ => false,
+            _ => self.item().is_some(),
         }
     }
 }
@@ -276,17 +267,15 @@ pub(super) fn spread<'a>(
         if chosen.iter().any(|port| given[*port].is_list()) {
             chosen.retain(|port| given[*port].is_list());
         }
-        let along = |port: &&String| declared[*port] == Shape::Any && given[*port].is_list();
-        chosen.extend(ports.clone().filter(along));
         let mut level = Level {
             ports: Vec::new(),
-            length: ArrayLength::Any,
+            lengths: Vec::new(),
             vector: true,
         };
         for port in chosen {
             let vector = !given[port].is_list();
-            if let Some((length, item)) = given[port].items() {
-                level.add(port, length, vector);
+            if let Some((lengths, item)) = given[port].items() {
+                level.add(port, lengths, vector);
                 given[port] = item;
             }
         }
@@ -322,7 +311,7 @@ impl Interface {
 
     pub fn fed(&self, port: &str, given: &Shape) -> Vec<Shape> {
         let name = port.to_owned();
-        let group = self.variadic.get(port).map(|group| &group.shape);
+        let group = self.groups.get(port).map(|group| &group.shape);
         let wanted = self.inputs.get(port).or(group).unwrap_or(&Shape::Any);
         let turned = wanted.turned(given).map(|(_, made)| made);
         let given = turned.unwrap_or_else(|| given.clone());

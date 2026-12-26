@@ -1,4 +1,5 @@
-import { vectors, type Bounds, type Mesh, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import type { Bounds, Mesh, Size, Vector2, Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { boxOf, isMesh, placedOf, reachOf, recipeOf, type Solid } from "./copies.ts";
 import { breadth, dotsOf, dressed, told } from "./dots.ts";
 import { linesOf } from "./lines.ts";

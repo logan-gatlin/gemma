@@ -1,4 +1,5 @@
-import { filled, input, instruments, node, number, output, texture, ui } from "@gemma/core";
+import { input, instruments, node, number, output, texture, ui } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { pull, ring } from "./ring.ts";
 import { surface } from "./surface.ts";
 
@@ -12,22 +13,22 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to smooth."),
-    radius: input(number(), 20, "How far each pixel spreads, in pixels."),
-    tolerance: input(number(), 0.1, "How different two pixels may be and still mix, from 0 to 1."),
+    radius: input(number({ min: 0, unit: "px" }), 20, "How far each pixel spreads, in pixels."),
+    tolerance: input(number({ min: 0.02, max: 1, unit: "%" }), 0.1, "How different two pixels may be and still mix, from 0 to 1."),
   },
   outputs: { image: output(texture(), "The smoothed picture.") },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { image, radius, tolerance } = inputs;
-    return { image: surface(image, radius, Math.max(0.02, Math.min(1, tolerance))) };
+    return { image: surface(image, radius, tolerance) };
   },
   actions: { pull },
   display(context) {
     const { ports, outputs } = context, radius = instruments.sample(context, "radius");
     return [
       ui.ports(instruments.picturePanel(outputs.image, ring(ports, radius === null ? null : [radius, radius])), { input: "image", output: "image" }),
-      ui.number("radius", { unit: "px", min: 0, step: 1 }),
-      ui.number("tolerance", { format: "percentage", min: 0.02, max: 1 }),
+      ui.number("radius", { step: 1 }),
+      ui.number("tolerance"),
     ];
   },
 });

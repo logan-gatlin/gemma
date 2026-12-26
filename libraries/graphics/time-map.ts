@@ -1,4 +1,5 @@
-import { clamp, glance, gp, input, instruments, node, number, output, texture, ui, vectors, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { clamp, vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { budget, paintedOf } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
@@ -80,7 +81,7 @@ function sheets(shelf: readonly Kept[], tick: number, span: number) {
 const well = { width: 214, height: 172 }, gap = 6, width = 2 * well.width + gap;
 const box = { left: 13, bottom: well.height - 27, width: 122, height: 88 }, way: Vector2 = [64, -50], long = hypot(...way), ahead: Vector2 = [way[0] / long, way[1] / long];
 const time = (seconds: number) => instruments.numberText(seconds < 60 ? Number(seconds.toPrecision(3)) : seconds, { format: "duration" });
-const share = (length: number) => min(1, log(1 + 20 * max(0, length)) / log(201));
+const share = (length: number) => min(1, log(1 + 20 * length) / log(201));
 
 export default node({
   name: "Time Map",
@@ -96,12 +97,12 @@ export default node({
   inputs: {
     image: input(texture(), null, "The moving picture whose past is shown."),
     map: input(texture(), null, "How long ago each pixel is shown: black is now, white the longest ago."),
-    duration: input(number(), 1, "How long ago the white parts are shown, in seconds."),
+    duration: input(number({ min: 0, unit: "s" }), 1, "How long ago the white parts are shown, in seconds."),
   },
   outputs: { image: output(texture(), "The picture put together from different moments.") },
   execute({ inputs: { image, map, duration }, tick, simulationHz, previous, saveState, report, rest }) {
     if (!image || duration === null) return null;
-    const span = max(0, duration) * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
+    const span = duration * simulationHz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
     const kept = shelve(previous?.state ?? [], image, tick, every, span, room);
     saveState(kept);
     if (!map) return null;
@@ -149,7 +150,7 @@ export default node({
       instruments.mount(fault ? instruments.picturePanel(null, { width, height: well.height, fault })
         : ui.fixed(width, well.height, face.children(shown ? [instruments.grip(knob, !locked && "stretch")] : [])),
       { image: 56, map: 116 }, { image: well.height / 2 }),
-      ui.number("duration", { format: "duration", min: 0 }),
+      ui.number("duration"),
     ];
   },
 });

@@ -21,12 +21,11 @@ fn engine(nodes: &[(&str, &str)]) -> Engine {
 
 #[test]
 fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
-    let text = "export default { config: { text: '😀' }, outputs: { text: string() }, execute: ({ config }) => config };";
+    let text = "export default { settings: { text: setting(string(), '😀') }, outputs: { text: string() }, execute: ({ config }) => config };";
     let parse = r#"export default { inputs: { text: string() }, outputs: { value: any() },
         execute: ({ inputs }) => ({ value: JSON.parse(inputs.text) }) };"#;
     let half = r#"export default {
-        config: { on: true }, outputs: { half: string(), text: string() },
-        validate: { on(on) { if (!on) JSON.parse("😀"); } },
+        settings: { on: setting(boolean(), true, "", { check(on) { if (!on) JSON.parse("😀"); } }) }, outputs: { half: string(), text: string() },
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
         display: ({ outputs }) => [ui.field(gp.text(outputs.half)), ui.field(gp.text(outputs.text))],
     };"#;
@@ -46,7 +45,8 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
         "{shown}"
     );
     graph.nodes[2].config.insert("on".into(), json!(false));
-    let error = live.update(&graph).unwrap_err().to_string();
+    live.update(&graph).unwrap();
+    let error = &live.interfaces()["h"].refused["on"];
     assert!(error.contains('\u{fffd}'), "{error}");
     let progress = live.advance_to(ms(6), 100).unwrap();
     assert_eq!(progress.tick, live.advance_to(ms(6), 100).unwrap().tick);

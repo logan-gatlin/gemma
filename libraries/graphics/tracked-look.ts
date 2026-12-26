@@ -1,4 +1,5 @@
-import { clamp, light, type Picture, type Size } from "@gemma/core";
+import type { Picture, Size } from "@gemma/core";
+import { clamp, light } from "@gemma/core/internal.ts";
 import { columnOf } from "./pass.ts";
 import type { Spot } from "./tracked-find.ts";
 

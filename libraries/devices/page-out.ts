@@ -1,4 +1,4 @@
-import { array, boolean, input, node, number, string, ui, union } from "@gemma/core";
+import { array, boolean, input, node, number, string, ui, union, setting } from "@gemma/core";
 import { plate, valueOf } from "./spoken.ts";
 
 const one = union(number(), boolean(), string());
@@ -11,7 +11,7 @@ export default node({
   name: "Page Out", description: "Give a value to the script of a web page",
   tags: ["web", "website", "html", "browser", "javascript", "js", "script", "event", "callback", "send", "to page", "output"],
   drives: true,
-  config: { name: "value" },
+  settings: { name: setting(string(), "value") },
   inputs: { value: input(union(one, array(union(one, array(one)))), null, "What to give to the page.") },
   outputs: {},
   execute({ inputs: { value }, config: { name }, drive }) {

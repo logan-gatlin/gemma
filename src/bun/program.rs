@@ -1,5 +1,5 @@
 use crate::bun_command;
-use crate::scripts::{Scripts, Texts, toolkit};
+use crate::scripts::{CORE, Scripts, Texts, toolkit};
 use sha2::{Digest, Sha256};
 use std::{
     fs, io,
@@ -13,9 +13,9 @@ const UNUSED: Duration = Duration::from_hours(7 * 24);
 const ENTRY: &str = "bun.js";
 
 fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
-    let place = |name: &str| match name {
-        "core" => "libraries/core/index.ts".into(),
-        name => format!("src/{name}.ts").into(),
+    let place = |name: &str| match CORE.iter().find(|(core, _)| *core == name) {
+        Some((_, path)) => path.into(),
+        None => format!("src/{name}.ts").into(),
     };
     let scripts = engine
         .iter()

@@ -1,6 +1,7 @@
-import { filled, input, instruments, node, number, output, ui, type Hand, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { input, instruments, node, number, output, ui, type Hand, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { path, polygon } from "@gemma/graphics";
 import { paintSolid, sight, solidGlass, type Sight } from "./solid-view.ts";
 import { capId, extrude, kept, sections, wallId } from "./solids.ts";
@@ -50,7 +51,7 @@ function measured({ path, text }: Tools, { back, front, beside, ends }: Ruler) {
   text("D", x, y + 4, ivory, 12);
 }
 
-const pull = (side: number) => ({ start, connected, dx, dy, moved }: Pull) => {
+const pull = ({ start, connected, dx, dy, moved }: Pull, side: number) => {
   const { depth } = start, path = connected.includes("path") ? start.path : example;
   const box = path && sections(path, shown(start.curveSteps)).box, axis = box && depth !== null && along(lookAt(start.view, box, reachOf(box, depth)));
   return axis ? { depth: moved(depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
@@ -64,26 +65,24 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 7.2H10V15.6H1.8ZM1.8 7.2 6.6 2.4H15.6V10.8L10 15.6M10 7.2 15.6 2.4"/>
   </svg>`,
+  settings: { view: viewSetting },
   inputs: {
     path: input(path(), null, "The outline to give a depth."),
-    depth: input(number(), 100, "How thick it gets."),
-    curveSteps: input(number(), 16, "How many pieces each curve is cut into; more look smoother."),
+    depth: input(number({ min: 0, step: 10 }), 100, "How thick it gets."),
+    curveSteps: input(number({ min: 1, max: 32, step: 1, span: [1, 32] }), 16, "How many pieces each curve is cut into; more look smoother."),
   },
   outputs: { mesh: output(Surface, "The finished mesh.") },
-  config: { view: home },
-  view: ["view"],
-  validate: { view: angles },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { path, depth, curveSteps } = inputs, { contours } = path;
     if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
-    return { mesh: solids(sections(path, stepsOf(curveSteps)), max(0, depth)) };
+    return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
   },
-  actions: { look: lookAround, pullBack: pull(-1), pullFront: pull(1) },
+  actions: { look: event => lookAround(event), pullBack: event => pull(event, -1), pullFront: event => pull(event, 1) },
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected;
     const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
-    const { depth, curveSteps } = instruments.samples(context, ["depth", "curveSteps"]), deep = max(0, depth ?? 0);
+    const { depth, curveSteps } = instruments.samples(context, ["depth", "curveSteps"]), deep = depth ?? 0;
     const drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
     const note = !path || depth === null ? "—" : box ? null : "The area is 0", need = box && reachOf(box, max(deep, config.depth));
     const look = need && box && lookAt(config.view, box, instruments.travel("reach", context.keep(need, reach => reach >= need)));
@@ -101,8 +100,8 @@ export default node({
     }, ruler ? ruler.ends.map((at, end) => ({ at, action: !ports.depth.connected && (end ? "pullFront" : "pullBack") })) : [], p => { if (ruler) measured(p, ruler); });
     return [
       glass,
-      ui.number("depth", { min: 0, step: 10 }),
-      ui.number("curveSteps", { format: "integer", min: 1, max: 32, span: [1, 32] }),
+      ui.number("depth"),
+      ui.number("curveSteps"),
     ];
   },
 });

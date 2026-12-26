@@ -1,4 +1,4 @@
-import { any, array, gp, input, instruments, itemOf, number, output, ui } from "@gemma/core";
+import { any, array, gp, input, instruments, number, output, ui } from "@gemma/core";
 
 const width = 264, height = 124, most = 8, wide = 52, high = 34;
 
@@ -29,7 +29,7 @@ export default {
     return { count: things ? things.length : null };
   },
   display({ ports: { things } }) {
-    const drawing = shelf(things.value ?? [], itemOf(things.shape));
+    const drawing = shelf(things.value ?? [], things.shape.items);
     return [ui.ports(ui.fixed(width, height, drawing), { input: "things", output: "count" })];
   },
 };

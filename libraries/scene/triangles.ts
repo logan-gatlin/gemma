@@ -1,4 +1,5 @@
-import { atMost, createMesh, number, vector, type Kind, type Numbers } from "@gemma/core";
+import { createMesh, number, vector, type Kind, type Numbers } from "@gemma/core";
+import { atMost } from "@gemma/core/internal.ts";
 import { boundsOf, sealed } from "./surface.ts";
 
 export interface Listing { readonly data: Numbers | Float32Array | Uint32Array; readonly width: number; readonly index?: ArrayLike<number> | null }

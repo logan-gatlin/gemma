@@ -26,22 +26,6 @@ A text that you throw is for the person who uses the node. Gemma shows no place 
 
 While a film is saved, such a sentence stops the film, and Gemma tells at which second it happened. A `null` does not stop it.
 
-### mustMatch(names, a, b)
-
-Stops the node when the lists `a` and `b` have different lengths, with a sentence that has both names in it.
-
-```js
-mustMatch(["Places", "Sizes"], places, sizes);
-```
-
-### atMost(count, most, things)
-
-Stops the node when `count` is larger than `most`, with a sentence such as "At most 1,000,000 numbers work, not 2,000,000".
-
-### plural(count, thing)
-
-Writes a count with its word, such as "1 item" and "3 items".
-
 ## Show the sentence on the face
 
 `display` gets the sentence as `error`. While all is well, `error` is `null`.

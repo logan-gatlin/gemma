@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, ui, type Tools, type Vector2 } from "@gemma/core";
+import { gp, instruments, ui, type Tools, type Vector2 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 const width = 212, height = 178, x = width / 2, pivot = 18, scale = 114, tip = scale - 10, neck = tip - 13;
 const angle = (value: number) => 0.6 * (1 - 2 * value);

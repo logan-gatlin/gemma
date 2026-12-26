@@ -7,7 +7,7 @@ export default {
   description: "Dots that wind around an axis",
   accent: "#8cc8ff",
   inputs: {
-    count: input(number(), 400, "How many dots there are."),
+    count: input(number({ step: 1 }), 400, "How many dots there are."),
     turns: input(number(), 5, "How often the line goes around."),
   },
   outputs: { places: output(points(columns, "place"), "One place for each dot.") },
@@ -25,7 +25,7 @@ export default {
   display({ outputs }) {
     return [
       ui.ports(ui.readout(outputs.places?.length ?? "—"), { output: "places" }),
-      ui.number("count", { min: 0, max: 10000, step: 1, format: "integer" }),
+      ui.number("count", { min: 0, max: 10000 }),
       ui.number("turns", { min: 0, step: 0.1 }),
     ];
   },

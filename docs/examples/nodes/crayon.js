@@ -1,4 +1,4 @@
-import { color, gp, output, ui } from "@gemma/core";
+import { color, gp, output, ui, setting } from "@gemma/core";
 
 const crayons = [
   [0.89, 0.34, 0.3], [0.96, 0.6, 0.25], [0.98, 0.82, 0.32], [0.45, 0.74, 0.4],
@@ -18,9 +18,8 @@ export default {
   name: "Crayon",
   description: "Choose one of eight colors",
   accent: "#e2574c",
-  config: { color: crayons[0] },
-  validate: { color: color(3) },
-  outputs: { color: output(color(3), "The chosen color.") },
+  settings: { color: setting(color(), crayons[0]) },
+  outputs: { color: output(color(), "The chosen color.") },
   execute: ({ config }) => ({ color: config.color }),
   display({ config, open }) {
     const chosen = box(config.color).onPress(open("crayons", choice));

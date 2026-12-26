@@ -1,13 +1,13 @@
-import { color, input, instruments, light, output, readBuffer, texture, ui } from "@gemma/core";
+import { color, input, instruments, output, readBuffer, texture, ui } from "@gemma/core";
 
-const { display } = light;
+const display = n => n <= 0.0031308 ? n * 12.92 : 1.055 * n ** (1 / 2.4) - 0.055;
 
 export default {
   name: "Middle Color",
   description: "The color in the middle of a picture",
   accent: "#6db8ff",
   inputs: { image: input(texture(), null, "The picture to look at.") },
-  outputs: { color: output(color(4), "Its color in the middle.") },
+  outputs: { color: output(color(), "Its color in the middle.") },
   execute({ inputs: { image } }) {
     if (!image) return null;
     const { width, height } = image.texture;

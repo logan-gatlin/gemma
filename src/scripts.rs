@@ -9,6 +9,10 @@ pub type Code = BTreeMap<PathBuf, Vec<u8>>;
 pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
+pub const CORE: [(&str, &str); 2] = [
+    ("core", "libraries/core/index.ts"),
+    ("internal", "libraries/core/internal.ts"),
+];
 const TOOLKIT: &str = "
     alone,
     compose,
@@ -78,9 +82,9 @@ impl Kit {
             kit.toolkit.clone_from(&shipped.toolkit);
             kit.order.clone_from(&shipped.order);
         }
-        if !kit.engine.contains_key("core") {
-            let core = shipped.engine["core"].clone();
-            kit.engine.insert("core".into(), core);
+        for (name, _) in CORE {
+            let text = || shipped.engine[name].clone();
+            kit.engine.entry(name.into()).or_insert_with(text);
         }
         if !code.contains_key(Path::new("src/prelude.ts")) {
             kit.prelude.clone_from(&shipped.prelude);
@@ -99,8 +103,8 @@ impl Kit {
             if path == Path::new(ORDER) {
                 let order = serde_json::from_slice(bytes);
                 kit.order = order.map_err(|e| format!("{ORDER}: {}", misread(&e)))?;
-            } else if path == Path::new("libraries/core/index.ts") {
-                kit.engine.insert("core".into(), read()?);
+            } else if let Some((name, _)) = CORE.iter().find(|(_, at)| path == Path::new(at)) {
+                kit.engine.insert((*name).into(), read()?);
             } else if path == Path::new("src/prelude.ts") {
                 kit.prelude = read()?;
             } else if let Some(name) = stem(path, "src") {
@@ -228,8 +232,11 @@ mod shipped {
         let files =
             files.filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())));
         let mut code: Code = files.collect();
-        let core = include_bytes!("../libraries/core/index.ts");
-        code.insert("libraries/core/index.ts".into(), core.into());
+        let core = include_bytes!("../libraries/core/index.ts").to_vec();
+        let internal = include_bytes!("../libraries/core/internal.ts").to_vec();
+        code.extend(
+            (super::CORE.iter().zip([core, internal])).map(|((_, path), text)| (path.into(), text)),
+        );
         code
     }
 }

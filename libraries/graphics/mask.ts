@@ -1,4 +1,4 @@
-import { boolean, choice, input, instruments, mediaError, node, output, texture, ui, type Picture } from "@gemma/core";
+import { boolean, choice, input, instruments, mediaError, node, output, texture, ui, type Picture, setting } from "@gemma/core";
 import { levels, monitors } from "./monitor.ts";
 import { toneOf } from "./pass.ts";
 import { channels, laid } from "./pixels.ts";
@@ -21,12 +21,11 @@ export default node({
     <rect x="1.8" y="2.6" width="14.4" height="12.8" rx="1.2" stroke-dasharray="2.2 2"/>
     <circle cx="9" cy="9" r="3.9" fill="currentColor"/>
   </svg>`,
-  config: { channel: "Alpha" },
-  validate: { channel: choice(...channels) },
+  settings: { channel: setting(choice(...channels), "Alpha") },
   inputs: {
     image: input(texture(), null, "The picture to cut out."),
     mask: input(texture(), null, "The picture whose solid or bright parts are kept."),
-    invert: input(boolean(), false, "Cuts out what the mask covers instead of keeping it."),
+    invert: input(boolean({ names: ["Keep", "Cut out"] }), false, "Cuts out what the mask covers instead of keeping it."),
   },
   outputs: { image: output(texture(), "The cut-out picture.") },
   execute({ inputs: { image, mask, invert }, config: { channel }, connected }) {
@@ -40,8 +39,8 @@ export default node({
     const view = (cutter: Picture) => mediaError(cutter) ? cutter : levels(cutter, (image.value ?? cutter).texture, { ...context.config, invert });
     return [
       monitors(context, { image: image.value, mask: mask.value && view(mask.value) }),
-      ui.select("invert", { labels: ["Keep", "Cut out"] }),
-      ui.select("channel", { options: channels }),
+      ui.select("invert"),
+      ui.select("channel"),
     ];
   },
 });

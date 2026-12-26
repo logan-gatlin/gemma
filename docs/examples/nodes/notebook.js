@@ -1,11 +1,11 @@
-import { input, instruments, output, string, ui } from "@gemma/core";
+import { input, instruments, output, string, ui, setting, boolean } from "@gemma/core";
 
 export default {
   name: "Notebook",
   description: "Write a text into a file with one click",
   accent: "#9bd3a6",
   saves: true,
-  config: { pressed: false },
+  settings: { pressed: setting(boolean(), false) },
   inputs: {
     text: input(string(), "Water the plants.", "What to write."),
     file: input(string(), "note.txt", "The path of the file."),

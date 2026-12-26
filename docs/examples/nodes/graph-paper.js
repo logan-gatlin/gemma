@@ -1,4 +1,4 @@
-import { input, instruments, number, ui } from "@gemma/core";
+import { input, instruments, number, ui, setting } from "@gemma/core";
 
 const width = 240, height = 96, cell = 20;
 
@@ -6,8 +6,7 @@ export default {
   name: "Graph Paper",
   description: "Shows a number as a bar on ruled paper",
   accent: "#f0a35e",
-  config: { square: 20 },
-  view: ["square"],
+  settings: { square: setting(number(), 20) },
   inputs: { value: input(number(), 130, "The number to show.") },
   display({ config, ports }) {
     const value = Math.max(0, ports.value.value ?? 0);

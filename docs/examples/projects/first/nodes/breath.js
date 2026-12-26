@@ -1,4 +1,4 @@
-import { choice, input, instruments, now, number, output, ui } from "@gemma/core";
+import { choice, input, instruments, number, output, ui, setting } from "@gemma/core";
 
 const ways = {
   Calm: turns => 0.5 - 0.5 * Math.cos(2 * Math.PI * turns),
@@ -21,13 +21,12 @@ export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6">
     <path d="M2 13C5 13 6 5 9 5s4 8 7 8"/>
   </svg>`,
+  settings: { way: setting(choice(...Object.keys(ways)), "Calm") },
   inputs: { pace: input(number(), 12, "How many breaths a minute.") },
-  config: { way: "Calm" },
-  validate: { way: choice(...Object.keys(ways)) },
   outputs: { level: output(number(), "How full the breath is, from 0 to 1.") },
   execute({ inputs, config }) {
     if (inputs.pace === null) return null;
-    const minutes = now() / 60;
+    const minutes = performance.now() / 1000 / 60;
     return { level: ways[config.way](inputs.pace * minutes) };
   },
   display(context) {
@@ -36,7 +35,7 @@ export default {
       ui.ports(instruments.encoder(context, "pace", { min: 0, max: 60 }), {
         input: "pace",
       }),
-      ui.select("way", { options: Object.keys(ways) }),
+      ui.select("way"),
     ];
   },
 };

@@ -1,4 +1,5 @@
-import { keysOf, type Numbers, type Picture } from "@gemma/core";
+import type { Numbers, Picture } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { pass } from "./shading.ts";
 
 const { ceil, log2, max, min } = Math;

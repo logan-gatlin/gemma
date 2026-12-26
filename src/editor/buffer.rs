@@ -870,11 +870,15 @@ mod tests {
         let mut b = Buffer::new("", Language::JavaScript);
         type_keys(
             &mut b,
-            "export default {\nconfig: {\ntitle: \"Scene\"\n},\n};",
+            r#"export default {
+settings: { title: setting(string(), "Scene") },
+};"#,
         );
         assert_eq!(
             b.text.to_string(),
-            "export default {\n  config: {\n    title: \"Scene\"\n  },\n};"
+            r#"export default {
+  settings: { title: setting(string(), "Scene") },
+};"#
         );
         assert_eq!(b.selection.head, b.text.len());
     }

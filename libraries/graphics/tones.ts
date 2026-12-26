@@ -1,4 +1,5 @@
-import { glance, gp, light, type Picture, type Vector2 } from "@gemma/core";
+import { glance, gp, type Picture, type Vector2 } from "@gemma/core";
+import { light } from "@gemma/core/internal.ts";
 import { holdsNumbers } from "./pass.ts";
 
 const { ceil, floor, hypot, max, min, sqrt } = Math, { bytes } = light;

@@ -1,4 +1,5 @@
-import { clamp, createTexture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { createTexture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { channel, layerOf, type Drawing, type Gradient } from "./drawing.ts";
 import { flatten } from "./knots.ts";
 import { Edges, scan } from "./raster.ts";

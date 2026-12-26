@@ -1,4 +1,5 @@
-import { array, boolean, color, createTexture, gp, input, instruments, light, number, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2 } from "@gemma/core";
+import { array, boolean, color, createTexture, gp, input, instruments, number, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
+import { light } from "@gemma/core/internal.ts";
 import type { Stored } from "./pass-worker.ts";
 import { check, levelsOf, paintedOf } from "./pass.ts";
 
@@ -206,8 +207,8 @@ function read(code: string, { taken, tools, begin = "", results, place, most, la
     title, inputs, outputs, textures, arrays, settings, fault, spot, body, bare, declared: [...settings, ...outputs, ...bound],
     code: [...heads, body, tools, `fn gemmaBegin() { ${[begin, ...fields.map(({ name, type }) => `${name} = gemmaSettings.${name}${type === "bool" ? " != 0" : ""};`)].join(" ")} }`].join("\n"),
     fields: fields.map(({ name, type }) => `${name}: ${type === "bool" ? "f32" : types[type].holds}`), integers: fields.flatMap(({ type }, i) => type === "i32" ? i : []),
-    ports: Object.fromEntries(inputs.map((one): [string, Input<Fed>] =>
-      [one.name, bound.includes(one) ? input(types[one.type].port, null, one.words, { role: "optional" }) : input(types[one.type].port, one.value ?? null, one.words)])),
+    ports: Object.fromEntries(inputs.map((one): [string, Input<Fed | undefined>] =>
+      [one.name, bound.includes(one) ? input(optional(types[one.type].port), null, one.words) : input(types[one.type].port, one.value ?? null, one.words)])),
     also: Object.fromEntries(results ? outputs.map(({ name, type }) => [name, { format: results[type].format, value: results[type].value(name) }]) : []),
   };
 }
@@ -271,8 +272,8 @@ export function feed({ settings, textures, arrays }: Program, values: Table<unkn
   const images = textures.map(({ name, type, value }) => {
     const picture = values[name];
     if (picture === undefined && typeof value === "number") return evenly(value);
-    if (picture !== null && !isPicture(picture)) throw wrong(name, type);
-    return levels.get(type)?.(picture) ?? picture;
+    if (picture != null && !isPicture(picture) || !Object.hasOwn(values, name)) throw wrong(name, type);
+    return levels.get(type)?.(picture ?? null) ?? picture ?? null;
   });
   const buffers = arrays.map(({ name, type }) => {
     const { list } = types[type], value = values[name] as readonly unknown[] | undefined;
@@ -284,9 +285,8 @@ export function feed({ settings, textures, arrays }: Program, values: Table<unkn
   });
   return { numbers, images, lists: buffers };
 }
-export const arrived = ({ textures, arrays }: Program, inputs: Table<unknown>, connected: readonly string[]): Table<unknown> => ({
-  ...inputs, ...Object.fromEntries([...textures, ...arrays].filter(({ name }) => !connected.includes(name)).map(one => [one.name, isList(one) ? [] : one.value === undefined ? null : undefined])),
-});
+export const arrived = ({ arrays }: Program, inputs: Table<unknown>): Table<unknown> =>
+  ({ ...inputs, ...Object.fromEntries(arrays.filter(({ name }) => inputs[name] === undefined).map(({ name }) => [name, []])) });
 export function packed({ integers }: Program, numbers: Numbers, first: Numbers = []) {
   const data = Float32Array.from([...first, ...numbers].concat(numbers.length ? [] : [0, 0, 0, 0])), bits = new Int32Array(data.buffer);
   for (const i of integers) bits[first.length + 4 * i] = numbers[4 * i];

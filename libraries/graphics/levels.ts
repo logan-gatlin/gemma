@@ -1,4 +1,5 @@
-import { clamp, filled, gp, input, instruments, mediaError, node, number, output, texture, ui } from "@gemma/core";
+import { gp, input, instruments, mediaError, node, number, output, texture, ui } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { holdsNumbers, toneOf } from "./pass.ts";
 import { pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.ts";
@@ -17,15 +18,14 @@ const counted = (level: string) => lines + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return vec4f(pow(saturate((${level} - black) / span), 1.0 / gamma));
 }`;
-const { abs, log2, max, min, sign } = Math;
+const { abs, log2, max, sign } = Math;
 const steepest = 10, least = 1e-6;
-const curved = (gamma: number) => max(1 / steepest, min(steepest, gamma));
 const spanOf = (black: number, white: number) => abs(white - black) < least ? least : white - black;
 
 const rail = 86, row = instruments.jack, chart = { width: 180, height: 3 * row }, full = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 }, short = { ...full, y: full.y + 11, h: full.h - 11 };
 
 const keys = ["black", "gamma", "white"] as const, shades = ["#14191b", "#8d9798", "#fbfcf8"];
-const placesOf = ({ black, gamma, white }: Record<typeof keys[number], number>) => [black, black + (white - black) * 0.5 ** curved(gamma), white];
+const placesOf = ({ black, gamma, white }: Record<typeof keys[number], number>) => [black, black + (white - black) * 0.5 ** gamma, white];
 
 export default node({
   name: "Levels",
@@ -40,13 +40,13 @@ export default node({
   inputs: {
     image: input(texture(), null, "The picture to change."),
     black: input(number(), 0, "What becomes black: everything this dark or darker, from 0 to 1, or a distance in a depth map."),
-    gamma: input(number(), 1, "How bright the middle tones are; above 1 is brighter."),
+    gamma: input(number({ min: 1 / steepest, max: steepest, step: 0.01 }), 1, "How bright the middle tones are; above 1 is brighter."),
     white: input(number(), 1, "What becomes white: everything this bright or brighter, from 0 to 1, or a distance in a depth map."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
-    const { image, black, gamma, white } = inputs, given = { image, black, span: spanOf(black, white), gamma: curved(gamma) };
+    const { image, black, gamma, white } = inputs, given = { image, black, span: spanOf(black, white), gamma };
     return holdsNumbers(image.texture.format) ? shaded(counted(toneOf(image)), given, { format: "r32f" }) : pass(code, given);
   },
   actions: {
@@ -63,7 +63,7 @@ export default node({
       const at = low + wide * places[keys.indexOf(key)], unit = wide / full.w;
       if (key !== "gamma") return { [key]: moved(at, dx, unit, { min: low, max: high }) };
       const part = (way: number) => (at + way * unit - values.black) / spanOf(values.black, values.white);
-      return { gamma: moved(values.gamma, dx, way => curved(-log2(max(1e-9, part(way))))) };
+      return { gamma: moved(values.gamma, dx, way => -log2(max(1e-9, part(way)))) };
     },
   },
   display(context) {
@@ -82,7 +82,7 @@ export default node({
         let line = "";
         for (let i = 0; i <= 60; i++) {
           const value = low + wide * i / 60, part = clamp((value - values.black) / spanOf(values.black, values.white));
-          line += `${i ? "L" : "M"}${x(value).toFixed(1)} ${(foot - room.h * part ** (1 / curved(values.gamma))).toFixed(1)}`;
+          line += `${i ? "L" : "M"}${x(value).toFixed(1)} ${(foot - room.h * part ** (1 / values.gamma)).toFixed(1)}`;
         }
         p.guide(line, fixed ? mint : amber);
       }
@@ -96,7 +96,7 @@ export default node({
     });
     if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide", { low, high }));
     const field = (key: typeof keys[number], i: number) => ui.number(key, {
-      width: rail, height: row, inset: 26, ...key === "gamma" ? { step: 0.01, min: 1 / steepest, max: steepest } : numeric ? { step: gp.roundUp(wide / 200) } : { format: "percentage" },
+      width: rail, height: row, inset: 26, ...key === "gamma" ? {} : numeric ? { step: gp.roundUp(wide / 200) } : { format: "percentage" },
       sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
     });
     return [

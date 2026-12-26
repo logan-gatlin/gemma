@@ -1,4 +1,5 @@
-import { array, clamp, memo, number, struct, transforms, vector, vectors, type Mesh, type Numbers, type Transform, type ValueOf, type Vector2, type Vector4 } from "@gemma/core";
+import { array, number, struct, transforms, vector, type Mesh, type Numbers, type Transform, type ValueOf, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp, memo, vectors } from "@gemma/core/internal.ts";
 import { bounds, dash, drawing, layersOf, outline } from "@gemma/graphics";
 import { chain, mapped, repaint, still, type Drawing, type Paint } from "@gemma/graphics/drawing.ts";
 import { area, beside, crop, cut, flipped, line, off, type Line } from "./clipping.ts";

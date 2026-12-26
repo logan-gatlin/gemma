@@ -1,4 +1,4 @@
-import { node, output, ui, type Tools, type Vector2 } from "@gemma/core";
+import { number, node, output, ui, type Tools, type Vector2, setting, string } from "@gemma/core";
 import { board, squareRule, view } from "@gemma/graphics/board.ts";
 import { isColumn } from "@gemma/graphics/pass.ts";
 import { arrived, feed, row } from "@gemma/graphics/program.ts";
@@ -40,23 +40,23 @@ function drawn(p: Tools, { ways, reach }: Pushed, square: number) {
 }
 
 export default node({
-  name: "Force",
+  name: ({ source }) => program(source).title ?? "Force",
   description: "Push particles with WGSL code: gravity, wind, a swirl. Its input lines become ports and controls",
   tags: ["curl", "particles", "pop", "gravity", "acceleration", "fall", "wind", "vortex", "attractor", "turbulence", "noise", "drag", "wgsl"],
   accent: "#8fd0ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5.5C5 2.5 8 8 13 4.6M10.6 3.6l2.6.8-.9 2.5M4.6 13c3-3 6 2.5 11-.9M13.2 11.1l2.6.8-.9 2.5"/>
   </svg>`,
-  config: { source: initial, square: 100 },
-  view: ["square"],
-  validate: { source: async (text: string) => judge(text, pushing), square: squareRule },
-  inputs: ({ config }) => program(config.source).ports,
+  settings: {
+    source: setting(string({ language: "wgsl" }), initial, "", { check: async (text: string) => judge(text, pushing) }),
+    square: setting(number(), 100, "", { check: squareRule }),
+  },
+  inputs: ({ source }) => program(source).ports,
   outputs: { force: output(forceShape, "The push, for Particles or Rigid Bodies.") },
-  labels: ({ config }) => ({ title: program(config.source).title }),
-  execute({ config: { source }, inputs, connected }) {
+  execute({ config: { source }, inputs }) {
     const made = program(source);
     if (made.fault !== null) throw made.fault;
-    const given = feed(made, arrived(made, inputs, connected));
+    const given = feed(made, arrived(made, inputs));
     if (!given) return null;
     return { force: {
       push: source, numbers: given.numbers,

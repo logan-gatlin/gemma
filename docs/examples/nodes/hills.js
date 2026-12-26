@@ -7,7 +7,7 @@ export default {
   accent: "#7fd8b4",
   inputs: {
     heights: input(array(number()), [0, 180, 40, 120, -60], "How high each hill is."),
-    width: input(number(), 1200, "How far it is from the first hill to the last."),
+    width: input(number({ step: 10 }), 1200, "How far it is from the first hill to the last."),
   },
   outputs: { path: output(path(), "The line over the hills.") },
   execute({ inputs: { heights, width } }) {
@@ -20,7 +20,7 @@ export default {
   display({ ports }) {
     return [
       ui.ports(ui.readout(ports.heights.value?.length), { input: "heights", output: "path" }),
-      ui.number("width", { min: 0, step: 10 }),
+      ui.number("width", { min: 0 }),
     ];
   },
 };

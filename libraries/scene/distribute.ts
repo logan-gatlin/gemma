@@ -1,11 +1,12 @@
-import { any, array, choice, filled, gp, input, instruments, keysOf, members, node, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors, type Hand, type Kind, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { any, array, choice, gp, input, instruments, node, number, output, points, readBuffer, transforms, ui, union, vector, type Hand, type Kind, type Tools, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { filled, keysOf, plural, rangeOf, vectors, kindsOf } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, steady, view, type Scaled } from "@gemma/graphics/board.ts";
 import { copied, reachOf, type Solid } from "./copies.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
 import { marker } from "./marker.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { areasOf, isFlat, solidsOf, type Guide } from "./scatter.ts";
 import { geometry, objectShape } from "./shapes.ts";
@@ -67,7 +68,6 @@ function drag({ start: { items, layout, plane, turn, count, rows, spacing, radiu
 }
 
 const actions = {
-  look: lookAround,
   move(event: Dragged & Pick<Hand, "settled">) {
     const { start, settled } = event, dragged = drag(event);
     if (!dragged) return {};
@@ -160,8 +160,7 @@ function studs({ draw, path: stroke }: Pick<Tools, "draw" | "path">, spots: Spot
 }
 
 const guidedBy = ["Path", "Scatter"];
-const isFree = ({ config }: { readonly config: { readonly layout: Layout } }) => !guidedBy.includes(config.layout);
-const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && members(kind.items).every(isSolid));
+const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
 const nameOf = (guide: Guide) => "mesh" in guide ? "Mesh" : !isFlat(guide) ? plural([guide].flat().length, "object") : "layers" in guide ? "Drawing" : "Path";
 
 function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Listed | null, view: Vector2) {
@@ -182,51 +181,42 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round">
     <circle cx="9" cy="9" r="6" stroke-opacity=".45"/><g fill="currentColor" stroke="none"><circle cx="15" cy="9" r="2.1"/><circle cx="9" cy="3" r="2.1"/><circle cx="3" cy="9" r="2.1"/><circle cx="9" cy="15" r="2.1"/></g>
   </svg>`,
-  inputs: {
-    guide: input(union(path(), drawing(), geometry, objectShape, array(objectShape)), null, "The path to follow, or the shape to fill."),
-    items: input(array(any()), null, "Makes one place for each item of this list, instead of a set number.", { role: "override" }),
-    count: input(number(), 5, "How many places there are, or how many in each row of a grid."),
-    rows: input(number(), 5, "How many rows the grid has."),
-    radius: input(number(), 200, "How large the ring is."),
-    rotation: input(number(), 0, "How far the whole pattern is turned, in degrees."),
-    spacing: input(union(number(), vector(2)), [120, 120], "How far apart the places are."),
-    position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies."),
-    seed: input(number(), 0, "Each number gives a different random pattern."),
+  settings: {
+    layout: setting(choice(...layouts), "Grid"),
+    plane: setting(choice(...planeNames), "Wall"),
+    turn: setting(choice("Follow", "Upright"), "Follow"),
+    square: setting(number(), null, "", { check: squareRule }),
+    view: viewSetting,
   },
-  when: {
-    guide: ({ config }) => guidedBy.includes(config.layout),
-    count: ({ config, connected }) => config.layout === "Grid" || !connected.includes("items"),
-    rows: ({ config, connected }) => config.layout === "Grid" && !connected.includes("items"),
-    radius: ({ config }) => config.layout === "Ring",
-    spacing: ({ config }) => ["Line", "Grid"].includes(config.layout),
-    rotation: isFree, position: isFree,
-    seed: ({ config }) => config.layout === "Scatter",
-  },
+  inputs: ({ layout }) => ({
+    ...guidedBy.includes(layout) && { guide: input(union(path(), drawing(), geometry, objectShape, array(objectShape)), null, "The path to follow, or the shape to fill.") },
+    items: input(optional(array(any())), null, "Makes one place for each item of this list, instead of a set number."),
+    ...(layout === "Grid" || typeOf("items") === undefined) && { count: input(number({ min: 0, step: 1 }), 5, "How many places there are, or how many in each row of a grid.", { label: layout === "Grid" ? "Columns" : "Count" }) },
+    ...layout === "Grid" && typeOf("items") === undefined && { rows: input(number({ min: 0, step: 1 }), 5, "How many rows the grid has.") },
+    ...layout === "Ring" && { radius: input(number(), 200, "How large the ring is.") },
+    ...!guidedBy.includes(layout) && { rotation: input(number({ unit: "°" }), 0, "How far the whole pattern is turned, in degrees.") },
+    ...["Line", "Grid"].includes(layout) && { spacing: input(union(number(), vector(2)), [120, 120], "How far apart the places are.") },
+    ...!guidedBy.includes(layout) && { position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies.") },
+    ...layout === "Scatter" && { seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern.") },
+  }),
   types: {} as { data: { move: { square: number }; pull: { square: number } } },
-  config: { layout: "Grid", plane: "Wall", turn: "Follow", square: null as number | null, view: home },
-  view: ["square", "view"],
-  validate: {
-    layout: choice(...layouts), plane: choice(...planeNames), turn: choice("Follow", "Upright"), square: squareRule, view: angles,
-    spacing: vector(2), position: vector(3),
+  outputs(config) {
+    const known = !guidedBy.includes(config.layout) && ["items", "count", "rows"].every(key => typeOf(key) === undefined);
+    const count = known ? total(config.layout, config) : Infinity;
+    return { places: output(points(fields, "place", count > limit ? undefined : count), "The places in order.") };
   },
-  labels: ({ config }) => ({ inputs: { count: config.layout === "Grid" ? "Columns" : "Count" } }),
-  outputs({ config, connected }) {
-    const known = !guidedBy.includes(config.layout) && !connected.some(key => ["items", "count", "rows"].includes(key));
-    const count = known && total(config.layout, config) <= limit ? total(config.layout, config) : "*";
-    return { places: output(points(fields, "place", count), "The places in order.") };
-  },
-  execute: ({ inputs: { items, ...inputs }, config, connected }) => ({ places: arrange({ ...config, ...inputs, ...connected.includes("items") && { items } }) }),
+  execute: ({ inputs, config: { layout, plane, turn } }) => ({ places: arrange({ layout, plane, turn, ...inputs }) }),
   preview({ inputs: { guide }, outputs: { places }, config: { layout, view } }) {
     const solids = layout === "Scatter" && guide && solidsOf(guide);
     return solids ? covered(solids, places, view) : null;
   },
-  actions,
+  actions: { look: event => lookAround(event), move: event => actions.move(event), pull: event => actions.pull(event) },
   display(context) {
     const { config, ports, preview, error } = context, { layout, plane } = config, connected = keysOf(ports).filter(key => ports[key].connected);
     const guided = guidedBy.includes(layout), scattered = layout === "Scatter";
     const { items } = ports, sampled = instruments.samples(context, keys), own = { ...sampled, ...items.connected && { items: items.value } };
     const values = filled(own) ? { ...own, ...sized(layout, own) } : null;
-    const guide = guided ? ports.guide.value : null, solid = scattered && ports.guide.connected && (guide ? !!solidsOf(guide) : members(ports.guide.shape).every(isSolid));
+    const guide = ports.guide.value, solid = scattered && ports.guide.connected && (guide ? !!solidsOf(guide) : kindsOf(ports.guide.shape).every(isSolid));
     const made = context.outputs.places;
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places;
     const box = guide && isFlat(guide) ? bounds(guide) : null, sides: Extent | null = box && [[box[0], box[2]], [box[1], box[3]]];
@@ -286,21 +276,21 @@ export default node({
 
     return [ui.row([
       ui.column([
-        ui.select("layout", { options: layouts }),
+        ui.select("layout"),
         ui.ports(ui.readout(guide && nameOf(guide), { width: 254 }), { input: "guide" }),
         ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(made.length, "place")}` : "")), { input: "items" }),
-        ui.number("count", { format: "integer", min: 0, max: limit }),
-        ui.number("rows", { format: "integer", min: 0, max: limit }),
+        ui.number("count", { max: limit }),
+        ui.number("rows", { max: limit }),
         ui.number("radius"),
-        ui.number("rotation", { unit: "°", step: 1 }),
+        ui.number("rotation", { step: 1 }),
         ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 1, used: layout === "Grid" ? 2 : 1 }),
         ui.vector("position", ["X", "Y", "Z"], { step: 1, from: sampled.position?.length === 2 ? originOf(sampled.position, plane) : [] }),
-        ui.number("seed", { format: "integer" }),
+        ui.number("seed"),
       ]),
       ui.column([
         ui.ports(face, { output: "places" }),
-        ui.select("plane", { options: planeNames, label: "Plane", unused: solid && config.turn === "Upright" }),
-        ui.select("turn", { options: ["Follow", "Upright"], label: "Turn", unused: scattered && !!guide && !solid }),
+        ui.select("plane", { label: "Plane", unused: solid && config.turn === "Upright" }),
+        ui.select("turn", { label: "Turn", unused: scattered && !!guide && !solid }),
       ]),
     ], { gap: "section", align: "start" })];
   },

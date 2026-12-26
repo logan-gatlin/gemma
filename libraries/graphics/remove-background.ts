@@ -1,5 +1,5 @@
-import { input, node, number, output, texture } from "@gemma/core";
-import { cutOut } from "./matte.ts";
+import { input, node, number, output, texture, optional } from "@gemma/core";
+import { cutOut, widest } from "./matte.ts";
 import { face } from "./matte-face.ts";
 import { models } from "./matte-sources.ts";
 import type { Progress } from "./model-card.ts";
@@ -15,8 +15,8 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to cut the subject out of."),
-    mask: input(texture(), null, "A rough picture of what to keep, white on black, instead of finding it by itself.", { role: "optional" }),
-    edgeWidth: input(number(), 0.015, "How wide a band along the edge is searched for fine detail, as a share of the longer side."),
+    mask: input(optional(texture()), null, "A rough picture of what to keep, white on black, instead of finding it by itself."),
+    edgeWidth: input(number({ min: 0, max: widest, unit: "%" }), 0.015, "How wide a band along the edge is searched for fine detail, as a share of the longer side."),
   },
   outputs: {
     image: output(texture(), "The subject on a clear background."),

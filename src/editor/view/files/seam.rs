@@ -910,7 +910,7 @@ mod tests {
             let root = folder.path().real().unwrap().join("beat");
             std::fs::create_dir_all(root.join("nodes")).unwrap();
             let node = r#"export default {
-                config: { view: [0, 0] }, outputs: { x: number() },
+                settings: { view: setting(array(number()), [0, 0]) }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.view[0] }),
             }"#;
             for name in ["orbit", "spare"] {

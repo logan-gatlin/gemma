@@ -1,7 +1,7 @@
-import { boolean, clamp, endings, input, instruments, momentOf, node, number, output, string, texture, ui, wrapped } from "@gemma/core";
+import { boolean, input, instruments, node, number, output, texture, ui, optional, address } from "@gemma/core";
+import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
 
 const width = 266, height = 172, rim = 10, foot = 22;
-const kinds = { filters: [["Films", endings.Films]] } as const;
 
 export default node({
   name: "Video", accent: "#7fb7e8",
@@ -11,9 +11,9 @@ export default node({
     <rect x="2" y="3" width="14" height="12" rx="1.6"/><path d="M7.4 6.4v5.2L11.8 9z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    file: input(string(), "", "The path of the film."),
-    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
-    loop: input(boolean(), true, "Whether it starts again after the end."),
+    file: input(address("video/*"), "", "The path of the film."),
+    time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
+    loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
   },
   outputs: {
     image: output(texture(), "The picture of the film at this moment."),
@@ -43,8 +43,8 @@ export default node({
     } });
     return [
       instruments.mount(panel, { time: height / 2 }, { image: height / 2, duration: height - 12 }),
-      ui.textLine("file", { press: ui.file("file", kinds) }),
-      ui.select("loop", { labels: ["Once", "Loop"] }),
+      ui.textLine("file"),
+      ui.select("loop"),
     ];
   },
 });

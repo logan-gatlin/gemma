@@ -1,4 +1,5 @@
-import { memo, type Numbers } from "@gemma/core";
+import type { Numbers } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { bindings, each, group, settings, threeOf } from "./on-card.ts";
 

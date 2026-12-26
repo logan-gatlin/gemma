@@ -1,4 +1,4 @@
-import { boolean, input, instruments, node, number, output, ui } from "@gemma/core";
+import { boolean, input, instruments, node, number, output, ui, optional } from "@gemma/core";
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -10,7 +10,7 @@ export default node({
   remembers: true,
   inputs: {
     trigger: input(boolean(), null, "Adds one each time this turns on."),
-    reset: input(boolean(), false, "Goes back to 0 and stays there while this is on.", { role: "optional" }),
+    reset: input(optional(boolean()), false, "Goes back to 0 and stays there while this is on."),
   },
   outputs: { total: output(number(), "The count so far.") },
   execute({ inputs, previous, rises }) {

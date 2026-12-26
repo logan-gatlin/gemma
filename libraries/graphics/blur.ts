@@ -87,9 +87,8 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to soften."),
-    radius: input(union(number(), vector(2)), 20, "How far each pixel spreads, in pixels."),
+    radius: input(union(number({ min: 0, unit: "px" }), vector(2, { names: ["Across", "Up"], min: 0, unit: "px" })), 20, "How far each pixel spreads, in pixels."),
   },
-  validate: { radius: number() },
   outputs: { image: output(texture(), "The softened picture.") },
   execute({ inputs: { image, radius } }) {
     if (!image || radius === null) return null;
@@ -100,8 +99,8 @@ export default node({
     const { ports, outputs } = context, radius = instruments.sample(context, "radius");
     return [
       ui.ports(instruments.picturePanel(outputs.image, ring(ports, radius === null ? null : sides(radius))), { input: "image", output: "image" }),
-      typeof radius === "object" && radius ? ui.vector("radius", ["Across", "Up"], { unit: "px" })
-        : ui.number("radius", { unit: "px", min: 0, step: 1 }),
+      typeof radius === "object" && radius ? ui.vector("radius")
+        : ui.number("radius", { step: 1 }),
     ];
   },
 });

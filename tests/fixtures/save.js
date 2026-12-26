@@ -1,9 +1,9 @@
-import { number, string } from "@gemma/core";
+import { number, string, setting } from "@gemma/core";
 
 export default {
   name: "Save text",
   remembers: true,
-  config: { file: "notes.txt" },
+  settings: { file: setting(string(), "notes.txt") },
   inputs: { text: string(), save: number() },
   outputs: { saved: number() },
   async execute({ inputs, config, previous, changed }) {

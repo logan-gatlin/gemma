@@ -9,7 +9,7 @@ export default {
     const count = previous?.outputs.count ?? 0;
     return { count: count + 1 };
   },
-  display: [
+  display: () => [
     ui.readout({ output: "count" }),
     instruments.springKeys([[ui.hold("add"), "Add"]]),
   ],

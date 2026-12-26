@@ -1,4 +1,5 @@
-import { boolean, clamp, instruments, node, number, output, ui } from "@gemma/core";
+import { boolean, instruments, node, number, output, ui, setting, string } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { learn, parted, plate, tall, width } from "./learn.ts";
 
 type Turned = number | { readonly by: number };
@@ -12,7 +13,7 @@ export default node({
   accent: "#ffb45c",
   name: "Control", description: "Follow a knob, fader, stick, button or key",
   tags: ["gamepad", "midi", "joystick", "controller", "keyboard", "key", "mouse", "button", "wheel", "learn", "fader", "slider", "input", "knob", "midi cc", "cc"],
-  config: { control: "", value: 0 },
+  settings: { control: setting(string(), ""), value: setting(number({ unit: "%" }), 0) },
   outputs: {
     value: output(number(), "How far the control is turned, from 0 to 1, or from -1 to 1 for a stick."),
     pressed: output(boolean(), "On while the button is held or the value is above one half."),
@@ -27,7 +28,7 @@ export default node({
     const min = bothWays(config.control) ? -1 : 0, value = outputs.value ?? config.value;
     return [
       plate(parted(config.control), { asked: ["Move or press", "any control or key"] }),
-      ui.ports(instruments.encoder(context, "value", { value, min, max: 1, format: "percentage" }), { output: "value" }),
+      ui.ports(instruments.encoder(context, "value", { value, min, max: 1 }), { output: "value" }),
       ui.ports(ui.row([
         learn("control", { wide: config.control ? width - 44 : width }),
         ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(outputs.pressed, 24, tall / 2, 7)))] : [],

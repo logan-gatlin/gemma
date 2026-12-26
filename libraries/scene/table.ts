@@ -39,7 +39,7 @@ export function tag(p: Tools, [x, y]: Vector2, width: number, value: number | nu
   p.number(value, { x: x - width / 2 + 2, y, width: width - 4, align: "middle", size, digits, unit, color: locked ? instruments.mint : ink });
 }
 
-export const setting = (key: string, i: number | undefined, width: number, height: number) => ui.number(key, {
+export const cell = (key: string, i: number | undefined, width: number, height: number) => ui.number(key, {
   ...i !== undefined && { path: [i], label: "XYZ"[i] }, step: key === "scale" ? 0.01 : 1, ...key === "rotation" && { unit: "°" }, width, height,
 });
 
@@ -69,6 +69,6 @@ export function header(key: Turn, width: number, height: number) {
 
 export const rail = (context: Face, keys: readonly Turn[], width: number, height: number) => ui.column(keys.flatMap(key => {
   const value = context.config[key];
-  if (!Array.isArray(value)) return [setting(key, undefined, width, instruments.jack)];
-  return [ui.ports(header(key, width, height), { input: key }), ...value.map((_, i) => setting(key, i, width, height))];
+  if (!Array.isArray(value)) return [cell(key, undefined, width, instruments.jack)];
+  return [ui.ports(header(key, width, height), { input: key }), ...value.map((_, i) => cell(key, i, width, height))];
 }), { gap: "joined" });

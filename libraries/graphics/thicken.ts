@@ -43,7 +43,7 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to widen or thin."),
-    amount: input(number(), 10, "How far the edges move outward, in pixels; below 0 they move inward."),
+    amount: input(number({ unit: "px" }), 10, "How far the edges move outward, in pixels; below 0 they move inward."),
   },
   outputs: { image: output(texture(), "The changed picture.") },
   execute({ inputs: { image, amount } }) {
@@ -61,7 +61,7 @@ export default node({
     const { ports, outputs } = context;
     return [
       ui.ports(instruments.picturePanel(outputs.image, edges(ports, instruments.sample(context, "amount"))), { input: "image", output: "image" }),
-      ui.number("amount", { unit: "px", step: 1 }),
+      ui.number("amount", { step: 1 }),
     ];
   },
 });

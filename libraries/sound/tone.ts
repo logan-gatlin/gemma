@@ -1,4 +1,5 @@
-import { choice, createSound, input, instruments, keysOf, node, number, output, sound, ui, type Table, type Vector2 } from "@gemma/core";
+import { choice, createSound, input, instruments, node, number, output, sound, ui, type Table, type Vector2, setting } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { rough } from "./timeline.ts";
 
 const width = 304, height = 100, rim = 10, middle = 42, tall = 27, span = width - 2 * rim, bend = 0.45;
@@ -55,18 +56,16 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.6 9c2.4-7.6 4.9-7.6 7.4 0s5 7.6 7.4 0"/>
   </svg>`,
-  inputs: { frequency: input(number(), 440, "How high the tone is, in hertz.") },
-  config: { wave: "Sine" },
-  validate: { wave: choice(...kinds) },
-  when: { frequency: ({ config }) => config.wave !== "Noise" },
+  settings: { wave: setting(choice(...kinds), "Sine") },
+  inputs: ({ wave }) => ({ ...wave !== "Noise" && { frequency: input(number({ unit: "Hz" }), 440, "How high the tone is, in hertz.") } }),
   outputs: { sound: output(sound(), "The tone.") },
   execute({ inputs: { frequency }, config: { wave } }) {
-    if (wave === "Noise") return { sound: createSound("noise") };
+    if (frequency === undefined) return { sound: createSound("noise") };
     return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase() as Lowercase<Wave>, frequency }) };
   },
   actions: {
     play({ start, from, dx, dy }) {
-      if (start.frequency === null) return {};
+      if (start.frequency == null) return {};
       const pitch = instruments.keyAt(from.x + dx, from.y + dy, width);
       return pitch === noteOf(start.frequency) && !dx ? {} : { frequency: Number((440 * 2 ** ((pitch - 69) / 12)).toPrecision(5)) };
     },
@@ -78,8 +77,8 @@ export default node({
     return [
       instruments.mount(ui.fixed(width, height, scope(wave, hz)), {}, { sound: middle }),
       keys,
-      ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
-      ui.select("wave", { options: kinds }),
+      ui.number("frequency", { min: 0, step: 1 }),
+      ui.select("wave"),
     ];
   },
 });

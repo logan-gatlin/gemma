@@ -1,4 +1,5 @@
-import { clamp, createSound, gp, input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
+import { createSound, gp, input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
 const { asin, cos, PI, sin, SQRT2 } = Math;
@@ -40,24 +41,24 @@ export default node({
   </svg>`,
   inputs: {
     sound: input(sound(), null, "The sound to move."),
-    pan: input(number(), 0, "Where it is heard, from -1 for left to 1 for right."),
+    pan: input(number({ min: -1, max: 1, step: 0.01 }), 0, "Where it is heard, from -1 for left to 1 for right."),
   },
   outputs: { sound: output(sound(), "The sound at its new place.") },
   execute: ({ inputs: { sound, pan } }) =>
-    sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: clamp(pan, -1, 1) }) },
+    sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: pan }) },
   actions: {
     swing({ start, dx, moved }) {
       if (start.pan === null) return {};
-      const from = sin(PI / 2 * clamp(start.pan, -1, 1));
+      const from = sin(PI / 2 * start.pan);
       return { pan: moved(start.pan, dx, way => asin(clamp(from + way / reach, -1, 1)) * 2 / PI, { stops: [0] }) };
     },
   },
   display(context) {
     const { ports } = context, held = instruments.sample(context, "pan"), free = !ports.pan.connected;
-    const face = scene(held === null ? null : clamp(held, -1, 1), free, ports.sound.value !== null);
+    const face = scene(held, free, ports.sound.value !== null);
     return [
       instruments.mount(ui.fixed(width, height, face.cursor("ew-resize").onDrag(free && ui.action("swing"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("pan", { min: -1, max: 1, step: 0.01 }),
+      ui.number("pan"),
     ];
   },
 });

@@ -51,7 +51,7 @@ pub(super) fn port(node: &str, name: &str) -> Endpoint {
 
 fn is_row(spec: &Interface, input: &str) -> bool {
     let owner = spec.owner(true, input);
-    owner.is_some_and(|key| spec.variadic.contains_key(key))
+    owner.is_some_and(|key| spec.groups.contains_key(key))
 }
 
 pub(super) fn new_port(
@@ -357,7 +357,6 @@ impl Document {
 mod tests {
     use super::*;
     use crate::editor::{WireSource, document::excerpt};
-    use gemma::Shape;
     use serde_json::{Value, json};
 
     fn wires(doc: &Document) -> Vec<String> {
@@ -645,7 +644,7 @@ mod tests {
         doc.remove_port(&port(&inlet, "Warm color")).unwrap();
         doc.remove_port(&port(&inlet, "Color 3")).unwrap();
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            doc.live.interfaces()["mix-3"].groups["color"].members,
             ["color1"]
         );
         doc.remove_port(&port(&outlet, "Out")).unwrap();
@@ -679,14 +678,8 @@ mod tests {
             assert_eq!(group.inputs, ["Color"]);
             assert_eq!(group.outputs, ["Value"]);
             let specs = doc.interfaces(&doc.routes());
-            let color = Shape::Array {
-                length: gemma::ArrayLength::Fixed(3),
-                items: Shape::Number.into(),
-                vector: true,
-                points: false,
-                name: Some("color".into()),
-            };
-            assert_eq!(specs[&outer].outputs["Value"], color);
+            let color = &specs["color-1"].outputs["color"];
+            assert_eq!(&specs[&outer].outputs["Value"], color);
             assert_eq!(result(&mut doc, &list, "value"), flat.1);
             let groups = [inner, middle, outer];
             for i in order {
@@ -755,7 +748,7 @@ mod tests {
         assert!(wires(&doc).contains(&through));
         assert_eq!(doc.graph.connections.len(), 3);
         assert_eq!(
-            doc.live.interfaces()["mix-3"].variadic["color"].members,
+            doc.live.interfaces()["mix-3"].groups["color"].members,
             ["color0", "color1"]
         );
     }
@@ -831,7 +824,11 @@ mod tests {
     #[tokio::test]
     async fn what_depended_on_a_cable_that_moves_away_stays_through_a_group() {
         let mut doc = Document::demo().await.unwrap();
-        let (mix, hold) = (doc.add("mix").unwrap(), doc.add("hold").unwrap());
+        let fed = r#"export default {
+            name: "Mix", inputs: { color: input(optional(color()), null) },
+            outputs: () => typeOf("color") ? { mixed: color() } : {}, execute: () => null }"#;
+        doc.live.register("fed", fed).await.unwrap();
+        let (mix, hold) = (doc.add("fed").unwrap(), doc.add("hold").unwrap());
         doc.connect(port("color-1", "color"), port(&mix, "color"))
             .unwrap();
         doc.connect(port(&mix, "mixed"), port(&hold, "value"))
@@ -843,21 +840,17 @@ mod tests {
         let inner = inner.clone().find(|wire| wire.from.node == inlet);
         let inner = inner.unwrap().clone();
         doc.rewire(inner, port(&outlet, "Output")).unwrap();
-        let whys = doc.misfits(&doc.routes());
-        for end in [port(&hold, "value"), port(&outlet, "Mixed")] {
-            let why = &whys[&end.node][&end.port];
-            assert_eq!(why, "Mix has no output “Mixed” any more.");
-        }
-        assert_eq!(whys.len(), 2);
+        assert!(doc.misfits(&doc.routes()).is_empty());
+        assert!(doc.live.interfaces()[&mix].covers(false, "mixed"));
         let mut left = wires(&doc);
         left.retain(|wire| wire.contains(&id));
         assert_eq!(
             left,
             [
                 format!("color-1.color > {id}.Color"),
+                format!("{mix}.mixed > {outlet}.Mixed"),
                 format!("{id}.Mixed > {hold}.value"),
                 format!("{inlet}.Color > {outlet}.Output"),
-                format!("{mix}.mixed > {outlet}.Mixed"),
             ]
         );
     }

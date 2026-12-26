@@ -1,6 +1,7 @@
-import { filled, input, instruments, node, number, output, transform, ui, type Mesh } from "@gemma/core";
+import { input, instruments, node, number, output, transform, ui, type Mesh } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 import { locate, pose, type Faces, type Seat } from "./attachment.ts";
-import { angles, home } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
 import { Surface } from "./surface.ts";
 import { actions, solid, width } from "./surface-view.ts";
@@ -32,17 +33,15 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.6 9.6 1.8 11.7 9 15.8l7.2-4.1-3.8-2.1"/><path d="M9 11.8C6.6 9 5.4 7.4 5.4 5.6a3.6 3.6 0 0 1 7.2 0C12.6 7.4 11.4 9 9 11.8Z"/><circle cx="9" cy="5.5" r=".9" fill="currentColor"/>
   </svg>`,
+  settings: { view: viewSetting },
   inputs: {
     mesh: input(Surface, null, "The mesh to sit on."),
-    face: input(number(), 0, "Which face to sit on, by its number."),
-    across: input(number(), 0.5, "How far across the face it sits, from 0 to 1."),
-    up: input(number(), 0.5, "How far up the face it sits, from 0 to 1."),
-    rotation: input(number(), 0, "How far it is turned on the face, in degrees."),
+    face: input(number({ step: 1 }), 0, "Which face to sit on, by its number."),
+    across: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far across the face it sits, from 0 to 1."),
+    up: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far up the face it sits, from 0 to 1."),
+    rotation: input(number({ unit: "°" }), 0, "How far it is turned on the face, in degrees."),
   },
   outputs: { transform: output(transform(3), "The place and direction on the face, to put something there.") },
-  config: { view: home },
-  view: ["view"],
-  validate: { view: angles },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { mesh, face, across, up, rotation } = inputs, spot = locate(mesh.faces, { face, u: across, v: up });
@@ -62,10 +61,10 @@ export default node({
         held: locked("across") && locked("up"), fixed: locked("rotation"),
       }), { input: "mesh" }),
       ui.ports(spotted(mesh?.faces, spot, fault), { output: "transform" }),
-      ui.number("face", { format: "integer" }),
-      ui.number("across", { format: "percentage", span: [0, 1] }),
-      ui.number("up", { format: "percentage", span: [0, 1] }),
-      ui.number("rotation", { unit: "°", step: 1 }),
+      ui.number("face"),
+      ui.number("across"),
+      ui.number("up"),
+      ui.number("rotation", { step: 1 }),
     ];
   },
 });

@@ -1,14 +1,15 @@
-import { any, array, choice, gp, instruments, inWords, node, number, output, ui, variadic, vector, withGaps, type Kind, type Part, type Port } from "@gemma/core";
+import { any, array, choice, gp, instruments, node, number, output, ui, vector, withGaps, type Kind, type Part, type Port, setting, input, optional, union, typeOf } from "@gemma/core";
+import { inWords } from "@gemma/core/internal.ts";
 import { common, jackets } from "./lists.ts";
 
 const kinds = ["List", "Vector"] as const;
 
-function itemShape(shapes: readonly Kind[], names: readonly string[], connected: readonly string[]) {
-  const wired = shapes.map((shape, i) => connected.includes(names[i]) ? shape : undefined);
-  const type = common(wired, (a, b) => a.at === b.at
+const listed = (): readonly (Kind | undefined)[] => Object.values(typeOf("in") ?? {});
+function itemType(types: readonly (Kind | undefined)[]) {
+  const type = common(types, (a, b) => a.at === b.at
     ? `Item ${b.at} can be ${inWords(a.type)} or ${inWords(b.type)}`
     : `Item ${b.at} is ${inWords(b.type)}, but item ${a.at} is ${inWords(a.type)}`);
-  return type ?? (connected.length ? any() : number());
+  return type ?? (types.length ? any() : number());
 }
 
 const width = 212, pitch = instruments.jack;
@@ -56,25 +57,24 @@ function axes(ports: readonly Port[]) {
 }
 
 export default node({
-  name: "List",
-  config: { kind: "List" },
-  validate: { kind: choice(...kinds) },
-  inputs: ({ config }) => ({ in: config.kind === "Vector" ? variadic(number(), 0, "One number of the vector.", { min: 2 })
-    : variadic(any(), null, "One item of the list.") }),
-  labels: ({ config }) => ({ title: config.kind, inputs: { in: config.kind === "Vector" ? axisOf : (i, count) => count > 1 ? "Item " + i : "Item" }, outputs: { value: config.kind } }),
-  outputs({ shapes, names, connected, config }) {
-    const count = shapes.in.length;
-    const value = config.kind === "Vector" ? vector(count) : array(itemShape(shapes.in, names.in, connected), count);
-    return { value: output(value, "All items as one list, from top to bottom.") };
+  name: ({ kind }) => kind,
+  settings: { kind: setting(choice(...kinds), "List") },
+  inputs: ({ kind }) => ({
+    in: (i, count) => kind === "Vector" ? input(i < 2 ? number() : optional(number()), 0, "One number of the vector.", { label: axisOf(i, count) })
+      : input(optional(union(any(), array(any()))), null, "One item of the list.", { label: count > 1 ? "Item " + i : "Item" }),
+  }),
+  outputs({ kind, ...own }) {
+    const types = listed(), value = kind === "Vector" ? vector(Object.keys(own).length) : array(itemType(types), types.length);
+    return { value: output(value, "All items as one list, from top to bottom.", { label: kind }) };
   },
   execute({ inputs, config }) {
-    return config.kind === "Vector" && inputs.in.includes(null) ? null : { value: withGaps(inputs.in) };
+    return config.kind === "Vector" && inputs.in.includes(null) ? null : { value: withGaps(inputs.in.map(item => item ?? null)) };
   },
   display({ ports, config }) {
     const wires = ports.in;
     const board = config.kind === "Vector" ? axes(wires) : wires.reduce<Part>((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
-      loom(wires.map(({ value }) => value !== null)));
-    return [ui.column([ui.ports(board, { output: "value" }), instruments.addInput("in")]), ui.select("kind", { options: kinds })];
+      loom(wires.map(({ value }) => value != null)));
+    return [ui.column([ui.ports(board, { output: "value" }), instruments.addInput("in")]), ui.select("kind")];
   },
 
   description: "Join values of one type into a list",

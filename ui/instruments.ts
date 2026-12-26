@@ -345,7 +345,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
           position: "Absolute", inset: { left: 100 * from / width + "%", top: length(0), bottom: length(0) },
           size: { width: 100 * (to - from) / width + "%" }, mouse_cursor: "ResizeLeftRight",
         },
-        drag: { ...ui.slide(field.binding, { min, max, step: field.rules?.step ?? (whole ? 1 : (max - min) / 100), ...whole && { format: "integer" } }), path: field.path },
+        drag: { ...ui.slide(field.binding, { min, max, step: field.rules?.step ?? (whole ? 1 : (max - min) / 100), format: whole ? "integer" : "default" }), path: field.path },
       });
     }
     return { type: "surface", width, height, grow: true, ...(look.unused && { unused: true }), root: { ...back, ...text, children, ...(field === null && { locked: true }) } };
@@ -369,9 +369,9 @@ const { instruments, pane, inkOf, portCap } = (() => {
     };
   };
   const inlay: Instruments["inlay"] = (key, value, look) =>
-    new Element(pane(value, { binding: key, path: "", rules: {} }, { ...look, key }).root).size(look.width, look.height);
+    new Element(pane(value, { binding: key, path: "", rules: rulesOf(key, {}) }, { ...look, key }).root).size(look.width, look.height);
   function encoder(context: Face, key: string, { value = sample(context, key) as number | null, span, ...rules }: Parameters<Instruments["encoder"]>[2] = {}) {
-    const ends = span ?? [rules.min, rules.max], held = { ...rules, from: isNumber(value) ? value : undefined };
+    const { min, max } = rulesOf(key, rules), ends = span ?? numeric(key)?.span ?? [min, max], held = { ...rules, from: isNumber(value) ? value : undefined };
     return ui.row([
       portNamed(context, key)?.connected ? dial(value, ends) : knob(key, value, ends, held),
       ui.number(key, { ...held, label: "", width: 123, height: 43, size: 22 }),

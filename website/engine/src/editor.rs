@@ -158,19 +158,19 @@ pub fn terminals(spec: &Interface, title: &str, window: [f32; 2]) -> Value {
 fn laid(spec: &Interface, title: &str, layout: &CardLayout) -> Value {
     let ports = [(true, &spec.inputs), (false, &spec.outputs)].map(|(input, ports)| {
         let port = |(index, name): (usize, &String)| {
-            let at = layout.ports.offset(input, index);
-            json!({
+            let at = layout.ports.place(input, index)?;
+            Some(json!({
                 "name": name, "at": [f32::from(at.x), f32::from(at.y)],
                 "role": input.then(|| spec.role(name)),
                 "unused": input && spec.unused.contains(name),
-            })
+            }))
         };
         let spare = |(index, name): (usize, &String)| {
             let at = layout.ports.offset(input, ports.len() + index);
             json!({ "name": name, "at": [f32::from(at.x), f32::from(at.y)], "spare": true })
         };
-        let more = spec.variadic.keys().filter(|_| input).enumerate();
-        let ports = ports.keys().enumerate().map(port);
+        let more = spec.groups.keys().filter(|_| input).enumerate();
+        let ports = ports.keys().enumerate().filter_map(port);
         ports.chain(more.map(spare)).collect::<Vec<_>>()
     });
     let legends = layout.legends.iter().map(|legend| {

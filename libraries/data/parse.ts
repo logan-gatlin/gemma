@@ -1,4 +1,4 @@
-import { any, choice, gp, input, instruments, node, output, string, ui } from "@gemma/core";
+import { any, choice, gp, input, instruments, node, output, string, ui, setting } from "@gemma/core";
 import { firstRow, formOf, forms, placeOf, read, type Form } from "./formats.ts";
 import { heightOf, linesOf, print, sheet, width } from "./page.ts";
 import { measure } from "./records.ts";
@@ -32,8 +32,7 @@ function inks(line: string, form: Form | undefined, names: { readonly separator?
 
 export default node({
   name: "Parse",
-  config: { form: "Auto", names: "Auto" },
-  validate: { form: choice("Auto", ...forms), names: choice(...titles) },
+  settings: { form: setting(choice("Auto", ...forms), "Auto"), names: setting(choice(...titles), "Auto") },
   inputs: { text: input(string(), null, "The JSON, CSV or XML text to read.") },
   outputs: { data: output(any(), "The values found in the text.") },
   heavy: 200_000,
@@ -63,8 +62,8 @@ export default node({
     const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0)).child(print(lines, height, preview && glass));
     return [
       instruments.mount(ui.fixed(width, height, face), { text: glass / 2 }, { data: height - 16 }),
-      ui.select("form", { options: ["Auto", ...forms] }),
-      ui.select("names", { label: "First row", labels: ["Values", "Names"], from: titled, action: "title", unused: !csv }),
+      ui.select("form"),
+      ui.select("names", { label: "First row", options: [false, true], labels: ["Values", "Names"], from: titled, action: "title", unused: !csv }),
     ];
   },
 

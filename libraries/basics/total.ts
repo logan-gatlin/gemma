@@ -1,4 +1,5 @@
-import { array, choice, input, instruments, itemOf, keysOf, lengthOf, literal, node, number, output, sound, string, struct, texture, ui, union, vector, withGaps, type Kind, type Numbers } from "@gemma/core";
+import { array, choice, input, instruments, literal, node, number, output, sound, string, struct, texture, ui, union, vector, withGaps, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
+import { itemOf, keysOf, lengthOf } from "@gemma/core/internal.ts";
 import { example } from "./lists.ts";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
@@ -15,7 +16,7 @@ type Way = keyof typeof ways;
 type Measure = number | Numbers;
 type Step = (a: number, b: number) => number;
 const measured = (value: unknown): value is Measure => typeof value === "number" || Array.isArray(value);
-const measures = (shape: Kind): shape is Kind<Measure> => (shape.union ?? [shape]).every(kind => kind === "number" || kind.items === "number");
+const measures = (shape: Kind): shape is Kind<Measure> => (shape.union ?? [shape]).every(({ type, items }) => type === "number" || items?.type === "number");
 const finite = (value: Measure) => [value].flat().every(Number.isFinite);
 function each(a: Measure, b: Measure, of: Step): Measure {
   if (typeof a === "number" && typeof b === "number") return of(a, b);
@@ -97,21 +98,18 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">
     <path d="M13.8 5V3H4.2l5 6-5 6h9.6v-2"/>
   </svg>`,
-  config: { way: "Sum" },
-  validate: { way: choice(...keysOf(ways)) },
+  settings: { way: setting(choice(...keysOf(ways)), "Sum") },
   inputs: { list: input(array(union(...numeric, ...countable, literal(null))), null, "The numbers to combine, or any items to count.") },
-  outputs({ shapes: { list }, config, connected }) {
-    const item = connected.includes("list") && config.way !== "Count" ? itemOf(list) : number();
-    const value = measures(item) ? item : number();
+  outputs({ way }) {
+    const list = typeOf("list"), item = list && way !== "Count" ? itemOf(list) : number(), value = measures(item) ? item : number();
     return {
-      value: output(value, "The result for the whole list."),
+      value: output(value, "The result for the whole list.", { label: way }),
       soFar: output(array(value, lengthOf(list)), "The result up to each item, as a list."),
     };
   },
-  labels: ({ config }) => ({ outputs: { value: config.way } }),
-  execute({ inputs: { list }, config: { way }, shapes }) {
+  execute({ inputs: { list }, config: { way } }) {
     if (!list) return null;
-    const { items, length } = itemOf(shapes.list), { value, soFar } = add(list, way, items && typeof length === "number" ? Array<number>(length).fill(0) : 0);
+    const { items, length } = itemOf(typeOf("list")), { value, soFar } = add(list, way, items && typeof length === "number" ? Array<number>(length).fill(0) : 0);
     if (value !== null && !finite(value)) throw "The result is too large";
     return { value, soFar: withGaps(soFar) };
   },
@@ -127,7 +125,7 @@ export default node({
         instruments.mount(ui.fixed(width, height, graph(list, soFar, way, { preview, fault: context.error })), { list: height / 2 }, { soFar: height / 2 }),
         ui.ports(result, { output: "value" }),
       ], { gap: "joined" }),
-      ui.select("way", { options: keysOf(ways) }),
+      ui.select("way"),
     ];
   },
 });

@@ -1,10 +1,11 @@
-import { array, atMost, clamp, color, keysOf, literal, memo, number, optional, points, readBuffer, struct, transforms, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Rows, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
+import { array, color, literal, number, optional, points, readBuffer, struct, transforms, union, vector, type Color, type Fields, type Kind, type Numbers, type Points, type Rows, type Transform, type ValueOf, type Vector3, type Vector4 } from "@gemma/core";
+import { atMost, clamp, keysOf, memo } from "@gemma/core/internal.ts";
 import { lookOf, mapped, type Drawing, type Layer, type Paint } from "@gemma/graphics/drawing.ts";
 import { columnOf, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { positionOf } from "@gemma/motion/elements.ts";
 import { limit } from "./layouts.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import type { Stop } from "@gemma/graphics/stops.ts";
+import { colorOf, type Stop } from "@gemma/graphics/stops.ts";
 
 export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
@@ -16,14 +17,14 @@ export interface Change { readonly position: Vector3; readonly rotation: Vector3
 type Shares = ArrayLike<number>;
 const { abs, atan2, floor, hypot, max, PI } = Math;
 
-const point = union(number(), vector());
+const point = union(number(), vector(2), vector(3));
 export const place = {
   position: point, rotation: optional(union(number(), vector(3))), scale: optional(union(number(), vector(2), vector(3))),
   color: optional(color()), opacity: optional(number()),
 };
 export const named = { ...place, id: optional(number()) };
 export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(union(spot, literal(null))));
-export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: color(4), opacity: number() };
+export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: colorOf(true) as Kind<Vector4>, opacity: number() };
 
 const cells = {
   position: positionOf,
@@ -62,7 +63,7 @@ function tidyColumn(places: Listed, name: Name) {
     if (blank?.length !== length) blanks[name] = blank = { length, column: made(name, Array.from({ length }, () => undefined)) };
     return blank.column;
   }
-  const known = tidied[name].get(own) ?? (type.items === whole[name].items && type.length === whole[name].length && (isColumn(columnOf(places, name)) || fits(name, readBuffer(places, name)))
+  const known = tidied[name].get(own) ?? (type.items?.type === whole[name].items?.type && type.length === whole[name].length && (isColumn(columnOf(places, name)) || fits(name, readBuffer(places, name)))
     ? own : made(name, vectorsOf(places, name, type)));
   tidied[name].set(own, known);
   return known;
@@ -92,7 +93,7 @@ export const isFrames = (elements: Places | Frames): elements is Frames => {
 };
 
 export function rowsAt(table: Listed, rows: Numbers): Listed {
-  const given = Object.entries(table.points).flatMap(([name, type]) => type && (type === "number" || type.items === "number") ? [[name, type] as const] : []);
+  const given = Object.entries(table.points).flatMap(([name, type]) => type && (type.type === "number" || type.items?.type === "number") ? [[name, type] as const] : []);
   return createPoints(Object.fromEntries(given), Object.fromEntries(given.map(([name, type]) => {
     const data = readBuffer(table, name), width = widthOf(type), made = new Float64Array(width * rows.length).fill(NaN);
     rows.forEach((row, i) => { for (let k = 0; row >= 0 && k < width; k++) made[width * i + k] = data[width * row + k]; });

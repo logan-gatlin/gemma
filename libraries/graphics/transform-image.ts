@@ -1,4 +1,5 @@
-import { choice, gp, input, instruments, node, output, texture, transform, transforms, ui, vectors, type Picture, type Transform, type Vector2 } from "@gemma/core";
+import { choice, gp, input, instruments, node, output, texture, transform, transforms, ui, type Picture, type Transform, type Vector2, setting } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { clip, pin } from "./board.ts";
 import { edgeKinds, resample, taps, type Edges } from "./resample.ts";
 import { pass } from "./shading.ts";
@@ -62,13 +63,12 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 5V2H5M13 2H16V5M16 13V16H13M5 16H2V13"/><path d="m9.6 4.6 3.8 5-5 3.8-3.8-5Z" fill="currentColor" fill-opacity=".35"/>
   </svg>`,
+  settings: { edges: setting(choice(...edgeKinds), "Clear") },
   inputs: {
     image: input(texture(), null, "The picture to move."),
     transform: input(transform(2), still, "How far to move, turn and scale it."),
   },
   types: {} as { data: { grow: { readonly i: number } } },
-  config: { edges: "Clear" },
-  validate: { edges: choice(...edgeKinds) },
   outputs: { image: output(texture(), "The moved picture, in the same frame.") },
   execute({ inputs: { image, transform: through }, config: { edges } }) {
     if (!image || !through) return null;
@@ -133,7 +133,7 @@ export default node({
     });
     return [
       instruments.mount(panel, { image: 50, transform: 120 }, { image: room.height / 2 }),
-      ui.select("edges", { options: edgeKinds }),
+      ui.select("edges"),
     ];
   },
 });

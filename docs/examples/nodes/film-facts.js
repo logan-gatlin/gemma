@@ -1,4 +1,4 @@
-import { endings, input, number, output, string, ui, vector } from "@gemma/core";
+import { input, number, output, string, ui, vector } from "@gemma/core";
 
 export default {
   name: "Film Facts",
@@ -16,7 +16,7 @@ export default {
     return { seconds: film.seconds, size: [film.width, film.height] };
   },
   display({ outputs }) {
-    const film = { filters: [["Films", endings.Films]] }, size = outputs.size;
+    const film = { filters: [["Films", ["mp4", "mov", "webm"]]] }, size = outputs.size;
     return [
       ui.textLine("file", { press: ui.file("file", film) }),
       ui.ports(ui.readout(outputs.seconds ?? "—", { unit: "s" }), { output: "seconds" }),

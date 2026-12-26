@@ -78,7 +78,7 @@ Each one gets one object and gives back the settings that change, as `{ place: [
 
 A setting that the action named earlier in the same pull, and doesn't name any more, goes back to where it was. So an action can say at every moment what follows from the whole pull.
 
-New values go through the [rules of the settings](settings.md#validate). An action that can't do what is asked stops with a sentence, `throw "The table is full."`, and Gemma shows it.
+New values go through the [rules of the settings](settings.md#a-rule-of-your-own). An action that can't do what is asked stops with a sentence, `throw "The table is full."`, and Gemma shows it.
 
 One pull is one step for "Undo", however long it is.
 
@@ -324,7 +324,7 @@ These actions open a list or a window of the computer. What one chooses there is
 
 Opens the window in which one chooses a file.
 
-`filters` says which files it shows, each group with a name: `[["Images", ["png", "jpg"]]]`. Gemma knows the usual endings as [`endings`](files.md#endings). A file in the folder of the project is written without the way to this folder, so that the project can be moved.
+`filters` says which files it shows, each group with a name: `[["Images", ["png", "jpg"]]]`. A file in the folder of the project is written without the way to this folder, so that the project can be moved.
 
 ### ui.folder(name)
 

@@ -15,7 +15,9 @@ export default {
   name: "Primes",
   description: "The prime number at a place in the row of all prime numbers",
   accent: "#c9a6ff",
-  inputs: { place: input(number(), 200000, "Which one. The first is 2, the second is 3.") },
+  inputs: {
+    place: input(number({ step: 1000 }), 200000, "Which one. The first is 2, the second is 3."),
+  },
   outputs: { prime: output(number(), "The prime number at this place.") },
   restart: ["place"],
   async execute({ inputs: { place }, report }) {
@@ -33,7 +35,7 @@ export default {
     const face = busy ? bar(report?.part ?? 0) : ui.readout(outputs.prime ?? "—");
     return [
       ui.ports(face, { output: "prime" }),
-      ui.number("place", { format: "integer", min: 1, max: 5000000, step: 1000 }),
+      ui.number("place", { min: 1, max: 5000000 }),
     ];
   },
 };

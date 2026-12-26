@@ -1,4 +1,5 @@
-import { vectors, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import type { Mesh, Numbers, Vector2, Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { createSurface, gridColumns } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 

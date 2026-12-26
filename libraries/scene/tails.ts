@@ -1,4 +1,5 @@
-import { atMost, number, vector, type Bounds, type Points } from "@gemma/core";
+import { number, vector, type Bounds, type Points } from "@gemma/core";
+import { atMost } from "@gemma/core/internal.ts";
 import { columnOf, computeColumns, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
 import { dressed, onlyDots, tableOf, told, type Table3D } from "./dots.ts";
 import { numbersOf } from "./moved.ts";

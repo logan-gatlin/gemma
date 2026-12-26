@@ -1,4 +1,5 @@
-import { clamp, filled, input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
+import { input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.ts";
 import { lamps } from "./meter.ts";
 
@@ -7,7 +8,8 @@ const bars = 48, edges = scale(bars), rail = 100, row = instruments.jack, keys =
 const meter = { width: 280, height: 34, steps: 26, room: 206 }, chart = { width: 180, height: 2 * row };
 const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
 
-const part = (hz: number) => clamp(hz > 0 ? place(hz) : 0);
+const pitches = number({ min: 0, unit: "Hz" });
+const part = (hz: number) => clamp(place(hz));
 
 function scope(band: Vector2 | null, free: readonly boolean[], shown: readonly number[]) {
   const { mint, amber } = instruments, foot = room.y + room.h;
@@ -52,8 +54,8 @@ export default node({
   types: {} as { report: readonly number[] | null },
   inputs: {
     sound: input(sound(), null, "The sound to measure."),
-    low: input(number(), lowest, "The lowest pitch that counts, in hertz."),
-    high: input(number(), highest, "The highest pitch that counts, in hertz."),
+    low: input(pitches, lowest, "The lowest pitch that counts, in hertz."),
+    high: input(pitches, highest, "The highest pitch that counts, in hertz."),
   },
   outputs: { level: output(number(), "How loud it is at this moment, from 0 to 1.") },
   execute({ inputs: { sound, low, high }, listen, report }) {
@@ -78,7 +80,7 @@ export default node({
     const face = scope(band, keys.map(key => !ports[key].connected), report ?? []);
     if (band) face.cursor("ew-resize").onDrag(!keys.every(key => ports[key].connected) && ui.action("slide"));
     const field = (key: string, i: number) => ui.number(key, {
-      unit: "Hz", min: 0, width: rail, height: row, inset: 23,
+      width: rail, height: row, inset: 23,
       sign: ({ draw, height }, { color }) => draw.path(i ? `M19 ${height / 2 - 6}h-7l7 8ZM19 ${height / 2 - 6}v14` : `M11 ${height / 2 - 6}h7l-7 8ZM11 ${height / 2 - 6}v14`, { fill: color, stroke: color, strokeWidth: 1.4 }),
     });
     return [

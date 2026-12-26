@@ -233,7 +233,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             "sometimes",
             r#"let calls = 0;
         export default {
-            inputs: {on: boolean()}, outputs: {now: number(), calls: number()},
+            inputs: { on: boolean() }, outputs: {now: number(), calls: number()},
             execute: ({inputs}) => ({now: inputs.on ? performance.now() : -1, calls: ++calls}),
         }"#,
         )
@@ -244,7 +244,7 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
             "after",
             r#"let calls = 0;
         export default {
-            inputs: {x: number()}, outputs: {x: number(), calls: number()},
+            inputs: { x: number() }, outputs: {x: number(), calls: number()},
             execute: ({inputs}) => ({x: inputs.x, calls: ++calls}),
         }"#,
         )
@@ -454,7 +454,7 @@ async fn oscillators(engine: &mut Engine) {
         .register(
             "phase",
             r#"export default {
-        remembers: true, everyTick: true, config: {rate: 1}, outputs: {phase: number(), last: number()},
+        remembers: true, everyTick: true, settings: { rate: setting(number(), 1) }, outputs: {phase: number(), last: number()},
         execute({config, previous}) {
             const now = performance.now(), {phase = 0, last = 0} = previous?.outputs ?? {};
             return {phase: phase + (now - last) * config.rate, last: now};
@@ -467,7 +467,7 @@ async fn oscillators(engine: &mut Engine) {
         .register(
             "wave",
             "export default {
-        config: {scale: 1}, outputs: {value: number(), at: number()},
+        settings: { scale: setting(number(), 1) }, outputs: {value: number(), at: number()},
         execute: ({config}) => ({value: Math.sin(Date.now()) * config.scale, at: performance.now()}),
     }",
         )
@@ -581,7 +581,7 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
             r#"
         const clocks = () => [Date.now(), new Date().getTime(), performance.timeOrigin + performance.now()];
         export default {
-            inputs: {n: number()},
+            inputs: { n: number() },
             outputs: {connected: any(), later: any(), waited: number(), received: any(), at: number()},
             connect({emit}) {
                 const start = performance.now(), connected = clocks();

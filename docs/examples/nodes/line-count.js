@@ -1,5 +1,5 @@
 import { readFile } from "node:fs/promises";
-import { endings, fileFault, input, number, output, string, ui } from "@gemma/core";
+import { input, number, output, string, ui } from "@gemma/core";
 
 export default {
   name: "Line Count",
@@ -13,12 +13,12 @@ export default {
     try {
       const text = await readFile(path, "utf8");
       return { lines: text.trimEnd().split("\n").length };
-    } catch (error) {
-      throw fileFault(error, file);
+    } catch {
+      throw `This file can't be read: ${file}`;
     }
   },
   display({ outputs }) {
-    const texts = { filters: [["Texts", endings.Texts]] };
+    const texts = { filters: [["Texts", ["txt", "md", "csv"]]] };
     return [
       ui.textLine("file", { press: ui.file("file", texts) }),
       ui.ports(ui.readout(outputs.lines ?? "—"), { output: "lines" }),

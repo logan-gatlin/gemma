@@ -291,7 +291,7 @@ impl Editor {
                 ],
             ))
             .children(self.port_labels(data, !preview, false, cx));
-        for i in 0..spec.variadic.len() {
+        for i in 0..spec.groups.len() {
             card = card.child(self.spare_row(data, true, spec.inputs.len() + i));
         }
         if preview {
@@ -523,12 +523,15 @@ impl Editor {
         let mut jacks = Vec::new();
         for (input, ports) in [(true, &data.spec.inputs), (false, &data.spec.outputs)] {
             for (i, name) in ports.keys().enumerate() {
+                let Some(center) = data.layout.ports.place(input, i) else {
+                    continue;
+                };
                 let mount = held
                     .and_then(|held| held.get(input, name))
                     .unwrap_or_else(|| cable::Port::new(input, false).into());
                 let lit = held.is_some() && self.hovers(data.id, name, input);
                 let marked = |s: &Socket| s.matches(data.id, name, input);
-                let idle = input && data.spec.unused.contains(name) && mount.open();
+                let idle = data.spec.covers(input, name) && mount.open();
                 let mut ports = self.controls.closed.iter();
                 let shut = ports.find(|port| held.is_some() && marked(port));
                 let closed = idle || shut.is_some_and(|port| !self.opens(port));
@@ -541,7 +544,7 @@ impl Editor {
                 };
                 jacks.push(Jack {
                     mount,
-                    center: data.layout.ports.offset(input, i),
+                    center,
                     ring,
                     face: if closed {
                         Face::Cap(self.worker.snapshot.port_cap.clone())
@@ -561,7 +564,7 @@ impl Editor {
     }
 
     fn spares(&self, data: CardData<'_>, held: Option<&Ports>) -> impl Iterator<Item = Jack> {
-        let names = data.spec.variadic.keys().enumerate();
+        let names = data.spec.groups.keys().enumerate();
         let slot = data.spec.inputs.len();
         names.map(move |(i, name)| self.spare(data, (true, name), slot + i, held))
     }
@@ -655,7 +658,7 @@ impl Editor {
             let name = ports.get_index(legend.index).map(|(name, _)| name);
             let more = legend.index.checked_sub(ports.len());
             let more = more.filter(|_| legend.input);
-            let more = more.and_then(|i| data.spec.variadic.get_index(i));
+            let more = more.and_then(|i| data.spec.groups.get_index(i));
             let port = name
                 .or(more.map(|(name, _)| name))
                 .map_or(NEW_PORT, String::as_str);
@@ -750,13 +753,7 @@ impl Editor {
         };
         let shape = side.get(&port.port)?;
         let snapshot = &self.worker.snapshot;
-        let gone = interface.gone.contains(&port.port) && !socket.input;
-        let mut wires = snapshot.graph.connections.iter();
-        let end = if gone {
-            wires.find(|wire| wire.from == *port).map(|wire| &wire.to)
-        } else {
-            socket.input.then_some(port)
-        };
+        let end = socket.input.then_some(port);
         let misfit = end.and_then(|end| snapshot.misfit(end));
         let open = !socket.input && snapshot.routes.source(port).is_none();
         let click = self.port_click(socket);

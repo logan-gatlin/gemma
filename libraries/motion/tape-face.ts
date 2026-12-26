@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, ui, type Tools } from "@gemma/core";
+import { gp, instruments, ui, type Tools } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 import { scaleOf } from "./follow.ts";
 import type { Strip } from "./take.ts";
 

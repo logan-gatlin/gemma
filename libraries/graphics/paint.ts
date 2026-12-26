@@ -1,9 +1,10 @@
-import { choice, color, gp, input, instruments, node, number, output, plural, ui, variadic, vector, type Color, type Table, type Vector2, type Vector4 } from "@gemma/core";
+import { choice, color, gp, input, instruments, node, number, output, ui, vector, type Color, type Table, type Vector2, type Vector4, setting, optional, typeOf } from "@gemma/core";
+import { plural } from "@gemma/core/internal.ts";
 import { board, clip, fitted, glass, picture, slats, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, joins, recall, type Layer } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { ellipse } from "./outlines.ts";
-import { drop, grabbed, places, rgba, stopsRule, tint } from "./stops.ts";
+import { drop, grabbed, places, rgba, stopsSetting, tint } from "./stops.ts";
 
 const { abs, hypot, max, round } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
@@ -14,7 +15,7 @@ interface Brush {
   readonly cap: typeof caps[number]; readonly join: typeof joins[number];
 }
 interface Inks {
-  readonly fill: readonly (Color | null)[]; readonly stroke: Color | null; readonly thickness: number | null; readonly dash: Vector2 | null; readonly dashOffset: number | null;
+  readonly fill: readonly (Color | null | undefined)[]; readonly stroke: Color | null; readonly thickness: number | null; readonly dash: Vector2 | null; readonly dashOffset?: number | null;
 }
 const lineOf = ({ gradient }: Pick<Brush, "gradient">) => gradient === "Linear" ? "linear" : "radial";
 
@@ -27,16 +28,16 @@ function rod(config: Pick<Brush, "gradient" | "linear" | "radial">, path: Path) 
   return { half, from: place(x0, y0), to: place(x1, y1) };
 }
 
-const usedOf = (names: readonly string[], fills: readonly (Color | null)[]) => names.filter((_, i) => fills[i] !== null);
+const usedOf = (names: readonly string[], fills: Inks["fill"]) => names.filter((_, i) => fills[i]);
 
-function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[]) {
-  const layer: { -readonly [K in keyof Layer]: Layer[K] } = { path }, colors = fill.filter(color => color !== null).map(rgba);
+function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset = 0 }: Inks, names: readonly string[]) {
+  const layer: { -readonly [K in keyof Layer]: Layer[K] } = { path }, colors = fill.filter(color => color != null).map(rgba);
   if (colors.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, usedOf(names, fill));
     layer.fill = { gradient: config.gradient, from, to, stops: colors.map((color, i) => [at[i], ...color]) };
   } else if (colors.length && closed(path)) layer.fill = colors[0];
   if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) layer.stroke = {
-    paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash.map(n => max(0, n)) : [], cap: config.cap, join: config.join,
+    paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
   };
   return { layers: [layer] };
 }
@@ -50,27 +51,25 @@ export default node({
     <path d="M15.6 2.4 9.6 8.4" stroke="#ffd27a" stroke-width="2.2"/>
     <path d="M9.8 8.2C11.8 9.8 11 13 8.2 14.4C6 15.5 3.6 15.3 2 14.6C3.4 13.9 3.6 12.8 4 11.4C4.7 8.6 7.6 6.6 9.8 8.2Z" fill="#ff9f6b"/>
   </svg>`,
-  inputs: {
-    path: input(path(), null, "The path to paint."),
-    fill: variadic(color(), tint, "A color for the inside; two or more make a gradient."),
-    stroke: input(color(), [0, 0, 0], "The color of the outline."),
-    thickness: input(number(), 8, "How thick the outline is."),
-    dash: input(vector(2), [0, 0], "How long the dashes and the gaps between them are."),
-    dashOffset: input(number(), 0, "How far the dashes are pushed along the outline."),
+  settings: {
+    gradient: setting(choice("Linear", "Radial"), "Linear"),
+    linear: setting(vector(4), [-1, 0, 1, 0]),
+    radial: setting(vector(4), [0, 0, 1, 0]),
+    stops: stopsSetting,
+    cap: setting(choice(...caps), "Flat"),
+    join: setting(choice(...joins), "Sharp"),
+    square: setting(number(), null, "", { check: squareRule }),
   },
+  inputs: ({ dash }) => ({
+    path: input(path(), null, "The path to paint."),
+    fill: i => input(optional(color()), tint(i), "A color for the inside; two or more make a gradient."),
+    stroke: input(color(), [0, 0, 0], "The color of the outline."),
+    thickness: input(number({ min: 0 }), 8, "How thick the outline is."),
+    dash: input(vector(2, { min: 0 }), [0, 0], "How long the dashes and the gaps between them are."),
+    ...(typeOf("dash") !== undefined || Array.isArray(dash) && dash[1] > 0) && { dashOffset: input(number({ step: 5 }), 0, "How far the dashes are pushed along the outline.") },
+  }),
   outputs: { drawing: output(drawing(), "The painted path.") },
   types: {} as { data: { grade: { readonly i: number; readonly square: number } } },
-  config: {
-    gradient: "Linear", linear: [-1, 0, 1, 0], radial: [0, 0, 1, 0], stops: {} as Table<number>,
-    cap: "Flat", join: "Sharp", square: null as number | null,
-  },
-  view: ["square"],
-  when: { dashOffset: ({ config, connected }) => connected.includes("dash") || config.dash[1] > 0 },
-  validate: {
-    gradient: choice("Linear", "Radial"), linear: vector(4), radial: vector(4),
-    stops: stopsRule,
-    cap: choice(...caps), join: choice(...joins), square: squareRule,
-  },
   execute({ inputs, names, config }) {
     const { path } = inputs;
     return path && { drawing: painted(path, config, inputs, names.fill) };
@@ -101,8 +100,8 @@ export default node({
   display(context) {
     const { config, ports } = context, preview = !ports.path.connected, path = preview ? example : ports.path.value;
     const size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, { at, scale } = view(size);
-    const names = ports.fill.map(({ name }) => name), fill = ports.fill.map(({ value }) => value), used = usedOf(names, fill), colors = fill.filter(color => color !== null).map(rgba);
-    const stroke = ports.stroke.value, thickness = ports.thickness.value, dash = ports.dash.value, dashOffset = ports.dashOffset.value;
+    const names = ports.fill.map(({ name }) => name), fill = ports.fill.map(({ value }) => value), used = usedOf(names, fill), colors = fill.filter(color => color != null).map(rgba);
+    const stroke = ports.stroke.value, thickness = ports.thickness.value, dash = ports.dash.value, dashOffset = ports.dashOffset.value ?? undefined;
     const result = preview ? painted(example, config, { fill, stroke, thickness, dash, dashOffset }, names) : context.outputs.drawing;
     const open = !!path && !closed(path), graded = used.length > 1 && closed(path);
     const ringed = !preview && !!path?.contours.every(contour => contour.closed) && !!dash && dash[1] <= 0;
@@ -134,15 +133,15 @@ export default node({
         ui.ports(ui.readout(preview || !path ? null : path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour")), { input: "path" }),
         instruments.colorList(context, "fill", { cover: color => open && color ? slats() : null }),
         ui.ports(instruments.colorField(context, "stroke"), { input: "stroke" }),
-        ui.number("thickness", { min: 0, step: 1 }),
-        ui.vector("dash", ["Length", "Gap"], { min: 0, step: 1 }),
-        ui.number("dashOffset", { step: 5 }),
+        ui.number("thickness", { step: 1 }),
+        ui.vector("dash", ["Length", "Gap"], { step: 1 }),
+        ui.number("dashOffset"),
       ]),
       ui.column([
         ui.ports(face, { output: "drawing" }),
-        ui.select("gradient", { options: ["Linear", "Radial"], label: "Gradient", unused: used.length < 2 || open }),
-        ui.select("cap", { options: caps, label: "Ends", unused: ringed }),
-        ui.select("join", { options: joins, label: "Corners" }),
+        ui.select("gradient", { label: "Gradient", unused: used.length < 2 || open }),
+        ui.select("cap", { label: "Ends", unused: ringed }),
+        ui.select("join", { label: "Corners" }),
       ]),
     ], { gap: "section", align: "start" })];
   },

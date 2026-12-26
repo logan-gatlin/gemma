@@ -1,6 +1,8 @@
-import { createMesh, input, mesh, number, output, ui, vector, vectors } from "@gemma/core";
+import { createMesh, input, mesh, number, output, ui, vector } from "@gemma/core";
 
-const { cross, minus, unit } = vectors;
+const minus = (a, b) => a.map((n, i) => n - b[i]);
+const cross = ([a, b, c], [d, e, f]) => [b * f - c * e, c * d - a * f, a * e - b * d];
+const unit = a => a.map(n => n / (Math.hypot(...a) || 1));
 const attributes = { position: vector(3), normal: vector(3) };
 
 function triangles(half, height) {
@@ -23,7 +25,7 @@ export default {
     if (width === null || height === null) return null;
     const sides = triangles(width / 2, height), position = [], normal = [];
     for (const [a, b, c] of sides) {
-      const out = unit(cross(minus(b, a), minus(c, a))) ?? [0, 0, 0];
+      const out = unit(cross(minus(b, a), minus(c, a)));
       position.push(...a, ...b, ...c);
       normal.push(...out, ...out, ...out);
     }

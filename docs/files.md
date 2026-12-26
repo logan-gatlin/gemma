@@ -30,36 +30,12 @@ It works for a folder too. Then the node runs again when a file in the folder co
 
 It is there only in an `async execute`.
 
-### fileFault(error, path)
-
-Turns the error of a file into a sentence, such as "There is no such file: assets/lost.txt".
-
-```js
-throw fileFault(error, file);
-```
-
-The sentence then stands on the node. With a third word it speaks of something else than a file: `fileFault(error, path, "folder")`.
-
-### endings
-
-Lists of file endings, for the window in which somebody chooses a file.
-
-They are `endings.Images`, `endings.Films`, `endings.Sounds`, `endings.Models` and `endings.Texts`. Each one is a list such as `["glb", "gltf", "obj", "stl", "ply"]`.
-
-[`ui.file`](hands.md#ui-file-name-filters) makes the key with the folder that opens this window.
-
-### cacheFolder(...names)
-
-Gives the path of a folder for files that can be made or loaded again.
-
-`cacheFolder("maps", "europe")` is the folder `maps/europe` in Gemma's part of the cache of this computer. The node has to make the folder itself.
-
 ### downloads
 
-Names the large files that a node downloads once and keeps in its [`cacheFolder`](#cachefolder-names).
+Names the large files that a node downloads once and keeps.
 
 ```js
-downloads: () => [{ file: cacheFolder("maps", "europe.bin"), size: 12_000_000 }],
+downloads: () => [{ file: "/var/cache/maps/europe.bin", size: 12_000_000 }],
 ```
 
 It is a function that gives a list with every file and its size in bytes, whether the file is there yet or not. Gemma reads it when a project [becomes a program](command-line.md#make-a-program-of-a-project). The files that are there go along.
@@ -173,8 +149,6 @@ window: {
 ```
 
 `stretched` is a [shader](shaders.md#pass-code-inputs) with `return look(image, at);`.
-
-The setting stands in [`view`](settings.md#view), because no value on a cable depends on it.
 
 ## Be a camera for other programs
 

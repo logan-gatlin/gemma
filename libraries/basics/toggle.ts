@@ -1,4 +1,4 @@
-import { boolean, gp, instruments, node, output, ui, type Paint } from "@gemma/core";
+import { boolean, gp, instruments, node, output, ui, type Paint, setting } from "@gemma/core";
 
 const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
 const joint = Math.sqrt(ball * ball - radius * radius), opening = Math.sqrt(ball * ball - seat * seat);
@@ -64,7 +64,7 @@ export default node({
   </svg>`,
   accent: "#82bfff",
   name: "Toggle",
-  config: { on: false },
+  settings: { on: setting(boolean(), false) },
   outputs: { on: output(boolean(), "Whether the switch is on.") },
   execute: ({ config }) => ({ on: config.on }),
   display({ config }) {

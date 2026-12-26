@@ -1,4 +1,6 @@
-import { clamp, color, filled, gp, input, instruments, node, number, output, ui, type Color, type Shade, type Vector3, type Vector4 } from "@gemma/core";
+import { color, gp, input, instruments, node, number, output, ui, type Color, type Shade, type Vector3, type Vector4, setting, boolean } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
+import { colorOf } from "./stops.ts";
 
 const width = 252, height = 40, switchWidth = 82, gap = 4, sliderWidth = width - switchWidth - gap;
 
@@ -19,9 +21,10 @@ function alphaSwitch(on: boolean) {
   return panel.onPress(ui.flip("alpha"));
 }
 
+const share = number({ min: 0, max: 1, unit: "%" });
 const black: Vector3 = [0, 0, 0];
 const parts = ["hue", "saturation", "brightness"] as const;
-const mixed = (hue: number, saturation: number, brightness: number) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation: clamp(saturation), value: clamp(brightness) });
+const mixed = (hue: number, saturation: number, brightness: number) => ({ hue: hue / 360 - Math.floor(hue / 360), saturation, value: brightness });
 const short = (n: number, places: number) => Number(n.toFixed(places));
 const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(value, 4) });
 const given = ([r, g, b, opacity]: Color) => ({ ...settings(instruments.splitColor([r, g, b])), ...(opacity !== undefined && { alpha: true, opacity }) });
@@ -29,24 +32,21 @@ const given = ([r, g, b, opacity]: Color) => ({ ...settings(instruments.splitCol
 export default node({
   name: "Color",
   types: {} as { data: { turn: string } },
-  config: { alpha: false },
-  inputs: {
-    hue: input(number(), 30, "Which color of the rainbow it is, in degrees around the wheel."),
-    saturation: input(number(), 1, "How strong the color is, from 0 for gray to 1."),
-    brightness: input(number(), 1, "How bright the color is, from 0 for black to 1."),
-    opacity: input(number(), 1, "How solid the color is, from 0 for clear to 1."),
+  settings: ({ color: first = [] }) => ({ color: setting(color(), [1, 0.5, 0]), alpha: setting(boolean(), first.length > 3) }),
+  inputs({ color: [r, g, b, opacity = 1], alpha }) {
+    const first = settings(instruments.splitColor([r, g, b]));
+    return {
+      hue: input(number({ unit: "°" }), first.hue, "Which color of the rainbow it is, in degrees around the wheel."),
+      saturation: input(share, first.saturation, "How strong the color is, from 0 for gray to 1."),
+      brightness: input(share, first.brightness, "How bright the color is, from 0 for black to 1."),
+      ...alpha && { opacity: input(share, opacity, "How solid the color is, from 0 for clear to 1.") },
+    };
   },
-  when: { opacity: ({ config }) => config.alpha },
-  outputs: ({ config }) => ({ color: output(color(config.alpha ? 4 : 3), "The color.") }),
+  outputs: ({ alpha }) => ({ color: output(colorOf(alpha), "The color.") }),
   execute({ config: { alpha }, inputs: { opacity, ...given } }) {
     if (!filled(given) || alpha && opacity === null) return null;
-    const solid = instruments.joinColor(mixed(given.hue, given.saturation, given.brightness)), color: Vector3 | Vector4 = alpha ? [...solid, clamp(opacity ?? 1)] : solid;
+    const solid = instruments.joinColor(mixed(given.hue, given.saturation, given.brightness)), color: Vector3 | Vector4 = alpha ? [...solid, opacity ?? 1] : solid;
     return { color };
-  },
-  settingsFor({ value }) {
-    if (!Array.isArray(value) || ![3, 4].includes(value.length) || !value.every(Number.isFinite)) return null;
-    const [r, g, b, opacity] = value.map(n => clamp(n));
-    return given([r, g, b, opacity]);
   },
   actions: {
     type({ text, config }) {
@@ -62,13 +62,13 @@ export default node({
   },
   display(context) {
     const { config: { alpha }, ports } = context, now = instruments.samples(context, parts);
-    const opacity = alpha ? instruments.sample(context, "opacity") : context.config.opacity, driven = alpha && ports.opacity.connected;
+    const opacity = alpha ? instruments.sample(context, "opacity") : context.config.opacity, driven = alpha && !!ports.opacity.connected;
     const color = filled(now) ? mixed(now.hue, now.saturation, now.brightness) : null, solid = color && instruments.joinColor(color);
     const wheel = instruments.colorWheel(context, "hue", {
-      color, code: alpha ? solid && opacity !== null ? [...solid, clamp(opacity)] : null : solid, action: "turn", type: "type",
+      color, code: alpha ? solid && opacity != null ? [...solid, opacity] : null : solid, action: "turn", type: "type",
       wired: { hue: ports.hue.connected, saturation: ports.saturation.connected, value: ports.brightness.connected },
     });
-    const slider = instruments.opacityFace([...solid ?? black, clamp(opacity ?? 0)], { width: sliderWidth, off: !alpha || opacity === null, wired: driven });
+    const slider = instruments.opacityFace([...solid ?? black, opacity ?? 0], { width: sliderWidth, off: !alpha || opacity == null, wired: driven });
     const face = gp.div().relative().size(width, 281).child(wheel).child(alphaSwitch(alpha).size(switchWidth, height).absolute().left(0).top(241))
       .child(slider.onDrag(alpha && !driven && ui.action("slideOpacity")).size(sliderWidth, height).absolute().left(switchWidth + gap).top(241));
     return [instruments.mount(ui.fixed(width, 281, face), { hue: 40, saturation: 94, brightness: 148, opacity: 261 }, { color: 215 })];

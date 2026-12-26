@@ -1,4 +1,5 @@
-import { filled, gp, input, instruments, node, number, output, string, ui, union } from "@gemma/core";
+import { gp, input, instruments, node, number, output, string, ui, union, optional } from "@gemma/core";
+import { filled } from "@gemma/core/internal.ts";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -46,7 +47,7 @@ const calendar = (known: ReturnType<typeof partsOf> | null) => instruments.face(
 
 export default node({
   name: "Date",
-  inputs: { date: input(union(string(), number()), null, "The date to read, as text or seconds since 1970, instead of now.", { role: "override" }) },
+  inputs: { date: input(optional(union(string(), number())), null, "The date to read, as text or seconds since 1970, instead of now.") },
   outputs: {
     weekday: output(string(), "The name of the day, such as Monday."),
     day: output(number(), "The day of the month, from 1 to 31."),
@@ -56,11 +57,10 @@ export default node({
     hour: output(number(), "The hour, from 0 to 23."),
     minute: output(number(), "The minute, from 0 to 59."),
     second: output(number(), "The second, from 0 to 59."),
-    time: output(number(), "The whole date as one number, to add to and compare."),
+    time: output(number(), "The whole date as one number, to add to and compare.", { label: "Seconds since 1970" }),
   },
-  labels: { outputs: { time: "Seconds since 1970" } },
-  execute({ inputs: { date }, connected, realTime }) {
-    if (!connected.includes("date")) return partsOf(new Date(realTime()));
+  execute({ inputs: { date }, realTime }) {
+    if (date === undefined) return partsOf(new Date(realTime()));
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
   display({ outputs }) {

@@ -1,4 +1,4 @@
-import { boolean, input, instruments, node, number, output, ui } from "@gemma/core";
+import { boolean, input, instruments, node, number, output, ui, optional } from "@gemma/core";
 import { dashboard } from "./dashboard.ts";
 
 function add({ sum, rest }: { sum: number; rest: number }, rate: number) {
@@ -19,8 +19,8 @@ export default node({
   remembers: true,
   everyTick: true,
   inputs: {
-    rate: input(number(), 1, "How much is added in a second."),
-    reset: input(boolean(), null, "Goes back to 0 and stays there while this is on.", { role: "optional" }),
+    rate: input(number({ unit: "/s" }), 1, "How much is added in a second."),
+    reset: input(optional(boolean()), null, "Goes back to 0 and stays there while this is on."),
   },
   outputs: { total: output(number(), "Everything added so far.") },
   execute({ inputs: { rate, reset }, previous, delta, simulationHz, saveState, rest }) {
@@ -31,5 +31,5 @@ export default node({
     saveState({ ...state, rate: rate ?? 0 });
     return { total: (state.sum + state.rest) / simulationHz };
   },
-  display: context => [ui.number("rate", { unit: "/s" }), dashboard(instruments.sample(context, "rate"), context.outputs.total)],
+  display: context => [ui.number("rate"), dashboard(instruments.sample(context, "rate"), context.outputs.total)],
 });

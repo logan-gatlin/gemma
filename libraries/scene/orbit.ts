@@ -1,12 +1,11 @@
-import { gp, instruments, plural, transforms, vectors, type Action, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, setting, transforms, vector, type Action, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { plural, vectors } from "@gemma/core/internal.ts";
 
 export type Eye = ReturnType<typeof orbit>;
 const { abs, hypot, max, min, round } = Math, { dot } = vectors;
 
 export const home: Vector2 = [32, 24];
-export function angles(view: unknown) {
-  if (!Array.isArray(view) || view.length !== 2 || !view.every(Number.isFinite) || abs(view[1]) > 90) throw "A view has two angles, the second from -90 to 90";
-}
+export const viewSetting = setting(vector(2), home, "", { check([, above]) { if (abs(above) > 90) throw "A view has two angles, the second from -90 to 90"; } });
 
 export function orbit([around, above]: Vector2) {
   const { x: right, y: up, z: toward } = transforms.from({ rotation: [-above, around, 0] });

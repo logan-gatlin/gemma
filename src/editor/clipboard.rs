@@ -105,7 +105,7 @@ impl Paste {
 impl Editor {
     pub(super) fn cut(&self, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
         let snapshot = &self.worker.snapshot;
-        excerpt(&snapshot.loose.whole(&snapshot.graph), cards, fed)
+        excerpt(&snapshot.graph, cards, fed)
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {

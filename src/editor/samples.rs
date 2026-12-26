@@ -12,7 +12,7 @@ pub const NODES: &[(&str, &str)] = &[
         "button",
         r#"export default {
     name: "Button",
-    config: { pressed: false }, outputs: { pressed: boolean() },
+    settings: { pressed: setting(boolean(), false) }, outputs: { pressed: boolean() },
     execute: ({ config: { pressed } }) => ({ pressed }),
     display: () => [ui.ports(ui.fixed(60, 60, gp.div().sizeFull().onPress(ui.hold("pressed"))), { output: "pressed" })],
 };"#,
@@ -30,9 +30,9 @@ pub const NODES: &[(&str, &str)] = &[
         "color",
         r##"export default {
     name: "Color",
-    config: { alpha: false },
+    settings: { alpha: setting(boolean(), false) },
     inputs: { hue: input(number(), 30), saturation: input(number(), 1), brightness: input(number(), 1) },
-    outputs: ({ config }) => ({ color: color(config.alpha ? 4 : 3) }),
+    outputs: ({ alpha }) => ({ color: color(alpha ? 4 : 3) }),
     execute({ config: { alpha }, inputs: { hue, saturation, brightness } }) {
         if ([hue, saturation, brightness].includes(null)) return null;
         const color = [5, 3, 1].map(n => {
@@ -61,7 +61,7 @@ pub const NODES: &[(&str, &str)] = &[
         "counter",
         r#"export default {
     name: "Counter", remembers: true,
-    inputs: { trigger: boolean(), reset: input(boolean(), false, "", { role: "optional" }) }, outputs: { total: number() },
+    inputs: { trigger: boolean(), reset: input(optional(boolean()), false, "") }, outputs: { total: number() },
     execute: ({ inputs: { reset }, previous, rises }) => ({ total: reset ? 0 : (previous?.outputs.total ?? 0) + (rises("trigger") ? 1 : 0) }),
     display: ({ outputs }) => [ui.readout(outputs.total)],
 };"#,
@@ -70,7 +70,7 @@ pub const NODES: &[(&str, &str)] = &[
         "delay",
         r#"export default {
     name: "Delay", remembers: true, everyTick: true,
-    inputs: { value: any(), delay: input(number(), 0.1) }, outputs: ({ shapes }) => ({ value: shapes.value }),
+    inputs: { value: union(any(), array(any())), delay: input(number(), 0.1) }, outputs: () => ({ value: typeOf("value") }),
     execute({ inputs: { value, delay }, previous, changed, tick, ticksFor, saveState, rest }) {
         const queue = [...previous?.state ?? []];
         let result = previous?.outputs.value ?? null;
@@ -87,7 +87,7 @@ pub const NODES: &[(&str, &str)] = &[
         "equals",
         r#"export default {
     name: "Equals",
-    inputs: { a: any(), b: any() }, outputs: { result: boolean() },
+    inputs: { a: union(any(), array(any())), b: union(any(), array(any())) }, outputs: { result: boolean() },
     execute: ({ inputs: { a, b } }) => ({ result: a === b }),
 };"#,
     ),
@@ -95,7 +95,7 @@ pub const NODES: &[(&str, &str)] = &[
         "hold",
         r#"export default {
     name: "Hold", remembers: true,
-    inputs: { value: any(), open: input(boolean(), false) }, outputs: ({ shapes }) => ({ value: shapes.value }),
+    inputs: { value: union(any(), array(any())), open: input(boolean(), false) }, outputs: () => ({ value: typeOf("value") }),
     execute: ({ inputs, previous }) => ({ value: inputs.open ? inputs.value : previous?.outputs.value ?? null }),
     display: () => [ui.fixed(20, 20, gp.div().sizeFull().onPress(ui.flip("open")))],
 };"#,
@@ -117,22 +117,21 @@ pub const NODES: &[(&str, &str)] = &[
         "list",
         r#"export default {
     name: "List",
-    config: { kind: "List" }, validate: { kind: choice("List", "Vector") },
-    inputs: ({ config }) => ({ in: variadic(config.kind === "Vector" ? number() : any()) }),
-    labels: ({ config }) => ({ inputs: { in: "Item" }, outputs: { value: config.kind } }),
-    outputs({ shapes, names, connected, config }) {
-        const count = shapes.in.length, wired = shapes.in.filter((_, i) => connected.includes(names.in[i]));
-        return { value: config.kind === "Vector" ? vector(count) : array(wired.length ? union(...wired) : number(), count) };
+    settings: { kind: setting(choice("List", "Vector"), "List") },
+    inputs: ({ kind }) => ({ in: () => input(optional(kind === "Vector" ? number() : any()), null, "", { label: "Item" }) }),
+    outputs({ kind }) {
+        const { length } = Object.values(typeOf("in") ?? {}), types = Object.values(typeOf("in") ?? {}).filter(Boolean);
+        return { value: kind === "Vector" ? vector(length) : array(types.length ? union(...types) : number(), length) };
     },
-    execute: ({ inputs }) => ({ value: withGaps(inputs.in) }),
+    execute: ({ inputs }) => ({ value: withGaps(inputs.in.map(item => item ?? null)) }),
 };"#,
     ),
     (
         "math",
         r#"export default {
     name: "Math",
+    settings: { op: setting(choice("Add", "Subtract", "Multiply"), "Add") },
     inputs: { a: number(), b: input(number(), 0) }, outputs: { result: number() },
-    config: { op: "Add" }, validate: { op: choice("Add", "Subtract", "Multiply") },
     execute: ({ inputs: { a, b }, config: { op } }) => ({ result: a === null || b === null ? null : { Add: a + b, Subtract: a - b, Multiply: a * b }[op] }),
 };"#,
     ),
@@ -140,9 +139,11 @@ pub const NODES: &[(&str, &str)] = &[
         "mix",
         r#"export default {
     name: "Mix",
-    config: { weights: {} }, validate: { weights(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } },
-    inputs: { color: variadic(color()) },
-    outputs: ({ shapes }) => shapes.color.length ? { mixed: color(3) } : {},
+    settings: {
+      weights: setting(any(), {}, "", { check(weights) { if (!Object.values(weights).every(n => n >= 0)) throw "Every weight is at least 0"; } }),
+    },
+    inputs: { color: () => input(optional(color()), null) },
+    outputs: { mixed: color() },
     execute({ inputs, names, config }) {
         const weights = names.color.map((name, i) => inputs.color[i] ? config.weights[name] ?? 1 : 0), total = weights.reduce((sum, n) => sum + n, 0);
         return total ? { mixed: [0, 1, 2].map(i => inputs.color.reduce((sum, color, k) => sum + (color?.[i] ?? 0) * (weights[k] / total), 0)) } : null;
@@ -157,7 +158,7 @@ pub const NODES: &[(&str, &str)] = &[
         "number",
         r#"export default {
     name: "Number",
-    config: { value: 0 }, outputs: { value: number() },
+    settings: { value: setting(number(), 0) }, outputs: { value: number() },
     execute: ({ config: { value } }) => ({ value }),
     display: () => [ui.ports(ui.number("value"), { output: "value" })],
 };"#,
@@ -167,7 +168,10 @@ pub const NODES: &[(&str, &str)] = &[
         r#"export default {
     name: "Repeat",
     inputs: { list: array(any()), count: input(number(), 2) },
-    outputs: ({ shapes, connected, config }) => ({ repeated: connected.includes("list") ? mapLength(shapes.list, n => n * config.count) : array(number()) }),
+    outputs({ count }) {
+        const { items = number(), length } = typeOf("list") ?? {};
+        return { repeated: array(items, length === undefined ? undefined : length * count) };
+    },
     execute: ({ inputs: { list, count } }) => ({ repeated: list && list.flatMap(value => Array(count).fill(value)) }),
 };"#,
     ),
@@ -175,25 +179,19 @@ pub const NODES: &[(&str, &str)] = &[
         "switch",
         r#"export default {
     name: "Switch",
-    config: { index: null },
-    inputs: { index: input(union(boolean(), number()), null, "", { role: "override" }), case: variadic(any(), null, "", { min: 2 }) },
-    labels: { inputs: { case: i => String(i) } },
-    outputs({ shapes, names, connected }) {
-        const cases = shapes.case.filter((_, i) => connected.includes(names.case[i]));
+    settings: { chosen: setting(any()) },
+    inputs: {
+      index: input(optional(union(boolean(), number())), null, ""),
+      case: i => input(i < 2 ? union(any(), array(any())) : optional(union(any(), array(any()))), null, "", { label: String(i) }),
+    },
+    outputs() {
+        const cases = Object.values(typeOf("case") ?? {}).filter(Boolean);
         return { selected: cases.length > 1 ? union(...cases) : cases[0] ?? literal(null) };
     },
     execute({ config, inputs, names: { case: names }, connected, forward }) {
-        const name = connected.includes("index") ? names[Number(inputs.index)] : names.includes(config.index) ? config.index : names.find((_, i) => inputs.case[i] !== null);
+        const name = connected.includes("index") ? names[Number(inputs.index)] : names.includes(config.chosen) ? config.chosen : names.find((_, i) => inputs.case[i] != null);
         return name ? { selected: forward(name) } : null;
     },
-};"#,
-    ),
-    (
-        "table",
-        r#"export default {
-    name: "Table",
-    config: { table: { names: ["Name", "Value"], rows: [] }, top: 0 }, view: ["top"], outputs: { data: any() },
-    execute: ({ config: { table } }) => ({ data: table.rows }),
 };"#,
     ),
     (
@@ -201,9 +199,8 @@ pub const NODES: &[(&str, &str)] = &[
         r#"const names = text => [...new Set([...text.matchAll(/\{([^{}]+)\}/g)].map(found => found[1]))];
 export default {
     name: "Text",
-    config: { text: "" },
-    inputs: ({ config }) => Object.fromEntries(names(config.text).map(name => [name, input(union(number(), string(), boolean()), null, "", { role: "optional" })])),
-    labels: ({ config }) => ({ inputs: Object.fromEntries(names(config.text).map(name => [name, name])) }),
+    settings: { text: setting(string(), "") },
+    inputs: ({ text }) => Object.fromEntries(names(text).map(name => [name, input(optional(union(number(), string(), boolean())), null, "")])),
     outputs: { text: string() },
     execute: ({ config, inputs }) => ({ text: config.text.replace(/\{([^{}]+)\}/g, (whole, name) => inputs[name] ?? whole) }),
     display: () => [ui.textLine("text")],
@@ -213,7 +210,7 @@ export default {
         "toggle",
         r#"export default {
     name: "Toggle",
-    config: { on: false }, outputs: { on: boolean() },
+    settings: { on: setting(boolean(), false) }, outputs: { on: boolean() },
     execute: ({ config: { on } }) => ({ on }),
     display: () => [ui.fixed(20, 20, gp.div().sizeFull().onPress(ui.flip("on")))],
 };"#,

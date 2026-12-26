@@ -1,4 +1,4 @@
-import { clamp, input, now, number, output } from "@gemma/core";
+import { input, number, output } from "@gemma/core";
 
 export default {
   name: "Rise",
@@ -9,6 +9,6 @@ export default {
   lasts: "length",
   execute({ inputs: { length } }) {
     if (length === null) return null;
-    return { progress: length > 0 ? clamp(now() / length) : 1 };
+    return { progress: length > 0 ? Math.min(1, performance.now() / 1000 / length) : 1 };
   },
 };

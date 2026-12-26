@@ -1,4 +1,4 @@
-import { gp, instruments, output, string, ui } from "@gemma/core";
+import { gp, instruments, output, string, ui, setting } from "@gemma/core";
 
 const size = { width: 212, height: 64 };
 
@@ -18,7 +18,7 @@ export default {
   name: "Name Plate",
   description: "A text that is typed right where it stands",
   accent: "#e2b45c",
-  config: { name: "Ada" },
+  settings: { name: setting(string(), "Ada") },
   outputs: { name: output(string(), "What stands on the plate.") },
   execute: ({ config }) => ({ name: config.name }),
   display: ({ config }) => [

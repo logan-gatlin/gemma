@@ -14,5 +14,5 @@ export default {
     if (inputs.sound && inputs.on) play(inputs.sound);
     return {};
   },
-  display: [ui.ports(ui.readout("Speaker"), { input: "sound" }), ui.select("on")],
+  display: () => [ui.ports(ui.readout("Speaker"), { input: "sound" }), ui.select("on")],
 };

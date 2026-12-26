@@ -1,4 +1,5 @@
-import { array, choice, gp, input, instruments, integer, node, output, struct, texture, ui, union, vector, vectors, type Picture, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { array, choice, gp, input, instruments, node, output, struct, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector3, setting, number } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { copies, edgeKinds, layered, scaled } from "./resample.ts";
 import { shaded } from "./shading.ts";
@@ -145,18 +146,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2.5 3.5C6 1.8 11 5 15.5 2.8V14.5C11 16.8 6.5 13 2.5 15Z" fill="currentColor" fill-opacity=".25"/><path d="M2.5 9.2C7 7 9 12 15.5 8.7M9 3.4C7.5 7 11.5 10 9 14.7"/><circle cx="9.4" cy="9.6" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
+  settings: {
+    grid: setting(vector(2, { min: 2, max: most, step: 1 }), [4, 4] as Vector2, "", { check(grid: Vector2) { if (grid?.length !== 2 || !grid.every(n => Number.isInteger(n) && n >= 2 && n <= most)) throw `A grid has 2 to ${most} points each way`; } }),
+    edges: setting(choice(...edgeKinds), "Clear"),
+    selected: setting(number({ min: 0, step: 1 }), 5),
+  },
   inputs: {
     image: input(texture(), null, "The picture to bend."),
-    points: input(array(union(vector(2), vector(3), struct({ position: union(vector(2), vector(3)) }, "place"))), [], "Where each point of the grid goes, row by row."),
+    points: input(array(union(vector(2, { unit: "px" }), vector(3, { unit: "px" }), struct({ position: union(vector(2, { unit: "px" }), vector(3, { unit: "px" })) }, "place"))), [], "Where each point of the grid goes, row by row."),
   },
   outputs: { image: output(texture(), "The bent picture.") },
   types: {} as { data: { home: { readonly i: number } | undefined } },
-  config: { grid: [4, 4] as Vector2, edges: "Clear", selected: 5 },
-  view: ["selected"],
-  validate: {
-    grid(grid: Vector2) { if (grid?.length !== 2 || !grid.every(n => Number.isInteger(n) && n >= 2 && n <= most)) throw `A grid has 2 to ${most} points each way`; },
-    edges: choice(...edgeKinds), selected: integer({ min: 0 }),
-  },
   execute({ inputs: { image, points }, config: { grid, edges } }) {
     if (!image || !points) return null;
     const at = pointsOf(points, image.texture, grid);
@@ -232,9 +232,9 @@ export default node({
     });
     return [
       ui.ports(panel, { input: "image", output: "image" }),
-      ui.vector("points", ["X", "Y"], { path: [chosen], from: points?.[chosen]?.map(n => round(10 * n) / 10), action: "place", step: 1, unit: "px" }),
-      ui.row(["Columns", "Rows"].map((label, i) => ui.number("grid", { path: [i], label, action: "divide", format: "integer", min: 2, max: most })), { gap: "joined" }),
-      ui.select("edges", { options: edgeKinds }),
+      ui.vector("points", ["X", "Y"], { path: [chosen], from: points?.[chosen]?.map(n => round(10 * n) / 10), action: "place", step: 1 }),
+      ui.row(["Columns", "Rows"].map((label, i) => ui.number("grid", { path: [i], label, action: "divide", min: 2, max: most })), { gap: "joined" }),
+      ui.select("edges"),
     ];
   },
 });

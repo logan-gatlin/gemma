@@ -1,4 +1,5 @@
-import { filled, gp, input, instruments, node, number, output, texture, ui, vectors, type Tools, type Vector2 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, texture, ui, type Tools, type Vector2, setting, optional } from "@gemma/core";
+import { filled, vectors } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
 import { cornersOf, lens } from "./lens.ts";
 import { paintedOf } from "./pass.ts";
@@ -16,18 +17,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round" stroke-linecap="round">
     <circle cx="9" cy="9" r="7.2"/><path d="M9 5.2 12.3 7.1V10.9L9 12.8 5.7 10.9V7.1Z" fill="currentColor" fill-opacity=".35"/><path d="M9 5.2 14.6 4.4M12.3 7.1 15.7 11.7M12.3 10.9 10.1 16.1M9 12.8 3.4 13.6M5.7 10.9 2.3 6.3M5.7 7.1 7.9 1.9"/>
   </svg>`,
+  settings: { blades: setting(number({ min: 0, max: 12, step: 1 }), 6) },
   inputs: {
     image: input(texture(), null, "The picture to put out of focus."),
-    radiusMap: input(texture(), null, "Where to blur: black stays sharp, white blurs in full.", { role: "optional" }),
-    radius: input(number(), 30, "How large a point of light grows, in pixels."),
-    rotation: input(number(), 0, "How far the shape of the spots is turned, in degrees."),
-    highlights: input(number(), 4, "How many times brighter bright points shine in the blur."),
+    radiusMap: input(optional(texture()), null, "Where to blur: black stays sharp, white blurs in full."),
+    radius: input(number({ min: 0, unit: "px" }), 30, "How large a point of light grows, in pixels."),
+    rotation: input(number({ unit: "°" }), 0, "How far the shape of the spots is turned, in degrees."),
+    highlights: input(number({ min: 1, step: 0.1, unit: "×" }), 4, "How many times brighter bright points shine in the blur."),
   },
-  config: { blades: 6 },
-  validate: { blades: number() },
   outputs: { image: output(texture(), "The blurred picture.") },
-  execute({ inputs, config: { blades }, connected }) {
-    if (!filled(inputs, "image", "radius", "rotation", "highlights") || inputs.radiusMap === null && connected.includes("radiusMap")) return null;
+  execute({ inputs, config: { blades } }) {
+    if (!filled(inputs, "image", "radius", "rotation", "highlights") || inputs.radiusMap === null) return null;
     const { image, radiusMap, radius, rotation, highlights } = inputs;
     return { image: lens(image, radius, { map: radiusMap && paintedOf(radiusMap), blades, rotation, highlights }) };
   },
@@ -58,12 +58,12 @@ export default node({
     };
     return [
       instruments.mount(instruments.picturePanel(outputs.image, iris || {}), { image: middle[1] - 30, radiusMap: middle[1] + 30 }, { image: middle[1] }),
-      ui.number("radius", { unit: "px", min: 0, step: 1 }),
+      ui.number("radius", { step: 1 }),
       ui.row([
-        ui.number("blades", { format: "integer", min: 0, max: 12, step: 1 }),
-        ui.number("rotation", { unit: "°", step: 1 }),
+        ui.number("blades"),
+        ui.number("rotation", { step: 1 }),
       ]),
-      ui.number("highlights", { unit: "×", min: 1, step: 0.1 }),
+      ui.number("highlights"),
     ];
   },
 });

@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, refused};
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, LiveGraph, Values};
@@ -188,8 +188,7 @@ async fn keyframes_reject_broken_settings_with_a_reason() {
             "shape",
         ),
     ] {
-        let config = Values::from([("keys".into(), keys.clone())]);
-        let error = engine.resolve("curve", &config).unwrap_err().to_string();
+        let error = refused(&mut engine, "curve", &json!({"keys": keys}));
         assert!(error.contains(reason), "{keys}: {error}");
     }
 }

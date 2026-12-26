@@ -12,7 +12,7 @@ export default {
     const eyes = previous?.outputs.eyes ?? thrown();
     return { eyes: rises("roll") ? thrown() : eyes };
   },
-  display: [
+  display: () => [
     ui.ports(ui.readout({ output: "eyes" }), { input: "roll", output: "eyes" }),
     instruments.springKeys([[ui.hold("roll"), "Roll"]]),
   ],

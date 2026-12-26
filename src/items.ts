@@ -1,5 +1,6 @@
+import { mustMatch } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Config, Copied, Core, Def, Disk, Draft, Everything, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Config, Copied, Def, Disk, Draft, Everything, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -19,18 +20,18 @@ type Sweeper = (
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
   readonly proofs: { take(): ReadonlySet<object> | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
-  readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly mustMatch: Core["mustMatch"]; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
+  readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
   excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, proofs, spot, disk, clocks, weaver } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, proofs, spot, disk, clocks, weaver } = api;
   const scalars: Table<Copied | undefined> = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks: readonly number[] = [];
 
   function gapIn(spec: Kind, value: unknown): number[] | null {
-    if (!isHoled(value) || spec === "any") return null;
+    if (!isHoled(value) || spec.type === "any") return null;
     if (spec.union) {
       const gaps = spec.union.map(member => gapIn(member, value));
       return gaps.includes(null) ? null : gaps[0];
@@ -217,7 +218,7 @@ export default (api: Surroundings) => {
   }
 
   function level(step: Step, ports: readonly string[], depth: number, run: Run, fits: Loose): Run {
-    const { def, outputs: contract, config, signature } = step;
+    const { def, outputs: contract, values: config, signature } = step;
     const shared = Object.keys(step.fixed).filter(name => !ports.includes(name));
     const names = Object.keys(contract);
     const rows = names.map(name => rowsOf(contract[name])), exact = names.map(name => valued(contract[name]));
@@ -228,7 +229,7 @@ export default (api: Surroundings) => {
       const layout = wanted[k];
       if (!layout || !isPacked(list) || !list.layout.loose) return null;
       let made = whole[k].get(list);
-      if (made === undefined) whole[k].set(list, made = again(list, layout, true) ?? null);
+      if (made === undefined) whole[k].set(list, made = again(list, layout) ?? null);
       return made;
     }
     const keeps = def.remembers || depth + 1 < step.spread.length;
@@ -350,7 +351,7 @@ export default (api: Surroundings) => {
       const placeOf = (i: number) => places ? places[i] : i < known ? i : -1;
       function sweep(from: number) {
         const packed = lists as readonly Packed[], kinds = names.map((name, k) => {
-          const known = scalars[contract[name] as string], prior = past[k];
+          const known = scalars[contract[name].type], prior = past[k];
           return known ?? (from ? fitFor(k, columns[k][from - 1], deep) : old?.by === signature && isPacked(prior) && (!exact[k] || prior.rows) ? prior.layout : null);
         });
         if (kinds.includes(undefined) || from === since + 64) direct = false;

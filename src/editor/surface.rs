@@ -138,6 +138,7 @@ pub enum Outlet {
     Microphone,
     Camera,
     Midi,
+    MidiInput,
     Serial,
 }
 

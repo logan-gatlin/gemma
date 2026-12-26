@@ -1,9 +1,9 @@
 "use strict";
 
 const {
-  number, boolean, string, input, output, any, one,
+  number, boolean, string, address, input, output, setting, any,
   texture, sound, mesh, points, array, vector, color,
-  variadic, struct, tuple, optional, literal, union, ui, gp, instruments,
-  choice, integer, mapLength, createTexture, createSound, describeSound, createMesh, createPoints, readBuffer, glance, mediaError,
-  equalValues, withGaps, light,
+  struct, transform, optional, literal, union, typeOf, ui, gp, instruments,
+  choice, createTexture, createSound, describeSound, createMesh, createPoints, readBuffer, glance, mediaError,
+  equalValues, withGaps,
 }: typeof import("../libraries/core/index.ts") = Reflect.get(globalThis, Symbol.for("gemma.core"));

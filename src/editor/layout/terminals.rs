@@ -95,7 +95,7 @@ impl CardLayout {
 
     pub fn has_spare(&self, spec: &gemma::Interface, input: bool) -> bool {
         if input {
-            self.ports.inputs.len() > spec.inputs.len() + spec.variadic.len()
+            self.ports.inputs.len() > spec.inputs.len() + spec.groups.len()
         } else {
             self.ports.outputs.len() > spec.outputs.len()
         }

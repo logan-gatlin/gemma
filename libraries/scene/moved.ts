@@ -1,4 +1,5 @@
-import { atMost, memo, type Mesh, type Points, type Table } from "@gemma/core";
+import type { Mesh, Points, Table } from "@gemma/core";
+import { atMost, memo } from "@gemma/core/internal.ts";
 import { columnOf, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { lookup, sorted } from "./near.ts";
 import { each, group, settings, threeOf } from "./on-card.ts";
@@ -95,7 +96,7 @@ export function grainOf(mesh: Mesh) {
   const known = grains.get(mesh);
   if (known) return known;
   const grain = new Float32Array(new SharedArrayBuffer(12 * mesh.vertices));
-  const uv = mesh.mesh.uv?.length === 2 && numbersOf(mesh, "uv"), face = mesh.mesh.face === "number" && numbersOf(mesh, "face");
+  const uv = mesh.mesh.uv?.length === 2 && numbersOf(mesh, "uv"), face = mesh.mesh.face?.type === "number" && numbersOf(mesh, "face");
   for (let i = 0; i < mesh.vertices; i++) {
     if (uv) {
       grain[3 * i] = uv[2 * i];

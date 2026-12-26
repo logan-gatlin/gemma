@@ -17,11 +17,9 @@ struct Mount {
 impl Mount {
     fn new(spec: &gemma::Interface, input: Option<&str>, output: Option<&str>, line: Line) -> Self {
         let input = input.and_then(|key| {
-            spec.inputs.get_index_of(key).or_else(|| {
-                spec.variadic
-                    .get_index_of(key)
-                    .map(|i| spec.inputs.len() + i)
-            })
+            spec.inputs
+                .get_index_of(key)
+                .or_else(|| spec.groups.get_index_of(key).map(|i| spec.inputs.len() + i))
         });
         let output = output.and_then(|key| spec.outputs.get_index_of(key));
         Self {

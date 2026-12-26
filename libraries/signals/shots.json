@@ -10,7 +10,7 @@
     },
     "latched": {
       "inputs": { "case0": "text.text", "case1": "text-2.text" },
-      "settings": { "index": "case0" },
+      "settings": { "chosen": "case0" },
       "nodes": {
         "text": { "kind": "@gemma/basics#text", "settings": { "text": "left" } },
         "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "right" } }

@@ -436,7 +436,7 @@ impl Worker {
 
     fn capture(&self, layout: Layout) -> Workspace {
         let mut workspace = Workspace::capture(
-            &self.snapshot.loose.whole(&self.snapshot.graph),
+            &self.snapshot.graph,
             &self.library,
             &self.previews.displays,
             layout,

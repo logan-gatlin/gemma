@@ -1,4 +1,5 @@
-import { memo, type Vector2, type Vector4 } from "@gemma/core";
+import type { Vector2, Vector4 } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { polyline, together } from "@gemma/graphics";
 import { chain, still, type Drawing, type Layer } from "@gemma/graphics/drawing.ts";
 import { at, distance, gather, plan, type Cut, type Faces } from "./attachment.ts";

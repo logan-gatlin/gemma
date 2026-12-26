@@ -1,4 +1,4 @@
-import { number, output, ui } from "@gemma/core";
+import { number, output, ui, setting } from "@gemma/core";
 
 const day = 86_400_000;
 
@@ -6,7 +6,11 @@ export default {
   name: "Day of Year",
   description: "Count the days since New Year, and the days that are left",
   accent: "#7bbcff",
-  config: { day: 24, month: 12, year: 2026 },
+  settings: {
+    day: setting(number(), 24),
+    month: setting(number(), 12),
+    year: setting(number(), 2026),
+  },
   outputs: {
     past: output(number(), "The number of the day, 1 on New Year's Day."),
     left: output(number(), "How many days of the year are left."),

@@ -58,7 +58,7 @@ export function detector<T>(name: string, shape: Kind<T>, fires: (edges: Edges) 
     everyTick: true,
     inputs: {
       [port]: input(shape, null, rise ? "Makes a pulse each time this turns on." : "The value to watch."),
-      duration: input(number(), 0.1, "How long the pulse stays on, in seconds."),
+      duration: input(number({ min: 0, unit: "s" }), 0.1, "How long the pulse stays on, in seconds."),
     },
     outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
     execute(context) {
@@ -75,7 +75,7 @@ export function detector<T>(name: string, shape: Kind<T>, fires: (edges: Edges) 
     },
     display: context => [
       instruments.mount(scope(context.trace, context.ports[port].value, context.outputs.pulse, mode), { [port]: came }, { pulse: went }),
-      ui.number("duration", { format: "duration", min: 0.001 }),
+      ui.number("duration", { min: 0.001 }),
     ],
   });
 }

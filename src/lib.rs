@@ -32,5 +32,5 @@ pub use runtime::{
     CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata,
     Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
-pub use scripts::{Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
+pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

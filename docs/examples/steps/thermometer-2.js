@@ -15,11 +15,11 @@ function glass(heat) {
 
 export default {
   name: "Thermometer",
-  inputs: { heat: input(number(), 21) },
+  inputs: { heat: input(number({ unit: "°C" }), 21) },
   display({ ports }) {
     return [
       ui.fixed(width, height, glass(ports.heat.value)),
-      ui.number("heat", { unit: "°C", min: low, max: high, step: 0.5 }),
+      ui.number("heat", { min: low, max: high, step: 0.5 }),
     ];
   },
 };

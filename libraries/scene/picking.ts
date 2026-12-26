@@ -3,15 +3,14 @@ import { compute, draw, drawn as past, goOn, order, widest } from "@gemma/graphi
 import { arrived, farthest, matrixOf, stageOf } from "./painting.ts";
 import { seenIn } from "./seen.ts";
 import { drawn, none, sceneView } from "./shadows.ts";
-import { placeIn, sizesOf, standard, thingsOf, type Things } from "./shapes.ts";
+import { placeIn, sizesOf, standard, thingsOf, type Wired } from "./shapes.ts";
 import { arrange, type Objects } from "./things.ts";
 import { scaleAt, unproject, type Camera } from "./view.ts";
 import { picking } from "./wgsl.ts";
 
 interface Aim extends Size { readonly share: number; readonly area?: Vector4; readonly called?: (index: number) => string }
 export type Pick = ReturnType<typeof pick>;
-export interface Hit { readonly object: number; readonly item: number; readonly copy: number; readonly position: Vector3; readonly over: true }
-type Rows = readonly (Things | null)[];
+export interface Hit { readonly objectNumber: number; readonly item: number; readonly copy: number; readonly position: Vector3; readonly over: true }
 const { max, min } = Math, looks = past as { last?: Objects };
 
 function traced(camera: Camera, things: Objects, last: Objects | null | undefined, { width, height, share, area, called }: Aim) {
@@ -25,7 +24,7 @@ function traced(camera: Camera, things: Objects, last: Objects | null | undefine
   });
 }
 
-export function pick(camera: Camera, rows: Rows, spot: Vector2, called: (index: number) => string) {
+export function pick(camera: Camera, rows: Wired, spot: Vector2, called: (index: number) => string) {
   const share = min(1, widest() / max(...camera.frame)), objects = arrived(thingsOf(rows));
   const { depth, which } = traced(camera, objects, looks.last, {
     width: 1, height: 1, share, called, area: [0.5 - spot[0] * share, 0.5 - spot[1] * share, camera.frame[0] * share, camera.frame[1] * share],
@@ -40,8 +39,8 @@ export function pick(camera: Camera, rows: Rows, spot: Vector2, called: (index: 
 export function hitOf({ camera, spot, depth, which, sizes }: Pick): Hit | null {
   const [id, copy] = readBuffer(which, "rg32f");
   if (!id) return null;
-  const [object, item] = placeIn(sizes, id - 1);
-  return { object, item, copy, position: unproject(camera, spot, readBuffer(depth, "r32f")[0]), over: true };
+  const [objectNumber, item] = placeIn(sizes, id - 1);
+  return { objectNumber, item, copy, position: unproject(camera, spot, readBuffer(depth, "r32f")[0]), over: true };
 }
 
 const marking = ([r, g, b]: Vector3) => `@group(0) @binding(0) var<storage, read> hit: vec4f;
@@ -64,8 +63,8 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   }
   textureStore(marked, id.xy, c);
 }`;
-export function mark(picture: Picture, camera: Camera, rows: Rows, { object, item, copy }: Hit, color: Vector3) {
-  const { width, height } = picture.texture, id = sizesOf(rows.slice(0, object)).reduce((sum, size) => sum + size, item + 1);
+export function mark(picture: Picture, camera: Camera, rows: Wired, { objectNumber, item, copy }: Hit, color: Vector3) {
+  const { width, height } = picture.texture, id = sizesOf(rows.slice(0, objectNumber)).reduce((sum, size) => sum + size, item + 1);
   const { which } = traced(camera, thingsOf(rows), null, { width, height, share: height / camera.frame[1], area: undefined });
   return compute({ width, height, code: marking(color), buffers: [Float32Array.of(id, copy, 0, 0)], images: [picture, which], targets: { marked: "rgba16f" } }).marked;
 }

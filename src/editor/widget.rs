@@ -171,7 +171,7 @@ impl Widget {
         while let Self::Ports { widget, ends } = inner {
             let used = |end: &Anchor| {
                 let input = end.input.as_ref();
-                end.output.is_some() || input.is_some_and(|key| !spec.unused.contains(key))
+                end.output.is_some() || input.is_some_and(|key| !spec.covers(true, key))
             };
             if ends.iter().any(used) {
                 return false;
@@ -216,6 +216,22 @@ impl Widget {
                 children.iter().for_each(|child| child.visit_surfaces(f));
             }
             _ => {}
+        }
+    }
+
+    pub fn holds(&self, input: &str) -> bool {
+        let here = |anchors: &[Anchor]| anchors.iter().any(|a| a.input.as_deref() == Some(input));
+        match self {
+            Self::Surface(s) => {
+                let mut held = false;
+                s.root.visit(&mut |element| held |= here(&element.anchors));
+                held
+            }
+            Self::Ports { widget, ends } => here(ends) || widget.holds(input),
+            Self::Row { children, .. } | Self::Column { children, .. } => {
+                children.iter().any(|child| child.holds(input))
+            }
+            Self::TextEditor { .. } => false,
         }
     }
 

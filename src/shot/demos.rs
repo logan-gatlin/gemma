@@ -137,7 +137,7 @@ pub(super) fn picture(main: &str, interfaces: &Interfaces) -> Option<Endpoint> {
     let mut outputs = interfaces.get(node)?.outputs.iter();
     let (port, _) = outputs.find(|(name, shape)| match port {
         Some(port) => *name == port,
-        None => matches!(shape, Shape::Texture { .. }),
+        None => matches!(shape, Shape::Texture),
     })?;
     Some(Endpoint {
         node: node.to_owned(),

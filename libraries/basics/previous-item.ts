@@ -1,4 +1,5 @@
-import { any, array, input, instruments, itemOf, mapLength, node, number, output, ui, withGaps, type Kind } from "@gemma/core";
+import { any, array, input, instruments, node, number, output, ui, withGaps, type Kind, typeOf } from "@gemma/core";
+import { itemOf, lengthOf } from "@gemma/core/internal.ts";
 import { cord, cordColors, example } from "./lists.ts";
 
 const width = 212, height = 112, edge = 8, few = 6, rows = { list: 21, previous: 91 };
@@ -35,7 +36,7 @@ export default node({
     <path d="M1.8 9.2h5v5.4h-5z" fill="currentColor"/><path d="M11.2 9.2h5v5.4h-5zM4.3 6C5.4 2.6 11 2.2 13.2 5.4M13.6 2.6v3.2h-3.2"/>
   </svg>`,
   inputs: { list: input(array(any()), null, "The list whose neighbors you want.") },
-  outputs: ({ shapes }) => ({ previous: output(mapLength(shapes.list, n => n), "For each item, the one before it.") }),
+  outputs: () => ({ previous: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "For each item, the one before it.") }),
   execute: ({ inputs: { list } }) => list && { previous: shifted(list) },
   display({ ports: { list } }) {
     const panel = list.connected ? face(list.value ?? [], itemOf(list.shape)) : face(example, number(), true);

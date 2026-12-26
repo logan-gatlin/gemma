@@ -1,8 +1,8 @@
-import { any, boolean, gp, input, instruments, literal, node, number, output, ui, union, variadic, type Kind, type Port, type Tools } from "@gemma/core";
+import { any, boolean, gp, input, instruments, literal, node, number, output, ui, union, type Kind, type Port, type Tools, setting, optional, array, string, typeOf } from "@gemma/core";
 
 type Index = number | boolean | null;
-function selected(cases: readonly unknown[], names: readonly string[], latched: string | null, wired: boolean, index: Index) {
-  if (!wired) return latched !== null && names.includes(latched) ? names.indexOf(latched) : cases.findIndex(value => value !== null);
+function selected(cases: readonly unknown[], names: readonly string[], latched: string | null, index?: Index) {
+  if (index === undefined) return latched !== null && names.includes(latched) ? names.indexOf(latched) : cases.findIndex(value => value != null);
   const n = typeof index === "boolean" ? Number(index) : index;
   return n !== null && Number.isSafeInteger(n) && n >= 0 && n < names.length ? n : -1;
 }
@@ -68,32 +68,30 @@ export default node({
   accent: "#c5acff",
   name: "Switch", description: "Pass on one of several values, by its number or the first that is not empty",
   tags: ["if", "condition", "branch", "select", "choice", "index", "coalesce", "fallback", "choose", "multiplexer", "mux", "seed"],
-  config: { index: null as string | null },
-  validate: {
-    index(name: string | null) { if (name !== null && !/^case(0|[1-9][0-9]*)$/.test(name)) throw "This is not a row of the switch"; },
+  settings: {
+    chosen: setting(string(), null, "", { check(name) { if (!/^case(0|[1-9][0-9]*)$/.test(name)) throw "This is not a row of the switch"; } }),
   },
   inputs: {
-    index: input(union(boolean(), number()), null, "Which value passes, counted from 0 at the top.", { role: "override" }),
-    case: variadic(any(), null, "A picture, number or anything else that the switch can let through.", { min: 2 }),
+    index: input(optional(union(boolean(), number())), null, "Which value passes, counted from 0 at the top."),
+    case: i => input(i < 2 ? union(any(), array(any())) : optional(union(any(), array(any()))), null, "A picture, number or anything else that the switch can let through.", { label: String(i) }),
   },
-  labels: { inputs: { case: i => String(i) } },
-  outputs({ shapes, names, connected }) {
-    const cases = shapes.case.filter((_, i) => connected.includes(names.case[i]));
+  outputs() {
+    const cases: readonly Kind[] = Object.values(typeOf("case") ?? {}).filter(type => type !== undefined);
     return { selected: output(cases.length > 1 ? union(...cases) : cases[0] ?? literal(null), "The value that was chosen.") };
   },
-  execute({ config, inputs, names, connected, forward }) {
-    const at = selected(inputs.case, names.case, config.index, connected.includes("index"), inputs.index);
+  execute({ config: { chosen }, inputs, names, forward }) {
+    const at = selected(inputs.case, names.case, chosen, inputs.index);
     return at < 0 ? null : { selected: forward(names.case[at]) };
   },
   actions: {
     slide({ names, y }) {
-      return { index: names.case[Math.min(names.case.length, Math.floor(y / pitch)) - 1] ?? null };
+      return { chosen: names.case[Math.min(names.case.length, Math.floor(y / pitch)) - 1] ?? null };
     },
   },
   display(context) {
-    const { config, ports } = context, cases = ports.case, names = cases.map(({ name }) => name), locked = ports.index.connected;
-    const position = selected(cases.map(({ value }) => value), names, config.index, locked, ports.index.value);
-    const slider = rail(cases.length, position, locked, config.index !== null && names.includes(config.index));
+    const { config: { chosen }, ports } = context, cases = ports.case, names = cases.map(({ name }) => name), locked = ports.index.connected;
+    const position = selected(cases.map(({ value }) => value), names, chosen, locked ? ports.index.value : undefined);
+    const slider = rail(cases.length, position, locked, chosen !== null && names.includes(chosen));
     return [
       ui.row([
         ui.column([

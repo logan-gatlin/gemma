@@ -1,4 +1,6 @@
-import { any, boolean, gp, input, instruments, output, ui } from "@gemma/core";
+import {
+  any, array, boolean, gp, input, instruments, output, typeOf, ui, union,
+} from "@gemma/core";
 
 const width = 212, height = 92, post = [30, 60], long = 166;
 
@@ -23,10 +25,10 @@ export default {
   description: "Let a value through only while it is open",
   accent: "#d8412f",
   inputs: {
-    value: input(any(), null, "What stands in front of it."),
-    open: input(boolean(), false, "Whether it goes through."),
+    value: input(union(any(), array(any())), null, "What stands in front of it."),
+    open: input(boolean({ names: ["Closed", "Open"] }), false, "Whether it goes through."),
   },
-  outputs: ({ shapes }) => ({ value: output(shapes.value, "The value, while it is open.") }),
+  outputs: () => ({ value: output(typeOf("value"), "The value, while it is open.") }),
   execute({ inputs, forward }) {
     return { value: inputs.open ? forward("value") : null };
   },
@@ -34,7 +36,7 @@ export default {
     const drawing = ui.fixed(width, height, barrier(ports.open.value));
     return [
       ui.ports(drawing, { input: "value", output: "value" }),
-      ui.select("open", { labels: ["Closed", "Open"] }),
+      ui.select("open"),
     ];
   },
 };

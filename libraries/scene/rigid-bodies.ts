@@ -1,10 +1,11 @@
-import { array, boolean, clamp, input, instruments, keysOf, literal, memo, node, number, output, plural, points, ui, union, variadic, type Bounds, type Port, type Vector3 } from "@gemma/core";
+import { array, boolean, input, instruments, literal, node, number, output, points, ui, union, type Bounds, type Port, type Vector3, optional, typeOf } from "@gemma/core";
+import { clamp, keysOf, memo, plural } from "@gemma/core/internal.ts";
 import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered, type Placed } from "./bodies.ts";
 import { posesAt, recalled, runOf, worked, write, type Fall, type Fallen } from "./bodies-run.ts";
 import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.ts";
 import { copied, reachOf } from "./copies.ts";
 import { lifted, solidScreen } from "./copies-screen.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
 import { calmed, height, portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
@@ -15,7 +16,7 @@ import type { Objects } from "./things.ts";
 interface Report { readonly obstacles: readonly number[]; readonly frame: Bounds | null; readonly count?: number; readonly objects?: readonly number[]; readonly moving?: number; readonly driven?: number; readonly share?: number }
 const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
 
-const isWired = (ports: readonly string[], connected: readonly string[]) => ports.some(name => connected.includes(name)), filled = <T,>(rows: readonly T[] | null | undefined) => rows?.some(row => !!row) ? rows : null;
+const filled = <T,>(rows: readonly T[] | null | undefined) => rows?.some(row => !!row) ? rows : null;
 
 const boxOf = (things: Objects) => {
   const box = reachOf(things.filter(thing => thing !== null));
@@ -46,29 +47,26 @@ export default node({
   remembers: true,
   everyTick: true,
   types: {} as { state: State; report: Report; data: { lift: { unit: number } } },
-  config: { view: home },
-  view: ["view"],
+  settings: { view: viewSetting },
   ahead: "progress",
-  when: { duration: ({ connected }) => connected.includes("progress") },
-  validate: { view: angles },
-  inputs: {
-    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects that fall and bump."),
-    obstacle: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects they bump into, which don't move by themselves.", { role: "optional" }),
-    force: variadic(array(union(forceShape, literal(null))), null, "What pushes them, from Force; with nothing connected, they fall as on earth.", { role: "optional", min: 1 }),
+  inputs: () => ({
+    object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects that fall and bump."),
+    obstacle: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects they bump into, which don't move by themselves."),
+    force: () => input(optional(array(union(forceShape, literal(null)))), null, "What pushes them, from Force; with nothing connected, they fall as on earth."),
     floor: input(number(), -200, "How high the invisible floor lies."),
-    bounce: input(number(), 0.3, "How high they jump back after a hit, from 0 to 1."),
-    friction: input(number(), 0.5, "How much they grip when they slide, from 0 to 1."),
-    reset: input(boolean(), null, "Puts the objects back to where they started while this is on.", { role: "optional" }),
-    progress: input(number(), null, "How far the fall has come, from 0 to 1, forward and backward, instead of running by itself.", { role: "optional" }),
-    duration: input(number(), 5, "How many seconds of falling Progress runs through."),
-  },
+    bounce: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.3, "How high they jump back after a hit, from 0 to 1."),
+    friction: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.5, "How much they grip when they slide, from 0 to 1."),
+    reset: input(optional(boolean()), null, "Puts the objects back to where they started while this is on."),
+    progress: input(optional(number()), null, "How far the fall has come, from 0 to 1, forward and backward, instead of running by itself."),
+    ...typeOf("progress") !== undefined && { duration: input(number({ unit: "s" }), 5, "How many seconds of falling Progress runs through.") },
+  }),
   outputs: {
     objects: output(array(union(objectShape, literal(null))), "The objects where they are now."),
     places: output(points(places, "place"), "Where each object is now; an empty object keeps an empty place."),
   },
-  execute({ inputs, names, connected, previous, changed, saveState, simulationHz, report, rest, recorded, record }) {
-    const { object, obstacle, force, floor, bounce, friction, reset, progress, duration } = inputs, state = previous?.state ?? unborn;
-    if (!isWired(names.object, connected)) {
+  execute({ inputs, names, previous, changed, saveState, simulationHz, report, rest, recorded, record }) {
+    const { object, obstacle, force, floor, bounce, friction, reset, progress, duration = 0 } = inputs, state = previous?.state ?? unborn;
+    if (object.every(things => things === undefined)) {
       const standing = thingsOf(obstacle), late = onCard(standing);
       saveState(unborn);
       open();
@@ -78,17 +76,17 @@ export default node({
     }
     const named = names.object;
     saveState({ ...state, named });
-    if (!object.some(things => !!things) || floor === null || bounce === null || friction === null || obstacle.some((things, i) => !things && connected.includes(names.obstacle[i]))) return null;
+    if (!object.some(things => !!things) || floor === null || bounce === null || friction === null || obstacle.includes(null)) return null;
     const [given, solid] = (["object", "obstacle"] as const).map(name => onCard(thingsOf(inputs[name])) ? filled(previous?.inputs[name]) : inputs[name]);
     if (!given || !solid) return { objects: unmoved(thingsOf(object)), places: null as Placed | null };
     const list = gathered(thingsOf(given)), walls = gathered(thingsOf(solid)), seconds = 1 / simulationHz;
     const rows = { names: given === object ? named : state.named ?? named, sizes: sizesOf(given) };
     const settings = {
-      gravity: isWired(names.force, connected) ? weightless : earth, forces: force.flat().filter(push => push !== null), floor, bounce: max(0, bounce), friction: max(0, friction), seconds,
+      gravity: force.some(push => push !== undefined) ? weightless : earth, forces: force.flat().filter(push => !!push), floor, bounce, friction, seconds,
     };
     if (recorded && !list.count) return null;
     const about = { count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: 0, driven: 0 };
-    if (connected.includes("progress")) {
+    if (progress !== undefined) {
       drop(state.world);
       if (progress === null || duration === null) return null;
       const steps = max(1, round(duration * simulationHz)), ahead: { readonly run: Fallen; readonly fresh?: boolean; readonly share: number; readonly falls?: readonly Fall[] } = recorded instanceof Uint8Array ? { run: recalled(recorded), share: 1 } : worked(list, walls, rows, settings, steps, state.falls);
@@ -116,11 +114,11 @@ export default node({
     report({ ...about, frame, moving: list.count - still, driven: next.driven });
     return moved;
   },
-  preview({ inputs: { obstacle, floor }, outputs: { objects }, config: { view }, names, connected, report }) {
-    if (!isWired([...names.object, ...names.obstacle], connected)) return floor === null ? null : portrait([sample(floor)], view);
+  preview({ inputs: { obstacle, floor }, outputs: { objects }, config: { view }, names, report }) {
+    if (!names.object.length && !names.obstacle.length) return floor === null ? null : portrait([sample(floor)], view);
     return report && portrait([...objects ?? [], ...unmoved(thingsOf(obstacle))].filter(thing => thing !== null), view, { box: report.frame });
   },
-  actions: { look: lookAround, lift: lifted },
+  actions: { look: event => lookAround(event), lift: event => lifted(event) },
   display(context) {
     const { ports: { object, obstacle, force, floor, progress }, preview, report, error, keep } = context;
     const told = (input: string, text?: string | false | null) => ui.ports(ui.readout(text || null, { width: span }), { input });
@@ -135,11 +133,11 @@ export default node({
         instruments.addInput("obstacle"),
         forceRows(force, "Gravity"),
         ui.number("floor", { step: 1 }),
-        ui.number("bounce", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
-        ui.number("friction", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
+        ui.number("bounce", { max: 1 }),
+        ui.number("friction", { max: 1 }),
         ui.readout({ input: "reset" }),
         ui.readout({ input: "progress" }, { format: "percentage" }),
-        ui.number("duration", { format: "duration", min: 0.1 }),
+        ui.number("duration", { min: 0.1 }),
       ]),
       ui.column([
         instruments.mount(screen, {}, { objects: height / 2 - 40, places: height / 2 + 40 }),

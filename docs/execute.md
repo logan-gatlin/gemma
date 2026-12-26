@@ -19,7 +19,7 @@ Some fields come only when the node asks for them in its definition.
 
 | The node says | `execute` also gets | Page |
 | --- | --- | --- |
-| nothing | `inputs`, `config`, `shapes`, `connected`, `column`, `report`, `realTime`, `forward` | this one |
+| nothing | `inputs`, `config`, `connected`, `column`, `report`, `realTime`, `forward` | this one |
 | nothing | `names` | [Ports in any number](many-ports.md#names) |
 | nothing | `listen`, `openSound` | [Sound](sound.md) |
 | nothing | `openFilm`, `openLive` | [Pictures](pictures.md) |
@@ -36,7 +36,7 @@ When a node uses something that it didn't ask for, Gemma says what is missing: `
 
 ### inputs
 
-The values at the inputs, by the names of the ports. A port that brings nothing gives `null`.
+The values at the inputs, by the names of the ports. A cable that brings nothing gives `null`, and so does an input that needs a cable and has none. An input that is left free is `undefined`.
 
 The values can only be read. A list that has to change is copied first: `[...inputs.numbers]`.
 
@@ -71,17 +71,13 @@ A list with the names of all inputs that have a cable.
 
 This node swings by itself. As soon as a cable is plugged into Time, it follows the cable.
 
-`inputs.time` is `null` in two cases: when there is no cable, and when the cable brings nothing. `connected` tells them apart. Here a cable without a value stops the swing instead of letting it run by itself. [`momentOf`](time.md#momentof-context) does the same in one word.
+Here a cable without a value stops the swing instead of letting it run by itself.
 
-`role: "optional"` takes the orange ring away from the port, because the node works without a cable. It is explained in [Ports and cables](ports.md#the-ring-around-a-port).
+The type `optional(number())` takes the orange ring away from the port, because the node works without a cable. It is explained in [Ports and cables](ports.md#the-ring-around-a-port).
 
 ## What kind of value comes?
 
-### shapes
-
-The kind of value that every input gets, by the names of the ports.
-
-A port that takes `any()` can ask here what is really plugged in. When the cable brings a list of three numbers, `shapes.value` is that kind, no longer `any()`. With [`itemOf`](types.md#itemof-kind) and its neighbors you look into it.
+[`typeOf`](many-ports.md#typeof-input) says what is really plugged in.
 
 ## Pass a value on
 
@@ -137,52 +133,12 @@ Gives the milliseconds since 1970, by the clock on the wall.
 ```js nodes/wall-clock#execute
 ```
 
-[`now()`](time.md#now) counts the time of the project. `realTime()` asks the clock of the computer. On the canvas it gives the date and the time of right now, also when the project is slowed down or began long ago.
+[`performance.now()`](time.md#performance-now) counts the time of the project. `realTime()` asks the clock of the computer. On the canvas it gives the date and the time of right now, also when the project is slowed down or began long ago.
 
 In a film, `realTime()` begins with the moment at which the saving began, and goes on in the steps of the film. So a clock in a film runs smoothly, however long the computer needs for every frame.
 
-## Small helpers
-
-### clamp(n, low, high)
-
-Keeps a number between two others. Without them it is kept between 0 and 1.
-
-### rangeOf(numbers)
-
-Gives the smallest and the largest number of a list, as `[low, high]`.
+## A small helper
 
 ### equalValues(a, b)
 
 Tells whether two values are the same. Lists and objects are compared by what is in them.
-
-### filled(values, ...names)
-
-Tells whether none of the values is `null`. With names it looks only at these. Afterwards TypeScript knows it too.
-
-```js
-if (!filled(inputs, "from", "to")) return null;
-```
-
-### keysOf(table)
-
-Gives the names in an object as a list, like `Object.keys`. TypeScript then knows which names they are.
-
-### memo(build)
-
-Gives a function that runs `build` once for each object and afterwards gives the same result again.
-
-```graph
-numbers: nodes/numbers
-rank: nodes/rank
-numbers.numbers -> rank.numbers
-```
-
-```js nodes/rank#sorted
-```
-
-```js nodes/rank#execute
-```
-
-Change the place, and `execute` runs again. The list is sorted only once, because it stays the same object until the node that gives it runs again. `memo` is worth it for a long list or a large mesh, in `execute` as well as in `display`.
-
-A result is kept as long as its object is there. A number or a text is not an object, so `memo` can't take one.

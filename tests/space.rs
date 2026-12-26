@@ -3,16 +3,16 @@ use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
 const POINTS: &str = "export default {
-    config: { value: [0, 0] },
-    outputs: ({ config: { value } }) => ({ value: !value.length ? array(vector(2), 0)
+    settings: { value: setting(any(), [0, 0]) },
+    outputs: ({ value }) => ({ value: !value.length ? array(vector(2), 0)
         : value[0].length ? array(vector(value[0].length), value.length) : vector(value.length) }),
     execute: ({ config }) => ({ value: config.value }),
 }";
 
-const TURNED: &str = "import { transform, transforms } from '@gemma/core';
+const TURNED: &str = "import { transform, transforms, setting, any } from '@gemma/core';
 export default {
-    config: { by: {} },
-    outputs: ({ config: { by } }) => ({ transform: transform(Array.isArray(by.rotation) ? 3 : 2) }),
+    settings: { by: setting(any(), {}) },
+    outputs: ({ by }) => ({ transform: transform(Array.isArray(by.rotation) ? 3 : 2) }),
     execute: ({ config: { by } }) => ({ transform: transforms.from(by) }),
 }";
 
@@ -191,7 +191,7 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
         .unwrap();
     assert_eq!(
         json!(shapes["a"].outputs["result"]),
-        json!({"items":{"items":"number","length":3,"vector":true},"length":2})
+        json!({"type": "array", "items": {"type": "vector", "items": {"type": "number"}, "length": 3}, "length": 2})
     );
 }
 

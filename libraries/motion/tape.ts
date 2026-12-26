@@ -1,12 +1,12 @@
 import { mkdirSync } from "node:fs";
-import { any, boolean, clamp, input, instruments, node, number, output, string, ui, withGaps, wrapped, type Saver, type Table } from "@gemma/core";
+import { any, boolean, input, instruments, node, number, output, ui, withGaps, type Saver, type Table, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
+import { clamp, wrapped } from "@gemma/core/internal.ts";
 import { between, filled, media } from "./past.ts";
 import { blank, drawn, open, step, type Kept, type Strip, type Take } from "./take.ts";
 import { deck, height, type Cut, type Report, type Trim } from "./tape-face.ts";
 
 const longest = 600, largest = 64e6, patience = 0.5, near = 1e-6;
 const others = "Tape records numbers, positions, colors and texts. For pictures and sounds there is Save.";
-const kinds = { filters: [["Takes", ["json"]]] } as const;
 interface Reel { readonly first: unknown; readonly last?: unknown; readonly kept?: Kept; readonly size: number; readonly strip: Strip }
 interface State {
   file: string;
@@ -71,30 +71,29 @@ export default node({
   everyTick: true,
   saves: true,
   instead: { file: ["value", "record"] },
-  config: { recordPressed: false, trim: { start: 0, end: 0, of: 0 } },
-  inputs: {
-    value: input(any(), null, "The value to record.", { role: "optional" }),
-    record: input(boolean(), null, "Records while this is on.", { role: "optional" }),
-    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
-    progress: input(number(), null, "Where to play, from 0 for the start to 1 for the end, instead of running by itself.", { role: "optional" }),
-    loop: input(boolean(), true, "Whether it starts again after the end."),
-    file: input(string(), "", "The path of the file that keeps the recording."),
+  settings: {
+    recordPressed: setting(boolean(), false),
+    trim: setting(struct({ start: number(), end: number(), of: number() }), { start: 0, end: 0, of: 0 }),
   },
-  outputs({ shapes, connected }) {
-    if (media(shapes.value)) throw others;
+  inputs: () => ({
+    value: input(optional(union(any(), array(any()))), null, "The value to record."),
+    record: input(optional(boolean()), null, "Records while this is on."),
+    ...typeOf("progress") === undefined && { time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself.") },
+    progress: input(optional(number()), null, "Where to play, from 0 for the start to 1 for the end, instead of running by itself."),
+    ...typeOf("progress") === undefined && { loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end.") },
+    file: input(address(".json"), "", "The path of the file that keeps the recording."),
+  }),
+  outputs() {
+    if (media(typeOf("value"))) throw others;
     return {
-      value: output(connected.includes("value") ? shapes.value : any(), "The recorded value at this moment."),
+      value: output(typeOf("value") ?? any(), "The recorded value at this moment."),
       duration: output(number(), "How long it lasts, in seconds."),
     };
   },
-  when: {
-    time: ({ connected }) => !connected.includes("progress"),
-    loop: ({ connected }) => !connected.includes("progress"),
-  },
   lasts: "duration",
   execute(context) {
-    const { inputs, config, connected, previous, tick, delta, simulationHz, saver, saveState, report, rest } = context;
-    const { value, time, progress } = inputs, file = inputs.file?.trim() ?? "", ticks = Math.max(1, Math.round(delta * simulationHz));
+    const { inputs, config, previous, tick, delta, simulationHz, saver, saveState, report, rest } = context;
+    const { value = null, time, progress } = inputs, file = inputs.file?.trim() ?? "", ticks = Math.max(1, Math.round(delta * simulationHz));
     const key = saver.turned("key", config.recordPressed), cable = saver.turned("record", inputs.record === true);
     const state = { ...previous?.state ?? fresh };
     if (file !== state.file) Object.assign(state, { file, began: tick, position: null, held: null, full: state.held && state.full });
@@ -131,8 +130,8 @@ export default node({
       report({ recording: reel && reel.strip.count / simulationHz, strip: (reel ?? held)?.strip ?? null, full });
       return { value: held ? held.value : value, duration: null as number | null };
     }
-    const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, led = connected.includes("progress"), wired = led || connected.includes("time"), loop = !led && inputs.loop;
-    const position = led ? progress === null ? null : clamp(progress) * length : wired ? time : (tick - state.began) / simulationHz;
+    const take = open(file), cut = cutOf(config.trim, take), length = cut.end - cut.start, led = progress !== undefined, wired = led || time !== undefined, loop = !led && inputs.loop;
+    const position = led ? progress === null ? null : clamp(progress) * length : time !== undefined ? time : (tick - state.began) / simulationHz;
     const moment = wrapped(position, length, loop), result = moment === null || position === null ? null : played(take, cut, wired ? state.position : position && position - ticks / simulationHz, position, loop === true);
     saveState({ ...state, position });
     report({
@@ -157,8 +156,8 @@ export default node({
     return [
       instruments.mount(face, { value: 25, record: 75, time: 125 }, { value: 50, duration: height - 25 }),
       ui.readout({ input: "progress" }, { format: "percentage" }),
-      ui.ports(ui.textLine("file", { press: ui.file("file", kinds) }), { input: "file" }),
-      ui.select("loop", { labels: ["Once", "Loop"] }),
+      ui.ports(ui.textLine("file"), { input: "file" }),
+      ui.select("loop"),
     ];
   },
 });

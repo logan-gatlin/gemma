@@ -1,4 +1,5 @@
-import { vectors, type Numbers, type Size, type Vector2 } from "@gemma/core";
+import type { Numbers, Size, Vector2 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 
 const { atan2, ceil, cos, exp, floor, max, min, PI, sin } = Math;
 const near = 0.3, { plus } = vectors;

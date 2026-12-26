@@ -1,4 +1,5 @@
-import { clamp, createMesh, createTexture, light, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { createMesh, createTexture, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp, light } from "@gemma/core/internal.ts";
 import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.ts";
 import { standard, type Material } from "./shapes.ts";
 import { metres, triangles, type Listing } from "./triangles.ts";

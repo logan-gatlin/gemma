@@ -36,7 +36,7 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "gate",
-        "inputs: { sound: sound() }, config: { open: true }, outputs: { sound: sound() },
+        " settings: { open: setting(boolean(), true) },inputs: { sound: sound() }, outputs: { sound: sound() },
         execute: ({ inputs: { sound }, config: { open } }) => ({ sound: open ? sound : null })",
     ),
     (
@@ -45,7 +45,7 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "notes",
-        "config: { to: [] }, outputs: { out: array(struct({ id: string(), hz: number() })) },
+        "settings: { to: setting(array(any()), []) }, outputs: { out: array(struct({ id: string(), hz: number() })) },
         execute: ({ config: { to } }) => ({ out: to.map(([id, hz]) => ({ id, hz })) })",
     ),
     (
@@ -55,7 +55,7 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "again",
-        "inputs: { sound: sound() }, config: { names: [] }, outputs: { sound: sound() },
+        " settings: { names: setting(array(any()), []) },inputs: { sound: sound() }, outputs: { sound: sound() },
         execute({ inputs: { sound }, config: { names } }) {
             const build = ({ kind, from, seconds, ...rest }, key) =>
                 createSound(kind, { ...rest, key, ...from && { from: from.map((part, i) => build(part, key + '.' + i)) } });
@@ -68,7 +68,7 @@ const NODES: &[(&str, &str)] = &[
     ),
     (
         "clip",
-        "config: { path: 'tune.wav', loop: false }, outputs: { sound: sound(), length: number() }, lasts: 'length',
+        "settings: { path: setting(string(), 'tune.wav'), loop: setting(boolean(), false) }, outputs: { sound: sound(), length: number() }, lasts: 'length',
         execute({ config: { path, loop }, openSound, report }) {
             const file = openSound(path);
             if (!file) return null;

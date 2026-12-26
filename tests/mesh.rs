@@ -1,4 +1,4 @@
-use crate::common::{library_node, wire, wired};
+use crate::common::{library_node, refused, wire, wired};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use gemma_measure::{Vec3, cross, dot, length, minus};
 use serde_json::{Value, json};
@@ -346,14 +346,8 @@ async fn sizes_that_run_out_of_range_stay_usable() {
             }
         }
     }
-    let empty = Values::new();
     for bad in [json!({"shape": "Cone"}), json!({"view": [0, 91]})] {
-        assert!(
-            engine
-                .execute("mesh", &config(bad.clone()), &empty)
-                .is_err(),
-            "{bad}"
-        );
+        assert_ne!(refused(&mut engine, "mesh", &bad), "", "{bad}");
     }
     let result = |engine: &mut Engine, settings: Value, inputs: Value| {
         engine.execute("mesh", &config(settings), &config(inputs))

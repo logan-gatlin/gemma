@@ -424,6 +424,10 @@ fn unlike(name: String, taken: impl Fn(&str) -> bool) -> String {
     names.into_iter().find(|name| !taken(name)).unwrap_or(name)
 }
 
+pub fn midi_inputs() -> Vec<String> {
+    midi::inputs()
+}
+
 pub fn midi_outputs() -> Vec<String> {
     midi::outputs()
 }

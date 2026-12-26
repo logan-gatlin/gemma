@@ -1,10 +1,9 @@
-import { input, integer, number, ui } from "@gemma/core";
+import { input, number, ui, setting } from "@gemma/core";
 
 export default {
   name: "Notice Board",
   description: "Show a number on a page that this computer serves",
-  config: { port: 4001 },
-  validate: { port: integer({ min: 1024, max: 65535 }) },
+  settings: { port: setting(number({ min: 1024, max: 65535, step: 1 }), 4001) },
   inputs: { value: input(number(), null, "The number to show.") },
   outputs: {},
   connect({ config, signal }) {
@@ -19,8 +18,8 @@ export default {
       shown = String(inputs.value);
     };
   },
-  display: [
-    ui.number("port", { format: "integer", min: 1024, max: 65535 }),
+  display: () => [
+    ui.number("port", { min: 1024, max: 65535 }),
     ui.ports(ui.readout({ input: "value" }), { input: "value" }),
   ],
 };

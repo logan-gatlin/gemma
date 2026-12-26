@@ -1,4 +1,5 @@
-import { array, clamp, input, instruments, literal, node, number, output, plural, texture, ui, union, variadic, type Vector3 } from "@gemma/core";
+import { array, input, instruments, literal, node, number, output, texture, ui, union, type Vector3, optional } from "@gemma/core";
+import { plural } from "@gemma/core/internal.ts";
 import { resample } from "@gemma/graphics/resample.ts";
 import { countsOf, thingRows } from "./panels.ts";
 import { paint } from "./painting.ts";
@@ -24,11 +25,11 @@ export default node({
     <rect x="1.6" y="2.8" width="14.8" height="12.4" rx="1"/><circle cx="9" cy="9" r="3.5"/><path d="M9 5.5a3.5 3.5 0 0 1 0 7z" fill="currentColor"/>
   </svg>`,
   inputs: {
-    camera: input(cameraShape, null, "The camera to look through.", { role: "override" }),
-    object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects to draw."),
-    light: variadic(array(union(lightShape, literal(null))), null, "A light that shines on them.", { role: "optional" }),
-    surfaceShader: input(shaderShape, null, "Your own code for how every surface looks.", { role: "override" }),
-    detail: input(number(), 1, "How finely the picture is drawn; less is softer and faster."),
+    camera: input(optional(cameraShape), null, "The camera to look through."),
+    object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to draw."),
+    light: () => input(optional(array(union(lightShape, literal(null)))), null, "A light that shines on them."),
+    surfaceShader: input(optional(shaderShape), null, "Your own code for how every surface looks."),
+    detail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the picture is drawn; less is softer and faster."),
   },
   types: {} as { report: { objects: readonly (string | null)[]; shadows: number } },
   outputs: {
@@ -37,14 +38,14 @@ export default node({
     objectMap: output(texture(), "Which object each pixel shows."),
     scene: output(sceneShape, "The camera, the objects and both maps together, for Motion Map."),
   },
-  execute({ inputs, names, connected, report }) {
-    const { object, detail } = inputs, light = inputs.light.filter((_, i) => connected.includes(names.light[i])), camera = connected.includes("camera") ? inputs.camera : plain;
+  execute({ inputs, report }) {
+    const { camera = plain, object, detail, surfaceShader = standard } = inputs, light = inputs.light.filter(lamps => lamps !== undefined);
     const given = light.flat().filter(lamp => lamp !== null);
     report({ objects: countsOf(object), shadows: mostDetail(given) });
-    if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
-    const size = mapSize(camera), rough = mapSize(camera, clamp(detail));
+    if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return null;
+    const size = mapSize(camera), rough = mapSize(camera, detail);
     const lamps = light.length ? lit(given) : [sun, sky(0.35)];
-    const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps(size);
+    const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made } };
   },
   display(context) {
@@ -58,7 +59,7 @@ export default node({
         ...ports.light.map(({ name, value }) => ui.ports(ui.readout(value && plural(value.filter(Boolean).length, "light") + limit), { input: name })),
         instruments.addInput("light"),
       ]),
-      ui.number("detail", { format: "percentage", min: 0, max: 1, span: [0, 1] }),
+      ui.number("detail"),
     ];
   },
 });

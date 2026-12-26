@@ -1,6 +1,6 @@
 import { closeSync, createReadStream, fsyncSync, mkdirSync, openSync, readFileSync, renameSync, rmSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { basename, dirname, join } from "node:path";
-import { cacheFolder } from "@gemma/core";
+import { cacheFolder } from "@gemma/core/internal.ts";
 
 export interface Part { readonly file: string; readonly size: number }
 export interface Source extends Part { readonly url: string; readonly sha256: string; readonly patience?: number; readonly pause?: number }

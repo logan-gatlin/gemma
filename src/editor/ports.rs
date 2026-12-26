@@ -14,6 +14,7 @@ pub(super) struct PortLayout {
     pub inputs: Vec<Option<f32>>,
     pub outputs: Vec<Option<f32>>,
     feet: [Vec<f32>; 2],
+    absent: Vec<usize>,
 }
 
 const FOOT_EDGE: f32 = BODY_MARGIN - layout::GAP;
@@ -25,6 +26,20 @@ impl PortLayout {
             inputs: vec![None; feet[0].len()],
             outputs: vec![None; feet[1].len()],
             feet,
+            absent: vec![],
+        }
+    }
+
+    pub fn without(mut self, absent: Vec<usize>) -> Self {
+        self.absent = absent;
+        self
+    }
+
+    pub fn is_bare(&self, input: bool) -> bool {
+        if input {
+            self.inputs.len() == self.absent.len()
+        } else {
+            self.outputs.is_empty()
         }
     }
 
@@ -67,9 +82,10 @@ impl PortLayout {
             let side = if input { &self.inputs } else { &self.outputs };
             let feet = &self.feet[usize::from(!input)];
             let mut taken: Vec<(f32, f32)> = vec![];
-            let mut slots = vec![Some(BODY_TOP); side.len()];
+            let mut slots = vec![None; side.len()];
             let mut left = vec![];
-            for index in 0..side.len() {
+            let present = (0..side.len()).filter(|index| !input || !self.absent.contains(index));
+            for index in present {
                 let (y, foot) = (side[index], feet[index]);
                 let fits = y.filter(|y| {
                     taken.iter().all(|&(other, below)| {
@@ -115,15 +131,17 @@ impl PortLayout {
         height
     }
 
-    pub fn offset(&self, input: bool, index: usize) -> Pos {
+    pub fn place(&self, input: bool, index: usize) -> Option<Pos> {
         let side = if input { &self.inputs } else { &self.outputs };
-        pos(
-            if input {
-                PORT_INSET
-            } else {
-                self.width - PORT_INSET
-            },
-            side[index].expect("finished port layout"),
-        )
+        let x = if input {
+            PORT_INSET
+        } else {
+            self.width - PORT_INSET
+        };
+        Some(pos(x, side[index]?))
+    }
+
+    pub fn offset(&self, input: bool, index: usize) -> Pos {
+        self.place(input, index).expect("finished port layout")
     }
 }

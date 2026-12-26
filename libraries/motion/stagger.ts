@@ -1,4 +1,5 @@
-import { any, array, choice, input, instruments, lengthOf, momentOf, node, number, output, rangeOf, ui, wrapped, type Numbers } from "@gemma/core";
+import { any, array, choice, input, instruments, node, number, output, ui, type Numbers, setting, optional, typeOf } from "@gemma/core";
+import { lengthOf, momentOf, rangeOf, wrapped } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
 import { adjust, runSheet, type Adjust, type Plan } from "./run-sheet.ts";
 
@@ -42,15 +43,15 @@ function schedule({ elements, order, delay, duration, by, from }: Task, editing 
   const away = steps[by](elements, from, order);
   const far = from === "Edges" ? rangeOf(away)[1] : 0;
   const starts = away.map(n => delay * (from === "Edges" ? far - n : n)), [first, last] = rangeOf(starts);
-  const length = Math.max(0, duration), total = last - first + length;
+  const total = last - first + duration;
   if (!Number.isFinite(total)) throw "The numbers are too large";
   const delays = starts.map(n => n - first);
-  if (!editing) return { delays, factors: [], length, total };
+  if (!editing) return { delays, factors: [], length: duration, total };
   const [low, high] = rangeOf(away);
   const factors = away.map(n => (from === "Edges") !== (delay < 0)
     ? high - n : n - low);
   if (delay < 0) for (let i = 0; i < factors.length; i++) factors[i] = -factors[i];
-  return { delays, factors, length, total };
+  return { delays, factors, length: duration, total };
 }
 
 function progressAt(elapsed: number, start: number, length: number) {
@@ -65,24 +66,23 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
+  settings: { by: setting(choice(...measures), "Order"), from: setting(choice(...origins), "First") },
   inputs: {
-    time: input(number(), null, "The moment of the whole run, in seconds, instead of running by itself.", { role: "optional" }),
+    time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself."),
     list: input(array(any()), null, "The items to start one after another."),
-    delay: input(number(), 0.04, "How much later each item starts than the one before, in seconds."),
-    duration: input(number(), 0.3, "How long each item takes, in seconds."),
+    delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds."),
+    duration: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds."),
   },
   types: {} as { data: { adjust: Adjust } },
-  config: { by: "Order", from: "First" },
-  validate: { by: choice(...measures), from: choice(...origins) },
-  outputs: ({ shapes }) => ({
-    progress: output(array(number(), lengthOf(shapes.list)), "How far each item has come, from 0 to 1."),
+  outputs: () => ({
+    progress: output(array(number(), lengthOf(typeOf("list"))), "How far each item has come, from 0 to 1."),
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
   }),
   execute(context) {
-    const { inputs, config: { by, from }, connected, column } = context, { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;
+    const { inputs, config: { by, from }, column } = context, { delay, duration } = inputs, order = by === "Order" && column("list", "order", "number") || undefined;
     const plan = schedule({ elements: order ?? inputs.list, order, delay, duration, by, from });
     if (!plan) return null;
-    const { delays, length, total } = plan, elapsed = wrapped(momentOf(context), total + 1, !connected.includes("time"));
+    const { delays, length, total } = plan, elapsed = wrapped(momentOf(context), total + 1, inputs.time === undefined);
     return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
   },
   actions: { adjust },
@@ -100,13 +100,13 @@ export default node({
         ui.column([
           ui.ports(ui.readout(elapsed, seconds), { input: "time" }),
           ui.ports(ui.readout(preview ? null : elements?.length, { ...window, format: "integer" }), { input: "list" }),
-          ui.number("delay", seconds),
-          ui.number("duration", { ...seconds, min: 0 }),
+          ui.number("delay", window),
+          ui.number("duration", window),
         ], { gap: "joined" }),
         sheet,
       ], { gap: "tight" }),
-      ui.select("by", { options: measures }),
-      ui.select("from", { options: origins }),
+      ui.select("by"),
+      ui.select("from"),
     ];
   },
 });

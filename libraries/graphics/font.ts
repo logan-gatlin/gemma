@@ -1,4 +1,5 @@
-import { keysOf, type Vector2 } from "@gemma/core";
+import type { Vector2 } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { readFileSync } from "node:fs";
 import { mapped, type Contour, type Knot, type Path } from "./knots.ts";
 

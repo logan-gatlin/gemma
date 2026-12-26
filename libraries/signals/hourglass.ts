@@ -1,4 +1,4 @@
-import { gp, instruments, now, type Vector2 } from "@gemma/core";
+import { gp, instruments, type Vector2 } from "@gemma/core";
 
 export const period = 1.2;
 const size = 124, center = size / 2, flip = 0.3, radius = 1.65, pitch = 4.5;
@@ -19,7 +19,7 @@ const landing = [mound[0][1]];
 for (const [i, [, y]] of mound.entries()) landing.push(Math.min(landing[i], y - pitch));
 
 export function hourglass(flow: { readonly start: number; readonly end: number } | null) {
-  const cycle = flow && { elapsed: Math.max(0, now() - flow.start), remaining: flow.end - now() };
+  const cycle = flow && { elapsed: Math.max(0, performance.now() / 1000 - flow.start), remaining: flow.end - performance.now() / 1000 };
   const phase = cycle ? (Math.round(cycle.elapsed * 1e6) % (period * 1e6)) / 1e6 : 0;
   const turn = phase < flip ? phase / flip : 0, angle = Math.PI * turn * turn * (3 - 2 * turn);
   const c = Math.cos(angle), s = Math.sin(angle), rotate = ([x, y]: Vector2): Vector2 => [x * c - y * s, x * s + y * c];

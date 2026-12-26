@@ -166,7 +166,7 @@ In `terminal`, a line with a `$` is something to type.
 
 ````md
 ```exports
-clamp now wrapped
+glance typeOf withGaps
 ```
 ````
 

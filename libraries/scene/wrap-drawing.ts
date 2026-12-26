@@ -1,9 +1,10 @@
-import { array, choice, filled, input, instruments, literal, node, number, output, plural, ui, union, variadic } from "@gemma/core";
+import { array, choice, input, instruments, literal, node, number, output, ui, union, setting, optional } from "@gemma/core";
+import { filled, plural } from "@gemma/core/internal.ts";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { locate, Pieces, pieces, spread, type Faces } from "./attachment.ts";
 import { actions, mat } from "./net-view.ts";
-import { angles, home } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
 import { kept } from "./solids.ts";
 import { Surface } from "./surface.ts";
@@ -42,36 +43,31 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/><path d="M5.6 7v4.4L9 13.3l3.4-1.9V7L9 8.8Z" fill="currentColor" stroke="none"/>
   </svg>`,
+  settings: { sheet: setting(choice("Paper", "Clear"), "Paper"), view: viewSetting },
   inputs: {
     mesh: input(Surface, null, "The mesh to wrap."),
-    drawing: variadic(array(union(drawing(), literal(null))), null, "A drawing to stick on, from back to front.", { role: "optional" }),
-    face: input(number(), 0, "Which face the drawing is centered on, by its number."),
-    across: input(number(), 0.5, "How far across the face its middle lies, from 0 to 1."),
-    up: input(number(), 0.5, "How far up the face its middle lies, from 0 to 1."),
-    rotation: input(number(), 0, "How far the drawing is turned, in degrees."),
-    scale: input(number(), 1, "How large the drawing is, where 1 is unchanged."),
+    drawing: () => input(optional(array(union(drawing(), literal(null)))), null, "A drawing to stick on, from back to front."),
+    face: input(number({ step: 1 }), 0, "Which face the drawing is centered on, by its number."),
+    across: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far across the face its middle lies, from 0 to 1."),
+    up: input(number({ span: [0, 1], unit: "%" }), 0.5, "How far up the face its middle lies, from 0 to 1."),
+    rotation: input(number({ unit: "°" }), 0, "How far the drawing is turned, in degrees."),
+    scale: input(number({ min: least, step: 0.01 }), 1, "How large the drawing is, where 1 is unchanged."),
   },
   outputs: {
     drawingPieces: output(Pieces, "The part of the drawing on each face."),
     flatNet: output(drawing(), "The mesh unfolded flat with the drawing on it."),
   },
-  config: { sheet: "Paper", view: home },
-  view: ["view"],
-  validate: {
-    sheet: choice("Paper", "Clear"),
-    view: angles,
-  },
   execute({ inputs, config }) {
     const { drawing, ...settings } = inputs;
     if (!filled(settings)) return null;
     const { mesh, face, across, up, rotation, scale } = settings;
-    return wrapped(mesh.faces, face, across, up, rotation, 1 / Math.max(least, scale), config.sheet, ...stacked(drawing));
+    return wrapped(mesh.faces, face, across, up, rotation, 1 / scale, config.sheet, ...stacked(drawing));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports, error } = context, locked = (key: "mesh" | "across" | "up" | "rotation") => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
-    const { face, across: u, up: v, rotation, scale } = instruments.samples(context, ["face", "across", "up", "rotation", "scale"]), unit = 1 / Math.max(least, scale ?? 1);
+    const { face, across: u, up: v, rotation, scale } = instruments.samples(context, ["face", "across", "up", "rotation", "scale"]), unit = 1 / (scale ?? 1);
     const spot = mesh && locate(mesh.faces, { face, u, v }), cut = context.outputs.drawingPieces;
     const given = stacked(ports.drawing.map(({ value }) => value)), tried = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
       : mesh && face !== null && u !== null && v !== null && rotation !== null && scale !== null
@@ -83,11 +79,11 @@ export default node({
         instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.drawingPieces }),
           Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
         ui.column([
-          ui.number("face", { format: "integer" }),
-          ui.number("across", { format: "percentage", span: [0, 1] }),
-          ui.number("up", { format: "percentage", span: [0, 1] }),
-          ui.number("rotation", { unit: "°", step: 1 }),
-          ui.number("scale", { min: least, step: 0.01 }),
+          ui.number("face"),
+          ui.number("across"),
+          ui.number("up"),
+          ui.number("rotation", { step: 1 }),
+          ui.number("scale"),
         ]),
       ], { gap: "section" }),
       ui.column([
@@ -98,7 +94,7 @@ export default node({
         ui.column([
           ui.ports(fault ? words(fault, instruments.red) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
           ui.ports(sized(context.outputs.flatNet && mesh && mesh.faces, unit), { output: "flatNet" }),
-          ui.select("sheet", { options: ["Paper", "Clear"], label: "Backing" }),
+          ui.select("sheet", { label: "Backing" }),
         ]),
       ], { gap: "section" }),
     ], { gap: "section", align: "start" })];

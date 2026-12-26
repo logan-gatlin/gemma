@@ -1,4 +1,4 @@
-import { choice, input, node, output, transform, transforms, ui, union, vector, type Kind, type Transform } from "@gemma/core";
+import { choice, input, node, output, transform, transforms, ui, union, vector, type Kind, type Transform, setting, typeOf } from "@gemma/core";
 import { depths } from "./placing.ts";
 import { project } from "./stage.ts";
 import { scope, type Point } from "./scope.ts";
@@ -21,6 +21,8 @@ function convert({ through, point, kind, to }: Asked & { readonly kind: (typeof 
 
 const operand = ({ point, through, wired }: Asked & { readonly wired: boolean }): Point | null => wired || !through || through.z || !point ? point : [point[0], point[1]];
 
+const either = union(transform(2), transform(3));
+
 export default node({
   name: "Apply Transform",
   description: "Carry a point, a direction or a normal through a transform, or back",
@@ -29,15 +31,14 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 16V9M2 16h7M5.5 12.5l8-8M9.3 4H14v4.7"/><circle cx="4.5" cy="4.5" r="1.2" fill="currentColor"/>
   </svg>`,
+  settings: { kind: setting(choice(...kinds), "Point"), to: setting(choice(...ways), "To world") },
   inputs: {
-    transform: input(union(transform(2), transform(3)), null, "The move to carry it through."),
+    transform: input(either, null, "The move to carry it through."),
     point: input(union(vector(2), vector(3)), [0, 0, 0], "The point, direction or normal to carry."),
   },
   types: {} as { data: { move: { unit: number; solid: boolean } } },
-  config: { kind: "Point", to: "To world" },
-  validate: { kind: choice(...kinds), to: choice(...ways), point: vector(3) },
-  outputs({ shapes, connected }) {
-    const unique = [...new Set(depths(shapes.transform).flatMap(depth => depth === 3 || !connected.includes("point") ? depth : lengths(shapes.point)))];
+  outputs() {
+    const point = typeOf("point"), unique = [...new Set(depths(typeOf("transform") ?? either).flatMap(depth => depth === 3 || !point ? depth : lengths(point)))];
     return { result: output(unique.length > 1 ? union(...unique.map(n => vector(n))) : vector(unique[0]), "What it becomes.") };
   },
   execute({ inputs: { transform: through, point: given }, config: { kind, to }, connected }) {
@@ -69,8 +70,8 @@ export default node({
         ui.vector("point", solid ? ["X", "Y", "Z"] : ["X", "Y"], { step: kind === "Point" ? 1 : 0.01 }),
         ui.ports(ui.ports(screen.face, { input: "transform", at: screen.at(75) }), { output: "result", at: screen.window }),
       ], { gap: "joined" }),
-      ui.select("kind", { options: kinds }),
-      ui.select("to", { options: ways }),
+      ui.select("kind"),
+      ui.select("to"),
     ];
   },
 });

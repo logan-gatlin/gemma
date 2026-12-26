@@ -1,4 +1,5 @@
-import { array, atMost, filled, gp, input, instruments, node, number, output, ui, type Face } from "@gemma/core";
+import { array, gp, input, instruments, node, number, output, ui, type Face, typeOf } from "@gemma/core";
+import { atMost, filled } from "@gemma/core/internal.ts";
 
 const width = 236, height = 96, edge = 16, room = width - 2 * edge, row = 46, rule = 60, limit = 1_000_000;
 const ends = ["from", "to"] as const;
@@ -70,10 +71,10 @@ export default node({
   inputs: {
     from: input(number(), 0, "The first number."),
     to: input(number(), 10, "The last number."),
-    count: input(number(), 5, "How many numbers there are, with both ends."),
+    count: input(number({ min: 0, step: 1 }), 5, "How many numbers there are, with both ends."),
   },
-  outputs: ({ config, connected }) => ({
-    numbers: output(array(number(), connected.includes("count") ? "*" : whole(config.count)), "The numbers in order, evenly spaced."),
+  outputs: ({ count }) => ({
+    numbers: output(array(number(), typeOf("count") ? undefined : whole(count)), "The numbers in order, evenly spaced."),
   }),
   execute({ inputs }) {
     if (!filled(inputs)) return null;
@@ -94,7 +95,7 @@ export default node({
     return [
       ui.ports(ruler(from, to, count, { locked: ends.map(key => context.ports[key].connected), keep: context.keep, fault: context.error }), { output: "numbers" }),
       ui.number("from"), ui.number("to"),
-      ui.number("count", { format: "integer", min: 0, max: limit, step: 1 }),
+      ui.number("count", { max: limit }),
     ];
   },
 });

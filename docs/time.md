@@ -40,35 +40,22 @@ The face of a node follows the same rule. It is drawn again when something on it
 
 ## What time it is
 
-### now()
+### performance.now()
 
-Gives the seconds since the project began to run.
+Gives the milliseconds since the project began to run.
 
-It counts ticks, not the clock on the wall: on tick 60 it gives 0.5, however long the computer needed to get there.
+It counts ticks, not the clock on the wall: on tick 60 it gives 500, however long the computer needed to get there.
 
 All other ways to ask JavaScript for the time tell the same time.
 
 | You ask for | You get |
 | --- | --- |
-| `now()` | seconds since the start, 0.5 on tick 60 |
-| `performance.now()` | the same in milliseconds, 500 on tick 60 |
+| `performance.now()` | milliseconds since the start, 500 on tick 60 |
 | `Date.now()` | the same in whole milliseconds |
 | `new Date()` | a date that begins with the year 1970 and runs from there |
 | `process.uptime()` | seconds since the start |
 
 The date in the world comes from [`realTime()`](execute.md#realtime), which `execute` gets as an argument.
-
-### momentOf(context)
-
-Gives the time that a node with an input `time` goes by: what the cable brings, or `now()` when no cable is plugged in.
-
-`execute` and `display` hand over the whole object that they get. The node Video does this. It plays by itself, until a cable says which moment of the film to show.
-
-### wrapped(position, length, loop)
-
-Gives the place in something that begins again at its end.
-
-`wrapped(7, 5)` is 2. With `false` for `loop` the number stays as it is, and `null` stays `null`.
 
 ## Pause, slower, faster
 

@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, transforms, ui, vectors, type Hand, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, transforms, ui, type Hand, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, vectors } from "@gemma/core/internal.ts";
 import { orbit } from "./orbit.ts";
 import { coordinates, free, needed, shrink, tag, whole, windowHeight } from "./table.ts";
 import { steady, type Scaled } from "@gemma/graphics/board.ts";

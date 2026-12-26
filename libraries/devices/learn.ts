@@ -1,4 +1,4 @@
-import { clamp, gp, input, instruments, number, ui, type Tools } from "@gemma/core";
+import { gp, input, instruments, number, ui, type Tools } from "@gemma/core";
 
 const { amber, low, mint } = instruments;
 export const width = 212;
@@ -42,12 +42,10 @@ export const chosen = (device: string, of: "midi" | "serial", part: string | nul
 ]);
 export const towards = (part: string, device: string) => `${part} to ${device}`;
 
-export const nearest = (n: number, { min, max }: { readonly min: number; readonly max: number }) => clamp(Math.round(n), min, max);
-const channels = { min: 1, max: 16 };
-export const channelInput = input(number(), 1, "The MIDI channel, from 1 to 16.");
-export const channelField = () => ui.number("channel", { format: "integer", ...channels });
+export const channelInput = input(number({ min: 1, max: 16, step: 1 }), 1, "The MIDI channel, from 1 to 16.");
+export const channelField = () => ui.number("channel");
 export function onChannel(part: string, given: number | null) {
   if (given === null) return null;
-  const channel = nearest(given, channels);
+  const channel = Math.round(given);
   return channel === 1 ? part : `${part} (channel ${channel})`;
 }

@@ -3,12 +3,12 @@ import { passes, shaderOf, whole, type Passes, type PixelShader } from "./pass.t
 import { feed, framed, isPicture, language, packed, structOf, type Fed, type Program } from "./program.ts";
 import { pixels } from "./size.ts";
 
-type Given = Fed | null;
+type Given = Fed | null | undefined;
 export type Inputs = Table<Given>;
-type Sized<T> = T extends { readonly size: Numbers } ? "size" : { [K in keyof T]: T[K] extends Picture ? K : never }[keyof T];
-type Open<T> = { [K in keyof T]: null extends T[K] ? Extract<T[K], Picture> extends never ? K : never : never }[keyof T];
+type Sized<T> = T extends { readonly size: Numbers } ? "size" : { [K in keyof T]-?: T[K] extends Picture ? K : never }[keyof T];
+type Open<T> = { [K in keyof T]-?: null extends T[K] ? Extract<T[K], Picture> extends never ? K : never : never }[keyof T];
 export interface Answer { readonly image: Picture; readonly [output: string]: Picture }
-type Answered<T> = null extends T[keyof T] ? [Sized<T>] extends [never] ? Answer | null : [Open<T>] extends [never] ? Answer : Answer | null : Answer;
+type Answered<T> = [Extract<T[keyof T], null | undefined>] extends [never] ? Answer : [Sized<T>] extends [never] ? Answer | null : [Open<T>] extends [never] ? Answer : Answer | null;
 type Shape = Pick<Passes, "corners"> & Pick<PixelShader, "net" | "format">;
 
 const tools = `fn look(picture: texture_2d<f32>, at: vec2f) -> vec4f { return textureSampleLevel(picture, smoothly, at / size, 0.0); }

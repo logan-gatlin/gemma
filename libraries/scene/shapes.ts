@@ -1,4 +1,5 @@
-import { array, boolean, choice, literal, memo, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, boolean, choice, literal, mesh, number, optional, points, string, struct, texture, transform, transforms, union, vector, type ValueOf, type Vector2 } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { namedDots } from "./dots.ts";
 import { named, spots, type Listed } from "./places.ts";
 import { cameraShape } from "./view.ts";
@@ -46,17 +47,18 @@ export const thingsShape = union(things, spots);
 export const sceneShape = struct({ camera: cameraShape, objects: things, depthMap: texture(), objectMap: texture() }, "scene");
 
 type List = readonly Item[];
+export type Wired = readonly (Things | null | undefined)[];
 const none: List = Object.freeze([]), missing: List = Object.freeze([null]), alone = memo((dots: Listed): List => Object.freeze([{ geometry: namedDots(dots) }]));
 const joined = memo((first: List) => memo((second: List): List => Object.freeze([...first, ...second])));
-const listOf = (given: Things | null) => !given ? missing : "points" in given ? alone(given) : given;
-export const thingsOf = (rows: readonly (Things | null)[]) => rows.length ? rows.map(listOf).reduce((all, row) => joined(all)(row)) : none;
-export const sizesOf = (rows: readonly (Things | null)[]) => rows.map(row => listOf(row).length);
+const listOf = (given: Things | null | undefined) => !given ? missing : "points" in given ? alone(given) : given;
+export const thingsOf = (rows: Wired) => rows.length ? rows.map(listOf).reduce((all, row) => joined(all)(row)) : none;
+export const sizesOf = (rows: Wired) => rows.map(row => listOf(row).length);
 export function placeIn(sizes: readonly number[], index: number): Vector2 {
   let row = 0;
   while (index >= sizes[row]) index -= sizes[row++];
   return [row, index];
 }
-export const calledIn = (rows: readonly (Things | null)[], first: number) => (index: number) => {
+export const calledIn = (rows: Wired, first: number) => (index: number) => {
   const sizes = sizesOf(rows), [row, item] = placeIn(sizes, index), name = rows.length > 1 ? "Object " + (row + first) : "Object";
   return sizes[row] > 1 ? "Item " + item + " of " + name : name;
 };

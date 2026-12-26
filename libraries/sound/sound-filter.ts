@@ -1,4 +1,5 @@
-import { choice, clamp, createSound, filled, input, instruments, keysOf, node, number, output, sound, ui } from "@gemma/core";
+import { choice, createSound, input, instruments, node, number, output, sound, ui, setting } from "@gemma/core";
+import { clamp, filled, keysOf } from "@gemma/core/internal.ts";
 import { axis, pitch, place } from "./analysis.ts";
 
 const width = 288, height = 128, rim = 10, top = 9, foot = height - 22, span = width - 2 * rim;
@@ -46,37 +47,36 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 8.5h4.4c2 0 2.6-4.5 4-4.5 2 0 2.4 7 6 11"/>
   </svg>`,
+  settings: { pass: setting(choice(...names), "Low") },
   inputs: {
     sound: input(sound(), null, "The sound to filter."),
-    frequency: input(number(), 1000, "The pitch where the filter takes hold, in hertz."),
-    resonance: input(number(), 0.7, "How strongly the pitches around Frequency stand out."),
+    frequency: input(number({ min: 0, unit: "Hz" }), 1000, "The pitch where the filter takes hold, in hertz."),
+    resonance: input(number({ min: least, max: most, step: 0.1 }), 0.7, "How strongly the pitches around Frequency stand out."),
   },
-  config: { pass: "Low" },
-  validate: { pass: choice(...names) },
   outputs: { sound: output(sound(), "The filtered sound.") },
   execute({ inputs: { sound, frequency, resonance }, config: { pass } }) {
     if (sound === null || frequency === null || resonance === null) return null;
-    return { sound: createSound("filter", { pass: pass.toLowerCase() as Lowercase<Pass>, from: sound, frequency, resonance: clamp(resonance, least, most) }) };
+    return { sound: createSound("filter", { pass: pass.toLowerCase() as Lowercase<Pass>, from: sound, frequency, resonance }) };
   },
   actions: {
     bend({ start, dx, dy, moved }) {
       if (!filled(start, "frequency", "resonance")) return {};
-      const at = clamp(place(max(1, start.frequency))), level = 20 * log10(clamp(start.resonance, least, most));
+      const at = clamp(place(max(1, start.frequency))), level = 20 * log10(start.resonance);
       return {
         frequency: moved(start.frequency, dx, way => pitch(clamp(at + way / span))),
-        resonance: moved(start.resonance, -dy, way => clamp(10 ** ((level + way * range / (foot - top)) / 20), least, most)),
+        resonance: moved(start.resonance, -dy, way => 10 ** ((level + way * range / (foot - top)) / 20)),
       };
     },
   },
   display(context) {
     const { ports, config: { pass } } = context, { frequency, resonance } = instruments.samples(context, ["frequency", "resonance"]);
     const free = !(ports.frequency.connected && ports.resonance.connected);
-    const face = scope(pass, frequency, resonance === null ? null : clamp(resonance, least, most), free, ports.sound.value !== null);
+    const face = scope(pass, frequency, resonance, free, ports.sound.value !== null);
     return [
       instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("bend"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("frequency", { unit: "Hz", min: 0, step: 1 }),
-      ui.number("resonance", { min: least, max: most, step: 0.1 }),
-      ui.select("pass", { options: names }),
+      ui.number("frequency", { step: 1 }),
+      ui.number("resonance"),
+      ui.select("pass"),
     ];
   },
 });

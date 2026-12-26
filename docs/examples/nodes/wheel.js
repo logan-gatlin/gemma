@@ -1,11 +1,10 @@
-import { number, output, ui } from "@gemma/core";
+import { number, output, ui, setting } from "@gemma/core";
 
 export default {
   name: "Wheel",
   description: "How far a wheel rolls in one turn",
   accent: "#83aaff",
-  config: { radius: 35 },
-  validate: { radius: number() },
+  settings: { radius: setting(number(), 35) },
   outputs: { way: output(number(), "How far it rolls, in centimeters.") },
   execute: ({ config }) => ({ way: 2 * Math.PI * config.radius }),
   actions: {

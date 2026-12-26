@@ -484,7 +484,7 @@ pub fn bring_files(
     if !saved.join(FILES).is_dir() {
         return Ok(());
     }
-    let faces = doc.rehearse(&mut clip.graph.clone(), true);
+    let faces = doc.live.rehearse(&clip.graph, true);
     let faces = faces.map(|(_, faces)| faces).unwrap_or_default();
     let faces = faces.into_iter().filter_map(|(id, face)| {
         let face = Display::deserialize(face).ok()?;
@@ -694,8 +694,7 @@ pub(in crate::editor) mod tests {
         };
         desk.fit(&all[0], add(None)).unwrap();
         assert_eq!(desk.path("image-1"), "assets/sun 2.png");
-        let whole = desk.doc.loose.whole(&desk.doc.graph);
-        assert_eq!(whole.nodes[0].config["caption"], "files/sun.png");
+        assert_eq!(desk.doc.graph.nodes[0].config["caption"], "files/sun.png");
         desk.fit(&all[0], Goal::Apply("image-1".into())).unwrap();
         assert_eq!(desk.path("image-1"), "assets/sun 2.png");
         assert_eq!(fs::read_dir(desk.root.join("assets")).unwrap().count(), 2);
@@ -841,7 +840,7 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
-    fn settings_of_an_older_node_stay_with_a_word_about_it() {
+    fn settings_of_an_older_node_stay() {
         let mut desk = Desk::new();
         let graph = json!({"nodes":{
             "n":{"kind":"number","settings":{"value":3}},
@@ -858,9 +857,10 @@ pub(in crate::editor) mod tests {
             at: Default::default(),
         };
         desk.fit(&saved, goal).unwrap();
-        assert_eq!(desk.doc.graph.nodes.len(), 2);
-        let note = desk.doc.note.take().unwrap();
-        assert_eq!(note.text, "1 setting no longer fits.");
+        let nodes = &desk.doc.graph.nodes;
+        assert_eq!(nodes.len(), 2);
+        assert!(nodes.iter().any(|node| node.config.contains_key("old")));
+        assert!(desk.doc.note.is_none());
     }
 
     #[test]

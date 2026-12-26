@@ -57,9 +57,8 @@ pub(super) fn contents(project: &Path) -> Option<Workspace> {
 
 fn pictured(shape: &Shape) -> bool {
     match shape {
-        Shape::Texture { .. } => true,
-        Shape::Array { items, .. } => pictured(items),
-        _ => false,
+        Shape::Texture => true,
+        _ => shape.item().is_some_and(pictured),
     }
 }
 

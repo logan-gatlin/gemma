@@ -1,4 +1,5 @@
-import { mesh, number, readBuffer, transforms, vector, vectors, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
+import { mesh, number, readBuffer, transforms, vector, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { row } from "./on-card.ts";
 import { colorWidth } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -112,7 +113,7 @@ export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base"
   }
   for (const [name, spec] of Object.entries(base.mesh)) {
     if (name in added) continue;
-    const width = spec === "number" ? 1 : spec.length as number, read = reader(name, width), column = columns[name] = new Float32Array(width * total);
+    const width = spec.type === "number" ? 1 : spec.length as number, read = reader(name, width), column = columns[name] = new Float32Array(width * total);
     const moves = width === 3 && (name === "position" || name === "normal");
     maps.forEach((map, k) => {
       const given = read(map), start = width * count * k;

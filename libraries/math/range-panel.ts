@@ -1,4 +1,5 @@
-import { clamp, gp, instruments, ui, type Face } from "@gemma/core";
+import { gp, instruments, ui, type Face } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 const width = 104, band = 28, total = 124, span = total - band, start = band / 2;
 const frame = "#30393c", paper = "#f4efdb", mark = "#47463c";

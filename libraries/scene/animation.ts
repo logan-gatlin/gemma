@@ -1,7 +1,8 @@
-import { array, boolean, clamp, gp, input, instruments, integer, literal, momentOf, node, number, optional, output, string, struct, ui, union, wrapped, type Bounds, type Kind, type Mesh } from "@gemma/core";
+import { array, boolean, gp, input, instruments, literal, node, number, optional, output, string, struct, ui, union, type Bounds, type Kind, type Mesh, setting, typeOf } from "@gemma/core";
+import { clamp, momentOf, wrapped } from "@gemma/core/internal.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { reachOf } from "./copies.ts";
-import { angles, home, lookAround } from "./orbit.ts";
+import { lookAround, viewSetting } from "./orbit.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { pose, posed, rigShape, type Pose, type Rig } from "./rig.ts";
 import { objectShape, type Thing } from "./shapes.ts";
@@ -35,6 +36,8 @@ function played(objects: Actors, name: string | undefined, at: number, loop: boo
 const nameOf = (objects: Actors, animation: string) => animation || animationsOf(objects).keys().next().value;
 const boxOf = (objects: Actors, name: string | undefined) => around(objects.filter(thing => thing !== null).map(thing => thing.rig?.animations.find(animation => animation.name === name)?.box as Bounds | undefined ?? reachOf([thing])));
 
+const things = array(union(thing, literal(null)));
+
 export default node({
   name: "Animation",
   description: "Play an animation of a 3D file, characters with bones included",
@@ -44,18 +47,16 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round" stroke-linecap="round">
     <circle cx="10.4" cy="3.4" r="1.7"/><path d="M9.6 6.6 7.4 10.4l3 2 .4 3.6M7.6 10.8 5 13.4 2.6 13M9.4 6.8 6 7 4.4 9M9.8 7l2 2.4 2.8-.2"/>
   </svg>`,
+  settings: { view: viewSetting, top: setting(number({ min: 0, step: 1 }), 0) },
   inputs: {
-    objects: input(array(union(thing, literal(null))), null, "The objects of a 3D file, from Model."),
+    objects: input(things, null, "The objects of a 3D file, from Model."),
     animation: input(string(), "", "The name of the animation to play."),
-    time: input(number(), null, "The moment to play, in seconds, instead of running by itself.", { role: "optional" }),
-    loop: input(boolean(), true, "Whether it starts again after the end."),
+    time: input(optional(number()), null, "The moment to play, in seconds, instead of running by itself."),
+    loop: input(boolean({ names: ["Once", "Loop"] }), true, "Whether it starts again after the end."),
   },
   types: {} as { data: { scroll: number } },
-  config: { view: home, top: 0 },
-  view: ["view", "top"],
-  validate: { view: angles, top: integer({ min: 0 }) },
-  outputs: ({ shapes }) => ({
-    objects: output(shapes.objects, "The objects as they stand at this moment."),
+  outputs: () => ({
+    objects: output(typeOf<typeof things>("objects") ?? things, "The objects as they stand at this moment."),
     duration: output(number(), "How long it lasts, in seconds."),
   }),
   execute(context) {
@@ -98,7 +99,7 @@ export default node({
     return [ui.column([
       instruments.mount(solidScreen(preview, { error }), { objects: height / 2 }, { objects: height / 2 }),
       instruments.mount(ui.fixed(width, glass, face), { animation: glass / 2 - 23, time: glass / 2 + 23 }, { duration: glass / 2 }),
-      ui.select("loop", { labels: ["Once", "Loop"], width }),
+      ui.select("loop", { width }),
     ])];
   },
 });

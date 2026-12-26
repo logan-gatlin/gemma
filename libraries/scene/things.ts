@@ -1,4 +1,5 @@
-import { clamp, light, memo, transforms, vectors, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { transforms, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, light, memo, vectors } from "@gemma/core/internal.ts";
 import { longestOf, simplified, type Level } from "./coarse.ts";
 import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
 import { dotsOf } from "./dots.ts";

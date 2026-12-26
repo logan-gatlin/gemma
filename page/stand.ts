@@ -49,7 +49,7 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
   }
   const dispatch = load("nodes")({
     make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) } as Makes,
-    core, weaver, lists: load("lists")(weaver, value => core.instruments.numberText(value)), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet, graphics, ...telling,
+    core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet, graphics, ...telling,
     resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, programs, office, spawn, recording,
   });
   function ask(...request: Parameters<Dispatch>) {

@@ -1,4 +1,5 @@
-import { boolean, createTexture, input, instruments, keysOf, mediaError, node, output, texture, ui, vectors } from "@gemma/core";
+import { boolean, createTexture, input, instruments, mediaError, node, output, texture, ui, optional } from "@gemma/core";
+import { keysOf, vectors } from "@gemma/core/internal.ts";
 import { alike, compute, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder } from "./panels.ts";
 import { sceneShape } from "./shapes.ts";
@@ -68,7 +69,7 @@ export default node({
   everyTick: true,
   inputs: {
     scene: input(sceneShape, null, "The scene that Render drew."),
-    reset: input(boolean(), null, "Forgets what was visible before while this is on.", { role: "optional" }),
+    reset: input(optional(boolean()), null, "Forgets what was visible before while this is on."),
   },
   outputs: {
     motionMap: output(texture(), "How far and which way each pixel moved."),

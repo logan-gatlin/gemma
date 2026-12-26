@@ -22,7 +22,7 @@ This node says nothing about its face. Gemma makes one nevertheless. Every input
 | two, three or four numbers that belong together | fields with X, Y, Z and W |
 | one of several texts | one key for every text |
 
-For the last three Gemma has to know what a setting may be. It finds that in [`validate`](settings.md#validate). A list or an object in a setting has no field.
+For the last three Gemma has to know what a setting may be. The [type](settings.md#setting-type-value-words-label-check) says it. A list or an object in a setting has no field.
 
 An input without a value of its own gets a line that shows what the cable brings. An output has only its port, in the middle of the right edge.
 
@@ -121,7 +121,7 @@ Use it for a calculation or a drawing. For a readout it is enough to name the ou
 
 Gemma remembers which of these things a face has read. It calls `display` again when one of them changes, or a setting. It doesn't call it for a node that nobody sees.
 
-A face that reads the time with [`now()`](time.md#now) is drawn again for every picture on the screen.
+A face that reads the time with [`performance.now()`](time.md#performance-now) is drawn again for every picture on the screen.
 
 A `display` that takes longer than two seconds is stopped, as [`execute` is](faults.md#when-a-node-takes-too-long).
 
@@ -185,7 +185,7 @@ A function that makes what only the face needs.
 
 It runs only while the node is in view, and only when something that it uses has changed. When it takes long, it runs less often, so that the project goes on without a jerk.
 
-It gets `inputs`, `outputs`, `config`, `shapes`, `connected`, `names` and `report`. What it gives back comes to `display` as `preview`. That can be numbers, texts, lists, objects and pictures.
+It gets `inputs`, `outputs`, `config`, `connected`, `names` and `report`. What it gives back comes to `display` as `preview`. That can be numbers, texts, lists, objects and pictures.
 
 ```js nodes/spread#display
 ```

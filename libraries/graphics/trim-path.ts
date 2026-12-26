@@ -1,4 +1,5 @@
-import { choice, clamp, filled, input, instruments, node, number, output, ui, type Vector2 } from "@gemma/core";
+import { choice, input, instruments, node, number, output, ui, type Vector2, setting } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { board, fitted, outline, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
@@ -33,17 +34,15 @@ export default node({
     <path d="M6 9C7 6.6 8.2 7 9 9S11 11.4 12 9" stroke="#b18cff" stroke-width="2"/>
     <path d="M5.8 3.6H3.6v10.8h2.2M12.2 3.6h2.2v10.8h-2.2" stroke="#ffd27a" stroke-linejoin="round"/>
   </svg>`,
+  settings: { contours: setting(choice(...orders), "In turn"), square: setting(number(), null, "", { check: squareRule }) },
   inputs: {
     path: input(path(), null, "The path to cut."),
-    start: input(number(), 0, "Where the kept part begins, from 0 to 1 along the path."),
-    end: input(number(), 1, "Where the kept part ends, from 0 to 1 along the path."),
-    offset: input(number(), 0, "How far the kept part slides along the path, where 1 is once around."),
+    start: input(number({ span: [0, 1], unit: "%" }), 0, "Where the kept part begins, from 0 to 1 along the path."),
+    end: input(number({ span: [0, 1], unit: "%" }), 1, "Where the kept part ends, from 0 to 1 along the path."),
+    offset: input(number({ unit: "%" }), 0, "How far the kept part slides along the path, where 1 is once around."),
   },
   outputs: { path: output(path(), "The part that is kept.") },
   types: {} as { data: { pull: { readonly key: Key; readonly square: number } } },
-  config: { contours: "In turn", square: null as number | null },
-  view: ["square"],
-  validate: { contours: choice(...orders), square: squareRule },
   execute({ inputs, config }) {
     if (!filled(inputs)) return null;
     return { path: cut(inputs.path, inputs, config.contours) };
@@ -92,13 +91,13 @@ export default node({
       return instruments.grip([x - out * ux, y - out * uy], !locked(key) && "pull", { key, square: size.square }).id(key);
     }));
 
-    const share = { format: "percentage" as const, span: [0, 1] as const, ...!line?.ring && { min: 0, max: 1 } };
+    const share = line?.ring ? {} : { min: 0, max: 1 };
     return [
       ui.ports(face, { input: "path", output: "path" }),
       ui.number("start", share),
       ui.number("end", share),
-      ui.number("offset", { format: "percentage" }),
-      ui.select("contours", { options: orders, label: "Contours", unused: path !== practice && path?.contours.length === 1 }),
+      ui.number("offset"),
+      ui.select("contours", { label: "Contours", unused: path !== practice && path?.contours.length === 1 }),
     ];
   },
 });

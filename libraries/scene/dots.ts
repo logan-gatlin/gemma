@@ -1,4 +1,5 @@
-import { atMost, memo, number, vector, type Bounds, type Kind, type Points, type Table } from "@gemma/core";
+import { number, vector, type Bounds, type Kind, type Points, type Table } from "@gemma/core";
+import { atMost, memo } from "@gemma/core/internal.ts";
 import { columnOf, createPoints, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { isTable, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
 import { boxAround } from "./moved.ts";
@@ -22,15 +23,15 @@ function only(kept: Table<Kind>, places: Listed) {
   return createPoints(pick(places.points as Table<Kind>), pick(places.columns as Table<object>), places.length, places) as unknown as Dots;
 }
 export const onlyDots = (places: Listed) => only(place, places);
-export const namedDots = (places: Listed) => only(places.points.id === "number" ? named : place, places);
+export const namedDots = (places: Listed) => only(places.points.id?.type === "number" ? named : place, places);
 
 export const enough = (count: number, things: string) => atMost(count, most, things);
 
-const alike = (a: Kind, b: Kind) => a === b || a !== "any" && a.items === b.items && a.length === b.length && !!a.items;
+const alike = (a: Kind, b: Kind) => a.type === b.type && a.length === b.length && a.items?.type === b.items?.type;
 export function columnIn(elements: Places, name: Name): Held | null {
   if (!isTable(elements)) return columnOf(placesOf(elements), name);
   const type = elements.points[name];
-  return !type ? null : columnOf(alike(type, whole[name]) || name === "scale" && type === "number" ? elements : placesOf(elements), name);
+  return !type ? null : columnOf(alike(type, whole[name]) || name === "scale" && type.type === "number" ? elements : placesOf(elements), name);
 }
 
 const room = (count: number) => new Float32Array(new SharedArrayBuffer(4 * count));

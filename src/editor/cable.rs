@@ -612,7 +612,7 @@ pub(super) fn row_of(spec: &gemma::Interface, port: &str, input: bool) -> Option
     let ports = if input { &spec.inputs } else { &spec.outputs };
     ports.get_index_of(port).or_else(|| match port {
         NEW_PORT => Some(ports.len()),
-        _ if input => Some(ports.len() + spec.variadic.get_index_of(port)?),
+        _ if input => Some(ports.len() + spec.groups.get_index_of(port)?),
         _ => None,
     })
 }
@@ -621,7 +621,7 @@ impl Editor {
     pub(super) fn try_socket_point(&self, end: &Endpoint, input: bool) -> Option<Pos> {
         let spec = self.worker.snapshot.interfaces.get(&end.node)?;
         let row = row_of(spec, &end.port, input)?;
-        Some(self.seen_at(&end.node)? + self.layouts.get(&end.node)?.ports.offset(input, row))
+        Some(self.seen_at(&end.node)? + self.layouts.get(&end.node)?.ports.place(input, row)?)
     }
 
     pub(super) fn outlet_point(&self, from: &Endpoint) -> Option<Pos> {
@@ -750,7 +750,7 @@ impl Editor {
         let spec = &self.worker.library.get(kind)?.interface;
         let row = row_of(spec, want.seats(spec).first()?.1, input)?;
         let card = self.library_layouts.get(kind)?;
-        Some(card.ports.offset(input, row))
+        card.ports.place(input, row)
     }
 
     pub(super) fn wanted(&self) -> Option<Want> {

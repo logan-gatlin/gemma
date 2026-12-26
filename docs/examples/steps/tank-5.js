@@ -12,7 +12,7 @@ function tank(full, error) {
 
 export default {
   name: "Tank",
-  inputs: { water: input(number(), 30), size: input(number(), 80) },
+  inputs: { water: input(number({ unit: "l" }), 30), size: input(number({ unit: "l" }), 80) },
   outputs: { full: number() },
   execute({ inputs: { water, size } }) {
     if (water === null || size === null) return null;
@@ -22,8 +22,8 @@ export default {
   display({ outputs, error }) {
     return [
       ui.ports(tank(outputs.full, error), { output: "full" }),
-      ui.number("water", { min: 0, unit: "l" }),
-      ui.number("size", { min: 1, unit: "l" }),
+      ui.number("water", { min: 0 }),
+      ui.number("size", { min: 1 }),
     ];
   },
 };

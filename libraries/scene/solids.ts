@@ -1,4 +1,5 @@
-import { memo, transforms, vectors, type Mesh, type Vector2, type Vector3 } from "@gemma/core";
+import { transforms, type Mesh, type Vector2, type Vector3 } from "@gemma/core";
+import { memo, vectors } from "@gemma/core/internal.ts";
 import { createSurface } from "./surface.ts";
 import { column, rail, type Band, type Rail } from "./rail.ts";
 import { section, type Cap, type Section, type Wall } from "./section.ts";

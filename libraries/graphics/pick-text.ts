@@ -1,4 +1,5 @@
-import { choice, filled, gp, input, instruments, keysOf, memo, node, number, output, ui, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { choice, gp, input, instruments, node, number, output, ui, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
+import { filled, keysOf, memo } from "@gemma/core/internal.ts";
 import { around, blank, board, hairline, picture } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { assemble, pieces, silhouette, specimen, type Piece } from "./pieces.ts";
@@ -52,18 +53,17 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 12.4H11.6V3.4H2Z" fill="#ffd84a" stroke="none"/><path d="M4.2 10.4 6.8 5.2 9.4 10.4" stroke="#20282b"/><path d="M15 2V14M13 2H17M13 14H17" stroke="#ffd84a"/>
   </svg>`,
+  settings: { by: setting(choice(...keysOf(kinds)), "Words") },
   inputs: {
     textPieces: input(pieces(), null, "The letters, words or lines to pick from."),
-    first: input(number(), 0, "Which piece is the first to pick, counted from 0."),
-    count: input(number(), 1, "How many pieces to pick."),
+    first: input(number({ step: 1 }), 0, "Which piece is the first to pick, counted from 0."),
+    count: input(number({ min: 0, step: 1 }), 1, "How many pieces to pick."),
   },
   outputs: {
     pickedPieces: output(pieces(), "The picked pieces, one by one."),
     restPieces: output(pieces(), "The other pieces, one by one."),
     restDrawing: output(drawing(), "The other pieces as one drawing."),
   },
-  config: { by: "Words" },
-  validate: { by: choice(...keysOf(kinds)) },
   execute({ inputs: { textPieces: elements, ...range }, config: { by } }) {
     if (!elements || !filled(range)) return null;
     const { picked, rest } = split(elements, range, by);
@@ -95,9 +95,9 @@ export default node({
     }, elements.length ? [gp.div().absolute().inset(0).cursor("text").onDrag(!!known && !fixed && ui.action("pick"), { follows: true })] : []);
     return [ui.column([
       instruments.mount(face, { textPieces: sheet.height / 2 }, { pickedPieces: sheet.height / 2 - instruments.jack - 12, restPieces: sheet.height / 2, restDrawing: sheet.height / 2 + instruments.jack + 12 }),
-      ui.number("first", { format: "integer", min: 0 }),
-      ui.number("count", { format: "integer", min: 0 }),
-      ui.select("by", { options: keysOf(kinds), label: "Pick" }),
+      ui.number("first", { min: 0 }),
+      ui.number("count"),
+      ui.select("by", { label: "Pick" }),
     ])];
   },
 });

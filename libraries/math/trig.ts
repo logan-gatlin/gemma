@@ -1,4 +1,5 @@
-import { choice, input, keysOf, node, number, output, ui, type Table } from "@gemma/core";
+import { choice, input, node, number, output, ui, type Table, setting } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { recorder, type Linkage } from "./recorder.ts";
 
 interface Ratio extends Linkage { readonly of: (sin: number, cos: number) => number; readonly color: string }
@@ -25,9 +26,8 @@ export default node({
     stroke-linecap="round" stroke-linejoin="round">
     <path d="M1 9L1.5 7.9L2 6.9L2.5 5.9L3 5L3.5 4.3L4 3.8L4.5 3.5L5 3.4L5.5 3.5L6 3.8L6.5 4.3L7 5L7.5 5.9L8 6.9L8.5 7.9L9 9L9.5 10.1L10 11.1L10.5 12.1L11 13L11.5 13.7L12 14.2L12.5 14.5L13 14.6L13.5 14.5L14 14.2L14.5 13.7L15 13L15.5 12.1L16 11.1L16.5 10.1L17 9"/>
   </svg>`,
+  settings: { op: setting(choice(...names), "Sin") },
   inputs: { angle: input(number(), null, "The angle, in degrees.") },
-  config: { op: "Sin" },
-  validate: { op: choice(...names) },
   outputs: { result: output(number(), "The sine, cosine or tangent of the angle.") },
   execute({ inputs: { angle }, config: { op } }) {
     if (angle === null) return null;
@@ -40,6 +40,6 @@ export default node({
     const strip = recorder(t => sample(op, t * 360), {
       color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.outputs.result, fault: context.error,
     });
-    return [strip, ui.select("op", { options: names })];
+    return [strip, ui.select("op")];
   },
 });

@@ -5,7 +5,9 @@ export default {
   name: "Fly Around",
   description: "A camera that goes around the middle",
   accent: "#8cc8ff",
-  inputs: { angle: input(number(), 30, "Where on the circle the camera is, in degrees.") },
+  inputs: {
+    angle: input(number({ unit: "°" }), 30, "Where on the circle the camera is, in degrees."),
+  },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute({ inputs: { angle } }) {
     if (angle === null) return null;
@@ -14,6 +16,6 @@ export default {
     return { camera: createCamera({ position, target: [0, 80, 0], frame: [1280, 720] }) };
   },
   display: () => [
-    ui.ports(ui.number("angle", { unit: "°", step: 1 }), { input: "angle", output: "camera" }),
+    ui.ports(ui.number("angle", { step: 1 }), { input: "angle", output: "camera" }),
   ],
 };

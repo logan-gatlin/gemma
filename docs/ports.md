@@ -17,16 +17,17 @@ The name of a port is its name in the code. Gemma prints it beside the port as w
 
 One output can feed as many inputs as you like. One input takes one cable.
 
-### input(kind, value, words, { role })
+### input(type, value, words, { label, check })
 
 Says what an input takes, which value it holds, and what it is for.
 
-- `kind` is the [kind of value](types.md) that a cable may bring.
+- `type` is the [type of value](types.md) that a cable may bring.
 - `value` is what the input holds until a cable is plugged in. With `null` it holds nothing.
 - `words` is a sentence. It shows when the pointer rests on the port.
-- `role` is explained [below](#the-ring-around-a-port).
+- `label` is the word beside the port, when the name in the code doesn't fit.
+- `check` is a [rule for the value](settings.md#a-rule-of-your-own) that somebody types.
 
-Only the kind has to be there. When there is nothing else to say, the kind can stand alone: `inputs: { text: string() }`.
+Only the type has to be there. When there is nothing else to say, it can stand alone: `inputs: { text: string() }`.
 
 ### output(kind, words)
 
@@ -41,16 +42,16 @@ An output can be a kind alone too.
 
 Every port has a ring, and its color says what the port needs.
 
-| Ring | What it says | Role |
-| --- | --- | --- |
-| orange | This input needs a cable. | `"required"` |
-| green | This input holds a value, and a cable replaces it. | `"override"` |
-| no color | This input can stay free. | `"optional"` |
-| violet | This is an output. | |
+| Ring | What it says |
+| --- | --- |
+| orange | This input needs a cable. |
+| green | This input holds a value, and a cable replaces it. |
+| no color | This input can stay free. |
+| violet | This is an output. |
 
 Gemma finds the color by itself. An input with a value, such as `input(number(), 50)`, is green. An input without one is orange.
 
-Sometimes Gemma can't know. The node Swing swings by itself, and a cable only tells it which moment to show. So it says that its input is optional:
+The node Swing swings by itself, and a cable only tells it which moment to show. So the type of its input is `optional`:
 
 ```js nodes/swing#inputs
 ```
@@ -102,7 +103,7 @@ Gemma refuses the cable and says why. The sentence is always built in the same w
 
 A cable that lies already can stop fitting, for example when you turn a setting that changes the kind of an output. Then the cable stays where it is and brings nothing. The node at its end shows the sentence until the cable fits again.
 
-The same happens when a port vanishes. The node keeps the cable and says "has no input “Text” any more".
+A cable also stays when its port vanishes. It brings nothing until the port is back.
 
 ## Loops
 

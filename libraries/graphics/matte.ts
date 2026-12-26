@@ -11,7 +11,7 @@ import type { Progress } from "./model-card.ts";
 export interface Order extends Job { readonly module: string }
 export interface Reply { readonly result?: ReturnType<typeof cutout>; readonly error?: string; readonly retry?: boolean }
 interface Cutting {
-  readonly inputs: { readonly image: Picture | null; readonly mask: Picture | null; readonly edgeWidth: number | null }; readonly connected: readonly string[];
+  readonly inputs: { readonly image: Picture | null; readonly mask?: Picture | null; readonly edgeWidth: number | null };
   readonly again: boolean; readonly signal: AbortSignal; report(progress: Progress | null): void;
 }
 
@@ -46,12 +46,12 @@ async function separate(job: Omit<Order, "gpu">, signal: AbortSignal, report: Cu
 export const widest = 0.06;
 export const absent = (models: Models, masked: boolean, edge: number) => models.missing([...masked ? [] : ["subject"] as const, ...edge > 0 ? ["edges"] as const : []]);
 
-export async function cutOut({ inputs: { image, mask, edgeWidth: edge }, connected, again, signal, report }: Cutting, models: Models) {
-  if (!image || !mask && connected.includes("mask") || edge === null || !again && absent(models, !!mask, edge).length) return null;
+export async function cutOut({ inputs: { image, mask, edgeWidth: edge }, again, signal, report }: Cutting, models: Models) {
+  if (!image || mask === null || edge === null || !again && absent(models, !!mask, edge).length) return null;
   const picture = pixels(image), size = { width: picture.width, height: picture.height };
-  const rough = mask && coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size);
+  const rough = mask ? coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size) : null;
   const { data, mask: level } = await separate({
-    module: models.module, picture: { ...size, data: picture.data }, rough, edge: Math.min(widest, Math.max(0, edge)),
+    module: models.module, picture: { ...size, data: picture.data }, rough, edge,
   }, signal, report).finally(() => report(null));
   return { image: createTexture(size, data), mask: createTexture({ ...size, format: "r8" }, level) };
 }

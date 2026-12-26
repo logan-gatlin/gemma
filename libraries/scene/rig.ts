@@ -1,4 +1,5 @@
-import { array, atMost, createMesh, keysOf, memo, mesh, number, optional, string, struct, vector, type Bounds, type Mesh, type Numbers, type Rows, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { array, createMesh, mesh, number, optional, string, struct, vector, type Bounds, type Mesh, type Numbers, type Rows, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { atMost, keysOf, memo } from "@gemma/core/internal.ts";
 import { awaited, columnOf, computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { moved, numbersOf as readOf } from "./moved.ts";
 import { around, boundsOf, meshBox } from "./surface.ts";
@@ -38,7 +39,7 @@ export const numbersOf = (value: Float32Array) => createMesh(tables.numbers, { v
 
 const held = (table: Mesh, name: string) => columnOf(table, name) as Float32Array;
 const rowsOf = <T,>(handle: Mesh) => {
-  const columns = Object.entries(handle.mesh).map(([name, type]) => [name, type === "number" ? 0 : type.length as number, held(handle, name)] as const);
+  const columns = Object.entries(handle.mesh).map(([name, type]) => [name, type.type === "number" ? 0 : type.length as number, held(handle, name)] as const);
   return Array.from({ length: handle.vertices }, (_, i) =>
     Object.fromEntries(columns.map(([name, width, data]) => [name, width ? Array.from(data.subarray(width * i, width * (i + 1))) : data[i]]))) as unknown as readonly T[];
 };

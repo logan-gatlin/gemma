@@ -1,20 +1,20 @@
 import type { Options } from "./simulation.ts";
-import type { List, Lists, Plan, Results, Samples, Simulation, Step, Values } from "./types.ts";
+import type { List, Lists, Plan, Reading, Results, Samples, Simulation, Step, Values } from "./types.ts";
 
 type Receive = (sample: object) => unknown;
 type Entry = readonly [control: string, callback: (value: unknown, outputs: Results | null) => void];
 interface Turn { readonly shown?: Results; waiting?: Results; newest?: Results }
 interface Session {
-  readonly id: string; readonly controller: AbortController; readonly signal: AbortSignal; step: Step; watches: Entry[]; busy: number; complaint: string | null; serial: number; readonly read: Record<string, unknown>; turn: Turn;
+  readonly id: string; readonly controller: AbortController; readonly signal: AbortSignal; step: Step; watches: Entry[]; busy: number; complaint: string | null; serial: number; readonly reads: Reading; turn: Turn;
   ready: Promise<Receive | undefined>; rows?: readonly Results[]; error?: string; trouble?: string | null; told?: boolean; settled?: boolean;
 }
-interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "trace" | "whole" | "bundler"> {
+interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "trace" | "whole" | "bundler" | "reading"> {
   readonly lists: Lists; sizeOf(value: unknown): number; outputs(step: Step, value: unknown): Results; crowded(count: number, bytes: number): boolean; outside<T>(run: () => T): T; wall(): number;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, crowded, outside, wall, bundler, lists: { seal, bare } } = api;
+  const { sameValue, sizeOf, emptyOutputs, outputs, trace, whole, crowded, outside, wall, bundler, reading, lists: { seal, bare } } = api;
   const sessions = new Map<string, Session>();
   const STILL = 500, SLOWEST = 8_000;
   let pending = 0, writing = 0, changed = false, ticked = 0, still = STILL;
@@ -52,23 +52,12 @@ export default (api: Surroundings) => {
     turn.newest = data;
   }
 
-  function settings(session: Session) {
-    const get = (key: string) => () => {
-      const value = session.step.config[key];
-      if (!Object.hasOwn(session.read, key)) session.read[key] = value;
-      return value;
-    };
-    const keys = Object.keys(session.step.config);
-    return Object.freeze(Object.create(null, Object.fromEntries(keys.map(key => [key, { enumerable: true, get: get(key) }]))));
-  }
-
   function open(step: Step) {
     const { id } = step, controller = new AbortController();
     const { signal } = controller;
     const session: Session = {
-      id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, read: Object.create(null), turn: {}, ready: Promise.resolve(undefined),
+      id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, reads: reading(step.config), turn: {}, ready: Promise.resolve(undefined),
     };
-    const config = settings(session);
     sessions.set(id, session);
     function emit(value: unknown) {
       if (signal.aborted) return false;
@@ -105,7 +94,7 @@ export default (api: Surroundings) => {
     signal.addEventListener("abort", () => { altered ||= session.watches.length > 0; });
     session.ready = Promise.resolve().then(async () => {
       if (signal.aborted) return;
-      const receive = await outside(() => step.def.connect?.(Object.freeze({ id, config, signal, emit, watch, complain, sent })));
+      const receive = await outside(() => step.def.connect?.(Object.freeze({ id, config: session.reads.config, signal, emit, watch, complain, sent })));
       if (receive !== undefined && typeof receive !== "function")
         throw TypeError("connect must return a function or nothing");
       session.settled = true;
@@ -141,10 +130,10 @@ export default (api: Surroundings) => {
   function holds(next: Step) {
     const session = sessions.get(next.id);
     if (!session) return false;
-    const { step, signal, read } = session;
+    const { step, signal, reads } = session;
     if (next.def.connect !== step.def.connect) return false;
-    return next.signature === step.signature || !signal.aborted && next.kind === step.kind && sameValue(next.outputs, step.outputs) &&
-      Object.keys(read).every(key => sameValue(read[key], next.config[key]));
+    if (signal.aborted) return next.signature === step.signature && sameValue(next.config, step.config);
+    return next.kind === step.kind && sameValue(next.outputs, step.outputs) && reads.fits(next.config);
   }
 
   function touch(news: Iterable<readonly [control: string, value: unknown, trouble?: string | null]>, valueOf: (id: string) => Results | null) {
@@ -206,6 +195,7 @@ export default (api: Surroundings) => {
       const next = plan?.get(id);
       if (next && holds(next)) {
         session.step = next;
+        session.reads.follow(next.config);
         continue;
       }
       close(session);

@@ -1,26 +1,25 @@
-import { any, boolean, clamp, color, gp, instruments, members, memo, number, output, ui, union, vector, type Face, type Field, type Kind, type Numbers, type Port, type Table, type Ticking, type Tools, type Trace, type Vector2 } from "@gemma/core";
+import { any, boolean, typeOf, color, gp, instruments, number, output, ui, union, vector, type Face, type Kind, type Numbers, type Port, type Table, type Ticking, type Tools, type Trace, type Vector2 } from "@gemma/core";
+import { clamp, memo, kindsOf, oneOf } from "@gemma/core/internal.ts";
 
-export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color(3), color(4));
+export const followed = union(number(), boolean(), vector(2), vector(3), vector(4), color()) as Kind<number | boolean | Numbers>;
 
 export interface Step { readonly gap: number; readonly speed: number }
 type Move = (last: Step, shift: number) => { readonly gap: number; readonly speed?: number } | null;
 export interface State { readonly gap: Numbers; readonly speed: Numbers; readonly moving: boolean; readonly target: Trace }
 interface Following extends Ticking {
   readonly inputs: { readonly value: Trace } & Table<unknown>;
-  readonly shapes: { readonly value: Kind };
   readonly previous: { readonly outputs: { readonly result: number | Numbers | null }; readonly state: State | null } | null;
   saveState(state: State | null): void;
 }
 
-export function followedOf({ shapes, connected }: { readonly shapes: { readonly value: Kind }; readonly connected: readonly string[] }) {
-  const kinds: readonly Kind[] = connected.includes("value") ? members(shapes.value).map(kind => kind === boolean() ? number() : kind) : [number()];
-  const unlike = kinds.filter((kind, i) => kinds.findIndex(other => JSON.stringify(other) === JSON.stringify(kind)) === i);
-  const result = kinds.includes(any()) ? any() : unlike.length > 1 ? union(...unlike) : unlike[0] ?? number();
+export function followedOf() {
+  const given = typeOf("value"), kinds = given ? kindsOf(given).map(kind => kind.type === "boolean" ? number() : kind) : [number()];
+  const unlike = [...new Map(kinds.map(kind => [JSON.stringify(kind), kind])).values()];
+  const result = kinds.some(({ type }) => type === "any") ? any() : oneOf(unlike) ?? number();
   return { result: output(result as Kind<number | Numbers>, "The value on its way to the one it follows.") };
 }
 
-const hasColor = memo((shape: Kind) => members(shape).some(({ name }) => name === "color"));
-const colored = (shape: Kind) => typeof shape === "object" && hasColor(shape);
+const colored = memo((type: Kind) => kindsOf(type).some(({ name }) => name === "color"));
 
 const still = { gap: 0, speed: 0 };
 const thick = ([r, g, b, alpha = 1]: Numbers) => [r * alpha, g * alpha, b * alpha, alpha];
@@ -49,16 +48,16 @@ function chasedAll(last: Pick<State, "gap" | "speed"> | null, before: Numbers, t
 
 const parts = (value: Trace): Numbers => Array.isArray(value) ? value : [Number(value)];
 
-export function follow({ inputs, previous, shapes, tick, simulationHz, saveState, recordTrace, rest }: Following, move: Move) {
+export function follow({ inputs, previous, tick, simulationHz, saveState, recordTrace, rest }: Following, move: Move) {
   const { value: aim } = inputs, last = previous?.state, held = previous?.outputs.result ?? null;
   if (aim === null) saveState(null);
   if (Object.values(inputs).includes(null)) {
     rest();
     return null;
   }
-  const listed = Array.isArray(aim), target = parts(aim);
+  const listed = Array.isArray(aim), type = typeOf("value"), target = parts(aim);
   const known = last && Array.isArray(last.target) === listed ? last : null, before = known ? parts(known.target) : target;
-  const { gap, speed, value } = chasedAll(known, before, target, listed && colored(shapes.value), move), result = listed ? value : value[0];
+  const { gap, speed, value } = chasedAll(known, before, target, listed && !!type && colored(type), move), result = listed ? value : value[0];
   const same = held !== null && Array.isArray(held) === listed && value.length === parts(held).length && value.every((n, k) => n === parts(held)[k]);
   const moving = !same || !known || target.some((n, k) => n !== before[k]);
   saveState({ gap, speed, moving, target: aim });
@@ -132,13 +131,13 @@ function ribbon(rows: readonly Row[], x: (at: number) => number) {
 
 interface Plot { readonly x: number; readonly y: number; readonly w: number; readonly h: number; readonly value: number; readonly color: string }
 
-export function bent(key: string, rules: Field, paint: (p: Tools, plot: Plot) => void) {
+export function bent(key: string, paint: (p: Tools, plot: Plot) => void) {
   const height = 40, plot = { x: 10, y: 8, w: 104, h: height - 16 };
-  return ui.number(key, { ...rules, width, height, inset: 118, sign(p, { value, color }) {
+  return ui.number(key, { width, height, inset: 118, sign(p, { value, color }) {
     if (value !== null) paint(p, { ...plot, value, color });
   } });
 }
-export const stretch = (seconds: number) => Math.max(0, seconds) / (Math.max(0, seconds) + 0.5);
+export const stretch = (seconds: number) => seconds / (seconds + 0.5);
 
 export function draw(p: Tools, { x, y, w, h, color }: Omit<Plot, "value">, sample: (at: number) => number) {
   p.trace(gp.trail(Array.from({ length: 41 }, (_, i): Vector2 => [x + w * i / 40, y + h * (1 - sample(i / 40))])), color, 2);

@@ -23,15 +23,7 @@ A picture also has red, green and blue already multiplied with the opacity. And 
 
 To put a color into a picture, or to read one out, you have to turn one into the other.
 
-### light
-
-Functions that turn the numbers of a screen into light and back.
-
-- `light.linear(n)` turns a screen number into light: `light.linear(0.5)` is 0.214.
-- `light.display(n)` turns light into a screen number: `light.display(0.214)` is 0.5.
-- `light.brightness(red, green, blue)` says how bright a light looks. Green counts most and blue least.
-- `light.bytes` is a list of 256 numbers: the light for every byte from 0 to 255.
-- `light.wgsl` is a text with the same functions for a [shader](shaders.md): `linearRGB`, `displayRGB`, `brightnessOf` and `paintedOf`.
+In JavaScript, `n <= 0.04045 ? n / 12.92 : ((n + 0.055) / 1.055) ** 2.4` turns a screen number into light, and `n <= 0.0031308 ? n * 12.92 : 1.055 * n ** (1 / 2.4) - 0.055` turns light into a screen number. A [shader](shaders.md) has `linearRGB`, `displayRGB`, `brightnessOf` and `paintedOf` for it.
 
 ## Units
 

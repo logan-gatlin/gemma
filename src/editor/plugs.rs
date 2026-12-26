@@ -100,35 +100,21 @@ fn members(shape: &Shape) -> Vec<&Shape> {
     }
 }
 
-fn item(shape: &Shape) -> Option<&Shape> {
-    match shape {
-        Shape::Array {
-            vector: false,
-            items,
-            ..
-        } => Some(items),
-        _ => None,
-    }
-}
-
 fn core(shape: &Shape) -> &Shape {
-    match shape {
-        Shape::Array { items, .. } => core(items),
-        _ => shape,
-    }
+    shape.list().map_or(shape, |(_, items)| core(items))
 }
 
 fn media(shape: &Shape) -> bool {
-    matches!(shape, Shape::Texture { .. } | Shape::Sound)
+    matches!(shape, Shape::Texture | Shape::Sound)
 }
 
 fn is_bare(shape: &Shape) -> bool {
-    use Shape::{Boolean, Literal, Number, String};
-    matches!(shape, Boolean | Literal { .. } | Number | String)
+    use Shape::{Address, Boolean, Literal, Number, String};
+    matches!(shape, Address | Boolean | Literal { .. } | Number | String)
 }
 
 fn is_vector(shape: &Shape) -> bool {
-    matches!(shape, Shape::Array { vector: true, .. })
+    matches!(shape, Shape::Vector { .. })
 }
 
 fn is_thing(shape: &Shape) -> bool {
@@ -136,8 +122,8 @@ fn is_thing(shape: &Shape) -> bool {
 }
 
 fn needs(spec: &Interface) -> impl Iterator<Item = &String> {
-    let names = spec.inputs.keys().chain(spec.variadic.keys());
-    names.filter(|name| spec.role(name) == Role::Required && !spec.unused.contains(*name))
+    let names = spec.inputs.keys().chain(spec.groups.keys());
+    names.filter(|name| spec.role(name) == Role::Required && !spec.covers(true, name))
 }
 
 fn vague(shape: &Shape) -> bool {
@@ -145,7 +131,7 @@ fn vague(shape: &Shape) -> bool {
         Shape::Record { fields, .. } => fields.is_empty(),
         _ => {
             shape.is_open()
-                || item(shape).is_some_and(vague)
+                || shape.item().is_some_and(vague)
                 || members(shape)
                     .into_iter()
                     .any(|member| member != shape && vague(member))
@@ -165,10 +151,10 @@ fn forms(wanted: &Shape, given: &Shape) -> Option<usize> {
         if given.iter().any(|given| form(wanted, given)) {
             return Some(place);
         }
-        let inner = item(wanted)?;
+        let inner = wanted.item()?;
         let items = given.iter().filter_map(|given| match given {
             Shape::Any => Some(*given),
-            _ => item(given),
+            _ => given.item(),
         });
         let open = members(inner).into_iter().any(Shape::is_open);
         items
@@ -179,23 +165,14 @@ fn forms(wanted: &Shape, given: &Shape) -> Option<usize> {
 }
 
 fn alike(a: &Shape, b: &Shape) -> bool {
-    use Shape::{Array, Literal, String};
+    use Shape::{Address, Literal, String, Vector};
     match (a, b) {
-        (
-            Array {
-                items: a,
-                vector: whole,
-                name,
-                ..
-            },
-            Array {
-                items: b,
-                vector,
-                name: other,
-                ..
-            },
-        ) => whole == vector && name == other && related(a, b),
-        (String, Literal { .. }) | (Literal { .. }, String) => false,
+        (Vector { name, .. }, Vector { name: other, .. }) => name == other,
+        _ if a.list().is_some() && b.list().is_some() => {
+            let mut items = a.item().zip(b.item()).into_iter();
+            items.any(|(a, b)| related(a, b))
+        }
+        (String | Address, Literal { .. }) | (Literal { .. }, String | Address) => false,
         _ => !vague(a) && a.accepts(b),
     }
 }
@@ -228,24 +205,15 @@ fn knows(wanted: &Shape, given: &Shape) -> bool {
 
 fn leaves(shape: &Shape) -> Vec<&Shape> {
     let kinds = members(shape).into_iter();
-    let inside = kinds.map(|kind| item(kind).map_or_else(|| vec![kind], leaves));
+    let inside = kinds.map(|kind| kind.item().map_or_else(|| vec![kind], leaves));
     inside.flatten().collect()
 }
 
 fn place_in(wanted: &Shape, given: &Shape) -> usize {
-    use Shape::{Array, Record};
+    use Shape::{Record, Vector};
     let given = leaves(given);
     let like = |kind: &Shape, given: &Shape| match (kind, given) {
-        (
-            Array {
-                vector: a, name, ..
-            },
-            Array {
-                vector: b,
-                name: other,
-                ..
-            },
-        ) if *a && *b => name == other,
+        (Vector { name, .. }, Vector { name: other, .. }) => name == other,
         (Record { name, .. }, Record { name: other, .. }) if name.is_some() => name == other,
         _ => related(kind, given),
     };
@@ -257,7 +225,7 @@ fn place_in(wanted: &Shape, given: &Shape) -> usize {
 fn has_rows(shape: &Shape) -> bool {
     let gaps =
         |item: &Shape| matches!(item, Shape::Union { union } if union.contains(&Shape::NULL));
-    members(shape).into_iter().filter_map(item).any(gaps)
+    members(shape).into_iter().filter_map(Shape::item).any(gaps)
 }
 
 pub fn seats(wanted: &Shape, given: &Shape) -> bool {
@@ -272,17 +240,17 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
         return Some(Fit::Turns);
     }
     let gathers = || {
-        let mut lists = members(wanted).into_iter().filter_map(item);
+        let mut lists = members(wanted).into_iter().filter_map(Shape::item);
         lists.any(|item| related(item, given))
             && (!members(given).into_iter().all(is_vector) || place_in(wanted, given) == 0)
     };
     let lone = !given.is_list() && !vague(given);
     let mut kinds = members(wanted).into_iter();
-    let lists = |kind| item(kind).is_some() || is_vector(kind) && !related(kind, given);
+    let lists = |kind: &Shape| kind.item().is_some() || is_vector(kind) && !related(kind, given);
     if lone && vague(wanted) && kinds.all(lists) {
         return Some(Fit::Bends);
     }
-    let named = !vague(given) && (!vague(wanted) || item(given).is_some());
+    let named = !vague(given) && (!vague(wanted) || given.item().is_some());
     Some(if named && related(wanted, given) {
         Fit::Same
     } else if !given.is_open() && forms(wanted, given).is_some() {
@@ -291,7 +259,7 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
         Fit::Any
     } else if gathers() {
         Fit::Gathers
-    } else if item(given).is_some_and(|item| related(wanted, item)) {
+    } else if given.item().is_some_and(|item| related(wanted, item)) {
         Fit::Each
     } else {
         Fit::Bends
@@ -319,20 +287,15 @@ impl Whole {
         starts.sort_by_key(|(card, spec)| !needs(spec).any(|port| !wired(true, card, port)));
         for (card, spec) in &starts {
             let before = whole.ends.inputs.len();
-            let mut rows = vec![0];
             for (port, shape) in &spec.inputs {
-                let free = !spec.lacks(port);
-                if free {
-                    let key = whole.seat(true, card, port, spec);
-                    if spec.unused.contains(port) || wired(true, card, port) {
-                        whole.ends.unused.insert(key.clone());
-                    }
-                    whole.ends.roles.insert(key.clone(), spec.role(port));
-                    whole.ends.inputs.insert(key, shape.clone());
+                let key = whole.seat(true, card, port, spec);
+                if spec.covers(true, port) || wired(true, card, port) {
+                    whole.ends.unused.insert(key.clone());
                 }
-                rows.push(rows[rows.len() - 1] + usize::from(free));
+                whole.ends.roles.insert(key.clone(), spec.role(port));
+                whole.ends.inputs.insert(key, shape.clone());
             }
-            for (port, group) in &spec.variadic {
+            for (port, group) in &spec.groups {
                 let fed = group.members.iter().any(|name| wired(true, card, name));
                 let key = whole.seat(true, card, port, spec);
                 let role = if fed { Role::Optional } else { spec.role(port) };
@@ -341,8 +304,8 @@ impl Whole {
                 }
                 whole.ends.roles.insert(key.clone(), role);
                 let mut group = group.clone();
-                group.row = before + rows[group.row.min(rows.len() - 1)];
-                whole.ends.variadic.insert(key, group);
+                group.row += before;
+                whole.ends.groups.insert(key, group);
             }
         }
         for used in [false, true] {
@@ -394,7 +357,7 @@ impl Want {
         let spec = specs.get(&source.anchor().node)?;
         let (input, port) = (source.from_input(), &source.anchor().port);
         let shape = if input {
-            let more = spec.variadic.get(port).map(|group| &group.shape);
+            let more = spec.groups.get(port).map(|group| &group.shape);
             spec.inputs.get(port).or(more)
         } else {
             spec.outputs.get(port)
@@ -466,7 +429,7 @@ impl Want {
             Grade::SideSame | Grade::SideGathers if bare && row > 0 => Grade::Side,
             _ => grade,
         };
-        let rows = spec.variadic.values().map(|group| &group.shape);
+        let rows = spec.groups.values().map(|group| &group.shape);
         let mut inputs = spec.inputs.values().chain(rows);
         if self.input {
             let given = &spec.meant(port, spec.outputs.get(port)?, &self.shape);
@@ -489,7 +452,7 @@ impl Want {
             };
             return Some((grade, near));
         }
-        let group = spec.variadic.get(port).map(|group| &group.shape);
+        let group = spec.groups.get(port).map(|group| &group.shape);
         let wanted = spec.inputs.get(port).or(group)?;
         let place = match grade {
             Grade::Form => forms(wanted, &self.shape)?,
@@ -507,7 +470,7 @@ impl Want {
             Grade::Same => 4,
             _ => 5 + grade as usize,
         };
-        let one = item(&self.shape).unwrap_or(&self.shape);
+        let one = self.shape.item().unwrap_or(&self.shape);
         let flat = is_vector(one) && !wanted.accepts(&self.shape) && !wanted.accepts(one);
         let first = spec.outputs.values().next();
         let near = Near {
@@ -552,7 +515,8 @@ impl Want {
             (self, other)
         };
         let telling = |kind: &Shape| match kind {
-            Shape::Array { name, .. } => name.is_some(),
+            Shape::Vector { name, .. } => name.is_some(),
+            Shape::Array { .. } | Shape::Points { .. } => false,
             kind => !is_bare(kind),
         };
         let mut kinds = [given, wanted]
@@ -629,7 +593,7 @@ impl Want {
     }
 
     fn fills(&self, spec: &Interface, port: &str) -> bool {
-        let group = spec.variadic.get(port).map(|group| &group.shape);
+        let group = spec.groups.get(port).map(|group| &group.shape);
         let shape = spec.inputs.get(port).or(group);
         shape.is_some_and(|shape| seats(shape, &self.shape))
     }
@@ -670,8 +634,8 @@ impl Want {
 
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
         let rows = spec.inputs.keys().enumerate();
-        let groups = spec.variadic.iter().map(|(name, group)| (group.row, name));
-        let open = |name| (spec.variadic.get(name)).is_some_and(|group| group.shape.is_open());
+        let groups = spec.groups.iter().map(|(name, group)| (group.row, name));
+        let open = |name| (spec.groups.get(name)).is_some_and(|group| group.shape.is_open());
         let mut needy = rows
             .chain(groups)
             .filter(|(_, name)| !self.input || !open(*name));
@@ -682,14 +646,11 @@ impl Want {
         } else {
             &spec.inputs
         };
-        let more = spec.variadic.iter().filter(|_| !self.input);
+        let more = spec.groups.iter().filter(|_| !self.input);
         let more = more.map(|(name, group)| (name, &group.shape));
         let mut seats: Vec<_> = (ports.iter().chain(more))
             .enumerate()
-            .filter(|(_, (name, _))| {
-                let closed = !self.input && spec.unused.contains(*name);
-                !closed && !spec.lost(!self.input, name)
-            })
+            .filter(|(_, (name, _))| !spec.covers(!self.input, name))
             .filter_map(|(row, (name, shape))| {
                 let given = self.given(shape);
                 let fit = if self.input {
@@ -697,7 +658,7 @@ impl Want {
                 } else {
                     fit(shape, &given)
                 }?;
-                let group = spec.variadic.get(name).filter(|_| !self.input);
+                let group = spec.groups.get(name).filter(|_| !self.input);
                 let row = group.map_or(row, |group| group.row);
                 let free = given.is_open()
                     && if self.input {
@@ -748,7 +709,7 @@ fn by_name(spec: &Interface, name: &str, value: &Value) -> Values {
     if spec.config.get(name).is_some_and(|own| kindred(own, value)) {
         return [(name.to_owned(), value.clone())].into_iter().collect();
     }
-    let alone = spec.variadic.first().filter(|_| spec.variadic.len() == 1);
+    let alone = spec.groups.first().filter(|_| spec.groups.len() == 1);
     let (Some(items), Some((_, group))) = (value.as_array(), alone) else {
         return Values::default();
     };
@@ -763,40 +724,31 @@ fn by_name(spec: &Interface, name: &str, value: &Value) -> Values {
 }
 
 impl Document {
-    pub fn keep_value(&mut self, wire: &Connection) -> Result<(), Refusal> {
+    pub fn keep_value(&mut self, wire: &Connection) {
         let Endpoint { node: card, port } = &wire.from;
         let Some(to) = self.graph.end(&wire.to).cloned() else {
-            return Ok(());
+            return;
         };
         let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
         let specs = self.live.interfaces();
         let ends = (find(card), find(&to.node), specs.get(&to.node));
         let (Some(new), Some(old), Some(asked)) = ends else {
-            return Ok(());
+            return;
         };
         let value = old.config.get(&to.port).or(asked.config.get(&to.port));
         let Some(value) = value.filter(|value| !value.is_null()).cloned() else {
-            return Ok(());
+            return;
         };
         let own = new.config.clone();
-        let blame = |refusal| Refusal {
-            cards: vec![card.clone()],
-            ..refusal
+        let Some(spec) = self.live.interfaces().get(card) else {
+            return;
         };
-        let told = self.live.settings_for(card, &value);
-        let mut values = told.map_err(|error| blame(self.failure(error)))?;
-        let told = !values.is_empty();
-        if let Some(spec) = self.live.interfaces().get(card).filter(|_| !told) {
-            let picture = matches!(spec.outputs.get(port), Some(Shape::Texture { .. }));
-            let name = if picture { &to.port } else { port };
-            values = by_name(spec, name, &value);
-        }
+        let picture = matches!(spec.outputs.get(port), Some(Shape::Texture));
+        let mut values = by_name(spec, if picture { &to.port } else { port }, &value);
         values.retain(|key, _| !own.contains_key(key));
-        if values.is_empty() {
-            return Ok(());
+        if !values.is_empty() {
+            _ = self.set(card, values);
         }
-        let set = self.set(card, values).map(drop);
-        set.or_else(|refusal| if told { Err(blame(refusal)) } else { Ok(()) })
     }
 
     pub fn plug(
@@ -907,12 +859,13 @@ mod tests {
 
     #[test]
     fn a_cable_prefers_the_port_that_is_made_for_it() {
-        let color = json!({ "length": 3, "items": "number", "vector": true, "name": "color" });
-        let place = json!({ "length": 3, "items": "number", "vector": true });
+        let color =
+            json!({ "type": "vector", "length": 3, "items": {"type": "number"}, "name": "color" });
+        let place = json!({ "type": "vector", "length": 3, "items": {"type": "number"} });
         let node = node(
-            json!({ "all": "any", "size": "number", "at": place, "tint": color, "many": { "length": "*", "items": color } }),
+            json!({ "all": {"type": "any"}, "size": {"type": "number"}, "at": place, "tint": color, "many": { "type": "array", "items": color } }),
             json!({ "size": "override", "tint": "override" }),
-            json!({ "count": "number", "tint": color, "text": "string" }),
+            json!({ "count": {"type": "number"}, "tint": color, "text": {"type": "string"} }),
         );
         let ports = |want: Want| -> Vec<&str> {
             let seats = want.seats(&node);
@@ -922,15 +875,19 @@ mod tests {
             ports(want(color, false)),
             ["many", "all", "tint", "at", "size"]
         );
-        assert_eq!(ports(want(json!("number"), false))[0], "all");
-        assert_eq!(ports(want(json!("string"), true)), ["text", "count"]);
+        assert_eq!(ports(want(json!({"type": "number"}), false))[0], "all");
+        assert_eq!(
+            ports(want(json!({"type": "string"}), true)),
+            ["text", "count"]
+        );
         assert_eq!(ports(want(place, true)), ["tint"]);
 
-        let [any, number, boolean] = ["any", "number", "boolean"].map(|kind| json!(kind));
-        let list = |items: &Value| json!({ "length": "*", "items": items });
+        let [any, number, boolean] =
+            ["any", "number", "boolean"].map(|kind| json!({ "type": kind }));
+        let list = |items: &Value| json!({ "type": "array", "items": items });
         let (all, numbers) = (list(&any), list(&number));
-        let line = json!({ "length": "*", "items": "number", "vector": true });
-        let either = json!({ "union": [line, all] });
+        let line = json!({ "type": "vector", "items": {"type": "number"} });
+        let either = json!({ "type": "union", "union": [line, all] });
         for (inputs, given, port) in [
             (json!({ "one": number, "all": any }), &number, "one"),
             (json!({ "all": all, "one": number }), &number, "one"),
@@ -942,7 +899,7 @@ mod tests {
             assert_eq!(want(given.clone(), false).seats(&node)[0].1, port);
         }
 
-        let picture = json!({ "texture": { "width": "*", "height": "*" } });
+        let picture = json!({"type": "texture"});
         let inputs = json!({ "image": picture, "mask": picture });
         let node = self::node(inputs, json!({}), json!({}));
         for (name, port) in [("Image", "image"), ("Mask map", "mask")] {
@@ -955,7 +912,7 @@ mod tests {
 
     #[test]
     fn a_cable_leaves_the_cables_of_a_ready_made_set_alone() {
-        let picture = json!({ "texture": { "width": "*", "height": "*" } });
+        let picture = json!({"type": "texture"});
         let first = node(
             json!({ "image": picture }),
             json!({}),
@@ -981,13 +938,16 @@ mod tests {
     #[test]
     fn the_node_that_is_made_for_a_value_is_nearer_than_one_that_takes_it_too() {
         let nodes = [
-            json!({ "a": "number", "b": "string" }),
-            json!({ "a": "number", "b": "number" }),
-            json!({ "a": { "union": ["string", "number"] } }),
+            json!({ "a": {"type": "number"}, "b": {"type": "string"} }),
+            json!({ "a": {"type": "number"}, "b": {"type": "number"} }),
+            json!({ "a": { "type": "union", "union": [{"type": "string"}, {"type": "number"}] } }),
         ];
         let near = nodes.map(|inputs| {
-            let node = node(inputs, json!({}), json!({ "out": "number" }));
-            want(json!("number"), false).near(&node).unwrap().1
+            let node = node(inputs, json!({}), json!({ "out": {"type": "number"} }));
+            want(json!({"type": "number"}), false)
+                .near(&node)
+                .unwrap()
+                .1
         });
         assert!(near[1] < near[0] && near[0] < near[2]);
     }
@@ -997,39 +957,39 @@ mod tests {
         let nodes = [
             (
                 "layout",
-                json!({ "text": "string", "size": "number" }),
+                json!({ "text": {"type": "string"}, "size": {"type": "number"} }),
                 json!({ "size": "override" }),
-                json!({ "at": "number", "letters": "boolean" }),
+                json!({ "at": {"type": "number"}, "letters": {"type": "boolean"} }),
             ),
             (
                 "date",
-                json!({ "day": "string" }),
+                json!({ "day": {"type": "string"} }),
                 json!({ "day": "override" }),
-                json!({ "letters": "boolean" }),
+                json!({ "letters": {"type": "boolean"} }),
             ),
             (
                 "count",
-                json!({ "text": "string" }),
+                json!({ "text": {"type": "string"} }),
                 json!({}),
-                json!({ "count": "number" }),
+                json!({ "count": {"type": "number"} }),
             ),
             (
                 "both",
-                json!({ "text": "string", "more": "string" }),
+                json!({ "text": {"type": "string"}, "more": {"type": "string"} }),
                 json!({}),
-                json!({ "letters": "boolean" }),
+                json!({ "letters": {"type": "boolean"} }),
             ),
             (
                 "film",
-                json!({ "file": "string" }),
+                json!({ "file": {"type": "string"} }),
                 json!({ "file": "override" }),
-                json!({ "sound": "sound", "loud": "boolean" }),
+                json!({ "sound": {"type": "sound"}, "loud": {"type": "boolean"} }),
             ),
             (
                 "has",
-                json!({ "text": "string" }),
+                json!({ "text": {"type": "string"} }),
                 json!({}),
-                json!({ "letters": "boolean" }),
+                json!({ "letters": {"type": "boolean"} }),
             ),
         ];
         let nodes =
@@ -1038,11 +998,11 @@ mod tests {
             let nodes = nodes.iter().map(|(name, spec)| (*name, spec));
             from.between(&to, nodes).join(" ")
         };
-        let text = || want(json!("string"), false);
-        let flag = || want(json!("boolean"), true);
+        let text = || want(json!({"type": "string"}), false);
+        let flag = || want(json!({"type": "boolean"}), true);
         assert_eq!(between(text(), flag()), "has layout date");
         assert_eq!(between(flag(), text()), "has layout date");
-        assert_eq!(between(text(), want(json!("string"), true)), "");
-        assert_eq!(between(text(), want(json!("any"), true)), "");
+        assert_eq!(between(text(), want(json!({"type": "string"}), true)), "");
+        assert_eq!(between(text(), want(json!({"type": "any"}), true)), "");
     }
 }

@@ -1,4 +1,5 @@
-import { memo, vectors, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
+import type { Numbers, Picture, Size, Vector3 } from "@gemma/core";
+import { memo, vectors } from "@gemma/core/internal.ts";
 import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
 import { packed } from "@gemma/graphics/program.ts";
 import { cornering } from "./corners.ts";

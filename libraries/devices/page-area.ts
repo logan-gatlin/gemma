@@ -1,4 +1,5 @@
-import { clamp, filled, gp, instruments, node, output, ui, vector, type Align, type Vector2 } from "@gemma/core";
+import { gp, instruments, node, output, ui, vector, type Align, type Vector2, setting } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 
 const { amber, low, mint } = instruments, width = 236, height = 164, edge = 12, bar = 18, most = 32768, center = [width / 2, (height + bar) / 2];
 const sides = (key: string) => ui.ports(ui.row(["Width", "Height"].map((label, i) => ui.number(key, { path: [i], label, min: 1, max: most, step: 1 })), { gap: "joined" }), { output: key });
@@ -11,8 +12,7 @@ export default node({
   accent: "#ffb45c",
   name: "Page Area", description: "Find how large the scene is on a web page, and where in the window it lies",
   tags: ["web", "website", "html", "browser", "window size", "canvas size", "screen size", "viewport", "resolution", "responsive", "resize", "width", "height", "input"],
-  config: { size: [1440, 900], position: [0, 0], window: [1920, 1080] },
-  validate: { size: vector(2), position: vector(2), window: vector(2) },
+  settings: { size: setting(vector(2), [1440, 900]), position: setting(vector(2), [0, 0]), window: setting(vector(2), [1920, 1080]) },
   outputs: {
     size: output(vector(2), "The width and height of the scene, in pixels."),
     position: output(vector(2), "Where the middle of the scene is, in pixels from the middle of the window."),

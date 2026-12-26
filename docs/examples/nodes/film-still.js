@@ -1,4 +1,4 @@
-import { endings, input, instruments, number, output, string, texture, ui } from "@gemma/core";
+import { input, instruments, number, output, string, texture, ui } from "@gemma/core";
 
 export default {
   name: "Film Still",
@@ -6,7 +6,7 @@ export default {
   accent: "#6db8ff",
   inputs: {
     file: input(string(), "", "The path of the film."),
-    moment: input(number(), 1, "Which moment to show, in seconds."),
+    moment: input(number({ unit: "s" }), 1, "Which moment to show, in seconds."),
   },
   outputs: { image: output(texture(), "The picture at this moment.") },
   execute({ inputs: { file, moment }, openFilm }) {
@@ -15,11 +15,11 @@ export default {
     return { image: film && film.show(moment) };
   },
   display({ outputs }) {
-    const film = { filters: [["Films", endings.Films]] };
+    const film = { filters: [["Films", ["mp4", "mov", "webm"]]] };
     return [
       ui.ports(instruments.picturePanel(outputs.image), { output: "image" }),
       ui.textLine("file", { press: ui.file("file", film) }),
-      ui.number("moment", { min: 0, unit: "s" }),
+      ui.number("moment", { min: 0 }),
     ];
   },
 };

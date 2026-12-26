@@ -17,47 +17,56 @@ import { array, number, string, struct } from "@gemma/core";
 
 ## Single values
 
-### number()
+### number({ min, max, step, unit })
 
 A number, with or without digits after the point.
 
 It has to be finite. `NaN` and `Infinity` are refused on every cable.
 
-### boolean()
+Its options say how the value looks and what the hand can do with it.
+
+- `min` and `max` are limits. A value beyond them is held at the limit, also when a cable brings it.
+- `step` is how far a number jumps. With `step: 1` it has no digits behind the point.
+- `span` is the range of a small ruler in the field, such as `[0, 2]`.
+- `unit` is a word behind the number. `"%"` shows 0.2 as 20 %, `"s"` shows a time, and `"°"` holds every 45.
+
+### boolean({ names })
 
 `true` or `false`.
 
-### string()
+`names` are the words on its keys, such as `["Once", "Loop"]`.
+
+### string({ rows, language, hint, help })
 
 A text.
+
+`rows` and `language` give it many lines and a large window, as [`"javascript"`, `"json"` or `"wgsl"`](parts.md#a-long-text). `hint` is a gray text while nothing is written.
+
+### address(what, { save })
+
+A text that names something outside, such as a file. Gemma asks for it with a window.
+
+`"image/*"` and `".json"` are files with these endings, and `"/"` is a folder. With `save: true` it is a new file.
 
 ### any()
 
 Every value, whatever it is.
 
-The node gets it as it comes. A list comes as a whole list.
-
-### one()
-
-Every value except a list; for a list the node runs once for each item.
-
-```js
-inputs: { item: one() }
-```
+For a list, the node runs once for each item. `union(any(), array(any()))` takes a list whole.
 
 ## Several numbers
 
-### vector(length)
+### vector(length, { names })
 
 Numbers that belong together, such as a place or a size.
 
-`vector(2)` is `[x, y]`, and `vector(3)` is `[x, y, z]`. In JavaScript it is an array. For Gemma it is one value and not a list, so a node that takes `vector(2)` runs once for `[3, 4]`. `vector()` without a length takes any number of numbers.
+`vector(2)` is `[x, y]`, and `vector(3)` is `[x, y, z]`. In JavaScript it is an array. For Gemma it is one value and not a list, so a node that takes `vector(2)` runs once for `[3, 4]`. `names` are the words in its fields.
 
-### color(channels)
+### color()
 
 A color, written as `[red, green, blue]` or as `[red, green, blue, opacity]`.
 
-`color(3)` has no opacity, `color(4)` always has one, and `color()` takes both. How the numbers are counted stands in [Light and units](light.md).
+How the numbers are counted stands in [Light and units](light.md).
 
 ## Lists
 
@@ -72,12 +81,6 @@ array(union(number(), literal(null)))
 ```
 
 The second one has exactly four items. The third one may have [gaps](lists.md#gaps). Without `length` a list can have any number of items.
-
-### tuple(...items)
-
-A list of a fixed length, in which every place has its own kind.
-
-`tuple(string(), number())` is a pair such as `["C4", 0.8]`.
 
 ### points(columns, name, length)
 
@@ -97,9 +100,9 @@ struct({ title: string(), year: number() }, "book")
 
 With `name`, Gemma calls it "a book" when it speaks about it. Two records fit by their fields, not by their names.
 
-### optional(kind)
+### optional(type)
 
-A field that may be missing, inside `struct`.
+What may be missing: a field inside `struct`, or an input that can stay free.
 
 ```js
 struct({ title: string(), year: optional(number()) })
@@ -155,34 +158,4 @@ The kinds for lines and drawings, `path()` and `drawing()`, come from `@gemma/gr
 
 ## Ask what came
 
-An output can depend on what comes in. Then `outputs` is a function, and it gets the kinds of the inputs as [`shapes`](many-ports.md#outputs-that-follow-the-inputs). A kind is a small object that you can look into. These functions help.
-
-### members(kind)
-
-Lists the kinds inside a `union`, without `null`.
-
-### isList(kind)
-
-Tells whether a value of this kind can be a list.
-
-### itemOf(kind)
-
-Gives the kind of the items of a list.
-
-### lengthOf(kind)
-
-Gives the length of a list when it is known, or else `"*"`.
-
-### mapLength(kind, change)
-
-Gives the kind of a list with another length.
-
-```js
-outputs: ({ shapes }) => ({ rest: mapLength(shapes.list, n => n - 1) })
-```
-
-### inWords(kind, form)
-
-Writes a kind in words for a sentence on the node, such as "a list of numbers".
-
-With `"many"` as `form` it writes "lists of numbers".
+An output can depend on what comes in. Then `outputs` is a function, and [`typeOf`](many-ports.md#typeof-input) says what came.

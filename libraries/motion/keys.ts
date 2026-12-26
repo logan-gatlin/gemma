@@ -1,4 +1,5 @@
-import { clamp, keysOf, memo, type Vector2 } from "@gemma/core";
+import { array, choice, number, optional, struct, vector, type Vector2 } from "@gemma/core";
+import { clamp, keysOf, memo } from "@gemma/core/internal.ts";
 
 export const low = -0.5, high = 1.5;
 export const gap = 0.001;
@@ -10,6 +11,7 @@ export type Side = "in" | "out";
 interface Arms { in?: Vector2; out?: Vector2 }
 export interface Key extends Arms { at: number; value: number; shape?: Shape }
 export type Keys = readonly Key[];
+export const kind = array(struct({ at: number(), value: number(), shape: optional(choice(...shapes)), in: optional(vector(2)), out: optional(vector(2)) }));
 export interface Way { readonly dx: number; readonly dy: number }
 
 const eases: Record<"Smooth" | "Settle" | "Overshoot", Arms> = {
@@ -25,13 +27,10 @@ const tidy = (n: number) => Math.round(n * 1000) / 1000 || 0;
 
 export function flaw(keys: Keys) {
   if (keys.length < 2) return "A curve needs two keys";
-  for (const [i, { at, value, in: before, out, shape = "Bezier" }] of keys.entries()) {
+  for (const [i, { at, value, in: before, out }] of keys.entries()) {
     if (!(at >= 0 && at <= 1)) return "Keys lie between 0 and 1";
     if (i && !(at > keys[i - 1].at)) return "Keys must be in order, each at its own time";
     if (!(value >= low && value <= high)) return `Values lie between ${low} and ${high}`;
-    if (!shapes.includes(shape)) return "A shape is one of " + shapes.join(", ");
-    if (![before, out].every(arm => arm === undefined || (arm.length === 2 && arm.every(Number.isFinite))))
-      return "An arm is a time and a value";
     if (before && before[0] > 0 || out && out[0] < 0) return "Arms must not cross their key";
   }
 }

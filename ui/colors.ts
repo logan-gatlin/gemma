@@ -214,7 +214,7 @@ const colors = (() => {
       held("value", "ns-resize", wired.value, stripFace(color, wired.value).size(strip, side)),
     ];
   }
-  const seeThrough = (shape?: Kind): boolean => (shape?.tuple ?? shape)?.length === 4 || !!shape?.union?.some(seeThrough);
+  const seeThrough = (shape?: Kind): boolean => members(shape).some(({ length }) => length === 4);
 
   function picker(held: Color | null, drag: (part: string) => Press | Off, { alpha, code }: { readonly alpha?: boolean; readonly code?: Box } = {}): Surface {
     const margin = 14, [round, strip] = mixing(held && split(held), drag), rows: [number, Box][] = [];

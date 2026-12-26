@@ -1,12 +1,11 @@
-import { array, boolean, clamp, input, instruments, node, number, output, ui, type Tools } from "@gemma/core";
+import { array, boolean, input, instruments, node, number, output, ui, type Tools, setting, string, typeOf } from "@gemma/core";
 import { learn, parted, plate, width } from "./learn.ts";
 
 interface Voice { pitch: number; velocity: number; pressed: boolean; since: number }
 type Lists = ReturnType<typeof lists>;
 type Struck = readonly [pitch: number, velocity: number];
 const { amber, dim } = instruments;
-const bounds = { min: 1, max: 64 }, wish = { part: "Notes" };
-const countOf = (n: number) => clamp(Math.floor(n), bounds.min, bounds.max);
+const wish = { part: "Notes" };
 const still = (): Voice => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = (voices: readonly Voice[]) => ({ pitch: voices.map(voice => voice.pitch), velocity: voices.map(voice => voice.velocity), pressed: voices.map(voice => voice.pressed) });
 const earlier = (a: Voice, b: Voice) => (Number(a.pressed) - Number(b.pressed) || a.since - b.since) <= 0 ? a : b;
@@ -51,10 +50,10 @@ export default node({
   accent: "#ffb45c",
   name: "Notes", description: "Follow the notes played on a keyboard",
   tags: ["midi", "piano", "synth", "velocity", "chord", "melody", "pitch", "music", "voice", "polyphony", "learn", "drum", "pad", "input", "keyboard"],
-  config: { keyboard: "" },
-  inputs: { count: input(number(), 8, "How many notes can sound at the same time.") },
-  outputs: ({ config, connected }) => {
-    const count = connected.includes("count") ? "*" : countOf(config.count);
+  settings: { keyboard: setting(string(), "") },
+  inputs: { count: input(number({ min: 1, max: 64, step: 1 }), 8, "How many notes can sound at the same time.") },
+  outputs: ({ count: most }) => {
+    const count = typeOf("count") ? undefined : Math.floor(most);
     return {
       pitch: output(array(number(), count), "The pitch of each note, where 60 is middle C."),
       velocity: output(array(number(), count), "How hard each note was struck, from 0 to 1."),
@@ -65,13 +64,13 @@ export default node({
     const { play, resize } = player(emit);
     if (config.keyboard) watch(config.keyboard, play);
     return ({ inputs: { count } }) => {
-      if (count !== null) resize(countOf(count));
+      if (count !== null) resize(Math.floor(count));
     };
   },
   inFilm: ({ config }) => !config.keyboard,
   execute({ inputs: { count }, arrived }) {
     if (count === null) return null;
-    return arrived ?? lists(Array.from({ length: countOf(count) }, still));
+    return arrived ?? lists(Array.from({ length: Math.floor(count) }, still));
   },
   display({ config, outputs }) {
     const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];
@@ -80,7 +79,7 @@ export default node({
       plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
       instruments.piano(width, new Set(pitch.filter((_, i) => pressed[i]))),
       learn("keyboard", { wish }),
-      ui.number("count", { format: "integer", ...bounds }),
+      ui.number("count"),
       strip("pitch", pitch, (p, value, x, wide, i) => {
         if (wide >= 24) p.text(instruments.noteName(value), x, 17.5, tone(i), 11, "middle", wide - 2);
         else p.draw.rect(x - wide * 0.35, 20 - (value / 127) * 14, wide * 0.7, 2, { fill: tone(i) });

@@ -1,10 +1,11 @@
-import { gp, instruments, plural, ui, vectors, type Port, type Size, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { gp, instruments, ui, type Port, type Size, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { plural, vectors } from "@gemma/core/internal.ts";
 import { crop } from "./clipping.ts";
 import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
 import { withoutGaps, type Listed } from "./places.ts";
 import { program } from "./pushes.ts";
 import { projectLine, trim, unproject, type Camera } from "./view.ts";
-import type { Force, Things } from "./shapes.ts";
+import type { Force, Wired } from "./shapes.ts";
 
 export type Edge = (point: Vector2) => number;
 export type Mounted = ReturnType<typeof mount>;
@@ -15,7 +16,7 @@ const { axisGlow, ivory } = instruments, { plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
 
 const areDots = (shape: object): shape is Listed => "points" in shape && !("links" in shape);
-export const countsOf = (rows: readonly (Things | null)[]) => rows.map(things => {
+export const countsOf = (rows: Wired) => rows.map(things => {
   if (!things) return null;
   const shapes: readonly Geometry[] = areDots(things) ? [things] : things.filter(thing => thing !== null).map(geometryOf);
   const many = shapes.reduce((sum, shape) => sum + (areDots(shape) ? withoutGaps(shape).length : recipeOf(shape)?.count ?? 1), 0);
@@ -27,8 +28,8 @@ export const thingRows = (rows: readonly Port[], counts: readonly (string | null
 
 const titled = (forces: readonly (Force | null)[] | null) => forces?.filter(force => force !== null).map(({ push }) => program(push).title ?? "Force").join(" · ") || null;
 export const forceRows = (rows: readonly Port<readonly (Force | null)[]>[], alone: string | null = null) => ui.column([
-  ...rows.map(({ name, value }) => ui.ports(ui.readout(rows.some(({ connected }) => connected) ? titled(value) : alone), { input: name })),
-  instruments.addInput("force"),
+  ...rows.map(({ name, value }) => ui.ports(ui.readout(titled(value)), { input: name })),
+  rows.length || !alone ? instruments.addInput("force") : ui.ports(ui.readout(alone), { input: "force" }),
 ]);
 
 export const box = (x: number, y: number, width: number, height: number): readonly Edge[] =>

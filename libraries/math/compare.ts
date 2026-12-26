@@ -1,4 +1,5 @@
-import { boolean, choice, gp, input, instruments, keysOf, node, number, output, ui, type Paint, type Shadow } from "@gemma/core";
+import { boolean, choice, gp, input, instruments, node, number, output, ui, type Paint, type Shadow, setting } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 
 const passing = { "<": "<", "≤": "<=", "≥": "=>", ">": ">" }, tests = keysOf(passing);
 type Test = keyof typeof passing;
@@ -55,12 +56,11 @@ export default node({
   accent: "#c5acff",
   name: "Compare", description: "Compare numbers or test a threshold",
   tags: ["condition", "less", "greater", "more", "larger", "bigger", "smaller", "above", "below"],
+  settings: { op: setting(choice(...tests), ">") },
   inputs: {
     a: input(number(), null, "The number to test."),
     b: input(number(), 0, "The number to compare it with."),
   },
-  config: { op: ">" },
-  validate: { op: choice(...tests) },
   outputs: { result: output(boolean(), "Whether the comparison is true.") },
   execute({ inputs: { a, b }, config: { op } }) {
     if (a === null || b === null) return null;
@@ -70,7 +70,7 @@ export default node({
     const { op } = context.config, { a, b } = instruments.samples(context, ["a", "b"]);
     return [
       instruments.mount(ui.fixed(width, height, meter(a, b, context.outputs.result, op)), { a: 49 }, { result: 49 }),
-      ui.select("op", { options: tests }),
+      ui.select("op"),
       ui.number("b"),
     ];
   },

@@ -610,7 +610,7 @@ mod tests {
         fs::write(
             root.join("nodes/dial.js"),
             r#"export default {
-                config: { at: 0 },
+                settings: { at: setting(number(), 0) },
                 actions: { turn: ({ start, dx }) => ({ at: start.at + dx }) },
                 outputs: { at: number() },
                 execute: ({ config }) => ({ at: config.at }),

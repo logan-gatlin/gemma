@@ -1,13 +1,13 @@
-import type { Kind, Shape, Side, Table } from "../libraries/core/index.ts";
-import type { Access, Layout, Walk, Weaver } from "./types.ts";
+import type { Kind, Table } from "../libraries/core/index.ts";
+import type { Access, Core, Layout, Walk, Weaver } from "./types.ts";
 
 interface Text { take(x: string): string; clone(a: string): string; same(a: string, b: string): string }
 interface Part { readonly key: string; readonly free: boolean; readonly part: Text }
 
-export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; isMarked(value: object): boolean }) => {
+export default (api: { readonly core: Core; readonly weaver: Weaver; whole(value: unknown): boolean; isMarked(value: object): boolean }) => {
   "use strict";
-  const { whole, isMarked, weaver } = api;
-  const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars: readonly unknown[] = ["number", "string", "boolean"], layouts = new WeakMap<object, Layout | null>();
+  const { core, whole, isMarked, weaver } = api;
+  const SHORT = 16, SAMPLES = 32, MOST = 4096, DEEP = 4, WIDE = 64, scalars: readonly string[] = ["number", "string", "boolean"], layouts = new WeakMap<object, Layout | null>();
   const plain = (x: object) => {
     const prototype = Object.getPrototypeOf(x);
     return prototype === Object.prototype || prototype === null;
@@ -70,10 +70,10 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
     },
   };
 
-  const isAny = (spec: Kind) => spec === "any";
-  const short = (length?: Side) => typeof length === "number" && length <= SHORT;
-  const kindOf = (spec: Kind) => scalars.includes(spec) || Object.hasOwn(spec, "literal") ? "scalar" : spec.fields ? "record" : spec.tuple || spec.items ? "list" : null;
-  const flat = (spec: Kind) => kindOf(spec) === "scalar" || (spec.tuple ?? (short(spec.length) ? [spec.items] : [null])).every(part => part && kindOf(part) === "scalar");
+  const isAny = ({ type }: Kind) => type === "any";
+  const short = (length?: number): length is number => length !== undefined && length <= SHORT;
+  const kindOf = ({ type, fields, items }: Kind) => scalars.includes(type) || type === "literal" ? "scalar" : fields ? "record" : items ? "list" : null;
+  const flat = (spec: Kind) => kindOf(spec) === "scalar" || short(spec.length) && !!spec.items && kindOf(spec.items) === "scalar";
 
   function compile(spec: Kind): Access | null {
     const code: string[] = [], walker: Text = { take: x => `walk.take(${x})`, clone: a => `walk.clone(${a})`, same: (a, b) => `walk.same(${a}, ${b})` };
@@ -86,9 +86,9 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
     const all = <T>(list: readonly T[], text: (item: T, i: number) => string, between = " ") => list.map(text).join(between);
 
     function scalar(spec: Kind): Text {
-      const text = spec.literal === undefined ? null : JSON.stringify(spec.literal);
-      const test = (x: string) => text ? `${x} === ${text}` : `typeof ${x} === "${spec}"` + (spec === "number" ? ` && ${x} * 0 === 0` : "");
-      return { take: x => `(${test(x)} ? ${text ?? (spec === "number" ? x + " + 0" : x)} : undefined)`, clone: a => a, same: (a, b) => `${a} === ${b}` };
+      const text = spec.literal === undefined ? null : JSON.stringify(spec.literal), number = spec.type === "number";
+      const test = (x: string) => text ? `${x} === ${text}` : `typeof ${x} === "${spec.type}"` + (number ? ` && ${x} * 0 === 0` : "");
+      return { take: x => `(${test(x)} ? ${text ?? (number ? x + " + 0" : x)} : undefined)`, clone: a => a, same: (a, b) => `${a} === ${b}` };
     }
 
     function record(fields: Table<Kind>): Text | null {
@@ -114,17 +114,17 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
           ${all(parts, ({ key, free, part }) => ` && ${free ? `(a[${key}] === undefined || ${part.same(`a[${key}]`, `b[${key}]`)})` : part.same(`a[${key}]`, `b[${key}]`)}`)};`);
     }
 
-    function list({ tuple, items, length, points }: Kind): Text | null {
-      if (points || !tuple && (!items || !short(length) && items !== "any" && !flat(items)) || tuple && tuple.length > SHORT) return null;
-      const parts = (tuple ?? (items && short(length) ? new Array<Kind>(Number(length)).fill(items) : items ? [items] : [])).map(part);
+    function list({ type, items, length }: Kind): Text | null {
+      if (type === "points" || !items || !short(length) && !isAny(items) && !flat(items)) return null;
+      const parts = (short(length) ? new Array<Kind>(length).fill(items) : [items]).map(part);
       if (!parts.every(part => part !== null)) return null;
-      if (tuple || short(length)) return define(`if (!Array.isArray(x) || x.length !== ${parts.length}) return;
+      if (short(length)) return define(`if (!Array.isArray(x) || x.length !== ${parts.length}) return;
         ${all(parts, (part, i) => `const x${i} = x[${i}], v${i} = ${part.take("x" + i)}; if (v${i} === undefined || v${i} === null) return;`)}
         return [${parts.map((_, i) => "v" + i)}];`,
       `return [${parts.map((part, i) => part.clone(`a[${i}]`))}];`,
       `return Array.isArray(b) && b.length === ${parts.length}${all(parts, (part, i) => ` && ${part.same(`a[${i}]`, `b[${i}]`)}`)};`);
       const [each] = parts;
-      return define(`if (!Array.isArray(x)${length === "*" ? "" : ` || x.length !== ${length}`}) return;
+      return define(`if (!Array.isArray(x)${length === undefined ? "" : ` || x.length !== ${length}`}) return;
         const made = new Array(x.length);
         for (let i = 0; i < x.length; i++) { const y = x[i], v = ${each.take("y")}; if (v === undefined || v === null) return; made[i] = v; }
         return made;`,
@@ -138,7 +138,8 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
       if (!parts.every(part => part !== null)) return null;
       const [lists, records] = [of("list"), of("record")].map(parts => parts.length > 1 ? walker : parts[0] ?? walker);
       const pick = (use: (part: Omit<Text, "take">) => string) => `a === null || typeof a !== "object" ? ${use({ clone: a => a, same: (a, b) => `${a} === ${b}` })} : Array.isArray(a) ? ${use(lists)} : ${use(records)}`;
-      return define(all(parts, (part, i) => `const v${i} = ${part.take("x")}; if (v${i} !== undefined) return v${i};`),
+      const tries = (wide: boolean) => `{ const wide = ${wide}; ${all(parts, part => `{ const v = ${part.take("x")}; if (v !== undefined) return v; }`)} }`;
+      return define(`${tries(false)} if (wide) ${tries(true)}`,
         `return ${pick(part => part.clone("a"))};`, `return ${pick(part => part.same("a", "b"))};`);
     }
 
@@ -179,8 +180,8 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
   }
 
   function rowsOf(spec: Kind): Layout | null {
-    if (scalars.includes(spec) || spec === "sound") return null;
-    const key = typeof spec === "string" ? walk : spec;
+    if (scalars.includes(spec.type) || spec.type === "sound") return null;
+    const key = isAny(spec) ? walk : spec;
     let known = layouts.get(key);
     if (known === undefined) {
       const made = compile(spec);
@@ -191,17 +192,17 @@ export default (api: { readonly weaver: Weaver; whole(value: unknown): boolean; 
 
   function guess(samples: readonly unknown[], depth = 0): Kind {
     const there = samples.filter(x => x !== undefined && x !== null), kinds = new Set(there.map(x => Array.isArray(x) ? "list" : typeof x)), [kind] = kinds;
-    let spec: Shape | string = "any";
-    if (kinds.size === 1 && scalars.includes(kind)) spec = kind;
+    let spec = core.any();
+    if (kinds.size === 1 && scalars.includes(kind)) spec = { type: kind } as Kind;
     else if (kinds.size === 1 && kind === "list" && depth < DEEP) {
       const items = guess(there.flatMap(x => (x as readonly unknown[]).slice(0, SAMPLES)), DEEP);
-      if (scalars.includes(items)) spec = { length: "*", items };
+      if (scalars.includes(items.type)) spec = core.array(items);
     } else if (kinds.size === 1 && kind === "object" && depth < DEEP && !there.some(whole)) {
       const names = [...new Set(there.flatMap(x => Object.keys(Object(x))))];
-      if (names.length <= WIDE) spec = { fields: Object.fromEntries(names.map(name => [name, guess(there.map(x => (x as Readonly<Record<string, unknown>>)[name]), depth + 1)])) };
+      if (names.length <= WIDE) spec = core.struct(Object.fromEntries(names.map(name => [name, guess(there.map(x => (x as Readonly<Record<string, unknown>>)[name]), depth + 1)])));
     }
-    if (spec !== "any" && samples.includes(null)) spec = { union: [spec, { literal: null }] as Kind[] };
-    return (samples.includes(undefined) ? { optional: spec } : spec) as Kind;
+    if (!isAny(spec) && samples.includes(null)) spec = core.union(spec, core.literal(null));
+    return samples.includes(undefined) ? core.optional(spec) : spec;
   }
 
   const guesses = new Map<string, Kind>();

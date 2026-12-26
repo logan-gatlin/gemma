@@ -1,6 +1,6 @@
 import { mkdirSync, readFileSync, readdirSync, renameSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { join } from "node:path";
-import { cacheFolder } from "@gemma/core";
+import { cacheFolder } from "@gemma/core/internal.ts";
 
 const most = { files: 200, bytes: 200e6 }, folder = () => cacheFolder("texts");
 const fileOf = (source: string) => join(folder(), new Bun.CryptoHasher("sha256").update(source).digest("hex"));

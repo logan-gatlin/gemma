@@ -1,4 +1,5 @@
-import { light, memo, type Bounds, type Numbers } from "@gemma/core";
+import type { Bounds, Numbers } from "@gemma/core";
+import { light, memo } from "@gemma/core/internal.ts";
 import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
 import { language, packed, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";
 import { loadsOf, lookup, share, sorted, visiting } from "./near.ts";

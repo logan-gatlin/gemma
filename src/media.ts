@@ -10,8 +10,8 @@ interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; r
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { light, mesh }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, isSound, enter, leave, buffers,
-    extent, mediaShape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
+    core: { mesh }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, isSound, enter, leave, buffers,
+    extent, shape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
   } = api, { freezeTree } = lists, fail: Fail = api.fail;
 
   const { Undrawn, isLate } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
@@ -117,7 +117,7 @@ export default (api: Shared & Values & Kinds) => {
 
   function shapeMesh(attributes: Table<Kind>, vertices?: number, { faces = [], box, closed, ...rest }: Shaped = {}) {
     exactKeys(rest, [], "mesh");
-    const spec = { mesh: mediaShape(mesh(attributes), "mesh").mesh ?? {} };
+    const spec = { mesh: shape(mesh(attributes), "mesh").mesh ?? {} };
     const build = (columns: Table<unknown>): Columns => {
       exactKeys(record(columns, "mesh"), Object.keys(spec.mesh), "mesh");
       return Object.fromEntries(
@@ -150,12 +150,12 @@ export default (api: Shared & Values & Kinds) => {
     exactKeys(record(columns, "points"), Object.keys(record(attributes, "points")), "points");
     const entries = Object.entries(columns).map(([key, given]): readonly [name: string, width: number, data: Strip] => {
       const path = "points." + key, own = isFar(given) ? given : lists.dataOf(given), type = attributes[key];
-      const width = own && own !== given ? (given as { readonly width: number }).width : flat.includes(type) || type?.items === "number" && typeof type.length === "number" && type.length > 0 ? widthOf(type) : fail(path, "expected a number, a fixed vector, a string or a boolean");
+      const width = own && own !== given ? (given as { readonly width: number }).width : type && (flat.includes(type.type) || type.type === "vector" && type.length) ? widthOf(type) : fail(path, "expected a number, a fixed vector, a string or a boolean");
       const list = given as ArrayLike<unknown> | undefined, count = extent(((own ?? list)?.length ?? NaN) / (width > 0 ? width : 1), path);
       length ??= count;
       if (length !== count) fail(path, "inconsistent length");
       if (own?.desk) pictures.enlist(own.desk);
-      const data = own ?? (width < 0 ? Array.from(list ?? []).every(word => typeof word === type) && Array.from(list ?? []) : lists.copied(given as ArrayLike<number>, width));
+      const data = own ?? (width < 0 ? Array.from(list ?? []).every(word => typeof word === type.type) && Array.from(list ?? []) : lists.copied(given as ArrayLike<number>, width));
       return data ? [key, width, data] : fail(path, "invalid value");
     });
     return lists.build(entries, extent(length ?? 0, "length"), box);
@@ -389,7 +389,7 @@ export default (api: Shared & Values & Kinds) => {
     set last(value) { if (watch.node?.draft) watch.node.draft.drawn = value; },
   };
 
-  const pictures: Pictures = make.pictures({ lists, light, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, troubleOf, trace, fail, goOn, drawn });
+  const pictures: Pictures = make.pictures({ lists, buffers, sheet, watch, wall: clocks.wall, isLate, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
     Undrawn, isLate, copy, filmed, resource, cardTexture, createTexture, createMesh, lateMesh, createPoints, columnOf, columnsOf, bufferFor, readBuffer, PIECE,

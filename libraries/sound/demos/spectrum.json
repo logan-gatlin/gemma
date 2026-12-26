@@ -18,7 +18,7 @@
     },
     "spectrum": {
       "kind": "spectrum",
-      "inputs": { "sound": "sound-mix.sound" },
+      "inputs": { "sound": "sound-mix.mixed" },
       "settings": { "count": 20 }
     },
     "sound-mix": {

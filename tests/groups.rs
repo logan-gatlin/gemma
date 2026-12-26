@@ -14,7 +14,7 @@ fn ms(n: u64) -> Duration {
 }
 
 const SUM: &str = "export default {
-    inputs: { in: variadic(number()) }, outputs: { total: number() },
+    inputs: { in: () => input(optional(number()), null) }, outputs: { total: number() },
     execute: ({ inputs }) => ({ total: inputs.in.reduce((a, b) => a + (b ?? 0), 0) }),
 }";
 const LOUD: &str = "export default {
@@ -28,11 +28,11 @@ const ABOVE: &str = "export default {
 }";
 
 const SENDER: &str = "export default {
-    channel: 'transmits', inputs: { value: any() }, outputs: {},
+    channel: 'transmits', inputs: { value: union(any(), array(any())) }, outputs: {},
     execute: () => ({}),
 }";
 const RECEIVER: &str = "export default {
-    channel: 'receives', inputs: { value: any() }, outputs: { value: any() },
+    channel: 'receives', inputs: { value: union(any(), array(any())) }, outputs: { value: any() },
     execute: ({ inputs }) => ({ value: inputs.value ?? null }),
 }";
 
@@ -58,7 +58,7 @@ fn engine() -> Engine {
 #[test]
 fn a_setting_makes_no_channel_by_its_name_alone() {
     let mut engine = Engine::new().unwrap();
-    let node = "export default { config: { receives: 3 } }";
+    let node = "export default { settings: { receives: setting(number(), 3) }, }";
     let error = engine.register_at("board", node, None).unwrap_err();
     let error = error.to_string();
     assert!(error.contains(r#"channel: "receives""#), "{error}");
@@ -272,10 +272,7 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
 
     let mut graph = graph;
     graph.connections[4].from.port = "gone".into();
-    assert!(matches!(
-        engine.check(&graph),
-        Err(Error::Graph(GraphError::UnknownOutput(from))) if from == port("relay", "gone")
-    ));
+    assert!(engine.check(&graph).unwrap()["relay"].gone.contains("gone"));
 }
 
 fn running(graph: &Graph) -> LiveGraph {
@@ -371,7 +368,7 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
     ];
     let open = graph(&nodes, &cables, &groups);
     let ports = engine.check(&open).unwrap();
-    assert_eq!(ports["sum"].variadic["in"].members, ["in0", "in4"]);
+    assert_eq!(ports["sum"].groups["in"].members, ["in0", "in4"]);
     assert_eq!(open.routes().unwrap().source(&port("g", "open")), None);
     let results = engine.compile(&open).unwrap().run().unwrap();
     assert_eq!(results["sum"]["total"], 0);
@@ -388,10 +385,11 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
     assert_eq!(results["relay"]["value"], 3);
 
     let lost = graph(&nodes, &["g/in.first > relay.gone"], &groups);
-    assert!(matches!(
-        engine.check(&lost),
-        Err(Error::Graph(GraphError::UnknownInput(to))) if to == port("relay", "gone")
-    ));
+    assert!(
+        engine.check(&lost).unwrap()["relay"]
+            .unused
+            .contains("gone")
+    );
 
     let behind = graph(
         &json!({"later":{"kind":"delay"},"loud":{"kind":"loud"}}),

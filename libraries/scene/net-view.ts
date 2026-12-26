@@ -1,4 +1,5 @@
-import { gp, instruments, ui, vectors, type Mesh, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { gp, instruments, ui, type Mesh, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.ts";
 import { chain, type Drawing } from "@gemma/graphics/drawing.ts";

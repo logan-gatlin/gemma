@@ -298,7 +298,7 @@ mod tests {
         for (kind, node) in [
             (
                 "transmitter",
-                "channel: 'transmits', inputs: { value: any() }",
+                "channel: 'transmits', inputs: { value: union(any(), array(any())) }",
             ),
             ("receiver", "channel: 'receives', outputs: { value: any() }"),
         ] {

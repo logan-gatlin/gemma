@@ -19,8 +19,8 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
     let mut e = engine(
         include_str!("fixtures/media.js"),
         r#"export default {
-        inputs:()=>({image:texture(),depth:texture(),points:mesh({position:vector(3)})}),
-        outputs:({ shapes: {depth, image, points} })=>({depth,image,points}),
+        inputs: () => ({ image:texture(), depth:texture(), points:mesh({position:vector(3)}) }),
+        outputs: { image:texture(), depth:texture(), points:mesh({position:vector(3)}) },
         execute({ inputs: {image,depth,points} }){
           if(!Object.isFrozen(image.texture)) throw Error("mutable");
           readBuffer(image).fill(0);
@@ -57,17 +57,9 @@ async fn packed_resources_use_immutable_handles_and_explicit_readback() {
 
 #[tokio::test]
 async fn incompatible_or_forged_resources_are_rejected() {
-    for (port, spec) in [
-        ("points", "mesh({position:vector(2)})"),
-        ("image", "texture({width:3})"),
-    ] {
-        let mut e = engine(
-            include_str!("fixtures/media.js"),
-            &format!("export default {{inputs:()=>({{v:{spec}}})}}"),
-        )
-        .await;
-        assert!(e.check(&graph(&[(port, "v")])).is_err());
-    }
+    let flat = "export default { inputs: { v: mesh({ position: vector(2) }) } }";
+    let mut e = engine(include_str!("fixtures/media.js"), flat).await;
+    assert!(e.check(&graph(&[("points", "v")])).is_err());
     let mut e = Engine::new().unwrap();
     for (i, (spec, expr)) in [
         (
@@ -96,10 +88,6 @@ async fn incompatible_or_forged_resources_are_rejected() {
             "createTexture({format:'rgba16f',width:1,height:1},Float32Array.of(-Infinity,0,0,1))",
         ),
         (
-            "texture({width:2})",
-            "createTexture({width:1,height:1},[0,0,0,0])",
-        ),
-        (
             "mesh({x:number()})",
             "createMesh({x:number(),y:number()},{x:[1,2],y:[0]})",
         ),
@@ -115,7 +103,7 @@ async fn incompatible_or_forged_resources_are_rejected() {
         let kind = i.to_string();
         e.register(
             &kind,
-            format!("export default {{outputs:()=>({{p:{spec}}}),execute:()=>({{p:{expr}}})}}"),
+            format!("export default {{outputs: () => ({{p:{spec}}}),execute:()=>({{p:{expr}}})}}"),
         )
         .await
         .unwrap();
@@ -407,7 +395,7 @@ async fn failed_runs_and_dropped_plans_release_readback() {
     let mut e = engine(
         include_str!("fixtures/media.js"),
         r#"export default {
-      inputs:()=>({image:texture()}), execute(){throw Error("stop")}
+      inputs: () => ({ image:texture() }), execute(){throw Error("stop")}
     }"#,
     )
     .await;

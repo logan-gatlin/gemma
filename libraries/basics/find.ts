@@ -1,4 +1,5 @@
-import { any, array, equalValues, input, instruments, itemOf, node, number, one, output, ui, type Good, type Kind } from "@gemma/core";
+import { any, array, equalValues, input, instruments, node, number, output, ui, type Good, type Kind } from "@gemma/core";
+import { itemOf } from "@gemma/core/internal.ts";
 import { along, bed, cover, middle, row, tall, width } from "./belt.ts";
 import { example } from "./lists.ts";
 
@@ -35,7 +36,7 @@ export default node({
   </svg>`,
   inputs: {
     list: input(array(any()), null, "The list to search."),
-    value: input(one(), null, "The value to look for."),
+    value: input(any(), null, "The value to look for."),
   },
   outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),

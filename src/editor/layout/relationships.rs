@@ -70,7 +70,7 @@ fn empty_groups_cost_no_space_and_sections_are_further_apart_than_peers() {
 #[test]
 fn narrow_contacts_keep_their_own_jacks_and_only_request_needed_clearance() {
     let spec = serde_json::from_value(json!({
-        "config": {}, "inputs": {"i":"number","j":"number"}, "outputs":{"k":"number"}
+        "config": {}, "inputs": {"i":{"type": "number"},"j":{"type": "number"}}, "outputs":{"k":{"type": "number"}}
     }))
     .unwrap();
     for h in (10..=560).map(|i| i as f32 / 10.) {
@@ -107,7 +107,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
             "unfamiliar",
             r#"
         export default {
-          config:{c:8}, inputs:{a:input(number(),2),b:input(number(),5)},
+          settings: { c: setting(number(), 8) }, inputs: { a:input(number(),2), b:input(number(),5) },
           outputs:{d:number()},
           display:()=>[
             ui.row([ui.number("a"), ui.number("b")]),
@@ -150,9 +150,9 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
     engine
         .register(
             "meter",
-            r#"export default {
-        inputs:{v:input(number(),1)}, config:{threshold:2},
-        display:[ui.number("v",{unit:"centimeters per second"}), ui.number("threshold")],
+            r#"export default { settings: { threshold: setting(number(), 2) },
+        inputs: { v:input(number({ unit: "centimeters per second" }),1) },
+        display: () => [ui.number("v"), ui.number("threshold")],
     }"#,
         )
         .await

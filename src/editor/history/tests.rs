@@ -545,62 +545,18 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     desk.settle().await;
     desk.go(Way::Undo).await;
     assert_eq!(desk.setting(&number, "value"), json!(6));
-
-    let table = desk.add("table").await;
-    let steps = desk.steps();
-    let rows = |rows: usize| json!({"names":["a"], "rows":vec![["1"]; rows]});
-    let fill = |table: Value, top: i64| {
-        Values::from([("table".into(), table), ("top".into(), json!(top))])
-    };
-    let scroll = |top: i64| Values::from([("top".into(), json!(top))]);
-    desk.press([Edit::Set {
-        id: table.clone(),
-        values: scroll(1),
-        scrub: None,
-    }])
-    .await;
-    assert_eq!(desk.steps(), steps);
-    desk.press([Edit::Set {
-        id: table.clone(),
-        values: fill(rows(30), 2),
-        scrub: None,
-    }])
-    .await;
-    desk.press([Edit::Set {
-        id: table.clone(),
-        values: scroll(9),
-        scrub: None,
-    }])
-    .await;
-    assert_eq!(desk.steps(), [steps[0] + 1, 0]);
-    assert_eq!(desk.picture().0["nodes"][&table]["settings"]["top"], 9);
-    desk.go(Way::Undo).await;
-    assert_eq!(desk.setting(&table, "table"), json!(null));
-    assert_eq!(desk.setting(&table, "top"), json!(9));
-    desk.press([Edit::Set {
-        id: table.clone(),
-        values: scroll(4),
-        scrub: None,
-    }])
-    .await;
-    desk.go(Way::Redo).await;
-    assert_eq!(desk.setting(&table, "table"), rows(30));
-    assert_eq!(desk.setting(&table, "top"), json!(4));
-    desk.press([Edit::Delete(set([&table]))]).await;
-    desk.go(Way::Undo).await;
-    assert_eq!(desk.setting(&table, "top"), json!(4));
 }
 
 #[tokio::test]
 async fn a_step_fits_the_code_that_the_nodes_have_now() {
-    let gauge = |config: &str, output: &str| {
+    let gauge = |first: &str, output: &str| {
         format!(
-            "export default {{ config: {{ {config} }}, outputs: {{ {output}: number() }}, \
-             execute: () => ({{ {output}: 1 }}) }}"
+            "export default {{ settings: {{ {first}: setting(number(), 1), kept: setting(number(), 1) }}, outputs: {{ {output}: number() }}, 
+execute: () => ({{ {output}: 1 }}) }}"
         )
     };
     let mut desk = Desk::new().await;
-    desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
+    desk.write("gauge.js", &gauge("old", "x"));
     desk.until(|desk| desk.kind("gauge").is_some()).await;
     let kind = desk.kind("gauge").unwrap();
     let id = desk.add(&kind).await;
@@ -614,38 +570,39 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
     let steps = desk.steps();
 
     let next = |desk: &Desk, kind: &str| desk.kind("gauge").is_some_and(|next| next != kind);
-    let check = |desk: &Desk, old: Value, fits: bool| {
+    let check = |desk: &Desk, fits: bool| {
         assert_eq!(desk.error, None);
-        assert_eq!(desk.setting(&id, "old"), old);
+        assert_eq!(desk.setting(&id, "old"), json!(2));
         assert_eq!(desk.setting(&id, "kept"), json!(3));
         let snapshot = &desk.worker.snapshot;
         let mut wires = snapshot.graph.connections.iter();
-        let wire = wires.find(|wire| wire.from.node == id).unwrap();
-        assert_eq!(snapshot.misfit(&wire.to).is_none(), fits);
+        assert!(wires.any(|wire| wire.from.node == id));
+        let spec = &snapshot.interfaces[&id];
+        assert_ne!(spec.covers(true, "old") && spec.covers(false, "x"), fits);
     };
-    desk.write("gauge.js", &gauge("next: 1, kept: 1", "y"));
+    desk.write("gauge.js", &gauge("next", "y"));
     desk.until(|desk| next(desk, &kind)).await;
     assert_eq!(desk.steps(), steps);
     desk.go(Way::Undo).await;
     assert_eq!(desk.changes.cards, set([&id]));
-    check(&desk, Value::Null, false);
+    check(&desk, false);
     desk.go(Way::Redo).await;
     desk.go(Way::Undo).await;
-    check(&desk, Value::Null, false);
+    check(&desk, false);
     let kind = desk.kind("gauge").unwrap();
-    desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
+    desk.write("gauge.js", &gauge("old", "x"));
     desk.until(|desk| next(desk, &kind)).await;
-    check(&desk, json!(2), true);
+    check(&desk, true);
     assert_eq!(desk.steps(), [steps[0] - 1, 1]);
 
     desk.go(Way::Redo).await;
     std::fs::remove_file(desk.folder.path().join("nodes/gauge.js")).unwrap();
     desk.until(|desk| desk.kind("gauge").is_none()).await;
     desk.go(Way::Undo).await;
-    check(&desk, json!(2), true);
-    desk.write("gauge.js", &gauge("old: 1, kept: 1", "x"));
+    check(&desk, true);
+    desk.write("gauge.js", &gauge("old", "x"));
     desk.until(|desk| desk.kind("gauge").is_some()).await;
-    check(&desk, json!(2), true);
+    check(&desk, true);
 }
 
 #[tokio::test]
@@ -772,7 +729,7 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     let root = desk.folder.path().real().unwrap();
     std::fs::create_dir(root.join(".private")).unwrap();
     let source = r#"export default {
-        name: "Page", config: { file: "" }, outputs: { file: string() },
+        name: "Page", settings: { file: setting(string(), "") }, outputs: { file: string() },
         execute: ({ config: { file } }) => ({ file }),
         display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pages", ["txt"]]] }) })],
     }"#;

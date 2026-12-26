@@ -1,18 +1,20 @@
-import { boolean, clamp, filled, gp, input, instruments, node, number, output, ui, type Port, type Vector2 } from "@gemma/core";
+import { boolean, gp, input, instruments, node, number, output, ui, type Port, type Vector2, setting, optional } from "@gemma/core";
+import { clamp, filled } from "@gemma/core/internal.ts";
 import { key } from "./transport.ts";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
 const middle = 0.2, farthest = 0.96;
 const times = ["attack", "decay", "release"] as const, names = ["attack", "decay", "sustain", "release"] as const;
+const lasting = number({ min: 0, unit: "s" });
 type Name = typeof names[number];
 type Stage = "idle" | Name;
 interface State { readonly stage: Stage; readonly level: number; readonly from?: number }
 
 const idle: State = { stage: "idle", level: 0 }, held: readonly Stage[] = ["attack", "decay", "sustain"];
-const stretch = (seconds: number) => Math.max(0, seconds) / (Math.max(0, seconds) + middle);
+const stretch = (seconds: number) => seconds / (seconds + middle);
 
-function advance({ stage, level, from = 0 }: State, on: boolean, { attack, decay, sustain, release }: Record<Name, number>, time: number): State {
-  const low = clamp(sustain), spent = (need: number) => {
+function advance({ stage, level, from = 0 }: State, on: boolean, { attack, decay, sustain: low, release }: Record<Name, number>, time: number): State {
+  const spent = (need: number) => {
     const enough = !(time < need - 1e-9);
     time -= need;
     return enough;
@@ -23,21 +25,21 @@ function advance({ stage, level, from = 0 }: State, on: boolean, { attack, decay
     else if (stage !== "release" && stage !== "idle") [stage, from] = ["release", level];
   }
   if (stage === "attack") {
-    if (!spent((1 - level) * Math.max(0, attack))) return { stage, level: 1 + time / attack };
+    if (!spent((1 - level) * attack)) return { stage, level: 1 + time / attack };
     [stage, level] = ["decay", 1];
   }
   if (stage === "decay") {
-    if (level > low && !spent((level - low) * Math.max(0, decay) / (1 - low))) return { stage, level: low - time * (1 - low) / decay };
+    if (level > low && !spent((level - low) * decay / (1 - low))) return { stage, level: low - time * (1 - low) / decay };
     stage = "sustain";
   }
   if (stage === "sustain") return { stage, level: low };
-  if (stage === "release" && from > 0 && !spent(level / from * Math.max(0, release))) return { stage, level: -time * from / release, from };
+  if (stage === "release" && from > 0 && !spent(level / from * release)) return { stage, level: -time * from / release, from };
   return idle;
 }
 
 function corners(values: Record<Name, number>): Record<"start" | Name, Vector2> {
   const [a, d, r] = times.map(name => lane * stretch(values[name])), x = [left, left + a, left + a + d];
-  const y = (n: number) => bottom - tall * n, low = y(clamp(values.sustain));
+  const y = (n: number) => bottom - tall * n, low = y(values.sustain);
   return { start: [x[0], bottom], attack: [x[1], top], decay: [x[2], low], sustain: [x[2] + plateau, low], release: [x[2] + plateau + r, bottom] };
 }
 
@@ -79,13 +81,13 @@ export default node({
   types: {} as { state: State; report: State; data: { pull: typeof times[number] } },
   remembers: true,
   everyTick: true,
-  config: { startPressed: false },
+  settings: { startPressed: setting(boolean(), false) },
   inputs: {
-    start: input(boolean(), null, "Rises when this turns on, and falls when it turns off.", { role: "optional" }),
-    attack: input(number(), 0.1, "How long it takes to rise to 1, in seconds."),
-    decay: input(number(), 0.2, "How long it takes to sink from 1 to the held level, in seconds."),
-    sustain: input(number(), 0.6, "The level it holds while Start stays on, from 0 to 1."),
-    release: input(number(), 0.5, "How long it takes to fall to 0 after Start turns off, in seconds."),
+    start: input(optional(boolean()), null, "Rises when this turns on, and falls when it turns off."),
+    attack: input(lasting, 0.1, "How long it takes to rise to 1, in seconds."),
+    decay: input(lasting, 0.2, "How long it takes to sink from 1 to the held level, in seconds."),
+    sustain: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 0.6, "The level it holds while Start stays on, from 0 to 1."),
+    release: input(lasting, 0.5, "How long it takes to fall to 0 after Start turns off, in seconds."),
   },
   outputs: { value: output(number(), "The rising and falling number, from 0 to 1.") },
   execute({ inputs: { start, ...values }, config, previous, delta, saveState, report, rest }) {
@@ -111,11 +113,11 @@ export default node({
     },
   },
   display(context) {
-    const { config, ports, report } = context, time = { format: "duration", min: 0 } as const;
+    const { config, ports, report } = context;
     return [
       ui.ports(screen(instruments.samples(context, names), ports, report), { output: "value" }),
       ui.ports(key("start", config.startPressed || ports.start.value === true, width), { input: "start" }),
-      ...names.map(name => ui.number(name, name === "sustain" ? { format: "percentage", min: 0, max: 1, span: [0, 1] } : time)),
+      ...names.map(name => ui.number(name)),
     ];
   },
 });

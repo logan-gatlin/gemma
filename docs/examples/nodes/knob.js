@@ -1,9 +1,9 @@
-import { instruments, number, output, ui } from "@gemma/core";
+import { instruments, number, output, ui, setting, string } from "@gemma/core";
 
 export default {
   name: "Knob",
   description: "Follow a knob, a key or a stick that is plugged into the computer",
-  config: { control: "" },
+  settings: { control: setting(string(), "") },
   outputs: { value: output(number(), "How far it is turned, from 0 to 1.") },
   connect({ config, watch, emit }) {
     if (!config.control) return;

@@ -21,7 +21,9 @@ export default {
   name: "Moon",
   description: "How much of the moon is lit",
   accent: "#f6ecd0",
-  inputs: { phase: input(number(), 0.12, "0 is new moon, 0.5 is full moon, 1 is new moon again.") },
+  inputs: {
+    phase: input(number({ span: [0, 1] }), 0.12, "0 is new moon, 0.5 is full moon, 1 is new too."),
+  },
   outputs: { lit: output(number(), "The part that is lit, from 0 to 1.") },
   execute({ inputs: { phase } }) {
     if (phase === null) return null;
@@ -32,7 +34,7 @@ export default {
     const phase = value === null ? null : value - Math.floor(value);
     return [
       ui.ports(ui.fixed(width, height, sky(phase)), { output: "lit" }),
-      ui.number("phase", { min: 0, max: 1, step: 0.01, span: [0, 1] }),
+      ui.number("phase", { min: 0, max: 1, step: 0.01 }),
     ];
   },
 };

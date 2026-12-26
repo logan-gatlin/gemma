@@ -202,6 +202,7 @@ pub(crate) struct Group<'a> {
 pub(crate) struct InputShapes {
     pub levels: Vec<Level>,
     pub actual: Ports,
+    pub typed: Ports,
     pub unsure: Vec<String>,
     pub single: Vec<String>,
     pub turns: BTreeMap<String, Turn>,
@@ -220,6 +221,27 @@ impl<'a> Step<'a> {
         }
     }
 
+    pub fn types(
+        &self,
+        upstream: &Interfaces,
+        unknown: impl Fn(&Endpoint) -> Option<Shape>,
+    ) -> Ports {
+        let given = |from: &Endpoint| {
+            let spec = upstream.get(&from.node);
+            spec.map_or_else(
+                || unknown(from),
+                |spec| Some(spec.outputs.get(&from.port).unwrap_or(&Shape::NULL).clone()),
+            )
+        };
+        let sources = self.sources.iter();
+        let typed = sources.filter_map(|(port, from)| Some((port.clone(), given(from)?)));
+        typed.chain(self.untyped()).collect()
+    }
+
+    fn untyped(&self) -> impl Iterator<Item = (String, Shape)> {
+        self.open.iter().map(|port| (port.clone(), Shape::Any))
+    }
+
     pub fn input_shapes(
         &self,
         interface: &Interface,
@@ -229,18 +251,13 @@ impl<'a> Step<'a> {
         let declared = &interface.inputs;
         let (mut shapes, mut turns) = (declared.clone(), BTreeMap::new());
         for (port, shape) in &mut shapes {
-            let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
+            let empty = !self.sources.contains_key(port) && !interface.holds(port);
             if empty && shape.is_open() {
                 *shape = Shape::NULL;
             }
         }
         for (port, from) in &self.sources {
-            let Some(expected) = declared.get(port) else {
-                return Err(GraphError::UnknownInput(Endpoint {
-                    node: self.node.id.clone(),
-                    port: port.clone(),
-                }));
-            };
+            let expected = &declared[port];
             let Some(spec) = upstream.get(&from.node) else {
                 if !inferring {
                     return Err(GraphError::UnknownNode(from.node.clone()));
@@ -250,12 +267,7 @@ impl<'a> Step<'a> {
                 }
                 continue;
             };
-            let Some(actual) = spec.outputs.get(&from.port) else {
-                if inferring {
-                    continue;
-                }
-                return Err(GraphError::UnknownOutput(from.clone()));
-            };
+            let actual = spec.outputs.get(&from.port).unwrap_or(&Shape::NULL);
             let actual = &spec.meant(&from.port, actual, expected);
             let untyped = *actual == Shape::NULL && !expected.is_open();
             if let Some((turn, made)) = expected.turned(actual) {
@@ -291,8 +303,12 @@ impl<'a> Step<'a> {
             }
             shapes[port] = declared[port].unknown();
         }
+        let sources = self.sources.iter();
+        let typed = sources.filter(|(_, from)| !inferring || upstream.contains_key(&from.node));
+        let typed = typed.map(|(port, _)| (port.clone(), shapes[port].clone()));
         Ok(InputShapes {
             levels,
+            typed: typed.chain(self.untyped()).collect(),
             actual: shapes,
             unsure,
             single,
@@ -408,10 +424,10 @@ pub(crate) fn extent(outputs: &Ports) -> (usize, usize) {
     }
     fn size(shape: &Shape) -> (usize, usize) {
         let (count, depth) = match shape {
-            Shape::Array { items, .. } | Shape::Optional { optional: items } => size(items),
+            Shape::Optional { optional } => size(optional),
             Shape::Record { fields, .. } | Shape::Mesh { mesh: fields } => within(fields.values()),
-            Shape::Tuple { tuple } | Shape::Union { union: tuple } => within(tuple.iter()),
-            _ => (0, 0),
+            Shape::Union { union } => within(union.iter()),
+            _ => shape.list().map_or((0, 0), |(_, items)| size(items)),
         };
         (count + 1, depth + 1)
     }

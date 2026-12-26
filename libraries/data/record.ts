@@ -1,4 +1,5 @@
-import { input, instruments, literal, memo, node, one, output, struct, ui, union, type Kind, type Vector4 } from "@gemma/core";
+import { input, instruments, literal, node, output, struct, ui, union, type Kind, type Vector4, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
+import { memo } from "@gemma/core/internal.ts";
 import { blockOf, columnsOf, entryOf } from "./formats.ts";
 
 const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
@@ -24,21 +25,19 @@ const formatOf = (value: unknown) => typeof value !== "number" ? undefined : Num
 export default node({
   name: "Record",
   types: {} as { data: { row: number } },
-  config: { fields: [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }] },
-  validate: {
-    fields(fields: Fields) {
+  settings: {
+    fields: setting(array(struct({ id: number(), name: string(), text: string() })), [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }], "", { check(fields: Fields) {
       if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
       if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
-    },
+    } }),
   },
-  inputs: ({ config }) => Object.fromEntries(config.fields.map(field => [key(field), input(one(), null, "The value to keep under this name.", { role: "optional" })])),
-  outputs({ config: { fields }, shapes, connected }) {
-    const typeOf = ({ port, title, type }: ReturnType<typeof typed>[number]): [string, Kind] => [title, connected.includes(port) ? union(shapes[port], literal(null)) : type];
-    return { record: output(struct(Object.fromEntries(typed(fields).map(typeOf))), "All names and values together.") };
-  },
-  labels({ config: { fields } }) {
-    const titles = titlesOf(fields);
-    return { inputs: Object.fromEntries(fields.map((field, i) => [key(field), titles[i]])) };
+  inputs: ({ fields }) => Object.fromEntries(fields.map((field, i) => [key(field), input(optional(any()), null, "The value to keep under this name.", { label: titlesOf(fields)[i] })])),
+  outputs({ fields }) {
+    const kinds = typed(fields).map(({ port, title, type }): [string, Kind] => {
+      const given = typeOf(port);
+      return [title, given ? union(given, literal(null)) : type];
+    });
+    return { record: output(struct(Object.fromEntries(kinds)), "All names and values together.") };
   },
   execute({ config: { fields }, inputs, connected }) {
     const record: Record<string, unknown> = {}, wired = wiredTo(connected);

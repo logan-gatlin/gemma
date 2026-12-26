@@ -1,4 +1,5 @@
-import { boolean, gp, input, instruments, node, output, transform, transforms, ui, union, vector, vectors, type Numbers, type Tools, type Transform, type Vector2 } from "@gemma/core";
+import { boolean, gp, input, instruments, node, output, transform, transforms, ui, union, vector, type Numbers, type Tools, type Transform, type Vector2, typeOf } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { depths, finite, spread } from "./placing.ts";
 import { scope, type Mechanism } from "./scope.ts";
 import { coordinates, whole, windowHeight } from "./table.ts";
@@ -54,6 +55,8 @@ const pane = 272;
 const glass = (paint: (p: Tools) => void) => ui.fixed(pane, windowHeight, instruments.face(pane, windowHeight, paint));
 const parts = ["position", "rotation", "scale"] as const;
 
+const either = union(transform(2), transform(3)), follows = boolean({ names: ["Stays", "Follows"] });
+
 export default node({
   name: "Parent",
   description: "Hold one transform by another and choose what it follows",
@@ -63,14 +66,14 @@ export default node({
     <rect x="2" y="2" width="8" height="8" rx="1.5"/><rect x="11" y="11" width="5" height="5" rx="1"/><path d="M6 10v3.5h5"/>
   </svg>`,
   inputs: {
-    parent: input(union(transform(2), transform(3)), null, "The transform that leads."),
-    child: input(union(transform(2), transform(3)), null, "The transform that is carried along."),
-    position: input(boolean(), true, "Whether the child moves along."),
-    rotation: input(boolean(), true, "Whether the child turns along."),
-    scale: input(boolean(), true, "Whether the child grows along."),
+    parent: input(either, null, "The transform that leads."),
+    child: input(either, null, "The transform that is carried along."),
+    position: input(follows, true, "Whether the child moves along."),
+    rotation: input(follows, true, "Whether the child turns along."),
+    scale: input(follows, true, "Whether the child grows along."),
   },
-  outputs({ shapes, connected }) {
-    const wired = (["parent", "child"] as const).filter(key => connected.includes(key)), [a, b = [2]] = (wired.length ? wired : ["parent"] as const).map(key => depths(shapes[key]));
+  outputs() {
+    const wired = ["parent", "child"].flatMap(key => typeOf(key) ?? []), [a, b = [2]] = (wired.length ? wired : [either]).map(depths);
     const all = [...new Set(a.flatMap(m => b.map(n => n > m ? n : m)))];
     return {
       transform: output(spread(all, n => transform(n)), "Where the child ends up, how it is turned and how large it is."),
@@ -97,8 +100,7 @@ export default node({
         ui.ports(glass(p => whole(p, 0, held, solid)), { output: "transform" }),
         ui.ports(glass(p => coordinates(p, 0, held?.origin, solid ? 3 : 2)), { output: "position" }),
       ]),
-      ui.column(parts.map(key =>
-        ui.select(key, { labels: ["Stays", "Follows"] })), { gap: "tight" }),
+      ui.column(parts.map(key => ui.select(key)), { gap: "tight" }),
     ];
   },
 });

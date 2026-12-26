@@ -1,5 +1,5 @@
 export default {
-  display: [
+  display: () => [
     ui.field(gp.div().style({
       display: "Flex",
       flex_wrap: "Wrap",

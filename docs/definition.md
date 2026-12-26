@@ -58,14 +58,9 @@ The color of the sign, written as `"#ffb45f"`.
 | --- | --- | --- |
 | `name`, `description`, `tags` | how the node is called and found | above |
 | `icon`, `accent` | its sign and its color | above |
-| `inputs` | the ports on the left, or a function that gives them | [Ports and cables](ports.md#input-kind-value-words-role) |
+| `inputs` | the ports on the left, or a function that gives them | [Ports and cables](ports.md#input-type-value-words-label-check) |
 | `outputs` | the ports on the right, or a function that gives them | [Ports and cables](ports.md#output-kind-words) |
-| `labels` | other words for ports and for the title | [Ports in any number](many-ports.md#labels) |
-| `when` | when a port or a setting is of use | [Ports in any number](many-ports.md#when) |
-| `config` | the settings and their first values | [Settings](settings.md) |
-| `validate` | what a setting may be | [Settings](settings.md#validate) |
-| `settingsFor` | the settings with which it gives a certain value | [Settings](settings.md#settingsfor) |
-| `view` | the settings that change only the look of the face | [Settings](settings.md#view) |
+| `settings` | the values that belong to the node, or a function that gives them | [Settings](settings.md) |
 | `execute` | the work | [Execute](execute.md) |
 | `remembers` | whether it knows its last run | [Memory](memory.md) |
 | `everyTick` | whether it runs on every tick | [Memory](memory.md#everytick) |

@@ -18,7 +18,7 @@ fn close(a: Vec3, b: Vec3, tolerance: f64) {
 
 const TOOLS: &str = r#"
     import * as d from "ROOT/libraries/graphics/index.ts";
-    import { transforms } from "@gemma/core";
+    import { any, transforms } from "@gemma/core";
     import { surfacePoints } from "ROOT/libraries/scene/surface.ts";
     import { surfaceOf } from "ROOT/libraries/scene/primitives.ts";
     import pinned from "PINNED";

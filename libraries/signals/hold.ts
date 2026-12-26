@@ -1,4 +1,4 @@
-import { any, boolean, gp, input, instruments, node, output, ui, type Port } from "@gemma/core";
+import { any, boolean, gp, input, instruments, node, output, ui, type Port, union, array, typeOf } from "@gemma/core";
 
 const width = 212, height = 128, feed = 17, valve = feed + instruments.jack, kept = 108, middle = width / 2, bore = 25;
 
@@ -35,10 +35,10 @@ export default node({
   tags: ["capture", "latch", "sample", "freeze", "pause"],
   remembers: true,
   inputs: {
-    value: input(any(), null, "The value to follow and keep."),
+    value: input(union(any(), array(any())), null, "The value to follow and keep."),
     open: input(boolean(), false, "Follows the value while this is on, and keeps the last one while it is off."),
   },
-  outputs: ({ shapes }) => ({ value: output(shapes.value, "The live value while open, else the last one.") }),
+  outputs: () => ({ value: output(typeOf("value"), "The live value while open, else the last one.") }),
   execute: ({ inputs: { value, open }, previous }) => ({ value: open ? value : previous?.outputs.value ?? null }),
   display(context) {
     const driven = context.ports.open.connected, face = pipe(context, instruments.sample(context, "open") === true, driven);

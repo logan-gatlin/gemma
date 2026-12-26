@@ -1,6 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
-import { fileFault, type Numbers, type Vector2 } from "@gemma/core";
+import type { Numbers, Vector2 } from "@gemma/core";
+import { fileFault } from "@gemma/core/internal.ts";
 
 const idle = 10_000, columns = 190, lanes = 4;
 type Lanes = readonly Vector2[];

@@ -1,4 +1,5 @@
-import { gp, instruments, readBuffer, ui, vectors, type Face, type Hand, type Mesh, type Numbers, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, readBuffer, ui, type Face, type Hand, type Mesh, type Numbers, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { vectors } from "@gemma/core/internal.ts";
 import { behind, counts, orbit, scaleBar, shade } from "./orbit.ts";
 import { surfacePoints } from "./surface.ts";
 

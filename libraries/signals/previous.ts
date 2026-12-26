@@ -1,4 +1,4 @@
-import { any, input, instruments, node, output, ui, type Port } from "@gemma/core";
+import { any, input, instruments, node, output, ui, type Port, union, array, typeOf } from "@gemma/core";
 
 const width = 212, height = 54, y = height / 2;
 
@@ -23,8 +23,8 @@ export default node({
   name: "Previous", description: "The value from before the last change",
   tags: ["last", "before", "earlier", "old", "past", "history", "delta", "memory", "change", "difference", "moment ago"],
   remembers: true,
-  inputs: { value: input(any(), null, "The value to watch.") },
-  outputs: ({ shapes }) => ({ previous: output(shapes.value, "What the value was before its last change.") }),
+  inputs: { value: input(union(any(), array(any())), null, "The value to watch.") },
+  outputs: () => ({ previous: output(typeOf("value"), "What the value was before its last change.") }),
   execute({ previous, changed }) {
     return { previous: (changed("value") ? previous?.inputs.value : previous?.outputs.previous) ?? null };
   },

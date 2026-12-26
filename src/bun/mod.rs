@@ -233,23 +233,7 @@ pub(crate) enum Response {
 pub(crate) struct PlanStep {
     pub id: String,
     pub kind: String,
-    pub json: Arc<Vec<u8>>,
-    pub look: Vec<u8>,
-}
-
-impl PlanStep {
-    pub fn write(&self, whole: bool, bytes: &mut Vec<u8>) {
-        bytes.extend(b"{\"look\":");
-        bytes.extend(&self.look);
-        bytes.push(b',');
-        if whole {
-            bytes.extend(&self.json[1..]);
-        } else {
-            bytes.extend(b"\"id\":");
-            serde_json::to_writer(&mut *bytes, &self.id).expect("plan entry");
-            bytes.push(b'}');
-        }
-    }
+    pub json: Vec<u8>,
 }
 
 #[derive(Default)]
@@ -268,39 +252,11 @@ impl Plan {
         let steps = steps
             .into_iter()
             .map(|step| match old.get(step.id.as_str()) {
-                Some(same) if same.json == step.json => {
-                    if same.look == step.look {
-                        return Arc::clone(same);
-                    }
-                    Arc::new(PlanStep {
-                        id: step.id.clone(),
-                        kind: step.kind.clone(),
-                        json: same.json.clone(),
-                        look: step.look.clone(),
-                    })
-                }
+                Some(same) if same.json == step.json => Arc::clone(same),
                 _ => step,
             })
             .collect();
         Self { steps, hz }
-    }
-
-    fn with_look(&self, id: &str, look: &[u8]) -> Self {
-        let steps = self.steps.iter().map(|step| {
-            if step.id != id {
-                return step.clone();
-            }
-            Arc::new(PlanStep {
-                id: step.id.clone(),
-                kind: step.kind.clone(),
-                json: step.json.clone(),
-                look: look.to_vec(),
-            })
-        });
-        Self {
-            steps: steps.collect(),
-            hz: self.hz,
-        }
     }
 
     fn has(&self, step: &Arc<PlanStep>) -> bool {
@@ -343,8 +299,7 @@ impl Plan {
             if !std::mem::take(&mut first) {
                 bytes.push(b',');
             }
-            let whole = old.is_none_or(|old| !Arc::ptr_eq(&old.json, &step.json));
-            step.write(whole, &mut bytes);
+            bytes.extend(&step.json);
         }
         bytes.extend(format!("],{}]\n", self.hz).bytes());
         bytes
@@ -748,18 +703,6 @@ impl Bun {
         self.samples.forget(&plan, previous.as_deref());
         self.disabled.keep(&plan);
         self.plan = Some((operation, Arc::new(plan)));
-        Ok(())
-    }
-
-    pub fn look(&mut self, id: &str, look: &Value) -> Result<(), String> {
-        let Some(("live", plan)) = &self.plan else {
-            return Err("No live plan".into());
-        };
-        let bytes = serde_json::to_vec(look).map_err(|error| error.to_string())?;
-        let next = Arc::new(plan.with_look(id, &bytes));
-        self.request(&json!(["look", id, look]))?;
-        self.disabled.keep(&next);
-        self.plan = Some(("live", next));
         Ok(())
     }
 

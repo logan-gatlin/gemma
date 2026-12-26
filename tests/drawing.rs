@@ -924,7 +924,7 @@ async fn what_a_layer_leaves_out_has_its_usual_value() {
 const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.ts';
     const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
     export default {
-        config: { open: false }, outputs: { path: path() },
+        settings: { open: setting(boolean(), false) }, outputs: { path: path() },
         execute: ({ config: { open } }) => ({ path: polyline(open ? box.slice(0, 2) : box, !open) }),
     };";
 
@@ -975,8 +975,11 @@ impl Board {
 }
 
 fn pair(times: Option<usize>) -> Value {
-    let pair = json!({"length":2,"items":"number","vector":true});
-    times.map_or(pair.clone(), |length| json!({"length":length,"items":pair}))
+    let pair = json!({"type":"vector","length":2,"items":{"type":"number"}});
+    times.map_or(
+        pair.clone(),
+        |length| json!({"type":"array","length":length,"items":pair}),
+    )
 }
 
 const STILL: [f64; 2] = [0., 0.];
@@ -1295,11 +1298,11 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
 fn a_node_of_another_library_shows_a_path_on_the_board() {
     let (_folder, mut engine) = project();
     let source = r##"
-        import { ui } from "@gemma/core";
+        import { ui, setting, number } from "@gemma/core";
         import { ellipse, path } from "@gemma/graphics";
         import { board, outline, view } from "@gemma/graphics/board.ts";
         export default {
-            config: { square: 50 },
+            settings: { square: setting(number(), 50) },
             outputs: { path: path() },
             execute: () => ({ path: ellipse({ width: 100, height: 100 }) }),
             display({ config, outputs }) {

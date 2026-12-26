@@ -1,11 +1,10 @@
-import { choice, input, instruments, node, number, ui } from "@gemma/core";
-import { channelField, channelInput, chosen, nearest, onChannel, towards } from "./learn.ts";
+import { choice, input, instruments, node, number, ui, setting, string } from "@gemma/core";
+import { channelField, channelInput, chosen, onChannel, towards } from "./learn.ts";
 
-const knobs = { min: 0, max: 127 };
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
-function part(kind: string, knob: number | null, channel: number | null) {
+function part(kind: string, knob: number | null | undefined, channel: number | null) {
   if (kind !== "Knob") return onChannel(kind, channel);
-  return knob === null ? null : onChannel(`Knob ${nearest(knob, knobs)}`, channel);
+  return knob == null ? null : onChannel(`Knob ${Math.round(knob)}`, channel);
 }
 
 export default node({
@@ -16,14 +15,12 @@ export default node({
   name: "Control Out", description: "Turn a knob of a synthesizer or another program",
   tags: ["cc", "midi", "pitch bend", "controller", "fader", "aftertouch", "synth", "send", "automation", "output"],
   drives: true,
-  config: { device: "", kind: "Knob" },
-  validate: { kind: choice(...kinds) },
-  inputs: {
-    value: input(number(), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
-    number: input(number(), 1, "Which knob to turn, by its MIDI number."),
+  settings: { device: setting(string(), ""), kind: setting(choice(...kinds), "Knob") },
+  inputs: ({ kind }) => ({
+    value: input(number({ min: kind === "Pitch bend" ? -1 : 0, max: 1, unit: "%" }), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
+    ...kind === "Knob" && { number: input(number({ min: 0, max: 127, step: 1 }), 1, "Which knob to turn, by its MIDI number.") },
     channel: channelInput,
-  },
-  when: { number: ({ config }) => config.kind === "Knob" },
+  }),
   outputs: {},
   execute({ inputs: { value, number: knob, channel }, config: { device, kind }, drive }) {
     const to = part(kind, knob, channel);
@@ -32,11 +29,10 @@ export default node({
   },
   display(context) {
     const { device, kind } = context.config, { number: knob, channel } = instruments.samples(context, ["number", "channel"]);
-    const min = kind === "Pitch bend" ? -1 : 0;
     return [
-      ui.ports(instruments.encoder(context, "value", { min, max: 1, format: "percentage" }), { input: "value" }),
-      ui.select("kind", { options: kinds, labels: short }),
-      ui.number("number", { format: "integer", ...knobs }),
+      ui.ports(instruments.encoder(context, "value"), { input: "value" }),
+      ui.select("kind", { labels: short }),
+      ui.number("number"),
       channelField(),
       chosen(device, "midi", part(kind, knob, channel)),
     ];

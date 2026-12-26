@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node, node_file, wire, wired};
+use crate::common::{graphics, library_node, node_file, refused, wire, wired};
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, MediaBuffer, Values};
@@ -33,7 +33,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
     let source = format!(
         r#"import {{ path }} from "{ROOT}/libraries/graphics/index.ts";
         export default {{
-            config: {{ value: null }}, outputs: {{ value: path() }},
+            settings: {{ value: setting(any()) }}, outputs: {{ value: path() }},
             execute: ({{ config: {{ value }} }}) => ({{ value }}),
         }};"#
     );
@@ -901,7 +901,8 @@ fn refuses(bench: &mut Bench, inputs: &Value, large: &[(Value, &str)], wrong: &[
         assert!(error.contains(message), "{error}");
     }
     for config in wrong {
-        assert!(bench.result(json!({}), config.clone()).is_err(), "{config}");
+        let said = refused(&mut bench.engine, bench.kind, config);
+        assert_ne!(said, "", "{config}");
     }
 }
 
@@ -1217,9 +1218,9 @@ async fn the_face_of_a_tube_draws_whatever_arrives() {
     draws_whatever_arrives("sweep", code, [[32., 24.], [0., 0.], [-90., -90.]]).await;
 }
 
-const PARTS: &str = "import { readBuffer } from '@gemma/core';
+const PARTS: &str = "import { readBuffer, any, string } from '@gemma/core';
 export default {
-    inputs: { objects: any() }, outputs: { text: string() },
+    inputs: { objects: union(any(), array(any())) }, outputs: { text: string() },
     execute: ({ inputs: { objects } }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
         const read = key => geometry.mesh[key] ? [...readBuffer(geometry, key)] : null;
         const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
@@ -1468,7 +1469,7 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
 import {{ rigShape }} from '{ROOT}/libraries/scene/rig.ts';
 import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.ts';
 const thing = struct({{ name: string(), ...objectShape.fields, rig: optional(rigShape) }}, 'object');
-export default {{ config: {{ file: '' }}, outputs: {{ objects: array(thing) }},
+export default {{ settings: {{ file: setting(string(), '') }}, outputs: {{ objects: array(thing) }},
     async execute({{ config: {{ file }}, signal, watchFile }}) {{ return {{ objects: (await readModel(file, signal, watchFile)).objects }}; }} }}"
     );
     engine.register("things", things).await.unwrap();

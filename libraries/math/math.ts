@@ -1,4 +1,5 @@
-import { choice, createSound, gp, input, instruments, keysOf, literal, node, output, ui, union, type Off, type Sound, type Table, type Tools } from "@gemma/core";
+import { choice, createSound, gp, input, instruments, node, output, ui, type Off, type Sound, type Table, type Tools, setting, optional } from "@gemma/core";
+import { keysOf } from "@gemma/core/internal.ts";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
 
 interface Operation { readonly print: string; readonly sign?: string; readonly of: (a: number, b: number) => number; readonly fault?: (a: number, b: number) => string | false }
@@ -110,17 +111,15 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M5 2.2v5.6M2.2 5h5.6M10.6 5h5.2M3 11l4 4M7 11l-4 4M10.6 13h5.2M13.2 10.2v.1M13.2 15.7v.1"/>
   </svg>`,
-  inputs: {
+  settings: { op: setting(choice(...names), "Add") },
+  inputs: ({ op }) => ({
     a: input(either, null, "The first number or sound."),
-    b: input(union(either, literal(null)), null, "The second number or sound; without it, A goes through unchanged.", { role: "override" }),
-  },
-  config: { op: "Add" },
-  validate: { op: choice(...names) },
-  when: { b: ({ config }) => !unary(config.op) },
-  outputs: facts => ({ result: output(kindOf(facts, ["a", "b"]), "What comes out of the calculation.") }),
-  execute: ({ inputs: { a, b }, config: { op }, connected }) => ({ result: b !== null || unary(op) || connected.includes("b") ? calculate(op, a, b) : a }),
+    ...!unary(op) && { b: input(optional(either), null, "The second number or sound; without it, A goes through unchanged.") },
+  }),
+  outputs: () => ({ result: output(kindOf(["a", "b"]), "What comes out of the calculation.") }),
+  execute: ({ inputs: { a, b }, config: { op } }) => ({ result: b === undefined && !unary(op) ? a : calculate(op, a, b ?? null) }),
   display(context) {
-    const { ports, config: { op } } = context, { print, sign = print, of }: Operation = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
+    const { ports, config: { op } } = context, { print, sign = print, of }: Operation = operations[op], a = ports.a.value, b = instruments.sample(context, "b") ?? null, alone = unary(op);
     const result = context.outputs.result, wave = (value: Either | null) => isSound(value) ? instruments.ripple(value) : () => value ?? 0, x = wave(a), y = wave(b);
     const keys = (label: string, group: Table<Operation>) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
     return [

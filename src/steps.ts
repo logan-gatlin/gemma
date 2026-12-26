@@ -1,5 +1,5 @@
-import type { Kind, Role, Sound, Table, Trace } from "../libraries/core/index.ts";
-import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Passing, Plan, Regard, Results, Sample, Shared, Source, Step, Timeout, Values, Wire } from "./types.ts";
+import type { Kind, Sound, Table, Trace } from "../libraries/core/index.ts";
+import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Passing, Plan, Results, Sample, Shared, Source, Step, Timeout, Values, Wire } from "./types.ts";
 
 interface Contexts { new (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft): object }
 interface Runner { readonly def: Instance; readonly Context: Contexts; readonly stands?: Step["stands"] }
@@ -9,8 +9,8 @@ interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; reado
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
-    core: { mustMatch }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
-    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
+    core: { any, array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, wait, definitions, declared, barred,
+    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, common, valued, limited, reading, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
@@ -171,7 +171,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   const RAW = Symbol("inputs"), PAST = Symbol("previous"), DRAFT = Symbol("draft");
   interface Able { readonly [RAW]: Results; readonly [PAST]: Memory | null; readonly [DRAFT]: Draft; readonly names: Table<readonly string[]>; readonly tick: number; readonly simulationHz: number }
   const unseen = () => {};
-  const namesOf = (variadic: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(variadic).map(([key, { members }]) => [key, [...members]])));
+  const namesOf = (groups: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(groups).map(([key, { members }]) => [key, [...members]])));
   const under = (values: Results, key: string, names: Table<readonly string[]>) => Object.hasOwn(names, key) ? Object.entries(values).filter(([name]) => memberOf(key)(name)) : values[key];
   const abilities = {
     every: {
@@ -328,12 +328,12 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function opener(specs: Table<Kind>, names: Table<readonly string[]>): (values: Results) => Results {
     const long = new Set(longPorts(specs)), groups = Object.keys(names).filter(key => !names[key].length || names[key].some(name => long.has(name)));
-    const keys = [...long.difference(new Set(Object.values(names).flat())), ...groups], kindOf = (key: string) => specs[names[key][0]] ?? "any" as Kind;
+    const keys = [...long.difference(new Set(Object.values(names).flat())), ...groups], kindOf = (key: string) => specs[names[key][0]] ?? any();
     if (!keys.length) return values => values;
     return values => lists.view(values, (value, key) => groups.includes(key) ? (value as readonly unknown[]).map(item => hand(kindOf(key), item)) : hand(specs[key], value), keys, key => !tabled(specs[key]));
   }
 
-  function contextOf(def: Instance, config: Config, shapes: Table<Kind>, wants: Table<Kind>, gives: Table<Kind>): Contexts {
+  function contextOf(def: Instance, config: Config, wants: Table<Kind>, gives: Table<Kind>): Contexts {
     const { remembers, names } = def, groups = Object.keys(names), long = longPorts(wants).length > 0 || groups.length > 0 || remembers && longPorts(gives).length > 0;
     const bundle = bundler(names), open = opener(wants, names), give = opener(gives, {}), take = (values: Results) => open(bundle(values));
     const taught = (values: Results) => open(bundler(Object.fromEntries(groups.map(key => [key, Object.keys(values).filter(memberOf(key))])))(values));
@@ -345,12 +345,12 @@ export default (api: Shared & Values & Kinds & Media) => {
       draft.inputs = inputs;
       draft.last = previous;
     }
-    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, names, shapes: freezeTree(bundle(shapes)), connected: def.connected })), def);
+    Context.prototype = able(Object.create(lacking(def), Object.getOwnPropertyDescriptors({ config, names, connected: def.connected })), def);
     return Context as unknown as Contexts;
   }
 
-  function swiftOf(def: Instance, config: Config, shapes: Table<Kind>) {
-    const { names } = def, less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, names, shapes: freezeTree(bundler(names)(shapes)), connected: def.connected })), def);
+  function swiftOf(def: Instance, config: Config) {
+    const less = lacking(def), base = able(Object.create(less, Object.getOwnPropertyDescriptors({ config, names: def.names, connected: def.connected })), def);
     return (clock: Clock | null, draft: Draft) => {
       const context: Results = Object.create(base, { [DRAFT]: { value: draft } }), given: Record<string, unknown> = Object.create(less);
       given.inputs = null;
@@ -361,9 +361,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     };
   }
 
-  function standing({ remembers, connected, names }: Instance, roles: Table<Role>): NonNullable<Step["stands"]> {
-    const needs = (name: string) => connected.includes(name) || !roles[name], bare = Object.keys(names).some(key => !names[key].length && !roles[key]);
-    return (value, { inputs = {}, last, state }) => value === null && (bare || Object.keys(inputs).some(name => inputs[name] === null && needs(name))) &&
+  function standing({ remembers }: Instance): NonNullable<Step["stands"]> {
+    return (value, { inputs = {}, last, state }) => value === null && Object.values(inputs).includes(null) &&
       (!remembers || !!last && sameValue(last.inputs, inputs) && sameValue(last.state, state));
   }
 
@@ -408,24 +407,15 @@ export default (api: Shared & Values & Kinds & Media) => {
       const [name] = step.wires[i], turn = step.turns[name];
       let value = turn ? lists.turn(turn, raw[i]) : raw[i];
       if (value !== null && step.single.has(name)) value = lists.sole(value);
+      value = limited(step.limits[name], value);
       values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
         : items.mend(step, name, value, refused);
     }
     return Object.freeze(values);
   }
 
-  function settingsOf(def: Def, config: Config, look?: Config) {
-    return def.view.length ? Object.freeze({ ...config, ...def.sees({ ...def.look, ...look }) }) : config;
-  }
-
-  function regard(step: Step, look?: Config) {
-    step.settings = settingsOf(step.def, step.config, look);
-    step.layout = undefined;
-    if (step.displayTimeout) retry(step, "displayTimeout");
-    return step;
-  }
-
-  function buildPlan(order: readonly string[], changed: readonly (Entry | Regard)[], previous?: { readonly plan: Plan }) {
+  let serial = 0;
+  function buildPlan(order: readonly string[], changed: readonly Entry[], previous?: { readonly plan: Plan }, heard?: (setting: string) => void) {
     const entries = new Map(changed.map(entry => [entry.id, entry]));
     const plan: Plan = new Map();
     for (const id of order) {
@@ -435,21 +425,24 @@ export default (api: Shared & Values & Kinds & Media) => {
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
       }
-      if (!entry.kind) {
-        plan.set(id, regard(old ?? fail(id, "missing plan entry"), entry.look));
-        continue;
-      }
-      const { kind, sources, actual: shapes, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], ring = false, interface: spec } = entry;
-      const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
-      const def: Instance = { ...definitions.get(kind) ?? fail(kind, "unknown node kind"), names: namesOf(variadic), connected: Object.freeze(Object.keys(sources)) };
+      const { kind, sources, actual: shapes, typed, held = [], unsure = [], single = [], turns = {}, spread = [], doors = [], ring = false, interface: spec } = entry;
+      const { config, groups, labels, words, refused, ...ports } = spec, connected = Object.freeze(Object.keys(sources)), inputs = mapRecord(spec.inputs, "inputs", common), outputs = mapRecord(spec.outputs, "outputs", common);
+      const known = definitions.get(kind) ?? fail(kind, "unknown node kind"), { slots: own, values, judge, facts: { types, def: { names } } } = declared(known, config, [...connected, ...Object.keys(inputs)], typed);
+      const def: Instance = { ...known, names, connected };
       const bindings = Object.keys(inputs).map((name): readonly [string, Source | null] => [
         name,
         Object.hasOwn(sources, name) ? sources[name] : null,
       ]);
-      shut(config, def.hidden);
-      freezeTree(shapes);
-      const stands = def.everyTick ? standing(def, spec.roles ?? {}) : undefined;
-      const self: Runner = { def, Context: contextOf(def, config, shapes, inputs, outputs), stands };
+      freezeTree([shapes, config]);
+      const slots = mapRecord(own, "inputs", slot => ({ ...slot, kind: common(slot.kind) }));
+      const limits = Object.fromEntries(connected.map(name => [name, common(spread.filter(ports => ports.includes(name)).reduce<Kind>(kind => array(kind), slots[name].kind))]));
+      const structure = JSON.stringify([kind, sources, held, ring, ports, Object.keys(values), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
+      const reusable = old?.structure === structure && (old.timeout || def.connect ? sameValue(old.values, values) : old.media.reads.fits(values)) ? old : undefined, media = reusable?.media ?? {
+        reads: reading(values, heard), timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined,
+      };
+      media.reads.follow(values);
+      const stands = def.everyTick ? standing(def) : undefined;
+      const self: Runner = { def, Context: contextOf(def, media.reads.config, inputs, outputs), stands };
       const holds = def.background ? [] : def.remembers ? Object.keys(outputs) : held;
       function run(values: Results, clock: Clock | null, previous: Memory | null, draft: Draft) {
         const result = runNode(self, values, outputs, clock, previous, draft);
@@ -459,10 +452,9 @@ export default (api: Shared & Values & Kinds & Media) => {
       }
 
       const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds.length && !def.everyTick && !def.remembers;
-      const signature = JSON.stringify([kind, sources, held, ring, spec, shapes, spread, single, turns]);
-      const reusable = old?.signature === signature ? old : undefined;
-      const settings = settingsOf(def, config, entry.look);
-      const locals = freezeTree(spec.locals ?? {});
+      const signature = entry.signature ?? reusable?.signature ?? String(++serial), same = !!reusable && sameValue(reusable.config, config);
+      const free = (name: string, value: unknown = null) => value === null && slots[name].free ? undefined : value, shown = ([name]: readonly [string, unknown]) => ![...spec.unused ?? [], ...spec.stray ?? []].includes(name);
+      const locals = Object.freeze(Object.fromEntries(Object.entries(spec.locals ?? {}).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
       const wired = new Set(def.connected);
       const step: Step = {
         id, kind,
@@ -472,39 +464,46 @@ export default (api: Shared & Values & Kinds & Media) => {
         spread,
         doors,
         wants: inputs,
-        labels: spec.labels.inputs,
+        labels: labels.inputs,
         roles: spec.roles ?? {},
         bindings,
         wires: bindings.filter((binding): binding is Wire => !!binding[1]),
-        fixed: localValues(Object.fromEntries(bindings.map(([name]) => [name, null])), locals, wired),
+        fixed: localValues(Object.fromEntries(bindings.filter(shown).map(([name]) => [name, wired.has(name) ? null : free(name)])), locals, wired),
         def,
         swift: calm && spread.length === 1 &&
-          !(def.remembers && (Object.keys(variadic).length || longPorts(inputs).some(name => !spread[0].includes(name)))) && swiftOf(def, config, shapes),
+          !(def.remembers && (Object.keys(groups).length || longPorts(inputs).some(name => !spread[0].includes(name)))) && swiftOf(def, media.reads.config),
         alone: stateless ? run : undefined,
         locals,
+        fields: new Set(Object.keys(spec.locals ?? {})),
         wired,
         parts: new Set(spread.flat()),
         unsure: new Set(unsure),
         single: new Set(single),
-        turns,
+        turns: Object.assign(Object.create(null), turns),
         seen: Object.create(null),
         run,
         stands,
+        structure,
         signature,
         sink: Object.keys(outputs).length === 0 && !def.window || def.saves,
-        layout: reusable && sameValue(reusable.settings, settings) && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
+        layout: same && sameValue(reusable.doors, doors) ? reusable.layout : undefined,
         clockTick: reusable?.clockTick,
         timeout: reusable?.timeout,
         displayTimeout: reusable?.displayTimeout,
         past: reusable?.past,
-        media: reusable?.media ?? { timed: false, last: null, look: def.preview === old?.def.preview ? old?.media.look : undefined, verdicts: old?.media.verdicts },
-        variadic,
+        media,
+        groups,
         config,
-        settings,
+        values,
+        slots,
+        limits,
+        types,
+        judge,
         shapes,
         outputs,
-        entry,
+        entry: { ...entry, signature },
       };
+      if (step.displayTimeout && !same) retry(step, "displayTimeout");
       if (spread.length) step.run = items.spread(step, step.run);
       plan.set(id, step);
     }
@@ -545,7 +544,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ proofs, weaver, lists, rowsOf, empties, mustMatch, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
+  const items = make.items({ proofs, weaver, lists, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
@@ -616,7 +615,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         tick, timed: clocks.leave() || !!draft.timed, due: draft.due, tracePoints, traced: items.picks, told: draft.told, recorded: draft.recorded, played: draft.played, driven: draft.driven, drawn: draft.drawn, rest: draft.rest,
           ...step.def.answers && { came: old?.came, rows: spread ? items.rows(step, inputs) : [inputs] },
         previous: step.def.remembers || spread
-          ? Object.freeze({ inputs: taken, outputs: value, config: step.config, state: draft.state }) : null,
+          ? Object.freeze({ inputs: taken, outputs: value, config: step.values, state: draft.state }) : null,
       };
     } catch (error) {
       if (strict && !isLate(error)) throw strictly(step, error);
@@ -639,6 +638,6 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   return {
     carry, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
-    resolveValues, regard, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
+    resolveValues, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
   };
 };

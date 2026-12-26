@@ -2,10 +2,10 @@ function goods() {
   const card = "#fbfaf4", print = "#23211c", shade = "#0b1013";
   interface Manner { readonly digits?: number; readonly bare?: boolean; readonly letters?: number; readonly whole?: number; readonly shape?: Kind }
   type Told = Partial<Picture & Sound & { readonly mesh: unknown }> | null | undefined;
-  const colored = (shape?: Kind) => shape !== undefined && core().members(shape).some(({ name }) => name === "color");
+  const colored = (shape?: Kind) => members(shape).some(({ name }) => name === "color");
   const isColor = (value: unknown, shape?: Kind): value is Color => Array.isArray(value) && colored(shape);
   const drawn = (value: unknown): value is Picture => !!(value as Told)?.texture;
-  const broken = (value: unknown) => drawn(value) && core().mediaError(value) !== null;
+  const broken = (value: unknown) => drawn(value) && media().mediaError(value) !== null;
   const pictured = (value: unknown): value is Picture => drawn(value) && !broken(value);
   const isVector = (value: unknown): value is Numbers => Array.isArray(value) && value.length > 1 && value.length < 5 && value.every(Number.isFinite);
   const widths: readonly (readonly [RegExp, number])[] = [[/[ .,:;!'`ijlJ()[\]-]/, 0.34], [/[frtI{}/\\_?"°]/, 0.48], [/[\d+=<>$~^]/, 0.58], [/[mwMW@%]|[^\0-\u10ff]/, 0.98], [/[A-Z&]/, 0.76]];
@@ -27,9 +27,9 @@ function goods() {
     return bare ? text.replace(/^(-?)0\./, "$1.") : text;
   }
 
-  function thing(value: object, shape = core().any()) {
+  function thing(value: object, shape?: Kind) {
     const { texture, mesh, sound } = value as NonNullable<Told>, holds = ({ fields }: Kind) => fields && Object.keys(fields).every(key => fields[key].optional || Object.hasOwn(value, key));
-    const name = texture ? "image" : mesh ? "mesh" : sound ? "sound" : core().members(shape).find(holds)?.name ?? "value";
+    const name = texture ? "image" : mesh ? "mesh" : sound ? "sound" : members(shape).find(holds)?.name ?? "value";
     return name[0].toUpperCase() + name.slice(1);
   }
 
@@ -42,7 +42,7 @@ function goods() {
   }
   function lead(value: unknown, shape?: Kind): { readonly value: unknown; readonly shape?: Kind } {
     if (!value || typeof value !== "object" || Array.isArray(value) || broken(value) || thing(value, shape) !== "Value" || textIn(value)) return { value, shape };
-    const { fields = {} } = core().members(shape ?? core().any()).find(({ fields }) => fields) ?? {}, kind = (key: string) => fields[key]?.optional ?? fields[key];
+    const { fields = {} } = members(shape).find(({ fields }) => fields) ?? {}, kind = (key: string) => fields[key]?.optional ?? fields[key];
     const found = Object.entries(value).find(([key, part]) => part && (isColor(part, kind(key)) || pictured(part) || heard(part)));
     return found ? { value: found[1], shape: kind(found[0]) } : { value, shape };
   }
@@ -66,7 +66,7 @@ function goods() {
       return (roomy ? Object.entries(value).slice(0, 12).map(([key, value]) => key + " " + part(value)).join(", ") : gist(value, { digits, bare, whole, letters })) || name;
     }
     const told: boolean = roomy && value.length && value.length < 13 && value.every(item => item === null || typeof item !== "object") || isVector(value);
-    return told ? value.map(part).join(", ") : core().plural(value.length, "item");
+    return told ? value.map(part).join(", ") : media().plural(value.length, "item");
   }
 
   const heard = (value: unknown): value is Sound => (value as Told)?.sound !== undefined;

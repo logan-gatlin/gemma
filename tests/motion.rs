@@ -11,7 +11,7 @@ async fn library(names: &[&str]) -> Engine {
     engine
         .register(
             "list",
-            "export default { config: { value: [] },
+            "export default { settings: { value: setting(array(any()), []) },
                 outputs: { value: array(vector(2)) }, execute: ({ config }) => ({ value: config.value }) }",
         )
         .await
@@ -19,8 +19,8 @@ async fn library(names: &[&str]) -> Engine {
     engine
         .register(
             "points",
-            "export default { config: { value: [] },
-                outputs: ({ config: { value } }) => ({ value: array(
+            "export default { settings: { value: setting(array(any()), []) },
+                outputs: ({ value }) => ({ value: array(
                     Array.isArray(value[0]) ? vector(value[0].length) : number(), value.length) }),
                 execute: ({ config }) => ({ value: config.value }) }",
         )

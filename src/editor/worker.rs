@@ -38,7 +38,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
-    document::{Document, Loose, Misplaced, Radio, Refusal},
+    document::{Document, Misplaced, Radio, Refusal},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -65,7 +65,6 @@ pub struct Snapshot {
     shared: Arc<Code>,
     pub graph: Graph,
     nodes: HashMap<String, usize>,
-    pub loose: Loose,
     pub brought: BTreeMap<String, String>,
     pub interfaces: Interfaces,
     pub routes: Routes,
@@ -85,7 +84,6 @@ impl Snapshot {
             shared: catalog.sources.shared.clone(),
             graph: doc.graph.clone(),
             nodes: Self::places(&doc.graph),
-            loose: doc.loose.clone(),
             brought: doc.untouched(),
             misfits: doc.misfits(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
@@ -409,7 +407,6 @@ pub struct Edited {
     pub shut: Option<Box<super::Socket>>,
     pub seated: Option<Box<(WireSource, Option<Connection>)>>,
     pub note: Option<Box<Note>>,
-    pub fault: Option<Refusal>,
     pub error: Option<Refusal>,
 }
 
@@ -702,7 +699,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         let seated = card.and_then(|card| match doc.plug(&wire, card, &cards) {
             Ok(end) => {
                 if matches!(wire, WireSource::EmptyInput(_)) {
-                    edited.fault = doc.keep_value(&end).err();
+                    doc.keep_value(&end);
                 }
                 Some(end)
             }
@@ -1188,11 +1185,16 @@ fn serve(
                 checking = None;
             }
         }
+        let judged = doc.live.judged().unwrap_or(Poll::Ready(false));
+        if judged == Poll::Ready(true) {
+            let _ = replies.unbounded_send(Reply::SourcesChanged(Checks::new()));
+        }
         if tired
             && !doc.windows.play()
             && portraits.is_empty()
             && poses.is_empty()
             && checking.is_none()
+            && judged.is_ready()
             && foreseen.is_none()
             && casts.is_empty()
             && put_off.is_none()
@@ -1240,8 +1242,8 @@ fn serve(
         let look = clock.sleep_until_look(now);
         let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
         let room = wait.or(look).into_iter().chain(shows).min();
-        let developing = (checking.is_some() || !portraits.is_empty() || !poses.is_empty())
-            .then_some(DEVELOPING);
+        let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
+        let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
         let wait = room.into_iter().chain(developing).min();
         let roomy = std::mem::take(&mut ticked) || room.is_none_or(|room| room > ROOM);
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
@@ -1518,12 +1520,20 @@ fn serve(
                 Ok(files) if !checks.anew && files.runs_like(&catalog.sources) => {
                     files.fits();
                     catalog.sources = files;
-                    Reply::ReloadStatus(None)
+                    let graph = doc.graph.clone();
+                    match doc.live.stale().then(|| doc.recode(&graph)) {
+                        Some(Ok(())) => {
+                            evaluate_plan = true;
+                            refreshed(&doc, &catalog, None)
+                        }
+                        Some(Err(error)) => Reply::ReloadStatus(Some(doc.failure(error).into())),
+                        None => Reply::ReloadStatus(None),
+                    }
                 }
                 Ok(files) if checks.anew || files.needs_restart(&catalog.sources) => {
                     let restart = Restart {
                         catalog: catalog.clone(),
-                        graph: doc.loose.whole(&doc.graph).into_owned(),
+                        graph: doc.graph.clone(),
                         next_id: doc.next_id,
                         brought: doc.untouched(),
                         files,
@@ -1643,16 +1653,13 @@ fn serve(
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
             let reply = interrupt.job(|| evaluate(&mut doc, &mut catalog, edit));
-            let looked = std::mem::take(&mut doc.looked);
             doc.tend_windows();
             setting |= travel
                 && matches!(&reply, Reply::Edited(Edited { checked, .. }) if !checked.is_empty());
-            if !looked && matches!(reply, Reply::Edited(Edited { error: None, .. })) {
+            if matches!(reply, Reply::Edited(Edited { error: None, .. })) {
                 evaluate_plan = true;
             }
-            if looked {
-                structural_layout = false;
-            } else if setting {
+            if setting {
                 structural_layout = false;
                 let target = clock.target(at);
                 if let Err(error) = clock.advance(&mut doc.live, target) {
@@ -3319,8 +3326,8 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let color = folder.path().join("nodes/color.js");
         let source = std::fs::read_to_string(&color).unwrap().replace(
-            "  when: {",
-            "  validate: { hue(hue) { if (hue === 8) throw 'no red'; } },\n  when: {",
+            "input(number(), 30)",
+            "input(number(), 30, '', { check(hue) { if (hue === 8) throw 'no red'; } })",
         );
         std::fs::write(&color, source).unwrap();
         {
@@ -3427,14 +3434,43 @@ mod tests {
         worker.receive(next(&mut events).await).unwrap();
         assert!(worker.can_save());
         let graph = &worker.snapshot.graph;
-        assert!(graph.nodes[0].config.keys().eq(["value"]));
+        assert!(graph.nodes[0].config.keys().eq(["value", "gone"]));
         assert_eq!(graph.connections.len(), 1);
-        let why = worker.snapshot.misfit(&graph.connections[0].to);
-        assert_eq!(why, Some("Number has no output “gone”."));
+        assert!(worker.snapshot.interfaces["a"].covers(false, "gone"));
         worker.save_workspace(Layout::default());
         drop(worker);
         let kept = Workspace::read(&file).unwrap().graph;
         assert!(kept.same(&serde_json::from_str(saved).unwrap()));
+    }
+
+    #[tokio::test]
+    async fn a_value_in_the_file_that_a_late_check_refuses_gives_way_to_the_first_one() {
+        let (folder, paths) = Paths::fixture();
+        std::fs::write(
+            folder.path().join("nodes/word.js"),
+            r#"const check = async word => { if (word === "bad") throw new Error("Never say bad."); };
+            export default {
+              settings: { word: setting(string(), "good", "", { check }) },
+              outputs: { value: number() },
+              execute: ({config}) => ({ value: config.word.length }),
+              display: () => [ui.readout({ output: "value" })] }"#,
+        )
+        .unwrap();
+        let file = folder.path().join("workspace.json");
+        let saved = r#"{"nodes":{"n":{"kind":"word","settings":{"word":"bad"}}}}"#;
+        std::fs::write(&file, saved).unwrap();
+        let (mut worker, mut events) = Worker::start_at(paths);
+        let ids = ["n".to_owned()];
+        worker.receive(next(&mut events).await).unwrap();
+        while worker.snapshot.interfaces["n"].refused.is_empty() {
+            worker.request(ids.to_vec(), None);
+            worker.receive(next(&mut events).await).unwrap();
+        }
+        let spec = &worker.snapshot.interfaces["n"];
+        assert!(spec.refused["word"].starts_with("Never say bad."));
+        assert_eq!(worker.snapshot.graph.nodes[0].config["word"], "bad");
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(reading(&worker, "n"), 4.);
     }
 
     #[tokio::test]
@@ -3977,7 +4013,7 @@ mod tests {
             (
                 "tap",
                 r#"export default {
-                    config: { pressed: false }, outputs: { on: boolean() },
+                    settings: { pressed: setting(boolean(), false) }, outputs: { on: boolean() },
                     execute: ({ config }) => ({ on: config.pressed }),
                     display: ({ outputs }) => [ui.field(gp.text(Number(outputs.on)))],
                 }"#,
@@ -3990,7 +4026,7 @@ mod tests {
                         rest();
                         return { n: (previous?.outputs.n ?? 0) + (inputs.on && !previous?.inputs.on ? 1 : 0) };
                     },
-                    display: [ui.readout({ output: "n" })],
+                    display: () => [ui.readout({ output: "n" })],
                 }"#,
             ),
         ] {
@@ -4137,7 +4173,7 @@ mod tests {
               if (ticks === 5) writeFileSync("fifth", "");
               return {ticks};
             },
-            display:[ui.readout({ output: "ticks" })]
+            display: () => [ui.readout({ output: "ticks" })]
           }
         "#,
         )
@@ -4165,7 +4201,7 @@ mod tests {
         let source = r#"export default {
             remembers:true, everyTick:true, outputs:{ticks:number()},
             execute:({previous}) => ({ticks:(previous?.outputs.ticks ?? 0) + 1}),
-            display:[ui.readout({ output: "ticks" })],
+            display: () => [ui.readout({ output: "ticks" })],
         }"#;
         std::fs::write(folder.path().join("nodes/timers.js"), source).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -4229,7 +4265,7 @@ mod tests {
         std::fs::write(
             folder.path().join("nodes/dial.js"),
             r#"export default {
-              name:"Dial", inputs:{off:boolean()},
+              name:"Dial", inputs: { off:boolean() },
               display:({ports}) => [ui.field(gp.text(ports.off.value ? "off" : String(performance.now())))],
             }"#,
         )
@@ -4300,7 +4336,7 @@ mod tests {
         std::fs::write(
             folder.path().join("nodes/knob.js"),
             r#"export default {
-              config: { control: "Key A" }, outputs: { value: number() },
+              settings: { control: setting(string(), "Key A") }, outputs: { value: number() },
               connect({ config, watch, emit }) { watch(config.control, value => emit({ value })); },
               display: ({ outputs }) => [ui.field(gp.text(String(outputs.value)))],
             }"#,
@@ -4361,7 +4397,7 @@ mod tests {
             folder.path().join("nodes/dig.js"),
             r#"import { existsSync } from "node:fs";
             export default {
-              config: { depth: 1 }, outputs: { depth: number() },
+              settings: { depth: setting(number(), 1) }, outputs: { depth: number() },
               async execute({ config }) {
                 while (!existsSync("done" + config.depth));
                 return { depth: config.depth };
@@ -4373,9 +4409,9 @@ mod tests {
         fs::write(
             folder.path().join("nodes/echo.js"),
             r#"export default {
-              config: { value: 0 }, outputs: { value: number() },
+              settings: { value: setting(number(), 0) }, outputs: { value: number() },
               execute: ({ config }) => ({ value: config.value }),
-              display: [ui.readout({ output: "value" })],
+              display: () => [ui.readout({ output: "value" })],
             }"#,
         )
         .unwrap();
@@ -4574,11 +4610,11 @@ mod tests {
             r#"
             let executions = 0;
             export default {
-                config:{count:0}, validate:{count:integer({min:0})},
+                settings: { count: setting(number({ min:0, step: 1 }), 0) },
                 outputs:{value:number()}, execute:()=>({value:++executions}),
                 actions:{
                     bump:({config})=>({count:config.count+1}),
-                    invalid:()=>({count:-1}),
+                    invalid:()=>({count:"many"}),
                 },
                 display:({config})=>[ui.readout(config.count,{format:"badge"}),ui.readout({ output: "value" },{label:"Calls"})],
             }
@@ -4651,7 +4687,7 @@ mod tests {
         assert_eq!(error.text, "Enter a time, for example 1.5s or 1:30.");
         worker.action("n", "invalid", serde_json::json!({}));
         let error = refused(&mut worker, &mut events).await;
-        assert!(error.text.contains("whole number"), "{error:?}");
+        assert!(error.text.contains("needs a number"), "{error:?}");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.snapshot.interfaces["n"].config["count"], 3);
     }
@@ -4899,7 +4935,7 @@ mod tests {
             ),
             (
                 "nodes/fresh.js",
-                r#"export default {name: "Fresh", display: [ui.readout(1, {format: "fresh"})]}"#,
+                r#"export default {name: "Fresh", display: () => [ui.readout(1, {format: "fresh"})]}"#,
             ),
         ] {
             fs::write(root.join(path), text).unwrap();
@@ -5117,17 +5153,17 @@ mod tests {
         drain(&mut worker, &mut events, &["s".to_owned()]).await;
 
         let press = Instant::now();
-        worker.scrub_field("s", "index", "case1".into(), press);
+        worker.scrub_field("s", "chosen", "case1".into(), press);
         for i in 0..=MAX_PENDING * 2 {
-            worker.scrub_field("s", "index", format!("case{}", i % 3).into(), press);
+            worker.scrub_field("s", "chosen", format!("case{}", i % 3).into(), press);
         }
-        worker.scrub_field("s", "index", "case2".into(), press);
+        worker.scrub_field("s", "chosen", "case2".into(), press);
         assert_eq!(worker.pending.len(), 1);
-        worker.set_field("s", "index", "case0".into());
+        worker.set_field("s", "chosen", "case0".into());
         for expected in ["case1", "case2", "case0"] {
             let reply = next_from_graph(&mut worker, &mut events).await;
             worker.receive(reply).unwrap();
-            assert_eq!(worker.snapshot.graph.nodes[0].config["index"], expected);
+            assert_eq!(worker.snapshot.graph.nodes[0].config["chosen"], expected);
             assert!(worker.dispatch_controls());
         }
         assert!(matches!(
@@ -5147,10 +5183,10 @@ mod tests {
         std::fs::write(
             root.join("nodes/fader.js"),
             r#"export default {
-                config: { x: 0, at: [0, 0, 0] }, outputs: { x: number() },
+                settings: { x: setting(number(), 0), at: setting(array(number()), [0, 0, 0]) }, outputs: { x: number() },
                 execute: ({ config }) => ({ x: config.x }),
                 actions: { move: ({ start, dx }) => ({ x: start.x + dx }), jump: ({ x }) => ({ x }) },
-                display: [ui.number("x"), ui.readout({ output: "x" })],
+                display: () => [ui.number("x"), ui.readout({ output: "x" })],
             }"#,
         )
         .unwrap();
@@ -5294,9 +5330,9 @@ mod tests {
         std::fs::write(
             root.join("nodes/gain.js"),
             r#"export default {
-                config: { k: 2 }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
+                settings: { k: setting(number(), 2) }, inputs: { x: input(number(), 1) }, outputs: { x: number() },
                 execute: ({ inputs, config }) => ({ x: inputs.x * config.k }),
-                display: [ui.number("k"), ui.readout({ output: "x" })],
+                display: () => [ui.number("k"), ui.readout({ output: "x" })],
             }"#,
         )
         .unwrap();
@@ -5384,12 +5420,12 @@ mod tests {
         let root = folder.path().to_owned();
         std::fs::create_dir(root.join("nodes")).unwrap();
         let source = r#"export default {
-            everyTick: true, config: { bad: false }, outputs: { tick: number() },
+            everyTick: true, settings: { bad: setting(boolean(), false) }, outputs: { tick: number() },
             execute({ config, tick }) {
                 if (config.bad) throw Error("bad");
                 return { tick };
             },
-            display: [ui.readout({ output: "tick" })],
+            display: () => [ui.readout({ output: "tick" })],
         }"#;
         std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
         let workspace = r#"{"nodes":{
@@ -5515,7 +5551,7 @@ mod tests {
         fs::write(
             root.join("nodes/rail.js"),
             r#"export default {
-          config:{at:0,from:0,runs:0},
+          settings: { at: setting(number(), 0), from: setting(number(), 0), runs: setting(number(), 0) },
           actions:{
             pull:({config,start,from,dx})=>({at:start.at+dx,from:from.x,runs:config.runs+1}),
           },
@@ -5712,7 +5748,7 @@ mod tests {
             r#"let runs = 0;
             export default {
                 outputs:{value:number()}, execute:()=>({value:++runs}),
-                display:[ui.readout({ output: "value" },{label:"Runs"})],
+                display: () => [ui.readout({ output: "value" },{label:"Runs"})],
             }"#,
         )
         .unwrap();
@@ -5783,7 +5819,7 @@ mod tests {
         for name in ["a", "b"] {
             fs::write(library.join(format!("{name}.ts")),r#"
                import {n} from "./helper.ts";
-               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display:[ui.readout({ output: "value" },{label:"Result"})]};
+               export default {name:"Number "+n,outputs:{value:number()},execute:()=>({value:n}),display: () => [ui.readout({ output: "value" },{label:"Result"})]};
             "#).unwrap();
         }
         fs::write(

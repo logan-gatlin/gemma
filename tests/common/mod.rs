@@ -1,14 +1,14 @@
-use gemma::{Connection, Endpoint, Graph, PreviewFrame, Project};
+use gemma::{Connection, Endpoint, Engine, Graph, PreviewFrame, Project};
 use serde_json::{Value, json};
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
     ("relay", "inputs: { value: input(number(), 0) }, outputs: { value: number() }, execute: ({ forward }) => ({ value: forward('value') })"),
-    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color(3) }, execute: ({ forward }) => ({ color: forward('color') })"),
-    ("fixed", "config: { value: 0, shape: 0 }, validate: { value: () => {}, shape: () => {} },
-        outputs: ({ config: { value, shape } }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
+    ("tint", "inputs: { color: input(vector(3), [0, 0, 0]) }, outputs: { color: color() }, execute: ({ forward }) => ({ color: forward('color') })"),
+    ("fixed", "settings: { value: setting(any(), 0), shape: setting(any(), 0) },
+        outputs: ({ value, shape }) => ({ value: shape || ({ boolean, number, string }[typeof value] ?? any)() }),
         execute: ({ config }) => ({ value: config.value })"),
-    ("window", "config: { start: 0, width: 1 }, outputs: { value: boolean() },
+    ("window", "settings: { start: setting(number(), 0), width: setting(number(), 1) }, outputs: { value: boolean() },
         execute({ config: { start, width } }) {
             const now = performance.now();
             return { value: now >= start * 1000 && now < start * 1000 + width };
@@ -22,7 +22,10 @@ const SMALL: [(&str, &str); 10] = [
         execute: ({ inputs, previous, rises }) => ({ value: rises('trigger') ? inputs.value : previous?.outputs.value ?? null })"),
     ("last", "remembers: true, everyTick: true, inputs: { value: number() }, outputs: { value: number() },
         execute: ({ previous }) => ({ value: previous?.inputs.value ?? null })"),
-    ("first", "inputs: { a: any(), b: any(), c: any() }, outputs: ({ shapes }) => ({ value: union(...Object.values(shapes)) }),
+    ("first", "inputs: { a: any(), b: any(), c: any() }, outputs() {
+            const known = ['a', 'b', 'c'].map(name => typeOf(name)).filter(Boolean);
+            return { value: known.length ? union(...known) : any() };
+        },
         execute: ({ inputs: { a, b, c } }) => ({ value: a ?? b ?? c })"),
 ];
 
@@ -43,6 +46,12 @@ pub fn wired(nodes: Value, wires: impl IntoIterator<Item = Connection>) -> Graph
     let mut graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
     graph.connections.extend(wires);
     graph
+}
+
+pub fn refused(engine: &mut Engine, kind: &str, config: &Value) -> String {
+    let config = serde_json::from_value(config.clone()).unwrap();
+    let refused = engine.resolve(kind, &config).unwrap().refused;
+    Vec::from_iter(refused.into_values()).join(" ")
 }
 
 pub fn face(frame: &PreviewFrame, id: &str) -> Value {

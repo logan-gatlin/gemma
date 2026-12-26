@@ -9,10 +9,10 @@ const NODES: [(&str, &str); 9] = [
     ("adds", "export default { remembers: true, inputs: { x: number(), step: number() }, outputs: { y: number(), runs: number() },
         execute: ({ inputs: { x, step }, previous }) => ({ y: (x ?? 0) + (step ?? 0), runs: (previous?.outputs.runs ?? 0) + 1 }) }"),
     ("list", "import { withGaps } from '@gemma/core';
-        export default { config: { list: [] }, outputs: { list: array(union(number(), literal(null))) }, execute: ({ config: { list } }) => ({ list: withGaps(list) }) }"),
+        export default { settings: { list: setting(any(), []) }, outputs: { list: array(union(number(), literal(null))) }, execute: ({ config: { list } }) => ({ list: withGaps(list) }) }"),
     ("same", "export default { remembers: true, inputs: { x: number() }, outputs: { y: number() }, execute: ({ inputs: { x } }) => ({ y: x }) }"),
     ("slow", "export default { inputs: { x: number() }, outputs: { y: number() }, async execute({ inputs: { x } }) { return { y: (x ?? 0) + 1 }; } }"),
-    ("rows", "export default { config: { list: [] }, outputs: { list: array(array(number())) }, execute: ({ config: { list } }) => ({ list }) }"),
+    ("rows", "export default { settings: { list: setting(any(), []) }, outputs: { list: array(array(number())) }, execute: ({ config: { list } }) => ({ list }) }"),
     ("sender", "export default { channel: 'transmits', inputs: { value: any() }, outputs: {}, execute: () => ({}) }"),
     ("receiver", "export default { channel: 'receives', inputs: { value: any() }, outputs: { value: any() }, execute: ({ inputs }) => ({ value: inputs.value ?? null }) }"),
 ];

@@ -1,4 +1,4 @@
-import { gp, input, instruments, now, number, output, ui } from "@gemma/core";
+import { gp, input, instruments, number, output, ui } from "@gemma/core";
 
 const width = 212, height = 132, foot = [106, 110], long = 92;
 
@@ -26,17 +26,17 @@ export default {
   name: "Metronome",
   description: "Count the beats of a rhythm",
   accent: "#d9a656",
-  inputs: { pace: input(number(), 90, "How many beats a minute.") },
+  inputs: { pace: input(number({ unit: "/min" }), 90, "How many beats a minute.") },
   outputs: { beat: output(number(), "The number of the beat, counted from 0.") },
   execute({ inputs: { pace } }) {
     if (pace === null) return null;
-    return { beat: Math.floor((now() / 60) * pace) };
+    return { beat: Math.floor((performance.now() / 1000 / 60) * pace) };
   },
   display({ ports }) {
-    const pace = ports.pace.value, turns = (now() / 60) * (pace ?? 0);
+    const pace = ports.pace.value, turns = (performance.now() / 1000 / 60) * (pace ?? 0);
     return [
       ui.ports(ui.fixed(width, height, box(swing(turns), pace ?? 0)), { output: "beat" }),
-      ui.number("pace", { unit: "/min", min: 0, max: 240, step: 1 }),
+      ui.number("pace", { min: 0, max: 240, step: 1 }),
     ];
   },
 };

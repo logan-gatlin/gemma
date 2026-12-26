@@ -495,13 +495,13 @@ impl Workspace {
 
     pub fn apply(mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<Applied, String> {
         let next_id = self.resolve(doc, catalog)?;
-        let known = self.graph.same(&doc.loose.whole(&doc.graph));
+        let known = self.graph.same(&doc.graph);
         let graph_changed = !known || self.brought != doc.untouched();
         if graph_changed {
             for node in &self.graph.nodes {
                 catalog.ensure(doc, &node.kind)?;
             }
-            doc.loose = doc.fit(&self.graph)?;
+            doc.fit(&self.graph)?;
             doc.next_id = next_id;
             doc.recall(self.brought);
         }
@@ -1553,7 +1553,7 @@ mod tests {
             folder.path().join("nodes/hold.js"),
             r#"
             export default {
-              config:{advanced:false,held:false,sticky:false},
+              settings: { advanced: setting(boolean(), false), held: setting(boolean(), false), sticky: setting(boolean(), false) },
               display:({config}) => config.advanced ? [ui.column([ui.field(gp.row().children([
                 gp.text("Hold").onPress(ui.hold("held")),
                 gp.text("Toggle").onPress(ui.flip("sticky")),

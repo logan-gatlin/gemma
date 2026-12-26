@@ -975,7 +975,7 @@ mod tests {
         engine
             .register(
                 "slow",
-                "export default { inputs:{n:input(number(), 1)}, outputs:{n:number()},
+                "export default { inputs: { n:input(number(), 1) }, outputs:{n:number()},
                     async execute({inputs, report}) {
                         await Bun.sleep(30);
                         report(inputs.n);
@@ -1066,7 +1066,7 @@ mod tests {
             .register(
                 "log",
                 r#"export default {
-            remembers:true, everyTick:true, config:{level:0}, outputs:{log:"any"},
+            remembers:true, everyTick:true, settings: { level: setting(number(), 0) }, outputs:{log:any()},
             execute({previous, config, tick}) {
               return {log:[...(previous?.outputs.log ?? []), [tick, config.level]]};
             }

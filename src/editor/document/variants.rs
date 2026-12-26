@@ -2,7 +2,7 @@ use std::collections::{BTreeMap, HashMap, HashSet};
 
 use gemma::{Connection, Graph, Node, NodeGroup};
 
-use super::{Document, NODE_GONE, Refusal, fit::trim};
+use super::{Document, NODE_GONE, Refusal};
 
 pub(super) struct Brought {
     main: String,
@@ -65,11 +65,9 @@ impl Document {
         id: &str,
         wires: &[Connection],
     ) -> Result<(), Refusal> {
-        let mut fitted = node.clone();
-        let spec = trim(&mut self.live, &mut fitted)
-            .and_then(|()| self.live.preview_node(&fitted, Default::default()));
+        let spec = self.live.preview_node(node, Default::default());
         let spec = spec.map_err(|error| self.failure(error))?;
-        for (prefix, group) in &spec.variadic {
+        for (prefix, group) in &spec.groups {
             if !group.stays {
                 continue;
             }
@@ -96,9 +94,7 @@ impl Document {
             self.keep_wired(&mut fresh, id, &graph.connections)?;
             *node = fresh;
         }
-        self.commit(graph)?;
-        ids.iter().for_each(|id| self.loose.forget(id));
-        Ok(())
+        self.commit(graph)
     }
 
     pub fn refit(
@@ -140,9 +136,7 @@ impl Document {
         let canvas = self.routes().home(id).map(str::to_owned);
         let seat = Some((main, id));
         let (graph, ids, next_id) = self.merge(graph, clip, seat, canvas.as_deref(), vec![])?;
-        let loose = self.fit(&graph)?;
-        self.loose.forget(id);
-        self.hold(loose);
+        self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)
     }
@@ -173,7 +167,10 @@ impl Document {
     fn adopt(&mut self, brought: BTreeMap<String, String>) {
         let graph = &self.graph;
         self.brought.retain(|_, own| own.unit.untouched(graph));
-        let brought = brought.into_iter().map(|(id, main)| {
+        let there = brought
+            .into_iter()
+            .filter(|(id, _)| graph.place(id).is_some());
+        let brought = there.map(|(id, main)| {
             let unit = Unit::of(graph, &id);
             (id, Brought { main, unit })
         });
@@ -347,7 +344,7 @@ mod tests {
         for _ in 0..3 {
             doc.open_input(port(&id, "case")).unwrap();
         }
-        doc.set(&id, Values::from([("index".into(), json!("case4"))]))
+        doc.set(&id, Values::from([("chosen".into(), json!("case4"))]))
             .unwrap();
         link(&mut doc, ("color-1", "color"), (&id, "case3"));
         link(&mut doc, ("color-2", "color"), (&id, "case1"));
@@ -355,7 +352,7 @@ mod tests {
         let fresh = doc.add("switch").unwrap();
         let clip = cut(&doc, &[&fresh]);
         doc.reset(std::slice::from_ref(&id)).unwrap();
-        let members = |doc: &Document| doc.live.interfaces()[&id].variadic["case"].members.clone();
+        let members = |doc: &Document| doc.live.interfaces()[&id].groups["case"].members.clone();
         assert_eq!(members(&doc), ["case0", "case1", "case3"]);
         assert_eq!(wires(&doc), wired);
         doc.open_input(port(&id, "case")).unwrap();

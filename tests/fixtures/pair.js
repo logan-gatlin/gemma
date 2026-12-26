@@ -3,7 +3,8 @@ import { choice, input, number, ui } from "@gemma/core";
 export default {
   name: "Pair",
   inputs: {
-    a: input(number(), 1), b: input(number(), 2),
+    a: input(number(), 1),
+    b: input(number(), 2),
     mode: input(choice("Add", "Subtract"), "Add"),
   },
   outputs: { result: number() },
@@ -15,7 +16,7 @@ export default {
     return [
       ui.number("a"),
       ui.number("b"),
-      ui.select("mode", { options: ["Add", "Subtract"] }),
+      ui.select("mode"),
       ui.readout({ output: "result" }, { label: "Result" }),
     ];
   },

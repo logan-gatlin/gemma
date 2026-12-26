@@ -130,10 +130,10 @@ export class Bench {
   get code() { return this.edits.get(this.example.id) ?? this.example.source; }
   get id() { return this.desk?.ids[0]; }
   group(port) {
-    const { variadic = {} } = this.desk?.interfaces[this.id] ?? {};
-    return Object.keys(variadic).find(name => name === port || variadic[name].members.includes(port));
+    const { groups = {} } = this.desk?.interfaces[this.id] ?? {};
+    return Object.keys(groups).find(name => name === port || groups[name].members.includes(port));
   }
-  members(name) { return this.desk.interfaces[this.id].variadic?.[name]?.members ?? [name]; }
+  members(name) { return this.desk.interfaces[this.id].groups?.[name]?.members ?? [name]; }
 
   async load(example, { fresh = true } = {}) {
     if (this.example === example && fresh) return;
@@ -478,9 +478,9 @@ export class Bench {
     if (this.shownNote !== shown) {
       this.shownNote = shown;
       const row = (name, parts) => el("div", null, el("dt", null, name), el("dd", null, parts)), value = (port, said) => [el("b", null, port), " ", said];
-      const { variadic = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(variadic)])], gives = Object.keys(spec.outputs), nothing = note?.gave === null;
+      const { groups = {} } = spec, gets = [...new Set([...Object.keys(spec.inputs).map(port => this.group(port) ?? port), ...Object.keys(groups)])], gives = Object.keys(spec.outputs), nothing = note?.gave === null;
       const chip = port => {
-        const wired = this.members(port).some(port => port in node.given), many = port in variadic;
+        const wired = this.members(port).some(port => port in node.given), many = port in groups;
         return el("button", { type: "button", class: wired ? "value wired" : "value", "data-feed": port, "data-word": port, title: wired ? many ? "Cables bring these values. Click to change them." : "A cable brings this value. Click to change it." : many ? "Click to plug in a cable for every value." : "Click to plug in a cable with another value." }, value(port, note?.got?.[port] ?? (many ? "[]" : "null")));
       };
       const tree = el("dl", null,
