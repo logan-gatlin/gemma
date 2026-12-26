@@ -41,7 +41,7 @@ impl Written {
 
 #[derive(Clone, PartialEq, gpui::Action)]
 #[action(namespace = gemma, no_json)]
-pub(super) struct AskWriting {
+pub(in crate::editor) struct AskWriting {
     line: Entity<InputState>,
     at: Pos,
 }
@@ -87,7 +87,12 @@ fn act(line: &Entity<InputState>, key: &str, window: &mut Window, cx: &mut App) 
 }
 
 impl Editor {
-    pub(super) fn asked_to_write(
+    pub(in crate::editor) fn writes_in(&self, line: &Entity<InputState>) -> bool {
+        let whose = self.choices().map(|choices| &choices.whose);
+        matches!(whose, Some(Whose::Text(Writing::Line(at))) if at == line)
+    }
+
+    pub(in crate::editor) fn asked_to_write(
         &mut self,
         ask: &AskWriting,
         window: &mut Window,
@@ -156,42 +161,39 @@ impl Editor {
         } = written;
         let pastes = || {
             let held = cx.read_from_clipboard();
-            writes && held.is_some_and(|item| item.text().is_some())
+            held.is_some_and(|item| item.text().is_some())
         };
-        let choice = |key, keys, text: &str, art, color, seat, able| {
+        let choice = |key, keys, text: &str, art, color, seat| {
             let choice = Choice::new(Item::Strike(writing.clone(), key), text);
-            choice.placed(art, color, seat).keys(keys).able(able)
+            choice.placed(art, color, seat).keys(keys)
         };
-        let paste = if marked { 5 } else { TOP };
-        let mut list = vec![
-            choice(
-                "z",
-                Way::Undo.keys(),
-                "Undo",
-                Art::Undo,
-                PINK,
-                0,
-                writes && undoes,
-            ),
-            choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, TOP, marked),
-            choice(
-                "y",
-                Way::Redo.keys(),
-                "Redo",
-                Art::Redo,
-                PINK,
-                2,
-                writes && redoes,
-            ),
-            choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3, writes && marked),
-            choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, paste, pastes()),
-        ];
+        let undo = choice("z", Way::Undo.keys(), "Undo", Art::Undo, PINK, 0);
+        let redo = choice("y", Way::Redo.keys(), "Redo", Art::Redo, PINK, 2);
+        let copy = choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, 5);
         let code = matches!(writing, Writing::Code);
-        list.extend((!code).then(|| self.all_choice(writing, 8).able(!whole)));
+        let travels = code && writes && (undoes || redoes);
+        let ways = [(undo, undoes), (redo, redoes)];
+        let ways = ways.map(|(way, able)| match travels {
+            true => way.kept(able),
+            false => way.between(writes && able),
+        });
+        let mut list: Vec<_> = ways.into();
+        let cut = choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3);
+        let paste = choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, TOP);
+        let rest = [
+            (copy, marked),
+            (cut, writes && marked),
+            (paste, writes && pastes()),
+        ];
+        list.extend(rest.map(|(choice, able)| match writes && !code {
+            true => choice.kept(able),
+            false => choice.able(able),
+        }));
+        list.extend((!code).then(|| self.all_choice(writing, 7).kept(!whole)));
         list.extend(control.map(|control| self.mount_choice(control)));
         if code {
             list.extend([
-                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6, true),
+                choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6),
                 Choice::new(Item::Turn(Page::Line), "Lines").placed(Art::Line(0), VIOLET, 8),
                 Choice::new(Item::Turn(Page::Letters), "Letter size").placed(
                     Art::Letter,

@@ -34,7 +34,7 @@ impl Editor {
         };
         let sent = self.worker.snapshot.sent(id).is_some();
         let heard = graph.receivers(id).next().is_some();
-        let wire = ask(Ask::Wire, "Cables again", Art::Cable, GREEN, 8);
+        let wire = ask(Ask::Wire, "Use cables", Art::Cable, GREEN, 8);
         vec![
             wire.able(sent && heard),
             ask(Ask::Category, "Category", Art::Folder, YELLOW, 3),

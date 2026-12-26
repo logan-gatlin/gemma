@@ -1,6 +1,6 @@
 use super::{
     art::Art,
-    flower::{Form, HUB, Middle, Pose, Stem, TOP, toward},
+    flower::{AROUND, Form, HUB, Middle, Pose, Stem, TOP, toward},
     menu::{Choice, Choices, Item, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
@@ -28,7 +28,7 @@ const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
 ];
 const ICON: f32 = 32.;
-const HEART_WORD: f32 = 70.;
+const HEART_WORD: f32 = 74.;
 const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 62.,
     height: 40.,
@@ -68,9 +68,18 @@ impl Heart {
     }
 }
 
+#[derive(Clone, Copy, Default, PartialEq)]
+pub(super) enum Stand {
+    #[default]
+    Free,
+    Firm,
+    Between,
+}
+
 #[derive(Clone, Default)]
 pub(super) struct Nine {
     pub heart: Heart,
+    pub stands: [Stand; 9],
     petals: [Option<Choice>; 9],
 }
 
@@ -89,6 +98,7 @@ impl Nine {
 
     pub fn renew(&mut self, new: &Self, left: impl Fn(usize) -> bool) {
         self.heart.clone_from(&new.heart);
+        self.stands = new.stands;
         for (seat, choice) in new.petals.iter().enumerate() {
             if choice.is_some() || left(seat) {
                 self.petals[seat].clone_from(choice);
@@ -153,7 +163,14 @@ pub(super) fn step(form: &Form, from: Option<usize>, key: &str) -> Option<usize>
 pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
     let mut nine: [Option<Choice>; 9] = array::from_fn(|_| None);
     let mut loose = vec![];
-    for choice in choices.into_iter().filter(|choice| choice.able) {
+    let listed = choices
+        .iter()
+        .filter(|choice| choice.able || choice.stand != Stand::Free);
+    let room = listed.count() <= AROUND.len();
+    for choice in choices {
+        if !choice.able && (choice.stand == Stand::Free || !room) {
+            continue;
+        }
         match choice.seat {
             Some(at) if at != HUB && nine[at].is_none() => nine[at] = Some(choice),
             _ => loose.push(choice),
@@ -174,6 +191,25 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
         let color = COLORS[at];
         nine[at] = Some(Choice { color, ..choice });
     }
+    let mut stands = nine.each_ref().map(|choice| match choice {
+        None => Stand::Free,
+        Some(choice) if choice.stand == Stand::Between => Stand::Between,
+        Some(_) => Stand::Firm,
+    });
+    stands[HUB] = Stand::Free;
+    if stands.iter().filter(|stand| **stand == Stand::Firm).count() > 4 {
+        for (stand, choice) in stands.iter_mut().zip(&nine) {
+            if *stand == Stand::Between {
+                *stand = match choice {
+                    Some(choice) if choice.able => Stand::Firm,
+                    _ => Stand::Free,
+                };
+            }
+        }
+    }
+    for petal in &mut nine {
+        petal.take_if(|choice| !choice.able);
+    }
     let ring = Form::ring(|seat| nine[seat].is_some());
     for (n, seat) in ring.iter().enumerate() {
         let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
@@ -188,6 +224,7 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
     }
     Nine {
         heart,
+        stands,
         petals: nine,
     }
 }
@@ -238,6 +275,7 @@ impl Editor {
                     .truncate()
                     .text_size(px(SIDE_WORD))
                     .line_height(px(13.))
+                    .pb(px(3.))
                     .opacity(0.8)
             });
             let words = column()
@@ -301,15 +339,21 @@ impl Editor {
             }
         };
         let wide = px(HEART_WORD);
+        let long = heart.word.chars().count() > 11;
+        let two = long && heart.word.contains(' ');
+        let (top, line) = if two { (9., 11.5) } else { (12., 14.) };
         let word = div()
             .absolute()
             .left(middle.at.x - wide / 2.)
-            .top(middle.at.y + px(12.))
+            .top(middle.at.y + px(top))
             .w(wide)
             .text_center()
-            .truncate()
-            .text_size(px(SMALL_WORD))
-            .line_height(px(14.))
+            .map(|s| match two {
+                true => s.px(px(8.)).pb(px(3.)).line_clamp(2),
+                false => s.truncate(),
+            })
+            .text_size(px(if long { SIDE_WORD } else { SMALL_WORD }))
+            .line_height(px(line))
             .opacity(middle.word)
             .child(heart.word.clone());
         div()
@@ -499,7 +543,7 @@ impl Editor {
         let mark = match held {
             _ if !moved => choices.mark,
             true => form.aim(way, FLICK, f32::INFINITY),
-            false => form.aim(way, HEART, form.cut().tip + BEYOND),
+            false => form.aim(way, HEART, form.reach() + BEYOND),
         };
         let leads = |at: &usize| {
             let choice = choices.now.seen[*at].as_ref();
@@ -736,5 +780,21 @@ mod tests {
         assert!(form.way(1).sin() < -0.99);
         let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
         assert!(color(3) != color(1) && color(1) != color(5) && color(5) != color(3));
+    }
+
+    #[test]
+    fn petals_stay_where_they_are_when_others_come_and_go() {
+        let choice = |seat| Choice::new(Item::More, "").placed(Art::More, CREAM, seat);
+        let form = |comes| {
+            let mut list = vec![choice(0).between(comes), choice(5).kept(comes)];
+            list.extend([1, 3, 7].map(choice));
+            Form::of(&arrange(list, 0, Heart::default()), None)
+        };
+        let (before, after) = (form(false), form(true));
+        assert_eq!((before.seats.len(), after.seats.len()), (3, 5));
+        for seat in [1, 3, 7] {
+            assert_eq!(before.way(seat), after.way(seat));
+            assert_eq!(before.cut(seat).tip, after.cut(seat).tip);
+        }
     }
 }

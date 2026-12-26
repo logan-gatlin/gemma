@@ -74,7 +74,7 @@ impl Editor {
         };
         self.with_history(|history, view| {
             let before = history.state(view);
-            history.record_with(step, "rename project", before, aside);
+            history.record_with(step, "rename", before, aside);
         });
     }
 
@@ -88,7 +88,7 @@ impl Editor {
         self.with_history(|history, view| match before.0 {
             None => history.clear(),
             Some(before) if before.same(&history.state(view)) => {}
-            Some(before) => history.record(step, "change of the file", before),
+            Some(before) => history.record(step, "file change", before),
         });
     }
 

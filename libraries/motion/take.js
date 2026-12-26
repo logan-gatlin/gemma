@@ -19,7 +19,7 @@ const merged = (a, b) => {
   return long.map(([low, high], i) => short[i] ? [Math.min(low, short[i][0]), Math.max(high, short[i][1])] : [low, high]);
 };
 
-const short = n => Number.isInteger(n) ? n : Number(n.toPrecision(7));
+const short = n => Number.isInteger(n) ? n : Number(Math.abs(n) < 1 ? n.toPrecision(7) : n.toFixed(6));
 function parted(value) {
   const numbers = [];
   return { frame: JSON.stringify(value, (_, part) => Number.isFinite(part) ? numbers.push(short(part)) && 0 : part), numbers };

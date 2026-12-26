@@ -157,8 +157,20 @@ impl Editor {
             Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
-        let settings = Choice::new(Item::Turn(Page::Settings), "Settings");
-        list.push(settings.able(!self.setting_choices(cards).is_empty()));
+        let mut own = self.setting_choices(cards);
+        let text = match cards {
+            [_] => "Name and save",
+            _ => "Variants",
+        };
+        let door = Choice::new(Item::Turn(Page::Settings), text);
+        list.push(match own.len() {
+            1 => Choice {
+                seat: door.seat,
+                color: door.color,
+                ..own.remove(0)
+            },
+            all => door.able(all > 0),
+        });
         let export = Choice::new(Item::Turn(Page::Export), "Export");
         let export = export.able(!self.export_choices(cards, at).is_empty());
         let groups = cards.iter().any(|id| graph.group(id).is_some());

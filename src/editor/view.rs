@@ -87,7 +87,7 @@ use std::{
 };
 pub(super) use strip::Strip;
 pub use told::Told;
-use writing::AskWriting;
+pub(super) use writing::AskWriting;
 
 fn written(part: Div, scale: f32) -> Div {
     part.text_size(px(13. * scale))
@@ -855,12 +855,14 @@ impl Editor {
                             .child(bold(name, palette::WORD).truncate())
                             .children(kind.map(|kind| aside(kind).truncate())),
                     )
-                    .child(match misfit {
-                        Some(why) => complaint(why),
-                        None => div()
-                            .text_size(px(14.))
-                            .truncate()
-                            .child(sample.to_string()),
+                    .children(match misfit {
+                        Some(why) => Some(complaint(why)),
+                        None => (!sample.is_empty()).then(|| {
+                            div()
+                                .text_size(px(14.))
+                                .truncate()
+                                .child(sample.to_string())
+                        }),
                     }),
             )
     }
@@ -1267,8 +1269,7 @@ impl Render for Editor {
                 }
                 match e.keystroke.key.as_str() {
                     "right"
-                        if !this.worker.will_run()
-                            && this.worker.status.fault.is_none()
+                        if this.worker.status.fault.is_none()
                             && !this.held_key.repeats
                             && !e.keystroke.modifiers.modified() =>
                     {

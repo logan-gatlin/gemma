@@ -87,16 +87,16 @@ export default {
     if (connected.includes("progress")) {
       drop(state.world);
       if (progress === null || duration === null) return null;
-      const steps = max(1, round(duration * simulationHz)), ahead = recorded ? { run: recalled(recorded), share: 1 } : worked(list, walls, rows, settings, steps);
-      const { run, fresh, share } = ahead, turns = fresh ? (state.turns ?? 0) + 1 : 0, old = runOf(state.shown), at = reset ? 0 : clamp(progress) * steps;
+      const steps = max(1, round(duration * simulationHz)), ahead = recorded ? { run: recalled(recorded), share: 1 } : worked(list, walls, rows, settings, steps, state.falls);
+      const { run, fresh, share, falls = [] } = ahead, turns = fresh ? (state.turns ?? 0) + 1 : 0, old = runOf(state.shown), at = reset ? 0 : clamp(progress) * steps;
       if (turns > restless) throw "Something at the inputs keeps moving. Progress needs objects, obstacles and forces that hold still.";
       if (recorded && run.count !== list.count) throw `The recorded fall has ${plural(run.count, "object")}, but ${list.count.toLocaleString("en")} came in.`;
-      const late = share < 1 && at > run.step - 1 && old?.list.count === list.count, shown = late ? old : run;
-      const moved = placed(list, posesAt(shown, list.count, at / shown.every), Float64Array.from({ length: list.count }, (_, i) => i));
+      const late = share < 1 && at > run.step - 1 && old?.list.count === list.count, shown = late ? state.shown : falls[0] ?? null;
+      const moved = placed(list, posesAt(late ? old : run, list.count, at), Float64Array.from({ length: list.count }, (_, i) => i));
       const frame = framed(moved.objects, boxesOf(walls), floor, state.frame, seconds);
       if (!recorded) record(() => write(run));
       if (share === 1 && !Object.keys(inputs).some(changed)) rest();
-      saveState({ ...unborn, named, frame, turns, shown: shown.id ?? null });
+      saveState({ ...unborn, named, frame, turns, falls, shown });
       report({ ...about, frame, share });
       return moved;
     }

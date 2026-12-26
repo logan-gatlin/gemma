@@ -575,6 +575,10 @@ impl Want {
         if given.input == wanted.input || wanted.shape.takes(&given.given(&wanted.shape)) {
             return vec![];
         }
+        let given = &Self {
+            onward: Some(wanted.shape.clone()),
+            ..given.clone()
+        };
         let mut steps: Vec<_> = nodes
             .filter_map(|(kind, spec)| {
                 let (into, port) = *given.seats(spec).first()?;

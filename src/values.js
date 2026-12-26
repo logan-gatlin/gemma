@@ -175,21 +175,45 @@ export default (api) => {
     return value.length ? null : 0;
   }
 
-  function wireValue(value, inside = false) {
+  function recordOf(kind, value) {
+    const { optional, union, fields } = kind ?? {};
+    if (optional) return recordOf(optional, value);
+    if (union) return union.map(member => recordOf(member, value)).find(Boolean);
+    return fields && Object.keys(value).every(name => Object.hasOwn(fields, name)) ? kind : undefined;
+  }
+
+  function sizesIn(value, { fields }) {
+    return Object.keys(value).flatMap(name => {
+      const item = value[name], kind = fields[name].optional ?? fields[name];
+      if (item === null || typeof item !== "object" || kind.vector || item.texture || isSound(item)) return [];
+      if (buffers.has(item)) return wireValue(item);
+      const count = countOf(item), record = count === null && recordOf(kind, item);
+      if (record) return sizesIn(item, record);
+      const listed = [kind, ...kind.union ?? []].find(member => member.items?.name);
+      return count ? plural(count, listed?.items.name ?? sentence(name).toLowerCase().replace(/s$/, "")) : [];
+    });
+  }
+
+  function wireValue(value, kind, inside = false) {
     if (value === undefined) return "Unavailable";
-    if (value === null) return "Nothing";
-    if (typeof value === "string") return `“${value.length > 120 ? value.slice(0, 120).toWellFormed() + "…" : value}”`;
+    if (value === null) return inside ? "—" : "Nothing";
+    if (typeof value === "string") {
+      const text = inside ? value.slice(0, 200).trim().replace(/\s+/g, " ") : value;
+      return `“${text.length > 120 ? text.slice(0, 120).toWellFormed() + "…" : text}”`;
+    }
     if (typeof value === "number") return value.toLocaleString("en", { maximumSignificantDigits: 6, useGrouping: false });
     if (typeof value !== "object") return String(value);
     if (isSound(value)) return "Sound";
-    if (buffers.has(value)) return value.texture ? value.texture.width + " × " + value.texture.height : plural(value.vertices, "point");
+    if (buffers.has(value)) return value.texture ? value.texture.width + " × " + value.texture.height : plural(value.vertices / 3, "triangle");
     const count = countOf(value);
     if (count !== null) return plural(count, "item");
     if (Array.isArray(value) || lists.isPacked(value)) return Array.from({ length: value.length }, (_, i) => wireValue(lists.at(value, i))).join(", ");
+    const record = recordOf(kind, value);
+    if (record?.name) return sizesIn(value, record).join(", ");
     const names = Object.keys(value), part = name => {
-      const item = value[name], called = sentence(name.slice(0, 40)).toLowerCase(), count = countOf(item);
-      if (count !== null) return plural(count, called.replace(/s$/, ""));
-      return item === null || inside && typeof item === "object" ? called : called + " " + wireValue(item, true);
+      const item = value[name], called = name.slice(0, 40);
+      const said = inside && item !== null && typeof item === "object" ? "" : wireValue(item, record?.fields[name], true);
+      return said ? called + " " + said : called;
     };
     return names.slice(0, TOLD).map(part).join(", ") + (names.length > TOLD ? " …" : "");
   }

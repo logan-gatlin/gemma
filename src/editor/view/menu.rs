@@ -4,7 +4,7 @@ use super::{
     files::{Command as File, Errand},
     flower::{Bloom, HUB, TOP},
     library::Ware,
-    nine::{Emblem, Heart, Nine},
+    nine::{Emblem, Heart, Nine, Stand},
     palette::{CREAM, FADED, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     panel::Spot,
     plant::Level,
@@ -226,7 +226,7 @@ impl Item {
             Self::Reset => (Art::Start, SKY, 0),
             Self::Factory(_) => (Art::Factory, ORANGE, 0),
             Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 5),
-            Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 5),
+            Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 8),
             Self::Play => (Art::Play, VIOLET, 1),
             Self::Save(_) => (Art::Save, GREEN, 2),
             Self::Travel(Way::Redo) => (Art::Redo, PINK, 2),
@@ -266,7 +266,7 @@ impl Item {
             Self::Rename(_) => (Art::Rename, PINK, 6),
             Self::Turn(Page::Playback) => (Art::Clock, VIOLET, 7),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
-            Self::Channels => (Art::Radio, CREAM, 8),
+            Self::Channels => (Art::Radio, CREAM, 5),
             Self::Wireless(_) => (Art::Radio, YELLOW, 6),
             Self::Insert(_) => (Art::Insert, PINK, 7),
             Self::File(File::Export) => (Art::Screen, VIOLET, TOP),
@@ -318,6 +318,7 @@ pub(super) struct Choice {
     pub under: Option<String>,
     pub icon: Option<Arc<gpui::RenderImage>>,
     pub able: bool,
+    pub stand: Stand,
     pub chosen: bool,
 }
 
@@ -335,6 +336,7 @@ impl Choice {
             under: None,
             icon: None,
             able: true,
+            stand: Stand::Free,
             chosen: false,
         }
     }
@@ -397,6 +399,24 @@ impl Choice {
 
     pub fn able(self, able: bool) -> Self {
         Self { able, ..self }
+    }
+
+    pub fn kept(self, able: bool) -> Self {
+        let stand = Stand::Firm;
+        Self {
+            able,
+            stand,
+            ..self
+        }
+    }
+
+    pub fn between(self, able: bool) -> Self {
+        let stand = Stand::Between;
+        Self {
+            able,
+            stand,
+            ..self
+        }
     }
 
     pub fn side(self, side: Option<String>) -> Self {
@@ -587,8 +607,8 @@ impl Editor {
             ];
         }
         let air = match all.len() {
-            1 => Choice::new(Item::Wireless(one), "Wireless"),
-            _ => Choice::new(Item::Turn(Page::Wireless), "Wireless"),
+            1 => Choice::new(Item::Wireless(one), "Use a channel"),
+            _ => Choice::new(Item::Turn(Page::Wireless), "Use a channel"),
         };
         let end = Socket {
             endpoint: wire.to.clone(),
@@ -887,7 +907,7 @@ impl Editor {
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
             let choice = Choice::new(Item::Travel(way), way.name()).keys(way.keys());
-            choice.able(step.is_some()).side(step.map(str::to_owned))
+            choice.between(step.is_some()).side(step.map(str::to_owned))
         });
         ways.into()
     }
@@ -901,7 +921,7 @@ impl Editor {
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
-                .able(pastes),
+                .between(pastes),
             match self.open_group() {
                 Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
                 None => Choice::new(Item::Panel, "Panel"),
@@ -931,7 +951,7 @@ impl Editor {
             let choice = Choice::new(Item::Speed(next.unwrap_or(status.rate)), text);
             let choice = choice
                 .placed(Art::Gauge(way), color, seat)
-                .able(sound && next.is_some());
+                .kept(sound && next.is_some());
             choice.side(next.map(|speed| format!("{speed}×")))
         };
         let hz = self.worker.snapshot.graph.simulation_hz;
@@ -944,10 +964,10 @@ impl Editor {
                 .side(Some(self.time())),
             Choice::new(Item::Step, "One step")
                 .keys("Right")
-                .able(sound && !self.worker.will_run()),
+                .able(sound),
             speed(false, "Slower", -1, PINK, 3),
             speed(true, "Faster", 1, RED, 5),
-            Choice::new(Item::Turn(Page::Rate), "Rate").side(Some(format!("{hz} Hz"))),
+            Choice::new(Item::Turn(Page::Rate), "Steps").side(Some(format!("{hz} a second"))),
             Choice {
                 chosen: status.rate == 1.,
                 ..Choice::new(Item::Speed(1.), "Normal")
@@ -962,7 +982,7 @@ impl Editor {
         let hz = self.worker.snapshot.graph.simulation_hz;
         let rates = RATES.map(|(rate, bars, color, seat)| Choice {
             chosen: hz == rate,
-            ..Choice::new(Item::Hertz(rate), format!("{rate} Hz")).placed(
+            ..Choice::new(Item::Hertz(rate), format!("{rate} a second")).placed(
                 Art::Bars(bars),
                 color,
                 seat,

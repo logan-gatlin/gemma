@@ -95,6 +95,11 @@ impl Camera {
         Some(camera)
     }
 
+    fn near(&self, other: &Self) -> bool {
+        let still = (self.pan - other.pan).magnitude() < 2.;
+        still && (self.log_zoom - other.log_zoom).abs() < 0.01
+    }
+
     pub(super) fn least_zoom(cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> f32 {
         let all = cards.iter().copied().reduce(|a, b| a.union(&b));
         all.map_or(LEAST_ZOOM, |all| {
@@ -710,14 +715,15 @@ impl Editor {
             .collect();
     }
 
+    fn camera_over(&self, selection: bool, view: gpui::Size<Pixels>) -> Option<Camera> {
+        let cards = self.canvas_cards();
+        let cards = cards.filter(|id| !selection || self.selected.contains(*id));
+        let cards: Vec<_> = cards.filter_map(|id| self.card_extent(id)).collect();
+        Camera::over(&cards, view, self.destination().scale().max(1.))
+    }
+
     pub(super) fn frame_cards(&mut self, selection: bool, view: gpui::Size<Pixels>) {
-        let cards: Vec<_> = self
-            .canvas_cards()
-            .filter(|id| !selection || self.selected.contains(*id))
-            .filter_map(|id| self.card_extent(id))
-            .collect();
-        let most = self.camera.scale().max(1.);
-        let Some(whole) = Camera::over(&cards, view, most) else {
+        let Some(whole) = self.camera_over(selection, view) else {
             return;
         };
         self.settle_view();
@@ -732,15 +738,25 @@ impl Editor {
             return;
         };
         let now = self.destination();
-        let near = (now.pan - whole.pan).magnitude() < 2.;
-        let same = near && (now.log_zoom - whole.log_zoom).abs() < 0.01;
-        self.move_view(match same && whole.scale() < 0.99 {
+        self.move_view(match now.near(&whole) && whole.scale() < 0.99 {
             true => Camera {
                 pan: at - now.unproject(at),
                 log_zoom: 0.,
             },
             false => whole,
         });
+    }
+
+    pub(super) fn look_closely(&mut self, view: gpui::Size<Pixels>) {
+        let Some(close) = self.camera_over(true, view) else {
+            return;
+        };
+        let whole = || self.camera_over(false, view);
+        let next = match self.destination().near(&close) {
+            true => whole().unwrap_or(close),
+            false => close,
+        };
+        self.move_view(next);
     }
 
     pub(super) fn look_at(&mut self, ids: &HashSet<String>) {

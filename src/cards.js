@@ -338,7 +338,7 @@ export default (api) => {
       JSON.stringify({
         media: contents, blocks: counts,
         tick: Math.max(0, state.tick), errors,
-        sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port]) : undefined,
+        sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port], graph.live.plan.get(inspect.node)?.outputs[inspect.port]) : undefined,
         flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
     for (const [id, { plain, text, ...row }] of next) {

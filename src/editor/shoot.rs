@@ -151,7 +151,7 @@ impl Editor {
                     Some(export) => {
                         this.start_film(export, cx).map_err(failed)?;
                         if this.film_length() != seconds {
-                            this.record_step("change film length");
+                            this.record_step("film length");
                             this.lasting = Some(seconds);
                             this.save_workspace(cx);
                         }

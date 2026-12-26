@@ -8,7 +8,7 @@ use super::{
     sources::Paths,
     stash::Refusal,
     view::{
-        AskedTab, Command, Exit,
+        AskWriting, AskedTab, Command, Exit,
         frame::{headed, rims},
         line_input,
         offer::{Offer, Restart},
@@ -374,7 +374,12 @@ impl Tabs {
             return;
         }
         let before = std::mem::replace(&mut self.front, editor.clone());
+        let naming = self.naming.as_ref().map(|naming| &naming.field);
+        let named = naming.is_some_and(|field| before.read(cx).writes_in(field));
         before.update(cx, |before, cx| before.retire(cx));
+        if named {
+            self.give_name(window, cx);
+        }
         if !before.read(cx).homeless() {
             self.last = Some(before);
         }
@@ -787,6 +792,7 @@ impl Tabs {
             };
             match event {
                 InputEvent::Change => naming.trouble = None,
+                InputEvent::Blur if this.front.read(cx).writes_in(field) => {}
                 InputEvent::PressEnter { .. } | InputEvent::Blur => this.give_name(window, cx),
                 InputEvent::Focus => {}
             }
@@ -909,7 +915,8 @@ impl Tabs {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if e.keystroke.key == "escape" && self.naming.is_some() {
+        let asks = self.front.read(cx).shows_choices();
+        if e.keystroke.key == "escape" && self.naming.is_some() && !asks {
             cx.stop_propagation();
             window.prevent_default();
             return self.end_name(window, cx);
@@ -947,6 +954,10 @@ impl Render for Tabs {
             .relative()
             .size_full()
             .capture_key_down(cx.listener(Self::key))
+            .on_action(cx.listener(|this, ask: &AskWriting, window, cx| {
+                let front = this.front.clone();
+                front.update(cx, |front, cx| front.asked_to_write(ask, window, cx));
+            }))
             .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
                 if e.button == MouseButton::Right && this.front.read(cx).shows_choices() {
                     cx.stop_propagation();

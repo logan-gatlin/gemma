@@ -34,7 +34,7 @@ impl Editor {
             let thin = paper::hair(window);
             let at = |x: f32, y: f32| middle + pos(x, y) * scale;
             let form = Form::full();
-            let tip = form.cut().tip;
+            let tip = form.reach();
             let mut shape = PathBuilder::stroke(thin * 1.5);
             for seat in &form.seats {
                 let edge = form.petal(*seat, 1., 0., 0.);

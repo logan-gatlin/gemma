@@ -5,6 +5,7 @@ use super::{
     },
     art::{Art, picture},
     frame::window_bar,
+    kit::written_line,
     palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, WORD},
     *,
 };
@@ -196,13 +197,13 @@ impl Tabs {
     }
 
     fn named(&self, naming: &Naming, left: Pixels) -> Part<gpui::Stateful<gpui::Div>> {
-        let line = Input::new(&naming.field).appearance(false);
-        let line = line.pl_0().pr_0().text_size(px(WORD)).text_color(rgb(INK));
+        let look = |line: Input| line.pl_0().pr_0().text_size(px(WORD)).text_color(rgb(INK));
+        let line = written_line(&naming.field, look);
         let field = piece(("name", naming.id), Lies::Named)
             .px(px(LOOSE))
             .font_family(fonts::TITLE)
             .font_weight(FontWeight::BOLD)
-            .child(div().flex_1().min_w_0().child(line))
+            .child(line.flex_1().min_w_0())
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
         let trouble = naming.trouble.clone().map(|text| {

@@ -1,5 +1,5 @@
 use super::{
-    flower::{Bloom, Form, HUB, Pose, Stem, apart, toward, way_of},
+    flower::{Bloom, Form, HUB, Pose, Stem, toward, way_of},
     menu::{Choices, Page},
     nine::{Heart, Nine},
     palette::HEART,
@@ -49,13 +49,9 @@ fn between(from: Pos, to: Pos) -> f32 {
 }
 
 fn perches(form: &Form, center: Pos, ways: &[f32], room: Bounds<Pixels>) -> Vec<Pos> {
-    let half = form.share() + 0.01;
     let spread = |way: f32| {
-        let mut seats = form.seats.iter();
-        match seats.any(|seat| apart(form.way(*seat), way) < half) {
-            true => form.cut().tip,
-            false => HEART,
-        }
+        let seat = form.toward(way);
+        seat.map_or(HEART, |seat| form.cut(seat).tip)
     };
     let mut perches: Vec<Pos> = vec![];
     for way in ways.iter().rev() {

@@ -1127,12 +1127,11 @@ impl Editor {
         } else if let Err(mut refusal) = result {
             let step = held.as_ref();
             let step = step.and_then(|(wire, end)| self.step_between(wire, end));
-            if !held.is_some_and(|(wire, end)| self.offer_steps(wire, end, None, cx)) {
-                if let Some((_, words)) = step {
-                    refusal.text = format!("{} {words}.", refusal.text);
-                }
-                self.refuse(refusal);
+            let offered = held.is_some_and(|(wire, end)| self.offer_steps(wire, end, None, cx));
+            if let Some((_, words)) = step.filter(|_| !offered) {
+                refusal.text = format!("{} {words}.", refusal.text);
             }
+            self.refuse(refusal);
             cx.notify();
         } else if edited && self.turning() {
             self.dismiss_remark(cx);
@@ -1625,6 +1624,12 @@ impl Editor {
                     cx.notify();
                     return;
                 }
+                if !self.selected.contains(&id) {
+                    self.select_card(&id, false);
+                }
+                self.look_closely(view);
+                cx.notify();
+                return;
             }
             let more = socket.is_none() && e.modifiers.shift;
             if !self.selected.contains(&id) || socket.is_some() {
@@ -1679,8 +1684,11 @@ impl Editor {
         } else if let Some(wire) = self.wire_at(e.position).cloned() {
             self.selected.clear();
             self.selected_wire = Some(wire.clone());
-            if self.worker.snapshot.misfit(&wire.to).is_some() {
-                self.offer_steps(WireSource::Output(wire.from), wire.to, Some(e.position), cx);
+            let misfit = self.worker.snapshot.misfit(&wire.to).map(str::to_owned);
+            if let Some(why) = misfit
+                && self.offer_steps(WireSource::Output(wire.from), wire.to, Some(e.position), cx)
+            {
+                self.refuse(why);
             }
         } else {
             let kept = if e.modifiers.shift {
