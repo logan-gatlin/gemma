@@ -1,4 +1,4 @@
-use crate::editor::{FULL, blank, stage};
+use crate::editor::{FULL, stage};
 use crate::saving::{
     Failure, FilmFormat, Paint, Recorder, Taken, Wave, develop, filmed, folder, keep, put,
 };
@@ -12,18 +12,19 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufRead, BufWriter, IntoInnerError, Write as _},
+    io::{self, BufRead, BufWriter, Write as _},
     path::{Path, PathBuf},
-    sync::mpsc,
+    sync::{Arc, Condvar, Mutex, mpsc},
     thread,
     time::Duration,
 };
-use tempfile::TempDir;
+use tempfile::TempPath;
 
 const FPS: u32 = 60;
 const USUAL: u32 = 48_000;
 const APART: f64 = 0.25;
 const NEAR: f64 = 0.9;
+const PATIENCE: Duration = Duration::from_secs(10);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -33,6 +34,7 @@ enum Order {
     Sound { size: usize, rate: u32, time: f64 },
     Text(usize),
     Finish(f64),
+    Move(PathBuf),
 }
 
 #[derive(Deserialize)]
@@ -64,6 +66,30 @@ fn tell(news: &News) {
     }
 }
 
+struct Goal {
+    file: Mutex<(PathBuf, bool)>,
+    news: Condvar,
+}
+
+impl Goal {
+    fn change(&self, change: impl FnOnce(&mut (PathBuf, bool))) {
+        change(&mut self.file.lock().unwrap());
+        self.news.notify_all();
+    }
+
+    fn within(&self, time: Duration) -> PathBuf {
+        let gone =
+            |(file, last): &mut (PathBuf, bool)| !*last && !file.parent().is_some_and(Path::is_dir);
+        let file = self.file.lock().unwrap();
+        let (file, _) = self.news.wait_timeout_while(file, time, gone).unwrap();
+        file.0.clone()
+    }
+
+    fn now(&self) -> PathBuf {
+        self.within(PATIENCE)
+    }
+}
+
 pub fn command() -> i32 {
     let mut words = env::args_os().skip(2).map(PathBuf::from);
     let (Some(home), Some(ring)) = (words.next(), words.next()) else {
@@ -74,25 +100,42 @@ pub fn command() -> i32 {
     };
     system::step_back(10);
     let _stage = gemma_shared::perform();
-    let (send, pieces) = mpsc::channel();
-    thread::spawn(move || {
-        let mut orders = io::stdin().lock();
-        while let Ok(Some(piece)) = listen(&mut orders) {
-            let last = matches!(piece, Piece::Order(Order::Finish(_)));
-            if send.send(piece).is_err() || last {
-                return;
-            }
-        }
-    });
-    let Ok(Piece::Order(Order::Open(file))) = pieces.recv() else {
+    let Ok(Some(Piece::Order(Order::Open(file)))) = listen(&mut io::stdin().lock()) else {
         return 1;
     };
     let (file, ready) = placed(file, &home);
-    let made = ready.and_then(|()| save(&file, &pieces, &ring, |news| tell(&news)));
+    let goal = Arc::new(Goal {
+        file: Mutex::new((file.clone(), false)),
+        news: Condvar::new(),
+    });
+    let (send, pieces) = mpsc::channel();
+    let told = goal.clone();
+    thread::spawn(move || {
+        let (mut orders, mut send) = (io::stdin().lock(), Some(send));
+        while let Ok(Some(piece)) = listen(&mut orders) {
+            if let Piece::Order(Order::Move(file)) = piece {
+                let _ = fs::create_dir_all(file.parent().unwrap_or(&file));
+                told.change(|goal| goal.0 = file);
+                continue;
+            }
+            let last = matches!(piece, Piece::Order(Order::Finish(_)));
+            if let Some(send) = &send {
+                let _ = send.send(piece);
+            }
+            if last {
+                send = None;
+            }
+        }
+        told.change(|goal| goal.1 = true);
+    });
+    let made = ready.and_then(|()| save(&file, &home, &goal, &pieces, &ring));
     match made {
         Ok(Some(path)) => tell(&News::Saved(path)),
         Ok(None) => tell(&News::Error("There was nothing to save.".into())),
-        Err(error) => tell(&News::Error(sentence(&*error, &file))),
+        Err(error) => {
+            let file = goal.within(Duration::ZERO);
+            tell(&News::Error(sentence(&*error, &file)));
+        }
     }
     0
 }
@@ -109,10 +152,9 @@ fn placed(file: PathBuf, home: &Path) -> (PathBuf, Result<(), Failure>) {
 }
 
 fn listen(orders: &mut impl BufRead) -> io::Result<Option<Piece>> {
-    let mut line = String::new();
-    if orders.read_line(&mut line)? == 0 {
+    let Some(line) = gemma_shared::order(orders) else {
         return Ok(None);
-    }
+    };
     let mut bytes = |size| {
         let mut bytes = vec![0; size];
         orders.read_exact(&mut bytes).map(|()| bytes)
@@ -153,17 +195,28 @@ fn sentence(error: &(dyn std::error::Error + 'static), file: &Path) -> String {
 
 fn save(
     file: &Path,
+    home: &Path,
+    goal: &Goal,
     pieces: &mpsc::Receiver<Piece>,
     ring: &File,
-    tell: impl Fn(News),
 ) -> Result<Option<PathBuf>, Failure> {
-    let place = folder(file)?;
+    let patience = if home.is_dir() {
+        Duration::ZERO
+    } else {
+        PATIENCE
+    };
+    let now = goal.within(patience);
+    let place = folder(&now)?;
+    let around = home.parent().filter(|_| file.starts_with(home));
+    let apart = around.and_then(|around| stage(around).ok());
+    let stage = apart.map_or_else(|| stage(place), Ok)?;
     let ending = file.extension().unwrap_or_default().to_ascii_lowercase();
+    let made = stage.path().join("made").with_extension(&ending);
     let look = |place: &Place| -> io::Result<Picture> {
         let (width, height) = (place.width, place.height);
         let size = place.format.weigh(width, height);
         let pixels = gemma_shared::read(ring, place.at, size)?;
-        tell(News::Free(place.slot));
+        tell(&News::Free(place.slot));
         Ok(Picture {
             width,
             height,
@@ -172,8 +225,8 @@ fn save(
     };
     match ending.to_str() {
         Some("mp4") => {
-            let mut film = Shoot::new(stage(place)?)?;
-            let made = pieces.iter().try_for_each(|piece| match piece {
+            let mut film = Shoot::new(stage.path())?;
+            let shot = pieces.iter().try_for_each(|piece| match piece {
                 Piece::Order(Order::Picture(taken, time)) => {
                     let shot = |place: Place| {
                         let taken = look(&place)?;
@@ -188,63 +241,67 @@ fn save(
                 Piece::Order(Order::Finish(time)) => film.wait(time.max(1. / f64::from(FPS))),
                 _ => Ok(()),
             });
-            match made.and_then(|()| film.recorder.develop(file, Taken::Next)) {
-                Ok((path, _)) => Ok(Some(path)),
-                Err(error) => Err(match film.recorder.rescue(file) {
-                    Some(kept) => format!("{} {kept}", sentence(&*error, file)).into(),
+            if let Err(error) = shot.and_then(|()| film.recorder.develop(&made, Taken::Refuse)) {
+                let file = goal.now();
+                return Err(match film.recorder.rescue(&file) {
+                    Some(kept) => format!("{} {kept}", sentence(&*error, &file)).into(),
                     None => error,
-                }),
+                });
             }
         }
         Some("wav") => {
-            let mut wave = Wave::new(place)?;
+            let mut wave = Wave::new(stage.path())?;
             let mut ear = Ear::default();
             for piece in pieces {
                 if let Piece::Sound(sound, rate, time) = piece {
                     ear.hear(&sound, rate, time, |sound| Ok(wave.write(sound)?))?;
                 }
             }
-            Ok(Some(wave.finish(ear.rate(), file, Taken::Next)?))
+            wave.finish(ear.rate(), &made, Taken::Refuse)?;
         }
         _ => {
             let mut page = None;
-            for piece in pieces {
-                match piece {
-                    Piece::Order(Order::Picture(Some(taken), _)) => {
+            let whole = loop {
+                match pieces.recv() {
+                    Ok(Piece::Order(Order::Picture(Some(taken), _))) => {
                         let deep = taken.format == Paint::Rgba16f;
                         let write = if deep { keep } else { develop };
-                        return Ok(Some(write(&look(&taken)?, file, Taken::Next)?));
+                        write(&look(&taken)?, &made, Taken::Refuse)?;
+                        break true;
                     }
-                    Piece::Text(text) => {
+                    Ok(Piece::Text(text)) => {
                         let page = match &mut page {
                             Some(page) => page,
-                            None => page.insert(BufWriter::new(blank(place)?)),
+                            None => page.insert(BufWriter::new(File::create(&made)?)),
                         };
                         page.write_all(&text)?;
                     }
-                    Piece::Order(Order::Finish(_)) => {
-                        let Some(page) = page else {
-                            return Ok(None);
-                        };
-                        let page = page.into_inner().map_err(IntoInnerError::into_error)?;
-                        return Ok(Some(put(page.into_temp_path(), file, Taken::Next)?));
+                    Ok(Piece::Order(Order::Finish(_))) => {
+                        page.as_mut().map(BufWriter::flush).transpose()?;
+                        break page.is_some();
                     }
-                    _ => {}
+                    Ok(_) => {}
+                    Err(_) => break false,
                 }
+            };
+            if !whole {
+                return Ok(None);
             }
-            Ok(None)
         }
     }
+    let made = TempPath::try_from_path(made)?;
+    Ok(Some(
+        put(made, &goal.now(), Taken::Next).map_err(io::Error::from)?,
+    ))
 }
 
 struct Shoot {
     recorder: Recorder,
     made: u32,
-    _stage: TempDir,
 }
 
 impl Shoot {
-    fn new(stage: TempDir) -> Result<Self, Failure> {
+    fn new(stage: &Path) -> io::Result<Self> {
         let film = FilmFormat {
             fps: FPS,
             size: None,
@@ -252,12 +309,8 @@ impl Shoot {
             live: true,
         };
         let stop = Interrupt::default();
-        let recorder = Recorder::new(film, &stop, stage.path(), Duration::ZERO)?;
-        Ok(Self {
-            recorder,
-            made: 0,
-            _stage: stage,
-        })
+        let recorder = Recorder::new(film, &stop, stage, Duration::ZERO)?;
+        Ok(Self { recorder, made: 0 })
     }
 
     fn wait(&mut self, time: f64) -> Result<(), Failure> {

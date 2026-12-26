@@ -44,6 +44,11 @@ impl Haul {
         }
     }
 
+    pub fn written(text: &str) -> Option<Self> {
+        let haul = Self::of(listed(text)?);
+        (!haul.files.is_empty()).then_some(haul)
+    }
+
     fn loss(&self) -> Option<&'static str> {
         let text = if self.files.is_empty() {
             MISSING
@@ -263,12 +268,6 @@ impl Editor {
             Ok(None) if self.panel_up() => {}
             Ok(None) => self.add_files(haul, Some(at), window.viewport_size()),
         }
-    }
-
-    pub(in crate::editor) fn clipped_files(&self, cx: &gpui::App) -> Option<Haul> {
-        let paths = listed(&cx.read_from_clipboard()?.text()?)?;
-        let haul = Haul::of(paths);
-        (!haul.files.is_empty()).then_some(haul)
     }
 
     pub(in crate::editor) fn add_files(

@@ -6,7 +6,7 @@ use crate::editor::{
         art::Art,
         files::Errand,
         flower::TOP,
-        menu::{Choice, Item, Page},
+        menu::{Asked, Choice, Item, Page},
         palette::PINK,
     },
 };
@@ -15,14 +15,14 @@ impl Editor {
     pub(in crate::editor::view) fn thing_choices(
         &self,
         thing: &Thing,
-        cx: &gpui::App,
+        asked: Asked,
     ) -> Vec<Choice> {
         let place = match &self.picker {
             Some(Picker::Swap(_)) => "Replace",
             _ => "Place",
         };
         let place = Choice::new(Item::Place(thing.clone()), place);
-        let (mut list, mut kept, mut fixed) = (vec![], false, false);
+        let (mut list, mut kept) = (vec![], false);
         match thing {
             Thing::Node(kind) => {
                 list.extend([place, self.code_choice(kind, None)]);
@@ -39,14 +39,12 @@ impl Editor {
             Thing::Project(project) => {
                 list.push(Choice::new(Item::Copy(project.clone()), "Duplicate"));
                 list.push(Choice::new(Item::Export(project.clone()), "Export"));
-                fixed = self.project_lock(project, false, cx).is_some();
-                kept = self.project_lock(project, true, cx).is_some();
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);
         let folder = path.map(|path| Choice::new(Item::Folder(path), "Show its folder"));
         let project = matches!(thing, Thing::Project(_));
-        if !self.owns_thing(thing) {
+        if !asked.owned {
             list.retain(|choice| !matches!(choice.item, Item::Copy(_)));
             list.extend(folder.filter(|_| project));
             return list;
@@ -54,13 +52,13 @@ impl Editor {
         list.extend(folder);
         let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
         let rename = if project { rename.seat(TOP) } else { rename };
-        list.push(rename.able(!fixed));
+        list.push(rename.able(asked.renames));
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         let remove = match thing {
             Thing::Project(_) => remove,
             _ => remove.keys("Del"),
         };
-        list.push(remove.able(!kept));
+        list.push(remove.able(asked.removes && !kept));
         list
     }
 

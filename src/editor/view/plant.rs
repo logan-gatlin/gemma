@@ -14,6 +14,12 @@ const BENDS: [f32; 13] = [
     0., 0.35, -0.35, 0.7, -0.7, 1.05, -1.05, 1.5, -1.5, 2., -2., 2.6, -2.6,
 ];
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Under {
+    Earlier(usize),
+    Seat(usize),
+}
+
 pub(super) struct Level {
     pub page: Page,
     pub turn: usize,
@@ -129,24 +135,27 @@ impl Choices {
         seats.take(self.stem.len()).collect()
     }
 
-    pub fn level_at(&self, at: Pos) -> Option<usize> {
-        let near = |level: &Level| between(level.bloom.at(), at) < BUD;
-        self.stem.iter().position(near)
+    pub fn under(&self) -> Option<Under> {
+        let near = |level: &Level| between(level.bloom.at(), self.pointer) < BUD;
+        let earlier = self.stem.iter().position(near).filter(|_| self.moved);
+        earlier.map(Under::Earlier).or(self.mark.map(Under::Seat))
     }
 
-    pub fn grow(&mut self, room: Bounds<Pixels>, lit: Option<usize>) -> bool {
+    pub fn grow(&mut self, room: Bounds<Pixels>) -> bool {
         let now = Instant::now();
-        let over = self.level_at(self.pointer).filter(|_| self.moved);
+        let (over, lit) = match self.under() {
+            Some(Under::Earlier(level)) => (Some(level), None),
+            Some(Under::Seat(HUB)) if self.stem.is_empty() => (None, None),
+            Some(Under::Seat(seat)) => (None, Some(seat)),
+            None => (None, None),
+        };
         let seats = self.seats();
         let ways = self.stem.iter().zip(&seats);
         let ways: Vec<_> = ways
             .map(|(level, seat)| level.bloom.form.way(*seat))
             .collect();
         let perches = perches(&self.now.bloom.form, self.center, &ways, room);
-        let mut moving =
-            self.now
-                .bloom
-                .step(now, self.center, Pose::Open(lit.filter(|_| over.is_none())));
+        let mut moving = self.now.bloom.step(now, self.center, Pose::Open(lit));
         for (at, (level, perch)) in self.stem.iter_mut().zip(perches).enumerate() {
             let pose = Pose::Folded {
                 over: over == Some(at),

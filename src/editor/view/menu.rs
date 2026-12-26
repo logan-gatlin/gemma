@@ -23,7 +23,6 @@ use crate::editor::{
     packages::Action,
     playback::Command,
     plugs,
-    projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
     tabs::{self, Deed, TabEvent},
@@ -103,7 +102,16 @@ pub(super) struct Choices {
     pub moved: bool,
     pub held: bool,
     pub tap: bool,
-    pastes: bool,
+    asked: Asked,
+}
+
+#[derive(Clone, Copy, Default)]
+pub(super) struct Asked {
+    pub pastes: bool,
+    pub licensed: bool,
+    pub owned: bool,
+    pub renames: bool,
+    pub removes: bool,
 }
 
 impl Choices {
@@ -126,7 +134,7 @@ impl Choices {
             moved: false,
             held: true,
             tap: false,
-            pastes: false,
+            asked: Asked::default(),
         }
     }
 }
@@ -693,8 +701,7 @@ impl Editor {
         {
             choices.aside &= entry.buffer.selected().len() < entry.buffer.text.len();
         }
-        let canvas = matches!(choices.whose, Whose::Canvas);
-        choices.pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
+        choices.asked = self.ask_once(&choices.whose, cx);
         self.open_popup(at, Face::Choices(Box::new(choices)));
         if self.choices().is_some_and(|choices| {
             let nine = self.nine(choices, cx);
@@ -706,6 +713,28 @@ impl Editor {
         self.focus.focus(window, cx);
         self.rescan_stash(cx);
         cx.notify();
+    }
+
+    fn ask_once(&self, whose: &Whose, cx: &gpui::App) -> Asked {
+        let mut asked = Asked::default();
+        match whose {
+            Whose::Canvas => asked.pastes = self.clipped(cx).is_some(),
+            Whose::Text(_) => {
+                let held = cx.read_from_clipboard();
+                asked.pastes = held.is_some_and(|item| item.text().is_some());
+            }
+            Whose::Gemma(_) => asked.licensed = release::licenses().is_some(),
+            Whose::Tab(tab) => asked.renames = tabs::may_rename(&tab.path, cx),
+            Whose::Thing(thing) => {
+                asked.owned = self.owns_thing(thing);
+                (asked.renames, asked.removes) = match thing {
+                    Thing::Project(path) => (tabs::may_rename(path, cx), self.may_remove(path, cx)),
+                    _ => (true, true),
+                };
+            }
+            _ => {}
+        }
+        asked
     }
 
     pub(in crate::editor) fn offer_steps(
@@ -809,10 +838,10 @@ impl Editor {
             (_, Page::Playback) => self.playback_choices(),
             (_, Page::Rate) => self.rate_choices(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
-            (Whose::Tab(tab), _) => self.tab_choices(tab, cx),
+            (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames, cx),
             (Whose::Gemma(newer), _) => {
                 let licenses = Choice::new(Item::Licenses, "Licenses");
-                let licenses = licenses.able(release::licenses().is_some());
+                let licenses = licenses.able(choices.asked.licensed);
                 match newer {
                     true => vec![Choice::new(Item::Version, "New version"), licenses],
                     false => vec![licenses.seat(TOP)],
@@ -826,11 +855,11 @@ impl Editor {
                 Choice::new(Item::NewNode(Destination::New), "New node"),
                 Choice::new(Item::Packages, "Packages"),
             ],
-            (Whose::Canvas, _) => self.canvas_choices(choices.pastes),
+            (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
             (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at),
             (Whose::Cards(cards), _) => self.card_choices(cards, choices.control.as_ref(), at),
-            (Whose::Thing(thing), _) => self.thing_choices(thing, cx),
+            (Whose::Thing(thing), _) => self.thing_choices(thing, choices.asked),
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
             (Whose::Module(path), _) => vec![
                 Choice::new(Item::Code(path.clone()), "Edit code").seat(TOP),
@@ -839,7 +868,9 @@ impl Editor {
             (Whose::Port(socket), _) => self.port_choices(socket, at),
             (Whose::Text(_), Page::Line) => self.line_choices(cx),
             (Whose::Text(_), Page::Letters) => Self::letter_choices(),
-            (Whose::Text(writing), _) => self.text_choices(writing, choices.control.as_ref(), cx),
+            (Whose::Text(writing), _) => {
+                self.text_choices(writing, choices.control.as_ref(), choices.asked.pastes, cx)
+            }
             (Whose::Panel(spot), _) => self.panel_choices(spot),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
@@ -977,9 +1008,7 @@ impl Editor {
                 .keys("Space")
                 .able(sound)
                 .side(Some(self.time())),
-            Choice::new(Item::Step, "One step")
-                .keys("Right")
-                .able(sound),
+            Choice::new(Item::Step, "One step").able(sound),
             speed(false, "Slower", -1, PINK, 3),
             speed(true, "Faster", 1, RED, 5),
             Choice::new(Item::Turn(Page::Rate), "Steps").side(Some(format!("{hz} a second"))),
@@ -1022,7 +1051,7 @@ impl Editor {
         self.ship_choices(cx).iter().any(|way| way.able)
     }
 
-    fn tab_choices(&self, tab: &Tab, cx: &gpui::App) -> Vec<Choice> {
+    fn tab_choices(&self, tab: &Tab, renames: bool, cx: &gpui::App) -> Vec<Choice> {
         let deed = |deed, text: &str, keys| {
             let choice = Choice::new(Item::Tab(tab.id, deed), text);
             choice.keys(if tab.front { keys } else { "" })
@@ -1032,7 +1061,7 @@ impl Editor {
             false => deed(Deed::Export, "Export", "").able(tab.ships),
         };
         vec![
-            deed(Deed::Rename, "Rename", "F2").able(home::own(&tab.path).is_some()),
+            deed(Deed::Rename, "Rename", "F2").able(renames),
             deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
             Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
                 Art::Folder,
@@ -1081,7 +1110,7 @@ impl Editor {
         let deep = !choices.stem.is_empty();
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
-            "backspace" if first && plain && deep => self.step_back(window, cx),
+            "backspace" if first && plain && deep => self.step_back(cx),
             "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
             key @ ("up" | "down" | "left" | "right") if plain => self.move_mark(key),
             key => {

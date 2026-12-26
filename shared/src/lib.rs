@@ -1,6 +1,6 @@
 use std::{
     fs::File,
-    io::{Read as _, Result, Seek as _, SeekFrom},
+    io::{BufRead, Read as _, Result, Seek as _, SeekFrom, Write as _, stdout},
     path::Path,
 };
 use tempfile::{Builder, NamedTempFile};
@@ -34,6 +34,19 @@ pub fn open(path: &Path) -> Result<File> {
     let file = File::options().read(true).write(true).open(path)?;
     std::fs::remove_file(path)?;
     Ok(file)
+}
+
+pub fn order(orders: &mut impl BufRead) -> Option<String> {
+    loop {
+        let mut line = String::new();
+        if orders.read_line(&mut line).ok()? == 0 {
+            return None;
+        }
+        if line != "\n" {
+            return Some(line);
+        }
+        let _ = writeln!(stdout());
+    }
 }
 
 pub fn read(mut file: &File, at: u64, size: usize) -> Result<Vec<u8>> {

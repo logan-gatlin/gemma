@@ -20,7 +20,8 @@
           "id": "math",
           "kind": "@gemma/math#math",
           "config": {
-            "op": "Multiply"
+            "op": "Multiply",
+            "b": 0
           }
         },
         {

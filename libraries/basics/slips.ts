@@ -3,7 +3,7 @@ import { gp, instruments, type Tools } from "@gemma/core";
 export const width = 236, tray = 122, bar = 30;
 const row = 26, rows = 4, high = 21, gap = 5, size = 13;
 
-export const words = (value: unknown) => typeof value === "number" ? String(Number(value.toPrecision(12))) : String(value);
+export const words = (value: unknown) => typeof value === "number" ? instruments.numberText(value) : String(value);
 export const line = (text: string) => text.replaceAll(/\s+/g, " ");
 
 interface Slip { readonly words: string; readonly glue: boolean; readonly x: number; readonly y: number; readonly w: number }

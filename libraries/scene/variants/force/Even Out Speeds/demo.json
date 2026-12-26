@@ -10,7 +10,7 @@
           "port": "places",
           "config": {"layout": "Line", "count": 9, "spacing": [64, 64], "position": [-540, 0, 0], "rotation": 90, "turn": "Upright"}
         },
-        "force0": {"node": "@Thicken", "port": "force", "config": {"reach": 150, "strength": 9}}
+        "force0": {"node": "@Even Out Speeds", "port": "force", "config": {"reach": 150, "strength": 9}}
       }
     }
   },

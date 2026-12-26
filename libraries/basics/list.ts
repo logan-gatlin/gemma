@@ -71,10 +71,10 @@ export default node({
     return config.kind === "Vector" && inputs.in.includes(null) ? null : { value: withGaps(inputs.in) };
   },
   display({ ports, config }) {
-    const wires = ports.in, add = instruments.addInput("in");
+    const wires = ports.in;
     const board = config.kind === "Vector" ? axes(wires) : wires.reduce<Part>((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
       loom(wires.map(({ value }) => value !== null)));
-    return [ui.column([ui.ports(board, { output: "value" }), ui.select("kind", { options: kinds }), add], { gap: config.kind === "Vector" ? "section" : "normal" })];
+    return [ui.column([ui.ports(board, { output: "value" }), instruments.addInput("in")]), ui.select("kind", { options: kinds })];
   },
 
   description: "Join values of one type into a list",

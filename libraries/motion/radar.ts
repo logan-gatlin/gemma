@@ -170,7 +170,7 @@ export function radar({ field, places, weights, chosen, weightAt, free, keep }: 
     }
     p.text("1", from - 6, height - 9, low, 11.5, "end");
     p.text("0", from + long + 6, height - 9, low, 11.5, "start");
-    p.text("Grid " + numberText(view.half / 2), width - 10, height - 9, low, 11.5, "end", 60, false);
+    p.text("Grid " + numberText(view.half / 2, { digits: 6 }), width - 10, height - 9, low, 11.5, "end", 60, false);
   });
 
   const picture = face(plot.w, plot.h, p => {

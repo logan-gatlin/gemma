@@ -123,7 +123,22 @@ pub fn keep(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf>
     Ok(put(file.into_temp_path(), path, taken)?)
 }
 
-pub fn put(mut made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
+pub fn put(made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
+    let far = match lay(made, path, taken) {
+        Err(failure) if failure.error.kind() == io::ErrorKind::CrossesDevices => failure.path,
+        done => return done,
+    };
+    let near = blank(path.parent().unwrap_or(path)).and_then(|mut near| {
+        io::copy(&mut File::open(&far)?, near.as_file_mut()).map_err(plain)?;
+        Ok(near)
+    });
+    match near {
+        Ok(near) => lay(near.into_temp_path(), path, taken),
+        Err(error) => Err(PathPersistError { error, path: far }),
+    }
+}
+
+fn lay(mut made: TempPath, path: &Path, taken: Taken) -> Result<PathBuf, PathPersistError> {
     let failed = |failure: PathPersistError| PathPersistError {
         error: plain(failure.error),
         path: failure.path,

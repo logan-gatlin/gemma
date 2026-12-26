@@ -576,8 +576,8 @@ pub fn serve(ring: &Path) {
     let ring = gemma_shared::open(ring).expect("a place for the pictures");
     let sender = post.clone();
     thread::spawn(move || {
-        for order in io::stdin().lines() {
-            let Ok(order) = order else { break };
+        let mut orders = io::stdin().lock();
+        while let Some(order) = gemma_shared::order(&mut orders) {
             let _ = sender.send(Word::Order(order));
         }
         let _ = sender.send(Word::End);

@@ -5,6 +5,8 @@ use crate::editor::{
     *,
 };
 
+const SHARES: &str = "Another project in its folder is open.";
+
 pub(in crate::editor) struct Landing {
     trip: Trip,
     changes: Changes,
@@ -134,11 +136,16 @@ impl Editor {
                 history.depart(way, now)
             });
             if let Some([from, to]) = self.history.renames() {
-                let busy = self.files.running.is_some();
-                self.history.arrive(!busy, None);
+                let shares = |file| !tabs::may_rename(file, cx);
+                let refusal = if self.files.running.is_some() {
+                    Some(BUSY)
+                } else {
+                    self.file().is_some_and(shares).then_some(SHARES)
+                };
+                self.history.arrive(refusal.is_none(), None);
                 self.worker.send_to(None);
-                if busy {
-                    return self.refuse(BUSY);
+                if let Some(refusal) = refusal {
+                    return self.refuse(refusal);
                 }
                 if self.file().map(projects::title) == Some(from) {
                     return self.rename_file(to, false, cx);

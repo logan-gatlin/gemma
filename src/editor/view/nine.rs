@@ -6,7 +6,7 @@ use super::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
         VIOLET, WORD, YELLOW,
     },
-    plant::Level,
+    plant::{Level, Under},
     popup::Face,
     *,
 };
@@ -452,11 +452,14 @@ impl Editor {
             pos(EDGE_ROOM, BAR + EDGE_ROOM),
             point(view.width, view.height) - pos(EDGE_ROOM, EDGE_ROOM),
         );
-        let lit = mark.filter(|at| *at != HUB || !nine.heart.bud());
-        if choices.grow(room, lit) {
+        if choices.grow(room) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let choices = self.choices()?;
+        let mark = match choices.under() {
+            Some(Under::Seat(seat)) => Some(seat),
+            _ => None,
+        };
         let depth = choices.stem.len();
         let left = |level: usize| {
             let gone = choices.gone.iter().find(|(at, _)| *at == level + 1);
@@ -545,31 +548,34 @@ impl Editor {
             true => form.aim(way, FLICK, f32::INFINITY),
             false => form.aim(way, HEART, form.reach() + BEYOND),
         };
-        let leads = |at: &usize| {
-            let choice = choices.now.seen[*at].as_ref();
+        let Some(choices) = self.choices_mut() else {
+            return;
+        };
+        let was = choices.under();
+        (choices.held, choices.moved, choices.mark) = (held, moved, mark);
+        choices.pointer = at;
+        let under = choices.under();
+        let leads = |seat: usize| {
+            let choice = choices.now.seen[seat].as_ref();
             choice.is_some_and(|choice| choice.item.leads())
         };
-        let onward = mark.filter(|at| held && leads(at));
+        let onward = match under {
+            Some(Under::Seat(seat)) if held && leads(seat) => Some(seat),
+            _ => None,
+        };
         let rests = choices.rest.as_ref().is_some_and(|(place, seat, _)| {
             Some(*seat) == onward && ((at - *place).magnitude() as f32) < 2. * STILL
         });
-        let over = choices.level_at(at) != choices.level_at(choices.pointer);
-        let changed = mark != choices.mark || over;
-        let rest = onward.filter(|_| !rests).map(|seat| {
-            let paused = cx.spawn(async move |this, cx| {
-                cx.background_executor().timer(PAUSE).await;
-                let _ = this.update(cx, |this, cx| this.lead_on(seat, this.pointer, cx));
+        if !rests {
+            choices.rest = onward.map(|seat| {
+                let paused = cx.spawn(async move |this, cx| {
+                    cx.background_executor().timer(PAUSE).await;
+                    let _ = this.update(cx, |this, cx| this.lead_on(seat, this.pointer, cx));
+                });
+                (at, seat, paused)
             });
-            (at, seat, paused)
-        });
-        if let Some(choices) = self.choices_mut() {
-            (choices.held, choices.moved, choices.mark) = (held, moved, mark);
-            choices.pointer = at;
-            if !rests {
-                choices.rest = rest;
-            }
         }
-        if changed {
+        if was != under {
             cx.notify();
         }
     }
@@ -628,12 +634,18 @@ impl Editor {
         let since = choices.since.elapsed();
         let tap = choices.tap && since < TAP;
         let chosen = since > HOLD && far > FLICK;
-        let mark = if tap { Some(TOP) } else { choices.mark };
-        if choices.held && (chosen || tap) && mark != Some(HUB) {
-            match mark {
-                Some(mark) => self.take_tile(mark, e.position, window, cx),
-                None => self.shut_popup(window, cx),
-            }
+        let under = if tap {
+            Some(Under::Seat(TOP))
+        } else {
+            choices.under()
+        };
+        match under {
+            _ if !choices.held => {}
+            Some(Under::Earlier(level)) => self.go_back(level, Some(e.position), cx),
+            Some(Under::Seat(HUB)) => {}
+            _ if !chosen && !tap => {}
+            Some(Under::Seat(mark)) => self.take_tile(mark, e.position, window, cx),
+            None => self.shut_popup(window, cx),
         }
         if let Some(choices) = self.choices_mut() {
             (choices.held, choices.rest) = (false, None);
@@ -649,24 +661,20 @@ impl Editor {
         let Some(choices) = self.choices() else {
             return;
         };
-        if let Some(level) = choices.level_at(e.position) {
-            return self.go_back(level, Some(e.position), cx);
-        }
         let inside = (e.position - choices.center).magnitude() < HEART.into();
-        match choices.mark {
-            _ if inside && choices.stem.is_empty() && choices.now.seen.heart.bud() => {}
+        match choices.under() {
+            Some(Under::Earlier(level)) => self.go_back(level, Some(e.position), cx),
             _ if inside && e.click_count > 1 && choices.since.elapsed() < TWICE => {}
-            _ if inside => self.step_back(window, cx),
-            Some(mark) => self.take_tile(mark, e.position, window, cx),
+            _ if inside => self.step_back(cx),
+            Some(Under::Seat(mark)) => self.take_tile(mark, e.position, window, cx),
             None => self.shut_popup(window, cx),
         }
     }
 
-    pub(super) fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn step_back(&mut self, cx: &mut Context<Self>) {
         let depth = self.choices().map_or(0, |choices| choices.stem.len());
-        match depth.checked_sub(1) {
-            Some(level) => self.go_back(level, None, cx),
-            None => self.shut_popup(window, cx),
+        if let Some(level) = depth.checked_sub(1) {
+            self.go_back(level, None, cx);
         }
     }
 

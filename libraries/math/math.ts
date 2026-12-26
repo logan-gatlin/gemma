@@ -1,4 +1,4 @@
-import { choice, createSound, gp, input, instruments, keysOf, node, output, ui, type Off, type Sound, type Table, type Tools } from "@gemma/core";
+import { choice, createSound, gp, input, instruments, keysOf, literal, node, output, ui, union, type Off, type Sound, type Table, type Tools } from "@gemma/core";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
 
 interface Operation { readonly print: string; readonly sign?: string; readonly of: (a: number, b: number) => number; readonly fault?: (a: number, b: number) => string | false }
@@ -112,20 +112,20 @@ export default node({
   </svg>`,
   inputs: {
     a: input(either, null, "The first number or sound."),
-    b: input(either, 0, "The second number or sound."),
+    b: input(union(either, literal(null)), null, "The second number or sound; without it, A goes through unchanged.", { role: "override" }),
   },
   config: { op: "Add" },
   validate: { op: choice(...names) },
   when: { b: ({ config }) => !unary(config.op) },
   outputs: facts => ({ result: output(kindOf(facts, ["a", "b"]), "What comes out of the calculation.") }),
-  execute: ({ inputs: { a, b }, config: { op } }) => ({ result: calculate(op, a, b) }),
+  execute: ({ inputs: { a, b }, config: { op }, connected }) => ({ result: b !== null || unary(op) || connected.includes("b") ? calculate(op, a, b) : a }),
   display(context) {
     const { ports, config: { op } } = context, { print, sign = print, of }: Operation = operations[op], a = ports.a.value, b = instruments.sample(context, "b"), alone = unary(op);
     const result = context.outputs.result, wave = (value: Either | null) => isSound(value) ? instruments.ripple(value) : () => value ?? 0, x = wave(a), y = wave(b);
     const keys = (label: string, group: Table<Operation>) => ({ label, options: Object.keys(group), labels: Object.values(group).map(({ print }) => print) });
     return [
       instruments.mount(register({
-        a, b, sign, alone, typed: !ports.b.connected, result: isSound(result) ? t => of(x(t), y(t)) : result, fault: result === null && context.error,
+        a, b, sign, alone, typed: !ports.b.connected, result: !isSound(result) ? result : alone || b !== null ? t => of(x(t), y(t)) : x, fault: result === null && context.error,
       }), { a: first, b: second }, { result: total }),
       ui.select("op", { groups: [keys("A and B", pairs), keys("A only", singles)] }),
     ];

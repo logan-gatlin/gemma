@@ -262,6 +262,10 @@ export default (given) => {
     return step && (step.media.last?.start ?? 0);
   };
 
+  const keep = () => {
+    if (savers.flush(ranAt(graph.live))) pictures.flush();
+  };
+
   function advance(time, options) {
     const news = film.news().union(eyes.news()).union(savers.news());
     if (news.size) revive(news);
@@ -269,7 +273,7 @@ export default (given) => {
     for (const reels of [film, eyes, sound]) reels.flush(ranAt(graph.live));
     const opening = sound.opening() + film.waiting() + (graph.live.began == null ? savers.busy() : 0);
     graph.live.state = state;
-    if (savers.flush(ranAt(graph.live))) pictures.flush();
+    keep();
     if (learned && !progress.steps) progress.io_changed = true;
     learned = false;
     if (opening || eyes.runs()) {
@@ -554,6 +558,8 @@ export default (given) => {
       case "move":
         for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
         film.reset();
+        keep();
+        savers.move(arg, ranAt(graph.live));
         return sound.move(arg);
       case "learn": return learn(arg);
       case "hear": return sound.receive(arg, config, values);

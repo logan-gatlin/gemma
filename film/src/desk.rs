@@ -216,8 +216,8 @@ pub fn serve(ring: &Path) {
     unsafe { ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET) };
     let ring = Arc::new(gemma_shared::open(ring).expect("a place for the pictures"));
     let mut films = HashMap::<u32, Sender<Order>>::new();
-    for letter in io::stdin().lines() {
-        let Ok(letter) = letter else { break };
+    let mut letters = io::stdin().lock();
+    while let Some(letter) = gemma_shared::order(&mut letters) {
         let Ok(Letter { film, order }) = serde_json::from_str(&letter) else {
             continue;
         };

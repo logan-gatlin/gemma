@@ -14,9 +14,9 @@
     "displayName": "Sound",
     "description": "Play, mix and measure sound",
     "groups": {
-      "Play": ["sound", "sound-input", "speaker", "strike", "tone"],
+      "Play": ["sound", "tone", "sound-input", "strike", "speaker"],
       "Measure": ["sound-level", "spectrum", "waveform"],
-      "Change": ["echo", "pan", "room", "sound-filter", "sound-mix"]
+      "Change": ["sound-mix", "sound-filter", "echo", "room", "pan"]
     },
     "nodes": {
       "sound": "./sound.ts",

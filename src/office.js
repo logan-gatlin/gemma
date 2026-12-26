@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 
-const GRACE = 1000, LAST_WORDS = 4096;
-const children = new Map();
+const GRACE = 1000, BEAT = 1000, FIRST = 60, SILENT = 10, GULP = 1 << 20, LAST_WORDS = 4096;
+const talks = new Map();
 let port, bell;
 
 function say(...news) {
@@ -17,8 +17,22 @@ async function lastWords(stream) {
   return words.trim().split("\n").at(-1);
 }
 
-async function end({ stdin }) {
-  try { await stdin.end(); } catch {}
+function pour(talk, ...parts) {
+  const { child: { stdin } } = talk;
+  talk.poured = talk.poured.then(async () => {
+    for (const part of parts) for (let at = 0; at < part.length; at += GULP) {
+      stdin.write(part.slice(at, at + GULP));
+      await stdin.flush();
+      if (at + GULP < part.length) talk.left = SILENT;
+    }
+  }).catch(() => {});
+}
+
+async function end(talk) {
+  try {
+    await talk.poured;
+    await talk.child.stdin.end();
+  } catch {}
 }
 
 const orders = {
@@ -29,34 +43,40 @@ const orders = {
     } catch (error) {
       return say(id, null, error.message);
     }
-    children.set(id, child);
-    const last = lastWords(child.stderr), text = new TextDecoder();
+    const talk = { child, poured: Promise.resolve(), left: FIRST, words: null }, last = lastWords(child.stderr), text = new TextDecoder();
+    talks.set(id, talk);
+    const beat = setInterval(() => {
+      if (talk.left--) return pour(talk, "\n");
+      talk.words = "it no longer answered";
+      child.kill("SIGKILL");
+    }, BEAT);
     let rest = "";
     for await (const bytes of child.stdout) {
+      talk.left = SILENT;
       const lines = (rest + text.decode(bytes, { stream: true })).split("\n");
       rest = lines.pop();
-      if (lines.length) say(id, lines);
+      const news = lines.filter(Boolean);
+      if (news.length) say(id, news);
     }
     await child.exited;
-    children.delete(id);
-    say(id, null, await last);
+    clearInterval(beat);
+    talks.delete(id);
+    const words = await last;
+    say(id, null, talk.words ?? words);
   },
-  async tell(id, ...parts) {
-    const pipe = children.get(id)?.stdin;
-    try {
-      for (const part of parts) pipe?.write(part);
-      await pipe?.flush();
-    } catch {}
+  tell(id, ...parts) {
+    const talk = talks.get(id);
+    if (talk) pour(talk, ...parts);
   },
   async close(id) {
-    const child = children.get(id);
-    if (!child) return;
-    end(child);
+    const talk = talks.get(id);
+    if (!talk) return;
+    end(talk);
     await Bun.sleep(GRACE);
-    child.kill("SIGKILL");
+    talk.child.kill("SIGKILL");
   },
   async leave() {
-    await Promise.all([...children.values()].map(end));
+    await Promise.all([...talks.values()].map(end));
     say(0);
   },
 };

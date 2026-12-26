@@ -27,7 +27,7 @@
       }
     },
     "inputs": {
-      "image": {"node": "@Noise", "port": "image", "config": {"scale": 520, "detail": 5, "position": [140, 60], "size": [1020, 680]}}
+      "image": {"node": "@Fractal Noise", "port": "image", "config": {"scale": 520, "detail": 5, "position": [140, 60], "size": [1020, 680]}}
     }
   }
 }

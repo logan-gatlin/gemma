@@ -126,7 +126,8 @@ class Element implements Box {
   edit(binding: string, { path, below, next, previous, action, text, ...rules }: Edit = {}) {
     const to = (path?: Path) => path && writePath(path);
     this.data.edit = given({
-      binding: named(binding), path: to(path), below: to(below), next: to(next), previous: to(previous), action, text, rules: numberRules(rules),
+      binding: named(binding), path: to(path), below: to(below), next: to(next), previous: to(previous), action, text,
+      rules: Object.keys(given(rules)).length ? numberRules(rules) : undefined,
     });
     return this;
   }

@@ -416,7 +416,7 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
     let mut lab = Lab::new(
         json!({
             "on": ["flags", [true, false]], "size": ["number", 1234.5678, null], "sizes": ["numbers", [1, 0.25]],
-            "yes": ["rows", true], "half": ["rows", 0.5],
+            "yes": ["rows", true], "half": ["rows", 0.00001234],
             "part": "gate", "count": "double", "rest": "double", "bit": "double", "kind": "either",
             "word": "say", "words": "say", "loose": "say",
         }),
@@ -433,9 +433,9 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
         ],
     );
     lab.step();
-    assert_eq!(lab.see("word", "y"), "1234.57");
+    assert_eq!(lab.see("word", "y"), "1234.568");
     for (from, to, tip) in [
-        (["size", "out"], ["word", "x"], "1234.57 → “1234.57”"),
+        (["size", "out"], ["word", "x"], "1234.57 → “1234.568”"),
         (["yes", "out"], ["bit", "x"], "true → 1"),
         (["sizes", "out"], ["words", "x"], "1, 0.25 → “1”, “0.25”"),
     ] {
@@ -451,7 +451,7 @@ fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
     assert_eq!(lab.see("bit", "y"), 2);
     assert_eq!(lab.see("kind", "y"), "number");
     assert_eq!(lab.see("words", "y"), json!(["1", "0.25"]));
-    assert_eq!(lab.see("loose", "y"), "0.5");
+    assert_eq!(lab.see("loose", "y"), "0.0000123");
     assert_eq!(lab.step().see("word", "y"), Value::Null);
     let shape = |kind| serde_json::from_value::<Shape>(kind).unwrap();
     let [flag, number, text] = ["boolean", "number", "string"].map(|kind| shape(json!(kind)));

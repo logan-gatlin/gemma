@@ -104,22 +104,22 @@ function select(w: Select, value: unknown, driven: boolean): Surface {
 }
 
 const typedAs = (profile: string | undefined, { edit, unit }: Printed) => ({ text: edit, ...profile === "duration" && unit && { unit } });
-function openEdit({ rules = {}, ...edit }: Edited, config: Table<unknown>): Edited {
-  const value = rules.from ?? valueAt(config[edit.binding], edit.path), numeric = Object.keys(rules).length > 0 || Number.isFinite(value) && !edit.action;
-  if (edit.text !== undefined) return numeric ? { ...edit, rules } : edit;
-  if (rules.words) return { ...edit, rules, text: value ?? "" };
-  if (value != null && typeof value !== (numeric ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
-  if (!numeric) return { ...edit, text: value ?? "" };
-  const print = formatNumber(rules.profile, value as number | null, rules);
-  return { ...edit, rules, ...typedAs(rules.profile, print) };
+function openEdit(edit: Edited, config: Table<unknown>): Edited {
+  const value = edit.rules?.from ?? valueAt(config[edit.binding], edit.path), rules = edit.rules ?? (Number.isFinite(value) && !edit.action ? {} : undefined);
+  const open = given({ ...edit, rules });
+  if (edit.text !== undefined) return open;
+  if (rules?.words) return { ...open, text: value ?? "" };
+  if (value != null && typeof value !== (rules ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
+  return { ...open, ...rules ? typedAs(rules.profile, formatNumber(rules.profile, value as number | null, rules)) : { text: value ?? "" } };
 }
 
 interface Changed {
   readonly config: Table<unknown>; readonly start: Table<unknown>; readonly binding: string; readonly path: string; readonly rules: Measure; readonly gesture: Hand["gesture"];
   readonly text: string; readonly at?: number; readonly pixels?: number; readonly room?: number; readonly fine?: number; readonly first?: unknown;
 }
+const knobTurn = 150;
 function editedNumber({ config, start, binding, path, rules, text, at, pixels = NaN, room, fine = 1 }: Omit<Changed, "text"> & { readonly text?: string }) {
-  const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
+  const { from, min = -Infinity, max = Infinity, step, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
   const profile = numberProfiles[name], options = { ...rules, integer }, within = (value: number) => Math.min(max, Math.max(min, value)), held = (config: Table<unknown>) => {
     const value = from ?? valueAt(config[binding], path) ?? 0;
     return rules.words ? profile?.parse(String(value).replace(",", ".")) : value as number;
@@ -127,9 +127,11 @@ function editedNumber({ config, start, binding, path, rules, text, at, pixels = 
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim(), begun = held(start), near = within(begun);
   if (pixels === 0 || (begun - near) * pixels > 0) return begun;
+  const long = max - min, scale = room === undefined ? knobTurn : long <= 1000 * (step ?? profile.least(0)) ? room : Infinity;
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : at !== undefined ? placed(at, options, fine)
-    : room !== undefined ? drawn(near, pixels, { ...options, room, fine }, profile.least) : scrubbed(near, pixels, rules.step ?? NaN);
+    : room === undefined && step !== undefined ? scrubbed(near, pixels, step)
+    : drawn(near, room === undefined ? pixels / fine : pixels, { ...options, span: long < Infinity ? long / scale : 0, fine }, profile.least);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return within(value);
@@ -140,9 +142,10 @@ function editedWords(event: Changed) {
   return !event.pixels ? begun : begun.includes(",") ? text.replace(".", ",") : text;
 }
 function editSetting(event: Changed) {
-  const { config, binding, path, rules, text, first } = event, held = valueAt(config[binding], path);
-  const clears = first !== undefined && valueAt(first, path) == null;
-  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held as Color | null, clears)) };
+  const { config, start, binding, path, rules, text, pixels, first } = event, held = valueAt(config[binding], path);
+  const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
+  const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held as Color | null);
+  return { [binding]: replaceAt(config[binding], path, next) };
 }
 interface Step { readonly binding: string; readonly values: Numbers; readonly by: number; readonly from: number }
 function stepSetting({ config, data: { binding, values, by, from } }: { readonly config: Table<unknown>; readonly data: Step }) {

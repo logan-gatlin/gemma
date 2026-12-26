@@ -26,10 +26,10 @@ function placed(at: number, { min = 0, max = 1, step }: Measure, fine = 1) {
 }
 
 const grain = (unit: number) => Number((1 / gp.roundUp(1 / unit)).toPrecision(1));
-interface Drawn extends Measure { readonly integer: boolean; readonly room: number; readonly fine: number }
-function drawn(initial: number, pixels: number, { step, min = -Infinity, max = Infinity, unit, integer, room, fine }: Drawn, least: Profile["least"]) {
+interface Drawn extends Measure { readonly integer: boolean; readonly span: number; readonly fine: number }
+function drawn(initial: number, pixels: number, { step, unit, integer, span, fine }: Drawn, least: Profile["least"]) {
   if (!pixels) return initial;
-  const span = max - min <= 1000 * (step ?? least(0)) ? (max - min) / room : 0, base = span ? step ?? 0 : step ?? least(initial);
+  const base = span ? step ?? 0 : step ?? least(initial);
   const size = span ? 1.5 * span : Math.abs(initial) / 100, coarse = size > base ? Math.max(base, grain(size)) : base;
   const rate = span || coarse / (integer ? 4 : 2), pixel = fine * rate, straight = initial + pixels * pixel;
   const even = span || unit === "°" ? Infinity : Math.max(200 * rate, Math.abs(initial)), beyond = Math.abs(straight) - even;
@@ -149,8 +149,13 @@ function formatNumber(profile = "default", value: number | null, options: Digits
     throw TypeError("Expected text, edit and unit strings");
   return { text, edit, unit };
 }
+function written(value: number) {
+  const places = Math.max(3, 2 - Math.floor(Math.log10(Math.abs(value)))), text = places > 100 ? String(Number(value.toPrecision(3))) : value.toFixed(places);
+  return text.includes(".") && !text.includes("e") ? text.replace(/\.?0+$/, "") : text;
+}
 function numberText(value: number | null, { format, ...options }: Digits & Pick<Limits, "format"> = {}) {
-  const { text, unit } = formatNumber(format, value, options);
+  const free = isNumber(value) && [format, options.digits, options.places].every(limit => limit === undefined);
+  const { text, unit } = free ? { text: written(value), unit: options.unit } : formatNumber(format, value, options);
   return unit ? text + " " + unit : text;
 }
 const magnitudes: readonly (readonly [number, string])[] = [[1e9, "G"], [1e6, "M"], [1e3, "k"]];

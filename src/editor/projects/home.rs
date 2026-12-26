@@ -2,7 +2,7 @@ use super::{USUAL, apart, title};
 use crate::{
     editor::{
         disk,
-        project_preview::copy_preview,
+        project_preview::{copy_preview, forget_preview},
         sources::Code,
         stash::{self, Refusal, Trashed, discard},
         workspace::{EMPTY, Workspace},
@@ -287,7 +287,9 @@ pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
         None => named(chosen)?,
     };
     make(&folder, |stage| write(&stage.join(&file), workspace))?;
-    folder.join(file).real()
+    let project = folder.join(file).real()?;
+    forget_preview(&project);
+    Ok(project)
 }
 
 pub fn portable(root: &Path) -> bool {
@@ -332,7 +334,9 @@ pub fn copy(
         file.write_all(text.as_bytes())?;
         file.sync_all()
     })?;
-    Ok((folder.join(file).real()?, text))
+    let project = folder.join(file).real()?;
+    forget_preview(&project);
+    Ok((project, text))
 }
 
 fn plain(path: &Path) -> bool {
@@ -498,7 +502,10 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
         let _ = super::follow(&list, &from, &to);
     }
     let new = new.real()?;
-    copy_preview(&old, &new);
+    if new != old {
+        copy_preview(&old, &new);
+        forget_preview(&old);
+    }
     Ok(new)
 }
 

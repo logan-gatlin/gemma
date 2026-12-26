@@ -352,9 +352,8 @@ fn told<'a>(node: &'a NodeKind, labels: &Labels) -> Told<'a> {
         about: &meta.description,
         shelf: Sign::new(split(&node.stem).0, labels).name,
         stem: &node.stem,
-        aside: (names.chain(words).chain(meta.choices.keys()))
-            .map(String::as_str)
-            .collect(),
+        choices: meta.choices.keys().map(String::as_str).collect(),
+        aside: names.chain(words).map(String::as_str).collect(),
         ..Told::default()
     }
 }

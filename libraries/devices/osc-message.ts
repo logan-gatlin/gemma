@@ -2,7 +2,7 @@ import { instruments } from "@gemma/core";
 
 type Argument = string | number | boolean;
 export const words = (value: unknown): string => Array.isArray(value) ? value.map(words).join("  ")
-  : typeof value === "number" ? instruments.numberText(value) : String(value);
+  : typeof value === "number" ? instruments.numberText(value, { digits: 6 }) : String(value);
 
 function text(value: string) {
   const bytes = Buffer.from(value.replaceAll("\0", ""));

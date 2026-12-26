@@ -445,7 +445,7 @@ impl Editor {
         } else if matches!(key, "enter" | "return") {
             self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
         } else if let Some((path, at)) = self.gallery.read(cx).chosen() {
-            let free = self.project_lock(&path, false, cx).is_none();
+            let free = tabs::may_rename(&path, cx);
             let thing = Thing::Project(path);
             if key == "f2" && free {
                 self.rename_thing(thing, at, window, cx);

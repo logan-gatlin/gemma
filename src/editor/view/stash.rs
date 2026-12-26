@@ -171,21 +171,12 @@ impl Editor {
         .detach();
     }
 
-    pub(super) fn project_lock(
-        &self,
-        project: &Path,
-        whole: bool,
-        cx: &gpui::App,
-    ) -> Option<&'static str> {
-        let Some(own) = home::own(project) else {
-            return Some("It is not in your projects folder.");
+    pub(super) fn may_remove(&self, project: &Path, cx: &gpui::App) -> bool {
+        let alone = |own: PathBuf| {
+            let mut open = tabs::opened(cx).iter();
+            !open.any(|file| file.starts_with(&own)) && !self.gallery.read(cx).shares(&own, project)
         };
-        let open = |file: &PathBuf| file.starts_with(&own) && (whole || file != project);
-        if tabs::opened(cx).iter().any(open) {
-            return Some("It is open.");
-        }
-        let shared = whole && self.gallery.read(cx).shares(&own, project);
-        shared.then_some("Its folder has other projects in it.")
+        home::own(project).is_some_and(alone)
     }
 
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {

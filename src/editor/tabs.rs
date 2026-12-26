@@ -80,6 +80,14 @@ pub(super) fn is_open(path: &Path, cx: &App) -> bool {
     opened(cx).iter().any(|open| same_file(open, path))
 }
 
+pub(super) fn may_rename(project: &Path, cx: &App) -> bool {
+    let alone = |own: PathBuf| {
+        let mut others = opened(cx).iter().filter(|open| *open != project);
+        !others.any(|open| open.starts_with(&own))
+    };
+    home::own(project).is_some_and(alone)
+}
+
 pub(super) struct Tab {
     pub id: usize,
     pub path: PathBuf,
@@ -830,7 +838,7 @@ impl Tabs {
 
     fn begin_name(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
         let mut tabs = self.open.iter();
-        let tab = tabs.find(|tab| tab.id == id && home::own(&tab.path).is_some());
+        let tab = tabs.find(|tab| tab.id == id && may_rename(&tab.path, cx));
         let Some(name) = tab.map(|tab| projects::title(&tab.path)) else {
             return;
         };

@@ -102,7 +102,7 @@ A knob with a number beside it, for an input or a setting.
 
 `context` is the object that `display` gets. The knob needs it to know whether a cable is plugged in. Then it is a dial of glass that only shows the value.
 
-With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round, once for every 10. `step` is what a pull of one pixel changes, 0.02 when you say nothing.
+With `min` and `max` the knob has a scale and turns from one end to the other. Without them it turns round and round. `step` is what a pull of one pixel changes. When you say nothing, the knob follows the hand: with a scale it goes from end to end in 150 pixels, and without one it changes a large number faster than a small one, as a number field does.
 
 `span` gives these two ends to the knob alone, such as `[0, 2]`. One can still type a larger number into the field.
 
@@ -340,9 +340,9 @@ Tells how wide a text is when its letters have the size 1. Multiply it by the si
 
 It is good enough to find out whether words fit. It is not exact.
 
-### instruments.numberText(value, { format, unit, places })
+### instruments.numberText(value, { format, unit, places, digits })
 
-Writes a number like a field does.
+Writes a number as a text: all its whole digits, then three decimals, or three digits after the zeros when it is small. With `digits` it takes at most that many, as on a small display.
 
 `instruments.numberText(0.2, { format: "percentage" })` is "20 %". `format` is one of the ways of [`ui.number`](parts.md#ui-number-name-options), and without it the number is written plainly.
 

@@ -1,9 +1,9 @@
 export default (api) => {
   "use strict";
   const { wall, note, place, resolve, program, channel, copy, record, trace } = api;
-  const { basename, extname, relative, sep } = process.getBuiltinModule("node:path");
+  const { basename, dirname, extname, join, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, formats = { ".mp4": "nv12", ".exr": "rgba16f" };
-  const savers = new Map(), leaving = new Set(), taken = [];
+  const savers = new Map(), leaving = new Set(), taken = [], moved = [];
   let performing = false, quiet = false;
 
   const idle = Object.freeze({
@@ -94,27 +94,46 @@ export default (api) => {
 
   function make(path, setting) {
     const take = {
-      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, given: undefined,
+      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, moved: false, flights: [], slots: [], end: 0, wanted: null, shown: false, given: undefined,
     };
-    take.channel = channel.open(program, ["save", process.cwd()], { detached: true });
+    take.channel = channel.open(program, ["save", resolve(".")], { detached: true });
     tell(take, { open: path });
     return take;
   }
 
   function outcome(take, lines) {
-    if (!lines) return { error: take.channel.words || "The program that saves files stopped" };
+    if (!lines) return { error: "The program that saves files stopped" + (take.channel.words && ` (${take.channel.words})`) };
     for (const line of lines) {
       if (line.free === undefined) return line;
       take.slots[line.free].busy = false;
     }
   }
 
+  async function settle(saver, from, to) {
+    const { existsSync, promises } = process.getBuiltinModule("node:fs");
+    saver.name = basename(to);
+    if (from !== to && !existsSync(to) && existsSync(from)) {
+      const folder = dirname(to), draft = join(folder, ".gemma-" + crypto.randomUUID());
+      try {
+        await promises.mkdir(folder, { recursive: true });
+        await promises.copyFile(from, draft);
+        await promises.rename(draft, to);
+      } catch {
+        saver.trouble = `${basename(from)} could not be copied into this project. It is still in ${dirname(from)}.`;
+        return promises.rm(draft, { force: true }).catch(() => {});
+      }
+    }
+    saver.saved = to;
+    moved.push(saver.id);
+  }
+
   function hear(saver, take) {
     const news = outcome(take, channel.hear(take.channel));
     if (!news) return false;
     if (news.saved) {
-      [saver.saved, saver.name] = [news.saved, basename(news.saved)];
-      if (take.setting) taken.push([saver.id, take.setting, relative(process.cwd(), news.saved).split(sep).join("/")]);
+      const there = take.moved ? join(dirname(take.path), basename(news.saved)) : news.saved;
+      settle(saver, news.saved, there);
+      if (take.setting) taken.push([saver.id, take.setting, relative(resolve("."), there).split(sep).join("/")]);
     } else saver.trouble = take.trouble ? trace(take.trouble) : news.error;
     saver.takes.delete(take);
     take.left = true;
@@ -132,7 +151,7 @@ export default (api) => {
   }
 
   function news() {
-    const touched = new Set();
+    const touched = new Set(moved.splice(0));
     for (const saver of savers.values()) for (const take of saver.takes) if (hear(saver, take)) touched.add(saver.id);
     leave();
     return touched;
@@ -234,6 +253,21 @@ export default (api) => {
     for (const saver of savers.values()) saver.seen = Object.create(null);
   }
 
+  function move(place, ranAt) {
+    for (const saver of savers.values()) {
+      if (ranAt(saver.id) === undefined) {
+        for (const take of saver.takes) take.setting = undefined;
+        continue;
+      }
+      if (saver.saved) settle(saver, saver.saved, place(saver.saved));
+      for (const take of saver.takes) {
+        take.path = place(take.path);
+        take.moved = true;
+        tell(take, { move: take.path });
+      }
+    }
+  }
+
   function flush(ranAt) {
     let begun = false;
     for (const [key, saver] of [...savers]) {
@@ -256,7 +290,7 @@ export default (api) => {
   }
 
   return {
-    here, ran, news, play, reset, flush, end, holds, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
+    here, ran, news, play, reset, move, flush, end, holds, taken: () => taken.splice(0), busy: () => savers.values().reduce((count, { takes }) => count + takes.size, 0),
     fault: id => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble, still() { quiet = true; },
   };
 };

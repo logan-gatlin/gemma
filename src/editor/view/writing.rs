@@ -148,6 +148,7 @@ impl Editor {
         &self,
         writing: &Writing,
         control: Option<&Target>,
+        pastes: bool,
         cx: &App,
     ) -> Vec<Choice> {
         let Some(written) = self.written(writing, cx) else {
@@ -159,10 +160,6 @@ impl Editor {
             writes,
             travels: [undoes, redoes],
         } = written;
-        let pastes = || {
-            let held = cx.read_from_clipboard();
-            held.is_some_and(|item| item.text().is_some())
-        };
         let choice = |key, keys, text: &str, art, color, seat| {
             let choice = Choice::new(Item::Strike(writing.clone(), key), text);
             choice.placed(art, color, seat).keys(keys)
@@ -183,7 +180,7 @@ impl Editor {
         let rest = [
             (copy, marked),
             (cut, writes && marked),
-            (paste, writes && pastes()),
+            (paste, writes && pastes),
         ];
         list.extend(rest.map(|(choice, able)| match writes && !code {
             true => choice.kept(able),

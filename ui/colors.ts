@@ -32,8 +32,7 @@ const colors = (() => {
     const [r, g, b, a] = Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
     return a === undefined ? [r, g, b] : [r, g, b, a];
   }
-  const typed = (text: string, held: Color | null, clears: boolean) => {
-    if (clears && !text.trim()) return null;
+  const typed = (text: string, held: Color | null) => {
     const color = read(text);
     return [...color, ...(held ?? []).slice(color.length)];
   };

@@ -17,7 +17,7 @@
           "id": "force",
           "kind": "@gemma/scene#force",
           "config": {
-            "source": "name Thicken;\ninput reach: f32 = 50, 1 to 500, \"How close two must be to drag each other along.\";\ninput strength: f32 = 5, 0 to 50, \"How strongly they drag each other along.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  return strength * (other.velocity - p.velocity);\n}",
+            "source": "name Even Out Speeds;\ninput reach: f32 = 50, 1 to 500, \"How close two must be to drag each other along.\";\ninput strength: f32 = 5, 0 to 50, \"How strongly they drag each other along.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  return strength * (other.velocity - p.velocity);\n}",
             "square": 20
           }
         }

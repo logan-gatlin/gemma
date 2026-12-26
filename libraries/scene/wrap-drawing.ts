@@ -31,7 +31,7 @@ function covered(faces: Faces | undefined, pieces: Pieces | null) {
   return names.length ? words(plural(names.length, "piece") + ": " + names.join(", "), instruments.mint) : words();
 }
 const sized = (faces: Faces | null, unit: number) => faces?.length ? words("Drawing, " + unfold(faces).size
-  .map(n => instruments.numberText(n * unit)).join(" × ") + " px", instruments.mint) : words();
+  .map(n => instruments.numberText(n * unit, { digits: 6 })).join(" × ") + " px", instruments.mint) : words();
 
 export default node({
   name: "Wrap Drawing",

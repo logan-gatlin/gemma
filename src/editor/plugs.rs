@@ -278,7 +278,8 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     };
     let lone = !given.is_list() && !vague(given);
     let mut kinds = members(wanted).into_iter();
-    if lone && vague(wanted) && kinds.all(|kind| item(kind).is_some()) {
+    let lists = |kind| item(kind).is_some() || is_vector(kind) && !related(kind, given);
+    if lone && vague(wanted) && kinds.all(lists) {
         return Some(Fit::Bends);
     }
     let named = !vague(given) && (!vague(wanted) || item(given).is_some());
@@ -495,10 +496,13 @@ impl Want {
             _ => place_in(wanted, &self.shape),
         };
         let subject = row == 0 && needs(spec).next().is_none();
+        let plain = leaves(wanted).first().is_some_and(|kind| is_bare(kind));
         let class = match grade {
             _ if namesake => 0,
             Grade::Same if place == 0 => 1,
-            Grade::SideSame if place == 0 && subject => 2,
+            Grade::Gathers if place == 0 && has_rows(wanted) && !plain => 1,
+            Grade::Each if place == 0 && !subject => 1,
+            Grade::Each | Grade::SideSame if place == 0 && subject => 2,
             Grade::SideSame if place == 0 => 3,
             Grade::Same => 4,
             _ => 5 + grade as usize,
@@ -509,7 +513,8 @@ impl Want {
         let near = Near {
             strange: flat || grade == Grade::Turns || !knows(wanted, &self.shape),
             class,
-            late: grade.sure() && needs(spec).any(|name| name != port && !self.fills(spec, name)),
+            late: (grade.sure() || grade == Grade::Each)
+                && needs(spec).any(|name| name != port && !self.fills(spec, name)),
             place,
             dull: !first.is_some_and(|shape| media(shape) || is_thing(shape)),
         };
@@ -666,7 +671,10 @@ impl Want {
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
         let rows = spec.inputs.keys().enumerate();
         let groups = spec.variadic.iter().map(|(name, group)| (group.row, name));
-        let mut needy = rows.chain(groups);
+        let open = |name| (spec.variadic.get(name)).is_some_and(|group| group.shape.is_open());
+        let mut needy = rows
+            .chain(groups)
+            .filter(|(_, name)| !self.input || !open(*name));
         let needy = needy.find(|(_, name)| spec.role(name) == Role::Required);
         let needy = needy.map(|(row, _)| row);
         let ports = if self.input {
@@ -713,8 +721,11 @@ impl Want {
                     Fit::Same => fit,
                     exit => exit.max(fit),
                 };
+                let switches = leaves(&given).iter().all(|kind| **kind == Shape::Boolean);
+                let made = switches && matches!(fit, Fit::Same | Fit::Gathers);
                 let grade = Grade::new(fit, side);
-                let away = !(namesake && grade.sure());
+                let first = made || namesake && grade.sure();
+                let away = [!first, !(grade.sure() || grade == Grade::Form)];
                 Some((away, ((grade, row, breadth), name.as_str())))
             })
             .collect();
@@ -883,13 +894,20 @@ mod tests {
         assert_eq!(ports(want(json!("string"), true)), ["text", "count"]);
         assert_eq!(ports(want(place, true)), ["tint"]);
 
-        for inputs in [
-            json!({ "index": "number", "value": "any" }),
-            json!({ "all": { "length": "*", "items": "any" }, "index": "number" }),
+        let [any, number, boolean] = ["any", "number", "boolean"].map(|kind| json!(kind));
+        let list = |items: &Value| json!({ "length": "*", "items": items });
+        let (all, numbers) = (list(&any), list(&number));
+        let line = json!({ "length": "*", "items": "number", "vector": true });
+        let either = json!({ "union": [line, all] });
+        for (inputs, given, port) in [
+            (json!({ "one": number, "all": any }), &number, "one"),
+            (json!({ "all": all, "one": number }), &number, "one"),
+            (json!({ "all": either, "one": number }), &number, "one"),
+            (json!({ "one": number, "all": all }), &numbers, "all"),
+            (json!({ "all": any, "one": boolean }), &boolean, "one"),
         ] {
-            let node = self::node(inputs, json!({ "index": "override" }), json!({}));
-            let seats = want(json!("number"), false).seats(&node);
-            assert_eq!(seats[0].1, "index");
+            let node = self::node(inputs, json!({ "one": "override" }), json!({}));
+            assert_eq!(want(given.clone(), false).seats(&node)[0].1, port);
         }
 
         let picture = json!({ "texture": { "width": "*", "height": "*" } });

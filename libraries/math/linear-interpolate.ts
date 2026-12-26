@@ -23,7 +23,7 @@ export default node({
   name: "Linear Interpolate", accent: "#6cc9a7",
   description: "Map 0 and 1 to the two ends of a range, or fade from one sound to another",
   tags: ["rescale", "range", "map", "fit", "linear", "convert", "scale", "fade", "reverse", "remap", "lerp", "interpolate", "linear interpolation",
-    "offset", "sound", "crossfade", "blend", "mix", "dry", "wet"],
+    "between", "offset", "sound", "crossfade", "blend", "mix", "dry", "wet"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M5.5 3.5h7M2.5 14.5h13M5.5 3.5L2.5 14.5M12.5 3.5l3 11"/>
   </svg>`,

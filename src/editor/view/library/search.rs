@@ -3,6 +3,7 @@ use indexmap::IndexMap;
 use std::cmp::Reverse;
 
 const TAG: f32 = 0.8;
+const CHOICE: f32 = 0.7;
 const ABOUT: f32 = 0.5;
 const ASIDE: f32 = 0.3;
 const MADE: f32 = 0.9;
@@ -35,6 +36,7 @@ pub struct Told<'a> {
     pub about: &'a str,
     pub shelf: String,
     pub stem: &'a str,
+    pub choices: Vec<&'a str>,
     pub aside: Vec<&'a str>,
     pub fits: bool,
     pub turned: bool,
@@ -112,7 +114,8 @@ impl Told<'_> {
         for (text, own) in named.clone() {
             see(&key(text, true), own * worth);
         }
-        let aside = self.aside.iter().copied().chain([&*self.shelf, self.stem]);
+        let aside = self.aside.iter().chain(&self.choices).copied();
+        let aside = aside.chain([&*self.shelf, self.stem]);
         let aside = aside.filter(|_| !near).map(|text| (text, ASIDE));
         for (text, own) in named.chain([(self.about, ABOUT)]).chain(aside) {
             for word in parts(&text.to_lowercase()) {
@@ -185,6 +188,9 @@ impl Search {
                     missing[at] &= !token.starts_with(word.as_str());
                 }
             });
+            if told.choices.iter().any(|choice| self.names(choice)) {
+                hits.iter_mut().for_each(|hit| *hit = hit.max(CHOICE));
+            }
         }
         let missing = (0..count).filter(|at| missing[*at]);
         let missing: Vec<_> = missing.map(|at| (at, pairs(&self.words[at]))).collect();
@@ -292,6 +298,7 @@ mod tests {
         };
         let others = ["Blur", "Mix", "Path"].map(|name| Told {
             name,
+            choices: vec!["≤"],
             fits: true,
             ..Told::default()
         });
@@ -307,6 +314,7 @@ mod tests {
         assert_eq!(first("dots"), ("Rigid Bodies", false, true));
         assert_eq!(first("conect"), ("Connect", true, true));
         assert_eq!(first("a kettle with a path"), ("Path", true, false));
+        assert_eq!(first("≤"), ("Blur", true, true));
         assert_eq!(first("ß"), ("", true, false));
     }
 

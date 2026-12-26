@@ -181,13 +181,13 @@ const { instruments, pane, inkOf, portCap } = (() => {
     const point = (angle: number, reach: number): Vector2 => [x + reach * Math.cos(angle), x - reach * Math.sin(angle)];
     return {
       bounded, size, x, point, marks: Array.from({ length: bounded ? 21 : 20 }, (_, i) => i),
-      share: (value: number) => ends ? clamp((value - ends.min) / ends.long) : value % 10 / 10,
+      share: (value: number) => ends ? clamp((value - ends.min) / ends.long) : Math.abs(value) > 10 ? Math.sign(value) * (1 + Math.log(Math.abs(value) / 10)) : value / 10,
       turn: (share: number) => PI * (bounded ? 1.25 - 1.5 * share : 0.5 - 2 * share),
       spoke: (angle: number, from: number, to: number) => gp.trail([point(angle, from), point(angle, to)]),
     };
   }
   type Span = readonly [min?: number, max?: number];
-  function knob(binding: string, value: number | null, [min, max]: Span, step: number) {
+  function knob(binding: string, value: number | null, [min, max]: Span, rules: Limits) {
     const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = bounded ? x - 12 : x - 10, cap = r * 0.72;
     const { PI } = Math;
     const panel = face(size, size, p => {
@@ -219,7 +219,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       }
       line(...point(angle, r * 0.81), ...point(angle, r * 0.99), "#ff973e", 3.2);
     });
-    return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(ui.scrub(binding, { min, max, step, from: isNumber(value) ? value : undefined })));
+    return ui.fixed(size, size, panel.cursor("ns-resize").onDrag(press("scrub", { binding, rules: numberRules({ ...rules, min, max }) })));
   }
   function dial(value: number | null, [min, max]: Span) {
     const { bounded, size, x, point, marks, share, turn, spoke } = round(min, max), r = 36, path = r - 13;
@@ -371,10 +371,10 @@ const { instruments, pane, inkOf, portCap } = (() => {
   const inlay: Instruments["inlay"] = (key, value, look) =>
     new Element(pane(value, { binding: key, path: "", rules: {} }, { ...look, key }).root).size(look.width, look.height);
   function encoder(context: Face, key: string, { value = sample(context, key) as number | null, span, ...rules }: Parameters<Instruments["encoder"]>[2] = {}) {
-    const { min, max, step = 0.02 } = rules, ends = span ?? [min, max], from = isNumber(value) ? value : undefined;
+    const ends = span ?? [rules.min, rules.max], held = { ...rules, from: isNumber(value) ? value : undefined };
     return ui.row([
-      portNamed(context, key)?.connected ? dial(value, ends) : knob(key, value, ends, step),
-      ui.number(key, { ...rules, from, label: "", width: 123, height: 43, size: 22 }),
+      portNamed(context, key)?.connected ? dial(value, ends) : knob(key, value, ends, held),
+      ui.number(key, { ...held, label: "", width: 123, height: 43, size: 22 }),
     ]);
   }
   function addInput(input: string): Ported {

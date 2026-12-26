@@ -29,11 +29,19 @@ pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
     Store::open()?.load(&project.real().ok()?)
 }
 
+fn stores() -> impl Iterator<Item = Store> {
+    [Store::open(), Store::cards()].into_iter().flatten()
+}
+
 pub(super) fn copy_preview(from: &Path, to: &Path) {
-    for store in [Store::open(), Store::cards()].into_iter().flatten() {
-        if let Some(bytes) = store.load(from) {
-            let _ = store.save(to, Some(&bytes));
-        }
+    for store in stores() {
+        let _ = store.save(to, store.load(from).as_deref());
+    }
+}
+
+pub(super) fn forget_preview(project: &Path) {
+    for store in stores() {
+        let _ = store.save(project, None);
     }
 }
 

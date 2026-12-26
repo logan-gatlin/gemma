@@ -3,6 +3,7 @@ use super::{
     document::{Document, excerpt},
     guests::Luggage,
     placement::{Spot, free_position},
+    view::Haul,
     workspace::{Layout, Workspace, with_graph},
     *,
 };
@@ -14,6 +15,12 @@ pub(super) enum Transfer {
     Cut,
     Copy,
     Paste,
+}
+
+pub(super) enum Clip {
+    Cards(Box<Workspace>),
+    Broken(String),
+    Files(Haul),
 }
 
 impl Transfer {
@@ -178,24 +185,25 @@ impl Editor {
         }
     }
 
-    pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Result<Workspace, String>> {
+    pub(super) fn clipped(&self, cx: &gpui::App) -> Option<Clip> {
         let text = cx.read_from_clipboard()?.text()?;
-        let clip = Workspace::parse(text.as_bytes());
-        let ours = match &clip {
-            Ok(clip) => !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty(),
-            Err(_) => with_graph(text.as_bytes()).unwrap_or(false),
-        };
-        ours.then_some(clip)
+        match Workspace::parse(text.as_bytes()) {
+            Ok(clip) if !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty() => {
+                Some(Clip::Cards(clip.into()))
+            }
+            Err(error) if with_graph(text.as_bytes()).unwrap_or(false) => Some(Clip::Broken(error)),
+            _ => Haul::written(&text).map(Clip::Files),
+        }
     }
 
     fn paste_cards(&mut self, aim: Option<Pos>, view: gpui::Size<Pixels>, cx: &mut Context<Self>) {
         match self.clipped(cx) {
-            Some(Ok(clip)) => self.bring("paste", clip, vec![], Aim::At(self.aim(aim, view))),
-            Some(Err(error)) => self.refuse(format!("Could not paste. {error}")),
-            None => match self.clipped_files(cx) {
-                Some(files) => self.add_files(files, aim, view),
-                None => self.refuse("The clipboard has no nodes and no files."),
-            },
+            Some(Clip::Cards(clip)) => {
+                self.bring("paste", *clip, vec![], Aim::At(self.aim(aim, view)))
+            }
+            Some(Clip::Broken(error)) => self.refuse(format!("Could not paste. {error}")),
+            Some(Clip::Files(files)) => self.add_files(files, aim, view),
+            None => self.refuse("The clipboard has no nodes and no files."),
         }
     }
 

@@ -604,8 +604,8 @@ impl Sheet {
     ) {
         let reach = self.reach();
         let end = corner + reach.bottom_right() * pose.scale;
-        let reach = Bounds::from_corners(corner + reach.origin * pose.scale, end);
-        if !reach.intersects(&window.content_mask().bounds) {
+        let seen = Bounds::from_corners(corner + reach.origin * pose.scale, end);
+        if !seen.intersects(&window.content_mask().bounds) {
             return;
         }
         if !window.places_stencils() {
@@ -625,7 +625,7 @@ impl Sheet {
                 stencil.cut(path, cut.clone(), made * pixels);
             }
         }
-        if window.paint_stencil(stencil, self.reach(), corner, pose.scale, pose.legend) {
+        if window.paint_stencil(stencil, reach, corner, pose.scale, pose.legend) {
             for [layer, mark] in rest {
                 let mark = &self.layers[*layer].marks[*mark];
                 let paint = |window: &mut Window| mark.paint(corner, pose, window, cx);

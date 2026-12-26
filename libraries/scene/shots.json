@@ -344,7 +344,7 @@
     "broken": {"error": "unresolved value", "config": {"source": "fn push(p: Particle) -> vec3f {\n  return amount;\n}"}},
     "flock": {"config": {"square": 20, "source": "@Flock"}},
     "spread": {"config": {"square": 20, "source": "@Spread"}},
-    "thicken": {"config": {"square": 20, "source": "@Thicken"}},
+    "even": {"config": {"square": 20, "source": "@Even Out Speeds"}},
     "lone": {"error": "meet needs this line", "config": {"source": "fn meet(p: Particle, other: Particle) -> vec3f {\n  return other.position - p.position;\n}"}}
   },
   "connect": {

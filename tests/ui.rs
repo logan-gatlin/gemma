@@ -200,7 +200,7 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             "cells",
             r#"
         export default {
-          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[], turns:2 },
+          config:{ title:"Old", words:["one","two"], amounts:[1.5,0.25], ink:[0,0,0], tint:null, tints:[], turns:2, size:null },
           actions:{ fill:({path, text}) => ({ words:[text, typeof path[0], String(path[0] + 1)] }) },
           display:({config:{title, words, amounts}}) => [ui.field(gp.row().children([
             gp.text(title).edit("title"),
@@ -209,7 +209,7 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
             gp.text("Twice").edit("turns", { text:"2" }),
             gp.text("Black").edit("ink", { text:"000000" }),
             gp.text("Red").edit("turns", { text:"FF0000", action:"fill" }),
-          ]))],
+          ])), ui.number("size")],
         }"#,
         )
         .await
@@ -238,6 +238,10 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         cells[7]["edit"],
         json!({"binding":"turns","action":"fill","text":"FF0000"})
     );
+    assert_eq!(
+        display["widgets"][1]["root"]["edit"],
+        json!({"binding":"size","path":"","rules":{},"text":""})
+    );
     let mut act = |name: &str, event: Value| json!(live.ui_action("n", name, &event).unwrap());
     let typed = json!({"gesture":"type","begin":true,"binding":"title","path":"","rules":null,"text":"New"});
     assert_eq!(act("$gemma.edit", typed), json!({"title":"New"}));
@@ -248,17 +252,27 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
         act("fill", pasted),
         json!({"words":["a\tb\nc","number","2"]})
     );
-    let color = |binding: &str, path: &str, text: &str| json!({"gesture":"type","begin":true,"binding":binding,"path":path,"rules":null,"text":text});
-    for (path, text, patch) in [
-        ("tint", "", json!({})),
-        ("tint", "#F00", json!({"tint":[1,0,0]})),
-        ("tints/1", "#0F0", json!({"tints":[null,[0,1,0]]})),
-        ("tints/0", "", json!({"tints":[null]})),
+    let typed = |binding: &str, path: &str, rules: Value, text: &str| json!({"gesture":"type","begin":true,"binding":binding,"path":path,"rules":rules,"text":text});
+    for (path, rules, text, patch) in [
+        ("tint", Value::Null, "", json!({})),
+        ("tint", Value::Null, "#F00", json!({"tint":[1,0,0]})),
+        (
+            "tints/1",
+            Value::Null,
+            "#0F0",
+            json!({"tints":[null,[0,1,0]]}),
+        ),
+        ("tints/0", Value::Null, "", json!({"tints":[null]})),
+        ("size", json!({}), "", json!({})),
+        ("size", json!({}), "2.5", json!({"size":2.5})),
     ] {
         let (binding, rest) = path.split_at(path.find('/').unwrap_or(path.len()));
-        assert_eq!(act("$gemma.edit", color(binding, rest, text)), patch);
+        assert_eq!(act("$gemma.edit", typed(binding, rest, rules, text)), patch);
     }
-    let refused = live.ui_action("n", "$gemma.edit", &color("ink", "", ""));
+    let pulled = |pixels: f64| json!({"gesture":"drag","begin":true,"binding":"size","path":"","rules":{},"room":100,"pixels":pixels});
+    assert_eq!(act("$gemma.edit", pulled(0.)), json!({}));
+    assert_eq!(act("$gemma.edit", pulled(4.)), json!({"size":0.2}));
+    let refused = live.ui_action("n", "$gemma.edit", &typed("ink", "", Value::Null, ""));
     assert!(refused.unwrap_err().to_string().contains("Enter a color"));
 }
 
@@ -1934,7 +1948,6 @@ async fn a_dragged_number_lands_on_round_values() {
         (json!({}), third, 1., 1., 0.34),
         (json!({"min":0,"max":1}), 0.5, 25., 1., 0.75),
         (json!({"min":0,"max":1}), 0., 100., 1., 1.),
-        (json!({"min":0,"max":1}), 5., 0., 1., 5.),
         (json!({"min":0,"max":1}), 5., 25., 1., 5.),
         (json!({"min":0,"max":1}), 5., -25., 1., 0.75),
         (

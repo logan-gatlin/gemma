@@ -50,7 +50,7 @@ export default node({
   </svg>`,
   accent: "#ffb45c",
   name: "Notes", description: "Follow the notes played on a keyboard",
-  tags: ["midi", "piano", "synth", "velocity", "chord", "pitch", "music", "voice", "polyphony", "learn", "drum", "pad", "input", "keyboard"],
+  tags: ["midi", "piano", "synth", "velocity", "chord", "melody", "pitch", "music", "voice", "polyphony", "learn", "drum", "pad", "input", "keyboard"],
   config: { keyboard: "" },
   inputs: { count: input(number(), 8, "How many notes can sound at the same time.") },
   outputs: ({ config, connected }) => {

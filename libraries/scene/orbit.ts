@@ -32,7 +32,7 @@ export function shade(way: Numbers) {
 export function scaleBar({ path, text, height }: Pick<Tools, "path" | "text" | "height">, scale: number, color = instruments.low) {
   const length = gp.roundUp(20 / scale), y = height - 16;
   path(`M12 ${y}v5h${gp.round(length * scale)}v-5`, color, 1.4);
-  text(instruments.numberText(length), 12, y - 5, color, 11, "start");
+  text(instruments.numberText(length, { digits: 6 }), 12, y - 5, color, 11, "start");
 }
 
 export function counts({ text, width, height }: Pick<Tools, "text" | "width" | "height">, { vertices, faces }: Mesh) {

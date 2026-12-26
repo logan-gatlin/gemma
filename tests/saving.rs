@@ -231,6 +231,45 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
 }
 
 #[test]
+fn a_film_goes_along_when_its_project_moves() {
+    for (renamed, late) in [(true, false), (true, true), (false, false), (false, true)] {
+        let mut desk = Desk::new();
+        desk.live.perform(true).unwrap();
+        desk.press();
+        desk.runs(0.1);
+        if late {
+            desk.press();
+            until(|| desk.folder.path().join("take.mp4").exists());
+        }
+        let new = tempfile::tempdir_in("target").unwrap();
+        let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
+        if renamed {
+            desk.live.aside(true);
+            fs::remove_dir(&to).unwrap();
+            fs::rename(&from, &to).unwrap();
+        }
+        let _old = std::mem::replace(&mut desk.folder, new);
+        desk.live.move_to(&from, &to).unwrap();
+        if !late {
+            desk.runs(0.1);
+            desk.press();
+        }
+        desk.arrives("take.mp4");
+        assert_eq!(files(&to), ["take.mp4"]);
+        assert!(!desk.shows("take.mp4").is_empty());
+        let taken = desk.live.taken();
+        assert_eq!(
+            taken,
+            [("save", "file", "take.mp4")].map(|(node, key, value)| (
+                node.into(),
+                key.into(),
+                value.into()
+            ))
+        );
+    }
+}
+
+#[test]
 fn a_film_has_the_colors_of_its_pictures() {
     if !graphics() {
         return;
