@@ -4428,7 +4428,7 @@ mod tests {
     #[tokio::test]
     async fn drawn_widgets_render_and_edit_a_live_node() {
         use crate::editor::CardLayout;
-        let prelude = include_str!("../prelude.js");
+        let prelude = include_str!("../prelude.ts");
         let mut engine = gemma::Engine::for_editor(prelude, Duration::from_secs(2)).unwrap();
         for (kind, source) in [
             ("gain", include_str!("../../tests/fixtures/gain.js")),
@@ -4605,14 +4605,14 @@ mod tests {
         let nodes = worker.snapshot.project.root.join("nodes");
         crate::editor::disk::rounds::Rounds::of(&nodes).wait(3);
         let scripts = gemma::Scripts::embedded();
-        let engine = root.join("src/simulation.js");
+        let engine = root.join("src/simulation.ts");
         for (name, text) in &scripts.engine {
-            fs::write(root.join(format!("src/{name}.js")), text).unwrap();
+            fs::write(root.join(format!("src/{name}.ts")), text).unwrap();
         }
         fs::write(&engine, "const broken = ;").unwrap();
         until(&mut worker, &mut events, &ids, |worker| {
             let error = worker.reload_error.as_ref();
-            error.is_some_and(|error| error.contains("simulation.js"))
+            error.is_some_and(|error| error.contains("simulation.ts"))
         })
         .await;
         assert_eq!(mixed(&worker).unwrap()[0], 153);
@@ -4802,15 +4802,15 @@ mod tests {
             (&None, &None)
         );
 
-        let nodes = root.join("src/nodes.js");
+        let nodes = root.join("src/nodes.ts");
         let source = fs::read_to_string(&nodes).unwrap();
-        let bun = root.join("src/bun.js");
+        let bun = root.join("src/bun.ts");
         let start = fs::read_to_string(&bun).unwrap();
-        let wired = format!("import \"./fresh.js\";\n{start}");
+        let wired = format!("import \"./fresh.ts\";\n{start}");
         fs::create_dir(root.join("nodes")).unwrap();
         for (path, text) in [
-            ("src/fresh.js", "globalThis.fresh = 1"),
-            ("src/bun.js", &*wired),
+            ("src/fresh.ts", "globalThis.fresh = 1"),
+            ("src/bun.ts", &*wired),
             (
                 "ui/fresh.ts",
                 "numberProfiles.fresh = { ...numberProfiles.default, format: () => ({ text: String(fresh) }) };",
@@ -4832,7 +4832,7 @@ mod tests {
         fs::write(&nodes, "const broken = ;").unwrap();
         until(&mut worker, &mut events, &[], |worker| {
             let error = worker.reload_error.as_ref();
-            error.is_some_and(|error| error.contains("nodes.js"))
+            error.is_some_and(|error| error.contains("nodes.ts"))
         })
         .await;
         assert!(!worker.snapshot.outdated);
@@ -4887,7 +4887,7 @@ mod tests {
         let src = folder.path().join("src");
         std::fs::create_dir(&src).unwrap();
         for name in ["bun", "nodes"] {
-            std::fs::write(src.join(format!("{name}.js")), "const broken = ;").unwrap();
+            std::fs::write(src.join(format!("{name}.ts")), "const broken = ;").unwrap();
         }
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();

@@ -948,7 +948,7 @@ impl std::ops::DerefMut for Board {
 impl Board {
     async fn new(kinds: &[&str], graph: Value, middle: [f64; 2]) -> Self {
         let mut engine =
-            Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
+            Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
         for kind in kinds {
             let source = match *kind {
                 "outline" => OUTLINE.replace("ROOT", env!("CARGO_MANIFEST_DIR")),
@@ -1242,7 +1242,7 @@ fn project() -> (tempfile::TempDir, Engine) {
             fs::copy(file.path(), package.join(file.file_name())).unwrap();
         }
     }
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let engine = Engine::in_project(folder.path(), prelude, None).unwrap();
     (folder, engine)
 }

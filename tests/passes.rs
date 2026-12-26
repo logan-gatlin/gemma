@@ -608,7 +608,7 @@ async fn transformed_pictures_move_like_drawings() {
 
 #[tokio::test]
 async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     engine.register("answers", ANSWERS).await.unwrap();
     let nodes = graph(json!([{"id": "answers", "kind": "answers"}]), &[]);

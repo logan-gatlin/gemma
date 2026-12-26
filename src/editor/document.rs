@@ -164,7 +164,7 @@ impl Document {
     #[cfg(test)]
     pub async fn demo() -> Result<Self, Box<dyn std::error::Error>> {
         let mut engine =
-            gemma::Engine::for_editor(include_str!("../prelude.js"), super::catalog::BUDGET)?;
+            gemma::Engine::for_editor(include_str!("../prelude.ts"), super::catalog::BUDGET)?;
         for (kind, source) in super::samples::NODES {
             engine.register_at(kind, source, None)?;
         }

@@ -9,7 +9,7 @@ use std::{collections::BTreeSet, fs, path::Path, time::Duration};
 fn runtime(root: &Path) -> Engine {
     Engine::in_project(
         root,
-        include_str!("../src/prelude.js"),
+        include_str!("../src/prelude.ts"),
         Some(Duration::from_secs(1)),
     )
     .unwrap()

@@ -684,7 +684,7 @@ pub(super) fn imports(
 ) -> Result<Vec<Import>, String> {
     let mut process = bun_command()
         .current_dir(root)
-        .args(["--no-install", "--eval", include_str!("imports.js")])
+        .args(["--no-install", "--eval", include_str!("imports.ts")])
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

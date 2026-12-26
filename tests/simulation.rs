@@ -1109,7 +1109,7 @@ async fn a_node_runs_only_once_while_its_inputs_stay_and_another_one_remembers()
 
 #[tokio::test]
 async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), ms(120)).unwrap();
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), ms(120)).unwrap();
     engine
         .register(
             "slow",

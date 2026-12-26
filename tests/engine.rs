@@ -2214,7 +2214,7 @@ async fn wire_samples_count_what_is_large() {
 #[tokio::test]
 async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
     let limit = std::time::Duration::from_secs(2);
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), limit).unwrap();
     engine
         .register(
             "meter",
@@ -2625,7 +2625,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
 #[tokio::test]
 async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
     let mut engine = Engine::for_editor(
-        include_str!("../src/prelude.js"),
+        include_str!("../src/prelude.ts"),
         std::time::Duration::from_millis(100),
     )
     .unwrap();
@@ -2861,7 +2861,7 @@ async fn preview_alignment_respects_duplicates_and_explicit_anchors() {
 
 async fn counted() -> (Engine, Graph) {
     let mut engine = Engine::for_editor(
-        include_str!("../src/prelude.js"),
+        include_str!("../src/prelude.ts"),
         std::time::Duration::from_secs(2),
     )
     .unwrap();

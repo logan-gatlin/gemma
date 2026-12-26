@@ -469,12 +469,12 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
     for (place, texts) in [("page", &kit.page), ("src", &kit.engine)] {
         fs::create_dir_all(folder.join(place))?;
         for (name, text) in texts {
-            fs::write(folder.join(place).join(format!("{name}.js")), text)?;
+            fs::write(folder.join(place).join(format!("{name}.ts")), text)?;
         }
     }
     fs::write(folder.join("src/ui.ts"), toolkit())?;
     let mut packer = bun_command()
-        .arg(folder.join("page/pack.js"))
+        .arg(folder.join("page/pack.ts"))
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())

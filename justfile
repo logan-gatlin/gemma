@@ -15,7 +15,7 @@ editor:
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
       find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared sound start -type f \
-        \( ! -name '*.[jt]s' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
+        \( ! -name '*.[jt]s' -o -name imports.ts \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
     build='export CARGO_PROFILE_DEV_OPT_LEVEL=1
@@ -80,7 +80,7 @@ test:
           if (!await Bun.file(file.replace("package.json", `node_modules/${name}/package.json`)).exists()) missing.add(name);
       }
       if (missing.size) console.error(`Packages are missing here: ${[...missing].join(", ")}. Run "bun install --frozen-lockfile".`), process.exit(1);'
-    if find libraries ui -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
+    if find libraries ui src page -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check
@@ -88,6 +88,8 @@ test:
       bunx --bun oxlint@1.99.0 src page libraries release website docs
       bunx --bun tsc -p libraries
       bunx --bun tsc -p ui
+      bunx --bun tsc -p src
+      bunx --bun tsc -p page
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
       bash website/make/engine.sh

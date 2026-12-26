@@ -13,7 +13,7 @@ fn place(at: f64, value: f64) -> (f64, f64) {
 
 async fn engine(kind: &str) -> Engine {
     let mut engine =
-        Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap();
+        Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
     for kind in ["fixed", kind] {
         engine.register(kind, library_node(kind)).await.unwrap();
     }

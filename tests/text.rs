@@ -529,7 +529,7 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
     let folder = folder.path().real().unwrap();
     let package = folder.join("node_modules/@gemma/graphics");
     copy(Path::new("libraries/graphics"), &package);
-    let mut engine = Engine::in_project(&folder, include_str!("../src/prelude.js"), None).unwrap();
+    let mut engine = Engine::in_project(&folder, include_str!("../src/prelude.ts"), None).unwrap();
     let made = r#"import { assemble, cut, font, layersOf, silhouette, typeset } from "@gemma/graphics";
         export default {
             outputs: { same: any(), places: any(), rows: any(), font: any() },

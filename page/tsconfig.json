@@ -1,0 +1,1 @@
+{ "extends": "../libraries/tsconfig.json", "compilerOptions": { "lib": ["esnext", "dom", "dom.iterable"], "paths": { "@gemma/*": ["../libraries/*"], "gemma:parts": ["./made.d.ts"] } } }

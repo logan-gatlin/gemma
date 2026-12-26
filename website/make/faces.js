@@ -20,7 +20,7 @@ function start() {
 
 export async function face(example) {
   if (!existsSync(engine)) return { problem: "The engine is not built yet: just website-engine" };
-  const now = [engine, facts, ...["card.js", "floor.js", "engine/host.js", "engine/desk.js", "engine/trace.js", "engine/outside.js", "engine/script.js", "runs.js"].map(file => at("website/site/docs", file)), at("page/shims.js"), at("page/stand.js")].map(file => statSync(file).mtimeMs).join();
+  const now = [engine, facts, ...["card.js", "floor.js", "engine/host.js", "engine/desk.js", "engine/trace.js", "engine/outside.js", "engine/script.js", "runs.js"].map(file => at("website/site/docs", file)), at("page/shims.ts"), at("page/stand.ts")].map(file => statSync(file).mtimeMs).join();
   if (now !== stamp) {
     worker?.terminate();
     known.clear();

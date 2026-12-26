@@ -140,7 +140,7 @@ fn graph(nodes: Value, wires: &[&str]) -> Graph {
 }
 
 fn engine(folder: &Path) -> Engine {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let budget = Some(Duration::from_secs(1));
     let mut engine = Engine::in_project(folder, prelude, budget).unwrap();
     for (kind, body) in NODES {

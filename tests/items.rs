@@ -141,7 +141,7 @@ struct Lab {
 
 fn engine(folder: &tempfile::TempDir) -> Engine {
     let budget = Some(Duration::from_secs(1));
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     let mut add = |kind: &str, body: &str| {
         let source =

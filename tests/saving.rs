@@ -59,7 +59,7 @@ impl Desk {
 
     fn with(paints: &[(&'static str, &str)]) -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let prelude = include_str!("../src/prelude.js");
+        let prelude = include_str!("../src/prelude.ts");
         let mut engine =
             Engine::in_project(folder.path(), prelude, Some(Duration::from_secs(5))).unwrap();
         for (kind, source) in paints.iter().chain(&[("hum", HUM), ("rows", ROWS)]) {
@@ -361,7 +361,7 @@ fn a_file_ends_with_the_item_that_writes_it() {
         "export default { config: { count: 2 }, outputs: { names: array(string()) },
         execute: ({ config: { count } }) => ({ names: ['a', 'b'].slice(0, count) }) }";
     let folder = tempfile::tempdir_in("target").unwrap();
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let budget = Some(Duration::from_secs(5));
     let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
     engine.register_at("writer", WRITER, None).unwrap();

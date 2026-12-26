@@ -657,6 +657,9 @@ impl Editor {
         if e.button == MouseButton::Right {
             return self.shut_popup(window, cx);
         }
+        if let Some(choices) = self.choices_mut() {
+            choices.moved = true;
+        }
         self.point_at_tile(e.position, None, cx);
         let Some(choices) = self.choices() else {
             return;

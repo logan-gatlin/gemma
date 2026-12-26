@@ -12,7 +12,7 @@ fn put(dir: &Path, file: &str, text: impl ToString) {
 }
 
 fn open(dir: &Path) -> Engine {
-    Engine::in_project(dir, include_str!("../src/prelude.js"), None).unwrap()
+    Engine::in_project(dir, include_str!("../src/prelude.ts"), None).unwrap()
 }
 
 fn graph(data: Value) -> Graph {

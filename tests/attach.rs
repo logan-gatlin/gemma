@@ -359,7 +359,7 @@ async fn open_edges_dents_and_loops_keep_to_the_surface() {
 
 #[tokio::test]
 async fn a_pin_on_the_solid_follows_the_pointer() {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     for kind in ["attach-to-surface", "fixed"] {
         engine.register(kind, library_node(kind)).await.unwrap();

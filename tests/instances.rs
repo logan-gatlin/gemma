@@ -835,7 +835,7 @@ async fn equal_instances_do_not_share_their_faults() {
     );
     for busy in ["a", "b"] {
         let limit = Duration::from_millis(150);
-        let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), limit).unwrap();
+        let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), limit).unwrap();
         for (kind, source) in [
             ("source", source.clone()),
             ("instance", library_node("instance")),

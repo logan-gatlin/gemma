@@ -4,7 +4,7 @@ use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
 fn editor() -> Engine {
-    Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap()
+    Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap()
 }
 
 fn figure(widget: &Value) -> [&str; 3] {
@@ -969,7 +969,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
 #[tokio::test]
 async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     let budget = Duration::from_millis(100);
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), budget).unwrap();
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), budget).unwrap();
     let ink = r#"export default {
         config: { slow: true }, outputs: { image: texture() },
         execute({ config: { slow } }) {

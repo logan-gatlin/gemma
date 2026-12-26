@@ -18,7 +18,7 @@ export function lacking() {
 export function kit() {
   const stand = () => { throw new Error("The engine is not here"); };
   const { exports } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm)), { page: Object.fromEntries(["open", "close", "exchange", "parts", "size", "take", "width"].map(name => [name, stand])) });
-  const line = new TextEncoder().encode(JSON.stringify(["kit", gathered([...toolkit, core, "src/prelude.js"])])), place = exports.room(line.length);
+  const line = new TextEncoder().encode(JSON.stringify(["kit", gathered([...toolkit, core, "src/prelude.ts"])])), place = exports.room(line.length);
   new Uint8Array(exports.memory.buffer, place, line.length).set(line);
   const answer = exports.ask(place, line.length), [good, value] = JSON.parse(new TextDecoder().decode(new Uint8Array(exports.memory.buffer, answer, exports.answered())));
   if (!good) throw new Error(value);

@@ -1,0 +1,38 @@
+import { join, sep } from "node:path";
+import type { Trouble } from "./types.ts";
+
+export default ({ budget, here }: { budget(): number; here(): string }) => {
+  const LATE = "ERR_SCRIPT_EXECUTION_TIMEOUT", moves: (readonly [from: string, to: string])[] = [];
+
+  class Retold extends Error {
+    readonly text: string;
+    constructor(text: string) {
+      super(text);
+      this.text = text;
+    }
+  }
+
+  class Refused extends TypeError {}
+
+  const moved = (path: string, from: string, to: string) => path === from || path.startsWith(from) && /[\\/]/.test(path[from.length]) ? to + path.slice(from.length) : path;
+  const clean = (text: string) => moves.reduce((text, [from, to]) => text.replaceAll(from + sep, to + sep), text).replace(/gemma:(?:\/\/)?(?=\/|[A-Z]:)/g, "").replace(/\?gemma=\d+/g, "");
+  const seconds = (ms: number) => Number((ms / 1000).toPrecision(2)) + " s";
+
+  function explain(error: unknown, locate = (stack: string) => stack) {
+    if (error instanceof Retold) return error.text;
+    if ((error as Trouble)?.code === LATE) return `The code took longer than ${seconds(budget())} and was stopped.`;
+    try {
+      const known = Object(error) as Partial<BuildMessage & AggregateError>, first: Partial<BuildMessage> = known.errors?.[0] ?? known, place = first.position;
+      if (place) return clean(first.message + `\n    at ${place.file}:${place.line}:${place.column}`);
+      const { message, name, stack } = known;
+      const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
+      const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.ts"), "ui.ts")).split("\n").filter(line => line.startsWith("    at ")) : [];
+      const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
+      return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
+    } catch {
+      return "The code threw something that cannot be read";
+    }
+  }
+
+  return { LATE, moves, moved, seconds, explain, Retold, Refused };
+};

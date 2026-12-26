@@ -19,7 +19,7 @@ fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
 }
 
 fn engine(nodes: &[(&str, &str)]) -> Engine {
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), ms(2000)).unwrap();
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), ms(2000)).unwrap();
     for (kind, source) in nodes {
         engine.register_at(kind, source, None).unwrap();
     }

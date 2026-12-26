@@ -102,7 +102,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   const shared = new World(realm);
-  const module = name => shared.require("./" + name + ".js", ENGINE + "src/nodes.js").default;
+  const module = name => shared.require("./" + name + ".ts", ENGINE + "src/nodes.ts").default;
   const clocks = module("clock")(AsyncLocalStorage), telling = module("telling")({ budget: () => 2000, here: () => ENGINE });
 
   const stacked = error => {
@@ -205,7 +205,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   let begun;
   function instance() {
     const world = new World(), { outer, around } = world, facts = new Map(), notes = new Map(), ports = [];
-    const load = name => world.require("./" + name + ".js", ENGINE + "src/nodes.js").default;
+    const load = name => world.require("./" + name + ".ts", ENGINE + "src/nodes.ts").default;
     const api = world.require("@gemma/core", "");
     outer[Symbol.for("gemma.core")] = api;
     outer[Symbol.for("gemma.connect")] = url => {
@@ -229,8 +229,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           world.prelude(arg.prelude, api);
           bench = stand({
             load, parts: engine.parts, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, office: around.office, defaultHz: arg.defaultHz,
-            toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
-            graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"),
+            toolkit: motion => world.run(ENGINE + "src/ui.ts", engine.toolkit).default(motion), toolkitText: () => engine.plain,
+            graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.ts"),
             another(requests) {
               const thread = instance();
               for (const request of [begun, ...requests]) thread.handle(request);

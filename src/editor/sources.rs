@@ -686,7 +686,7 @@ mod tests {
         write("packages/one/a.js", "a");
         write("packages/one/deep/helper.js", "helper");
         write("nodes/own.js", "own");
-        write("src/bun.js", "bun");
+        write("src/bun.ts", "bun");
         write("ui/order.json", r#"["first.ts"]"#);
         write("modules/deep/shared.js", "shared");
         fs::create_dir_all(root.join("more/two")).unwrap();
@@ -730,9 +730,9 @@ mod tests {
                 write("packages/one/b.js", "b")
             }),
             ("the toolkit", &|| write("ui/extra.ts", "1;")),
-            ("the prelude", &|| write("src/prelude.js", "1;")),
-            ("an engine script", &|| write("src/bun.js", "1;")),
-            ("a new engine script", &|| write("src/next.js", "1;")),
+            ("the prelude", &|| write("src/prelude.ts", "1;")),
+            ("an engine script", &|| write("src/bun.ts", "1;")),
+            ("a new engine script", &|| write("src/next.ts", "1;")),
             ("the order of the toolkit", &|| write("ui/order.json", "[]")),
             ("a config", &|| write("tsconfig.json", "{}")),
         ];

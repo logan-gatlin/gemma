@@ -101,7 +101,7 @@ fn narrow_contacts_keep_their_own_jacks_and_only_request_needed_clearance() {
 #[tokio::test]
 async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups() {
     let mut engine =
-        gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
+        gemma::Engine::for_editor(include_str!("../../prelude.ts"), catalog::BUDGET).unwrap();
     engine
         .register(
             "unfamiliar",
@@ -136,7 +136,7 @@ async fn automatic_ports_follow_active_rows_through_wrapping_and_nested_groups()
 #[tokio::test]
 async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
     let mut engine =
-        gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
+        gemma::Engine::for_editor(include_str!("../../prelude.ts"), catalog::BUDGET).unwrap();
     engine
         .register(
             "source",

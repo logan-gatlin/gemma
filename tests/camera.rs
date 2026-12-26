@@ -36,7 +36,7 @@ async fn library(kind: &str) -> Engine {
 }
 
 async fn editor(kind: &str) -> Engine {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     prepare(
         Engine::for_editor(prelude, Duration::from_secs(5)).unwrap(),
         kind,

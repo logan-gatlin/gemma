@@ -2,7 +2,7 @@ import { existsSync, readdirSync, statSync } from "node:fs";
 import { dirname, join } from "node:path";
 import { at, families, text } from "./kinds.js";
 import { gathered, kit, lacking, scripts, toolkit, wasm } from "./kit.js";
-import { partsOf } from "../../page/parts.js";
+import { partsOf } from "../../page/parts.ts";
 
 function reached(from) {
   const found = new Set([from]);
@@ -15,14 +15,14 @@ export function engine(files) {
   const wrong = lacking();
   if (!existsSync(wasm)) return [wrong];
   files.set("engine/gemma.wasm", { from: wasm });
-  const code = [...new Set([...scripts("src"), ...reached("src/bun.js")])], own = [...code, ...toolkit], now = [...own, "src/bun/mod.rs", "target/website-engine/gemma_page.wasm"].map(file => statSync(at(file)).mtimeMs).join();
+  const code = [...new Set([...scripts("src"), ...reached("src/bun.ts")])], own = [...code, ...toolkit], now = [...own, "src/bun/mod.rs", "target/website-engine/gemma_page.wasm"].map(file => statSync(at(file)).mtimeMs).join();
   if (now !== stamp) {
     const { ui, plain, prelude } = kit();
-    const { "src/bun.js": host, ...rest } = gathered(code), parts = partsOf(host);
+    const { "src/bun.ts": host, ...rest } = gathered(code), parts = partsOf(host);
     made = { files: rest, parts, plain, prelude, toolkit: `export default function (currentMotion\n) {\n${ui}\n}\n`, endless: /const ENDLESS: &str = "([^"]+)"/.exec(text(at("src/bun/mod.rs")))[1], libraries: Object.fromEntries(families.map(({ id, nodes }) => [id, { nodes, exports: JSON.parse(text(at("libraries", id, "package.json"))).exports ?? {} }])) };
     stamp = now;
   }
-  for (const file of ["gpu.js", "shims.js", "stand.js"]) files.set(`page/${file}`, { from: at("page", file) });
+  for (const [file, script] of Object.entries(gathered(["gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });
   files.set("engine/engine.json", { text: JSON.stringify(made) });
   for (const { id } of families) {
     files.set(`engine/library-${id}.json`, { text: JSON.stringify(gathered(scripts(`libraries/${id}`))) });

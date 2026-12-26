@@ -7,7 +7,7 @@ import { spare } from "./spare.ts";
 
 type Thing = GPUTexture | GPUBuffer;
 type Works = GPURenderPipeline | GPUComputePipeline | GPUShaderModule;
-interface Flags { readonly GPUBufferUsage: GPUBufferUsage; readonly GPUTextureUsage: GPUTextureUsage; readonly GPUShaderStage: GPUShaderStage; readonly GPUMapMode: GPUMapMode }
+type Flags = Pick<typeof globalThis, "GPUBufferUsage" | "GPUTextureUsage" | "GPUShaderStage" | "GPUMapMode">;
 export type Stored = keyof typeof storage;
 export interface Item<T extends Thing = Thing> { readonly key: string; readonly bytes: number; readonly thing: T; fresh: boolean; round: number }
 export interface Slot { readonly cells: Int32Array; readonly note: Uint8Array; readonly data: Uint8Array; readonly place?: Place & { readonly last?: { readonly at: number; readonly value: number } } }
@@ -182,7 +182,7 @@ async function open() {
     flags = globals as Flags;
     const adapter = await gpu.requestAdapter({ powerPreference: "high-performance" });
     if (!adapter) throw "Gemma found no graphics card";
-    const opened = await adapter.requestDevice({ requiredFeatures: features, requiredLimits: Object.fromEntries(reaches.map(name => [name, adapter.limits[name]])) });
+    const opened = await adapter.requestDevice({ requiredFeatures: [...features] as GPUFeatureName[], requiredLimits: Object.fromEntries(reaches.map(name => [name, adapter.limits[name]])) });
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
     side = opened.limits.maxTextureDimension2D;

@@ -363,7 +363,7 @@ mod tests {
     #[tokio::test]
     async fn display_rims_match_the_native_controls() {
         let mut engine =
-            gemma::Engine::for_editor(include_str!("../../prelude.js"), catalog::BUDGET).unwrap();
+            gemma::Engine::for_editor(include_str!("../../prelude.ts"), catalog::BUDGET).unwrap();
         engine
             .register(
                 "corners",

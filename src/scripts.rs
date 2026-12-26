@@ -59,7 +59,7 @@ pub struct Kit {
 
 fn stem(path: &Path, folder: &str) -> Option<String> {
     let (name, ending) = (path.file_stem()?.to_str()?, path.extension()?);
-    let script = (ending == "js" || ending == "ts") && !name.contains('.');
+    let script = ending == "ts" && !name.contains('.');
     (script && path.parent() == Some(Path::new(folder))).then(|| name.to_owned())
 }
 
@@ -82,7 +82,7 @@ impl Kit {
             let core = shipped.engine["core"].clone();
             kit.engine.insert("core".into(), core);
         }
-        if !code.contains_key(Path::new("src/prelude.js")) {
+        if !code.contains_key(Path::new("src/prelude.ts")) {
             kit.prelude.clone_from(&shipped.prelude);
         }
         Ok(kit)
@@ -101,7 +101,7 @@ impl Kit {
                 kit.order = order.map_err(|e| format!("{ORDER}: {}", misread(&e)))?;
             } else if path == Path::new("libraries/core/index.ts") {
                 kit.engine.insert("core".into(), read()?);
-            } else if path == Path::new("src/prelude.js") {
+            } else if path == Path::new("src/prelude.ts") {
                 kit.prelude = read()?;
             } else if let Some(name) = stem(path, "src") {
                 kit.engine.insert(name, read()?);
@@ -181,7 +181,7 @@ mod shipped {
         let program = std::env::current_exe().unwrap_or_default();
         let folders = [Path::new(env!("CARGO_MANIFEST_DIR"))].into_iter();
         let mut folders = folders.chain(program.parent());
-        let root = folders.find(|dir| dir.join("src/bun.js").is_file());
+        let root = folders.find(|dir| dir.join("src/bun.ts").is_file());
         let root = root.expect("the scripts of the engine");
         let mut code = Code::new();
         for folder in ["src", "ui", "page", "libraries/core"] {
@@ -189,7 +189,7 @@ mod shipped {
             for path in entries.flatten().map(|entry| entry.path()) {
                 if path
                     .extension()
-                    .is_some_and(|kind| kind == "js" || kind == "ts" || kind == "json")
+                    .is_some_and(|kind| kind == "ts" || kind == "json")
                     && let Ok(bytes) = fs::read(&path)
                 {
                     code.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
@@ -208,7 +208,7 @@ mod shipped {
     #[derive(RustEmbed)]
     #[folder = "src/"]
     #[prefix = "src/"]
-    #[include = "*.js"]
+    #[include = "*.ts"]
     struct Engine;
 
     #[derive(RustEmbed)]

@@ -481,7 +481,7 @@ fn groups_are_saved_with_the_graph_and_leave_no_trace_without_them() {
 #[test]
 fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
     let mut engine =
-        Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(5)).unwrap();
+        Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(5)).unwrap();
     let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {}, display: () => [ui.select('on')] }";
     engine.register_at("switch", switch, None).unwrap();
     let nodes = json!([{"id": "n", "kind": "switch", "config": {"on": false}}]);

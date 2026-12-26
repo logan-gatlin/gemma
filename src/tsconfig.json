@@ -1,0 +1,3 @@
+{
+  "extends": "../libraries/tsconfig.json"
+}

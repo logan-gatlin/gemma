@@ -18,7 +18,7 @@ export default {
 
 async fn library(kinds: &[&str]) -> Engine {
     let mut engine = Engine::for_editor(
-        include_str!("../src/prelude.js"),
+        include_str!("../src/prelude.ts"),
         std::time::Duration::from_secs(5),
     )
     .unwrap();

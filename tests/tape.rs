@@ -22,7 +22,7 @@ struct Deck {
 impl Deck {
     fn new() -> Self {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let prelude = include_str!("../src/prelude.js");
+        let prelude = include_str!("../src/prelude.ts");
         let limit = Some(Duration::from_secs(5));
         let mut engine = Engine::in_project(folder.path(), prelude, limit).unwrap();
         engine.register_at("hand", HAND, None).unwrap();

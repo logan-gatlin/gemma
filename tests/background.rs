@@ -37,7 +37,7 @@ impl Lab {
     fn engine(&self, nodes: &[(&str, &str)]) -> Engine {
         let budget = Some(self.1);
         let mut engine =
-            Engine::in_project(self.0.path(), include_str!("../src/prelude.js"), budget).unwrap();
+            Engine::in_project(self.0.path(), include_str!("../src/prelude.ts"), budget).unwrap();
         for (kind, source) in nodes {
             let source = format!(
                 r#"import {{ appendFileSync, existsSync }} from "node:fs";

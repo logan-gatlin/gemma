@@ -29,7 +29,7 @@ fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
 }
 
 fn live(budget: u64, nodes: &[(&str, &str)], graph: &Graph) -> LiveGraph {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, ms(budget)).unwrap();
     for (kind, source) in nodes {
         engine.register_at(kind, source, None).unwrap();

@@ -70,7 +70,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
         },
     };";
     let cut = format!(
-        "import node from {:?}; import {{ standin }} from '{ROOT}/tests/fixtures/matte-standin.js'; export default standin(node);",
+        "import node from {:?}; import {{ standin }} from '{ROOT}/tests/fixtures/matte-standin.ts'; export default standin(node);",
         node_file("remove-background")
     );
     let mut lab = Lab::new(

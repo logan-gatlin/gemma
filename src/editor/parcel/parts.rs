@@ -260,7 +260,7 @@ pub fn load(
         shelf(hold, &packages.libraries.join(short), short, kinds)?;
     }
     let around = packages.libraries.parent();
-    if let Some(checkout) = around.filter(|dir| dir.join("src/bun.js").is_file()) {
+    if let Some(checkout) = around.filter(|dir| dir.join("src/bun.ts").is_file()) {
         let script = |path: &Path| {
             path.extension()
                 .is_some_and(|kind| kind == "js" || kind == "ts" || kind == "json")

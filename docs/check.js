@@ -41,8 +41,8 @@ const known = {
 };
 
 const piece = (file, from, to) => text(file).split(from)[1].split(to)[0];
-const abilities = [...piece("src/steps.js", "const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
-const display = piece("src/cards.js", "const context = Object.freeze({", "cardError = ");
+const abilities = [...piece("src/steps.ts", "const abilities = {", "class Past").matchAll(/^\s+get (\w+)\(\)/gm)].map(([, name]) => name);
+const display = piece("src/cards.ts", "const context = Object.freeze({", "cardError = ");
 const shown = ["config", "ports", "outputs", "allOutputs", "trace", ...[...display.matchAll(/^ {10}(?:get )?(\w+)\(/gm)].map(([, name]) => name)];
 
 const listed = contents(pages.get("index")).flatMap(({ pages }) => pages.map(({ slug }) => slug));
@@ -344,7 +344,7 @@ for (const name of known.core) if (!counted.has(name) && !["types", "reference"]
 for (const key of Object.keys(troubles)) if (!met.has(key)) fault("examples/faults.json", 0, "no page shows " + key);
 
 const bare = code => Function("return " + code)();
-const plans = bare(text("src/sound.js").match(/const kinds = (\{[^]*?\n  \});/)[1]);
+const plans = bare(text("src/sound.ts").match(/const kinds = (\{[^]*?\n  \});/)[1]);
 for (const [kind, { fixed, one, many, numbers }] of Object.entries(plans)) {
   const [row = []] = cells("sound", ([first]) => said(first) === `"${kind}"`), given = coded(row[1] ?? []).filter(name => /^\w+$/.test(name)).sort();
   const takes = [...Object.keys(fixed ?? {}), ...numbers ?? ["levels"], ...one || many ? ["from"] : [], ...kind === "clip" ? ["loop"] : []].sort();

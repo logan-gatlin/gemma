@@ -18,7 +18,7 @@ fn graph(simulation_hz: u64, nodes: Value, wires: &[[&str; 4]]) -> Graph {
 }
 
 fn editor() -> Engine {
-    Engine::for_editor(include_str!("../src/prelude.js"), Duration::from_secs(2)).unwrap()
+    Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap()
 }
 
 fn milliseconds(tick: u64, hz: u64) -> f64 {
@@ -693,7 +693,7 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
 #[tokio::test]
 async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
     let budget = Duration::from_millis(200);
-    let mut engine = Engine::for_editor(include_str!("../src/prelude.js"), budget).unwrap();
+    let mut engine = Engine::for_editor(include_str!("../src/prelude.ts"), budget).unwrap();
     engine
         .register(
             "waits",

@@ -65,7 +65,7 @@ impl Gemma {
     pub fn around(root: &Path, used: &mut BTreeSet<PathBuf>) -> Option<Self> {
         let shipped = gemma::project::libraries().and_then(Path::parent);
         let base = [Some(root), shipped].into_iter().flatten().find(|dir| {
-            let program = dir.join("src/bun.js");
+            let program = dir.join("src/bun.ts");
             let there = program.is_file();
             used.insert(program);
             there

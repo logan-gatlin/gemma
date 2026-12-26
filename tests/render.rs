@@ -237,7 +237,7 @@ async fn library() -> Option<Engine> {
 }
 
 async fn editor() -> Option<Engine> {
-    let prelude = include_str!("../src/prelude.js");
+    let prelude = include_str!("../src/prelude.ts");
     let engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     checked(prepare(engine, "render").await)
 }

@@ -105,7 +105,7 @@ fn begin(mut command: Command) -> io::Result<Child> {
 
 fn fetch(url: &str, path: &Path, most: u64, mut watch: impl FnMut() -> bool) -> io::Result<()> {
     let mut fetch = gemma::bun_command();
-    fetch.args(["-e", include_str!("fetch.js"), url]);
+    fetch.args(["-e", include_str!("fetch.ts"), url]);
     fetch.arg(path).arg(most.to_string()).stderr(Stdio::piped());
     let mut fetch = begin(fetch)?;
     loop {

@@ -15,8 +15,7 @@ const ENTRY: &str = "bun.js";
 fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
     let place = |name: &str| match name {
         "core" => "libraries/core/index.ts".into(),
-        "ui" => "src/ui.ts".into(),
-        name => format!("src/{name}.js").into(),
+        name => format!("src/{name}.ts").into(),
     };
     let scripts = engine
         .iter()
@@ -42,7 +41,7 @@ fn build(folder: &Path, files: &[(PathBuf, String)]) -> io::Result<()> {
         .current_dir(folder)
         .args(["build", "--bytecode", "--target=bun", "--format=cjs"])
         .args(["--sourcemap=external", "--outdir=out"])
-        .arg(format!("src/{ENTRY}"))
+        .arg("src/bun.ts")
         .output()?;
     if built.status.success() {
         Ok(())

@@ -17,7 +17,7 @@ globalThis[Symbol.for("gemma.media")] ??= { mediaError: () => null, nodeError: (
 export const toolkit = Function("currentMotion", kit().ui)(() => null);
 
 const between = (code, from, to) => code.slice(code.indexOf(from), code.indexOf(to, code.indexOf(from)));
-export const fields = [...between(text("src/kinds.js"), "definitionKeys", "]").matchAll(/"(\w+)"/g)].map(([, name]) => name);
+export const fields = [...between(text("src/kinds.ts"), "definitionKeys", "]").matchAll(/"(\w+)"/g)].map(([, name]) => name);
 
 if (import.meta.main) {
   const { ui, gp, instruments } = toolkit;
