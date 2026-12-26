@@ -8,7 +8,7 @@ use super::{
     wires::{Lights, Routes},
     *,
 };
-use crate::editor::display::Display;
+use crate::editor::{display::Display, plan::Placed as Laid};
 use gemma::profiler;
 use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
@@ -348,6 +348,7 @@ pub(in crate::editor) struct Canvas {
     owed: HashSet<String>,
     late: HashSet<String>,
     all: bool,
+    resent: bool,
     stale: HashMap<String, Instant>,
     touched: Vec<String>,
     pulse: Entity<Pulse>,
@@ -386,6 +387,7 @@ impl Canvas {
             owed: HashSet::new(),
             late: HashSet::new(),
             all: false,
+            resent: false,
             stale: HashMap::new(),
             touched: vec![],
             pulse: cx.new(|_| Pulse),
@@ -723,7 +725,6 @@ impl Editor {
         self.canvas.owed.extend(self.canvas.late.drain());
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
-        let pan = whole(self.camera.pan, window);
         let now = Instant::now();
         let turns = self.turns(&old, now);
         let mut stale = std::mem::take(&mut self.canvas.stale);
@@ -744,7 +745,7 @@ impl Editor {
                 self.blames(id),
                 self.hauls_to(id),
             ];
-            let live = self.touches(id) || self.in_use(id);
+            let live = self.touches(card, window) || self.in_use(id);
             let stand = Stand {
                 room: self.layouts[id].bounds.size,
                 scale,
@@ -781,7 +782,7 @@ impl Editor {
                 proof.turn(clean, stand);
             }
             shown.jacks = jacks;
-            let corner = pan + whole(bounds.origin - self.camera.pan, window);
+            let corner = self.seat(card.extent, window).origin;
             let afloat = self.floats(id);
             let layer = if afloat { &mut floating } else { &mut resting };
             if live {
@@ -839,14 +840,12 @@ impl Editor {
 
     pub(super) fn casts(&self, now: Instant, window: &Window) -> impl IntoElement + use<> {
         let scale = self.camera.scale();
-        let pan = whole(self.camera.pan, window);
         let plan = self.plan();
-        let cards = plan.cards.iter().map(|card| &self.order[card.card]);
-        let casts = cards.filter(|id| self.floats(id)).map(|id| {
-            let bounds = self.card_bounds(id);
-            let corner = pan + whole(bounds.origin - self.camera.pan, window);
+        let cards = plan.cards.iter();
+        let cards = cards.map(|card| (card, &self.order[card.card]));
+        let casts = cards.filter(|(_, id)| self.floats(id)).map(|(card, id)| {
             let shadows = instruments::lifted(scale, self.height_of(id, now));
-            (Bounds::new(corner, bounds.size), shadows)
+            (self.seat(card.extent, window), shadows)
         });
         let casts: Vec<_> = casts.collect();
         canvas(
@@ -901,22 +900,23 @@ impl Editor {
         Some(Source { display, sign })
     }
 
-    pub(super) fn touches(&self, id: &str) -> bool {
-        let at = self.camera.unproject(self.pointer);
-        let seen = self.seen_at(id).filter(|_| !self.aloft());
-        seen.is_some_and(|seen| self.layouts[id].footprint().contains(&(at - seen)))
+    fn seat(&self, face: Bounds<Pixels>, window: &Window) -> Bounds<Pixels> {
+        seat(self.camera, face, window.scale_factor())
     }
 
-    pub(in crate::editor) fn touches_others(&self) -> bool {
+    pub(super) fn touches(&self, card: &Laid, window: &Window) -> bool {
+        !self.aloft() && touches(self.camera, card, self.pointer, window.scale_factor())
+    }
+
+    pub(in crate::editor) fn touches_others(&self, window: &Window) -> bool {
         if self.panel_up() || self.aloft() {
             return false;
         }
         let old = &self.canvas.touched;
-        let at = self.camera.unproject(self.pointer);
         let plan = self.plan();
         let cards = plan.cards.iter().map(|card| (card, &self.order[card.card]));
         cards
-            .filter(|(card, id)| card.footprint.contains(&at) || self.in_use(id))
+            .filter(|(card, id)| self.touches(card, window) || self.in_use(id))
             .any(|(_, id)| !old.contains(id))
     }
 
@@ -957,15 +957,22 @@ impl Editor {
             if !phase.capture() || !over(window) {
                 return;
             }
-            let _ = editor.update(cx, |this, cx| {
+            let fresh = editor.update(cx, |this, cx| {
                 this.pointer = e.position;
                 this.redraw(cx);
+                !this.canvas.resent
             });
+            if !fresh.unwrap_or_default() {
+                return;
+            }
             cx.stop_propagation();
             let press = gpui::PlatformInput::MouseDown(e.clone());
-            window.defer(cx, |window, cx| {
+            let editor = editor.clone();
+            window.defer(cx, move |window, cx| {
                 window.draw(cx).clear(cx);
+                let _ = editor.update(cx, |this, _| this.canvas.resent = true);
                 window.dispatch_event(press, cx);
+                let _ = editor.update(cx, |this, _| this.canvas.resent = false);
             });
         });
     }
@@ -988,8 +995,23 @@ impl Editor {
     }
 }
 
+fn seat(camera: Camera, face: Bounds<Pixels>, pixels: f32) -> Bounds<Pixels> {
+    let corner = rounded(camera.pan, pixels) + rounded(face.origin * camera.scale(), pixels);
+    Bounds::new(corner, camera.project_size(face.size))
+}
+
+fn touches(camera: Camera, card: &Laid, pointer: Pos, pixels: f32) -> bool {
+    let seat = seat(camera, card.extent, pixels);
+    let edge = (card.footprint.origin - card.extent.origin) * camera.scale();
+    let reach = camera.project_size(card.footprint.size);
+    seat.contains(&pointer) || Bounds::new(seat.origin + edge, reach).contains(&pointer)
+}
+
 pub(super) fn whole(at: Pos, window: &Window) -> Pos {
-    let pixels = window.scale_factor();
+    rounded(at, window.scale_factor())
+}
+
+fn rounded(at: Pos, pixels: f32) -> Pos {
     at.map(|v| {
         let v = f32::from(v) * pixels;
         px((v.abs() - 0.5).ceil().copysign(v) / pixels)
@@ -1052,6 +1074,24 @@ mod tests {
             [lasts(true, 300.), lasts(false, 300.), lasts(true, 301.)],
             [true, false, false]
         );
+    }
+
+    #[test]
+    fn a_press_on_the_outermost_row_of_pixels_of_a_card_touches_it() {
+        let face = Bounds::new(pos(506., 198.), size(px(400.), px(270.)));
+        let card = Laid {
+            card: 0,
+            extent: face,
+            footprint: face,
+        };
+        let camera = Camera {
+            pan: pos(140., 110.),
+            log_zoom: 0.9_f32.log2(),
+        };
+        let press = pos(640., 288.);
+        assert!(!face.contains(&camera.unproject(press)));
+        assert!(seat(camera, face, 1.).contains(&press));
+        assert!(touches(camera, &card, press, 1.));
     }
 
     #[test]

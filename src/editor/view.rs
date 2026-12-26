@@ -875,9 +875,9 @@ impl Editor {
                         let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
                     }
                 });
-                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
+                window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, window, cx| {
                     if phase.capture() {
-                        let _ = left.update(cx, |this, cx| this.pointer_left(cx));
+                        let _ = left.update(cx, |this, cx| this.pointer_left(window, cx));
                     }
                 });
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
@@ -1058,16 +1058,18 @@ impl Render for Editor {
         let world = self.camera.unproject_bounds(viewport);
         let shown = plan.cards.iter().filter(|_| !covered);
         let shown = shown.filter(|card| card.extent.intersects(&world));
-        let shown: Vec<_> = shown.map(|card| &self.order[card.card]).collect();
+        let shown: Vec<_> = shown.collect();
+        let named = shown.iter().map(|card| &self.order[card.card]);
+        let named: Vec<_> = named.collect();
         let inspecting = self.inspector.as_ref().is_some_and(|id| {
             let definition = self.node_definition(id);
-            shown.contains(&id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
+            named.contains(&id) && definition.is_some_and(|t| !self.issues(id, t).is_empty())
         });
-        let nodes = shown.iter().filter(|id| snapshot.node(id).is_some());
-        let groups = shown.iter().filter_map(|id| snapshot.insides.get(*id));
+        let nodes = named.iter().filter(|id| snapshot.node(id).is_some());
+        let groups = named.iter().filter_map(|id| snapshot.insides.get(*id));
         let ends = groups.flat_map(|inside| &inside.ends);
         let mut visible: Vec<_> = nodes.copied().chain(ends).cloned().collect();
-        visible.extend(self.moving_doors(&shown));
+        visible.extend(self.moving_doors(&shown, window));
         visible.sort_unstable();
         visible.dedup();
         visible.extend(self.on_air(cx));

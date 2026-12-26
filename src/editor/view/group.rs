@@ -8,6 +8,7 @@ use super::{
 use crate::editor::{
     controls::{Input, Target},
     layout::VALUE_PAD,
+    plan::Placed,
 };
 use gemma::{NodeGroup, Place};
 
@@ -247,7 +248,7 @@ impl Editor {
             .children(outlines(scale, lines))
     }
 
-    pub(super) fn moving_doors(&self, shown: &[&String]) -> Vec<String> {
+    pub(super) fn moving_doors(&self, shown: &[&Placed], window: &Window) -> Vec<String> {
         let snapshot = &self.worker.snapshot;
         let popup = self.plain_popup().and_then(Popup::opened);
         let arrives = |end: &gemma::Endpoint| {
@@ -255,9 +256,10 @@ impl Editor {
             let wire = wires.find(|wire| wire.to == *end);
             wire.is_some_and(|wire| snapshot.routes.source(&wire.from).is_some())
         };
-        let doors = shown.iter().flat_map(|id| {
-            let touched = !self.layouts[*id].doors.is_empty() && self.touches(id);
-            let doors = self.layouts[*id].doors.iter();
+        let doors = shown.iter().flat_map(|card| {
+            let doors = &self.layouts[&self.order[card.card]].doors;
+            let touched = !doors.is_empty() && self.touches(card, window);
+            let doors = doors.iter();
             doors.filter(move |end| {
                 touched || popup.is_some_and(|popup| popup.node == end.node) || arrives(end)
             })

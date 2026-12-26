@@ -1704,16 +1704,15 @@ impl Editor {
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }
-        let repaint =
-            changed_port || self.hovered_wire.is_some() || wire.is_some() || self.touches_others();
+        let repaint = changed_port || self.hovered_wire.is_some() || wire.is_some();
         self.hovered_port = port;
         self.hovered_wire = wire;
         repaint
     }
 
-    fn pointer_left(&mut self, cx: &mut Context<Self>) {
+    fn pointer_left(&mut self, window: &Window, cx: &mut Context<Self>) {
         self.away = true;
-        if self.update_hover() {
+        if self.update_hover() | self.touches_others(window) {
             self.redraw(cx);
         }
     }
@@ -1725,7 +1724,10 @@ impl Editor {
         }
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
-        if !held && self.picker.is_none() && (self.update_hover() | self.resighted(window, cx)) {
+        if held || self.picker.is_some() {
+            return;
+        }
+        if self.update_hover() | self.touches_others(window) | self.resighted(window, cx) {
             self.redraw(cx);
         }
     }
