@@ -9,6 +9,7 @@ import helper from "./helper.ts";
 import io from "./io.ts";
 import items from "./items.ts";
 import kinds from "./kinds.ts";
+import late from "./late.ts";
 import lists from "./lists.ts";
 import live from "./live.ts";
 import media from "./media.ts";
@@ -402,7 +403,7 @@ async function handle(request: Request): Promise<Result> {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
-        make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
+        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
         core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);

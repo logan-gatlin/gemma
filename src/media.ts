@@ -1,7 +1,7 @@
 import type { Format, Kind, Mesh, Numbers, Picture, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Columnar, Columns, Fail, Far, Frame, Kinds, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Shared, Strip, Values } from "./types.ts";
+import type { Columnar, Columns, Fail, Far, Kinds, Late, Listed, Opened, Parcel, Pictures, Pixel, Pixels, Remote, Reply, Shared, Strip, Values } from "./types.ts";
 
 type Shaped = Pick<Partial<Mesh>, "faces" | "box" | "closed">;
 type Find = (place: bigint) => unknown;
@@ -14,92 +14,7 @@ export default (api: Shared & Values & Kinds) => {
     extent, mediaShape, trace, record, exactKeys, settled, flat, widthOf, roomOf, bulk,
   } = api, { freezeTree } = lists, fail: Fail = api.fail;
 
-  class Undrawn<T extends Pixels | Columns> implements Late<T> {
-    readonly remote: Remote | null;
-    readonly size: number;
-    samples: T | null;
-    #make: (() => T) | null;
-    #maker?: Frame | null;
-    #layered?: boolean;
-    #expired?: string;
-    readonly #outlives?: () => unknown;
-    #kept?: unknown;
-    constructor(make: (() => T) | null, size: number, samples: T | null = null, remote: Remote | null = null, outlives?: () => unknown) {
-      this.#make = make;
-      this.#outlives = outlives;
-      this.remote = remote;
-      this.size = size;
-      this.samples = samples;
-      if (make && watch.node?.raw) this.#maker = watch.node;
-    }
-    get layered() {
-      return this.#layered ??= !this.#outlives && !!this.#maker?.raw?.some(value => !pictures.isPlain(value));
-    }
-    get origin() { return this.#kept ?? this.#maker?.raw; }
-    #run<R>(work: () => R) {
-      const frame = this.#maker, maker = frame ? graph.live.plan.get(frame.id) : undefined, expired = this.#expired ?? (this.#outlives ? null : maker?.timeout?.error);
-      if (expired) throw new Retold(expired);
-      const reader = watch.node, own = frame && (reader?.id !== frame.id || reader.display) ? frame : null, shut = !!reader?.shut;
-      if (reader) reader.shut = false;
-      const clock = own && (own.step.media.last === own ? watch.moment : own.clock);
-      if (own) enter(own.step, own.raw, { data: this, clock });
-      const start = probe.on ? probe.now() : 0;
-      try {
-        const result = own && clock ? clocks.within(clock, work, () => { own.step.media.timed = true; }) : work();
-        if (own) watch.finished++;
-        return result;
-      } finally {
-        if (own) leave(reader);
-        if (reader) reader.shut = shut;
-        if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
-      }
-    }
-    read() {
-      if (!this.samples) {
-        this.samples = this.#run(this.#make ?? fail("media", "nothing makes it"));
-        this.#make = this.#maker = null;
-        pictures.grow(this.size);
-      }
-      return this.samples;
-    }
-    keep() {
-      const { remote } = this;
-      if (remote) {
-        this.#run(() => remote.keep());
-        this.#maker = null;
-        return;
-      }
-      if (this.#outlives) {
-        this.#kept = this.#outlives();
-        pictures.hold(this.#kept, true);
-        this.#maker = null;
-      }
-      if (this.layered) this.read();
-    }
-    glance(...view: Parameters<Remote["glance"]>) {
-      return this.#run(() => this.remote?.glance(...view));
-    }
-    send() {
-      const { remote } = this;
-      return remote ? this.#run(() => remote.send()) : undefined;
-    }
-    turned(format: Stored) {
-      const { remote } = this;
-      return !this.samples && remote ? this.#run(() => remote.read(format)) : undefined;
-    }
-    expire(error: string) { this.#expired = error; }
-    failure() {
-      try {
-        this.read();
-        return null;
-      } catch (error) {
-        if (!this.#maker) throw error;
-        return trace(error);
-      }
-    }
-  }
-
-  const isLate = <T extends Pixels | Columns>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
+  const { Undrawn, isLate } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, watch, grow: bytes => pictures.grow(bytes), hold: (value, draws) => pictures.hold(value, draws), isPlain: value => pictures.isPlain(value) });
   const isFar = (column: unknown): column is Far => !!(column as Far | null | undefined)?.desk;
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
 

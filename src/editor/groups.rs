@@ -7,7 +7,7 @@ use super::{
     workspace::Viewport,
     *,
 };
-use gemma::{Graph, NodeGroup, Place, Routes};
+use gemma::{Endpoint, Graph, Interfaces, NodeGroup, Place, Routes};
 use std::time::Instant;
 
 const SMALLEST: f32 = 0.001;
@@ -424,12 +424,18 @@ impl Table<'_> {
 
 pub(super) fn doors<'a>(
     graph: &Graph,
+    specs: &Interfaces,
     displays: &'a BTreeMap<String, Arc<Display>>,
     group: &'a NodeGroup,
 ) -> Vec<Door<'a>> {
+    let holds = |end: &Endpoint| {
+        let spec = specs.get(&end.node);
+        spec.is_some_and(|spec| spec.config.contains_key(&end.port))
+    };
     let doors = group.inputs.iter().filter_map(|input| {
         let fed = graph.fed(group, input);
-        let end = (*fed.first()?).clone();
+        let needy = fed.iter().find(|end| !holds(end));
+        let end = (*needy.or(fed.first())?).clone();
         let widget = displays.get(&end.node)?.line(&end.port)?;
         Some(Door { input, end, widget })
     });
@@ -472,12 +478,13 @@ impl Editor {
     }
 
     pub(super) fn regrouped(&self, changed: &HashSet<String>) -> Vec<String> {
-        let (graph, displays) = (&self.worker.snapshot.graph, &self.worker.previews.displays);
+        let (snapshot, displays) = (&self.worker.snapshot, &self.worker.previews.displays);
+        let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
         let groups = graph.groups.iter().filter(|group| {
             let Some(card) = self.layouts.get(&group.id) else {
                 return false;
             };
-            let doors = doors(graph, displays, group);
+            let doors = doors(graph, specs, displays, group);
             let ends = doors.iter().map(|door| &door.end);
             !ends.eq(&card.doors) || doors.iter().any(|door| changed.contains(&door.end.node))
         });
@@ -1049,6 +1056,34 @@ mod tests {
         .unwrap();
         let routes = graph.routes().unwrap();
         (graph, routes)
+    }
+
+    #[test]
+    fn a_port_of_a_group_shows_the_input_behind_it_that_needs_a_cable() {
+        let wires = [
+            ["g/in.x", "b.value"],
+            ["g/in.x", "h.x"],
+            ["h/in.x", "c.value"],
+        ];
+        let (graph, _) = nested(&wires);
+        let line = json!({"port": "value", "widget": {"type": "row", "children": []}});
+        let display: Display = serde_json::from_value(json!({"lines": [line]})).unwrap();
+        let display = Arc::new(display);
+        let displays = ["b", "c"].map(|id| (id.to_owned(), display.clone()));
+        for (holding, shown) in [(&["b", "c"][..], "b"), (&["b"], "c"), (&["c"], "b")] {
+            let specs = ["b", "c"].map(|id| {
+                let mut spec = gemma::Interface::default();
+                if holding.contains(&id) {
+                    spec.config.insert("value".into(), json!(5));
+                }
+                (id.to_owned(), Arc::new(spec))
+            });
+            let group = graph.group("g").unwrap();
+            let displays = displays.clone().into();
+            let doors = doors(&graph, &specs.into(), &displays, group);
+            let ends: Vec<_> = doors.iter().map(|door| &*door.end.node).collect();
+            assert_eq!(ends, [shown]);
+        }
     }
 
     #[test]

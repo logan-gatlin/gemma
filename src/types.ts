@@ -13,6 +13,7 @@ import type helper from "./helper.ts";
 import type io from "./io.ts";
 import type items from "./items.ts";
 import type kinds from "./kinds.ts";
+import type late from "./late.ts";
 import type lists from "./lists.ts";
 import type live from "./live.ts";
 import type media from "./media.ts";
@@ -287,7 +288,7 @@ export interface Toolkit extends Pick<Core, "ui"> {
 }
 export interface Makes {
   readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly film: typeof film; readonly helper: typeof helper; readonly io: typeof io; readonly items: typeof items;
-  readonly kinds: typeof kinds; readonly live: typeof live; readonly media: typeof media; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
+  readonly kinds: typeof kinds; readonly late: typeof late; readonly live: typeof live; readonly media: typeof media; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
   readonly sound: typeof sound; readonly steps: typeof steps; readonly values: typeof values;
 }
 export interface Given extends Telling {

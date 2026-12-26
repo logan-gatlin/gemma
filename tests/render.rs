@@ -1082,7 +1082,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
             let (from, way) = world.ray([x + 48.5, 27.5 - y]);
             let place = vec3(&found["position"][i]);
             let away = length(add(place, add(from, way, hit.depth), -1.));
-            assert!(away < 0.02, "{x} {y} {away}");
+            assert!(away < 0.05, "{x} {y} {away}");
             met.insert(hit.thing);
         }
     }

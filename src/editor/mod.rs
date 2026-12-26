@@ -1299,7 +1299,8 @@ impl Editor {
             let spare = |input, caption| Some(layout::Spare { input, caption });
             if !same(&group.id) {
                 let spec = &snapshot.interfaces[&group.id];
-                let doors = groups::doors(&snapshot.graph, displays, group);
+                let (graph, specs) = (&snapshot.graph, &snapshot.interfaces);
+                let doors = groups::doors(graph, specs, displays, group);
                 let layout = CardLayout::group(spec, &group.name, doors, &width);
                 layouts.push((group.id.clone(), layout));
             }
