@@ -776,6 +776,9 @@ impl Tabs {
             }
         } else {
             self.sit(anew, window, cx);
+            if !ways::lead(cx) {
+                self.front.update(cx, |front, cx| front.rouse(cx));
+            }
         }
         let ways = &self.ways;
         self.ghosts

@@ -420,7 +420,7 @@ impl Render for Stand {
         let (editor, kind) = (&self.editor, &self.kind);
         let print = self.print.get(self.look.clone(), window, |look, window| {
             let _span = profiler::node_span("library: print", kind);
-            Print::new(look.room, window, cx, |cx| {
+            Print::new(look.room, 1., window, cx, |cx| {
                 Self::card(editor, kind, look, cx)
             })
         });

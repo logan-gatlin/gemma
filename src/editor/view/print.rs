@@ -501,11 +501,17 @@ struct Kept<K> {
     print: Option<Rc<Print>>,
 }
 
-pub(super) struct Keep<K>(Option<Kept<K>>);
+pub(super) struct Keep<K> {
+    kept: Option<Kept<K>>,
+    worn: Option<Rc<Print>>,
+}
 
 impl<K> Default for Keep<K> {
     fn default() -> Self {
-        Self(None)
+        Self {
+            kept: None,
+            worn: None,
+        }
     }
 }
 
@@ -517,36 +523,38 @@ impl<K: PartialEq> Keep<K> {
         make: impl FnOnce(&K, &mut Window) -> Option<Print>,
     ) -> Option<Rc<Print>> {
         let setting = Setting::of(window);
-        if let Some(kept) = &self.0
+        if let Some(kept) = &self.kept
             && kept.key == key
             && kept.setting == setting
         {
             return kept.print.clone();
         }
         let print = make(&key, window).map(Rc::new);
-        self.0 = Some(Kept {
+        self.kept = Some(Kept {
             key,
             setting,
             print: print.clone(),
         });
+        self.worn = None;
         print
     }
 
     pub(super) fn print(&self) -> Option<&Rc<Print>> {
-        self.0.as_ref()?.print.as_ref()
+        self.kept.as_ref()?.print.as_ref()
     }
 
     pub(super) fn blank(&self) -> bool {
-        self.0.is_none()
+        self.kept.is_none()
     }
 
     pub(super) fn clear(&mut self) {
-        self.0 = None;
+        self.worn = self.print().cloned().or(self.worn.take());
+        self.kept = None;
     }
 
     #[cfg(test)]
     pub(super) fn holding(key: K, print: Print) -> Self {
-        Self(Some(Kept {
+        let kept = Some(Kept {
             key,
             setting: Setting {
                 pixels: 1.,
@@ -554,7 +562,8 @@ impl<K: PartialEq> Keep<K> {
                 text: gpui::TextStyle::default(),
             },
             print: Some(Rc::new(print)),
-        }))
+        });
+        Self { kept, worn: None }
     }
 }
 
@@ -566,12 +575,19 @@ pub(super) struct Print {
 impl Print {
     pub(super) fn new(
         room: gpui::Size<Pixels>,
+        scale: f32,
         window: &mut Window,
         cx: &mut App,
         make: impl FnOnce(&mut App) -> Option<Div>,
     ) -> Option<Self> {
         let start = Instant::now();
-        let sheet = window.with_free_size(|window| Self::draw(room, window, cx, make))?;
+        let sheet = window.with_free_size(|window| {
+            let sheet = Self::draw(room, window, cx, make)?;
+            if window.places_stencils() {
+                sheet.fit(scale, window);
+            }
+            Some(sheet)
+        })?;
         Some(Self {
             cost: start.elapsed(),
             ..Self::of(sheet)

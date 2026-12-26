@@ -1075,7 +1075,7 @@ impl Gallery {
                 MouseButton::Left,
                 cx.listener(|this, e: &MouseDownEvent, window, cx| {
                     window.prevent_default();
-                    if let Some(mark) = this.hit(e.position).filter(|_| this.scene.away) {
+                    if let Some(mark) = this.hit(e.position) {
                         this.act(mark, cx);
                     }
                 }),
@@ -1083,22 +1083,7 @@ impl Gallery {
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(|this, e: &MouseDownEvent, _, cx| this.ask(e.position, cx)),
-            )
-            .on_click(cx.listener(|this, e: &gpui::ClickEvent, _, cx| {
-                let gpui::ClickEvent::Mouse(e) = e else {
-                    return;
-                };
-                if this.scene.away {
-                    return;
-                }
-                let mark = this.hit(e.up.position);
-                if let Some(mark) =
-                    mark.filter(|mark| this.hit(e.down.position).as_ref() == Some(mark))
-                {
-                    this.act(mark, cx);
-                    cx.notify();
-                }
-            }));
+            );
         let gallery = div()
             .absolute()
             .inset_0()
@@ -1121,12 +1106,9 @@ impl Gallery {
         if self.pointer == Some(at) {
             return;
         }
-        let before = (self.lit(), self.chosen);
         self.pointer = Some(at);
         self.unmark();
-        if before != (self.lit(), false) {
-            cx.notify();
-        }
+        cx.notify();
     }
 
     fn ask(&mut self, at: Pos, cx: &mut Context<Self>) {

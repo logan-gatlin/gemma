@@ -560,7 +560,7 @@ impl Layer {
     }
 }
 
-struct Cutout {
+pub(super) struct Cutout {
     stencil: Rc<Stencil>,
     shapes: Vec<[usize; 2]>,
     rest: Vec<[usize; 2]>,
@@ -689,20 +689,7 @@ impl Sheet {
         if !window.places_stencils() {
             return self.paint_once(corner, pose, window, cx);
         }
-        let Cutout {
-            stencil,
-            shapes,
-            rest,
-        } = self.cutout(window);
-        let pixels = window.scale_factor();
-        for (path, [layer, mark]) in shapes.iter().enumerate() {
-            if let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp
-                && cuts.fit(shape, pose.scale, pixels)
-                && let Some(made) = &*cuts.last.borrow()
-            {
-                stencil.cut(path, made.cut.clone(), made.scale * pixels);
-            }
-        }
+        let Cutout { stencil, rest, .. } = self.fit(pose.scale, window);
         if window.paint_stencil(stencil, reach, corner, pose.scale, pose.legend) {
             for [layer, mark] in rest {
                 let mark = &self.layers[*layer].marks[*mark];
@@ -713,6 +700,21 @@ impl Sheet {
                 }
             }
         }
+    }
+
+    pub(super) fn fit(&self, scale: f32, window: &mut Window) -> &Cutout {
+        let cutout = self.cutout(window);
+        let pixels = window.scale_factor();
+        for (path, [layer, mark]) in cutout.shapes.iter().enumerate() {
+            if let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp
+                && cuts.fit(shape, scale, pixels)
+                && let Some(made) = &*cuts.last.borrow()
+            {
+                let cut = made.cut.clone();
+                cutout.stencil.cut(path, cut, made.scale * pixels);
+            }
+        }
+        cutout
     }
 
     fn cutout(&self, window: &mut Window) -> &Cutout {

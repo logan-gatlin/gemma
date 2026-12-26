@@ -596,13 +596,19 @@ impl Editor {
         if std::mem::take(&mut self.hidden) {
             self.time_remark(cx);
             self.remembered = None;
-            self.worker.wake();
             self.rescan_stash(cx);
         }
         self.file_bar.update(cx, |bar, _| bar.show_anew());
-        self.canvas.owe_all();
         self.authoring.refocus();
         cx.notify();
+    }
+
+    pub(in crate::editor) fn rouse(&mut self, cx: &mut Context<Self>) {
+        if !self.hidden && self.worker.retired() {
+            self.worker.wake();
+            self.canvas.owe_all();
+            cx.notify();
+        }
     }
 
     pub(in crate::editor) fn calls(&self) -> bool {

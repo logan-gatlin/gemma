@@ -8,7 +8,7 @@ use super::{
     wires::{Course, Lights, Routes},
     *,
 };
-use crate::editor::{controls, display::Display, plan::Placed as Laid};
+use crate::editor::{controls, display::Display, plan::Placed as Laid, ways};
 use gemma::profiler;
 use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
@@ -23,6 +23,7 @@ use std::{
 
 const FLASH: Duration = Duration::from_millis(100);
 const TURN: Duration = Duration::from_millis(4);
+const SPARE: Duration = Duration::from_micros(2500);
 const FRAME: Duration = Duration::from_millis(8);
 const FRESH: Duration = Duration::from_millis(40);
 
@@ -62,7 +63,7 @@ impl Proof {
     fn show(
         &mut self,
         window: &mut Window,
-        make: impl FnOnce(gpui::Size<Pixels>, &mut Window) -> Option<Print>,
+        make: impl FnOnce(gpui::Size<Pixels>, f32, &mut Window) -> Option<Print>,
     ) -> Option<(Rc<Print>, Pose)> {
         let Stand {
             room,
@@ -71,7 +72,7 @@ impl Proof {
         } = self.stand;
         let print = self
             .print
-            .get((), window, |(), window| make(room, window))?;
+            .get((), window, |(), window| make(room, scale, window))?;
         Some((print, Pose { scale, legend }))
     }
 }
@@ -156,9 +157,12 @@ impl Shown {
         self.faces.iter().skip(first).step_by(2)
     }
 
+    fn proofs(&self) -> impl Iterator<Item = &Proof> {
+        self.faces.iter().chain([&self.case, &self.plugs])
+    }
+
     fn weight(&self) -> usize {
-        let proofs = self.faces.iter().chain([&self.case, &self.plugs]);
-        let prints = proofs.filter_map(|proof| proof.print.print());
+        let prints = self.proofs().filter_map(|proof| proof.print.print());
         prints.map(|print| print.weight()).sum()
     }
 
@@ -179,9 +183,9 @@ impl Shown {
         cx: &mut App,
     ) -> Option<Vec<(Rc<Print>, Pose)>> {
         let mut part = |proof: &mut Proof, cut: Cut<'_>| {
-            proof.show(window, |size, window| {
+            proof.show(window, |size, scale, window| {
                 let _span = profiler::node_span("card: print", id);
-                Print::new(size, window, cx, |cx| {
+                Print::new(size, scale, window, cx, |cx| {
                     let card = editor.update(cx, |editor, cx| {
                         editor.at_scale(1., |editor| editor.card(id, cut, cx))
                     });
@@ -200,8 +204,8 @@ impl Shown {
             self.source = source.ok().flatten();
         }
         let jacks = &self.jacks;
-        let plugs = self.plugs.show(window, |room, window| {
-            Print::new(room, window, cx, |_| Some(plugs(jacks, room, 1.)))
+        let plugs = self.plugs.show(window, |room, scale, window| {
+            Print::new(room, scale, window, cx, |_| Some(plugs(jacks, room, 1.)))
         })?;
         prints.push(plugs);
         Some(prints)
@@ -291,11 +295,16 @@ fn set(
 ) -> (Vec<Drawn>, Vec<(String, Hitbox)>) {
     let mut covers = vec![];
     let cards = editor.update(cx, |editor, _| {
-        (std::mem::take(&mut editor.canvas.cards), editor.aloft())
+        let canvas = &mut editor.canvas;
+        let cards = std::mem::take(&mut canvas.cards);
+        (cards, canvas.opening, editor.aloft())
     });
-    let (mut cards, aloft) = cards.unwrap_or_default();
+    let (mut cards, opening, aloft) = cards.unwrap_or_default();
     let drawn = spots.into_iter().filter_map(|Spot { id, corner, bare }| {
         let shown = cards.get_mut(&id)?;
+        if opening && shown.case.print.blank() {
+            return None;
+        }
         let corner = origin + corner;
         let stand = shown.case.stand;
         if let Some(mut prints) = shown.prints(editor, &id, window, cx) {
@@ -334,34 +343,32 @@ fn set(
     (drawn, covers)
 }
 
-fn rehearse(
-    editor: &WeakEntity<Editor>,
-    spots: Vec<Spot>,
-    window: &mut Window,
-    cx: &mut App,
-) -> Vec<(Rc<Print>, Pose)> {
+fn room(cx: &App) -> Duration {
+    if ways::lead(cx) { SPARE } else { TURN }
+}
+
+fn rehearse(editor: &WeakEntity<Editor>, ids: Vec<String>, window: &mut Window, cx: &mut App) {
     let start = Instant::now();
+    let room = room(cx);
     let cards = editor.update(cx, |editor, _| std::mem::take(&mut editor.canvas.cards));
     let mut cards = cards.unwrap_or_default();
-    let mut prints = vec![];
     let mut done = true;
-    for Spot { id, .. } in spots {
+    for id in ids {
         let shown = cards.get_mut(&id);
         let Some(shown) = shown.filter(|shown| shown.case.print.blank()) else {
             continue;
         };
-        if start.elapsed() > TURN {
+        if start.elapsed() > room {
             done = false;
             break;
         }
-        prints.extend(shown.prints(editor, &id, window, cx));
+        shown.prints(editor, &id, window, cx);
     }
     let _ = editor.update(cx, |editor, cx| {
         editor.canvas.cards = cards;
         editor.canvas.opening = !done;
         cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
     });
-    prints.into_iter().flatten().collect()
 }
 
 struct Left {
@@ -422,6 +429,7 @@ pub(in crate::editor) struct Canvas {
     cards: HashMap<String, Shown>,
     away: Away,
     owed: HashSet<String>,
+    aged: HashSet<String>,
     late: HashSet<String>,
     all: bool,
     opening: bool,
@@ -467,6 +475,7 @@ impl Canvas {
             cards: HashMap::new(),
             away: Away::default(),
             owed: HashSet::new(),
+            aged: HashSet::new(),
             late: HashSet::new(),
             all: false,
             opening: false,
@@ -502,14 +511,16 @@ impl Canvas {
         self.opening = true;
     }
 
-    pub fn opening(&self) -> bool {
-        self.opening
+    pub fn ready(&self, id: &str) -> bool {
+        let printed = |shown: &Shown| !shown.case.print.blank();
+        !self.opening || self.cards.get(id).is_some_and(printed)
     }
 
     pub fn still(&self) -> bool {
         !self.due
             && !self.asking
             && self.owed.is_empty()
+            && self.aged.is_empty()
             && self.stale.is_empty()
             && self.clock.next.is_none()
     }
@@ -853,13 +864,15 @@ impl Editor {
         let hovers = near.is_some_and(|near| lives(&old, near));
         let scale = self.camera.scale();
         let now = Instant::now();
-        let turns = self.turns(&old, now);
+        let turns = self.turns(&old, now, room(cx));
         let held = matches!(self.drag, Some(Drag::Pan { still: false, .. }));
         let rests = self.canvas.travel.rests_in(self.camera, held, now);
         if rests.is_none() {
             self.canvas.cursor = None;
         }
         let mut stale = std::mem::take(&mut self.canvas.stale);
+        let mut aged = std::mem::take(&mut self.canvas.aged);
+        aged.extend(self.canvas.owed.drain());
         let [mut resting, mut floating] = [Layer::default(), Layer::default()];
         let mut plugs = vec![];
         let mut touched = vec![];
@@ -894,12 +907,18 @@ impl Editor {
             let live = used || near && (rests.is_none() || hovered || self.canvas.resent);
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
-            let owed = self.canvas.owed.contains(id);
+            let first = live || new || shown.case.stand.room != stand.room;
+            let goes = first || turns.contains(id);
+            let owed = aged.remove(id);
+            if owed && !goes {
+                self.canvas.aged.insert(id.clone());
+            }
+            let owed = owed && goes;
             let mut worn = owed;
             if let Some(since) = stale.remove(id) {
-                if turns.contains(id) || live || new {
+                if goes {
                     worn = true;
-                } else if !owed {
+                } else {
                     self.canvas.stale.insert(id.clone(), since);
                 }
             }
@@ -963,27 +982,24 @@ impl Editor {
         let left = old
             .into_iter()
             .filter(|(id, _)| self.layouts.contains_key(id));
-        let Canvas { away, owed, .. } = &mut self.canvas;
-        away.put(left, |id| owed.contains(id) || stale.contains_key(id));
-        self.canvas.owed.clear();
+        let away = &mut self.canvas.away;
+        away.put(left, |id| aged.contains(id) || stale.contains_key(id));
         self.canvas.all = false;
         let printed = touched
             .iter()
             .any(|id| self.canvas.cards[id].live.is_none());
         self.canvas.rest = Self::redraw_after(rests.filter(|_| printed && !held), cx);
         self.canvas.touched = touched;
-        let waits = !self.canvas.stale.is_empty();
+        let waits = !self.canvas.stale.is_empty() || !self.canvas.aged.is_empty();
         self.canvas.drawn = waits.then_some(now);
         if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         if self.canvas.opening {
-            let spots = resting.spots.into_iter().chain(floating.spots).collect();
-            return Decks {
-                resting: vec![self.rehearsed(spots, cx)],
-                floating: vec![],
-                plugs: gpui::Empty.into_any_element(),
-            };
+            let mut spots: Vec<_> = resting.spots.iter().chain(&floating.spots).collect();
+            spots.sort_by_key(|spot| spot.corner.y);
+            let ids = spots.into_iter().map(|spot| spot.id.clone());
+            resting.cards.push(Self::rehearsed(ids.collect(), cx));
         }
         let [resting, floating] = [resting, floating].map(|layer| {
             let mut cards = layer.cards;
@@ -1020,7 +1036,26 @@ impl Editor {
         .size_full()
     }
 
-    fn turns(&self, cards: &HashMap<String, Shown>, now: Instant) -> HashSet<String> {
+    fn turns(
+        &self,
+        cards: &HashMap<String, Shown>,
+        now: Instant,
+        spare: Duration,
+    ) -> HashSet<String> {
+        let Canvas { owed, aged, .. } = &self.canvas;
+        let whole = |id: &&String| {
+            let shown = cards.get(*id)?;
+            Some(((*id).clone(), shown.proofs().map(Proof::cost).sum()))
+        };
+        let mut spent = Duration::ZERO;
+        let mut due = HashSet::new();
+        for (id, cost) in owed.iter().chain(aged).filter_map(|id| whole(&id)) {
+            if spent >= spare {
+                break;
+            }
+            spent += cost;
+            due.insert(id);
+        }
         let turn = |(id, since): (&String, &Instant)| {
             Some(Turn {
                 id: id.clone(),
@@ -1034,8 +1069,8 @@ impl Editor {
             .canvas
             .drawn
             .map_or(FRAME, |last| FRAME.max(now - last));
-        let mut sum = Duration::ZERO;
-        let mut room = TURN;
+        let mut sum = spent;
+        let mut room = spare;
         for turn in &turns {
             sum += turn.cost;
             let frames = turn
@@ -1044,13 +1079,13 @@ impl Editor {
                 .div_duration_f32(passed);
             room = room.max(sum.div_f32(frames.max(1.)));
         }
-        let mut sum = Duration::ZERO;
-        let due = turns.into_iter().take_while(|turn| {
+        let mut sum = spent;
+        due.extend(turns.into_iter().map_while(|turn| {
             let goes = sum < room;
             sum += turn.cost;
-            goes
-        });
-        due.map(|turn| turn.id).collect()
+            goes.then_some(turn.id)
+        }));
+        due
     }
 
     fn source(&self, id: &str) -> Option<Source> {
@@ -1083,17 +1118,11 @@ impl Editor {
             .any(|(_, id)| !old.contains(id))
     }
 
-    fn rehearsed(&self, spots: Vec<Spot>, cx: &mut Context<Self>) -> AnyElement {
+    fn rehearsed(ids: Vec<String>, cx: &mut Context<Self>) -> AnyElement {
         let editor = cx.weak_entity();
         let prints = canvas(
-            move |_, window, cx| rehearse(&editor, spots, window, cx),
-            |_, prints, window, cx| {
-                for (print, pose) in prints {
-                    window.with_element_opacity(Some(0.), |window| {
-                        print.paint(Pos::default(), pose, window, cx);
-                    });
-                }
-            },
+            move |_, window, cx| rehearse(&editor, ids, window, cx),
+            |_, (), _, _| (),
         );
         prints.absolute().size_full().into_any_element()
     }

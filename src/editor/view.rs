@@ -1115,11 +1115,11 @@ impl Render for Editor {
         let mut connections = Connections::new(&self.cables);
         let snapshot = &self.worker.snapshot;
         let near = world.dilate(Plan::MARGIN);
-        let bare = covered || self.canvas.opening();
-        let cables = plan.cables.iter().filter(|_| !bare);
+        let cables = plan.cables.iter().filter(|_| !covered);
         for cable in cables.filter(|cable| cable.reach.intersects(&near)) {
             let wire = &snapshot.graph.connections[cable.wire];
-            if self.lifted(wire) {
+            let ready = [&wire.from, &wire.to].map(|end| self.canvas.ready(&end.node));
+            if self.lifted(wire) || ready != [true; 2] {
                 continue;
             }
             let course = self.wire_course(wire);

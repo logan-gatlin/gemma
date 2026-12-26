@@ -604,8 +604,11 @@ impl Editor {
         .detach();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(reply) = events.next().await {
+                let ready = matches!(reply, Reply::Ready { .. });
                 let held = |this: &gpui::WeakEntity<Self>, cx: &gpui::AsyncWindowContext| {
-                    let held = this.read_with(cx, |editor, cx| editor.waiting() && ways::lead(cx));
+                    let held = this.read_with(cx, |editor, cx| {
+                        (ready || editor.waiting()) && ways::lead(cx)
+                    });
                     held.unwrap_or_default()
                 };
                 while held(&this, cx) {

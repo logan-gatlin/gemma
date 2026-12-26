@@ -85,15 +85,17 @@ impl Editor {
             let plain = !look.selected && !look.hovered;
             let path = if plain { &course.first } else { &course.path };
             let kept = old.remove(to);
-            let kept = kept.filter(|cable| cable.look == *look && Rc::ptr_eq(&cable.path, path));
-            let cable = kept.unwrap_or_else(|| {
-                let sheet = Sheet::drawn(window, |pen| path.paint(*look, Pos::default(), pen));
-                Cable {
+            let same = |cable: &Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
+            let cable = match kept {
+                Some(cable) if same(&cable) => cable,
+                _ => Cable {
                     path: path.clone(),
                     look: *look,
-                    print: Rc::new(Print::of(sheet)),
-                }
-            });
+                    print: Rc::new(Print::of(Sheet::drawn(window, |pen| {
+                        path.paint(*look, Pos::default(), pen);
+                    }))),
+                },
+            };
             let pose = Pose {
                 scale: course.path.scale / path.scale,
                 ..Pose::STILL

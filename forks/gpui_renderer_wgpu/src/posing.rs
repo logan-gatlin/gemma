@@ -9,6 +9,7 @@ use gpui::{
 };
 use smallvec::SmallVec;
 use std::{
+    array::from_fn,
     cmp::Reverse,
     mem::{self, size_of},
     num::NonZeroU64,
@@ -42,6 +43,19 @@ const STRIDES: [usize; 10] = [
     size_of::<PathTile>(),
     size_of::<PathCurve>(),
     size_of::<u32>(),
+];
+
+const SPACES: [usize; 10] = [
+    1 << 10,
+    1 << 14,
+    1 << 12,
+    1 << 10,
+    1 << 13,
+    1 << 10,
+    1 << 10,
+    1 << 16,
+    1 << 18,
+    1 << 15,
 ];
 
 const PASSES: [&str; 8] = [
@@ -130,9 +144,9 @@ struct List {
 }
 
 impl List {
-    fn new(stride: usize, largest: u64) -> Self {
+    fn new(stride: usize, space: usize, largest: u64) -> Self {
         let most = largest as usize / stride;
-        let capacity = most.min(1024);
+        let capacity = most.min(space);
         Self {
             stride,
             capacity,
@@ -402,7 +416,7 @@ fn pieces(scene: &Scene, stencils: &[PlacedStencil]) -> Vec<Piece> {
 impl Rooms {
     pub fn new(largest: u64) -> Self {
         Self {
-            lists: STRIDES.map(|stride| List::new(stride, largest)),
+            lists: from_fn(|list| List::new(STRIDES[list], SPACES[list], largest)),
             editions: [edition(), edition()],
             tiles: Vec::new(),
         }
@@ -649,7 +663,7 @@ impl Posing {
             rooms,
             buffers,
             frame: storage(device, 1 << 20, COPIED),
-            posed: storage(device, 1 << 22, wgpu::BufferUsages::empty()),
+            posed: storage(device, 1 << 23, wgpu::BufferUsages::empty()),
             layout,
             passes,
             limits,
