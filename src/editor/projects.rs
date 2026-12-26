@@ -4,7 +4,7 @@ use super::{
     disk::{PATIENCE, blank, each, is_folder},
     sources::Paths,
 };
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, system};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -528,7 +528,7 @@ where
     fs::create_dir_all(folder)?;
     let mut file = blank(folder)?;
     file.write_all(&text)?;
-    file.persist(list)?;
+    system::persist(file, list)?;
     Ok(())
 }
 

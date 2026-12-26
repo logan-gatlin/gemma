@@ -31,5 +31,14 @@
     "mingw": { "url": "https://github.com/mstorsjo/llvm-mingw/releases/download/20261215/llvm-mingw-20261215-ucrt-ubuntu-22.04-x86_64.tar.xz", "sha256": "7f4e94c4c3a22644d55d161c15c3c0cb4aae2373a83af87e460bb8c0af7058be" },
     "bun for Windows": { "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-windows-x64-baseline.zip", "sha256": "b6f2774ac46a886adfc51882b1246fb2bc7ea54eda23de045877c09c65990238" },
     "bun": { "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-linux-x64-baseline.zip", "sha256": "95e57eecbe15d4570b0353bad0e9eee33656c8a4e533aee867781adbe2da701d" }
+  },
+  "apple": {
+    "rustc": { "url": "https://static.rust-lang.org/dist/rustc-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "363255fc6383e76914f449499d3262fffa7cedbd1f3141f43a042656372ed1f4" },
+    "cargo": { "url": "https://static.rust-lang.org/dist/cargo-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "b0605e3bfa84d23e6566f91c8b7451b75f45ea20bb43ebb86c646c48ddfc6d37" },
+    "std": { "url": "https://static.rust-lang.org/dist/rust-std-1.101.0-aarch64-apple-darwin.tar.xz", "sha256": "7122678529507c84881fe191fa2be6d28014b9cbf73723853d161680bffe2b0d" },
+    "meson": { "url": "https://github.com/mesonbuild/meson/releases/download/1.13.1/meson.pyz", "sha256": "732bf2282e1ac61a96ba36e539ea11bb3784b25839490e78741287e931964906" },
+    "ninja": { "url": "https://github.com/ninja-build/ninja/releases/download/v1.13.2/ninja-mac.zip", "sha256": "c99048673aa765960a99cf10c6ddb9f1fad506099ff0a0e137ad8960a88f321b" },
+    "pkgconf": { "url": "https://distfiles.ariadne.space/pkgconf/pkgconf-3.0.11.tar.xz", "sha256": "d0cd841bc8e55b9da888106c00dc256d05b7d1d8e5a46f4be4eb4c5125bd2dc4" },
+    "bun": { "url": "https://github.com/oven-sh/bun/releases/download/bun-v1.5.0/bun-darwin-aarch64.zip", "sha256": "f194c2c97c18cf3b1e55b5be86bcc6f31d8fb614e196da266986df44027e6e67" }
   }
 }

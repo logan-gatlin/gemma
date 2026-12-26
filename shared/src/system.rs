@@ -1,13 +1,12 @@
 #[cfg(windows)]
 use std::os::windows::{
     ffi::OsStrExt as _,
-    fs::{FileExt as _, symlink_dir, symlink_file},
-    io::FromRawHandle as _,
+    fs::{FileExt as _, symlink_file},
     process::CommandExt as _,
 };
 #[cfg(unix)]
 use std::os::{
-    fd::{AsRawFd as _, FromRawFd as _},
+    fd::AsRawFd as _,
     unix::{
         fs::{FileExt as _, PermissionsExt as _, symlink},
         process::CommandExt as _,
@@ -19,24 +18,16 @@ use std::{
     io,
     path::{Path, PathBuf},
     process::Command,
+    thread,
+    time::Duration,
 };
+use tempfile::{NamedTempFile, PersistError};
 
 pub fn own() -> io::Result<PathBuf> {
     if cfg!(target_os = "linux") {
         Ok("/proc/self/exe".into())
     } else {
         env::current_exe()
-    }
-}
-
-pub fn given(number: i32) -> File {
-    #[cfg(unix)]
-    unsafe {
-        File::from_raw_fd(number)
-    }
-    #[cfg(windows)]
-    unsafe {
-        File::from_raw_handle(libc::get_osfhandle(number) as _)
     }
 }
 
@@ -104,31 +95,55 @@ pub fn link(target: impl AsRef<Path>, at: impl AsRef<Path>) -> io::Result<()> {
     return symlink(target, at);
     #[cfg(windows)]
     {
-        let (target, at) = (target.as_ref().components(), at.as_ref());
-        let target: PathBuf = target.collect();
-        let near = at.parent().unwrap_or(at).join(&target);
-        let link = if near.is_dir() {
-            symlink_dir
+        let (target, at) = (target.as_ref(), at.as_ref());
+        if at.parent().unwrap_or(at).join(target).is_dir() {
+            link_folder(target, at)
         } else {
-            symlink_file
-        };
-        link(target, at)
+            symlink_file(target.components().collect::<PathBuf>(), at)
+        }
     }
 }
 
-pub fn share(folder: &Path, at: &Path) -> io::Result<()> {
+pub fn link_folder(target: impl AsRef<Path>, at: impl AsRef<Path>) -> io::Result<()> {
     #[cfg(unix)]
-    return symlink(folder, at);
+    return symlink(target, at);
     #[cfg(windows)]
     {
-        let mut shell = Command::new("cmd");
-        let shell = unseen(&mut shell).args(["/d", "/c", "mklink", "/j"]);
-        let made = shell.args([at, folder]).output()?.status.success();
-        made.then_some(()).ok_or(io::ErrorKind::Other.into())
+        let at = at.as_ref();
+        junction::create(at.parent().unwrap_or(at).join(target), at)
     }
 }
 
-pub fn unshare(at: &Path) -> io::Result<()> {
+fn held(error: &io::Error, tries: &mut u32) -> bool {
+    *tries += 1;
+    let held = cfg!(windows) && *tries < 20 && matches!(error.raw_os_error(), Some(5 | 32));
+    if held {
+        thread::sleep(Duration::from_millis(50));
+    }
+    held
+}
+
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    let mut tries = 0;
+    loop {
+        match fs::rename(from, to) {
+            Err(error) if held(&error, &mut tries) => {}
+            done => return done,
+        }
+    }
+}
+
+pub fn persist(mut file: NamedTempFile, to: &Path) -> Result<File, PersistError> {
+    let mut tries = 0;
+    loop {
+        match file.persist(to) {
+            Err(failure) if held(&failure.error, &mut tries) => file = failure.file,
+            done => return done,
+        }
+    }
+}
+
+pub fn unlink_folder(at: &Path) -> io::Result<()> {
     if cfg!(windows) {
         fs::remove_dir(at)
     } else {

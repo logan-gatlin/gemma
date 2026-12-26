@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const {
-    core: { mustMatch }, weaver, programs, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
+    core: { mustMatch }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, resolve, disk, denied = {}, make, graph, wait, definitions, barred,
     sameValues, copy, resource, fail, trace, strictly, emptyOutputs, mapRecord, snapshot, shut, wanted, common, valued, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api;
@@ -116,7 +116,7 @@ export default (api) => {
   }
 
   const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice });
-  const { makeReaders, channel } = make.helper({ sharing, wall: clocks.wall, texture(width, height, data) {
+  const { makeReaders, channel } = make.helper({ sharing, office, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } });

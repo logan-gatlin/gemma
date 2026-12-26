@@ -1093,7 +1093,7 @@ mod tests {
         drop(desk);
         drop(folder);
         let moved = home.join("Still alone");
-        fs::rename(&alone, &moved).unwrap();
+        gemma_shared::system::rename(&alone, &moved).unwrap();
         let desk = Desk::at(&moved.join("workspace.json")).await;
         assert_eq!((desk.project(), desk.value()), ("One", 4));
         let kinds = desk.worker.library.values().map(|kind| kind.stem.as_str());

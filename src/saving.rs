@@ -1,4 +1,7 @@
-use crate::editor::{self, blank, plain};
+use crate::{
+    editor::{self, blank, plain},
+    naming::flaw,
+};
 use exr::{
     image::{Encoding, SpecificChannels, write::WritableImage as _},
     math::Vec2,
@@ -35,6 +38,10 @@ const LATE: usize = 2;
 const FINE: u8 = 95;
 
 pub fn folder(file: &Path) -> Result<&Path, Failure> {
+    let name = file.file_name().unwrap_or_default().to_string_lossy();
+    if let Some(flaw) = flaw(&name).filter(|_| cfg!(windows)) {
+        return Err(flaw.into());
+    }
     let folder = file.parent();
     let folder = folder.filter(|folder| *folder != Path::new(""));
     let folder = folder.unwrap_or(Path::new("."));

@@ -1,12 +1,13 @@
 import { $ } from "bun";
-import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { cpSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, symlinkSync, writeFileSync } from "node:fs";
 import { basename, join, relative } from "node:path";
 import { archive, folder, name, place, source, version } from "./version.js";
 
-const [, , date, system, target] = process.argv;
-const windows = system === "windows", exe = windows ? ".exe" : "";
-const work = "target/shipping", built = `${work}/build/${target}/release`, media = `${work}/${system}/media`, out = "target/shipped";
-const whole = `${work}/${folder}`, program = `${whole}/program`, licenses = `${program}/licenses`;
+const [, , date, system, work, target] = process.argv;
+const windows = system === "windows", mac = system === "macos", exe = windows ? ".exe" : "";
+const built = `${work}/build/${target}/release`, media = `${work}/${system}/media`, out = "target/shipped";
+const whole = `${work}/${folder}`, app = `${whole}/Gemma.app/Contents`, program = mac ? `${app}/Resources` : `${whole}/program`;
+const programs = mac ? `${app}/MacOS` : program, libraries = mac ? `${app}/Frameworks` : windows ? program : `${program}/lib`, licenses = `${program}/licenses`;
 const read = path => readFileSync(path, "utf8").trim();
 
 rmSync(whole, { recursive: true, force: true });
@@ -14,18 +15,28 @@ rmSync(out, { recursive: true, force: true });
 cpSync(`${work}/modules`, program, { recursive: true, verbatimSymlinks: true });
 mkdirSync(licenses);
 mkdirSync(out, { recursive: true });
-for (const file of ["gemma", "gemma-engine", "gemma-film", "gemma-live", "gemma-start"]) cpSync(`${built}/${file}${exe}`, `${program}/${file}${exe}`);
-cpSync(`${media}/ffmpeg${exe}`, `${program}/ffmpeg${exe}`);
-cpSync(`${media}/lib`, windows ? program : `${program}/lib`, { recursive: true });
+mkdirSync(programs, { recursive: true });
+for (const file of ["gemma", "gemma-engine", "gemma-film", "gemma-live", "gemma-start"]) cpSync(`${built}/${file}${exe}`, `${programs}/${file}${exe}`);
+cpSync(`${media}/ffmpeg${exe}`, `${programs}/ffmpeg${exe}`);
+cpSync(`${media}/lib`, libraries, { recursive: true });
 if (windows) cpSync(`${built}/gemma-start.exe`, `${whole}/Gemma.exe`);
-else {
+else if (mac) {
+  for (const [name, to] of Object.entries({ lib: "Frameworks", libraries: "Resources/libraries", licenses: "Resources/licenses" })) symlinkSync(`../${to}`, `${programs}/${name}`);
+  const facts = {
+    CFBundleDevelopmentRegion: "en", CFBundleExecutable: "gemma", CFBundleIdentifier: "md.logan.gemma", CFBundleInfoDictionaryVersion: "6.0", CFBundleName: "Gemma",
+    CFBundlePackageType: "APPL", CFBundleShortVersionString: version, CFBundleVersion: version, LSMinimumSystemVersion: "13.0",
+    NSMicrophoneUsageDescription: "A node in your project listens to this microphone.",
+  };
+  const lines = Object.entries(facts).map(([key, value]) => `<key>${key}</key><string>${value}</string>\n`).join("");
+  writeFileSync(`${app}/Info.plist`, `<?xml version="1.0" encoding="UTF-8"?>\n<plist version="1.0"><dict>\n${lines}<key>NSHighResolutionCapable</key><true/>\n</dict></plist>\n`);
+} else {
   await $`patchelf --set-rpath ${"$ORIGIN/lib"} ${program}/gemma-film`;
   await $`ln -s program/gemma ${`${whole}/Install Gemma`}`;
 }
 
 cpSync("libraries", `${program}/libraries`, { recursive: true, filter: path => !["node_modules", "shots.json", "tsconfig.json"].includes(basename(path)) });
 for (const file of ["package.json", "bun.lock"]) rmSync(`${program}/${file}`);
-const modules = `${program}/node_modules`, graphics = { linux: "linux-x64", windows: "win32-x64" }[system];
+const modules = `${program}/node_modules`, graphics = { linux: "linux-x64", macos: "darwin-universal", windows: "win32-x64" }[system];
 rmSync(`${modules}/@gemma`, { recursive: true });
 const unused = /\.(d\.[cm]?ts|map|md|markdown)$|^(\.bin|\.cache|@types|@webgpu)$/;
 for (const path of readdirSync(modules, { recursive: true })) {
@@ -51,7 +62,7 @@ shelf("Remove Background", read("libraries/graphics/matte-LICENSE.txt"));
 const part = name => `${work}/${system}/media-work/${readdirSync(`${work}/${system}/media-work`).find(file => new RegExp(`^${name}-[0-9a-f]`).test(file))}`;
 const nvidia = read(`${part("nv-codec-headers")}/include/ffnvcodec/nvEncodeAPI.h`).split("*/")[0].replace(/^\/?[ *]+/gm, "");
 const found = `The complete source, with the script that builds it: https://gemma.logan.md/${place}/${source}`;
-shelf("FFmpeg libraries", [`The files in lib are FFmpeg under the LGPL. You may replace them with your own.\n${found}`, read(`${part("ffmpeg")}/COPYING.LGPLv2.1`), "dav1d", read(`${part("dav1d")}/COPYING`), "libvpx", ...texts(part("libvpx")), read(`${part("libvpx")}/PATENTS`), "nv-codec-headers", nvidia].join(rule));
+shelf("FFmpeg libraries", [`The files in ${mac ? "Frameworks" : "lib"} are FFmpeg under the LGPL. You may replace them with your own.\n${found}`, read(`${part("ffmpeg")}/COPYING.LGPLv2.1`), "dav1d", read(`${part("dav1d")}/COPYING`), "libvpx", ...texts(part("libvpx")), read(`${part("libvpx")}/PATENTS`), "nv-codec-headers", nvidia].join(rule));
 shelf("ffmpeg program", [`The program ffmpeg is FFmpeg with x264 under the GPL. Gemma starts it as a program of its own.\n${found}`, read(`${part("ffmpeg")}/COPYING.GPLv2`), "dav1d", read(`${part("dav1d")}/COPYING`), "nv-codec-headers", nvidia].join(rule));
 
 const packages = readdirSync(modules).flatMap(name => name.startsWith("@") ? readdirSync(`${modules}/${name}`).map(inner => `${name}/${inner}`) : [name]);
@@ -81,11 +92,24 @@ const title = ({ name, version, license, repository }) => `${name} ${version} ($
 const groups = [...said].map(([text, crates]) => `${crates.map(title).join("\n")}\n\n${text}`);
 if (silent.length) groups.push(`These crates name their license without a text of their own. The texts are above.\n\n${silent.map(crate => `${title(crate)} ${crate.authors.map(author => author.replace(/ *<.*/, "")).join(", ")}`).join("\n")}`);
 shelf("Rust crates", [`${crates.length} crates are part of Gemma. The source of each lies at https://crates.io/crates/ under its name.`, ...groups].join(rule));
-const rust = "/rust/share/doc/rust";
+const rust = `${mac ? `${work}/root` : ""}/rust/share/doc/rust`;
 cpSync(`${rust}/COPYRIGHT-library.html`, `${licenses}/Rust.html`);
 shelf("Rust", ["Rust.html lists the parts of the standard library of Rust. These are the licenses it names.", ...["Apache-2.0", "MIT", "Unicode-3.0", "BSD-2-Clause", "LLVM-exception"].map(name => read(`${rust}/licenses/${name}.txt`))].join(rule));
 
 if (windows) shelf("Windows runtime", ["LLVM", read("/mingw/LICENSE.TXT")].join(rule));
+
+if (mac) {
+  const stamp = new Date(date * 1000).toISOString().replace(/[-T]|:(?=..:)/g, "").replace(":", ".").slice(0, 15), zip = `${process.cwd()}/${out}/${archive.replace(".tar.xz", ".zip")}`;
+  const told = await $`grep -rlF ${process.cwd()} ${whole}`.nothrow().text();
+  if (told) throw new Error(`These files name the folder of the build:\n${told}`);
+  const parts = [`${modules}/webgpu/dist/${graphics}/dawn.node`, ...readdirSync(libraries).map(file => `${libraries}/${file}`), ...["gemma-film", "gemma-live", "gemma-start", "ffmpeg"].map(file => `${programs}/${file}`)];
+  await $`codesign --force --sign - ${parts}`;
+  await $`codesign --force --sign - ${whole}/Gemma.app`;
+  await $`codesign --verify --deep --strict ${whole}/Gemma.app`;
+  await $`find Gemma.app -exec touch -h -t ${stamp} {} + && find Gemma.app | sort | zip -q -9 -X -y -@ ${zip}`.cwd(whole).env({ ...process.env, TZ: "UTC", LC_ALL: "C" });
+  console.log(`Gemma ${name} ${version} for ${target}`);
+  process.exit();
+}
 
 const alike = ["--sort=name", `--mtime=@${date}`, "--owner=0", "--group=0", "--numeric-owner", "--mode=u+rw,go+r,go-w"];
 const pack = (from, what, to) => $`tar ${alike} -C ${from} -cf - ${what} | xz -T4 -9 > ${to}`;

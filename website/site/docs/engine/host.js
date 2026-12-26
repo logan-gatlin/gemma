@@ -228,7 +228,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           begun = request;
           world.prelude(arg.prelude, api);
           bench = stand({
-            load, parts: engine.parts, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, defaultHz: arg.defaultHz,
+            load, parts: engine.parts, core: api, clocks, telling: { ...telling, explain: tell }, wall, programs: around.programs, office: around.office, defaultHz: arg.defaultHz,
             toolkit: motion => world.run(ENGINE + "src/ui.js", engine.toolkit).default(motion), toolkitText: () => engine.plain,
             graphics: file => world.require("@gemma/graphics/" + file, ENGINE + "src/nodes.js"),
             another(requests) {

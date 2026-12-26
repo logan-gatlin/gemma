@@ -1,4 +1,9 @@
+#[cfg(windows)]
+mod recycle;
+
 use crate::editor::packages;
+#[cfg(all(not(test), windows))]
+use recycle::trash;
 use std::{
     fs, io,
     path::{Path, PathBuf},
@@ -81,12 +86,7 @@ impl Trashed {
             fs::rename(&from, &to).map_err(plain(STUCK))?;
             return Err(plain(STUCK)(error));
         }
-        #[cfg(target_os = "linux")]
-        if let (Some(bin), Some(name)) = (to.parent().and_then(Path::parent), to.file_name()) {
-            let mut name = name.to_owned();
-            name.push(".trashinfo");
-            let _ = fs::remove_file(bin.join("info").join(name));
-        }
+        forget(&to);
         Ok(())
     }
 }
@@ -98,12 +98,29 @@ fn plain(text: &'static str) -> impl Fn(io::Error) -> io::Error {
     }
 }
 
+fn forget(place: &Path) {
+    let name = place.file_name().unwrap_or_default().to_string_lossy();
+    let note = if cfg!(windows) {
+        let name = name.strip_prefix("$R");
+        name.map(|name| place.with_file_name(format!("$I{name}")))
+    } else if cfg!(target_os = "linux") {
+        let bin = place.parent().and_then(Path::parent);
+        bin.map(|bin| bin.join("info").join(format!("{name}.trashinfo")))
+    } else {
+        None
+    };
+    if let Some(note) = note {
+        let _ = fs::remove_file(note);
+    }
+}
+
 pub fn discard(path: &Path) -> io::Result<Option<Trashed>> {
     if fs::symlink_metadata(path).is_err_and(|e| e.kind() == io::ErrorKind::NotFound) {
         return Ok(None);
     }
     let place = if path.is_symlink() {
-        fs::remove_file(path).map(|()| None)
+        let gone = fs::remove_file(path).or_else(|_| fs::remove_dir(path));
+        gone.map(|()| None)
     } else {
         trash(path)
     };
@@ -175,24 +192,5 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
         assert!(trashed.restore().is_err());
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
-    }
-}
-
-#[cfg(all(not(test), windows))]
-fn trash(path: &Path) -> io::Result<Option<PathBuf>> {
-    use windows_sys::Win32::UI::Shell::{
-        FO_DELETE, FOF_ALLOWUNDO, FOF_NO_UI, SHFILEOPSTRUCTW, SHFileOperationW,
-    };
-    let mut from = gemma_shared::system::wide(std::path::absolute(path)?);
-    from.push(0);
-    let mut work = SHFILEOPSTRUCTW {
-        wFunc: FO_DELETE,
-        pFrom: from.as_ptr(),
-        fFlags: (FOF_ALLOWUNDO | FOF_NO_UI) as u16,
-        ..Default::default()
-    };
-    match unsafe { SHFileOperationW(&raw mut work) } {
-        0 => Ok(None),
-        code => Err(io::Error::from_raw_os_error(code)),
     }
 }

@@ -6,6 +6,7 @@ use super::{
 use gemma_start::runs;
 use semver::Version;
 use std::{
+    env,
     fs::{self, File},
     io,
     path::{Path, PathBuf},
@@ -40,6 +41,11 @@ fn prefix(version: &Version) -> String {
     format!("gemma-{version}-")
 }
 
+fn folder() -> Option<PathBuf> {
+    let own = (!cfg!(target_os = "linux")).then(env::temp_dir);
+    dirs::runtime_dir().or(own)
+}
+
 fn left(folder: &Path, version: &Version) -> Vec<PathBuf> {
     let prefix = prefix(version);
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
@@ -51,18 +57,18 @@ fn left(folder: &Path, version: &Version) -> Vec<PathBuf> {
 }
 
 pub fn crashed(version: &Version) -> bool {
-    dirs::runtime_dir().is_some_and(|folder| !left(&folder, version).is_empty())
+    folder().is_some_and(|folder| !left(&folder, version).is_empty())
 }
 
 fn forget() {
-    let left = dirs::runtime_dir().map(|folder| left(&folder, &own()));
+    let left = folder().map(|folder| left(&folder, &own()));
     for mark in left.into_iter().flatten() {
         let _ = fs::remove_file(mark);
     }
 }
 
 pub fn begin() {
-    if let Some(folder) = dirs::runtime_dir().filter(|_| Home::here().is_some()) {
+    if let Some(folder) = folder().filter(|_| Home::here().is_some()) {
         forget();
         *OPEN.lock().unwrap() = Mark::new(&folder, &own(), process::id()).ok();
     }

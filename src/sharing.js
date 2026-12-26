@@ -1,6 +1,6 @@
 export default () => {
   "use strict";
-  const { existsSync, ftruncateSync, openSync, readSync, symlinkSync, unlinkSync, writeSync } = process.getBuiltinModule("node:fs");
+  const { closeSync, existsSync, ftruncateSync, openSync, readSync, symlinkSync, unlinkSync, writeSync } = process.getBuiltinModule("node:fs");
   const { tmpdir } = process.getBuiltinModule("node:os"), { join } = process.getBuiltinModule("node:path");
   const MEMORY = "/dev/shm", SLACK = 16 * 1024 * 1024;
   const SEALABLE = 3, SEAL = 1033, FOR_GOOD = 7;
@@ -37,11 +37,10 @@ export default () => {
     return page;
   }
 
-  function hidden() {
-    const { path, file } = make();
-    unlinkSync(path);
+  function drop({ path, file }) {
+    closeSync(file);
+    try { unlinkSync(path); } catch {}
     made.delete(path);
-    return file;
   }
 
   function open(path) {
@@ -101,5 +100,5 @@ export default () => {
     return { take, give, put };
   }
 
-  return { page, hidden, open, read, write, makeSheet };
+  return { page, lend: make, drop, open, read, write, makeSheet };
 };

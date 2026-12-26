@@ -1,6 +1,7 @@
 use super::{Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     catalog::{Checks, Kinds},
+    disk::PATIENCE,
     files::Failure,
     project_preview::{Cards, last},
     projects::home,
@@ -323,6 +324,9 @@ impl Worker {
     }
 
     fn move_file(&mut self, begin: impl FnOnce(&mut File, Box<dyn Fn(Event) + Send>) -> Store) {
+        if cfg!(windows) && self.file.is_some() {
+            let _ = self.ask(|live| live.aside(true)).recv_timeout(PATIENCE);
+        }
         let Some(file) = &mut self.file else { return };
         let number = file.number + 1;
         let events = self.replies.clone();
@@ -384,6 +388,7 @@ impl Worker {
                 let Some(next) = file.next.take_if(|next| next.number == number) else {
                     return;
                 };
+                let stays = result.as_ref().map_or(true, |made| made.moves.is_none());
                 file.away = false;
                 file.moved = Some(result.map(|made| {
                     close(std::mem::replace(&mut file.store, next.store));
@@ -403,6 +408,9 @@ impl Worker {
                     self.workspace_error = None;
                     self.save_error = None;
                 }));
+                if cfg!(windows) && stays {
+                    self.ask(|live| live.aside(false));
+                }
             }
             _ if number != file.number => {}
             Event::Installed(_) => {}

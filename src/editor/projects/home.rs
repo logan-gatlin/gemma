@@ -1,10 +1,13 @@
 use super::{USUAL, apart, title};
-use crate::editor::{
-    disk,
-    project_preview::copy_preview,
-    sources::Code,
-    stash::{self, Refusal, Trashed, discard},
-    workspace::{EMPTY, Workspace},
+use crate::{
+    editor::{
+        disk,
+        project_preview::copy_preview,
+        sources::Code,
+        stash::{self, Refusal, Trashed, discard},
+        workspace::{EMPTY, Workspace},
+    },
+    naming::flaw,
 };
 use gemma::project::{SHARED, libraries};
 use gemma_shared::{Real as _, system};
@@ -58,7 +61,7 @@ pub fn unshare(gemma: &Path) {
 
 fn unlink_at(link: &Path, gemma: &Path) -> io::Result<()> {
     if fs::read_link(link)?.starts_with(gemma.real()?) {
-        system::unshare(link)?;
+        system::unlink_folder(link)?;
         link.parent().map_or(Ok(()), fs::remove_dir)?;
     }
     Ok(())
@@ -70,13 +73,13 @@ fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
     };
     match fs::read_link(link) {
         Ok(old) if old == libraries || !gemmas(&old) => return Ok(()),
-        Ok(_) => system::unshare(link)?,
+        Ok(_) => system::unlink_folder(link)?,
         Err(error) if error.kind() == io::ErrorKind::NotFound => {
             link.parent().map_or(Ok(()), fs::create_dir_all)?;
         }
         Err(error) => return Err(error),
     }
-    system::share(libraries, link)
+    system::link_folder(libraries, link)
 }
 
 pub fn root(file: &Path) -> Option<PathBuf> {
@@ -170,6 +173,9 @@ fn named(chosen: &Path) -> io::Result<(PathBuf, PathBuf)> {
         chosen.file_name()
     };
     let name = name.ok_or_else(|| io::Error::other("Choose a name for the project."))?;
+    if let Some(flaw) = flaw(&name.to_string_lossy()) {
+        return Err(io::Error::other(flaw));
+    }
     Ok((chosen.with_file_name(name), USUAL.into()))
 }
 
@@ -597,7 +603,7 @@ pub(in crate::editor) mod tests {
         link_at(&link, &new).unwrap();
         unlink_at(&link, &top.join("new")).unwrap();
         assert_eq!(leads(), Some(other));
-        system::unshare(&link).unwrap();
+        system::unlink_folder(&link).unwrap();
         fs::create_dir(&link).unwrap();
         assert!(link_at(&link, &new).is_err() && link.is_dir() && leads().is_none());
     }

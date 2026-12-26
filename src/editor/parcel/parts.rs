@@ -16,7 +16,7 @@ use regex::Regex;
 use serde_json::Value;
 use std::{
     collections::{BTreeMap, BTreeSet},
-    env::consts::{ARCH, OS},
+    env::consts::{ARCH, EXE_SUFFIX, OS},
     fs, io,
     path::{Path, PathBuf},
     sync::LazyLock,
@@ -43,17 +43,15 @@ fn worth(path: &Path) -> bool {
             .unwrap()
     });
     static BUILT: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"^(linux|darwin|win32)-(x64|arm64)$").unwrap());
+        LazyLock::new(|| Regex::new(r"^(linux|darwin|win32)-(x64|arm64|universal)$").unwrap());
     let name = path.file_name().unwrap_or_default().to_string_lossy();
-    let system = match OS {
-        "macos" => "darwin",
-        "windows" => "win32",
-        os => os,
+    let own = match (OS, ARCH) {
+        ("macos", _) => "darwin-universal",
+        ("windows", "aarch64") => "win32-arm64",
+        ("windows", _) => "win32-x64",
+        (_, "aarch64") => "linux-arm64",
+        _ => "linux-x64",
     };
-    let own = format!(
-        "{system}-{}",
-        if ARCH == "aarch64" { "arm64" } else { "x64" }
-    );
     !LEFT.is_match(&name) && (!BUILT.is_match(&name) || name == own)
 }
 
@@ -281,9 +279,9 @@ pub fn load(
     let mut program = |name: &str| {
         let path = gemma::program(name);
         let there = path.is_absolute();
-        there
-            .then(|| hold.file(name.into(), path.clone()))
-            .transpose()?;
+        if there {
+            hold.file(format!("{name}{EXE_SUFFIX}"), path.clone())?;
+        }
         Ok::<_, io::Error>(there.then_some(path))
     };
     program("gemma-engine")?;
@@ -296,11 +294,18 @@ pub fn load(
     if save {
         program("ffmpeg")?;
     }
-    let shared = film.map(|film| film.with_file_name("lib"));
-    if let Some(lib) = shared.filter(|lib| lib.is_dir()) {
+    let beside = film.as_deref().and_then(Path::parent);
+    if let Some(lib) = beside.map(|dir| dir.join("lib")).filter(|lib| lib.is_dir()) {
         walk(&lib, "lib", &|_| true, &mut |to, path| {
             hold.file(to, path).map(drop)
         })?;
+    }
+    for entry in beside.map(fs::read_dir).transpose()?.into_iter().flatten() {
+        let path = entry?.path();
+        if path.extension().is_some_and(|kind| kind == "dll") {
+            let name = path.file_name().unwrap_or_default().to_string_lossy();
+            hold.file(name.into_owned(), path.clone())?;
+        }
     }
     if let Some(folder) = licenses() {
         walk(&folder, "licenses", &|_| true, &mut |to, path| {

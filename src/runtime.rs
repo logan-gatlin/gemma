@@ -1193,6 +1193,10 @@ impl TryFrom<crate::PreviewFrame> for DisplayFrame {
 }
 
 impl LiveGraph {
+    pub fn aside(&mut self, aside: bool) {
+        let _ = self.engine.runtime.step(aside);
+    }
+
     pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), Error> {
         let runtime = &mut self.engine.runtime;
         runtime.move_to(from, to).map_err(Error::Runtime)

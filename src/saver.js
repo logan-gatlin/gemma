@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const { wall, note, place, resolve, program, channel, copy, record, trace } = api;
-  const { closeSync } = process.getBuiltinModule("node:fs"), { basename, extname, relative, sep } = process.getBuiltinModule("node:path");
+  const { basename, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, formats = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map(), leaving = new Set(), taken = [];
   let performing = false, quiet = false;
@@ -14,16 +14,8 @@ export default (api) => {
   const passed = take => (take.ended ?? wall()) - take.began;
   const lasts = take => take && take.ended === null;
 
-  function close(take) {
-    const { child, said, pipe, ring } = take;
-    [said, pipe, ring].forEach(file => closeSync(file));
-    take.pipe = undefined;
-    if (take.stuck) child.kill("SIGKILL");
-  }
-
-  function tell(take, order, bytes) {
-    if (take.pipe === undefined || take.stuck) return;
-    take.stuck = !channel.post(take.pipe, Buffer.concat([Buffer.from(JSON.stringify(order) + "\n"), ...bytes ? [bytes] : []]));
+  function tell(take, order, ...bytes) {
+    if (take.channel) channel.tell(take.channel, order, ...bytes);
   }
 
   function write(take, words) {
@@ -56,7 +48,7 @@ export default (api) => {
     }
     const { width, height } = handle.texture, slot = room(take, (take.format === "rgba16f" ? 8 : 4) * width * height);
     if (!slot) return false;
-    const ticket = copy(handle, take.format, { file: take.ring, at: slot.at, size: slot.size });
+    const ticket = copy(handle, take.format, { file: take.channel.ring.file, at: slot.at, size: slot.size });
     if (!ticket) return false;
     slot.busy = true;
     take.flights.push({ handle, slot, ticket, time });
@@ -102,15 +94,15 @@ export default (api) => {
 
   function make(path, setting) {
     const take = {
-      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, given: undefined, rest: "",
+      path, setting, format: formats[extname(path).toLowerCase()] ?? "rgba8", last: "", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, given: undefined,
     };
-    Object.assign(take, channel.open(program, ["save"], { detached: true }));
+    take.channel = channel.open(program, ["save", process.cwd()], { detached: true });
     tell(take, { open: path });
     return take;
   }
 
   function outcome(take, lines) {
-    if (!lines) return { error: channel.lastWords(take.said) || "The program that saves files stopped" };
+    if (!lines) return { error: take.channel.words || "The program that saves files stopped" };
     for (const line of lines) {
       if (line.free === undefined) return line;
       take.slots[line.free].busy = false;
@@ -118,7 +110,7 @@ export default (api) => {
   }
 
   function hear(saver, take) {
-    const news = outcome(take, channel.hear(take));
+    const news = outcome(take, channel.hear(take.channel));
     if (!news) return false;
     if (news.saved) {
       [saver.saved, saver.name] = [news.saved, basename(news.saved)];
@@ -133,7 +125,8 @@ export default (api) => {
 
   function leave() {
     for (const take of leaving) if (take.flights.every(({ ticket }) => ticket?.done() ?? true)) {
-      close(take);
+      channel.shut(take.channel);
+      take.channel = undefined;
       leaving.delete(take);
     }
   }
@@ -259,6 +252,7 @@ export default (api) => {
       finish(take);
       if (!take.finished) conclude(take);
     });
+    channel.leave();
   }
 
   return {

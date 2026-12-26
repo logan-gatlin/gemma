@@ -13,6 +13,7 @@ import lists from "./lists.js";
 import live from "./live.js";
 import media from "./media.js";
 import nodes from "./nodes.js";
+import office from "./office.js" with { type: "text" };
 import pages from "./pages.js";
 import pictures from "./pictures.js";
 import rows from "./rows.js";
@@ -28,7 +29,7 @@ import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
 import { AsyncLocalStorage } from "node:async_hooks";
 import { constants, existsSync, openSync, promises, readdirSync, readFileSync, readlinkSync, readSync, realpathSync, statSync, writeSync } from "node:fs";
-import { setPriority, totalmem } from "node:os";
+import { setPriority, tmpdir, totalmem } from "node:os";
 import { dirname, extname, isAbsolute, join, resolve, sep } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Script } from "node:vm";
@@ -108,7 +109,7 @@ Bun.plugin({
     build.onResolve({ filter: LIBRARY }, ({ path, importer }) => {
       if (!libraries || resolving) return;
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
-      const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : process.cwd();
+      const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : place;
       const ways = [() => near(path, dir), () => builtIn(path)];
       const [first, second] = apart ? ways.reverse() : ways;
       resolving = true;
@@ -135,7 +136,7 @@ Bun.plugin({
     }
     build.onResolve({ filter: /.*/ }, ({ path, importer, namespace }) => {
       if (namespace !== "gemma") return;
-      const dir = importer.startsWith("gemma:///node-") ? process.cwd() : dirname(importer.slice(6));
+      const dir = importer.startsWith("gemma:///node-") ? place : dirname(importer.slice(6));
       return { path: Bun.resolveSync(path, dir) };
     });
   },
@@ -295,7 +296,7 @@ function run(fn, own) {
 }
 
 function helperAt(url) {
-  const core = ours ? libraries && join(libraries, "core", "index.ts") : Bun.resolveSync("@gemma/core", process.cwd());
+  const core = ours ? libraries && join(libraries, "core", "index.ts") : Bun.resolveSync("@gemma/core", place);
   const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core$/ }, () => ({ path: ${JSON.stringify(core)} })); } });`;
   return new Worker(url, { preload: core ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
 }
@@ -309,6 +310,23 @@ function connect({ connect: url, port }) {
     worker.unref();
   }
   worker.postMessage({ port }, [port]);
+}
+
+function openOffice() {
+  const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
+  const worker = new Worker(URL.createObjectURL(new Blob([office])), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(4));
+  let heard = 0;
+  worker.unref();
+  worker.postMessage({ port: port2, bell }, [port2]);
+  return {
+    has: existsSync,
+    post: (...order) => port.postMessage(order),
+    *news() {
+      heard = Atomics.load(bell, 0);
+      for (let next; (next = receiveMessageOnPort(port));) yield next.message;
+    },
+    pause: patience => Atomics.wait(bell, 0, heard, patience),
+  };
 }
 
 const FREE = 0, NATIVE = 1, ENDED = 2;
@@ -360,7 +378,7 @@ async function handle(request) {
       sharing = makeSharing();
       sheet = sharing.makeSheet(path => write("s" + JSON.stringify(path) + "\n"));
       let core;
-      try { core = !apart && near("@gemma/core", process.cwd()); } catch {}
+      try { core = !apart && near("@gemma/core", place); } catch {}
       if (!core) {
         ours = true;
         core = "gemma:core";
@@ -370,7 +388,7 @@ async function handle(request) {
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver, value => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver, value => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -383,9 +401,12 @@ async function handle(request) {
     case "waits":
       watch.waits = waits => write("w" + waits + "\n");
       return;
+    case "aside":
+      process.chdir(arg ? tmpdir() : place);
+      return;
     case "move":
       moves.push([arg, value]);
-      process.chdir(moved(process.cwd(), arg, value));
+      process.chdir(place = moved(place, arg, value));
       return dispatch([op, path => moved(path, arg, value)]);
     case "installUi": {
       const own = await built(arg);
@@ -411,9 +432,9 @@ async function handle(request) {
   return run(() => dispatch(request), own);
 }
 
-const placeOf = path => resolve(/^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path.trim());
+const placeOf = path => resolve(place, /^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path.trim());
 
-let home;
+let home, place = process.cwd();
 const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
 const weaver = { weave: (names, text) => new Function(...names, text) };
 const { LATE, moves, moved, seconds, explain, Retold, Refused } = telling({ budget: () => budget, here });

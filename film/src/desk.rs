@@ -5,7 +5,7 @@ use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::File,
-    io::{BufRead, BufReader, Write},
+    io::{self, Write as _},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -45,14 +45,13 @@ struct Wish {
 }
 
 struct Line {
-    pipe: Arc<File>,
     film: u32,
 }
 
 impl Line {
     fn say(&self, mut news: Value) {
         news["film"] = self.film.into();
-        let _ = (&*self.pipe).write_all(format!("{news}\n").as_bytes());
+        let _ = writeln!(io::stdout(), "{news}");
     }
 }
 
@@ -212,12 +211,12 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
     }
 }
 
-pub fn serve() {
+pub fn serve(ring: &Path) {
     system::step_back(5);
     unsafe { ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET) };
-    let [pipe, ring] = [3, 4].map(|file| Arc::new(system::given(file)));
+    let ring = Arc::new(gemma_shared::open(ring).expect("a place for the pictures"));
     let mut films = HashMap::<u32, Sender<Order>>::new();
-    for letter in BufReader::new(&*pipe).lines() {
+    for letter in io::stdin().lines() {
         let Ok(letter) = letter else { break };
         let Ok(Letter { film, order }) = serde_json::from_str(&letter) else {
             continue;
@@ -225,10 +224,7 @@ pub fn serve() {
         match order {
             Order::Open(path) => {
                 let (tell, orders) = mpsc::channel();
-                let line = Line {
-                    pipe: pipe.clone(),
-                    film,
-                };
+                let line = Line { film };
                 films.insert(film, tell);
                 let ring = ring.clone();
                 thread::spawn(move || run(&path, ring, &orders, &line));

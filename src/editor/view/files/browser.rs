@@ -8,14 +8,17 @@ use super::{
     wall::{self, Escape, Shape, Wall, Way, arriving},
     *,
 };
-use crate::editor::{
-    disk::apart,
-    motion::{self, QUICK, Slide},
-    parcel::Parcel,
-    project_preview::{bounded, contents, preview},
-    projects,
-    view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
-    web::Web,
+use crate::{
+    editor::{
+        disk::apart,
+        motion::{self, QUICK, Slide},
+        parcel::Parcel,
+        project_preview::{bounded, contents, preview},
+        projects,
+        view::pictures::{Likeness, Picture, Pictures, developed, drawing, likeness, picture},
+        web::Web,
+    },
+    naming::flaw,
 };
 use folder::{Kind, Listing, Sieve, Watch, read, refusal};
 use futures::{StreamExt as _, channel::mpsc};
@@ -348,6 +351,12 @@ impl Browser {
             _ => None,
         };
         self.listing.entries.iter().find_map(own)
+    }
+
+    fn flaw(&self) -> Option<String> {
+        let strict = cfg!(windows) || self.wish.errand == Errand::Save;
+        let fresh = strict && self.saves() && self.taken().is_none();
+        fresh.then(|| flaw(&self.name))?
     }
 
     fn head_height(&self) -> f32 {
@@ -687,7 +696,10 @@ impl Browser {
             if !self.length.focus_handle(cx).is_focused(window) {
                 self.change_field(window, cx);
             }
-        } else if !self.name.is_empty() && self.taken() != Some(Taken::Project) {
+        } else if !self.name.is_empty()
+            && self.taken() != Some(Taken::Project)
+            && self.flaw().is_none()
+        {
             self.pick(path, cx);
         }
     }
@@ -1121,15 +1133,11 @@ impl Browser {
 
     fn head(&self, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
         let live = stage.browsing;
-        let taken = self.taken();
+        let (taken, flaw) = (self.taken(), self.flaw());
         let field = if self.saves() {
-            let warning = taken.map(|_| {
-                row()
-                    .flex_none()
-                    .gap(px(6.))
-                    .child(dot(ORANGE))
-                    .child("Already exists")
-            });
+            let warning = taken.map(|_| "Already exists".into()).or(flaw.clone());
+            let warning = warning
+                .map(|text: String| row().flex_none().gap(px(6.)).child(dot(ORANGE)).child(text));
             kit::field(&self.input, "Name", live, cx).children(warning)
         } else {
             let hint = "Search here, or go to a path";
@@ -1144,7 +1152,7 @@ impl Browser {
         let done = match self.wish.errand {
             errand if errand.saves() => Some(match taken {
                 Some(Taken::Project) => dead_button(word),
-                _ if self.name.is_empty() || waits => dead_button(word),
+                _ if self.name.is_empty() || waits || flaw.is_some() => dead_button(word),
                 Some(Taken::File) => button("Replace…", YELLOW, cx, save),
                 None => button(word, YELLOW, cx, save),
             }),

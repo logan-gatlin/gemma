@@ -1239,6 +1239,7 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     let away = tempfile::tempdir_in("target").unwrap();
     let [old, new] = [lab.0.path(), away.path()].map(|path| path.real().unwrap());
     let new = new.join("renamed");
+    live.graph.aside(true);
     fs::rename(&old, &new).unwrap();
     live.graph.move_to(&old, &new).unwrap();
     until(|| {

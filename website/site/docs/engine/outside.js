@@ -1,28 +1,6 @@
-import { absent, Bun, cant } from "../../../../page/shims.js";
+import { Bun } from "../../../../page/shims.js";
 
-const encoder = new TextEncoder(), decoder = new TextDecoder();
-const nowhere = () => Object.assign(new Error("wait"), { code: "EAGAIN" });
-
-class Pipe {
-  answers = [];
-  letters = new Uint8Array();
-  constructor(program) { this.hear = program(line => this.answers.push(...encoder.encode(JSON.stringify(line) + "\n"))); }
-  write(bytes) {
-    this.letters = Uint8Array.of(...this.letters, ...bytes);
-    for (let end; (end = this.letters.indexOf(10)) >= 0;) {
-      const order = JSON.parse(decoder.decode(this.letters.subarray(0, end))), size = order.text ?? order.sound?.size ?? 0;
-      if (this.letters.length < end + 1 + size) return;
-      this.hear(order, this.letters.slice(end + 1, end + 1 + size));
-      this.letters = this.letters.slice(end + 1 + size);
-    }
-  }
-  read(into) {
-    if (!this.answers.length) throw nowhere();
-    const part = this.answers.splice(0, into.length);
-    into.set(part);
-    return part.length;
-  }
-}
+const decoder = new TextDecoder();
 
 function boxes(bytes, from = 0, to = bytes.length) {
   const found = {}, view = new DataView(bytes.buffer, bytes.byteOffset);
@@ -65,12 +43,21 @@ export function outside(asset) {
   };
   return {
     pages, files, driven, controls: new Set(), live: false, programs: { save: "save", film: "film" },
+    office() {
+      const talks = new Map(), news = [];
+      return {
+        has: name => Object.hasOwn(programs, name),
+        post(order, id, first, ...bytes) {
+          if (order === "open") talks.set(id, programs[first[0]](line => news.push([id, [JSON.stringify(line)]])));
+          else if (order === "tell") talks.get(id)(JSON.parse(first), ...bytes);
+          else talks.delete(id);
+        },
+        news: () => news.splice(0),
+        pause() {},
+      };
+    },
     Bun: Object.assign(Object.create(Bun), {
       isMainThread: false,
-      spawn([name]) {
-        const pipe = new Pipe(programs[name] ?? absent(cant.programs));
-        return { stdio: [null, null, null, pipe], kill() {}, unref() {} };
-      },
       serve({ port, routes = {}, fetch }) {
         const url = `http://localhost:${port}`;
         if (pages.has(url)) throw new Error(`Failed to start server. Is port ${port} in use?`);

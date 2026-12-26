@@ -24,9 +24,9 @@ use std::{
     cell::RefCell,
     collections::{BTreeMap, VecDeque},
     fs::File,
-    io::{BufRead, BufReader, Write},
+    io::{self, Write as _},
     mem::take,
-    os::fd::FromRawFd,
+    path::Path,
     rc::Rc,
     thread,
     time::{Duration, Instant},
@@ -69,14 +69,13 @@ impl Mail {
 #[derive(Clone)]
 pub struct Line {
     pub live: u64,
-    pipe: Rc<File>,
     pub ring: Rc<File>,
 }
 
 impl Line {
     pub fn say(&self, mut news: Value) {
         news["live"] = self.live.into();
-        let _ = (&*self.pipe).write_all(format!("{news}\n").as_bytes());
+        let _ = writeln!(io::stdout(), "{news}");
     }
 }
 
@@ -273,7 +272,6 @@ struct Desk {
     retry: Instant,
     context: ContextRc,
     mail: Mail,
-    pipe: Rc<File>,
     ring: Rc<File>,
     post: Sender<Word>,
 }
@@ -337,7 +335,6 @@ impl Desk {
         };
         let line = Line {
             live,
-            pipe: self.pipe.clone(),
             ring: self.ring.clone(),
         };
         if let Ok(wish) = Wish::deserialize(&order["open"]) {
@@ -567,7 +564,7 @@ impl Desk {
     }
 }
 
-pub fn serve() {
+pub fn serve(ring: &Path) {
     let _stage = gemma_shared::perform();
     pw::init();
     let main = MainLoopRc::new(None).expect("a loop");
@@ -576,11 +573,10 @@ pub fn serve() {
     let (post, letters) = channel();
     let inbox = mail.clone();
     let _letters = letters.attach(main.loop_(), move |word| inbox.put(Event::Word(word)));
-    let [pipe, ring] = [3, 4].map(|file| unsafe { File::from_raw_fd(file) });
-    let orders = pipe.try_clone().expect("the engine's line");
+    let ring = gemma_shared::open(ring).expect("a place for the pictures");
     let sender = post.clone();
     thread::spawn(move || {
-        for order in BufReader::new(orders).lines() {
+        for order in io::stdin().lines() {
             let Ok(order) = order else { break };
             let _ = sender.send(Word::Order(order));
         }
@@ -593,7 +589,6 @@ pub fn serve() {
         retry: Instant::now(),
         context,
         mail: mail.clone(),
-        pipe: Rc::new(pipe),
         ring: Rc::new(ring),
         post,
     };

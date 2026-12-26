@@ -73,7 +73,7 @@ impl Home {
 
     pub fn current(&self) -> Option<Version> {
         let version = fs::read_link(self.0.join(CURRENT)).ok()?;
-        let version = version.to_str()?.parse().ok()?;
+        let version = version.file_name()?.to_str()?.parse().ok()?;
         self.program(&version).exists().then_some(version)
     }
 

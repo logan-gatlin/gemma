@@ -1,12 +1,15 @@
 use super::{Card, Own, Saved, Trashed, discard};
-use crate::editor::{
-    disk::{Stamp, blank, stage},
-    project_preview::bounded,
-    projects::home,
-    workspace::Workspace,
+use crate::{
+    editor::{
+        disk::{Stamp, blank, stage},
+        project_preview::bounded,
+        projects::home,
+        workspace::Workspace,
+    },
+    naming::{FORBIDDEN, flaw},
 };
 use gemma::{Graph, Node, Project};
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, system};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -28,7 +31,6 @@ const LONGEST: usize = 60;
 const LARGEST: u64 = 16 << 20;
 const DEEPEST: usize = 3;
 const MOST: usize = 5000;
-const FORBIDDEN: [char; 9] = ['/', '\\', ':', '*', '?', '"', '<', '>', '|'];
 const GONE: &str = "It is gone. Someone has moved or deleted it.";
 
 #[cfg(test)]
@@ -263,20 +265,21 @@ pub fn title(text: &str) -> Result<String, String> {
     if name.chars().count() > LONGEST {
         return Err(format!("Use at most {LONGEST} letters."));
     }
-    if let Some(c) = name.chars().find(|c| FORBIDDEN.contains(c)) {
-        return Err(format!("A name cannot have {c} in it."));
+    if name.starts_with('.') {
+        return Err("A name cannot begin with a dot.".into());
     }
-    if name.starts_with('.') || name.ends_with('.') {
-        return Err("A name cannot begin or end with a dot.".into());
-    }
-    Ok(name)
+    flaw(&name).map_or(Ok(name), Err)
 }
 
 fn plain(name: &str) -> String {
     let name = name.replace(FORBIDDEN, " ");
     let name = name.split_whitespace().collect::<Vec<_>>().join(" ");
     let name: String = name.trim_matches('.').chars().take(LONGEST).collect();
-    if name.is_empty() { "Node".into() } else { name }
+    if name.is_empty() || flaw(&name).is_some() {
+        format!("Node {name}").trim_end().into()
+    } else {
+        name
+    }
 }
 
 pub fn alike(a: &str, b: &str) -> bool {
@@ -437,7 +440,7 @@ pub fn relocate(from: &Path, to: &Path) -> Result<(), Refusal> {
     if let Some(taken) = others.find(|path| alike(&name(path), &name(to))) {
         return Err(Refusal::Taken(name(&taken)));
     }
-    Ok(fs::rename(from, to)?)
+    Ok(system::rename(from, to)?)
 }
 
 pub fn remove(saved: &Path) -> io::Result<Option<Trashed>> {
@@ -731,7 +734,7 @@ pub(in crate::editor) mod tests {
             desk.save("mine", setup(5), true),
             Err(Refusal::Other(_))
         ));
-        for name in ["", " . ", "a/b", "..", "what?", &"x".repeat(61)] {
+        for name in ["", " . ", "a/b", "..", "what?", "Con.1", &"x".repeat(61)] {
             assert!(title(name).is_err(), "{name}");
         }
         let hidden = |entry: fs::DirEntry| entry.file_name().to_string_lossy().starts_with('.');

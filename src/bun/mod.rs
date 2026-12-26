@@ -9,7 +9,7 @@ use std::{
     path::{Path, PathBuf},
     process::{Child, Command},
     sync::{
-        Arc, Condvar, Mutex,
+        Arc, Condvar, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
     time::{Duration, Instant},
@@ -100,8 +100,10 @@ impl Beat {
     }
 }
 
+type Shared = (Mutex<State>, Condvar);
+
 #[derive(Clone, Default)]
-pub struct Interrupt(Arc<(Mutex<State>, Condvar)>);
+pub struct Interrupt(Arc<Shared>);
 
 impl Interrupt {
     pub fn job<T>(&self, work: impl FnOnce() -> T) -> T {
@@ -390,6 +392,34 @@ impl Disabled {
     }
 }
 
+#[derive(Default)]
+struct Session {
+    aside: AtomicBool,
+    painters: Mutex<Vec<Weak<Shared>>>,
+}
+
+impl Session {
+    fn joins(&self, painter: &Interrupt) {
+        let mut painters = self.painters.lock().unwrap();
+        painters.retain(|painter| painter.strong_count() > 0);
+        painters.push(Arc::downgrade(&painter.0));
+    }
+
+    fn step(&self, aside: bool) {
+        self.aside.store(aside, Ordering::Relaxed);
+        let painters = self.painters.lock().unwrap();
+        for painter in painters.iter().filter_map(Weak::upgrade) {
+            let mut state = painter.0.lock().unwrap();
+            if aside && !state.running {
+                state.broken = true;
+                if let Some(child) = &mut state.child {
+                    let _ = child.kill();
+                }
+            }
+        }
+    }
+}
+
 pub(crate) struct Bun {
     root: PathBuf,
     scripts: Arc<Scripts>,
@@ -398,7 +428,8 @@ pub(crate) struct Bun {
     budget: Option<Duration>,
     pub interrupt: Interrupt,
     pipes: Option<Pipes>,
-    session: Arc<()>,
+    session: Arc<Session>,
+    aside: bool,
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Option<(&'static str, Arc<Plan>)>,
@@ -465,7 +496,8 @@ impl Bun {
             budget,
             interrupt,
             pipes: None,
-            session: Arc::new(()),
+            session: Arc::default(),
+            aside: false,
             resets: 0,
             setup: Arc::default(),
             plan: None,
@@ -508,9 +540,23 @@ impl Bun {
         )
     }
 
+    pub fn step(&mut self, aside: bool) -> Result<(), String> {
+        self.session.step(aside);
+        self.request(&json!(["aside", aside])).map(drop)
+    }
+
+    fn follow(&mut self) -> Result<(), String> {
+        let aside = self.session.aside.load(Ordering::Relaxed);
+        if aside != self.aside {
+            self.request(&json!(["aside", aside]))?;
+            self.aside = aside;
+        }
+        Ok(())
+    }
+
     pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), String> {
         self.root = moved(&self.root, from, to);
-        self.session = Arc::new(());
+        self.session = Arc::default();
         for command in Arc::make_mut(&mut self.setup) {
             let mut request: Value = serde_json::from_slice(command).map_err(|e| e.to_string())?;
             if request[0] == "register"

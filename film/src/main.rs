@@ -7,6 +7,7 @@ fn main() {
     match words.next() {
         Some(word) if word == "strip" => strip::play(words, strip::roll),
         Some(word) if word == "still" => strip::play(words, strip::still),
-        _ => desk::serve(),
+        Some(ring) => desk::serve(ring.as_ref()),
+        None => {}
     }
 }

@@ -1,12 +1,14 @@
 import { createHash } from "node:crypto";
-import { cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
-import { basename } from "node:path";
+import { chmodSync, cpSync, existsSync, mkdirSync, readdirSync, readFileSync, renameSync, rmSync, symlinkSync } from "node:fs";
+import { basename, resolve } from "node:path";
 import parts from "./parts.json";
 import { deb, untar } from "./unpack.js";
 
 const [, , date, system = "linux"] = process.argv;
-const { archive, lists, newer, packages, sources, tools } = parts;
-const place = "target/shipping", root = `${place}/root`, fresh = `${root}.new`;
+const { apple, archive, lists, newer, packages, sources, tools } = parts;
+const mac = system === "macos";
+if (mac !== (process.platform === "darwin")) throw new Error(`Gemma for ${system} is not built on ${process.platform}`);
+const place = mac ? "/private/var/tmp/gemma-shipping" : "target/shipping", root = `${place}/root`, fresh = `${root}.new`;
 const digest = bytes => createHash("sha256").update(bytes).digest("hex");
 const mark = digest(readFileSync("release/parts.json"));
 
@@ -35,13 +37,19 @@ const program = (root, name) => {
   return [`${libraries}/ld-linux-x86-64.so.2`, "--library-path", libraries, `${root}/usr/bin/${name}`];
 };
 
-const within = (root, online, ...words) => run([
+const settings = {
+  CARGO_HOME: `${mac ? "" : "/build/"}${place}/cargo`, HOME: "/tmp", LANG: mac ? "en_US.UTF-8" : "C.UTF-8", SOURCE_DATE_EPOCH: date,
+  ...mac && { MACOSX_DEPLOYMENT_TARGET: "13.0", ZERO_AR_DATE: "1" },
+};
+
+const within = (root, online, ...words) => run(mac ? [
+  "env", "-i", ...Object.entries(settings).map(pair => pair.join("=")), `PATH=${root}/rust/bin:${root}/bin:/usr/bin:/bin:/usr/sbin:/sbin`,
+  ...online ? [] : ["sandbox-exec", "-p", "(version 1)(allow default)(deny network*)"], ...words,
+] : [
   ...program(root, "bwrap"), "--die-with-parent", "--unshare-pid", "--bind", root, "/", "--bind", process.cwd(), "/build",
   ...online ? ["--ro-bind", "/etc/resolv.conf", "/etc/resolv.conf"] : ["--unshare-net"],
   "--ro-bind", process.execPath, "/usr/bin/bun", "--proc", "/proc", "--dev", "/dev", "--tmpfs", "/tmp", "--chdir", "/build", "--clearenv",
-  ...Object.entries({
-    CARGO_HOME: `/build/${place}/cargo`, HOME: "/tmp", LANG: "C.UTF-8", PATH: "/rust/bin:/usr/bin:/mingw/bin", SOURCE_DATE_EPOCH: date,
-  }).flatMap(pair => ["--setenv", ...pair]), ...words,
+  ...Object.entries({ ...settings, PATH: "/rust/bin:/usr/bin:/mingw/bin" }).flatMap(pair => ["--setenv", ...pair]), ...words,
 ]);
 
 async function chosen() {
@@ -72,11 +80,39 @@ async function chosen() {
   return [...wanted].map(name => known.get(name));
 }
 
-async function prepare() {
+async function bring(tools) {
   for (const old of ["build", "sources", "tools", "root.new"]) rmSync(`${place}/${old}`, { recursive: true, force: true });
   for (const [folder, list] of Object.entries({ sources, tools })) {
     await Promise.all(Object.values(list).map(async ({ url, sha256 }) => Bun.write(`${place}/${folder}/${basename(url)}`, await get(url, sha256))));
   }
+}
+
+async function finish() {
+  await Bun.write(`${fresh}/${mark}`, "");
+  rmSync(root, { recursive: true, force: true });
+  renameSync(fresh, root);
+}
+
+async function prepareMac() {
+  await bring(apple);
+  const bin = `${fresh}/bin`, shelf = `${place}/tools`;
+  for (const folder of [bin, `${fresh}/rust`, `${shelf}/pkgconf`]) mkdirSync(folder, { recursive: true });
+  for (const [name, { url }] of Object.entries(apple)) {
+    const to = name === "pkgconf" ? `${shelf}/pkgconf` : `${fresh}/rust`;
+    if (url.endsWith(".xz")) run(["tar", "xf", `${shelf}/${basename(url)}`, "-C", to, `--strip-components=${name === "pkgconf" ? 1 : 2}`]);
+  }
+  run(["unzip", "-q", `${shelf}/ninja-mac.zip`, "-d", bin]);
+  cpSync(`${shelf}/meson.pyz`, `${bin}/meson`);
+  chmodSync(`${bin}/meson`, 0o755);
+  symlinkSync(process.execPath, `${bin}/bun`);
+  within(fresh, false, "meson", "setup", "--default-library=static", `${shelf}/pkgconf/made`, `${shelf}/pkgconf`);
+  within(fresh, false, "ninja", "-C", `${shelf}/pkgconf/made`, "pkgconf");
+  cpSync(`${shelf}/pkgconf/made/pkgconf`, `${bin}/pkg-config`);
+  await finish();
+}
+
+async function prepare() {
+  await bring(tools);
   for (const folder of ["bin", "sbin", "lib", "lib64"]) {
     mkdirSync(`${fresh}/usr/${folder}`, { recursive: true });
     symlinkSync(`usr/${folder}`, `${fresh}/${folder}`);
@@ -105,18 +141,16 @@ async function prepare() {
     const [to, depth] = name === "mingw" ? ["/mingw", 1] : ["/rust", 2];
     if (url.endsWith(".xz")) within(fresh, false, "tar", "xf", `${place}/tools/${basename(url)}`, "-C", to, `--strip-components=${depth}`, "--no-same-owner");
   }
-  await Bun.write(`${fresh}/${mark}`, "");
-  rmSync(root, { recursive: true, force: true });
-  renameSync(fresh, root);
+  await finish();
   console.log(`Ubuntu 22.04 with ${count} packages, ${readdirSync(`${root}/usr/bin`).length} programs`);
 }
 
 if (!readdirSync("bundle").includes(`bun-${Bun.version}.sha256`)) throw new Error(`Bun ${Bun.version} is not the one that Gemma ships`);
-if (!existsSync(`${root}/${mark}`)) await prepare();
+if (!existsSync(`${root}/${mark}`)) await (mac ? prepareMac : prepare)();
 const modules = `${place}/modules`;
 rmSync(modules, { recursive: true, force: true });
 for (const file of ["package.json", "bun.lock", ...new Bun.Glob("libraries/*/package.json").scanSync()]) cpSync(file, `${modules}/${file}`);
-run([process.execPath, "install", "--production", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--linker=hoisted", `--cache-dir=${process.cwd()}/${place}/npm`], { cwd: modules });
-const targets = { linux: "x86_64-unknown-linux-gnu", windows: "x86_64-pc-windows-gnullvm" };
+run([process.execPath, "install", "--production", "--frozen-lockfile", "--ignore-scripts", "--no-progress", "--linker=hoisted", `--cache-dir=${resolve(place)}/npm`], { cwd: modules });
+const targets = mac ? { macos: "aarch64-apple-darwin" } : { linux: "x86_64-unknown-linux-gnu", windows: "x86_64-pc-windows-gnullvm" };
 within(root, true, "cargo", "fetch", "--locked", ...Object.values(targets).flatMap(target => ["--target", target]));
-within(root, false, "bash", "release/inside.sh", date, system, targets[system]);
+within(root, false, "bash", "release/inside.sh", date, system, place, targets[system]);

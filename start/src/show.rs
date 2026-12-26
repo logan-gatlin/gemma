@@ -136,13 +136,19 @@ impl Show {
         Ok(())
     }
 
-    fn write(&self, file: &File, to: &Path) -> io::Result<()> {
+    fn write(&self, file: &File, to: &Path, last: &Path) -> io::Result<()> {
         for path in self.files.iter().map(|entry| &entry.path) {
             fs::create_dir_all(to.join(path).parent().unwrap_or(to))?;
         }
         for (path, target) in &self.links {
-            fs::create_dir_all(to.join(path).parent().unwrap_or(to))?;
-            system::link(target, to.join(path))?;
+            let around = Path::new(path).parent().unwrap_or(Path::new(""));
+            fs::create_dir_all(to.join(around))?;
+            let target = if cfg!(windows) {
+                last.join(around).join(target)
+            } else {
+                target.into()
+            };
+            system::link_folder(target, to.join(path))?;
         }
         for entry in &self.files {
             let mut fresh = File::create_new(to.join(&entry.path))?;
@@ -185,7 +191,7 @@ impl Show {
         lock.set_modified(SystemTime::now())?;
         let place = shelf.join(self.made.to_string());
         if !place.exists() {
-            bring(&place, |fresh| self.write(file, fresh))?;
+            bring(&place, |fresh| self.write(file, fresh, &place))?;
         }
         let program = File::open(place.join(PROGRAM))?;
         program.lock_shared()?;
@@ -260,7 +266,7 @@ mod tests {
             piece("a/text", Cargo::Text(text.clone())),
             piece("a/empty", Cargo::Text(vec![])),
             piece("b/noise", Cargo::File(top.join("noise"))),
-            piece("b/link", Cargo::Link("../a/text".into())),
+            piece("b/link", Cargo::Link("../a".into())),
             piece("cache/m/one/a", Cargo::Text(b"one".into())),
             piece("cache/m/two", Cargo::Text(b"two".into())),
         ];
@@ -286,7 +292,7 @@ mod tests {
         let [old, new] = [packed(1), packed(2)];
         assert!(fs::metadata(&new).unwrap().len() < noise.len() as u64 + 9000);
         let first = settle(&old).unwrap();
-        assert_eq!(fs::read(first.join("b/link")).unwrap(), text);
+        assert_eq!(fs::read(first.join("b/link/text")).unwrap(), text);
         assert_eq!(fs::read(first.join("b/noise")).unwrap(), noise);
         assert_eq!(fs::read(first.join("a/empty")).unwrap(), b"");
         fs::write(first.join("a/empty"), "same").unwrap();

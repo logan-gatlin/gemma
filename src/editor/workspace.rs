@@ -13,7 +13,7 @@ use super::{
     surface::Press,
 };
 use gemma::{Endpoint, Graph, Node, NodeGroup, Values, project, words::misread};
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, system};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -1213,7 +1213,7 @@ fn save(
         if shared.is_left() {
             return Ok(false);
         }
-        file.persist(path)?;
+        system::persist(file, path)?;
     }
     *known = Ok(Some(json.into()));
     Ok(true)
@@ -1338,7 +1338,7 @@ fn create(
             result => result.map_err(broken)?,
         };
     }
-    if let Err(error) = file.persist(&path) {
+    if let Err(error) = system::persist(file, &path) {
         if !replace {
             let _ = fs::remove_file(&path);
         }

@@ -5,6 +5,7 @@ mod icons;
 #[cfg(all(test, target_os = "linux"))]
 #[path = "../tests/meter.rs"]
 mod meter;
+mod naming;
 mod page;
 #[cfg(test)]
 #[path = "../tests/patience.rs"]

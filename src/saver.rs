@@ -12,7 +12,7 @@ use serde::{Deserialize, Serialize};
 use std::{
     env,
     fs::{self, File},
-    io::{self, BufRead as _, BufReader, BufWriter, IntoInnerError, Read as _, Write as _},
+    io::{self, BufRead, BufWriter, IntoInnerError, Write as _},
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
@@ -58,23 +58,25 @@ enum News {
     Error(String),
 }
 
-fn tell(mut pipe: &File, news: &News) {
-    if let Ok(mut line) = serde_json::to_vec(news) {
-        line.push(b'\n');
-        let _ = pipe.write_all(&line);
+fn tell(news: &News) {
+    if let Ok(line) = serde_json::to_string(news) {
+        let _ = writeln!(io::stdout(), "{line}");
     }
 }
 
 pub fn command() -> i32 {
-    let [pipe, ring] = [3, 4].map(system::given);
-    system::step_back(10);
-    let _stage = gemma_shared::perform();
-    let Ok(orders) = pipe.try_clone() else {
+    let mut words = env::args_os().skip(2).map(PathBuf::from);
+    let (Some(home), Some(ring)) = (words.next(), words.next()) else {
         return 1;
     };
+    let Ok(ring) = gemma_shared::open(&ring) else {
+        return 1;
+    };
+    system::step_back(10);
+    let _stage = gemma_shared::perform();
     let (send, pieces) = mpsc::channel();
     thread::spawn(move || {
-        let mut orders = BufReader::new(orders);
+        let mut orders = io::stdin().lock();
         while let Ok(Some(piece)) = listen(&mut orders) {
             let last = matches!(piece, Piece::Order(Order::Finish(_)));
             if send.send(piece).is_err() || last {
@@ -85,19 +87,18 @@ pub fn command() -> i32 {
     let Ok(Piece::Order(Order::Open(file))) = pieces.recv() else {
         return 1;
     };
-    let (file, ready) = placed(file);
-    let made = ready.and_then(|()| save(&file, &pieces, &ring, |news| tell(&pipe, &news)));
+    let (file, ready) = placed(file, &home);
+    let made = ready.and_then(|()| save(&file, &pieces, &ring, |news| tell(&news)));
     match made {
-        Ok(Some(path)) => tell(&pipe, &News::Saved(path)),
-        Ok(None) => tell(&pipe, &News::Error("There was nothing to save.".into())),
-        Err(error) => tell(&pipe, &News::Error(sentence(&*error, &file))),
+        Ok(Some(path)) => tell(&News::Saved(path)),
+        Ok(None) => tell(&News::Error("There was nothing to save.".into())),
+        Err(error) => tell(&News::Error(sentence(&*error, &file))),
     }
     0
 }
 
-fn placed(file: PathBuf) -> (PathBuf, Result<(), Failure>) {
-    let own = env::current_dir().unwrap_or_default();
-    match (env::var_os("GEMMA_SAVES"), file.strip_prefix(own)) {
+fn placed(file: PathBuf, home: &Path) -> (PathBuf, Result<(), Failure>) {
+    match (env::var_os("GEMMA_SAVES"), file.strip_prefix(home)) {
         (Some(folder), Ok(inner)) => {
             let file = Path::new(&folder).join(inner);
             let ready = fs::create_dir_all(file.parent().unwrap_or(&file));
@@ -107,7 +108,7 @@ fn placed(file: PathBuf) -> (PathBuf, Result<(), Failure>) {
     }
 }
 
-fn listen(orders: &mut BufReader<File>) -> io::Result<Option<Piece>> {
+fn listen(orders: &mut impl BufRead) -> io::Result<Option<Piece>> {
     let mut line = String::new();
     if orders.read_line(&mut line)? == 0 {
         return Ok(None);

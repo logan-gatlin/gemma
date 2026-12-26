@@ -38,10 +38,8 @@ export default (api) => {
   }
 
   function until(done) {
-    for (const end = wall() + PATIENCE; !done();) {
+    for (const end = wall() + PATIENCE; !done() && (news(), !done()); pause())
       if (wall() > end) throw "This film took too long to read";
-      if (!news().size) pause();
-    }
   }
 
   function ask(reader) {

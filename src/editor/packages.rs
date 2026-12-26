@@ -4,12 +4,13 @@ use super::{
     sources::{Sources, split},
     stash::{self, Manifest, Trashed, nodes},
 };
+use crate::naming::flaw;
 use gemma::{
     Project, bun_command,
     project::{complaints, module_file, package_name},
     words::misread,
 };
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, system};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -145,7 +146,7 @@ pub(super) fn write(
         },
         Some(file) => {
             file.as_file().set_permissions(rights(real)?)?;
-            Ok(file.persist(real).map(|_| None)?)
+            Ok(system::persist(file, real).map(|_| None)?)
         }
     }
 }
@@ -336,11 +337,11 @@ pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<
         name.to_owned()
     };
     let part = Path::new(&name);
-    if !module_file(part)
-        || part.file_name() != Some(part.as_os_str())
-        || name.contains(['#', '?', '\\'])
-    {
+    if !module_file(part) || name.contains('#') {
         return Err("Choose a JavaScript or TypeScript filename".into());
+    }
+    if let Some(flaw) = flaw(&name) {
+        return Err(flaw);
     }
     Ok(if owner.is_empty() {
         dir.join("modules")

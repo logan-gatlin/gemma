@@ -792,8 +792,9 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
         .await;
     desk.settle().await;
     assert_eq!(desk.steps(), steps);
-    for file in [".private/b.txt", ".private/a.txt"] {
+    for file in ["b.txt", "a.txt"] {
         desk.go(Way::Undo).await;
-        assert_eq!(desk.setting(&page, "file"), json!(root.join(file)));
+        let file = root.join(".private").join(file);
+        assert_eq!(desk.setting(&page, "file"), json!(file));
     }
 }

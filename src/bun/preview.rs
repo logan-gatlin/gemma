@@ -1,4 +1,4 @@
-use super::{Bun, Disabled, Interrupt, Plan, Response, Scripts};
+use super::{Bun, Disabled, Interrupt, Plan, Response, Scripts, Session};
 use crate::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
@@ -187,7 +187,7 @@ pub(crate) struct Snapshot {
     root: PathBuf,
     scripts: Arc<Scripts>,
     budget: Option<Duration>,
-    session: Arc<()>,
+    session: Arc<Session>,
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
@@ -278,7 +278,7 @@ struct Origin {
     root: PathBuf,
     scripts: Arc<Scripts>,
     budget: Option<Duration>,
-    session: Arc<()>,
+    session: Arc<Session>,
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
@@ -429,8 +429,9 @@ impl Presenter {
         loop {
             self.prepare(snapshot)?;
             let result = self.paint(snapshot, whole, ahead);
-            let interrupt = &self.runtime.as_ref().unwrap().interrupt;
-            if !self.disabled.add(interrupt, &snapshot.plan) {
+            let bun = self.runtime.as_mut().unwrap();
+            if !self.disabled.add(&bun.interrupt, &snapshot.plan) {
+                bun.follow()?;
                 return result;
             }
         }
@@ -450,6 +451,7 @@ impl Presenter {
                 || bun.interrupt.0.0.lock().unwrap().broken
         }) {
             let interrupt = Interrupt::default();
+            snapshot.session.joins(&interrupt);
             if let Some(budget) = snapshot.budget {
                 interrupt.watch(budget);
             }
@@ -462,6 +464,7 @@ impl Presenter {
                 interrupt,
                 pipes: None,
                 session: snapshot.session.clone(),
+                aside: false,
                 resets: snapshot.resets,
                 setup: snapshot.setup.clone(),
                 plan: None,
@@ -484,6 +487,7 @@ impl Presenter {
             bun.stop();
             return Err(error);
         }
+        bun.follow()?;
         if bun.resets != snapshot.resets {
             bun.request(&json!(["forget"]))?;
             bun.resets = snapshot.resets;

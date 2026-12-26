@@ -1,20 +1,21 @@
-use crate::films::{FILMS, FRAMES, LENGTH, RATE, film};
+use crate::{
+    films::{FILMS, FRAMES, LENGTH, RATE, film},
+    patience::{arrives, stays_quiet, until},
+};
+use gemma_shared::system;
 use serde_json::{Value, json};
 use std::{
     fs::{self, File},
-    io::{BufRead, BufReader, Write},
-    os::{
-        fd::AsRawFd,
-        unix::{fs::FileExt, net::UnixStream, process::CommandExt},
-    },
+    io::{BufRead as _, BufReader, Write as _},
     path::Path,
-    process::{Child, Command},
-    time::Duration,
+    process::{Child, Command, Stdio},
+    sync::mpsc::{Receiver, channel},
+    thread,
 };
 
 struct Film {
     child: Child,
-    lines: BufReader<UnixStream>,
+    lines: Receiver<String>,
     ring: File,
     facts: Value,
     size: usize,
@@ -31,25 +32,20 @@ impl Drop for Film {
 
 impl Film {
     fn open(path: &Path) -> Result<Self, String> {
-        let (ours, theirs) = UnixStream::pair().unwrap();
-        ours.set_read_timeout(Some(Duration::from_secs(30)))
+        let shared = gemma_shared::make().unwrap();
+        let ring = shared.reopen().unwrap();
+        let mut child = Command::new(env!("CARGO_BIN_EXE_gemma-film"))
+            .arg(shared.path())
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()
             .unwrap();
-        let mut command = Command::new(env!("CARGO_BIN_EXE_gemma-film"));
-        let ring = tempfile::tempfile().unwrap();
-        let given = [theirs.as_raw_fd(), ring.as_raw_fd()];
-        let give = move || {
-            let apart = given.map(|file| unsafe { libc::fcntl(file, libc::F_DUPFD_CLOEXEC, 5) });
-            for (place, file) in (3..).zip(apart) {
-                if unsafe { libc::dup2(file, place) } < 0 {
-                    return Err(std::io::Error::last_os_error());
-                }
-            }
-            Ok(())
-        };
-        let child = unsafe { command.pre_exec(give) }.spawn().unwrap();
+        let news = BufReader::new(child.stdout.take().unwrap());
+        let (tell, lines) = channel();
+        thread::spawn(move || news.lines().try_for_each(|line| tell.send(line.unwrap())));
         let mut film = Self {
             child,
-            lines: BufReader::new(ours),
+            lines,
             ring,
             facts: Value::Null,
             size: 0,
@@ -57,7 +53,7 @@ impl Film {
             held: vec![],
         };
         film.tell(&json!({ "open": path }));
-        let news = film.hear().unwrap();
+        let news = film.hear();
         if let Some(error) = news["error"].as_str() {
             return Err(error.into());
         }
@@ -70,17 +66,12 @@ impl Film {
     fn tell(&mut self, order: &Value) {
         let mut letter = order.clone();
         letter["film"] = 1.into();
-        self.lines
-            .get_mut()
-            .write_all(format!("{letter}\n").as_bytes())
-            .unwrap();
+        let orders = self.child.stdin.as_mut().unwrap();
+        writeln!(orders, "{letter}").unwrap();
     }
 
-    fn hear(&mut self) -> Option<Value> {
-        let mut line = String::new();
-        let read = self.lines.read_line(&mut line).ok()?;
-        assert!(read > 0, "the helper ended");
-        Some(serde_json::from_str(&line).unwrap())
+    fn hear(&self) -> Value {
+        serde_json::from_str(&arrives(&self.lines)).unwrap()
     }
 
     fn want(&mut self, at: f64, back: bool) {
@@ -109,7 +100,7 @@ impl Film {
                 let mut bytes = [0; 2];
                 let place = of("start") + 8 * of("row") + (8 * i + 4) * of("step");
                 let whole = (slot * self.size) as u64 + place;
-                self.ring.read_exact_at(&mut bytes, whole).unwrap();
+                system::read_at(&self.ring, &mut bytes, whole).unwrap();
                 let value = u32::from(u16::from_le_bytes(bytes)) >> of("shift");
                 value & ((1 << of("depth")) - 1) > 1 << (of("depth") - 1)
             })
@@ -127,7 +118,7 @@ impl Film {
             if let Some((slot, ..)) = found {
                 return Ok(self.number(*slot));
             }
-            let news = self.hear().expect("no picture came");
+            let news = self.hear();
             if let Some(error) = news["error"].as_str() {
                 return Err(error.into());
             }
@@ -169,16 +160,14 @@ fn every_moment_has_its_own_picture() {
 #[test]
 fn a_still_film_fills_only_its_ring() {
     let mut film = Film::open(&film("plain.mp4")).unwrap();
-    film.lines
-        .get_ref()
-        .set_read_timeout(Some(Duration::from_millis(500)))
-        .unwrap();
     film.want(1.01, false);
-    while let Some(news) = film.hear() {
-        film.hold(&news);
-    }
-    let ahead = film.held.iter().filter(|(_, _, to)| *to > 1.01).count();
-    assert_eq!(ahead, 8);
+    until(|| {
+        while let Ok(news) = film.lines.try_recv() {
+            film.hold(&serde_json::from_str(&news).unwrap());
+        }
+        film.held.iter().filter(|(_, _, to)| *to > 1.01).count() == 8
+    });
+    assert!(stays_quiet(&film.lines, 300));
     assert!(film.held.len() < 12);
 }
 

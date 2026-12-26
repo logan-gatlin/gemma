@@ -379,8 +379,9 @@ fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
     assert_eq!(names(&fresh), ["own"]);
     assert_eq!(wrong(&fresh), expected);
     let error = fresh.register(&mut open(&root), "good#a").unwrap_err();
-    let missing = "Missing node good#a. nodes/a#b.js: ";
-    assert!(error.to_string().contains(missing));
+    let wrong = Path::new("nodes").join("a#b.js");
+    let missing = format!("Missing node good#a. {}: ", wrong.display());
+    assert!(error.to_string().contains(&missing));
 }
 
 #[test]
