@@ -365,11 +365,11 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
     let place = json!({"face":0,"across":0.5,"up":0.5,"rotation":0,"view":[0,0]});
-    let graph = json!({"nodes":[
-        {"id":"a","kind":"attach-to-surface","config":place},
-        {"id":"face","kind":"fixed","config":{"value":0}},
-        {"id":"v","kind":"fixed","config":{"value":0.2}},
-    ]});
+    let graph = json!({"nodes":{
+        "a":{"kind":"attach-to-surface","settings":place},
+        "face":{"kind":"fixed","settings":{"value":0}},
+        "v":{"kind":"fixed","settings":{"value":0.2}}
+    }});
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
     let across = 1.6 * 115. / 3_f64.sqrt();
     let aside = [0.25 * across, -0.3 * across];

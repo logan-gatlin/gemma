@@ -1004,7 +1004,7 @@ impl Editor {
                 .kept(sound && next.is_some());
             choice.side(next.map(|speed| format!("{speed}×")))
         };
-        let hz = self.worker.snapshot.graph.simulation_hz;
+        let hz = self.worker.snapshot.graph.ticks;
         vec![
             Choice::new(Item::Reset, "To the start"),
             Choice::new(Item::Play, play)
@@ -1027,7 +1027,7 @@ impl Editor {
     }
 
     fn rate_choices(&self) -> Vec<Choice> {
-        let hz = self.worker.snapshot.graph.simulation_hz;
+        let hz = self.worker.snapshot.graph.ticks;
         let rates = RATES.map(|(rate, bars, color, seat)| Choice {
             chosen: hz == rate,
             ..Choice::new(Item::Hertz(rate), format!("{rate} a second")).placed(
@@ -1170,8 +1170,8 @@ impl Editor {
             Item::Play => self.worker.play_or_pause(),
             Item::Step => self.worker.queue(Edit::Transport(Command::Step)),
             Item::Speed(rate) => self.worker.queue(Edit::Transport(Command::Rate(rate))),
-            Item::Hertz(hz) if hz == self.worker.snapshot.graph.simulation_hz => {}
-            Item::Hertz(hz) => self.worker.queue(Edit::SimulationHz(hz)),
+            Item::Hertz(hz) if hz == self.worker.snapshot.graph.ticks => {}
+            Item::Hertz(hz) => self.worker.queue(Edit::Ticks(hz)),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
                 .file_bar

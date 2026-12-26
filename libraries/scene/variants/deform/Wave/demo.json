@@ -1,167 +1,166 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.984, 0.863, 0.769]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 420, 1000], "target": [0, 10, 0]},
-            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 36, "size": [1020, 680]}}}
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "@Wave",
-                    "port": "result",
-                    "config": {"height": 44, "wavelength": 300},
-                    "inputs": {
-                      "shift": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Multiply"},
-                        "inputs": {
-                          "a": -1,
-                          "b": {
-                            "node": "math",
-                            "port": "result",
-                            "config": {"op": "Divide"},
-                            "inputs": {
-                              "a": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Mod"},
-                                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
-                              },
-                              "b": 2
-                            }
-                          }
-                        }
-                      },
-                      "along": {"node": "list", "inputs": {"in0": 0.6, "in1": 1, "in2": 0}},
-                      "mesh": {
-                        "node": "mesh",
-                        "port": "mesh",
-                        "config": {"shape": "Plane", "width": 2600, "height": 2600, "divisions": 200}
-                      }
-                    }
-                  },
-                  "transform": {"node": "transform-3d", "port": "transform", "config": {"rotation": [-90, 0, 0]}},
-                  "material": {"node": "material", "port": "material", "config": {"roughness": 0.4, "tint": [0.247, 0.447, 0.706]}}
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Sphere", "width": 150, "height": 150, "depth": 150, "divisions": 48}
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "inputs": {
-                      "position": {
-                        "node": "list",
-                        "config": {"kind": "Vector"},
-                        "inputs": {
-                          "in0": 0,
-                          "in1": {
-                            "node": "math",
-                            "port": "result",
-                            "config": {"op": "Add"},
-                            "inputs": {
-                              "a": 56,
-                              "b": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Multiply"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "trig",
-                                    "port": "result",
-                                    "config": {"op": "Sin"},
-                                    "inputs": {
-                                      "angle": {
-                                        "node": "math",
-                                        "port": "result",
-                                        "config": {"op": "Multiply"},
-                                        "inputs": {
-                                          "a": 360,
-                                          "b": {
-                                            "node": "math",
-                                            "port": "result",
-                                            "config": {"op": "Subtract"},
-                                            "inputs": {
-                                              "a": 0,
-                                              "b": {
-                                                "node": "math",
-                                                "port": "result",
-                                                "config": {"op": "Multiply"},
-                                                "inputs": {
-                                                  "a": -1,
-                                                  "b": {
-                                                    "node": "math",
-                                                    "port": "result",
-                                                    "config": {"op": "Divide"},
-                                                    "inputs": {
-                                                      "a": {
-                                                        "node": "math",
-                                                        "port": "result",
-                                                        "config": {"op": "Mod"},
-                                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
-                                                      },
-                                                      "b": 2
-                                                    }
-                                                  }
-                                                }
-                                              }
-                                            }
-                                          }
-                                        }
-                                      }
-                                    }
-                                  },
-                                  "b": 40
-                                }
-                              }
-                            }
-                          },
-                          "in2": 0
-                        }
-                      }
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.05, "rotation": -120, "tilt": 28, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          }
-        }
+  "main": "over",
+  "film": { "seconds": 2 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 26.232558139534877,
+        "saturation": 0.21849593495934957,
+        "brightness": 0.984
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "light0": "list-4.value", "object0": "list.value" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 420, 1000], "target": [0, 10, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 36, "size": [1020, 680] } },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "object.object", "in1": "object-2.object" }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "wave.result",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
+      }
+    },
+    "wave": {
+      "kind": "deform",
+      "inputs": { "along": "list-2.value", "mesh": "mesh.mesh", "shift": "math.result" },
+      "settings": {
+        "source": "name Wave;\ninput height: f32 = 10, 0 to 100, \"How high the waves are.\";\ninput wavelength: f32 = 100, 5 to 1000, \"How far apart the waves are.\";\ninput shift: f32, \"How many waves it has moved on.\";\ninput along: vec3f = 1, 0, 0, \"The direction the waves run.\";\n\nfn place(v: Vertex) -> vec3f {\n  let way = along / max(length(along), 0.0001);\n  let turns = dot(v.position, way) / wavelength - shift;\n  return v.position + v.normal * height * sin(radians(360 * turns));\n}",
+        "height": 44,
+        "wavelength": 300
+      }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a.value", "b": "math-2.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "a": { "kind": "@gemma/basics#number", "settings": { "value": -1 } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-3.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 2600, "height": 2600, "divisions": 200 }
+    },
+    "transform-3d": { "kind": "transform-3d", "settings": { "rotation": [-90, 0, 0] } },
+    "material": {
+      "kind": "material",
+      "settings": { "roughness": 0.4, "tint": [0.247, 0.447, 0.706] }
+    },
+    "object-2": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-2.material",
+        "transform": "transform-3d-2.transform"
+      }
+    },
+    "mesh-2": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 150, "height": 150, "depth": 150, "divisions": 48 }
+    },
+    "transform-3d-2": { "kind": "transform-3d", "inputs": { "position": "list-3.value" } },
+    "list-3": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-4.value", "in1": "math-4.result", "in2": "number-5.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-2.value", "b": "math-5.result" },
+      "settings": { "op": "Add" }
+    },
+    "a-2": { "kind": "@gemma/basics#number", "settings": { "value": 56 } },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-3.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-6.result" },
+      "settings": { "op": "Sin" }
+    },
+    "math-6": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-3.value", "b": "math-7.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "a-3": { "kind": "@gemma/basics#number", "settings": { "value": 360 } },
+    "math-7": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-4.value", "b": "math.result" },
+      "settings": { "op": "Subtract" }
+    },
+    "a-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 40 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "list-4": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.05,
+        "rotation": -120,
+        "tilt": 28,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
     }
-  },
-  "seconds": 2
+  }
 }

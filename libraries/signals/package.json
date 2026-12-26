@@ -2,6 +2,7 @@
   "name": "@gemma/signals",
   "version": "0.1.0",
   "type": "module",
+  "description": "Route signals, detect events and remember state",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Signals",
-    "description": "Route signals, detect events and remember state",
+    "name": "Signals",
     "groups": {
       "Notice": ["changed", "counter", "rising-edge", "switch"],
       "Remember": ["delay", "hold", "previous", "sample"],

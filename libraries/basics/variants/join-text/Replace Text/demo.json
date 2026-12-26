@@ -1,74 +1,103 @@
 {
-  "parts": {"new": {"node": "@Replace Text", "port": "text", "inputs": {"split.text": "banana", "split.mark": "a", "mark": "o"}}},
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@halved"},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "pose",
-            "port": "drawing",
-            "config": {"color": [1, 0.337, 0.22]},
-            "inputs": {
-              "items": {
-                "node": "text-layout",
-                "port": "textPieces",
-                "config": {"size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, 160]},
-                "inputs": {"text": "banana"}
-              },
-              "strength": {
-                "node": "switch",
-                "port": "selected",
-                "inputs": {
-                  "index": {
-                    "node": "equals",
-                    "port": "result",
-                    "inputs": {
-                      "a": {"node": "split-text", "port": "parts", "config": {"at": "Letters"}, "inputs": {"text": "banana"}},
-                      "b": "a"
-                    }
-                  },
-                  "case0": 0,
-                  "case1": 1
-                }
-              }
-            }
-          },
-          "drawing1": {
-            "node": "pose",
-            "port": "drawing",
-            "config": {"color": [1, 0.337, 0.22]},
-            "inputs": {
-              "items": {
-                "node": "text-layout",
-                "port": "textPieces",
-                "config": {"size": 250, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, -160]},
-                "inputs": {"text": {"node": "@new"}}
-              },
-              "strength": {
-                "node": "switch",
-                "port": "selected",
-                "inputs": {
-                  "index": {
-                    "node": "equals",
-                    "port": "result",
-                    "inputs": {
-                      "a": {"node": "split-text", "port": "parts", "config": {"at": "Letters"}, "inputs": {"text": {"node": "@new"}}},
-                      "b": "o"
-                    }
-                  },
-                  "case0": 0,
-                  "case1": 1
-                }
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "cel.image", "under": "halved.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
+    },
+    "halved": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Halved;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, yellow, 340 - p.y);\n  return toLight(vec4f(over(c, navy, wedge(p, vec2f(480, 330), vec2f(540, 330), vec2f(510, 368))), 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": { "drawing0": "pose.drawing", "drawing1": "pose-2.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "pose": {
+      "kind": "@gemma/scene#pose",
+      "inputs": { "items": "text-layout.textPieces", "strength": "switch.selected" },
+      "settings": { "color": [1, 0.337, 0.22] }
+    },
+    "text-layout": {
+      "kind": "@gemma/graphics#text-layout",
+      "inputs": { "text": "text.text" },
+      "settings": {
+        "size": 250,
+        "weight": "Bold",
+        "align": "Center",
+        "color": [0.067, 0.161, 0.282],
+        "position": [0, 160]
+      }
+    },
+    "text": { "kind": "text", "settings": { "text": "banana" } },
+    "switch": {
+      "kind": "@gemma/signals#switch",
+      "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "equals.result" }
+    },
+    "equals": { "kind": "@gemma/math#equals", "inputs": { "a": "split-text.parts", "b": "b.text" } },
+    "split-text": {
+      "kind": "split-text",
+      "inputs": { "text": "text-2.text" },
+      "settings": { "at": "Letters" }
+    },
+    "text-2": { "kind": "text", "settings": { "text": "banana" } },
+    "b": { "kind": "text", "settings": { "text": "a" } },
+    "number": { "kind": "number", "settings": { "value": 0 } },
+    "number-2": { "kind": "number", "settings": { "value": 1 } },
+    "pose-2": {
+      "kind": "@gemma/scene#pose",
+      "inputs": { "items": "text-layout-2.textPieces", "strength": "switch-2.selected" },
+      "settings": { "color": [1, 0.337, 0.22] }
+    },
+    "text-layout-2": {
+      "kind": "@gemma/graphics#text-layout",
+      "inputs": { "text": "new.text" },
+      "settings": {
+        "size": 250,
+        "weight": "Bold",
+        "align": "Center",
+        "color": [0.067, 0.161, 0.282],
+        "position": [0, -160]
+      }
+    },
+    "new": {
+      "kind": "join-text",
+      "inputs": { "mark": "mark-2.text", "parts": "split-text-2.parts" },
+      "settings": { "mark": "new" }
+    },
+    "split-text-2": {
+      "kind": "split-text",
+      "inputs": { "mark": "mark.text", "text": "text-3.text" },
+      "settings": { "at": "Mark", "mark": "old" }
+    },
+    "text-3": { "kind": "text", "settings": { "text": "banana" } },
+    "mark": { "kind": "text", "settings": { "text": "a" } },
+    "mark-2": { "kind": "text", "settings": { "text": "o" } },
+    "switch-2": {
+      "kind": "@gemma/signals#switch",
+      "inputs": { "case0": "number-3.value", "case1": "number-4.value", "index": "equals-2.result" }
+    },
+    "equals-2": {
+      "kind": "@gemma/math#equals",
+      "inputs": { "a": "split-text-3.parts", "b": "b-2.text" }
+    },
+    "split-text-3": {
+      "kind": "split-text",
+      "inputs": { "text": "new.text" },
+      "settings": { "at": "Letters" }
+    },
+    "b-2": { "kind": "text", "settings": { "text": "o" } },
+    "number-3": { "kind": "number", "settings": { "value": 0 } },
+    "number-4": { "kind": "number", "settings": { "value": 1 } }
   }
 }

@@ -1,48 +1,58 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.565, 0.718, 0.878]}},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "pick-text",
-            "port": "restDrawing",
-            "config": {"by": "Letters", "first": 2, "count": 1},
-            "inputs": {
-              "textPieces": {
-                "node": "text-layout",
-                "port": "textPieces",
-                "config": {"size": 400, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, -40]},
-                "inputs": {"text": "pick"}
-              }
-            }
-          },
-          "drawing1": {
-            "node": "pose",
-            "port": "drawing",
-            "config": {"color": [1, 0.337, 0.22], "move": [0, 130, 0], "rotation": [0, 0, 12]},
-            "inputs": {
-              "items": {
-                "node": "pick-text",
-                "port": "pickedPieces",
-                "config": {"by": "Letters", "first": 2, "count": 1},
-                "inputs": {
-                  "textPieces": {
-                    "node": "text-layout",
-                    "port": "textPieces",
-                    "config": {"size": 400, "weight": "Bold", "align": "Center", "color": [0.067, 0.161, 0.282], "position": [0, -40]},
-                    "inputs": {"text": "pick"}
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": { "drawing0": "pick-text.restDrawing", "drawing1": "pose.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "pick-text": {
+      "kind": "pick-text",
+      "inputs": { "textPieces": "text-layout.textPieces" },
+      "settings": { "by": "Letters", "first": 2, "count": 1 }
+    },
+    "text-layout": {
+      "kind": "text-layout",
+      "inputs": { "text": "text.text" },
+      "settings": {
+        "size": 400,
+        "weight": "Bold",
+        "align": "Center",
+        "color": [0.067, 0.161, 0.282],
+        "position": [0, -40]
+      }
+    },
+    "text": { "kind": "@gemma/basics#text", "settings": { "text": "pick" } },
+    "pose": {
+      "kind": "@gemma/scene#pose",
+      "inputs": { "items": "pick-text.pickedPieces" },
+      "settings": { "color": [1, 0.337, 0.22], "move": [0, 130, 0], "rotation": [0, 0, 12] }
     }
   }
 }

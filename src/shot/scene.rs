@@ -1,13 +1,9 @@
-use super::{
-    Options, file,
-    parts::{Parts, variants},
-};
+use super::{Options, file};
 use crate::{
     editor::{OWN_NODES, own_kind},
-    saving::Failure,
     windows::Monitor,
 };
-use gemma::{Channel, Connection, Endpoint, Graph, Node, Project, Values};
+use gemma::{Form, Item, Node, Project, Sheet, States, Values, node_id};
 use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
@@ -38,8 +34,7 @@ pub struct Scene {
     pub error: Option<String>,
 }
 
-const SUBJECT: &str = "subject";
-
+const STAGE: &str = include_str!("stage.json");
 const GROUPS: &str = include_str!("groups.json");
 const GROUP: &str = "group";
 const GROUP_CARDS: [(&str, &str); 6] = [
@@ -51,59 +46,39 @@ const GROUP_CARDS: [(&str, &str); 6] = [
     ("outputs", "group-22/out"),
 ];
 
-#[derive(Clone, Debug, Default, PartialEq, Deserialize)]
+#[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default, deny_unknown_fields)]
-pub struct State {
-    pub config: Values,
-    pub inputs: IndexMap<String, Source>,
-    pub lit: bool,
-    pub busy: bool,
-    pub at: Option<f64>,
-    pub module: Option<PathBuf>,
-    pub error: Option<String>,
-    pub item: usize,
-    pub monitors: Vec<Monitor>,
-    pub open: Option<String>,
+struct Staged {
+    lit: bool,
+    busy: bool,
+    module: Option<PathBuf>,
+    monitors: Vec<Monitor>,
+    open: Option<String>,
     #[serde(skip)]
     card: Option<&'static str>,
 }
 
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(untagged)]
-pub enum Source {
-    Boolean(bool),
-    Number(f64),
-    Text(String),
-    Color([f64; 3]),
-    Node(Feed),
-}
-
-#[derive(Clone, Debug, PartialEq, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Feed {
-    node: String,
-    #[serde(default)]
-    port: Option<String>,
-    #[serde(default)]
-    config: Values,
-    #[serde(default)]
-    inputs: IndexMap<String, Source>,
-}
-
-type States = IndexMap<String, State>;
+type Stage = IndexMap<String, IndexMap<String, Staged>>;
 
 struct Entry {
     own: bool,
     kind: String,
-    demo: PathBuf,
+    demo: Film,
     label: String,
     title: Option<String>,
     states: States,
+    staged: IndexMap<String, Staged>,
+}
+
+#[derive(Clone, Default)]
+pub struct Film {
+    pub file: PathBuf,
+    pub package: Option<String>,
 }
 
 pub struct Showcase {
     root: PathBuf,
-    pub variants: BTreeMap<String, PathBuf>,
+    pub variants: BTreeMap<String, Film>,
     entries: Vec<Entry>,
 }
 
@@ -123,7 +98,7 @@ pub fn library(scenes: &[Scene]) -> io::Result<TempDir> {
 impl fmt::Display for Showcase {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         for entry in self.own() {
-            let states: Vec<_> = entry.states.keys().map(String::as_str).collect();
+            let states: Vec<_> = entry.states.all.keys().map(String::as_str).collect();
             let title = entry.title.as_deref().unwrap_or("?");
             writeln!(f, "{} ({title}): {}", entry.label, states.join(", "))?;
         }
@@ -133,23 +108,28 @@ impl fmt::Display for Showcase {
 
 const DEFAULT: &str = "default";
 
-fn read_states(
-    root: &Path,
-    path: &Path,
-    variants: &BTreeMap<String, PathBuf>,
-) -> Result<IndexMap<String, States>, Failure> {
-    let text = match fs::read(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => return Ok(IndexMap::new()),
-        text => text?,
-    };
-    let mut states: Value = serde_json::from_slice(&text)?;
-    let own = states
-        .as_object_mut()
-        .and_then(|all| all.shift_remove("parts"));
-    let own = own.map(serde_json::from_value).transpose()?;
-    let folder = path.with_file_name("demos");
-    Parts::new(root, &folder, own.unwrap_or_default(), variants).fill(&mut states)?;
-    Ok(serde_json::from_value(states)?)
+fn variants(project: &Project) -> BTreeMap<String, Film> {
+    let own = project.packages.values().filter(|package| package.editable);
+    let all = own.flat_map(|package| {
+        let place = package.dir.join("variants/*/*");
+        let folders = glob::glob(&place.to_string_lossy()).into_iter().flatten();
+        folders.flatten().map(|folder| {
+            let name = folder.file_name().unwrap_or_default().to_string_lossy();
+            let film = Film {
+                file: folder.join("demo.json"),
+                package: Some(package.name.clone()),
+            };
+            (name.into_owned(), film)
+        })
+    });
+    all.collect()
+}
+
+fn read_states(path: &Path) -> Result<IndexMap<String, States>, String> {
+    match fs::read_to_string(path) {
+        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(IndexMap::new()),
+        text => States::read(&text.map_err(|error| error.to_string())?),
+    }
 }
 
 fn title(path: &Path) -> Option<String> {
@@ -161,21 +141,20 @@ fn title(path: &Path) -> Option<String> {
 impl Showcase {
     pub fn open(root: &Path) -> Result<Self, String> {
         let project = Project::open(root)?;
-        let variants = variants(&project.root);
+        let mut stage: Stage = serde_json::from_str(STAGE).map_err(|e| e.to_string())?;
         let mut entries: Vec<Entry> = vec![];
         let mut add = |nodes: &BTreeMap<String, PathBuf>,
-                       prefix: &str,
+                       package: Option<&String>,
                        file: PathBuf,
                        own: bool| {
             let mut states = if own {
-                read_states(&project.root, &file, &variants)
-                    .map_err(|error| format!("{}: {error}", file.display()))?
+                read_states(&file).map_err(|error| format!("{}: {error}", file.display()))?
             } else {
                 IndexMap::new()
             };
             for (stem, path) in nodes {
-                let saved = states.shift_remove(stem).unwrap_or_default();
-                if let Some(bad) = saved.keys().find(|name| {
+                let mut states = states.shift_remove(stem).unwrap_or_default();
+                if let Some(bad) = states.all.keys().find(|name| {
                     name.is_empty()
                         || !name
                             .chars()
@@ -186,16 +165,25 @@ impl Showcase {
                         file.display()
                     ));
                 }
-                let mut states = States::new();
-                states.insert(DEFAULT.into(), State::default());
-                states.extend(saved);
+                if !states.all.contains_key(DEFAULT) {
+                    let plain = Item::default();
+                    states.all.shift_insert(0, DEFAULT.into(), plain);
+                }
+                let kind = match package {
+                    Some(package) => format!("{package}#{stem}"),
+                    None => stem.clone(),
+                };
                 entries.push(Entry {
                     own,
-                    kind: format!("{prefix}{stem}"),
-                    demo: file.with_file_name("demos").join(format!("{stem}.json")),
+                    demo: Film {
+                        file: file.with_file_name("demos").join(format!("{stem}.json")),
+                        package: package.cloned(),
+                    },
                     label: stem.clone(),
                     title: title(path),
                     states,
+                    staged: stage.shift_remove(&kind).unwrap_or_default(),
+                    kind,
                 });
             }
             match states.keys().next() {
@@ -204,36 +192,36 @@ impl Showcase {
             }
         };
         for package in project.packages.values() {
-            let prefix = format!("{}#", package.name);
             let file = package.dir.join("shots.json");
-            add(&package.nodes, &prefix, file, package.editable)?;
+            add(&package.nodes, Some(&package.name), file, package.editable)?;
         }
         let own = project.nodes.iter().filter(|(kind, _)| !kind.contains('#'));
         let own = own.map(|(k, v)| (k.clone(), v.clone())).collect();
-        add(&own, "", project.root.join("nodes/shots.json"), true)?;
+        add(&own, None, project.root.join("nodes/shots.json"), true)?;
 
-        let mut samples: Value = serde_json::from_str(GROUPS).map_err(|e| e.to_string())?;
-        let samples = serde_json::from_value(samples["graph"].take());
-        let samples: Graph = samples.map_err(|e| e.to_string())?;
+        let samples = Sheet::read(GROUPS, Form::Project)?.graph;
         let known = |node: &Node| {
             let mut own = entries.iter().filter(|entry| entry.own);
             own.any(|entry| entry.kind == node.kind)
         };
         if samples.nodes.iter().all(known) {
-            let card = |(name, card): (&str, _)| {
-                let state = State {
+            let mut states = States::default();
+            let staged = GROUP_CARDS.map(|(name, card)| {
+                states.all.insert(name.to_owned(), Item::default());
+                let card = Staged {
                     card: Some(card),
-                    ..State::default()
+                    ..Staged::default()
                 };
-                (name.to_owned(), state)
-            };
+                (name.to_owned(), card)
+            });
             entries.push(Entry {
                 own: true,
                 kind: GROUP.into(),
-                demo: PathBuf::new(),
+                demo: Film::default(),
                 label: GROUP.into(),
                 title: Some("Group".into()),
-                states: GROUP_CARDS.map(card).into(),
+                states,
+                staged: staged.into(),
             });
         }
 
@@ -246,8 +234,8 @@ impl Showcase {
             }
         }
         Ok(Self {
-            root: project.root.clone(),
-            variants,
+            variants: variants(&project),
+            root: project.root,
             entries,
         })
     }
@@ -291,27 +279,14 @@ impl Showcase {
         ))
     }
 
-    pub fn demo(&self, name: &str) -> Result<PathBuf, String> {
+    pub fn demo(&self, name: &str) -> Result<Film, String> {
         Ok(self.find(name)?.demo.clone())
     }
 
-    pub fn demos(&self) -> Vec<PathBuf> {
-        let nodes = self.own().map(|entry| entry.demo.clone());
-        let variants = self
-            .variants
-            .values()
-            .map(|folder| folder.join("demo.json"));
-        nodes
-            .chain(variants)
-            .filter(|file| file.is_file())
-            .collect()
-    }
-
-    pub fn graph(&self, feed: &Feed) -> Result<(Graph, Endpoint), String> {
-        let mut plan = Plan::new(self);
-        plan.known = Some(vec![]);
-        let from = plan.source(feed, [0., 0.])?;
-        Ok((plan.graph, from))
+    pub fn demos(&self) -> Vec<Film> {
+        let nodes = self.own().map(|entry| &entry.demo);
+        let all = nodes.chain(self.variants.values());
+        all.filter(|film| film.file.is_file()).cloned().collect()
     }
 
     pub(super) fn scenes(&self, options: &Options, out: &Path) -> Result<Vec<Scene>, String> {
@@ -332,17 +307,18 @@ impl Showcase {
         };
         let mut scenes = vec![];
         for entry in &entries {
-            let mut add = |name: &str, state: &State| {
+            let mut add = |name: &str, state: &Item| {
+                let staged = entry.staged.get(name).cloned().unwrap_or_default();
                 let name = if name == DEFAULT {
                     entry.label.clone()
                 } else {
                     format!("{}.{name}", entry.label)
                 };
-                let at = options.at.or(state.at).unwrap_or(0.);
-                if !(0. ..=3600.).contains(&at) {
-                    return Err(format!("{name}: at must be from 0 to 3600 seconds"));
+                let after = options.at.or(state.after).unwrap_or(0.);
+                if !(0. ..=3600.).contains(&after) {
+                    return Err(format!("{name}: after must be from 0 to 3600 seconds"));
                 }
-                let module = state.module.as_ref().map(|path| self.root.join(path));
+                let module = staged.module.as_ref().map(|path| self.root.join(path));
                 if let Some(path) = module.as_ref().filter(|path| !path.is_file()) {
                     return Err(format!("{name}: there is no module {}", path.display()));
                 }
@@ -350,19 +326,23 @@ impl Showcase {
                     Some(_) => &own_kind(&name),
                     None => &entry.kind,
                 };
-                scenes.push(Scene {
-                    file: file(out, &name),
-                    subject: state.card.unwrap_or(SUBJECT).to_owned(),
-                    workspace: self
+                let (subject, workspace) = match staged.card {
+                    Some(card) => (card.to_owned(), GROUPS.to_owned()),
+                    None => entry
                         .workspace(kind, state)
                         .map_err(|e| format!("{name}: {e}"))?,
-                    config: state.config.clone(),
-                    lit: state.lit,
-                    busy: state.busy,
-                    at,
-                    item: state.item,
-                    monitors: state.monitors.clone(),
-                    open: state.open.clone(),
+                };
+                scenes.push(Scene {
+                    file: file(out, &name),
+                    subject,
+                    workspace,
+                    config: state.settings.as_deref().cloned().unwrap_or_default(),
+                    lit: staged.lit,
+                    busy: staged.busy,
+                    at: after,
+                    item: state.item.unwrap_or(0),
+                    monitors: staged.monitors,
+                    open: staged.open,
                     zoom: options.zoom.unwrap_or(2.),
                     module,
                     error: state.error.clone(),
@@ -377,17 +357,20 @@ impl Showcase {
                 add("custom", custom)?;
                 continue;
             }
-            for (name, state) in &entry.states {
+            for (name, state) in &entry.states.all {
                 if options.states.is_empty() || options.states.contains(name) {
                     add(name, state)?;
                 }
             }
         }
         for state in &options.states {
-            if !entries.iter().any(|entry| entry.states.contains_key(state)) {
+            if !entries
+                .iter()
+                .any(|entry| entry.states.all.contains_key(state))
+            {
                 let known: Vec<_> = entries
                     .iter()
-                    .flat_map(|entry| entry.states.keys().map(String::as_str))
+                    .flat_map(|entry| entry.states.all.keys().map(String::as_str))
                     .collect();
                 return Err(format!(
                     "There is no state {state:?}. Use one of: {}",
@@ -397,32 +380,64 @@ impl Showcase {
         }
         Ok(scenes)
     }
+}
 
-    fn workspace(&self, kind: &str, state: &State) -> Result<String, String> {
-        if state.card.is_some() {
-            return Ok(GROUPS.into());
+impl Entry {
+    fn workspace(&self, kind: &str, state: &Item) -> Result<(String, String), String> {
+        let id = node_id(&self.kind);
+        let opened = self.states.sheet(&id, kind, state);
+        let mut sheet = opened.map_err(|flaw| flaw.why)?;
+        if let Some(package) = &self.demo.package {
+            sheet.graph.belong(package);
         }
-        let mut plan = Plan::new(self);
-        plan.positions.insert(SUBJECT.into(), [0., 0.]);
-        plan.graph.nodes.push(Node {
-            id: SUBJECT.into(),
-            kind: kind.into(),
-            name: None,
-            config: state.config.clone().into(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        });
-        plan.feed(SUBJECT, &state.inputs, [0., 0.])?;
-        let order: Vec<_> = plan.graph.nodes.iter().map(|node| &node.id).collect();
-        let workspace = json!({
-            "graph": plan.graph,
-            "layout": { "positions": plan.positions, "order": order },
-        });
-        Ok(workspace.to_string())
+        sheet.places.insert(id.clone(), [0., 0.]);
+        seat(&mut sheet, &id);
+        Ok((id, sheet.text()))
     }
 }
 
-fn color([r, g, b]: [f64; 3]) -> Values {
+fn seat(sheet: &mut Sheet, id: &str) {
+    const COLUMN: f64 = 900.;
+    const ROW: f64 = 60.;
+    let [x, y] = sheet.places[id];
+    let wires = sheet.graph.connections.iter();
+    let wires = wires.filter(|wire| wire.to.node == id);
+    let feeds: Vec<_> = wires.map(|wire| wire.from.node.clone()).collect();
+    for (row, feed) in feeds.iter().enumerate() {
+        if !sheet.places.contains_key(feed) {
+            let at = [x - COLUMN, y + row as f64 * ROW];
+            sheet.places.insert(feed.clone(), at);
+            seat(sheet, feed);
+        }
+    }
+}
+
+pub fn given(state: &mut Item, port: String, value: Value) -> Result<(), String> {
+    let color = |value: &Value| -> Option<[f64; 3]> { serde_json::from_value(value.clone()).ok() };
+    let (kind, output, settings) = match &value {
+        Value::Bool(_) => ("@gemma/basics#toggle", "on", None),
+        Value::Number(_) => ("@gemma/basics#number", "value", None),
+        Value::String(_) => ("@gemma/basics#text", "text", None),
+        _ => {
+            let color = color(&value).map(paint);
+            let color = color.ok_or("--input takes true, a number, a text or [r,g,b]")?;
+            ("@gemma/graphics#color", "color", Some(color))
+        }
+    };
+    let settings = settings.unwrap_or_else(|| [(output.to_owned(), value)].into());
+    let nodes = &mut state.nodes.get_or_insert_default().0;
+    let id = format!("source{}", nodes.len() + 1);
+    state.inputs.insert(port, Some(format!("{id}.{output}")));
+    let source = Item {
+        kind: Some(kind.to_owned()),
+        settings: Some(settings.into()),
+        ..Item::default()
+    };
+    nodes.insert(id, source);
+    Ok(())
+}
+
+fn paint([r, g, b]: [f64; 3]) -> Values {
     let value = r.max(g).max(b);
     let range = value - r.min(g).min(b);
     let sector = match value {
@@ -441,114 +456,14 @@ fn color([r, g, b]: [f64; 3]) -> Values {
     .into()
 }
 
-struct Plan<'a> {
-    showcase: &'a Showcase,
-    graph: Graph,
-    positions: BTreeMap<String, [f64; 2]>,
-    known: Option<Vec<(Feed, String)>>,
-}
-
-impl<'a> Plan<'a> {
-    const COLUMN: f64 = 900.;
-    const ROW: f64 = 60.;
-
-    fn new(showcase: &'a Showcase) -> Self {
-        Self {
-            showcase,
-            graph: Graph::default(),
-            positions: BTreeMap::new(),
-            known: None,
-        }
-    }
-
-    fn source(&mut self, feed: &Feed, at: [f64; 2]) -> Result<Endpoint, String> {
-        let port = feed.port.clone().unwrap_or_else(|| "value".into());
-        let same = |(known, _): &&(Feed, String)| {
-            (&known.node, &known.config, &known.inputs) == (&feed.node, &feed.config, &feed.inputs)
-        };
-        if let Some((_, node)) = self.known.iter().flatten().find(same) {
-            let node = node.clone();
-            return Ok(Endpoint { node, port });
-        }
-        let node = format!("source{}", self.graph.nodes.len());
-        self.graph.nodes.push(Node {
-            id: node.clone(),
-            kind: self.showcase.find(&feed.node)?.kind.clone(),
-            name: None,
-            config: feed.config.clone().into(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        });
-        self.positions.insert(node.clone(), at);
-        if let Some(known) = &mut self.known {
-            known.push((feed.clone(), node.clone()));
-        }
-        self.feed(&node, &feed.inputs, at)?;
-        Ok(Endpoint { node, port })
-    }
-
-    fn feed(
-        &mut self,
-        node: &str,
-        inputs: &IndexMap<String, Source>,
-        [x, y]: [f64; 2],
-    ) -> Result<(), String> {
-        for (i, (port, source)) in inputs.iter().enumerate() {
-            let at = [x - Self::COLUMN, y + i as f64 * Self::ROW];
-            let basic = |name: &str, key: &str, value: Value| Feed {
-                node: name.into(),
-                port: Some(key.into()),
-                config: Values::from([(key.into(), value)]),
-                inputs: IndexMap::new(),
-            };
-            let feed = match source {
-                Source::Boolean(on) => basic("@gemma/basics#toggle", "on", json!(on)),
-                Source::Number(n) => basic("@gemma/basics#number", "value", json!(n)),
-                Source::Text(text) => basic("@gemma/basics#text", "text", json!(text)),
-                Source::Color(rgb) => Feed {
-                    node: "@gemma/graphics#color".into(),
-                    port: Some("color".into()),
-                    config: color(*rgb),
-                    inputs: IndexMap::new(),
-                },
-                Source::Node(feed) => feed.clone(),
-            };
-            let from = self.source(&feed, at)?;
-            let source = self
-                .graph
-                .nodes
-                .iter()
-                .find(|source| source.id == from.node);
-            if let Some(id) = source.and_then(Node::transmits).map(str::to_owned) {
-                if self.graph.channel(&id).is_none() {
-                    self.graph.channels.push(Channel {
-                        name: id.clone(),
-                        id,
-                        sender: Some(from.node),
-                        ..Channel::default()
-                    });
-                }
-                continue;
-            }
-            let (node, port) = (node.into(), port.clone());
-            let to = Endpoint { node, port };
-            self.graph.connections.push(Connection::new(from, to));
-        }
-        Ok(())
-    }
-}
-
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::shot::demos;
+    use gemma::Graph;
 
     fn showcase() -> Showcase {
         Showcase::open(Path::new(env!("CARGO_MANIFEST_DIR"))).unwrap()
-    }
-
-    fn graph(mut workspace: Value) -> Graph {
-        serde_json::from_value(workspace["graph"].take()).unwrap()
     }
 
     fn check(project: &Project, saved: &[(String, Graph)]) {
@@ -590,7 +505,7 @@ mod tests {
             project.nodes.insert(own_kind(&scene.name), file);
         }
         let read = |scene: &Scene| {
-            let graph = graph(serde_json::from_str(&scene.workspace).unwrap());
+            let graph = Sheet::read(&scene.workspace, Form::Project).unwrap().graph;
             assert!(graph.place(&scene.subject).is_some(), "{}", scene.name);
             (scene.name.clone(), graph)
         };
@@ -600,15 +515,16 @@ mod tests {
     #[test]
     fn every_shipped_variant_and_demo_is_a_valid_graph() {
         let showcase = showcase();
-        let setups = showcase.variants.values().map(|folder| {
-            let path = folder.join("setup.json");
-            let mut setup: Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
-            (path, graph(setup["workspace"].take()))
+        let setups = showcase.variants.values().map(|film| {
+            let path = film.file.with_file_name("setup.json");
+            let mut setup = Sheet::read(&fs::read_to_string(&path).unwrap(), Form::Setup).unwrap();
+            setup.graph.belong(film.package.as_ref().unwrap());
+            (path, setup.graph)
         });
-        let demos = showcase.demos().into_iter().map(|path| {
-            let demo = demos::read(&showcase.root, &showcase, &path);
-            let (_, graph, _) = demo.unwrap_or_else(|e| panic!("{}: {e}", path.display()));
-            (path, graph)
+        let demos = showcase.demos().into_iter().map(|film| {
+            let demo = demos::read(&film);
+            let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
+            (film.file, graph)
         });
         let saved = setups.chain(demos);
         let saved = saved.map(|(path, graph)| (path.display().to_string(), graph));
@@ -624,24 +540,37 @@ mod tests {
         }
         assert!(showcase.find("dial").err().unwrap().contains("no node"));
         for name in ["group", "Group"] {
-            assert_eq!(showcase.find(name).unwrap().states.len(), GROUP_CARDS.len());
+            assert_eq!(
+                showcase.find(name).unwrap().states.all.len(),
+                GROUP_CARDS.len()
+            );
         }
     }
 
     #[test]
-    fn sources_can_have_sources() {
-        let state: State = serde_json::from_value(json!({"inputs": {
-            "trigger": {"node": "compare", "inputs": {"a": {"node": "trig", "inputs": {
-                "angle": {"node": "clock"}}}, "b": 0}},
-            "reset": false,
-        }}))
-        .unwrap();
-        let text = showcase()
-            .workspace("@gemma/signals#counter", &state)
-            .unwrap();
-        let graph: Value = serde_json::from_str::<Value>(&text).unwrap()["graph"].clone();
-        assert_eq!(graph["nodes"].as_array().unwrap().len(), 6);
-        assert_eq!(graph["connections"].as_array().unwrap().len(), 5);
-        assert_eq!(graph["nodes"][3]["kind"], "@gemma/motion#clock");
+    fn a_state_takes_the_shared_nodes_it_uses() {
+        let text = r#"{"counter": {
+            "nodes": {
+                "compare": {"kind": "compare", "inputs": {"a": "clock.time"}},
+                "clock": {"kind": "@gemma/motion#clock"},
+                "spare": {"kind": "relay"}
+            },
+            "own": {"inputs": {"trigger": "compare.result"}},
+            "bare": {}
+        }}"#;
+        let states = &States::read(text).unwrap()["counter"];
+        for (name, ids) in [
+            ("own", &["counter", "compare", "clock"][..]),
+            ("bare", &["counter"]),
+        ] {
+            let sheet = states
+                .sheet("counter", "counter", &states.all[name])
+                .unwrap();
+            let nodes = sheet.graph.nodes.iter();
+            assert!(
+                nodes.map(|node| &*node.id).eq(ids.iter().copied()),
+                "{name}"
+            );
+        }
     }
 }

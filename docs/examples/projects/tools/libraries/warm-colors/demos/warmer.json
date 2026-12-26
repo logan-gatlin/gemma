@@ -1,31 +1,26 @@
 {
-  "show": {
-    "node": "@gemma/graphics#cel",
-    "port": "image",
-    "config": { "size": [1020, 680] },
-    "inputs": { "drawing0": { "node": "@ring" } }
-  },
-  "parts": {
+  "main": "cel",
+  "film": { "seconds": 2 },
+  "nodes": {
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": { "drawing0": "ring.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
     "ring": {
-      "node": "@gemma/graphics#paint",
-      "port": "drawing",
-      "config": { "thickness": 120 },
-      "inputs": { "path": { "node": "@circle" }, "stroke": { "node": "@color" } }
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "circle.path", "stroke": "color.color" },
+      "settings": { "thickness": 120 }
     },
     "circle": {
-      "node": "@gemma/graphics#shape",
-      "port": "path",
-      "config": { "shape": "Ellipse", "width": 400, "height": 400 }
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 400, "height": 400 }
     },
-    "color": {
-      "node": "warm-colors#warmer",
-      "port": "color",
-      "inputs": { "color": [0.1, 0.5, 0.15], "share": { "node": "@swing" } }
+    "color": { "kind": "warmer", "inputs": { "color": "color-2.color", "share": "swing.value" } },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 127.5, "saturation": 0.8, "brightness": 0.5 }
     },
-    "swing": {
-      "node": "@gemma/motion#oscillator",
-      "config": { "rate": 0.5 }
-    }
-  },
-  "seconds": 2
+    "swing": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 0.5 } }
+  }
 }

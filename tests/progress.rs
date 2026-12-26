@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use gemma::{Engine, Graph, LiveGraph};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -15,15 +15,14 @@ async fn bench(others: &[&str]) -> Engine {
     engine
 }
 
-fn graph(hz: u32, nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let wires: Vec<_> = wires
+fn graph(ticks: u32, nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
+    let wires = wires
         .iter()
-        .map(|&(a, out, b, input)| {
-            json!({"from": {"node": a, "port": out}, "to": {"node": b, "port": input}})
-        })
-        .collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": wires, "simulation_hz": hz}))
-        .unwrap()
+        .map(|&(a, out, b, input)| wire([a, out, b, input]));
+    Graph {
+        ticks,
+        ..wired(nodes, wires)
+    }
 }
 
 fn check_at(live: &mut LiveGraph, graph: &Graph, at: u64, expected: f64) {
@@ -40,10 +39,10 @@ async fn held_start_repeats_until_release_then_finishes_the_current_pass() {
         let engine = bench(&["fixed"]).await;
         let mut g = graph(
             1000,
-            json!([
-                {"id":"go","kind":"fixed","config":{"value":false}},
-                {"id":"p","kind":"progress","config":{"duration":0.1}}
-            ]),
+            json!({
+                "go":{"kind":"fixed","settings":{"value":false}},
+                "p":{"kind":"progress","settings":{"duration":0.1}}
+            }),
             &[("go", "value", "p", "start")],
         );
         let (source, key) = if cable {

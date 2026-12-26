@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use gemma_measure::{Vec3, cross, dot, length, minus};
 use serde_json::{Value, json};
@@ -74,13 +74,12 @@ async fn engine() -> Engine {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let connections: Vec<_> = wires
-        .iter()
-        .map(|(a, out, b, input)| {
-            json!({"from":{"node":a,"port":out}, "to":{"node":b,"port":input}})
-        })
-        .collect();
-    serde_json::from_value(json!({"nodes":nodes,"connections":connections})).unwrap()
+    wired(
+        nodes,
+        wires
+            .iter()
+            .map(|&(a, out, b, input)| wire([a, out, b, input])),
+    )
 }
 
 fn config(value: Value) -> Values {
@@ -108,7 +107,7 @@ fn surface(engine: &mut Engine, graph: &Graph, node: &str) -> Surface {
 }
 
 fn made(engine: &mut Engine, config: Value) -> Surface {
-    let graph = graph(json!([{"id":"m","kind":"mesh","config":config}]), &[]);
+    let graph = graph(json!({"m":{"kind":"mesh","settings":config}}), &[]);
     surface(engine, &graph, "m")
 }
 
@@ -403,8 +402,10 @@ async fn a_point_is_found_again_by_its_face_and_coordinates() {
     engine.register("probe", source).await.unwrap();
     let mut probe = |settings: Value, spots: Vec<[f64; 3]>| -> Vec<Vec<Vec3>> {
         let g = graph(
-            json!([{"id":"m","kind":"mesh","config":settings},
-                {"id":"p","kind":"probe","config":{"spots":spots}}]),
+            json!({
+                "m":{"kind":"mesh","settings":settings},
+                "p":{"kind":"probe","settings":{"spots":spots}}
+            }),
             &[("m", "mesh", "p", "mesh")],
         );
         let result = engine.compile(&g).unwrap().run().unwrap()["p"]["points"].clone();

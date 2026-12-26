@@ -24,10 +24,13 @@ async fn a_recording_tells_which_node_is_slow() {
     engine.register("picture", picture).await.unwrap();
     engine.register("reader", reader).await.unwrap();
     let graph: Graph = serde_json::from_str(
-        r#"{"nodes":[
-            {"id":"a","kind":"slow"}, {"id":"b","kind":"quick"}, {"id":"c","kind":"picture"},
-            {"id":"d","kind":"picture"}, {"id":"e","kind":"reader"}
-        ],"connections":[{"from":{"node":"d","port":"image"},"to":{"node":"e","port":"image"}}]}"#,
+        r#"{"nodes":{
+            "a":{"kind":"slow"},
+            "b":{"kind":"quick"},
+            "c":{"kind":"picture"},
+            "d":{"kind":"picture"},
+            "e":{"kind":"reader","inputs":{"image":"d.image"}}
+        }}"#,
     )
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -80,7 +83,7 @@ async fn a_recording_tells_which_node_is_slow() {
     let far = "export default { outputs:{n:number()},
         async execute() { await Bun.sleep(30); return {n:1}; } }";
     live.register_at("far", far, None).unwrap();
-    let graph: Graph = serde_json::from_str(r#"{"nodes":[{"id":"far","kind":"far"}]}"#).unwrap();
+    let graph: Graph = serde_json::from_str(r#"{"nodes":{"far":{"kind":"far"}}}"#).unwrap();
     live.update(&graph).unwrap();
     let start = Instant::now();
     profiler::start();

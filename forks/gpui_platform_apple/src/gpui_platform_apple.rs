@@ -1,10 +1,6 @@
 // Changed for Gemma from gpui_platform_apple 0.3.0.
 #![cfg(any(target_os = "macos", target_os = "ios"))]
 //! Shared Apple rendering, task dispatch, and system services for GPUI.
-//!
-//! This crate renders GPUI scenes with wgpu on Apple platforms. It
-//! owns GPU resources, Keychain access, and thermal notifications
-//! while leaving application lifecycle, windowing, and input to each platform backend.
 
 mod dispatcher;
 pub mod display_link;

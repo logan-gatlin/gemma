@@ -1,39 +1,210 @@
 {
   "switch": {
-    "selected": {"inputs": {"index": 1, "case0": 10, "case1": 20}},
-    "latched": {"config": {"index": "case0"}, "inputs": {"case0": "left", "case1": "right"}},
-    "auto": {"inputs": {"case1": 0.5}}
+    "selected": {
+      "inputs": { "index": "index.value", "case0": "number.value", "case1": "number-2.value" },
+      "nodes": {
+        "index": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+        "number": { "kind": "@gemma/basics#number", "settings": { "value": 10 } },
+        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 20 } }
+      }
+    },
+    "latched": {
+      "inputs": { "case0": "text.text", "case1": "text-2.text" },
+      "settings": { "index": "case0" },
+      "nodes": {
+        "text": { "kind": "@gemma/basics#text", "settings": { "text": "left" } },
+        "text-2": { "kind": "@gemma/basics#text", "settings": { "text": "right" } }
+      }
+    },
+    "auto": {
+      "inputs": { "case1": "number.value" },
+      "nodes": { "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } } }
+    }
   },
   "changed": {
-    "wired": {"inputs": {"value": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3},
-    "each": {"inputs": {"value": {"node": "math", "port": "result", "config": {"op": "Floor"}, "inputs": {"a": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": {"node": "list", "inputs": {"in0": 1, "in1": 3, "in2": 0}}}}}}}, "at": 3.05, "item": 1}
+    "wired": {
+      "inputs": { "value": "compare.result" },
+      "after": 3.3,
+      "nodes": {
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 1 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    },
+    "each": {
+      "inputs": { "value": "math.result" },
+      "after": 3.05,
+      "item": 1,
+      "nodes": {
+        "math": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "math-2.result" },
+          "settings": { "op": "Floor" }
+        },
+        "math-2": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "clock.elapsed", "b": "list.value" },
+          "settings": { "op": "Multiply" }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
+        },
+        "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
+      }
+    }
   },
   "rising-edge": {
-    "wired": {"inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 3.3}
+    "wired": {
+      "inputs": { "trigger": "compare.result" },
+      "after": 3.3,
+      "nodes": {
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 1 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    }
   },
   "counter": {
-    "counted": {"inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 2}}, "b": 0.5}}}, "at": 6.1}
+    "counted": {
+      "inputs": { "trigger": "compare.result" },
+      "after": 6.1,
+      "nodes": {
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 2 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    }
   },
   "delay": {
-    "settled": {"inputs": {"value": 1}, "at": 1.5},
-    "flipping": {"config": {"delay": 2}, "inputs": {"value": 1}, "at": 0.15},
-    "running": {"config": {"delay": 0.4}, "inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}}, "at": 3.15}
+    "settled": {
+      "inputs": { "value": "value.value" },
+      "after": 1.5,
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 1 } } }
+    },
+    "flipping": {
+      "inputs": { "value": "value.value" },
+      "settings": { "delay": 2 },
+      "after": 0.15,
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 1 } } }
+    },
+    "running": {
+      "inputs": { "value": "trig.result" },
+      "settings": { "delay": 0.4 },
+      "after": 3.15,
+      "nodes": {
+        "trig": { "kind": "@gemma/math#trig", "inputs": { "angle": "math.result" } },
+        "math": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "clock.elapsed", "b": "b.value" },
+          "settings": { "op": "Multiply" }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 57 } }
+      }
+    }
   },
   "hold": {
-    "unplugged": {"config": {"open": true}},
-    "long": {"config": {"open": true}, "inputs": {"value": "Signal from the northern observatory"}},
-    "waiting": {"inputs": {"value": -123456789.98765}},
-    "tracking": {"config": {"open": true}, "inputs": {"value": 0.62}},
-    "holding": {"inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}, "open": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 0.5}}, "b": 0.5}}}, "at": 2.2}
+    "unplugged": { "settings": { "open": true } },
+    "long": {
+      "inputs": { "value": "value.text" },
+      "settings": { "open": true },
+      "nodes": {
+        "value": {
+          "kind": "@gemma/basics#text",
+          "settings": { "text": "Signal from the northern observatory" }
+        }
+      }
+    },
+    "waiting": {
+      "inputs": { "value": "value.value" },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": -123456789.98765 } }
+      }
+    },
+    "tracking": {
+      "inputs": { "value": "value.value" },
+      "settings": { "open": true },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.62 } } }
+    },
+    "holding": {
+      "inputs": { "value": "trig.result", "open": "compare.result" },
+      "after": 2.2,
+      "nodes": {
+        "trig": { "kind": "@gemma/math#trig", "inputs": { "angle": "math.result" } },
+        "math": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "clock.elapsed", "b": "b.value" },
+          "settings": { "op": "Multiply" }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 57 } },
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b-2.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 0.5 } },
+        "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    }
   },
   "previous": {
-    "wired": {"inputs": {"value": {"node": "counter", "port": "total", "inputs": {"trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}}}, "at": 4.2}
+    "wired": {
+      "inputs": { "value": "counter.total" },
+      "after": 4.2,
+      "nodes": {
+        "counter": { "kind": "counter", "inputs": { "trigger": "compare.result" } },
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 1 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    }
   },
   "sample": {
-    "taken": {"inputs": {"value": {"node": "trig", "port": "result", "inputs": {"angle": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 57}}}}, "trigger": {"node": "compare", "port": "result", "inputs": {"a": {"node": "oscillator", "port": "value", "config": {"rate": 1}}, "b": 0.5}}}, "at": 2.7}
+    "taken": {
+      "inputs": { "value": "trig.result", "trigger": "compare.result" },
+      "after": 2.7,
+      "nodes": {
+        "trig": { "kind": "@gemma/math#trig", "inputs": { "angle": "math.result" } },
+        "math": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "clock.elapsed", "b": "b.value" },
+          "settings": { "op": "Multiply" }
+        },
+        "clock": { "kind": "@gemma/motion#clock" },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 57 } },
+        "compare": {
+          "kind": "@gemma/math#compare",
+          "inputs": { "a": "oscillator.value", "b": "b-2.value" }
+        },
+        "oscillator": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 1 } },
+        "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+      }
+    }
   },
   "transmitter": {
-    "number": {"inputs": {"value": 124}},
-    "color": {"inputs": {"value": {"node": "color", "port": "color"}}}
+    "number": {
+      "inputs": { "value": "value.value" },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 124 } } }
+    },
+    "color": {
+      "inputs": { "value": "color.color" },
+      "nodes": { "color": { "kind": "@gemma/graphics#color" } }
+    }
   }
 }

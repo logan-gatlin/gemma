@@ -49,7 +49,7 @@ window() {
   rm -rf "$house"/Documents/Gemma/Projects/* "$house"/.local/state
   cp -r "$make/projects/$1" "$house/Documents/Gemma/Projects/$1"
   size=$2
-  bun -e 'const [at, by] = process.argv.slice(-2), file = Bun.file(at), kept = await file.json(); await Bun.write(at, JSON.stringify({ ...kept, layout: { ...kept.layout, ...JSON.parse(by) } }))' "$house/Documents/Gemma/Projects/$1/workspace.json" "${4:-{\}}"
+  bun -e 'const [path, by] = process.argv.slice(-2), kept = await Bun.file(path).json(), { at = {}, ...more } = JSON.parse(by); for (const id in at) kept.nodes[id].at = at[id]; await Bun.write(path, JSON.stringify({ ...kept, ...more }))' "$house/Documents/Gemma/Projects/$1/workspace.json" "${4:-{\}}"
   Xvfb -displayfd 3 -nolisten tcp -dpi 96 -screen 0 "${2%x*}x$((${2#*x} + 20))x24" 3> "$house/display" 2> /dev/null &
   until [ -s "$house/display" ]; do sleep 0.1; done
   DISPLAY=:$(cat "$house/display"); export DISPLAY
@@ -65,7 +65,7 @@ whole() {
   local name=$1 rest=$2 wide=$3 high=$4 left=$5 top=$6 zoom=$7 x=$8 y=$9 near=${10} seam=${11} soft=${12} free=${13} by=${14}
   for column in 0 1; do for row in 0 1 2; do
     local tops=(600 1150 1800) sides=($((left + 960)) $((left + wide - 960)))
-    window "$name" 3840x2400 2 "$(bun -p "JSON.stringify({ camera: { zoom: $zoom, center: [$x + (${sides[column]} - 1920) / $zoom, $y + (${tops[row]} - 1200) / $zoom] } })")"
+    window "$name" 3840x2400 2 "$(bun -p "JSON.stringify({ view: { zoom: $zoom, center: [$x + (${sides[column]} - 1920) / $zoom, $y + (${tops[row]} - 1200) / $zoom] } })")"
     hand "to 500 340 0" down up "to $free $by 0" "wait $rest" "to $((free + 6)) $by 0.2" "wait 3"
     import -window root -crop "$size+0+0" +repage "$house/$name-$column-$row.png"; shut
   done; done

@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node, needs_graphics};
+use crate::common::{graphics, library_node, needs_graphics, wire, wired};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -100,15 +100,13 @@ impl Bench {
     }
 
     fn graph(node: &str, config: Value, wires: Vec<(&str, Wire)>) -> Graph {
-        let mut nodes = vec![json!({"id": "n", "kind": node, "config": config})];
-        let mut connections = vec![];
+        let mut nodes = json!({"n": {"kind": node, "settings": config}});
+        let mut cables = vec![];
         for (port, Wire(kind, output, config)) in wires {
-            nodes.push(json!({"id": port, "kind": kind, "config": config}));
-            connections.push(json!({
-                "from": {"node": port, "port": output}, "to": {"node": "n", "port": port},
-            }));
+            nodes[port] = json!({"kind": kind, "settings": config});
+            cables.push(wire([port, output, "n", port]));
         }
-        serde_json::from_value(json!({"nodes": nodes, "connections": connections})).unwrap()
+        wired(nodes, cables)
     }
 
     fn run(

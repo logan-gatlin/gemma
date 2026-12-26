@@ -1,46 +1,67 @@
 {
-  "show": {
-    "node": "@set",
-    "inputs": {
-      "image": {
-        "node": "@White Noise",
-        "port": "image",
-        "config": {"cell": 28, "size": [1020, 680]},
-        "inputs": {
-          "time": {
-            "node": "item",
-            "port": "item",
-            "inputs": {
-              "list": {
-                "node": "list",
-                "inputs": {"in0": 0.001, "in1": 0.043, "in2": 0.084, "in3": 0.126, "in4": 0.168, "in5": 0.209, "in6": 0.251, "in7": 0.293}
-              },
-              "index": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Floor"},
-                "inputs": {
-                  "a": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Multiply"},
-                    "inputs": {
-                      "a": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Mod"},
-                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.8}
-                      },
-                      "b": 10
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "set",
+  "film": { "seconds": 0.8 },
+  "nodes": {
+    "set": {
+      "kind": "shader",
+      "inputs": { "image": "white-noise.image" },
+      "settings": {
+        "source": "name Television;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = yellow;\n  c = over(c, navy, min(pill(p, vec2f(500, 110), vec2f(400, 20), 8), pill(p, vec2f(520, 110), vec2f(640, 10), 8)));\n  c = over(c, navy, min(pill(p, vec2f(250, 600), vec2f(230, 650), 16), pill(p, vec2f(770, 600), vec2f(790, 650), 16)));\n  c = over(c, coral, box(p, vec2f(110, 90), vec2f(910, 620), 60));\n  c = over(c, navy, box(p, vec2f(160, 140), vec2f(710, 570), 60));\n  let light = look(image, at);\n  let gray = toScreen(light).r;\n  c = mix(c, mix(deep, cream, gray), edge(box(p, vec2f(180, 160), vec2f(690, 550), 44)));\n  c = over(c, navy, ball(p, vec2f(810, 220), 46));\n  c = over(c, navy, ball(p, vec2f(810, 350), 46));\n  c = over(c, cream, pill(p, vec2f(810, 220), vec2f(834, 196), 8));\n  c = over(c, cream, pill(p, vec2f(810, 350), vec2f(810, 316), 8));\n  for (var i = 0; i < 4; i++) { c = over(c, navy, pill(p, vec2f(770, 450 + 30 * f32(i)), vec2f(850, 450 + 30 * f32(i)), 7)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "seconds": 0.8
+    },
+    "white-noise": {
+      "kind": "shader",
+      "inputs": { "time": "item.item" },
+      "settings": {
+        "source": "name White Noise;\ninput cell: f32 = 4, 1 to 500 px, \"How large each square is, in pixels.\";\ninput colors: bool = false, \"Whether each square gets a color instead of a gray.\";\ninput seed: f32, \"Each number gives a different random pattern.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\n\nfn random(p: vec3f) -> vec3f {\n  let q = fract(p * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let c = random(vec3f(floor(at / max(cell, 1)), 7 * seed + floor(time * 24)));\n  return toLight(vec4f(select(c.rrr, c, colors), 1));\n}",
+        "cell": 28,
+        "size": [1020, 680]
+      }
+    },
+    "item": {
+      "kind": "@gemma/basics#item",
+      "inputs": { "index": "math.result", "list": "list.value" }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value",
+        "in5": "number-6.value",
+        "in6": "number-7.value",
+        "in7": "number-8.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0.001 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.043 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.084 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.126 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0.168 } },
+    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 0.209 } },
+    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 0.251 } },
+    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 0.293 } },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result" },
+      "settings": { "op": "Floor" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-3.result", "b": "b-2.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 10 } }
+  }
 }

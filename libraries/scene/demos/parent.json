@@ -1,280 +1,243 @@
 {
-  "parts": {
-    "planet": {
-      "node": "transform-3d",
-      "port": "transform",
+  "main": "over",
+  "film": { "seconds": 4 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 214.18181818181816,
+        "saturation": 0.7932692307692307,
+        "brightness": 0.208
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "light0": "list-4.value", "object0": "list.value" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 560, 1000], "target": [0, -10, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 38, "size": [1020, 680] } },
+    "list": {
+      "kind": "@gemma/basics#list",
       "inputs": {
-        "position": {
-          "node": "list",
-          "config": {"kind": "Vector"},
-          "inputs": {
-            "in0": {
-              "node": "math",
-              "port": "result",
-              "config": {"op": "Multiply"},
-              "inputs": {
-                "a": {
-                  "node": "trig",
-                  "port": "result",
-                  "config": {"op": "Cos"},
-                  "inputs": {
-                    "angle": {
-                      "node": "math",
-                      "port": "result",
-                      "config": {"op": "Multiply"},
-                      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-                    }
-                  }
-                },
-                "b": 330
-              }
-            },
-            "in1": 0,
-            "in2": {
-              "node": "math",
-              "port": "result",
-              "config": {"op": "Multiply"},
-              "inputs": {
-                "a": {
-                  "node": "trig",
-                  "port": "result",
-                  "config": {"op": "Sin"},
-                  "inputs": {
-                    "angle": {
-                      "node": "math",
-                      "port": "result",
-                      "config": {"op": "Multiply"},
-                      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-                    }
-                  }
-                },
-                "b": 330
-              }
-            }
-          }
-        }
+        "in0": "object.object",
+        "in1": "object-2.object",
+        "in2": "object-3.object",
+        "in3": "object-4.object",
+        "in4": "object-5.object"
       }
-    }
-  },
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.043, 0.114, 0.208]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 560, 1000], "target": [0, -10, 0]},
-            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 38, "size": [1020, 680]}}}
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Sphere", "width": 170, "height": 170, "depth": 170, "divisions": 48}
-                  },
-                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 0, 0]}},
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {"tint": [1, 0.773, 0.18]},
-                    "inputs": {
-                      "surfaceShader": {
-                        "node": "surface-shader",
-                        "port": "surfaceShader",
-                        "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-                      }
-                    }
-                  }
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "sweep",
-                    "port": "mesh",
-                    "config": {"curveSteps": 40},
-                    "inputs": {
-                      "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 660, "height": 660}},
-                      "profile": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 7, "height": 7}}
-                    }
-                  },
-                  "transform": {"node": "transform-3d", "port": "transform", "config": {"rotation": [90, 0, 0]}},
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {"tint": [0.247, 0.447, 0.706]},
-                    "inputs": {
-                      "surfaceShader": {
-                        "node": "surface-shader",
-                        "port": "surfaceShader",
-                        "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-                      }
-                    }
-                  }
-                }
-              },
-              "in2": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "sweep",
-                    "port": "mesh",
-                    "config": {"curveSteps": 40},
-                    "inputs": {
-                      "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 220, "height": 220}},
-                      "profile": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 5, "height": 5}}
-                    }
-                  },
-                  "transform": {
-                    "node": "parent",
-                    "port": "transform",
-                    "inputs": {
-                      "parent": {"node": "@planet"},
-                      "child": {"node": "transform-3d", "port": "transform", "config": {"rotation": [90, 0, 0]}}
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {"tint": [0.565, 0.718, 0.878]},
-                    "inputs": {
-                      "surfaceShader": {
-                        "node": "surface-shader",
-                        "port": "surfaceShader",
-                        "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-                      }
-                    }
-                  }
-                }
-              },
-              "in3": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Sphere", "width": 110, "height": 110, "depth": 110, "divisions": 48}
-                  },
-                  "transform": {"node": "@planet"},
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-                }
-              },
-              "in4": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Sphere", "width": 46, "height": 46, "depth": 46, "divisions": 48}
-                  },
-                  "transform": {
-                    "node": "parent",
-                    "port": "transform",
-                    "inputs": {
-                      "parent": {"node": "@planet"},
-                      "child": {
-                        "node": "transform-3d",
-                        "port": "transform",
-                        "inputs": {
-                          "position": {
-                            "node": "list",
-                            "config": {"kind": "Vector"},
-                            "inputs": {
-                              "in0": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Multiply"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "trig",
-                                    "port": "result",
-                                    "config": {"op": "Cos"},
-                                    "inputs": {
-                                      "angle": {
-                                        "node": "math",
-                                        "port": "result",
-                                        "config": {"op": "Multiply"},
-                                        "inputs": {
-                                          "a": {
-                                            "node": "math",
-                                            "port": "result",
-                                            "config": {"op": "Multiply"},
-                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-                                          },
-                                          "b": 4
-                                        }
-                                      }
-                                    }
-                                  },
-                                  "b": 110
-                                }
-                              },
-                              "in1": 0,
-                              "in2": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Multiply"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "trig",
-                                    "port": "result",
-                                    "config": {"op": "Sin"},
-                                    "inputs": {
-                                      "angle": {
-                                        "node": "math",
-                                        "port": "result",
-                                        "config": {"op": "Multiply"},
-                                        "inputs": {
-                                          "a": {
-                                            "node": "math",
-                                            "port": "result",
-                                            "config": {"op": "Multiply"},
-                                            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-                                          },
-                                          "b": 4
-                                        }
-                                      }
-                                    }
-                                  },
-                                  "b": 110
-                                }
-                              }
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {"node": "lamp", "port": "light", "config": {"position": [0, 200, 0], "cone": 360, "intensity": 1.5}},
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.5}}
-            }
-          }
-        }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "mesh.mesh",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
       }
-    }
-  },
-  "seconds": 4
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 170, "height": 170, "depth": 170, "divisions": 48 }
+    },
+    "transform-3d": { "kind": "transform-3d", "settings": { "position": [0, 0, 0] } },
+    "material": {
+      "kind": "material",
+      "inputs": { "surfaceShader": "surface-shader.surfaceShader" },
+      "settings": { "tint": [1, 0.773, 0.18] }
+    },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
+      }
+    },
+    "object-2": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "sweep.mesh",
+        "material": "material-2.material",
+        "transform": "transform-3d-2.transform"
+      }
+    },
+    "sweep": {
+      "kind": "sweep",
+      "inputs": { "path": "shape.path", "profile": "shape-2.path" },
+      "settings": { "curveSteps": 40 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 660, "height": 660 }
+    },
+    "shape-2": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 7, "height": 7 }
+    },
+    "transform-3d-2": { "kind": "transform-3d", "settings": { "rotation": [90, 0, 0] } },
+    "material-2": {
+      "kind": "material",
+      "inputs": { "surfaceShader": "surface-shader.surfaceShader" },
+      "settings": { "tint": [0.247, 0.447, 0.706] }
+    },
+    "object-3": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "sweep-2.mesh",
+        "material": "material-3.material",
+        "transform": "parent.transform"
+      }
+    },
+    "sweep-2": {
+      "kind": "sweep",
+      "inputs": { "path": "shape-3.path", "profile": "shape-4.path" },
+      "settings": { "curveSteps": 40 }
+    },
+    "shape-3": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 220, "height": 220 }
+    },
+    "shape-4": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 5, "height": 5 }
+    },
+    "parent": {
+      "kind": "parent",
+      "inputs": { "child": "transform-3d-2.transform", "parent": "planet.transform" }
+    },
+    "planet": { "kind": "transform-3d", "inputs": { "position": "list-2.value" } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "math.result", "in1": "number.value", "in2": "math-3.result" },
+      "settings": { "kind": "Vector" }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-2.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-2.result" },
+      "settings": { "op": "Cos" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 330 } },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-2.result", "b": "b-3.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-2": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-2.result" },
+      "settings": { "op": "Sin" }
+    },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 330 } },
+    "material-3": {
+      "kind": "material",
+      "inputs": { "surfaceShader": "surface-shader.surfaceShader" },
+      "settings": { "tint": [0.565, 0.718, 0.878] }
+    },
+    "object-4": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-4.material",
+        "transform": "planet.transform"
+      }
+    },
+    "mesh-2": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 110, "height": 110, "depth": 110, "divisions": 48 }
+    },
+    "material-4": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "object-5": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "mesh-3.mesh",
+        "material": "material-5.material",
+        "transform": "parent-2.transform"
+      }
+    },
+    "mesh-3": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 46, "height": 46, "depth": 46, "divisions": 48 }
+    },
+    "parent-2": {
+      "kind": "parent",
+      "inputs": { "child": "transform-3d-3.transform", "parent": "planet.transform" }
+    },
+    "transform-3d-3": { "kind": "transform-3d", "inputs": { "position": "list-3.value" } },
+    "list-3": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "math-4.result", "in1": "number-2.value", "in2": "math-6.result" },
+      "settings": { "kind": "Vector" }
+    },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-3.result", "b": "b-5.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-3": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-5.result" },
+      "settings": { "op": "Cos" }
+    },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-4.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 110 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "math-6": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-4.result", "b": "b-6.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-4": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-5.result" },
+      "settings": { "op": "Sin" }
+    },
+    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 110 } },
+    "material-5": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "list-4": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "lamp.light", "in1": "ambient-light.light" }
+    },
+    "lamp": {
+      "kind": "lamp",
+      "settings": { "position": [0, 200, 0], "cone": 360, "intensity": 1.5 }
+    },
+    "ambient-light": { "kind": "ambient-light", "settings": { "intensity": 0.5 } }
+  }
 }

@@ -1,11 +1,32 @@
 {
-  "parts": {"list": {"node": "list", "inputs": {"in0": 90, "in1": 150, "in2": 60, "in3": 130, "in4": 80, "in5": 60}}},
-  "show": {
-    "node": "@tower",
-    "inputs": {
-      "list": {"node": "@list"},
-      "soFar": {"node": "total", "port": "soFar", "inputs": {"list": {"node": "@list"}}},
-      "total": {"node": "total", "port": "value", "inputs": {"list": {"node": "@list"}}}
-    }
+  "main": "tower",
+  "nodes": {
+    "tower": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "list": "list.value", "soFar": "total.soFar", "total": "total.value" },
+      "settings": {
+        "source": "name Tower;\ninput list: array<f32>;\ninput soFar: array<f32>;\ninput total: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(peach, navy, 620 - p.y);\n  let wide = 1020 / (f32(listCount) + 2);\n  for (var i = 0; i < listCount; i++) {\n    let x = 0.35 * wide + f32(i) * wide;\n    let top = 620 - soFar[i];\n    c = over(c, white, box(p, vec2f(x, top), vec2f(1000 - wide, top + 5), 0));\n    c = over(c, select(blue, yellow, i % 2 == 1), box(p, vec2f(x, top), vec2f(x + 0.9 * wide, top + list[i]), 0));\n  }\n  c = over(c, coral, box(p, vec2f(1000 - 1.35 * wide, 620 - total), vec2f(1000, 620), 0));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "list": {
+      "kind": "list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value",
+        "in5": "number-6.value"
+      }
+    },
+    "number": { "kind": "number", "settings": { "value": 90 } },
+    "number-2": { "kind": "number", "settings": { "value": 150 } },
+    "number-3": { "kind": "number", "settings": { "value": 60 } },
+    "number-4": { "kind": "number", "settings": { "value": 130 } },
+    "number-5": { "kind": "number", "settings": { "value": 80 } },
+    "number-6": { "kind": "number", "settings": { "value": 60 } },
+    "total": { "kind": "total", "inputs": { "list": "list.value" } }
   }
 }

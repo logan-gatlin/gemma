@@ -1,3 +1,4 @@
+use crate::common::{cable, wired};
 use crate::{
     common::{graphics, library_node, needs_graphics, node_path},
     patience::until,
@@ -353,7 +354,7 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
     for kind in kinds {
         engine.register(kind, library_node(kind)).await.unwrap();
     }
-    let probe = graph(json!([{"id": "flat", "kind": "flat"}]), &[]);
+    let probe = graph(json!({"flat":{"kind":"flat"}}), &[]);
     let mut plan = engine.compile(&probe).unwrap();
     plan.run().unwrap();
     let image = plan.read_buffer("flat", "image", None);
@@ -365,15 +366,7 @@ async fn library(kinds: &[&str]) -> Option<Engine> {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    let end = |text: &str| {
-        let (node, port) = text.split_once(':').unwrap();
-        json!({"node": node, "port": port})
-    };
-    let connections: Vec<_> = wires
-        .iter()
-        .map(|(from, to)| json!({"from": end(from), "to": end(to)}))
-        .collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": connections})).unwrap()
+    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn first(buffer: MediaBuffer) -> [u8; 4] {
@@ -404,17 +397,18 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
     let Some(mut engine) = library(&["shader"]).await else {
         return;
     };
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
-        {"id": "empty", "kind": "empty"}, {"id": "sum", "kind": "sum"},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "empty":{"kind":"empty"},
+        "sum":{"kind":"sum"}
+    });
     let g = graph(nodes, &[("empty:image", "sum:a"), ("flat:image", "sum:b")]);
     let mut plan = engine.compile(&g).unwrap();
     plan.run().unwrap();
     let image = plan.read_buffer("sum", "image", None).unwrap();
     assert_eq!(first(image), [51, 102, 153, 255]);
     drop(plan);
-    let nodes = graph(json!([{"id": "shader", "kind": "shader"}]), &[]);
+    let nodes = graph(json!({"shader":{"kind":"shader"}}), &[]);
     let mut live = engine.live(&nodes).unwrap();
     let code = "input image: texture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
     let level = code.replace("texture", "map = 0.5");
@@ -494,7 +488,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     };
     let source = KINDS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("kinds", source).await.unwrap();
-    let nodes = graph(json!([{"id": "kinds", "kind": "kinds"}]), &[]);
+    let nodes = graph(json!({"kinds":{"kind":"kinds"}}), &[]);
     let values = engine.compile(&nodes).unwrap().run().unwrap();
     let results = &values["kinds"];
     assert_eq!(
@@ -522,18 +516,19 @@ async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
-        {"id": "dim", "kind": "scale", "config": {"factor": 0.002}},
-        {"id": "lit", "kind": "scale", "config": {"factor": 1000}},
-        {"id": "mask", "kind": "gray", "config": {"level": 51}},
-        {"id": "half", "kind": "scale", "config": {"factor": 2}},
-        {"id": "depth", "kind": "gray", "config": {"format": "r32f", "level": 4000}},
-        {"id": "near", "kind": "scale", "config": {"factor": 0.0001}},
-        {"id": "own", "kind": "gray", "config": {"format": "rgba16f", "level": 1}},
-        {"id": "low", "kind": "scale", "config": {"factor": 0.2}},
-        {"id": "levels", "kind": "levels"}, {"id": "same", "kind": "scale"},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "dim":{"kind":"scale","settings":{"factor":0.002}},
+        "lit":{"kind":"scale","settings":{"factor":1000}},
+        "mask":{"kind":"gray","settings":{"level":51}},
+        "half":{"kind":"scale","settings":{"factor":2}},
+        "depth":{"kind":"gray","settings":{"format":"r32f","level":4000}},
+        "near":{"kind":"scale","settings":{"factor":0.0001}},
+        "own":{"kind":"gray","settings":{"format":"rgba16f","level":1}},
+        "low":{"kind":"scale","settings":{"factor":0.2}},
+        "levels":{"kind":"levels"},
+        "same":{"kind":"scale"}
+    });
     let wires = [
         ("flat:image", "dim:image"),
         ("dim:image", "lit:image"),
@@ -565,7 +560,7 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     };
     let source = LINE.replace("BLUR", &node_path("blur"));
     engine.register("line", source).await.unwrap();
-    let nodes = graph(json!([{"id": "line", "kind": "line"}]), &[]);
+    let nodes = graph(json!({"line":{"kind":"line"}}), &[]);
     let mut live = engine.live(&nodes).unwrap();
     let radii: Vec<f64> = until(|| {
         live.step().unwrap();
@@ -584,7 +579,7 @@ async fn every_kind_of_blur_keeps_an_even_picture_and_reaches_as_far_as_it_says(
     };
     let source = BLURS.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("blurs", source).await.unwrap();
-    let nodes = graph(json!([{"id": "blurs", "kind": "blurs"}]), &[]);
+    let nodes = graph(json!({"blurs":{"kind":"blurs"}}), &[]);
     let mut live = engine.live(&nodes).unwrap();
     let [uneven, reaches]: [Vec<f64>; 2] = until(|| {
         live.step().unwrap();
@@ -603,12 +598,12 @@ async fn a_resized_picture_lies_where_it_is_aligned() {
     let Some(mut engine) = library(&["resize"]).await else {
         return;
     };
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1]}},
-        {"id": "whole", "kind": "resize", "config": {"size": [8, 8], "align": [0, 1]}},
-        {"id": "fill", "kind": "resize", "config": {"size": [3, 3], "fit": "Fill"}},
-        {"id": "keep", "kind": "resize", "config": {"size": [6, 4], "fit": "Keep", "align": [1, -1]}},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[1,0,0,1]}},
+        "whole":{"kind":"resize","settings":{"size":[8,8],"align":[0,1]}},
+        "fill":{"kind":"resize","settings":{"size":[3,3],"fit":"Fill"}},
+        "keep":{"kind":"resize","settings":{"size":[6,4],"fit":"Keep","align":[1,-1]}}
+    });
     let ends = ["whole:image", "fill:image", "keep:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
@@ -627,10 +622,10 @@ async fn a_picture_lies_where_the_points_of_its_mesh_are() {
         return;
     };
     let points = json!([[-2, 4], [1, 4], [4, 4], [-2, -2], [1, -2], [4, -2]]);
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [8, 8]}},
-        {"id": "mesh", "kind": "mesh-warp", "config": {"grid": [3, 2], "points": points}},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[1,0,0,1],"size":[8,8]}},
+        "mesh":{"kind":"mesh-warp","settings":{"grid":[3,2],"points":points}}
+    });
     let g = graph(nodes, &[("flat:image", "mesh:image")]);
     let mut plan = engine.compile(&g).unwrap();
     plan.run().unwrap();
@@ -645,7 +640,7 @@ async fn a_gradient_is_as_long_as_its_scale_around_its_position() {
         return;
     };
     let sizes = json!({"size": [2, 4], "position": [0, -1], "rotation": -90, "scale": 0.5});
-    let nodes = json!([{"id": "fade", "kind": "gradient", "config": sizes}]);
+    let nodes = json!({"fade":{"kind":"gradient","settings":sizes}});
     let mut plan = engine.compile(&graph(nodes, &[])).unwrap();
     plan.run().unwrap();
     let MediaBuffer::Bytes(bytes) = plan.read_buffer("fade", "image", None).unwrap() else {
@@ -661,14 +656,14 @@ async fn a_removed_color_leaves_the_color_in_front_of_it() {
         return;
     };
     let share = |light: [f64; 3]| json!({"color": [light[0], light[1], light[2], 1]});
-    let nodes = json!([
-        {"id": "screen", "kind": "flat", "config": share([0., 0.448, 0.051])},
-        {"id": "edge", "kind": "flat", "config": share([0.5, 0.724, 0.5255])},
-        {"id": "front", "kind": "flat", "config": share([1., 1., 0.])},
-        {"id": "a", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
-        {"id": "b", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
-        {"id": "c", "kind": "remove-color", "config": {"tolerance": 0, "softness": 1}},
-    ]);
+    let nodes = json!({
+        "screen":{"kind":"flat","settings":share([0., 0.448, 0.051])},
+        "edge":{"kind":"flat","settings":share([0.5, 0.724, 0.5255])},
+        "front":{"kind":"flat","settings":share([1., 1., 0.])},
+        "a":{"kind":"remove-color","settings":{"tolerance":0,"softness":1}},
+        "b":{"kind":"remove-color","settings":{"tolerance":0,"softness":1}},
+        "c":{"kind":"remove-color","settings":{"tolerance":0,"softness":1}}
+    });
     let wires = [
         ("screen:image", "a:image"),
         ("edge:image", "b:image"),
@@ -692,11 +687,11 @@ async fn transformed_pictures_move_like_drawings() {
         return;
     };
     let placed = |x: [f64; 2], y: [f64; 2], origin: [f64; 2]| json!({"transform": {"x": x, "y": y, "origin": origin}});
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [1, 0, 0, 1], "size": [6, 4]}},
-        {"id": "moved", "kind": "transform-image", "config": placed([1., 0.], [0., 1.], [2., 1.])},
-        {"id": "turned", "kind": "transform-image", "config": placed([0., 1.], [-1., 0.], [1., 0.])},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[1,0,0,1],"size":[6,4]}},
+        "moved":{"kind":"transform-image","settings":placed([1., 0.], [0., 1.], [2., 1.])},
+        "turned":{"kind":"transform-image","settings":placed([0., 1.], [-1., 0.], [1., 0.])}
+    });
     let ends = ["moved:image", "turned:image"].map(|end| ("flat:image", end));
     let mut plan = engine.compile(&graph(nodes, &ends)).unwrap();
     plan.run().unwrap();
@@ -710,7 +705,7 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
     let prelude = include_str!("../src/prelude.ts");
     let mut engine = Engine::for_editor(prelude, Duration::from_secs(5)).unwrap();
     engine.register("answers", ANSWERS).await.unwrap();
-    let nodes = graph(json!([{"id": "answers", "kind": "answers"}]), &[]);
+    let nodes = graph(json!({"answers":{"kind":"answers"}}), &[]);
     let mut live = engine.live(&nodes).unwrap();
     live.refresh(&["answers".into()]).unwrap();
     assert_eq!(
@@ -721,7 +716,7 @@ async fn an_answer_of_the_card_says_whether_a_new_try_can_help() {
 
 async fn motion_of(stage: &str) -> Option<[MediaBuffer; 2]> {
     let engine = library(&["motion-map"]).await?;
-    let nodes = json!([{"id": "stage", "kind": stage}, {"id": "motion", "kind": "motion-map"}]);
+    let nodes = json!({"stage":{"kind":stage},"motion":{"kind":"motion-map"}});
     let ends = [("stage:scene", "motion:scene")];
     let mut live = engine.live(&graph(nodes, &ends)).unwrap();
     for _ in 0..3 {
@@ -769,10 +764,12 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     let Some(engine) = library(&["delay"]).await else {
         return;
     };
-    let nodes = json!([
-        {"id": "trail", "kind": "trail"}, {"id": "delay", "kind": "delay", "config": {"delay": 0.5}},
-        {"id": "swell", "kind": "swell"}, {"id": "late", "kind": "delay", "config": {"delay": 0.5}},
-    ]);
+    let nodes = json!({
+        "trail":{"kind":"trail"},
+        "delay":{"kind":"delay","settings":{"delay":0.5}},
+        "swell":{"kind":"swell"},
+        "late":{"kind":"delay","settings":{"delay":0.5}}
+    });
     let g = graph(
         nodes,
         &[("trail:image", "delay:value"), ("swell:mesh", "late:value")],
@@ -819,18 +816,16 @@ impl Narrow {
         engine.register("photo", PHOTO).await.unwrap();
         engine.register("turns", whole(TURNS)).await.unwrap();
         engine.register("again", whole(AGAIN)).await.unwrap();
-        let mut nodes = vec![json!({"id": "photo", "kind": "photo"})];
-        nodes.extend(
-            turns.iter().map(
-                |(id, _, times)| json!({"id": id, "kind": "turns", "config": {"times": times}}),
-            ),
-        );
+        let mut nodes = json!({"photo": {"kind": "photo"}});
+        for (id, _, times) in turns {
+            nodes[id] = json!({"kind": "turns", "settings": {"times": times}});
+        }
         let ends: Vec<_> = (turns.iter())
             .map(|(id, from, _)| [from, id].map(|node| format!("{node}:image")))
             .collect();
         let wires: Vec<_> = ends.iter().map(|[from, to]| (&**from, &**to)).collect();
         Self {
-            live: engine.live(&graph(json!(nodes), &wires)).unwrap(),
+            live: engine.live(&graph(nodes, &wires)).unwrap(),
             presenter: Presenter::default(),
             folder,
         }
@@ -873,7 +868,7 @@ async fn a_picture_without_room_says_so_at_one_node_and_comes_once_there_is_room
     card.shows(1, &["c"], json!({"c": nothing}), json!({"a": CROWDED}));
     card.shows(3, &all, json!({"a": a, "b": b, "c": CROWDED}), json!({}));
     card.shows(4, &all, json!({"a": a, "b": b, "c": c}), json!({}));
-    let nodes = json!([{"id": "again", "kind": "again"}]);
+    let nodes = json!({"again":{"kind":"again"}});
     card.live.update(&graph(nodes, &[])).unwrap();
     card.live.refresh(&["again".into()]).unwrap();
     assert_eq!(card.live.results()["again"]["text"], "crowded,255");
@@ -901,7 +896,7 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
     };
     let heap = HEAP.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("heap", heap).await.unwrap();
-    let nodes = graph(json!([{"id": "heap", "kind": "heap"}]), &[]);
+    let nodes = graph(json!({"heap":{"kind":"heap"}}), &[]);
     let export = engine.compile(&nodes).unwrap().run().unwrap();
     assert_eq!(export["heap"]["waiting"], json!([0]));
     let mut live = engine.live(&nodes).unwrap();
@@ -921,7 +916,7 @@ async fn a_large_picture_is_on_the_card_once_and_comes_back_when_it_is_needed_ag
     };
     let large = LARGE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("large", large).await.unwrap();
-    let nodes = graph(json!([{"id": "large", "kind": "large"}]), &[]);
+    let nodes = graph(json!({"large":{"kind":"large"}}), &[]);
     let made = engine.compile(&nodes).unwrap().run().unwrap();
     assert_eq!(made["large"]["seen"], json!([1, 1, 1, 1, 1, 1, 1]));
     assert!(made["large"]["taken"].as_f64().unwrap() < 40.);
@@ -935,10 +930,10 @@ async fn a_card_shows_its_last_picture_until_the_next_one_has_arrived() {
     let source = VIEW.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("twin", source).await.unwrap();
     let painted = |kind: &str, color: Value, swaps: bool| {
-        let nodes = json!([
-            {"id": "flat", "kind": "flat", "config": {"color": color}},
-            {"id": "view", "kind": kind, "config": {"swaps": swaps}}
-        ]);
+        let nodes = json!({
+            "flat":{"kind":"flat","settings":{"color":color}},
+            "view":{"kind":kind,"settings":{"swaps":swaps}}
+        });
         graph(nodes, &[("flat:image", "view:image")])
     };
     let (blue, red) = (json!([0.0331, 0.1329, 0.3185, 1]), json!([1, 0, 0, 1]));
@@ -988,7 +983,7 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
         };";
     let drift = drift.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("drift", drift).await.unwrap();
-    let nodes = graph(json!([{"id": "drift", "kind": "drift"}]), &[]);
+    let nodes = graph(json!({"drift":{"kind":"drift"}}), &[]);
     let mut live = engine.live(&nodes).unwrap();
     let cover = until(|| {
         live.step().unwrap();
@@ -1005,11 +1000,14 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     let Some(engine) = library(&[]).await else {
         return;
     };
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}}, {"id": "good", "kind": "reader"},
-        {"id": "torn", "kind": "torn"}, {"id": "bad", "kind": "reader"},
-        {"id": "swell", "kind": "swell"}, {"id": "points", "kind": "points"},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "good":{"kind":"reader"},
+        "torn":{"kind":"torn"},
+        "bad":{"kind":"reader"},
+        "swell":{"kind":"swell"},
+        "points":{"kind":"points"}
+    });
     let wires = [
         ("flat:image", "good:image"),
         ("torn:image", "bad:image"),
@@ -1075,9 +1073,9 @@ async fn a_window_gets_the_newest_whole_picture_once_it_asks() {
         .await
         .unwrap();
     let from = |kind: &str, config: Value| {
-        let picture = json!({"id": "picture", "kind": kind, "config": config});
+        let picture = json!({"kind": kind, "settings": config});
         graph(
-            json!([picture, {"id": "screen", "kind": "screen"}]),
+            json!({"picture": picture, "screen": {"kind": "screen"}}),
             &[("picture:image", "screen:image")],
         )
     };
@@ -1131,10 +1129,10 @@ async fn curves_bend_each_color_first_and_then_all_of_them() {
         "red": [[0, 0], [0.2, 0.6], [1, 1]], "all": [[0, 0], [0.4, 0.1], [0.6, 0.3], [1, 0.9]],
         "blue": [[1, 1], [0, 1]], "alpha": [[0, 0], [1, 0.8]],
     });
-    let nodes = json!([
-        {"id": "flat", "kind": "flat", "config": {"color": [0.0331, 0.1329, 0.3185, 1]}},
-        {"id": "curves", "kind": "curves", "config": lines},
-    ]);
+    let nodes = json!({
+        "flat":{"kind":"flat","settings":{"color":[0.0331,0.1329,0.3185,1]}},
+        "curves":{"kind":"curves","settings":lines}
+    });
     let mut plan = engine
         .compile(&graph(nodes, &[("flat:image", "curves:image")]))
         .unwrap();
@@ -1157,10 +1155,10 @@ async fn thicken_moves_a_round_edge_by_its_amount() {
     export default { outputs: { image: texture() }, execute: () => ({ image }) };";
     engine.register("disc", disc).await.unwrap();
     for amount in [3.5, 20., 60., -10.] {
-        let nodes = json!([
-            {"id": "disc", "kind": "disc"},
-            {"id": "thicken", "kind": "thicken", "config": {"amount": amount}},
-        ]);
+        let nodes = json!({
+            "disc":{"kind":"disc"},
+            "thicken":{"kind":"thicken","settings":{"amount":amount}}
+        });
         let mut plan = engine
             .compile(&graph(nodes, &[("disc:image", "thicken:image")]))
             .unwrap();

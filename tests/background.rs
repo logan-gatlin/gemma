@@ -127,14 +127,9 @@ fn plan(mut graph: Value) -> Graph {
     graph
         .as_object_mut()
         .unwrap()
-        .entry("simulation_hz")
+        .entry("ticks")
         .or_insert(json!(1000));
     serde_json::from_value(graph).unwrap()
-}
-
-fn wire(from: [&str; 2], to: [&str; 2]) -> Value {
-    let [from, to] = [from, to].map(|[node, port]| json!({"node":node,"port":port}));
-    json!({"from":from,"to":to})
 }
 
 #[test]
@@ -165,11 +160,11 @@ fn ticks_go_on_during_slow_io_and_a_calculation_before_the_first_await() {
         } }";
     let mut live = lab.live(
         &[TICK, ("fetch", fetch), ("spin", spin)],
-        json!({"nodes":[
-            {"id":"clock","kind":"tick"},
-            {"id":"fetch","kind":"fetch","config":{"url":url}},
-            {"id":"spin","kind":"spin"},
-        ]}),
+        json!({"nodes":{
+            "clock":{"kind":"tick"},
+            "fetch":{"kind":"fetch","settings":{"url":url}},
+            "spin":{"kind":"spin"}
+        }}),
     );
     assert_eq!(live.step().running, 2);
     arrives(&request);
@@ -206,7 +201,7 @@ fn only_a_tick_with_a_new_value_or_setting_starts_a_run() {
             log(inputs.n + ':' + config.m);
             return { n: inputs.n + config.m + 0 * performance.now() };
         } }";
-    let graph = |config| json!({"nodes":[{"id":"job","kind":"job","config":config}]});
+    let graph = |config| json!({"nodes":{"job":{"kind":"job","settings":config}}});
     let mut live = lab.live(&[("job", job)], graph(json!({})));
     let ids = ["job".to_string()];
     let mut presenter = Presenter::default();
@@ -271,17 +266,14 @@ fn a_pause_stops_the_time_but_no_run() {
         "export default { remembers: true, everyTick: true, inputs: { n: number() }, outputs: { n: number() },
         execute: ({ changed, previous }) => ({ n: (previous?.outputs.n ?? 0) + changed('n') }) }";
     let graph = |n: u32| {
-        json!({
-            "nodes":[
-                {"id":"job","kind":"job","config":{"n":n}},
-                {"id":"next","kind":"next"},
-                {"id":"count","kind":"count"},
-            ],
-            "connections":[wire(["job", "n"], ["next", "n"]), wire(["job", "n"], ["count", "n"])],
-        })
+        json!({"nodes":{
+            "job":{"kind":"job","settings":{"n":n}},
+            "next":{"kind":"next","inputs":{"n":"job.n"}},
+            "count":{"kind":"count","inputs":{"n":"job.n"}}
+        }})
     };
     let nodes = [TICK, ("job", job), ("next", next), ("count", count)];
-    let mut live = lab.live(&nodes, json!({"nodes":[{"id":"tick","kind":"tick"}]}));
+    let mut live = lab.live(&nodes, json!({"nodes":{"tick":{"kind":"tick"}}}));
     live.step();
     for (n, shown) in [(1, Some(11)), (2, None), (3, Some(31))] {
         live.update(graph(n));
@@ -322,10 +314,10 @@ fn a_run_that_never_ends_gives_way_to_a_newer_value() {
         } }";
     let source = "export default { config: { n: 1 }, outputs: { n: number() }, execute: ({ config }) => config }";
     let graph = |n: u32| {
-        json!({
-            "nodes":[{"id":"source","kind":"source","config":{"n":n}},{"id":"job","kind":"job"}],
-            "connections":[wire(["source", "n"], ["job", "n"])],
-        })
+        json!({"nodes":{
+            "source":{"kind":"source","settings":{"n":n}},
+            "job":{"kind":"job","inputs":{"n":"source.n"}}
+        }})
     };
     let mut live = lab.live(&[("source", source), ("job", job)], graph(1));
     live.step();
@@ -362,11 +354,18 @@ fn values_that_arrive_during_a_run_wait_for_its_end_and_only_the_newest_counts()
             return { n: text.length };
         } }";
     let mut live = lab.live(
-        &[("gate", gate), ("job", job), ("long", long), ("heavy", heavy)],
-        json!({
-            "nodes":[{"id":"gate","kind":"gate"},{"id":"job","kind":"job"},{"id":"long","kind":"long"},{"id":"heavy","kind":"heavy"}],
-            "connections":[wire(["gate", "n"], ["job", "n"]), wire(["gate", "n"], ["long", "n"]), wire(["long", "text"], ["heavy", "text"])],
-        }),
+        &[
+            ("gate", gate),
+            ("job", job),
+            ("long", long),
+            ("heavy", heavy),
+        ],
+        json!({"nodes":{
+            "gate":{"kind":"gate"},
+            "job":{"kind":"job","inputs":{"n":"gate.n"}},
+            "long":{"kind":"long","inputs":{"n":"gate.n"}},
+            "heavy":{"kind":"heavy","inputs":{"text":"long.text"}}
+        }}),
     );
     let start = live.graph.advance_to(Duration::from_millis(10), 100);
     assert_eq!(start.unwrap().tick, Some(0));
@@ -411,17 +410,14 @@ fn an_edit_replaces_a_run_that_goes_on_unless_the_node_has_a_memory_or_wants_to_
     let keep = format!("{} ", wait.replacen("config", "remembers: true, config", 1));
     let swap = keep.replacen("remembers", "restart: ['t'], remembers", 1);
     let graph = |n: u32| {
-        json!({
-            "nodes":[
-                {"id":"tick","kind":"tick"},
-                {"id":"swap","kind":"swap","config":{"n":n,"name":"swap","t":n}},
-                {"id":"spin","kind":"spin","config":{"n":n}},
-                {"id":"wait","kind":"wait","config":{"n":n,"name":"wait"}},
-                {"id":"keep","kind":"keep","config":{"n":n,"name":"keep"}},
-                {"id":"cable","kind":"wait"},
-            ],
-            "connections":[{"from":{"node":"tick","port":"n"},"to":{"node":"cable","port":"t"}}],
-        })
+        json!({"nodes":{
+            "tick":{"kind":"tick"},
+            "swap":{"kind":"swap","settings":{"n":n,"name":"swap","t":n}},
+            "spin":{"kind":"spin","settings":{"n":n}},
+            "wait":{"kind":"wait","settings":{"n":n,"name":"wait"}},
+            "keep":{"kind":"keep","settings":{"n":n,"name":"keep"}},
+            "cable":{"kind":"wait","inputs":{"t":"tick.n"}}
+        }})
     };
     let nodes = [
         TICK,
@@ -478,10 +474,10 @@ fn a_node_goes_on_when_it_gets_a_port_or_loses_one() {
         ("later", &*count.replace("EXECUTE", "async execute")),
     ];
     let graph = |ports: Value| {
-        json!({"nodes":[
-            {"id":"now","kind":"now","config":{"ports":ports}},
-            {"id":"later","kind":"later","config":{"ports":ports}},
-        ],"connections":[]})
+        json!({"nodes":{
+            "now":{"kind":"now","settings":{"ports":ports}},
+            "later":{"kind":"later","settings":{"ports":ports}}
+        }})
     };
     let mut live = lab.live(&nodes, graph(json!([])));
     live.step();
@@ -540,10 +536,12 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
         "export default { outputs: { n: number() }, execute: () => Promise.resolve({ n: 1 }) }";
     nodes.push(("plain", plain));
     let graph = |fail: bool| {
-        let node =
-            |(kind, ..): &(&str, &str, &str)| json!({"id":kind,"kind":kind,"config":{"fail":fail}});
-        let mut nodes: Vec<_> = cases.iter().map(node).collect();
-        nodes.push(json!({"id":"plain","kind":"plain"}));
+        let cases = cases.iter().map(|(kind, ..)| {
+            let node = json!({"kind":kind,"settings":{"fail":fail}});
+            (*kind, node)
+        });
+        let mut nodes: Value = cases.collect();
+        nodes["plain"] = json!({"kind":"plain"});
         json!({"nodes":nodes})
     };
     let mut live = lab.live(&nodes, graph(false));
@@ -584,7 +582,7 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
             await file('go');
             return { n: 1 };
         } }";
-    let graph = json!({"nodes":[{"id":"job","kind":"job"}]});
+    let graph = json!({"nodes":{"job":{"kind":"job"}}});
     let mut live = lab.live(&[("job", job)], graph.clone());
     let mut expected = String::new();
     let mut started = |live: &mut Live, lab: &Lab| {
@@ -598,12 +596,12 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
     live.graph.reset().unwrap();
     assert_eq!(lab.logs(2), log);
     let log = started(&mut live, &lab);
-    live.update(json!({"nodes":[]}));
+    live.update(json!({"nodes":{}}));
     assert_eq!(lab.logs(4), log);
     live.update(graph.clone());
     let log = started(&mut live, &lab);
     let mut faster = graph.clone();
-    faster["simulation_hz"] = json!(2000);
+    faster["ticks"] = json!(2000);
     live.update(faster);
     assert_eq!(lab.logs(6), log);
     let log = started(&mut live, &lab);
@@ -624,7 +622,7 @@ fn a_run_reads_the_time_of_the_tick_that_started_it() {
                 return {{ late: late(), times: [before, performance.now(), Date.now()] }};
             }} }}"
     );
-    let graph = |run: u32| json!({"nodes":[{"id":"job","kind":"job","config":{"run":run}}]});
+    let graph = |run: u32| json!({"nodes":{"job":{"kind":"job","settings":{"run":run}}}});
     let check = |live: &mut Live, tick: u8| {
         live.settle();
         assert_eq!(live.read("job")["times"], json!([tick, tick, tick]));
@@ -660,7 +658,12 @@ fn a_node_with_memory_repeats_nothing_until_its_trigger_changes() {
             if (config.text === 'bad') throw Error('refused');
             return { sent: count + config.text };
         } }";
-    let graph = |text: &str, send: u32| json!({"nodes":[{"id":"send","kind":"send","config":{"text":text,"send":send}}]});
+    let graph = |text: &str, send: u32| {
+        json!({"nodes":{"send":{
+            "kind":"send",
+            "settings":{"text":text,"send":send}
+        }}})
+    };
     let mut live = lab.live(&[("send", send)], graph("a", 7));
     let mut set = |text: &str, send: u32| {
         live.update(graph(text, send));
@@ -718,10 +721,11 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
     );
     assert_eq!(lab.log(), "3 -1 4 ");
 
-    let graph = json!({
-        "nodes":[{"id":"job","kind":"job","config":{"n":5}},{"id":"timed","kind":"timed"},{"id":"list","kind":"list"}],
-        "connections":[wire(["list", "n"], ["timed", "n"])],
-    });
+    let graph = json!({"nodes":{
+        "job":{"kind":"job","settings":{"n":5}},
+        "timed":{"kind":"timed","inputs":{"n":"list.n"}},
+        "list":{"kind":"list"}
+    }});
     let mut graph = engine.compile(&plan(graph)).unwrap();
     for tick in 0..3 {
         let outputs = graph.run().unwrap();
@@ -766,17 +770,15 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
         } }";
     let watch = "export default { inputs: { same: 'any' }, execute({ inputs }) { log(inputs.same ? 'mesh' : 'none'); return {}; } }";
     let graph = |scale: f32| {
-        json!({
-            "nodes":[
-                {"id":"source","kind":"source"},{"id":"watch","kind":"watch"},
-                {"id":"job","kind":"job","config":{"scale":scale}},
-            ],
-            "connections":[
-                {"from":{"node":"source","port":"mesh"},"to":{"node":"job","port":"mesh"}},
-                {"from":{"node":"source","port":"picture"},"to":{"node":"job","port":"picture"}},
-                {"from":{"node":"job","port":"same"},"to":{"node":"watch","port":"same"}},
-            ],
-        })
+        json!({"nodes":{
+            "source":{"kind":"source"},
+            "watch":{"kind":"watch","inputs":{"same":"job.same"}},
+            "job":{
+                "kind":"job",
+                "inputs":{"mesh":"source.mesh","picture":"source.picture"},
+                "settings":{"scale":scale}
+            }
+        }})
     };
     let nodes = [("source", source), ("job", job), ("watch", watch)];
     let mut live = lab.live(&nodes, graph(2.));
@@ -822,19 +824,19 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
             }} }}"
     );
     let graph = |scale: f32| {
-        json!({
-            "nodes":[
-                {"id":"source","kind":"source"},
-                {"id":"a","kind":"job","config":{"scale":scale}},
-                {"id":"b","kind":"job","config":{"scale":scale}},
-            ],
-            "connections":[
-                wire(["source", "mesh"], ["a", "mesh"]),
-                wire(["source", "picture"], ["a", "picture"]),
-                wire(["a", "scaled"], ["b", "mesh"]),
-                wire(["a", "picture"], ["b", "picture"]),
-            ],
-        })
+        json!({"nodes":{
+            "source":{"kind":"source"},
+            "a":{
+                "kind":"job",
+                "inputs":{"mesh":"source.mesh","picture":"source.picture"},
+                "settings":{"scale":scale}
+            },
+            "b":{
+                "kind":"job",
+                "inputs":{"mesh":"a.scaled","picture":"a.picture"},
+                "settings":{"scale":scale}
+            }
+        }})
     };
     let mut live = lab.live(&[("source", &source), ("job", &job)], graph(2.));
     for scale in [2., 10.] {
@@ -879,10 +881,10 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
                     return [ui.field(gp.text(busy + ':' + {reads}))];
                 }} }}"
         );
-        let graph = json!({
-            "nodes":[{"id":"source","kind":"source"},{"id":"job","kind":"job"}],
-            "connections":[wire(["source", "mesh"], ["job", "given"])],
-        });
+        let graph = json!({"nodes":{
+            "source":{"kind":"source"},
+            "job":{"kind":"job","inputs":{"given":"source.mesh"}}
+        }});
         let mut live = lab.live(&[("source", &source), ("job", &job)], graph);
         let mut presenter = Presenter::default();
         let mut show = |live: &mut Live, text: &str| {
@@ -915,7 +917,7 @@ fn a_card_shows_the_last_report_of_a_run_and_why_it_failed_even_in_a_pause() {
         },
         display: ({ report, error, busy }) => [ui.field(gp.text(
             [busy, report && report.done, error].join(':')))] }";
-    let node = |go| json!({"nodes":[{"id":"job","kind":"job","config":{"go":go}}]});
+    let node = |go| json!({"nodes":{"job":{"kind":"job","settings":{"go":go}}}});
     let mut live = lab.live(&[("job", job)], node(0));
     let mut presenter = Presenter::default();
     let mut card = String::new();
@@ -959,7 +961,7 @@ fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
                 return `${++made} ${n} ${side} ${report}`;
             },
             display: ({ preview, error }) => [ui.field(gp.text(preview + ':' + error))] }";
-    let graph = |side: &str| json!({"nodes":[{"id":"n","kind":"node","config":{"side":side}}]});
+    let graph = |side: &str| json!({"nodes":{"n":{"kind":"node","settings":{"side":side}}}});
     let mut live = lab.live(&[("node", node)], graph("left"));
     for (steps, side, text) in [
         (3, "left", "1 2 left even:null"),
@@ -991,10 +993,10 @@ fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
             return { n: x };
         },
         display: ({ report, error }) => [ui.field(gp.text(report + ':' + error))] }";
-    let graph = json!({
-        "nodes":[{"id":"list","kind":"list"},{"id":"job","kind":"job"}],
-        "connections":[wire(["list", "all"], ["job", "x"])],
-    });
+    let graph = json!({"nodes":{
+        "list":{"kind":"list"},
+        "job":{"kind":"job","inputs":{"x":"list.all"}}
+    }});
     let mut live = lab.live(&[("list", list), ("job", job)], graph);
     live.step();
     for text in ["4:null", "4:Item 1: no luck"] {
@@ -1028,10 +1030,10 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
             return { runs };
         } }";
     let graph = |fail: bool| {
-        json!({
-            "nodes":[{"id":"source","kind":"source","config":{"fail":fail}},{"id":"job","kind":"job"}],
-            "connections":[wire(["source", "mesh"], ["job", "mesh"])],
-        })
+        json!({"nodes":{
+            "source":{"kind":"source","settings":{"fail":fail}},
+            "job":{"kind":"job","inputs":{"mesh":"source.mesh"}}
+        }})
     };
     let mut live = lab.live(&[("source", source), ("job", job)], graph(false));
     for (fail, runs) in [(false, Some(1)), (true, None), (false, Some(2))] {
@@ -1054,10 +1056,10 @@ fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
             return picture && { size: readBuffer(picture).length };
         } }";
     let graph = |ends: bool| {
-        json!({
-            "nodes":[{"id":"source","kind":"source","config":{"ends":ends}},{"id":"job","kind":"job"}],
-            "connections":[{"from":{"node":"source","port":"picture"},"to":{"node":"job","port":"picture"}}],
-        })
+        json!({"nodes":{
+            "source":{"kind":"source","settings":{"ends":ends}},
+            "job":{"kind":"job","inputs":{"picture":"source.picture"}}
+        }})
     };
     let mut live = lab.live(&[("source", source), ("job", job)], graph(false));
     let _ = live.graph.step();
@@ -1075,8 +1077,8 @@ fn more_nodes_than_threads_take_turns() {
     let job = "export default { config: { n: 0 }, outputs: { n: number() },
         async execute({ config: { n } }) { log(n); await file(n ? 'go' : 'first'); return { n }; } }";
     let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
-    let nodes: Vec<_> = (ids.iter().enumerate())
-        .map(|(n, id)| json!({"id":id,"kind":"job","config":{"n":n}}))
+    let nodes: Value = (ids.iter().enumerate())
+        .map(|(n, id)| (id.as_str(), json!({"kind":"job","settings":{"n":n}})))
         .collect();
     let mut live = lab.live(&[("job", job)], json!({"nodes":nodes}));
     assert_eq!(live.step().running, 12);
@@ -1106,10 +1108,10 @@ fn a_run_asked_for_again_knows_it_for_every_item_and_so_does_the_run_that_replac
             return { n: x };
         } }";
     let graph = |ends: bool| {
-        json!({
-            "nodes":[{"id":"list","kind":"list"},{"id":"job","kind":"job","config":{"ends":ends}}],
-            "connections":[wire(["list", "all"], ["job", "x"])],
-        })
+        json!({"nodes":{
+            "list":{"kind":"list"},
+            "job":{"kind":"job","inputs":{"x":"list.all"},"settings":{"ends":ends}}
+        }})
     };
     let mut live = lab.live(&[("list", list), ("job", job)], graph(true));
     live.step();
@@ -1145,10 +1147,10 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     fs::write(lab.path("a"), "1").unwrap();
     fs::write(lab.path("b"), "2").unwrap();
     let graph = |names: &[&str]| {
-        json!({
-            "nodes":[{"id":"names","kind":"names","config":{"all":names}},{"id":"job","kind":"job"}],
-            "connections":[wire(["names", "all"], ["job", "name"])],
-        })
+        json!({"nodes":{
+            "names":{"kind":"names","settings":{"all":names}},
+            "job":{"kind":"job","inputs":{"name":"names.all"}}
+        }})
     };
     let mut live = lab.live(&[("names", names), ("job", job)], graph(&["a", "b", "c"]));
     live.step();
@@ -1226,10 +1228,7 @@ fn a_run_can_ask_for_another_one_later_and_a_pause_puts_it_off() {
             log(++runs);
             return { n: runs };
         } }";
-    let mut live = lab.live(
-        &[("job", job)],
-        json!({"nodes":[{"id":"job","kind":"job"}]}),
-    );
+    let mut live = lab.live(&[("job", job)], json!({"nodes":{"job":{"kind":"job"}}}));
     live.step();
     for _ in 0..3 {
         until(|| live.look().running == 0);
@@ -1252,8 +1251,10 @@ fn a_film_counts_the_seconds_until_another_run_in_its_own_time() {
             return { run: ++runs };
         } }";
     let mut engine = lab.engine(&[("source", source), ("job", job)]);
-    let graph = json!({"nodes":[{"id":"source","kind":"source"},{"id":"job","kind":"job"}],
-        "connections":[wire(["source", "n"], ["job", "n"])]});
+    let graph = json!({"nodes":{
+        "source":{"kind":"source"},
+        "job":{"kind":"job","inputs":{"n":"source.n"}}
+    }});
     let mut film = engine.compile(&plan(graph)).unwrap();
     let mut runs = |ms| film.run_at(Duration::from_millis(ms)).unwrap()["job"]["run"].clone();
     assert_eq!(runs(0), json!([1, 2, 3]));
@@ -1288,13 +1289,15 @@ fn async_nodes_refresh_on_request_and_save_only_when_triggered() {
         outputs: { text: string(), save: number() }, execute: ({ config }) => config }";
     let nodes = [("forecast", forecast), ("save", save), ("source", source)];
     let graph = |text: &str, save: i32| {
-        json!({"nodes":[
-            {"id":"forecast","kind":"forecast","config":{"address":address}},
-            {"id":"source","kind":"source","config":{"text":text,"save":save}},
-            {"id":"save","kind":"save","config":{"file":lab.path("notes.txt")}}],
-          "connections":[
-            {"from":{"node":"source","port":"text"},"to":{"node":"save","port":"text"}},
-            {"from":{"node":"source","port":"save"},"to":{"node":"save","port":"save"}}]})
+        json!({"nodes":{
+            "forecast":{"kind":"forecast","settings":{"address":address}},
+            "source":{"kind":"source","settings":{"text":text,"save":save}},
+            "save":{
+                "kind":"save",
+                "inputs":{"text":"source.text","save":"source.save"},
+                "settings":{"file":lab.path("notes.txt")}
+            }
+        }})
     };
     let written = || fs::read_to_string(lab.path("notes.txt")).unwrap_or_default();
     let mut live = lab.live(&nodes, graph("one", 0));
@@ -1362,9 +1365,10 @@ fn native_output_never_reaches_the_responses() {
             return {{ n: 2 * inputs.n, calm: [...calm, shout("b7\n")] }};
         }} }}"#
     );
-    let graph = json!({
-        "nodes":[{"id":"main","kind":"main"},{"id":"thread","kind":"thread","config":{"n":21}}],
-    });
+    let graph = json!({"nodes":{
+        "main":{"kind":"main"},
+        "thread":{"kind":"thread","settings":{"n":21}}
+    }});
     let mut live = lab.live(&[("main", &main), ("thread", &thread)], graph);
     for _ in 0..5 {
         live.step();
@@ -1399,7 +1403,7 @@ fn a_dead_process_is_noticed_while_its_child_still_has_the_output() {
             }
             return { n: tick };
         } }";
-    let graph = |die: bool| json!({"nodes":[{"id":"node","kind":"node","config":{"die":die}}]});
+    let graph = |die: bool| json!({"nodes":{"node":{"kind":"node","settings":{"die":die}}}});
     let mut live = lab.live(&[("node", source)], graph(false));
     live.step();
     live.update(graph(true));
@@ -1428,8 +1432,13 @@ fn idle_threads_stay_open_however_many_nodes_take_turns() {
             async execute({ config }) { return { n: config.n }; } }";
     let ids: Vec<_> = (0..12).map(|n| format!("job{n}")).collect();
     let graph = |round: usize| {
-        let node = |(n, id)| json!({"id":id,"kind":"job","config":{"n":n + 100 * round}});
-        json!({"nodes":ids.iter().enumerate().map(node).collect::<Vec<_>>()})
+        let node = |(n, id): (usize, &String)| {
+            (
+                id.clone(),
+                json!({"kind":"job","settings":{"n":n + 100 * round}}),
+            )
+        };
+        json!({"nodes":ids.iter().enumerate().map(node).collect::<Value>()})
     };
     let mut live = lab.live(&[("job", job)], graph(0));
     for round in 0..6 {
@@ -1455,7 +1464,7 @@ fn an_ended_thread_leaves_no_file_open() {
             }} }}"
         )
     };
-    let graph = |kind: &str| json!({"nodes":[{"id":"job","kind":kind}]});
+    let graph = |kind: &str| json!({"nodes":{"job":{"kind":kind}}});
     let mut live = lab.live(&[("a", &job("a")), ("b", &job("b"))], graph("a"));
     for kind in ["a", "b", "a", "b", "a", "b"] {
         live.update(graph(kind));
@@ -1474,7 +1483,7 @@ fn native_work_ends_before_its_thread_and_holds_up_no_other() {
             async execute() {{ log('<'); block('go'); log('>'); return {{ n: 1 }}; }} }}"
     );
     let next = "export default { outputs: { n: number() }, execute: async () => ({ n: 2 }) }";
-    let graph = |kind: &str| json!({"nodes":[{"id":"job","kind":kind}]});
+    let graph = |kind: &str| json!({"nodes":{"job":{"kind":kind}}});
     let mut live = lab.live(&[("job", &job), ("next", next)], graph("job"));
     live.step();
     assert_eq!(lab.logs(2), "+ < ");
@@ -1501,7 +1510,7 @@ fn a_node_can_turn_into_another_kind_with_the_same_code() {
     fs::write(&module, source).unwrap();
     let module = module.real().unwrap();
     let shared = format!("export {{ node as default }} from {module:?};");
-    let graph = |kind: &str, n: u32| json!({"nodes":[{"id":"job","kind":kind,"config":{"n":n}}]});
+    let graph = |kind: &str, n: u32| json!({"nodes":{"job":{"kind":kind,"settings":{"n":n}}}});
     let mut live = lab.live(
         &[("first", &shared), ("second", &shared)],
         graph("first", 1),
@@ -1525,7 +1534,7 @@ fn an_edit_during_native_work_waits_for_the_same_thread() {
             }},
             display: ({{ report }}) => [ui.field(gp.text(report ?? 'new'))] }}"
     );
-    let graph = |n: u32| json!({"nodes":[{"id":"job","kind":"job","config":{"n":n}}]});
+    let graph = |n: u32| json!({"nodes":{"job":{"kind":"job","settings":{"n":n}}}});
     let mut live = lab.live(&[("job", &job)], graph(0));
     let shows = |live: &mut Live, text: &str| {
         assert_eq!(live.step().running, 1);
@@ -1583,10 +1592,10 @@ fn threads_share_a_worker_that_outlives_them() {
     let alone = engine.execute("job", &values, &Default::default());
     assert_eq!(alone.unwrap()["n"], 42);
     let graph = |a: &str, n: u32, hang: bool| {
-        json!({"nodes":[
-            {"id":"a","kind":a,"config":{"n":n,"hang":hang}},
-            {"id":"b","kind":"job","config":{"n":n + 1}},
-        ]})
+        json!({"nodes":{
+            "a":{"kind":a,"settings":{"n":n,"hang":hang}},
+            "b":{"kind":"job","settings":{"n":n + 1}}
+        }})
     };
     let live = engine.live(&plan(graph("job", 1, false))).unwrap();
     let mut live = Live {
@@ -1642,10 +1651,11 @@ fn a_node_in_the_background_goes_without_ticks_and_sounds() {
             "export default { async execute({ listen }) { listen(null); } }",
         ),
     ];
-    let graph = json!({
-        "nodes": nodes.map(|(kind, _)| json!({"id": kind, "kind": kind})),
-        "connections": [wire(["tone", "sound"], ["takes", "sound"])],
-    });
+    let graph = json!({"nodes":{
+        "tone":{"kind":"tone"},
+        "takes":{"kind":"takes","inputs":{"sound":"tone.sound"}},
+        "hears":{"kind":"hears"}
+    }});
     let mut live = lab.live(&nodes, graph);
     live.step();
     live.settle();

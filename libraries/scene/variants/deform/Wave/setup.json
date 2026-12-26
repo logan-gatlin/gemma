@@ -1,26 +1,13 @@
 {
   "main": "deform",
-  "node": "Deform",
-  "about": "Send waves across the mesh. Wire a clock to Shift to let them run",
-  "tags": [
-    "water",
-    "ocean",
-    "sea",
-    "ripple",
-    "sine"
-  ],
-  "workspace": {
-    "graph": {
-      "nodes": [
-        {
-          "id": "deform",
-          "kind": "@gemma/scene#deform",
-          "config": {
-            "source": "name Wave;\ninput height: f32 = 10, 0 to 100, \"How high the waves are.\";\ninput wavelength: f32 = 100, 5 to 1000, \"How far apart the waves are.\";\ninput shift: f32, \"How many waves it has moved on.\";\ninput along: vec3f = 1, 0, 0, \"The direction the waves run.\";\n\nfn place(v: Vertex) -> vec3f {\n  let way = along / max(length(along), 0.0001);\n  let turns = dot(v.position, way) / wavelength - shift;\n  return v.position + v.normal * height * sin(radians(360 * turns));\n}"
-          }
-        }
-      ],
-      "connections": []
+  "description": "Send waves across the mesh. Wire a clock to Shift to let them run",
+  "tags": ["water", "ocean", "sea", "ripple", "sine"],
+  "nodes": {
+    "deform": {
+      "kind": "deform",
+      "settings": {
+        "source": "name Wave;\ninput height: f32 = 10, 0 to 100, \"How high the waves are.\";\ninput wavelength: f32 = 100, 5 to 1000, \"How far apart the waves are.\";\ninput shift: f32, \"How many waves it has moved on.\";\ninput along: vec3f = 1, 0, 0, \"The direction the waves run.\";\n\nfn place(v: Vertex) -> vec3f {\n  let way = along / max(length(along), 0.0001);\n  let turns = dot(v.position, way) / wavelength - shift;\n  return v.position + v.normal * height * sin(radians(360 * turns));\n}"
+      }
     }
   }
 }

@@ -199,12 +199,8 @@ impl Editor {
         let mut list = vec![];
         let graph = &self.worker.snapshot.graph;
         let nodes = graph.nodes.iter().filter(|node| cards.contains(&node.id));
-        let set = nodes.filter(|node| {
-            !node.config.is_empty()
-                || !node.pinned_inputs.is_empty()
-                || !node.input_groups.is_empty()
-                || node.name.is_some()
-        });
+        let set = nodes
+            .filter(|node| !node.config.is_empty() || !node.open.is_empty() || node.name.is_some());
         let set: Vec<_> = set.map(|node| node.id.clone()).collect();
         if !set.is_empty() {
             list.push(Choice::new(Item::Factory(set), "Factory settings"));

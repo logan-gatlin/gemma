@@ -1,35 +1,26 @@
-use std::collections::{BTreeSet, HashMap, HashSet};
+use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, InputGroup, Node, NodeGroup};
-use serde::{Deserialize, Serialize};
+use gemma::{Connection, Graph, Node, NodeGroup};
 
 use super::{Document, NODE_GONE, Refusal, fit::trim};
 
-const BATCHES: usize = 100;
-
-#[derive(Clone)]
-pub struct Brought {
+pub(super) struct Brought {
     main: String,
-    units: Vec<Unit>,
-    displaced: Vec<Connection>,
+    unit: Unit,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Batch {
-    main: String,
-    companions: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    displaced: Vec<Connection>,
+impl Brought {
+    pub fn holds(&self, id: &str) -> bool {
+        self.unit.ends.contains(id)
+    }
 }
 
-#[derive(Clone)]
 struct Unit {
     id: String,
     nodes: Vec<Node>,
     groups: Vec<NodeGroup>,
     ends: HashSet<String>,
-    fed: Vec<Connection>,
+    wires: Vec<Connection>,
 }
 
 impl Unit {
@@ -45,34 +36,25 @@ impl Unit {
         let ends = ids.iter().map(|id| (*id).to_owned()).chain(edges);
         let ends: HashSet<_> = ends.collect();
         let wires = graph.connections.iter();
-        let mut fed: Vec<_> = wires
-            .filter(|wire| ends.contains(&wire.to.node))
-            .cloned()
-            .collect();
-        fed.sort_by(|a, b| (&a.to.node, &a.to.port).cmp(&(&b.to.node, &b.to.port)));
+        let own = |wire: &&Connection| {
+            [&wire.from, &wire.to]
+                .iter()
+                .any(|end| ends.contains(&end.node))
+        };
+        let mut wires: Vec<_> = wires.filter(own).cloned().collect();
+        wires.sort_by(|a, b| (&a.to.node, &a.to.port).cmp(&(&b.to.node, &b.to.port)));
         Self {
             id: id.to_owned(),
             nodes: nodes.collect(),
             groups,
             ends,
-            fed,
+            wires,
         }
     }
 
     fn untouched(&self, graph: &Graph) -> bool {
         let now = Self::of(graph, &self.id);
-        now.nodes == self.nodes && now.groups == self.groups && now.fed == self.fed
-    }
-}
-
-pub(super) fn setup(id: &str, kind: &str) -> Node {
-    Node {
-        id: id.to_owned(),
-        kind: kind.to_owned(),
-        name: None,
-        config: Default::default(),
-        pinned_inputs: Default::default(),
-        input_groups: Default::default(),
+        now.nodes == self.nodes && now.groups == self.groups && now.wires == self.wires
     }
 }
 
@@ -87,27 +69,20 @@ impl Document {
         let spec = trim(&mut self.live, &mut fitted)
             .and_then(|()| self.live.preview_node(&fitted, Default::default()));
         let spec = spec.map_err(|error| self.failure(error))?;
-        let old = self.graph.nodes.iter().find(|old| old.id == id);
-        let old = old.ok_or(NODE_GONE)?;
         for (prefix, group) in &spec.variadic {
             if !group.stays {
                 continue;
             }
             let ends = wires.iter().filter(|wire| wire.to.node == id);
-            let numbers = ends.filter_map(|wire| {
-                let known = group.members.contains(&wire.to.port);
-                let number = wire.to.port.strip_prefix(prefix.as_str())?;
-                number.parse::<u32>().ok().filter(|_| !known)
+            let more = ends.map(|wire| wire.to.port.clone()).filter(|port| {
+                let number = port.strip_prefix(prefix.as_str());
+                let row = number.is_some_and(|number| number.parse::<u32>().is_ok());
+                row && !group.members.contains(port)
             });
-            let mut extra: Vec<_> = numbers.collect::<BTreeSet<_>>().into_iter().collect();
-            let Some(&last) = extra.last() else { continue };
-            let known: Option<&InputGroup> = old.input_groups.get(prefix);
-            let order = known.map_or(&[][..], |known| &known.members);
-            extra.sort_by_key(|id| order.iter().position(|other| other == id));
-            let sockets = node.input_group(prefix, &group.members);
-            sockets.members.extend(extra);
-            let next = known.map_or(0, |known| known.next);
-            sockets.next = sockets.next.max(next).max(u64::from(last) + 1);
+            let more: Vec<_> = more.collect();
+            if !more.is_empty() {
+                node.open.extend(group.members.iter().cloned().chain(more));
+            }
         }
         Ok(())
     }
@@ -117,11 +92,13 @@ impl Document {
         for id in ids {
             let mut nodes = graph.nodes.iter_mut();
             let node = nodes.find(|node| node.id == *id).ok_or(NODE_GONE)?;
-            let mut fresh = setup(id, &node.kind);
+            let mut fresh = Node::new(id, &node.kind);
             self.keep_wired(&mut fresh, id, &graph.connections)?;
             *node = fresh;
         }
-        self.commit(graph)
+        self.commit(graph)?;
+        ids.iter().for_each(|id| self.loose.forget(id));
+        Ok(())
     }
 
     pub fn refit(
@@ -139,133 +116,141 @@ impl Document {
             return Err("This variant belongs to another node.".into());
         }
         let graph = self.without_unused(id);
-        let brings = |port: &String| {
-            let mut wires = clip.connections.iter();
-            wires.any(|wire| wire.to.node == main && wire.to.port == *port)
+        let taken = |wire: &Connection| {
+            let mut here = graph.connections.iter();
+            wire.to.node == main && here.any(|own| own.to.node == id && own.to.port == wire.to.port)
         };
-        let here = graph.connections.iter();
-        let displaced = here.filter(|wire| wire.to.node == id && brings(&wire.to.port));
-        let displaced: Vec<_> = displaced.cloned().collect();
+        let wires = std::mem::take(&mut clip.connections).into_iter();
+        let (taken, wires): (Vec<_>, Vec<_>) = wires.partition(taken);
+        clip.connections = wires;
+        let mut next: Vec<_> = taken.into_iter().map(|wire| wire.from.node).collect();
+        let mut units: Vec<Unit> = vec![];
+        while let Some(card) = next.pop() {
+            if card != main && !units.iter().any(|unit| unit.id == card) {
+                let unit = Unit::of(&clip, &card);
+                let feeds = unit.wires.iter().map(|wire| wire.from.node.clone());
+                next.extend(feeds.filter(|feed| !unit.ends.contains(feed)));
+                units.push(unit);
+            }
+        }
+        drop_unused(&mut clip, units.iter().collect());
         let mut nodes = clip.nodes.iter_mut();
         let node = nodes.find(|node| node.id == main).ok_or(NODE_GONE)?;
         self.keep_wired(node, id, &graph.connections)?;
         let canvas = self.routes().home(id).map(str::to_owned);
         let seat = Some((main, id));
         let (graph, ids, next_id) = self.merge(graph, clip, seat, canvas.as_deref(), vec![])?;
-        self.admit(graph)?;
+        let loose = self.fit(&graph)?;
+        self.loose.forget(id);
+        self.hold(loose);
         self.next_id = next_id;
-        self.record_brought(id, &ids, displaced);
         Ok(ids)
     }
 
-    pub fn record_brought(
-        &mut self,
-        main: &str,
-        ids: &HashMap<String, String>,
-        displaced: Vec<Connection>,
-    ) {
+    pub fn record_brought(&mut self, main: &str, ids: &HashMap<String, String>) {
         let routes = self.routes();
         let home = routes.home(main);
         let companions = ids.values().filter(|id| *id != main);
         let companions = companions.filter(|id| {
             let node = self.graph.nodes.iter().any(|node| node.id == **id);
-            (node || self.graph.group(id).is_some()) && routes.home(id) == home
+            let there = node || self.graph.group(id).is_some();
+            there && routes.home(id) == home && !self.brought.contains_key(*id)
         });
-        let units: Vec<_> = companions.map(|id| Unit::of(&self.graph, id)).collect();
-        if units.is_empty() {
-            return;
-        }
-        self.brought.push(Brought {
-            main: main.to_owned(),
-            units,
-            displaced,
-        });
-        let excess = self.brought.len().saturating_sub(BATCHES);
-        self.brought.drain(..excess);
+        let known = |id: &String| (id.clone(), main.to_owned());
+        let brought = companions.map(known).collect();
+        self.adopt(brought);
     }
 
-    pub fn batches(&self) -> Vec<Batch> {
-        let batches = self.brought.iter().filter_map(|batch| {
-            let units = batch.units.iter();
-            let units = units.filter(|unit| unit.untouched(&self.graph));
-            let companions: Vec<_> = units.map(|unit| unit.id.clone()).collect();
-            let used = !companions.is_empty() && self.graph.place(&batch.main).is_some();
-            used.then(|| Batch {
-                main: batch.main.clone(),
-                companions,
-                displaced: batch.displaced.clone(),
-            })
-        });
-        batches.collect()
+    pub fn copy_brought(
+        &mut self,
+        brought: &BTreeMap<String, String>,
+        ids: &HashMap<String, String>,
+    ) {
+        let copied = |(id, main)| Some((ids.get(id)?.clone(), ids.get(main)?.clone()));
+        self.adopt(brought.iter().filter_map(copied).collect());
     }
 
-    pub fn recall(&mut self, batches: Vec<Batch>) {
+    fn adopt(&mut self, brought: BTreeMap<String, String>) {
         let graph = &self.graph;
-        let batches = batches.into_iter().map(|batch| Brought {
-            main: batch.main,
-            units: (batch.companions.iter())
-                .filter(|id| graph.place(id).is_some())
-                .map(|id| Unit::of(graph, id))
-                .collect(),
-            displaced: batch.displaced,
+        self.brought.retain(|_, own| own.unit.untouched(graph));
+        let brought = brought.into_iter().map(|(id, main)| {
+            let unit = Unit::of(graph, &id);
+            (id, Brought { main, unit })
         });
-        self.brought = batches.collect();
+        self.brought.extend(brought);
+    }
+
+    pub fn untouched(&self) -> BTreeMap<String, String> {
+        let own = self.brought.iter().filter(|(_, own)| {
+            self.graph.place(&own.main).is_some() && own.unit.untouched(&self.graph)
+        });
+        own.map(|(id, own)| (id.clone(), own.main.clone()))
+            .collect()
+    }
+
+    pub fn recall(&mut self, brought: BTreeMap<String, String>) {
+        self.brought.clear();
+        self.adopt(brought);
     }
 
     fn without_unused(&self, id: &str) -> Graph {
         let routes = self.routes();
         let home = routes.home(id);
-        let batches: Vec<_> = self.brought.iter().filter(|b| b.main == id).collect();
-        let units = batches.iter().flat_map(|batch| &batch.units);
-        let mut units: Vec<_> = units
-            .filter(|unit| routes.home(&unit.id) == home && unit.untouched(&self.graph))
-            .collect();
-        loop {
-            let ends: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
-            let wires = self.graph.connections.iter();
-            let used = wires.filter(|wire| wire.to.node != id && !ends.contains(&wire.to.node));
-            let used: HashSet<_> = used.map(|wire| &wire.from.node).collect();
-            let count = units.len();
-            units.retain(|unit| !unit.ends.iter().any(|end| used.contains(end)));
-            if units.len() == count {
-                break;
+        let mut units: Vec<&Unit> = vec![];
+        let mut mains = vec![id];
+        while let Some(main) = mains.pop() {
+            let own = self.brought.values().filter(|own| own.main == main);
+            for unit in own.map(|own| &own.unit) {
+                let known = unit.id == id || units.iter().any(|known| known.id == unit.id);
+                let beside = routes.home(&unit.id) == home;
+                if !known && beside && unit.untouched(&self.graph) {
+                    mains.push(&unit.id);
+                    units.push(unit);
+                }
             }
         }
-        let gone: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
         let mut graph = self.graph.clone();
-        graph.nodes.retain(|node| !gone.contains(&node.id));
-        graph.groups.retain_mut(|group| {
-            group.members.retain(|id| !gone.contains(id));
-            !gone.contains(&group.id)
-        });
-        let ends = |wire: &Connection| [&wire.from, &wire.to].map(|end| gone.contains(&end.node));
-        graph.connections.retain(|wire| ends(wire) == [false; 2]);
-        let there =
-            |end: &Endpoint| graph.place(&end.node).is_some() && routes.home(&end.node) == home;
-        let fed_by = |batch: &Brought, to: &Endpoint| {
-            let mut wires = self.graph.connections.iter();
-            let source = wires
-                .find(|wire| wire.to == *to)
-                .map(|wire| &wire.from.node);
-            source.is_some_and(|source| {
-                gone.contains(source) && batch.units.iter().any(|unit| unit.ends.contains(source))
-            })
+        let feeds = |wire: &Connection| {
+            wire.to.node == id && units.iter().any(|unit| unit.ends.contains(&wire.from.node))
         };
-        let back = batches.iter().flat_map(|batch| {
-            let wires = batch.displaced.iter();
-            wires.filter(|wire| there(&wire.from) && fed_by(batch, &wire.to))
-        });
-        let back: Vec<_> = back.cloned().collect();
-        graph.connections.extend(back);
+        let wires = std::mem::take(&mut graph.connections).into_iter();
+        let (feeds, wires): (Vec<_>, Vec<_>) = wires.partition(feeds);
+        graph.connections = wires;
+        drop_unused(&mut graph, units);
+        let there = |wire: &Connection| graph.place(&wire.from.node).is_some();
+        let feeds: Vec<_> = feeds.into_iter().filter(there).collect();
+        graph.connections.extend(feeds);
         graph
     }
+}
+
+fn drop_unused(graph: &mut Graph, mut units: Vec<&Unit>) {
+    loop {
+        let ends: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
+        let wires = graph.connections.iter();
+        let used = wires.filter(|wire| !ends.contains(&wire.to.node));
+        let used: HashSet<_> = used.map(|wire| &wire.from.node).collect();
+        let count = units.len();
+        units.retain(|unit| !unit.ends.iter().any(|end| used.contains(end)));
+        if units.len() == count {
+            break;
+        }
+    }
+    let gone: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
+    graph.nodes.retain(|node| !gone.contains(&node.id));
+    graph.groups.retain_mut(|group| {
+        group.members.retain(|id| !gone.contains(id));
+        !gone.contains(&group.id)
+    });
+    let ends = |wire: &Connection| [&wire.from, &wire.to].map(|end| gone.contains(&end.node));
+    graph.connections.retain(|wire| ends(wire) == [false; 2]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::editor::document::excerpt;
-    use gemma::Values;
+    use gemma::{Endpoint, Values};
     use serde_json::{Value, json};
 
     fn port(node: &str, port: &str) -> Endpoint {
@@ -306,6 +291,12 @@ mod tests {
         doc.connect(port(from.0, from.1), port(to.0, to.1)).unwrap();
     }
 
+    fn wear(doc: &mut Document, clip: &Graph) -> HashMap<String, String> {
+        let ids = doc.refit(clip.clone(), "mix-3", "mix-3").unwrap();
+        doc.record_brought("mix-3", &ids);
+        ids
+    }
+
     async fn mixes() -> (Document, Graph, Graph) {
         let mut doc = Document::demo().await.unwrap();
         set(&mut doc, "color-2", "hue", json!(0));
@@ -319,7 +310,9 @@ mod tests {
         let red = cut(&doc, &["color-2", "mix-3"]);
         set(&mut doc, "color-2", "hue", json!(240));
         let blue = cut(&doc, &["color-2", "mix-3"]);
-        (Document::demo().await.unwrap(), red, blue)
+        let mut doc = Document::demo().await.unwrap();
+        doc.disconnect(&port("mix-3", "color1"), true).unwrap();
+        (doc, red, blue)
     }
 
     #[tokio::test]
@@ -336,9 +329,9 @@ mod tests {
         doc.open_input(port("mix-3", "color")).unwrap();
         let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
         let before = (wires(&doc), doc.graph.groups.clone());
-        assert!(!node(&doc, "mix-3").pinned_inputs.is_empty());
+        assert!(!node(&doc, "mix-3").open.is_empty());
         doc.reset(&["mix-3".into(), next]).unwrap();
-        assert_eq!(*node(&doc, "mix-3"), setup("mix-3", "mix"));
+        assert_eq!(*node(&doc, "mix-3"), Node::new("mix-3", "mix"));
         assert_eq!((wires(&doc), doc.graph.groups.clone()), before);
         assert_eq!(doc.routes().home("mix-3"), Some(&*group));
 
@@ -366,7 +359,7 @@ mod tests {
         assert_eq!(members(&doc), ["case0", "case1", "case3"]);
         assert_eq!(wires(&doc), wired);
         doc.open_input(port(&id, "case")).unwrap();
-        assert_eq!(members(&doc).last().unwrap(), "case5");
+        assert_eq!(members(&doc).last().unwrap(), "case4");
         doc.refit(clip, &fresh, &id).unwrap();
         assert_eq!(members(&doc), ["case0", "case1", "case3"]);
         assert_eq!(wires(&doc), wired);
@@ -378,7 +371,7 @@ mod tests {
         let next = doc.add("mix").unwrap();
         link(&mut doc, ("mix-3", "mixed"), (&next, "color"));
         let group = doc.group(&["mix-3".into(), next.clone()], &[]).unwrap();
-        let ids = doc.refit(red, "mix-3", "mix-3").unwrap();
+        let ids = wear(&mut doc, &red);
         assert_eq!(ids["mix-3"], "mix-3");
         let new = ids["color-2"].clone();
         assert_eq!(new, "color-6");
@@ -404,40 +397,85 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_variant_leaves_every_cable_that_is_there() {
+        let (_, red, _) = mixes().await;
+        let mut doc = Document::demo().await.unwrap();
+        let before = (wires(&doc), ids(&doc).len());
+        wear(&mut doc, &red);
+        assert_eq!((wires(&doc), ids(&doc).len()), before);
+        assert_eq!(node(&doc, "mix-3").config["weights"]["color1"], json!(3));
+        assert!(doc.untouched().is_empty());
+    }
+
+    #[tokio::test]
     async fn the_next_variant_takes_the_place_of_the_last_one() {
         let (mut doc, red, blue) = mixes().await;
         let before = (wires(&doc), ids(&doc).len());
         let plain = cut(&doc, &["mix-3"]);
-        let first = doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
-        assert!(!wires(&doc).contains(&"color-2.color > mix-3.color1".into()));
-        let old = doc.graph.clone();
-        let second = doc.refit(blue.clone(), "mix-3", "mix-3").unwrap();
+        let first = wear(&mut doc, &red);
+        let old = (doc.graph.clone(), doc.untouched());
+        let second = wear(&mut doc, &blue);
         assert_eq!(
             ids(&doc),
             ["color-1", "color-2", "mix-3", &second["color-2"]]
         );
         assert_ne!(first["color-2"], second["color-2"]);
-        doc.refit(plain.clone(), "mix-3", "mix-3").unwrap();
+        wear(&mut doc, &plain);
         assert_eq!((wires(&doc), ids(&doc).len()), before);
 
-        doc.commit(old).unwrap();
-        doc.refit(blue.clone(), "mix-3", "mix-3").unwrap();
+        doc.commit(old.0).unwrap();
+        doc.recall(old.1);
+        wear(&mut doc, &blue);
         assert_eq!(ids(&doc).len(), 4);
 
         let kept = ids(&doc)[3].to_owned();
         set(&mut doc, &kept, "saturation", json!(0));
-        let third = doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
+        wear(&mut doc, &red);
+        assert_eq!(ids(&doc).len(), 4);
+        doc.disconnect(&port("mix-3", "color1"), true).unwrap();
+        let third = wear(&mut doc, &red);
         assert_eq!(ids(&doc).len(), 5);
         let user = doc.add("mix").unwrap();
         link(&mut doc, (&third["color-2"], "color"), (&user, "color"));
-        doc.refit(plain, "mix-3", "mix-3").unwrap();
+        wear(&mut doc, &plain);
         assert!(ids(&doc).contains(&&*third["color-2"]));
         assert!(ids(&doc).contains(&&*kept));
     }
 
     #[tokio::test]
+    async fn a_cable_that_someone_draws_from_a_companion_stays_with_it() {
+        let (mut doc, red, _) = mixes().await;
+        let plain = cut(&doc, &["mix-3"]);
+        let new = wear(&mut doc, &red)["color-2"].clone();
+        link(&mut doc, (&new, "color"), ("mix-3", "color"));
+        let before = wires(&doc);
+        assert!(before.contains(&format!("{new}.color > mix-3.color2")));
+        wear(&mut doc, &plain);
+        assert_eq!(wires(&doc), before);
+    }
+
+    #[tokio::test]
+    async fn a_companion_belongs_to_the_node_that_it_came_with() {
+        let mut doc = Document::demo().await.unwrap();
+        let outer = doc.add("mix").unwrap();
+        link(&mut doc, ("mix-3", "mixed"), (&outer, "color"));
+        let plain = cut(&doc, &[&outer]);
+        let clip = doc.graph.clone();
+        let new = doc.paste(clip, None, vec![]).unwrap();
+        let brought = BTreeMap::from([("color-1".to_owned(), "mix-3".to_owned())]);
+        doc.copy_brought(&brought, &new);
+        doc.record_brought(&new[&outer], &new);
+        let brought = doc.untouched();
+        assert_eq!(brought[&new["color-1"]], new["mix-3"]);
+        assert_eq!(brought[&new["mix-3"]], new[&outer]);
+        doc.refit(plain, &outer, &new[&outer]).unwrap();
+        assert_eq!(doc.graph.nodes.len(), 5);
+    }
+
+    #[tokio::test]
     async fn a_group_from_a_variant_goes_with_it_until_someone_changes_it() {
         let (mut doc, red, _) = mixes().await;
+        doc.disconnect(&port("mix-3", "color0"), true).unwrap();
         let mut other = Document::demo().await.unwrap();
         let shade = other.add("mix").unwrap();
         link(&mut other, ("color-1", "color"), (&shade, "color"));
@@ -451,14 +489,14 @@ mod tests {
             .unwrap();
         other.disconnect(&port("mix-3", "color1"), true).unwrap();
         let clip = cut(&other, &[&group, "mix-3"]);
-        let new = doc.refit(clip.clone(), "mix-3", "mix-3").unwrap();
+        let new = wear(&mut doc, &clip);
         assert_eq!(doc.graph.nodes.len(), 6);
         assert!(doc.graph.group(&new[&group]).is_some());
-        doc.refit(red.clone(), "mix-3", "mix-3").unwrap();
+        wear(&mut doc, &red);
         assert_eq!((doc.graph.nodes.len(), doc.graph.groups.len()), (4, 0));
-        let new = doc.refit(clip, "mix-3", "mix-3").unwrap();
+        let new = wear(&mut doc, &clip);
         doc.rename(&new[&group], "Mine").unwrap();
-        doc.refit(red, "mix-3", "mix-3").unwrap();
+        wear(&mut doc, &red);
         assert_eq!((doc.graph.nodes.len(), doc.graph.groups.len()), (7, 1));
     }
 
@@ -467,25 +505,26 @@ mod tests {
         let (mut doc, red, blue) = mixes().await;
         let plain = cut(&doc, &["mix-3"]);
         let before = wires(&doc);
-        doc.refit(red, "mix-3", "mix-3").unwrap();
-        let known = doc.batches();
+        wear(&mut doc, &red);
+        let known = doc.untouched();
         let mut next = Document::demo().await.unwrap();
         next.commit(doc.graph.clone()).unwrap();
         next.next_id = doc.next_id;
         next.recall(known);
-        next.refit(plain, "mix-3", "mix-3").unwrap();
-        assert_eq!(wires(&next), before);
+        wear(&mut next, &plain);
+        assert!(wires(&next).iter().all(|wire| before.contains(wire)));
+        assert_eq!(ids(&next), ["color-1", "color-2", "mix-3"]);
 
-        let new = doc.refit(blue, "mix-3", "mix-3").unwrap();
+        let new = wear(&mut doc, &blue);
         set(&mut doc, &new["color-2"], "saturation", json!(0));
-        assert!(doc.batches().is_empty());
+        assert!(doc.untouched().is_empty());
     }
 
     #[tokio::test]
     async fn companions_of_an_added_variant_give_way_too() {
         let (mut doc, red, blue) = mixes().await;
         let ids = doc.paste(red, None, vec![]).unwrap();
-        doc.record_brought(&ids["mix-3"], &ids, vec![]);
+        doc.record_brought(&ids["mix-3"], &ids);
         assert_eq!(doc.graph.nodes.len(), 5);
         doc.refit(blue, "mix-3", &ids["mix-3"]).unwrap();
         assert_eq!(doc.graph.nodes.len(), 5);

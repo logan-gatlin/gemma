@@ -23,13 +23,10 @@ fn read(
     value: Value,
     config: Value,
 ) -> Result<Values, String> {
-    let graph: Graph = serde_json::from_value(json!({
-        "nodes": [
-            {"id": "source", "kind": "fixed", "config": {"value": value}},
-            {"id": "node", "kind": kind, "config": config},
-        ],
-        "connections": [{"from": {"node": "source", "port": "value"}, "to": {"node": "node", "port": port}}],
-    }))
+    let graph: Graph = serde_json::from_value(json!({"nodes":{
+        "source":{"kind":"fixed","settings":{"value":value}},
+        "node":{"kind":kind,"inputs":{port:"source.value"},"settings":config}
+    }}))
     .unwrap();
     let mut results = engine
         .compile(&graph)
@@ -162,10 +159,10 @@ async fn load_asks_again_only_for_what_changed_and_keeps_the_last_text() {
     std::fs::write(last(&gone), "before").unwrap();
     let mut engine = Engine::new().unwrap();
     engine.register("load", library_node("load")).await.unwrap();
-    let graph: Graph = serde_json::from_value(json!({"nodes": [
-        {"id": "load", "kind": "load", "config": {"file": address, "every": 1}},
-        {"id": "gone", "kind": "load", "config": {"file": gone}},
-    ]}))
+    let graph: Graph = serde_json::from_value(json!({"nodes":{
+        "load":{"kind":"load","settings":{"file":address,"every":1}},
+        "gone":{"kind":"load","settings":{"file":gone}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let mut requests = vec![];
@@ -215,8 +212,9 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     let mut engine = Engine::new().unwrap();
     let table = library_node("table");
     engine.register("table", table).await.unwrap();
-    let node = json!({"id": "t", "kind": "table", "config": {"table": {"names": vec![""; 7], "rows": rows}}});
-    let graph = serde_json::from_value(json!({"nodes": [node]})).unwrap();
+    let node =
+        json!({"kind": "table", "settings": {"table": {"names": vec![""; 7], "rows": rows}}});
+    let graph = serde_json::from_value(json!({"nodes": {"t": node}})).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["t".into()]).unwrap();
     let shape = serde_json::to_value(&live.interfaces()["t"].outputs["data"]).unwrap();
@@ -265,7 +263,7 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
 
 async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
     let engine = reader(kind).await;
-    let nodes = json!({"nodes": [{"id": "node", "kind": kind}]});
+    let nodes = json!({"nodes":{"node":{"kind":kind}}});
     let mut graph: Graph = serde_json::from_value(nodes).unwrap();
     let mut live = engine.live(&graph).unwrap();
     for (path, text) in blocks {
@@ -304,7 +302,7 @@ async fn a_record_takes_a_block_of_cells() {
 async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
     let engine = reader("table").await;
     let config = json!({"table": {"names": [""], "rows": [["1,5"], ["x"], ["7"]]}});
-    let nodes = json!({"nodes": [{"id": "node", "kind": "table", "config": config}]});
+    let nodes = json!({"nodes":{"node":{"kind":"table","settings":config}}});
     let mut live = engine
         .live(&serde_json::from_value(nodes).unwrap())
         .unwrap();

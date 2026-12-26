@@ -1,17 +1,26 @@
 {
-  "show": {
-    "node": "@pendulums",
-    "inputs": {
-      "values": {
-        "node": "list",
-        "inputs": {
-          "in0": {"node": "oscillator", "port": "value", "config": {"rate": 0.5}},
-          "in1": {"node": "oscillator", "port": "value", "config": {"rate": 1}},
-          "in2": {"node": "oscillator", "port": "value", "config": {"rate": 1.5}}
-        }
+  "main": "pendulums",
+  "film": { "from": 2, "seconds": 2 },
+  "nodes": {
+    "pendulums": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "values": "list.value" },
+      "settings": {
+        "source": "name Pendulums;\ninput values: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, blue, p.y - 60);\n  let lengths = array<f32, 3>(480, 360, 240);\n  let tones = array<vec3f, 3>(coral, yellow, navy);\n  for (var i = 0; i < 3; i++) {\n    let hook = vec2f(230 + 290 * f32(i), 60);\n    let a = (values[i] - 0.5) * 0.72;\n    let bob = hook + lengths[i] * vec2f(sin(a), cos(a));\n    c = over(c, navy, pill(p, hook, bob, 6));\n    c = over(c, tones[i], ball(p, bob, 74));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 2,
-  "seconds": 2
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "oscillator.value",
+        "in1": "oscillator-2.value",
+        "in2": "oscillator-3.value"
+      }
+    },
+    "oscillator": { "kind": "oscillator", "settings": { "rate": 0.5 } },
+    "oscillator-2": { "kind": "oscillator", "settings": { "rate": 1 } },
+    "oscillator-3": { "kind": "oscillator", "settings": { "rate": 1.5 } }
+  }
 }

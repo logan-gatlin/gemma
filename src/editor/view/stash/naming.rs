@@ -432,10 +432,10 @@ impl Editor {
         let nodes = self.own_nodes(&graph).into_iter().map(|(own, _)| own);
         Some(Draft {
             name,
+            node,
             setup: Setup {
                 main: main.to_owned(),
-                node,
-                about: String::new(),
+                description: String::new(),
                 tags: vec![],
                 workspace: self.capture(&graph),
             },
@@ -553,7 +553,7 @@ impl Editor {
                 let text = if replace {
                     format!("Replaced {name}.")
                 } else {
-                    let shelf = draft.setup.node.as_deref().unwrap_or(library::OWN);
+                    let shelf = draft.node.as_deref().unwrap_or(library::OWN);
                     format!("Saved {name}. Find it in the library under {shelf}.")
                 };
                 let work = cx.background_spawn(async move {

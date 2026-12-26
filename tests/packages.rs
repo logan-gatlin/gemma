@@ -1,5 +1,5 @@
 use crate::common::shipped;
-use gemma::{Engine, Graph, Project};
+use gemma::{Engine, Form, Graph, Project, Sheet, States};
 use gemma_shared::Real as _;
 use gemma_shared::system;
 use serde_json::{Value, json};
@@ -75,8 +75,7 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
     for key in project.nodes.keys() {
         project.register(&mut engine, key).unwrap();
     }
-    let data =
-        graph(json!({"nodes":[{"id":"a","kind":"old#shade"},{"id":"b","kind":"new#shade"}]}));
+    let data = graph(json!({"nodes":{"a":{"kind":"old#shade"},"b":{"kind":"new#shade"}}}));
     let values = engine.compile(&data).unwrap().run().unwrap();
     assert_eq!(values["a"]["value"], 1);
     assert_eq!(values["b"]["value"], 2);
@@ -88,18 +87,18 @@ fn a_package_names_and_describes_its_shelf_or_falls_back_to_what_it_has() {
     let root = folder.path().real().unwrap();
     let cases = [
         (
-            json!({"description":"For npm","gemma":{"displayName":"Colors","description":"Palettes for print"}}),
+            json!({"description":"Palettes for print","gemma":{"name":"Colors"}}),
             ("Colors", "Palettes for print"),
         ),
-        (json!({"gemma":{"displayName":"Colors"}}), ("Colors", "")),
+        (json!({"gemma":{"name":"Colors"}}), ("Colors", "")),
         (json!({"description":"For npm"}), ("case-2", "For npm")),
         (json!({}), ("case-3", "")),
         (
-            json!({"description":"For npm","gemma":{"displayName":"  Lower\n thirds ","description":" "}}),
+            json!({"description":" For\n npm","gemma":{"name":"  Lower\n thirds "}}),
             ("Lower thirds", "For npm"),
         ),
         (
-            json!({"description":["no"],"gemma":{"displayName":7,"description":{"en":"no"}}}),
+            json!({"description":["no"],"gemma":{"name":7}}),
             ("case-5", ""),
         ),
         (json!({"gemma":"no"}), ("case-6", "")),
@@ -115,7 +114,7 @@ fn a_package_names_and_describes_its_shelf_or_falls_back_to_what_it_has() {
     put(
         &root,
         "package.json",
-        json!({"gemma":{"displayName":"Mine"},"dependencies":dependencies}),
+        json!({"gemma":{"name":"Mine"},"dependencies":dependencies}),
     );
     let project = Project::open(&root).unwrap();
     assert!(project.packages.keys().eq(project.labels.keys()));
@@ -158,9 +157,7 @@ fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
     let mut engine = open(&root);
     project.register(&mut engine, "message").unwrap();
     let mut graph = engine
-        .compile(&graph(
-            json!({"nodes":[{"kind":"message","id":"greeting"}]}),
-        ))
+        .compile(&graph(json!({"nodes":{"greeting":{"kind":"message"}}})))
         .unwrap();
     assert_eq!(graph.run().unwrap()["greeting"]["message"], "HI");
 }
@@ -311,10 +308,10 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
     for key in ["@gemma/scene#distribute", "names"] {
         project.register(&mut engine, key).unwrap();
     }
-    let data = graph(json!({
-        "nodes":[{"id":"grid","kind":"@gemma/scene#distribute","config":{"count":2,"rows":2}},{"id":"names","kind":"names"}],
-        "connections":[{"from":{"node":"grid","port":"places"},"to":{"node":"names","port":"elements"}}]
-    }));
+    let data = graph(json!({"nodes":{
+        "grid":{"kind":"@gemma/scene#distribute","settings":{"count":2,"rows":2}},
+        "names":{"kind":"names","inputs":{"elements":"grid.places"}}
+    }}));
     let values = engine.compile(&data).unwrap().run().unwrap();
     assert_eq!(
         values["names"]["names"],
@@ -403,7 +400,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
     "#,
     );
     let project = Project::open(&root).unwrap();
-    let graph = graph(json!({"nodes":[{"id":"example","kind":"demo","config":{"n":21}}]}));
+    let graph = graph(json!({"nodes":{"example":{"kind":"demo","settings":{"n":21}}}}));
     let mut live = project.engine(&graph).unwrap().live(&graph).unwrap();
     let ids = ["example".into()];
     live.refresh_at(&ids, std::time::Duration::ZERO).unwrap();
@@ -475,27 +472,25 @@ fn every_port_says_in_one_sentence_what_it_does() {
             }
         }
     };
-    let json = |path: &Path| -> Value {
-        fs::read_to_string(path).map_or(Value::Null, |text| serde_json::from_str(&text).unwrap())
-    };
     for key in project.nodes.keys() {
         project.register(&mut engine, key).unwrap();
     }
     for (name, package) in &project.packages {
-        let shots = json(&package.dir.join("shots.json"));
+        let shots = fs::read_to_string(package.dir.join("shots.json"))
+            .map(|text| States::read(&text).unwrap())
+            .unwrap_or_default();
         for id in package.nodes.keys() {
             let kind = format!("{name}#{id}");
             read(
                 &kind,
                 &engine.resolve(&kind, &gemma::Values::new()).unwrap(),
             );
-            let states = shots[id]
-                .as_object()
-                .into_iter()
-                .flat_map(|states| states.values());
-            for state in states.filter(|state| state["error"].is_null()) {
-                let config = state["config"].as_object().cloned().unwrap_or_default();
-                if let Ok(interface) = engine.resolve(&kind, &config.into_iter().collect()) {
+            let states = shots.get(id).into_iter();
+            let states = states.flat_map(|states| states.all.values());
+            for state in states.filter(|state| state.error.is_none()) {
+                if let Ok(interface) =
+                    engine.resolve(&kind, &state.settings.clone().unwrap_or_default())
+                {
                     read(&kind, &interface);
                 }
             }
@@ -508,7 +503,9 @@ fn every_port_says_in_one_sentence_what_it_does() {
         };
         for node in folders(&package.dir.join("variants")) {
             for variant in folders(&node) {
-                let graph = graph(json(&variant.join("setup.json"))["workspace"]["graph"].clone());
+                let setup = fs::read_to_string(variant.join("setup.json")).unwrap();
+                let mut graph = Sheet::read(&setup, Form::Setup).unwrap().graph;
+                graph.belong(name);
                 let interfaces = engine.check(&graph).unwrap();
                 for node in &graph.nodes {
                     read(&node.kind, &interfaces[&node.id]);

@@ -46,5 +46,9 @@ export function mapped(source) {
   gap();
   if (at < source.length) wrong("Something stands after the end.");
   const span = (...path) => spans.find(({ path: own }) => own.length === path.length && own.every((part, i) => part === path[i]));
-  return { value: made, spans, span, at: line => spans.filter(({ from, to }) => from <= line && line <= to).sort((a, b) => b.path.length - a.path.length)[0]?.path ?? [] };
+  const under = line => {
+    const here = spans.filter(({ from, to }) => from <= line && line <= to), alone = here.filter(({ from, to }) => from === to), deep = ({ path }) => path.length;
+    return (alone.length ? alone.sort((a, b) => deep(a) - deep(b)) : here.sort((a, b) => deep(b) - deep(a)))[0]?.path ?? [];
+  };
+  return { value: made, spans, span, at: under };
 }

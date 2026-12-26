@@ -18,107 +18,48 @@ A group is a canvas inside a node. You select some nodes and press Ctrl+G, and t
 The card of a group shows a small map of its nodes. Below it, every input has a row with the control of the node inside that it feeds. What you set there is set in that node. An input with a cable shows what arrives.
 
 ```json
-{
-  "id": "lantern",
-  "name": "Lantern",
-  "members": ["hear", "size", "circle", "light"],
-  "inputs": ["Color"],
-  "outputs": ["Drawing"]
-}
+"inputs": { "Color": "color.color" },
+"outputs": { "Drawing": "light.drawing" }
 ```
 
-`graph.groups` is a list of such objects.
-
-| Field | What it is |
-|---|---|
-| `id` | the name of this group in the file. Nodes, groups and channels share one set of names. |
-| `name` | the title that one reads on it |
-| `members` | the nodes and the groups that lie in it |
-| `inputs`, `outputs` | the names of its ports, from the top to the bottom |
-
-The nodes themselves stand in `graph.nodes` with all the others. A node lies in one group at most. A group can lie in a group.
+In the file a group is a node with `nodes` in place of a `kind`. Its `name` is the title that one reads on it. Its nodes stand in it, and they have places from its upper left corner. A group can lie in a group.
 
 A group brings order and nothing else. Its nodes run as if they lay outside.
 
 ### Cables at the edge of a group
 
-Inside a group there are two ends, one at each edge. One has the inputs of the group, the other its outputs. In the file they are called like the group, with `/in` and `/out` after it.
+Inside a group there are two ends, one at each edge. One has the inputs of the group, the other its outputs. `ends` holds their places.
 
-So a cable into a group is two cables. The first runs to the group, and the second begins inside, at `lantern/in`:
-
-```json
-{
-  "from": { "node": "color", "port": "color" },
-  "to": { "node": "lantern", "port": "Color" }
-}
-```
+`outputs` names the nodes inside that feed the outputs of the group. A cable that comes from an input of the group begins at `in`:
 
 ```json
-{
-  "from": { "node": "lantern/in", "port": "Color" },
-  "to": { "node": "light", "port": "stroke" }
-}
-```
-
-It is the same on the way out:
-
-```json
-{
-  "from": { "node": "light", "port": "drawing" },
-  "to": { "node": "lantern/out", "port": "Drawing" }
-}
-```
-
-```json
-{
-  "from": { "node": "lantern", "port": "Drawing" },
-  "to": { "node": "picture", "port": "drawing0" }
-}
+"inputs": { "path": "circle.path", "stroke": "in.Color" }
 ```
 
 A cable can't run through the edge. Both of its ends lie on the same canvas.
 
 The file does not say which [kind](types.md) a port of a group has. Gemma finds it out from what is connected inside.
 
-### Places in a group
-
-`layout.positions` has the places of all nodes, no matter how deep they lie. The group and its two ends have places as well.
-
-`layout.placed` remembers where the group stood when it was made. When you ungroup it, its nodes go back to their old places, moved by as much as the group was moved.
-
 ## Channels
 
 A channel carries a value without a cable, to any place of the project. The node Transmitter sends on it, and any number of Receivers hear it.
 
 ```json
-{
-  "id": "calm",
-  "name": "Breath",
+"settings": {
+  "transmits": "Breath",
   "description": "Rises and falls between 0 and 1",
   "icon": "breath",
-  "category": "Movement",
-  "sender": "send"
+  "category": "Movement"
 }
 ```
 
-`graph.channels` is a list of such objects. Only `id` and `name` have to be there.
+These are the settings of the Transmitter. `transmits` is the name of the channel, and a Receiver names it in `receives`. The others may be missing.
 
 | Field | What it is |
 |---|---|
 | `description` | a sentence for the list of channels |
 | `icon` | a node, written as in `kind`. The channel gets the sign of this node. |
 | `category` | the heading under which it stands in the list |
-| `sender` | the `id` of the transmitter that is on the air |
-
-The setting `transmits` or `receives` of a node holds the `id` of its channel:
-
-```json
-{ "id": "send", "kind": "@gemma/signals#transmitter", "config": { "transmits": "calm" } }
-```
-
-```json
-{ "id": "hear", "kind": "@gemma/signals#receiver", "config": { "receives": "calm" } }
-```
 
 A channel has one sender. When a second transmitter chooses the same channel, it takes over, and the first one is off the air.
 
@@ -136,7 +77,7 @@ Says that a node sends on a channel, `"transmits"`, or listens to one, `"receive
 - A node with `channel: "transmits"` sends what arrives at its input `value`.
 - A node with `channel: "receives"` gets what is sent at its input `value`. This input has no port on the node.
 
-The node gets a setting of the same name, which holds the `id` of the channel. It is `null` as long as no channel is chosen. Gemma adds it by itself and refuses a file that writes it into `config`.
+The node gets a setting of the same name, which holds the name of the channel. It is `null` as long as no channel is chosen. Gemma adds it by itself and refuses a file that writes it into `config`.
 
 [`ui.sign`](hands.md#ui-sign-name-top) is the yellow sign on which one chooses the channel. The setting also decides about the ports of Lamp: as long as no channel is chosen, it has no input at all.
 
@@ -169,32 +110,26 @@ Library/
 ```json
 {
   "main": "breath",
-  "node": "Breath",
-  "about": "Four slow breaths a minute, with a knob to change them",
+  "description": "Four slow breaths a minute, with a knob to change them",
   "tags": ["calm", "sleep"],
-  "workspace": {
-    "graph": {
-      "nodes": [
-        { "id": "breath", "kind": "breath", "config": { "way": "Steady" } },
-        { "id": "pace", "kind": "@gemma/basics#number", "config": { "value": 4 } }
-      ],
-      "connections": [
-        { "from": { "node": "pace", "port": "value" }, "to": { "node": "breath", "port": "pace" } }
-      ]
+  "nodes": {
+    "breath": {
+      "kind": "breath",
+      "at": [0, 0],
+      "inputs": { "pace": "pace.value" },
+      "settings": { "way": "Steady" }
     },
-    "layout": {
-      "positions": { "breath": [0, 0], "pace": [-420, 80] }
-    }
+    "pace": { "kind": "@gemma/basics#number", "at": [-420, 80], "settings": { "value": 4 } }
   }
 }
 ```
 
+It is a small project, written like [any other](project.md), with three more words.
+
 | Field | What it is |
 |---|---|
-| `workspace` | a small project, written like [any other](project.md) |
 | `main` | the `id` of the node that gets the variant. In a saved group it is the `id` of the group. |
-| `node` | the title of this node. A saved group does not have it. |
-| `about` | a sentence for the library |
+| `description` | a sentence for the library |
 | `tags` | words by which the library finds it |
 
 When you put this variant on a Breath, its settings change, and a Number appears beside it with a cable to `pace`. Cables to other ports stay.
@@ -203,7 +138,7 @@ When you put this variant on a Breath, its settings change, and a Number appears
 
 A project remembers which nodes came along with a variant. So they can leave again when the node gets another one.
 
-`brought` is a list next to `graph` and `layout`. Every entry has `main`, the node with the variant, and `companions`, the nodes and groups that came along. `displaced` holds the cables that had to make room for them.
+Each node that came along has a field `brought` with the `id` of the node with the variant.
 
 Only nodes that nobody has touched are taken away.
 
@@ -229,32 +164,24 @@ Click a name twice to write another one. Delete all of it, and the name that Gem
 
 ### How it is saved
 
-Which controls there are, and where they stand, is in `layout.panel`. The project from the beginning of this page has the wheel of the Color on the left, and three parts of the Breath on the right.
+Which controls there are, and where they stand, is in `panel`. The project from the beginning of this page has the wheel of the Color on the left, and three parts of the Breath on the right.
 
 ```panel projects/lantern
 ```
 
-You can change the numbers here, and the control moves. `cell` is the place of a control, and what the four numbers in it mean stands below.
+You can change the numbers here, and the control moves. What the four numbers of a control mean stands below.
 
-`zones` are groups of controls. Controls of the same node come into the same group by themselves.
-
-| Field | What it is |
-|---|---|
-| `name` | the title of the group. It is only there when somebody gave one. |
-| `titles` | the places where this title stands. A group that lies in two columns has it twice. |
-| `controls` | the controls of the group |
-
-And every control has these.
+`panel` is a list of zones. Controls of the same node come into the same zone by themselves.
 
 | Field | What it is |
 |---|---|
-| `node` | the `id` of the node |
-| `key` | which part of its face it is, see below |
-| `name` | the name that somebody wrote, or that of the input of the group it was put from. Without it Gemma finds one. |
-| `cell` | its place: how far from the left, how far from the top, how wide and how high |
+| `name` | the title of the zone. It is only there when somebody gave one. |
+| `title` | the place where this title stands |
+| `controls` | the places of its controls: how far from the left, how far from the top, how wide and how high |
+| `labels` | the names that somebody wrote, or those of the inputs of the group that they were put from. Without them Gemma finds one. |
 
 A place is counted in half columns and in rows. So `[2, 1, 2, 5]` begins at the second column and below the first row, is one column wide and five rows high. A control is half a column wide, one or two: 1, 2 or 4. The name takes a little of its height.
 
-`key` is the input or the setting that the part changes. A part that changes several, like the wheel, is called after one of them. When it changes nothing, it is the output that it shows, with a `>` before it. A part without any of them is called `screen`. The second one with the same name has `#2` at its end.
+A control is called after its node and the input or the setting that the part changes. A part that changes several, like the wheel, is called after one of them. When it changes nothing, it is the output that it shows, as in `breath.level`, with a `>` before it if an input has the same name: `breath.>level`. The other parts of a face are counted from the top, from 0: `breath.1` is the second one.
 
 The panel has no size of its own. It is as large as what lies on it, and at most 8 columns wide. Two controls must not lie on each other. Gemma does not open such a project, and says "Controls on the panel must fit its size and lie apart".

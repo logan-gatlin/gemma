@@ -1,6 +1,29 @@
 {
-  "show": {
-    "node": "@stage",
-    "inputs": {"levels": {"node": "list", "inputs": {"in0": 1, "in1": 0.8, "in2": 0.35, "in3": 0.9, "in4": 0.6}}}
+  "main": "stage",
+  "nodes": {
+    "stage": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "levels": "list.value" },
+      "settings": {
+        "source": "name Stage;\ninput levels: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = ink;\n  let tones = array<vec3f, 5>(coral, yellow, white, pale, coral);\n  c = over(c, navy, 560 - p.y);\n  for (var i = 0; i < levelsCount; i++) {\n    let x = 110 + 200 * f32(i);\n    let goal = mix(x, 510, 0.45);\n    let beam = wedge(p, vec2f(x, 40), vec2f(goal + 130, 600), vec2f(goal - 130, 600));\n    c = mix(c, tones[i], 0.72 * levels[i] * edge(beam) * f32(p.y < 600));\n    c = mix(c, tones[i], 0.85 * levels[i] * edge(length((p - vec2f(goal, 600)) / vec2f(1, 0.2)) - 130));\n  }\n  c = over(c, blue, p.y - 34);\n  for (var i = 0; i < levelsCount; i++) {\n    let x = 110 + 200 * f32(i);\n    let lean = (mix(x, 510, 0.45) - x) / 560;\n    let q = vec2f(p.x - x - lean * (p.y - 30), p.y);\n    c = over(c, pale, box(q, vec2f(-44, 24), vec2f(44, 112), 14));\n    c = over(c, mix(navy, tones[i], levels[i]), box(q, vec2f(-44, 100), vec2f(44, 116), 4));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.9 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } }
   }
 }

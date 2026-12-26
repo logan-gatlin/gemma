@@ -517,7 +517,7 @@ impl Bun {
             "linked":crate::project::linked(root),
             "apart":scripts.apart,
             "programs":{"film": program("gemma-film"), "live": program("gemma-live"), "save": program("gemma")},
-            "defaultHz":crate::DEFAULT_SIMULATION_HZ,
+            "defaultHz":crate::DEFAULT_TICKS,
             "prelude":prelude,
             "ui":toolkit(ui),
             "overlay":overlay,

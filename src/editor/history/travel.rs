@@ -27,7 +27,6 @@ impl Editor {
         let view = View {
             worker: &self.worker,
             positions: &self.positions,
-            placed: &self.placed,
             order: &self.order,
             closed: &self.controls.closed,
             film: self.lasting,
@@ -188,13 +187,14 @@ impl Editor {
         let known = &self.worker.snapshot.interfaces;
         let cards = Cards {
             positions: &mut self.positions,
-            placed: &mut self.placed,
             order: &mut self.order,
             closed: &mut self.controls.closed,
             film: &mut self.lasting,
             panel: &mut self.panel,
         };
-        landing.trip.place(known, self.history.origin, cards);
+        landing.trip.place(known, cards);
+        let given = self.positions.keys().map(|id| (id.clone(), Seat::Given));
+        self.crowd = given.collect();
         let changes = &landing.changes;
         let changed = |id: &String| changes.cards.contains(id) || !known.contains_key(id);
         let held = match &self.drag {

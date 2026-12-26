@@ -1,12 +1,16 @@
 {
-  "show": {
-    "node": "@beats",
-    "inputs": {
-      "bar": {"node": "tempo", "port": "barPosition", "config": {"tempo": 120, "first": 0}},
-      "beat": {"node": "tempo", "port": "beatPhase", "config": {"tempo": 120, "first": 0}}
-    }
-  },
-  "from": 2,
-  "seconds": 2,
-  "opens": 0.03
+  "main": "beats",
+  "film": { "from": 2, "seconds": 2, "opens": 0.03 },
+  "nodes": {
+    "beats": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "bar": "tempo.barPosition", "beat": "tempo.beatPhase" },
+      "settings": {
+        "source": "name Beats;\ninput bar: f32;\ninput beat: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let now = i32(floor(bar));\n  let cell = min(i32(p.x / 255), 3);\n  let q = p - vec2f(127.5 + 255 * f32(cell), 340);\n  let on = cell == now;\n  let glow = pow(1 - beat, 1.5);\n  var c = navy;\n  if (on) { c = over(c, mix(navy, select(yellow, coral, cell == 0), 0.55 * glow), box(q, vec2f(-116, -300), vec2f(116, 300), 40)); }\n  let r = select(58.0, 62 + 42 * glow, on);\n  c = over(c, select(blue, select(yellow, coral, cell == 0), on), length(q) - r);\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tempo": { "kind": "tempo", "settings": { "tempo": 120, "first": 0 } }
+  }
 }

@@ -1,25 +1,30 @@
 {
-  "wobble": { "inputs": { "image": { "node": "stripes", "port": "image" }, "time": 1 } },
-  "two-pictures": { "inputs": { "image": { "node": "ripples", "port": "image" } } },
-  "bars": {
-    "inputs": {
-      "numbers": {
-        "node": "@gemma/basics#list",
-        "inputs": { "in0": 0.3, "in1": 0.9, "in2": 0.55, "in3": 0.7, "in4": 0.15 }
-      }
+  "wobble": {
+    "inputs": { "image": "stripes.image", "time": "time.value" },
+    "nodes": {
+      "stripes": { "kind": "stripes" },
+      "time": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
     }
+  },
+  "two-pictures": {
+    "inputs": { "image": "ripples.image" },
+    "nodes": { "ripples": { "kind": "ripples" } }
+  },
+  "bars": {
+    "inputs": { "numbers": "table.value" },
+    "nodes": { "table": { "kind": "given", "settings": { "value": [0.3, 0.9, 0.55, 0.7, 0.15] } } }
   },
   "sway": {
-    "node": "@gemma/scene#deform",
-    "inputs": {
-      "time": 1,
+    "kind": "@gemma/scene#deform",
+    "inputs": { "time": "time.value", "mesh": "mesh.mesh" },
+    "nodes": {
+      "time": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
       "mesh": {
-        "node": "@gemma/scene#mesh",
-        "port": "mesh",
-        "config": { "shape": "Plane", "width": 300, "height": 200, "divisions": 24 }
+        "kind": "@gemma/scene#mesh",
+        "settings": { "shape": "Plane", "width": 300, "height": 200, "divisions": 24 }
       }
     }
   },
-  "rim": { "node": "@gemma/scene#surface-shader" },
-  "breeze": { "node": "@gemma/scene#force" }
+  "rim": { "kind": "@gemma/scene#surface-shader" },
+  "breeze": { "kind": "@gemma/scene#force" }
 }

@@ -19,7 +19,7 @@ fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Err
     let workspace = Workspace::read(&file)?;
     let file = file.real()?;
     let paths = Paths::of(&file, workspace.project.as_deref());
-    let revision = Revision::scene(workspace.text()?);
+    let revision = Revision::scene(workspace.text());
     let Opened {
         doc,
         catalog,

@@ -1,5 +1,5 @@
-use gemma::{PreviewFrame, Project};
-use serde_json::Value;
+use gemma::{Connection, Endpoint, Graph, PreviewFrame, Project};
+use serde_json::{Value, json};
 use std::{path::Path, sync::LazyLock};
 
 const SMALL: [(&str, &str); 10] = [
@@ -25,6 +25,25 @@ const SMALL: [(&str, &str); 10] = [
     ("first", "inputs: { a: any(), b: any(), c: any() }, outputs: ({ shapes }) => ({ value: union(...Object.values(shapes)) }),
         execute: ({ inputs: { a, b, c } }) => ({ value: a ?? b ?? c })"),
 ];
+
+pub fn wire([from, output, to, input]: [&str; 4]) -> Connection {
+    let [from, to] = [(from, output), (to, input)].map(|(node, port)| Endpoint {
+        node: node.into(),
+        port: port.into(),
+    });
+    Connection::new(from, to)
+}
+
+pub fn cable(from: &str, to: &str) -> Connection {
+    let [from, to] = [from, to].map(|end| end.trim().rsplit_once(['.', ':']).unwrap());
+    wire([from.0, from.1, to.0, to.1])
+}
+
+pub fn wired(nodes: Value, wires: impl IntoIterator<Item = Connection>) -> Graph {
+    let mut graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
+    graph.connections.extend(wires);
+    graph
+}
 
 pub fn face(frame: &PreviewFrame, id: &str) -> Value {
     fn rooted(value: &mut Value, frame: &PreviewFrame) {

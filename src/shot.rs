@@ -1,5 +1,4 @@
 pub mod demos;
-mod parts;
 mod scene;
 mod sheet;
 
@@ -49,7 +48,7 @@ const TURN: usize = 40;
 struct Options {
     nodes: Vec<String>,
     states: Vec<String>,
-    custom: Option<scene::State>,
+    custom: Option<gemma::Item>,
     at: Option<f64>,
     zoom: Option<f32>,
     out: Option<PathBuf>,
@@ -91,13 +90,12 @@ impl Options {
                 "--set" => {
                     let (key, value) = pair(&name, &value()?)?;
                     let custom = options.custom.get_or_insert_default();
-                    custom.config.insert(key, value);
+                    custom.settings.get_or_insert_default().insert(key, value);
                 }
                 "--input" => {
                     let (key, value) = pair(&name, &value()?)?;
                     let custom = options.custom.get_or_insert_default();
-                    let value = serde_json::from_value(value).map_err(|e| e.to_string())?;
-                    custom.inputs.insert(key, value);
+                    scene::given(custom, key, value)?;
                 }
                 "--at" => {
                     let at: f64 = number(&name, &value()?)?;
@@ -448,9 +446,10 @@ mod tests {
         assert_eq!(options.nodes, ["trig"]);
         assert_eq!((options.zoom, options.at), (Some(3.), Some(1.5)));
         let custom = options.custom.unwrap();
-        assert_eq!(custom.config["unit"], json!("Degrees"));
-        assert_eq!(custom.config["copies"], json!(3));
-        assert_eq!(custom.inputs.len(), 1);
+        let settings = custom.settings.unwrap();
+        assert_eq!(settings["unit"], json!("Degrees"));
+        assert_eq!(settings["copies"], json!(3));
+        assert_eq!(custom.inputs["value"].as_deref(), Some("source1.color"));
     }
 
     #[test]

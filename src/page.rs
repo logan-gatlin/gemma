@@ -794,7 +794,7 @@ mod tests {
             "export default { outputs: 5 ",
         )
         .unwrap();
-        let cards = r#"{"graph":{"nodes":[{"id":"a","kind":"dot"},{"id":"b","kind":"broken"}]}}"#;
+        let cards = r#"{"nodes":{"a":{"kind":"dot"},"b":{"kind":"broken"}}}"#;
         fs::write(project.join("workspace.json"), cards).unwrap();
         let (words, out) = ([project.display().to_string()], home.path().join("page"));
         let export = |replace| export(&words, &out, &Wish::default(), replace);

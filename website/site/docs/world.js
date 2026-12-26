@@ -6,24 +6,25 @@ import { fresh } from "./code.js";
 import { arranged, cabled, frame, landing, NARROW, nested, stacked } from "./floor.js";
 import { mapped } from "./json.js";
 import { groupOf } from "./engine/desk.js";
+import { folded, named, opened, written } from "./engine/sheet.js";
 import { call } from "./live.js";
 import { Pane, saved, slim, still, thumb } from "./pane.js";
 import { running } from "./runs.js";
 import { zip } from "./zip.js";
 
 const MAP = "workspace.json", clamp = (n, low, high) => Math.max(low, Math.min(high, n));
-const written = value => JSON.stringify(value, null, 2) + "\n";
 const projected = shelf => {
   let read;
   try { read = mapped(shelf[MAP]); } catch (error) { throw Object.assign(error, { file: MAP }); }
-  const { graph: { nodes = [], connections = [], groups = [], channels = [] } = {}, layout: { positions } = {} } = read.value;
-  return { positions, project: { nodes: nodes.map(({ id, kind, config }) => ({ id, kind, config: config ?? {} })), cables: connections, groups, channels, files: running(shelf) } };
+  const { positions, ...project } = opened(read.value);
+  return { positions, project: { ...project, files: running(shelf) } };
 };
 const kept = (title, files) => {
   const name = title.replace(/\s+/g, "-");
   saved(name + ".zip", zip(Object.fromEntries(Object.entries(files).map(([file, text]) => [`${name}/${file}`, text]))));
 };
 const same = (a, b) => a.node === b.node && a.port === b.port;
+const reached = (whole, path) => path.reduce((value, key) => value[key], whole);
 
 export class Floor extends Bench {
   stand() {
@@ -348,7 +349,8 @@ export class Floor extends Bench {
     if (place === home) return;
     this.origin ??= [0, 0];
     this.asked = { ...this.asked, [id]: place.map((n, way) => n + this.origin[way]) };
-    this.rewrite(({ layout }) => { (layout.positions ??= {})[id] = this.asked[id]; }, ["layout", "positions", id]);
+    const { path } = this.desk.node(id);
+    this.rewrite(whole => { reached(whole, path).at = this.asked[id]; }, () => [...path, "at"]);
   }
 
   rewrite(change, path) {
@@ -358,7 +360,7 @@ export class Floor extends Bench {
     change(read.value);
     this.shelf[MAP] = written(read.value);
     this.written();
-    const { span } = mapped(this.shelf[MAP]), found = path && span(...path);
+    const { span } = mapped(this.shelf[MAP]), found = path && span(...path());
     if (found) {
       this.lit(MAP, found);
       this.panes.get(MAP)?.seen(found.from, found.to, false);
@@ -367,9 +369,9 @@ export class Floor extends Bench {
 
   async set(id, changed) {
     if (!await super.set(id, changed)) return;
-    const { config } = this.desk.node(id), at = this.desk.ids.indexOf(id);
+    const { config, path } = this.desk.node(id);
     if (!this.example.shelf) (this.kept ??= {})[id] = { ...config };
-    this.rewrite(({ graph }) => { graph.nodes[at].config = config; }, ["graph", "nodes", at, "config", Object.keys(changed)[0]]);
+    this.rewrite(whole => { reached(whole, path).settings = config; }, () => [...path, "settings", Object.keys(changed)[0]]);
   }
 
   written() {
@@ -421,6 +423,11 @@ export class Floor extends Bench {
     for (const cable of this.svg.querySelectorAll(".on")) cable.classList.remove("on");
   }
 
+  pathOf({ to: { node, port } }) {
+    const [id, leaving] = node.split("/"), { path } = this.desk.node(id) ?? this.groups.find(group => group.id === id);
+    return [...path, leaving ? "outputs" : "inputs", port];
+  }
+
   linked() {
     const map = () => { try { return mapped(this.shelf[MAP]); } catch { return null; } };
     const show = (read, ...path) => {
@@ -435,15 +442,15 @@ export class Floor extends Bench {
       this.quiet();
       if (cable) {
         cable.classList.add("on");
-        return show(read, "graph", "connections", +cable.dataset.cable);
+        return show(read, ...this.pathOf(this.desk.cables[+cable.dataset.cable]));
       }
       if (!spot || !this.desk) return;
-      if (spot.matches(".frame")) return show(read, "graph", "groups", this.groups.findIndex(({ id }) => id === spot.dataset.id));
-      const { id } = spot.dataset, at = this.desk.ids.indexOf(id), { kind } = this.desk.node(id), part = target.closest("[data-at], [data-path]"), [own] = boundTo(part?.$part ?? {});
-      const port = target.closest(".jack")?.dataset, joined = port ? this.desk.cables.findIndex(({ from, to }) => same(port.side === "input" ? to : from, { node: id, port: port.port })) : -1;
-      if (joined >= 0) show(read, "graph", "connections", joined);
-      else if (own && read?.span("graph", "nodes", at, "config", own)) show(read, "graph", "nodes", at, "config", own);
-      else show(read, "graph", "nodes", at);
+      if (spot.matches(".frame")) return show(read, ...this.groups.find(({ id }) => id === spot.dataset.id).path);
+      const { id } = spot.dataset, { kind, path } = this.desk.node(id), part = target.closest("[data-at], [data-path]"), [own] = boundTo(part?.$part ?? {});
+      const port = target.closest(".jack")?.dataset, joined = port && this.desk.cables.find(({ from, to }) => same(port.side === "input" ? to : from, { node: id, port: port.port }));
+      if (joined) show(read, ...this.pathOf(joined));
+      else if (own && read?.span(...path, "settings", own)) show(read, ...path, "settings", own);
+      else show(read, ...path);
       const pane = this.panes.get(`nodes/${kind}.js`);
       if (!pane) return;
       pane.glass.classList.add("on");
@@ -463,25 +470,18 @@ export class Floor extends Bench {
       if (line === was) return;
       was = line;
       this.quiet();
-      const read = line && map(), path = read?.at(line) ?? [], [part, list, at] = path, { nodes = [], connections = [] } = read?.value.graph ?? {};
+      const read = line && map(), path = read?.at(line) ?? [];
+      let deep = 0;
+      while (path[deep] === "nodes" && deep + 1 < path.length) deep += 2;
+      if (!deep || !this.desk) return;
+      const id = path[deep - 1], [part, key] = path.slice(deep), group = this.groups.find(group => group.id === id);
       const card = id => this.cards.get(id)?.dom, jack = ({ node, port }, side) => card(node)?.querySelector(`.jack[data-port="${CSS.escape(port)}"][data-side="${side}"]`);
-      if (part === "graph" && list === "nodes" && at !== undefined) {
-        const { id } = nodes[at], setting = path[3] === "config" && path[4], shown = setting && [...card(id)?.querySelectorAll(".part") ?? []].find(({ $part }) => boundTo($part).includes(setting));
-        this.haloed([shown || card(id)].filter(Boolean));
-        this.lit(MAP, read.span(...path.slice(0, setting ? 5 : 3)));
-      } else if (part === "graph" && list === "groups" && at !== undefined) {
-        this.haloed([this.frames.get(this.groups[at]?.id)].filter(Boolean));
-        this.lit(MAP, read.span("graph", "groups", at));
-      } else if (part === "graph" && list === "connections" && at !== undefined) {
-        const { from, to } = connections[at];
-        this.svg.querySelector(`[data-cable="${at}"]`)?.classList.add("on");
-        this.haloed([jack(from, "output"), jack(to, "input")].filter(Boolean));
-        this.lit(MAP, read.span("graph", "connections", at));
-      } else if (part === "layout" && at !== undefined) {
-        const id = list === "order" ? read.value.layout.order[at] : at;
-        this.haloed([card(id)].filter(Boolean));
-        this.lit(MAP, read.span("layout", list, at));
-      }
+      const plugs = part === "inputs" || part === "outputs", to = part === "outputs" ? id + "/out" : id;
+      const cables = this.desk.cables.flatMap((cable, at) => plugs && cable.to.node === to && (key ?? cable.to.port) === cable.to.port ? [{ ...cable, at }] : []);
+      const shown = part === "settings" && key && [...card(id)?.querySelectorAll(".part") ?? []].find(({ $part }) => boundTo($part).includes(key));
+      for (const { at } of cables) this.svg.querySelector(`[data-cable="${at}"]`)?.classList.add("on");
+      this.haloed((cables.length ? cables.flatMap(({ from, to }) => [jack(from, "output"), jack(to, "input")]) : [shown || (group ? this.frames.get(id) : card(id))]).filter(Boolean));
+      this.lit(MAP, read.span(...path.slice(0, part ? deep + (key === undefined ? 1 : 2) : deep)));
     };
     pane.scroller.addEventListener("pointermove", event => { if (event.pointerType !== "touch" && !event.buttons) point(event); });
     pane.scroller.addEventListener("click", event => { if (thumb.matches) point(event); });
@@ -564,8 +564,10 @@ export class Floor extends Bench {
       this.say(jack, why);
     } else if (cables.length !== old.length || joined) {
       this.cables = cables;
-      const at = joined ? cables.indexOf(joined) : -1;
-      this.rewrite(({ graph }) => { graph.connections = cables; }, joined && ["graph", "connections", at]);
+      this.rewrite(whole => {
+        for (const cable of old) if (!cables.includes(cable)) delete reached(whole, this.pathOf(cable).slice(0, -1))[cable.to.port];
+        if (joined) (reached(whole, desk.node(joined.to.node).path).inputs ??= {})[joined.to.port] = named(joined);
+      }, joined && (() => this.pathOf(joined)));
     }
     this.dirty = desk.whole = desk.laid = true;
   }
@@ -573,13 +575,13 @@ export class Floor extends Bench {
   taken() {
     const { example } = this;
     kept(example.title, example.shelf ? this.shelf : {
-      [MAP]: written({ graph: { nodes: this.desk.nodes.map(({ id, kind, config }) => ({ id, kind, config })), connections: this.desk.cables }, layout: { positions: this.sets.far, order: this.desk.ids } }),
+      [MAP]: written(folded({ nodes: this.desk.nodes.map(node => ({ ...node, at: this.sets.far[node.id] })), cables: this.desk.cables })),
       ...Object.fromEntries(Object.entries(example.files).map(([file, text]) => ["nodes/" + file, text])),
     });
   }
 }
 
-const LARGEST = 1.15, PANEL = "layout.panel";
+const LARGEST = 1.15, PANEL = "panel";
 export class PanelFloor extends Bench {
   stand() {
     const { root } = this;
@@ -686,13 +688,13 @@ export class PanelFloor extends Bench {
       pane.light(new Set(Array.from({ length: to - from + 1 }, (_, i) => from + i)));
       return [from, to];
     };
-    const places = value => (value.zones ?? []).flatMap(({ controls = [] }, zone) => controls.map((_, i) => ["zones", zone, "controls", i]));
+    const places = value => value.flatMap(({ controls = {} }, zone) => Object.keys(controls).map(name => [zone, "controls", name]));
     const over = ({ target, pointerType, type }) => {
       if (pointerType === "touch" && type === "pointerover" || fit.classList.contains("held")) return;
       const piece = target.closest(".piece"), zone = target.closest(".zone"), told = read();
       quiet();
       if (!told || !piece && !zone) return;
-      const seen = lit(told, piece ? places(told.value)[piece.dataset.piece] ?? [] : ["zones", +zone.dataset.zone, "name"]);
+      const seen = lit(told, piece ? places(told.value)[piece.dataset.piece] ?? [] : [+zone.dataset.zone, "name"]);
       if (seen) pane.seen(...seen);
     };
     fit.addEventListener("pointerover", over);
@@ -704,11 +706,11 @@ export class PanelFloor extends Bench {
       if (line === was) return;
       was = line;
       quiet();
-      const told = line && read(), path = told?.at(line) ?? [], [part, zone, list, at] = path;
-      if (part !== "zones" || zone === undefined) return;
-      const one = list === "controls" && at !== undefined, own = places(told.value).flatMap(([, own, , i], place) => own === zone && (!one || i === at) ? [place] : []);
-      this.haloed([...one || list === "controls" ? [] : fit.querySelectorAll(`.zone[data-zone="${zone}"]`), ...list === "name" || list === "titles" ? [] : own.map(place => this.pieces[place]).filter(Boolean)]);
-      lit(told, path.slice(0, one ? 4 : list ? 3 : 2));
+      const told = line && read(), path = told?.at(line) ?? [], [zone, list, at] = path;
+      if (zone === undefined) return;
+      const one = list === "controls" && at !== undefined, own = places(told.value).flatMap(([own, , name], place) => own === zone && (!one || name === at) ? [place] : []);
+      this.haloed([...one || list === "controls" ? [] : fit.querySelectorAll(`.zone[data-zone="${zone}"]`), ...list === "name" || list === "title" ? [] : own.map(place => this.pieces[place]).filter(Boolean)]);
+      lit(told, path.slice(0, one ? 3 : list ? 2 : 1));
     };
     pane.scroller.addEventListener("pointermove", event => { if (event.pointerType !== "touch" && !event.buttons) point(event); });
     pane.scroller.addEventListener("click", event => { if (thumb.matches) point(event); });
@@ -717,8 +719,8 @@ export class PanelFloor extends Bench {
 
   taken() {
     const { shelf, title } = this.example, { value } = mapped(shelf[MAP]);
-    for (const node of value.graph.nodes) node.config = this.desk?.node(node.id)?.config ?? node.config;
-    try { value.layout.panel = mapped(this.code).value; } catch {}
+    for (const { path, config } of this.desk?.nodes ?? []) if (Object.keys(config).length) reached(value, path).settings = config;
+    try { value.panel = mapped(this.code).value; } catch {}
     kept(title, { ...shelf, [MAP]: written(value) });
   }
 }

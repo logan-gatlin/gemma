@@ -278,7 +278,6 @@ impl Application {
         self
     }
 
-    /// Replaces the text system of the platform.
     pub fn with_text_system(self, text_system: Arc<dyn crate::PlatformTextSystem>) -> Self {
         self.0.borrow_mut().text_system = Arc::new(TextSystem::new(text_system));
         self

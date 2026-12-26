@@ -1,223 +1,167 @@
 {
-  "show": {
-    "node": "@scope",
-    "inputs": {
-      "left": {
-        "node": "waveform",
-        "port": "left",
-        "config": {"duration": 0.02, "count": 90},
-        "inputs": {
-          "sound": {
-            "node": "sound-mix",
-            "port": "sound",
-            "inputs": {
-              "sound0": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}},
-                  "b": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Add"},
-                    "inputs": {
-                      "a": 0.5,
-                      "b": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Multiply"},
-                        "inputs": {
-                          "a": {
-                            "node": "trig",
-                            "port": "result",
-                            "config": {"op": "Sin"},
-                            "inputs": {
-                              "angle": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Add"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Multiply"},
-                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180.0}
-                                  },
-                                  "b": 0
-                                }
-                              }
-                            }
-                          },
-                          "b": 0.4
-                        }
-                      }
-                    }
-                  }
-                }
-              },
-              "sound1": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 200, "wave": "Sine"}},
-                  "b": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Add"},
-                    "inputs": {
-                      "a": 0.5,
-                      "b": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Multiply"},
-                        "inputs": {
-                          "a": {
-                            "node": "trig",
-                            "port": "result",
-                            "config": {"op": "Sin"},
-                            "inputs": {
-                              "angle": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Add"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Multiply"},
-                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 360}
-                                  },
-                                  "b": 120
-                                }
-                              }
-                            }
-                          },
-                          "b": 0.4
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
-      },
-      "right": {
-        "node": "waveform",
-        "port": "left",
-        "config": {"duration": 0.02, "count": 90},
-        "inputs": {
-          "sound": {
-            "node": "sound-mix",
-            "port": "sound",
-            "inputs": {
-              "sound0": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 100, "wave": "Sine"}},
-                  "b": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Add"},
-                    "inputs": {
-                      "a": 0.5,
-                      "b": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Multiply"},
-                        "inputs": {
-                          "a": {
-                            "node": "trig",
-                            "port": "result",
-                            "config": {"op": "Sin"},
-                            "inputs": {
-                              "angle": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Add"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Multiply"},
-                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 180.0}
-                                  },
-                                  "b": 180
-                                }
-                              }
-                            }
-                          },
-                          "b": 0.4
-                        }
-                      }
-                    }
-                  }
-                }
-              },
-              "sound1": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "tone", "port": "sound", "config": {"frequency": 300, "wave": "Sine"}},
-                  "b": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Multiply"},
-                    "inputs": {
-                      "a": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Add"},
-                        "inputs": {
-                          "a": 0.5,
-                          "b": {
-                            "node": "math",
-                            "port": "result",
-                            "config": {"op": "Multiply"},
-                            "inputs": {
-                              "a": {
-                                "node": "trig",
-                                "port": "result",
-                                "config": {"op": "Sin"},
-                                "inputs": {
-                                  "angle": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Add"},
-                                    "inputs": {
-                                      "a": {
-                                        "node": "math",
-                                        "port": "result",
-                                        "config": {"op": "Multiply"},
-                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 360}
-                                      },
-                                      "b": 300
-                                    }
-                                  }
-                                }
-                              },
-                              "b": 0.4
-                            }
-                          }
-                        }
-                      },
-                      "b": 0.6
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "scope",
+  "film": { "from": 2, "seconds": 2 },
+  "nodes": {
+    "scope": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "left": "waveform.left", "right": "waveform-2.left" },
+      "settings": {
+        "source": "name Scope;\ninput left: array<f32>;\ninput right: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  let screen = box(p, vec2f(50, 50), vec2f(970, 630), 60);\n  c = over(c, ink, screen);\n  c = over(c, navy, max(min(abs(fract((p.x - 50) / 115) - 0.5) * 115 - 55, 0) * -1 - 1.5, screen));\n  c = over(c, navy, max(57.5 - abs(fract((p.x - 50) / 115) - 0.5) * 115 - 2, screen));\n  c = over(c, navy, max(58 - abs(fract((p.y - 50) / 116) - 0.5) * 116 - 2, screen));\n  let step = 920 / f32(leftCount - 1);\n  let i = i32((p.x - 50) / step);\n  var one = 1e6;\n  var two = 1e6;\n  for (var k = max(i - 5, 0); k <= min(i + 5, leftCount - 2); k++) {\n    let x = 50 + f32(k) * step;\n    one = min(one, pill(p, vec2f(x, 340 - 330 * left[k]), vec2f(x + step, 340 - 330 * left[k + 1]), 11));\n    two = min(two, pill(p, vec2f(x, 340 - 330 * right[k]), vec2f(x + step, 340 - 330 * right[k + 1]), 8));\n  }\n  c = over(c, blue, max(two, screen));\n  c = over(c, yellow, max(one, screen));\n  return toLight(vec4f(c, 1));\n}\n\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 2,
-  "seconds": 2
+    },
+    "waveform": {
+      "kind": "waveform",
+      "inputs": { "sound": "sound-mix.sound" },
+      "settings": { "duration": 0.02, "count": 90 }
+    },
+    "sound-mix": {
+      "kind": "sound-mix",
+      "inputs": { "sound0": "math.result", "sound1": "math-6.result" }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone.sound", "b": "math-2.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "tone": { "kind": "tone", "settings": { "frequency": 100, "wave": "Sine" } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a.value", "b": "math-3.result" },
+      "settings": { "op": "Add" }
+    },
+    "a": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-3.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-4.result" },
+      "settings": { "op": "Sin" }
+    },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-5.result", "b": "b-2.value" },
+      "settings": { "op": "Add" }
+    },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 180.0 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "math-6": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone-2.sound", "b": "math-7.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "tone-2": { "kind": "tone", "settings": { "frequency": 200, "wave": "Sine" } },
+    "math-7": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-2.value", "b": "math-8.result" },
+      "settings": { "op": "Add" }
+    },
+    "a-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "math-8": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-2.result", "b": "b-6.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-2": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-9.result" },
+      "settings": { "op": "Sin" }
+    },
+    "math-9": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-10.result", "b": "b-5.value" },
+      "settings": { "op": "Add" }
+    },
+    "math-10": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b-4.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 360 } },
+    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
+    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "waveform-2": {
+      "kind": "waveform",
+      "inputs": { "sound": "sound-mix-2.sound" },
+      "settings": { "duration": 0.02, "count": 90 }
+    },
+    "sound-mix-2": {
+      "kind": "sound-mix",
+      "inputs": { "sound0": "math-11.result", "sound1": "math-15.result" }
+    },
+    "math-11": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone.sound", "b": "math-12.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-12": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-3.value", "b": "math-13.result" },
+      "settings": { "op": "Add" }
+    },
+    "a-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "math-13": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-3.result", "b": "b-8.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-3": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-14.result" },
+      "settings": { "op": "Sin" }
+    },
+    "math-14": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-5.result", "b": "b-7.value" },
+      "settings": { "op": "Add" }
+    },
+    "b-7": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
+    "b-8": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "math-15": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone-3.sound", "b": "math-16.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "tone-3": { "kind": "tone", "settings": { "frequency": 300, "wave": "Sine" } },
+    "math-16": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-17.result", "b": "b-11.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-17": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a-4.value", "b": "math-18.result" },
+      "settings": { "op": "Add" }
+    },
+    "a-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "math-18": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-4.result", "b": "b-10.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-4": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-19.result" },
+      "settings": { "op": "Sin" }
+    },
+    "math-19": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-10.result", "b": "b-9.value" },
+      "settings": { "op": "Add" }
+    },
+    "b-9": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
+    "b-10": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "b-11": { "kind": "@gemma/basics#number", "settings": { "value": 0.6 } }
+  }
 }

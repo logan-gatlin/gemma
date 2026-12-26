@@ -1,8 +1,26 @@
 {
-  "show": {
-    "node": "warp",
-    "port": "image",
-    "config": {"amount": [150, 150], "edges": "Mirrored"},
-    "inputs": {"image": {"node": "@bands"}, "map": {"node": "@swirls"}}
+  "main": "warp",
+  "nodes": {
+    "warp": {
+      "kind": "warp",
+      "inputs": { "image": "bands.image", "map": "swirls.image" },
+      "settings": { "amount": [150, 150], "edges": "Mirrored" }
+    },
+    "bands": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Bands;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let tones = array<vec3f, 5>(coral, cream, deep, yellow, pale);\n  let y = p.y / 62;\n  var c = tones[(i32(floor(y)) + 10) % 5];\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "swirls": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Swirls;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at) / 170;\n  let a = p + 0.9 * vec2f(sin(p.y * 1.3 + 1), cos(p.x * 1.1));\n  let push = 0.5 + 0.5 * vec2f(sin(a.y * 1.4 + a.x), sin(a.x * 1.7 - 0.6 * a.y));\n  return toLight(vec4f(push, 0, 1));\n}\n\nvar<private> soft: f32;\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    }
   }
 }

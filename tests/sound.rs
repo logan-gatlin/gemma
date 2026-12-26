@@ -1,4 +1,4 @@
-use crate::common::node_path;
+use crate::common::{cable, node_path, wired};
 use gemma::{
     Endpoint, Engine, Graph, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
@@ -121,22 +121,12 @@ struct Lab {
 }
 
 fn graph(nodes: Value, wires: &[&str]) -> Graph {
-    let end = |text: &str| {
-        let (node, port) = text.split_once('.').unwrap();
-        json!({"node": node, "port": port})
-    };
     let nodes = nodes.as_object().unwrap().iter().map(|(id, node)| {
         let config = node.get(1).cloned().unwrap_or(json!({}));
-        json!({"id": id, "kind": node[0], "config": config})
+        (id.clone(), json!({"kind": node[0], "settings": config}))
     });
-    let nodes: Vec<_> = nodes.collect();
-    let wires = wires.iter().map(|wire| {
-        let (from, to) = wire.split_once(" > ").unwrap();
-        json!({"from": end(from), "to": end(to)})
-    });
-    let wires: Vec<_> = wires.collect();
-    serde_json::from_value(json!({"simulation_hz": 120, "nodes": nodes, "connections": wires}))
-        .unwrap()
+    let wires = wires.iter().map(|wire| wire.split_once(" > ").unwrap());
+    wired(nodes.collect(), wires.map(|(from, to)| cable(from, to)))
 }
 
 fn engine(folder: &Path) -> Engine {

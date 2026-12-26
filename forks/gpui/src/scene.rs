@@ -428,7 +428,6 @@ impl Scene {
         self.paint_operations.push(PaintOperation::OnLayer(layer));
     }
 
-    /// Inserts sprites above all that was painted within `content_mask`.
     pub(crate) fn insert_layer_of_sprites(
         &mut self,
         sprites: Vec<MonochromeSprite>,
@@ -1452,8 +1451,6 @@ pub struct PathPaint {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Background,
-    /// How far the path's tiles and curves are moved from where they were binned, after they
-    /// grew by `growth`.
     pub offset: Point<f32>,
     pub even_odd: PaddedBool32,
     pub growth: f32,
@@ -1553,13 +1550,10 @@ impl PaintedPath {
         self.tiles.curves().len()
     }
 
-    /// Whether `edition` holds the path's curves.
     pub fn is_put(&self, edition: u64) -> bool {
         self.tiles.place.get().0 == edition
     }
 
-    /// Adds the path's curves unless they are in `edition`, which already holds
-    /// `start` curves.
     pub fn put_curves(&self, edition: u64, start: usize, curves: &mut Vec<PathCurve>) {
         if !self.is_put(edition) {
             let place = (start + curves.len()) as u32;

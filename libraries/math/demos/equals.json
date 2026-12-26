@@ -1,22 +1,51 @@
 {
-  "parts": {
-    "one": {"node": "list", "inputs": {"in0": 0, "in1": 1, "in2": 2, "in3": 0, "in4": 1}},
-    "two": {"node": "list", "inputs": {"in0": 1, "in1": 1, "in2": 0, "in3": 0, "in4": 2}}
-  },
-  "show": {
-    "node": "@matches",
-    "inputs": {
-      "one": {"node": "@one"},
-      "two": {"node": "@two"},
-      "same": {
-        "node": "switch",
-        "port": "selected",
-        "inputs": {
-          "index": {"node": "equals", "port": "result", "inputs": {"a": {"node": "@one"}, "b": {"node": "@two"}}},
-          "case0": 0,
-          "case1": 1
-        }
+  "main": "matches",
+  "nodes": {
+    "matches": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "one": "one.value", "same": "switch.selected", "two": "two.value" },
+      "settings": {
+        "source": "name Matches;\ninput one: array<f32>;\ninput two: array<f32>;\ninput same: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let wide = 1020 / f32(oneCount);\n  let i = min(i32(p.x / wide), oneCount - 1);\n  let x = (f32(i) + 0.5) * wide;\n  let yes = same[i] > 0.5;\n  var c = navy;\n  if (yes) { c = over(c, yellow, box(p, vec2f(x - 0.44 * wide, 40), vec2f(x + 0.44 * wide, 640), 40)); }\n  c = over(c, select(blue, coral, yes), shape(p, vec2f(x, 190), 58, i32(one[i])));\n  c = over(c, select(blue, coral, yes), shape(p, vec2f(x, 490), 58, i32(two[i])));\n  if (yes) { c = over(c, navy, min(box(p, vec2f(x - 34, 318), vec2f(x + 34, 332), 0), box(p, vec2f(x - 34, 346), vec2f(x + 34, 360), 0))); }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn tree(p: vec2f, foot: vec2f, tall: f32) -> f32 {\n  let q = (p - foot) / tall;\n  let far = min(min(wedge(q, vec2f(0, -1), vec2f(0.2, -0.58), vec2f(-0.2, -0.58)), wedge(q, vec2f(0, -0.78), vec2f(0.27, -0.3), vec2f(-0.27, -0.3))),\n    wedge(q, vec2f(0, -0.54), vec2f(0.34, 0.02), vec2f(-0.34, 0.02)));\n  return far * tall;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn square(p: vec2f, at: vec2f, half: f32) -> f32 { return box(p, at - half, at + half, 0.25 * half); }\nfn shape(p: vec2f, at: vec2f, r: f32, kind: i32) -> f32 {\n  if (kind == 1) { return square(p, at, 0.88 * r); }\n  if (kind == 2) { return tree(p, at + vec2f(0, 1.5 * r), 3 * r); }\n  return ball(p, at, r);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
+    },
+    "one": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "two": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number-6.value",
+        "in1": "number-7.value",
+        "in2": "number-8.value",
+        "in3": "number-9.value",
+        "in4": "number-10.value"
+      }
+    },
+    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-9": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "switch": {
+      "kind": "@gemma/signals#switch",
+      "inputs": { "case0": "number-11.value", "case1": "number-12.value", "index": "equals.result" }
+    },
+    "equals": { "kind": "equals", "inputs": { "a": "one.value", "b": "two.value" } },
+    "number-11": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
   }
 }

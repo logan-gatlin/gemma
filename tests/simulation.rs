@@ -1,6 +1,6 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use crate::shown::look;
-use gemma::{Engine, Error, Graph, GraphError, Shape};
+use gemma::{Engine, Error, Graph, GraphError, Node, Shape};
 use serde_json::{Value, json};
 
 async fn library(kinds: &[&str]) -> Engine {
@@ -12,16 +12,13 @@ async fn library(kinds: &[&str]) -> Engine {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let connections: Vec<_> = wires
+    let wires = wires
         .iter()
-        .map(|(a, out, b, input)| {
-            json!({
-                "from":{"node":a,"port":out}, "to":{"node":b,"port":input}
-            })
-        })
-        .collect();
-    serde_json::from_value(json!({"simulation_hz":1000,"nodes":nodes,"connections":connections}))
-        .unwrap()
+        .map(|&(a, out, b, input)| wire([a, out, b, input]));
+    Graph {
+        ticks: 1000,
+        ..wired(nodes, wires)
+    }
 }
 
 #[tokio::test]
@@ -56,7 +53,7 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
         .unwrap();
     for (kind, recursive) in [("wrap", true), ("format", false)] {
         let mut g = graph(
-            json!([{"id":"a","kind":kind},{"id":"b","kind":"delay"}]),
+            json!({"a":{"kind":kind},"b":{"kind":"delay"}}),
             &[("a", "y", "b", "value"), ("b", "value", "a", "x")],
         );
         for _ in 0..2 {
@@ -69,7 +66,7 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
         }
     }
     let growing = graph(
-        json!([{"id":"grow","kind":"grow"},{"id":"d","kind":"delay"}]),
+        json!({"grow":{"kind":"grow"},"d":{"kind":"delay"}}),
         &[("grow", "list", "d", "value"), ("d", "value", "grow", "n")],
     );
     assert_eq!(
@@ -77,10 +74,12 @@ async fn feedback_requires_a_finite_shape_and_checks_the_return_connection() {
         json!({"length":"*","items":"number"})
     );
     let choice = graph(
-        json!([
-            {"id":"a","kind":"first"},{"id":"d","kind":"delay"},
-            {"id":"x","kind":"fixed"},{"id":"y","kind":"fixed","config":{"value":true}}
-        ]),
+        json!({
+            "a":{"kind":"first"},
+            "d":{"kind":"delay"},
+            "x":{"kind":"fixed"},
+            "y":{"kind":"fixed","settings":{"value":true}}
+        }),
         &[
             ("x", "value", "a", "a"),
             ("y", "value", "a", "b"),
@@ -113,8 +112,7 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
         engine.register(kind, source).await.unwrap();
     }
     let mut g = graph(
-        json!([{"id":"limit","kind":"limit"},
-            {"id":"last","kind":"last"}, {"id":"ticks","kind":"ticks"}]),
+        json!({"limit":{"kind":"limit"},"last":{"kind":"last"},"ticks":{"kind":"ticks"}}),
         &[
             ("limit", "y", "limit", "x"),
             ("limit", "y", "last", "x"),
@@ -157,7 +155,7 @@ async fn a_node_that_waits_for_an_input_rests_by_itself() {
     ] {
         engine.register(kind, source).await.unwrap();
     }
-    let mut live = engine.live(&graph(json!([]), &[])).unwrap();
+    let mut live = engine.live(&graph(json!({}), &[])).unwrap();
     let gaps = [("gaps", "list", "n", "x")];
     for (list, wires, counts, rests) in [
         (json!([]), &[][..], false, true),
@@ -165,7 +163,10 @@ async fn a_node_that_waits_for_an_input_rests_by_itself() {
         (json!([null, null]), &gaps, false, true),
         (json!([null, 1]), &gaps, false, false),
     ] {
-        let nodes = json!([{"id":"gaps","kind":"gaps","config":{"list":list}}, {"id":"n","kind":"waits","config":{"counts":counts}}]);
+        let nodes = json!({
+            "gaps":{"kind":"gaps","settings":{"list":list}},
+            "n":{"kind":"waits","settings":{"counts":counts}}
+        });
         live.update(&graph(nodes, wires)).unwrap();
         let next = (0..4).map(|_| live.step().unwrap().next).last().unwrap();
         assert_eq!(next.is_none(), rests, "{list} {counts}");
@@ -198,8 +199,12 @@ async fn simultaneous_transitions_never_leak_glitches_to_other_nodes() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"a","kind":"edge"},{"id":"b","kind":"edge","config":{"high":false}},
-        {"id":"and","kind":"both"},{"id":"sink","kind":"trap"}]),
+        json!({
+            "a":{"kind":"edge"},
+            "b":{"kind":"edge","settings":{"high":false}},
+            "and":{"kind":"both"},
+            "sink":{"kind":"trap"}
+        }),
         &[
             ("a", "v", "and", "a"),
             ("b", "v", "and", "b"),
@@ -224,12 +229,12 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
        inputs:{n:number()},outputs:{v:number()},execute:({inputs})=>({v:inputs.n===null?null:inputs.n+1})
     }"#).await.unwrap();
     let mut g = graph(
-        json!([
-            {"id":"seed","kind":"fixed","config":{"value":10}},
-            {"id":"initial","kind":"first"},
-            {"id":"plus","kind":"plus"},
-            {"id":"delay","kind":"delay","config":{"delay":0.009}}
-        ]),
+        json!({
+            "seed":{"kind":"fixed","settings":{"value":10}},
+            "initial":{"kind":"first"},
+            "plus":{"kind":"plus"},
+            "delay":{"kind":"delay","settings":{"delay":0.009}}
+        }),
         &[
             ("seed", "value", "initial", "b"),
             ("delay", "value", "initial", "a"),
@@ -267,7 +272,7 @@ async fn advancing_and_rewinding_a_timed_feedback_loop_preserves_every_update() 
 async fn an_alarm_rings_until_it_starts_again_or_is_reset() {
     let engine = library(&["alarm"]).await;
     let config = json!({"duration":0.005,"startPressed":true});
-    let mut g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
+    let mut g = graph(json!({"a":{"kind":"alarm","settings":config}}), &[]);
     let mut live = engine.live(&g).unwrap();
     let mut rings = |g: &Graph, at| {
         live.update(g).unwrap();
@@ -299,7 +304,7 @@ async fn an_alarm_rings_until_it_starts_again_or_is_reset() {
 async fn an_alarm_that_was_due_in_a_leap_rings_once() {
     let engine = library(&["alarm"]).await;
     let config = json!({"duration":0.005,"startPressed":true});
-    let g = graph(json!([{"id":"a","kind":"alarm","config":config}]), &[]);
+    let g = graph(json!({"a":{"kind":"alarm","settings":config}}), &[]);
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(3), 10).unwrap();
     live.leap_to(ms(100)).unwrap();
@@ -326,9 +331,9 @@ async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
     }";
     engine.register("source", source).await.unwrap();
     engine.register("memory", memory).await.unwrap();
-    let late = |id: &str| json!({"id":id,"kind":"delay","config":{"delay":0.01}});
+    let late = json!({"kind":"delay","settings":{"delay":0.01}});
     let g = graph(
-        json!([{"id":"s","kind":"source"},{"id":"m","kind":"memory"},late("n"),late("pulse"),late("list")]),
+        json!({"s":{"kind":"source"},"m":{"kind":"memory"},"n":late,"pulse":late,"list":late}),
         &[
             ("s", "n", "n", "value"),
             ("s", "pulse", "pulse", "value"),
@@ -372,14 +377,7 @@ async fn a_large_chain_runs_with_a_flat_stack() {
     };
     let count = 10_000;
     for i in (0..count).rev() {
-        g.nodes.push(Node {
-            id: i.to_string(),
-            kind: "pass".into(),
-            name: None,
-            config: Default::default(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        });
+        g.nodes.push(Node::new(&i.to_string(), "pass"));
         if i > 0 {
             g.connections.push(Connection::new(port(i - 1), port(i)));
         }
@@ -395,12 +393,13 @@ async fn a_large_chain_runs_with_a_flat_stack() {
 async fn an_edit_and_a_delivery_are_read_on_the_same_tick() {
     let engine = library(&["fixed", "delay", "both", "tally"]).await;
     let mut g = graph(
-        json!([
-            {"id":"before","kind":"fixed","config":{"value":true}},
-            {"id":"after","kind":"fixed","config":{"value":true}},
-            {"id":"delayed","kind":"delay","config":{"delay":0.01}},
-            {"id":"and","kind":"both"}, {"id":"count","kind":"tally"}
-        ]),
+        json!({
+            "before":{"kind":"fixed","settings":{"value":true}},
+            "after":{"kind":"fixed","settings":{"value":true}},
+            "delayed":{"kind":"delay","settings":{"delay":0.01}},
+            "and":{"kind":"both"},
+            "count":{"kind":"tally"}
+        }),
         &[
             ("before", "value", "and", "a"),
             ("after", "value", "delayed", "value"),
@@ -426,13 +425,14 @@ async fn an_edit_and_a_delivery_are_read_on_the_same_tick() {
 async fn deliveries_of_two_delays_on_one_tick_arrive_together() {
     let mut engine = library(&["window", "delay", "both", "tally"]).await;
     let mut g = graph(
-        json!([
-            {"id":"a","kind":"window","config":{"start":0,"width":1}},
-            {"id":"b","kind":"window","config":{"start":0.002,"width":1}},
-            {"id":"left","kind":"delay","config":{"delay":0.002}},
-            {"id":"right","kind":"delay","config":{"delay":0.001}},
-            {"id":"and","kind":"both"}, {"id":"count","kind":"tally"}
-        ]),
+        json!({
+            "a":{"kind":"window","settings":{"start":0,"width":1}},
+            "b":{"kind":"window","settings":{"start":0.002,"width":1}},
+            "left":{"kind":"delay","settings":{"delay":0.002}},
+            "right":{"kind":"delay","settings":{"delay":0.001}},
+            "and":{"kind":"both"},
+            "count":{"kind":"tally"}
+        }),
         &[
             ("a", "value", "left", "value"),
             ("b", "value", "right", "value"),
@@ -455,8 +455,8 @@ async fn deliveries_of_two_delays_on_one_tick_arrive_together() {
 #[tokio::test]
 async fn batch_completion_respects_the_precision_of_the_simulation_clock() {
     let engine = library(&["now"]).await;
-    let mut g = graph(json!([{"id":"t","kind":"now"}]), &[]);
-    g.simulation_hz = 120;
+    let mut g = graph(json!({"t":{"kind":"now"}}), &[]);
+    g.ticks = 120;
     let mut live = engine.live(&g).unwrap();
     let target = Duration::from_secs_f64(2. / 120.);
     let first = live.advance_to(target, 2).unwrap();
@@ -496,8 +496,8 @@ async fn repeated_reads_and_failed_edits_do_not_shift_an_exact_tick() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!([{"id":"c","kind":"count"}]), &[]);
-    g.simulation_hz = 120;
+    let mut g = graph(json!({"c":{"kind":"count"}}), &[]);
+    g.ticks = 120;
     let mut live = engine.live(&g).unwrap();
     let tick = Duration::from_secs_f64(1. / 120.);
     let p = live.advance_to(Duration::ZERO, 10).unwrap();
@@ -555,18 +555,14 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([
-            {"id":"source","kind":"sequence"},
-            {"id":"wait","kind":"delay"},
-            {"id":"sink","kind":"observe"}
-        ]),
+        json!({"source":{"kind":"sequence"},"wait":{"kind":"delay"},"sink":{"kind":"observe"}}),
         &[
             ("source", "value", "wait", "value"),
             ("source", "wait", "wait", "delay"),
             ("wait", "value", "sink", "v"),
         ],
     );
-    g.simulation_hz = 1_000_000;
+    g.ticks = 1_000_000;
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(plan.run_at(ms(2)).unwrap()["sink"]["count"], 0);
     let error = plan.run_at(ms(7)).unwrap_err();
@@ -578,11 +574,11 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
 async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
     let engine = library(&["fixed", "delay", "tally"]).await;
     let mut g = graph(
-        json!([
-            {"id":"button","kind":"fixed","config":{"value":false}},
-            {"id":"wait","kind":"delay","config":{"delay":0.01}},
-            {"id":"count","kind":"tally"}
-        ]),
+        json!({
+            "button":{"kind":"fixed","settings":{"value":false}},
+            "wait":{"kind":"delay","settings":{"delay":0.01}},
+            "count":{"kind":"tally"}
+        }),
         &[
             ("button", "value", "wait", "value"),
             ("wait", "value", "count", "count"),
@@ -634,7 +630,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
         .unwrap();
     let count = 4096;
     let mut g = Graph {
-        simulation_hz: 1000,
+        ticks: 1000,
         ..Graph::default()
     };
     let port = |i: usize| Endpoint {
@@ -643,14 +639,7 @@ async fn a_long_feedback_path_learns_one_anchor_type_and_propagates_the_seed() {
     };
     for i in 0..count {
         let kind = if i == 0 { "anchor" } else { "pass" };
-        g.nodes.push(Node {
-            id: i.to_string(),
-            kind: kind.into(),
-            name: None,
-            config: Default::default(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        });
+        g.nodes.push(Node::new(&i.to_string(), kind));
         g.connections
             .push(Connection::new(port(i), port((i + 1) % count)));
     }
@@ -679,11 +668,11 @@ async fn recursive_objects_are_rejected_but_shared_subshapes_are_finite() {
         )
         .await
         .unwrap();
-    let g = graph(json!([{"id":"x","kind":"pair"}]), &[]);
+    let g = graph(json!({"x":{"kind":"pair"}}), &[]);
     assert!(engine.check(&g).is_ok());
     let source = r#"export default {outputs:()=>{const s=struct({});s.fields.tail=s;return {s}}};"#;
     engine.register("loop", source).await.unwrap();
-    let g = graph(json!([{"id":"x","kind":"loop"}]), &[]);
+    let g = graph(json!({"x":{"kind":"loop"}}), &[]);
     let e = engine.check(&g).unwrap_err().to_string();
     assert!(e.contains("recursive type"), "{e}");
     engine
@@ -696,7 +685,7 @@ async fn recursive_objects_are_rejected_but_shared_subshapes_are_finite() {
         .await
         .unwrap();
     let g = graph(
-        json!([{"id":"x","kind":"double"},{"id":"d","kind":"delay"}]),
+        json!({"x":{"kind":"double"},"d":{"kind":"delay"}}),
         &[("x", "y", "d", "value"), ("d", "value", "x", "x")],
     );
     assert!(matches!(
@@ -719,16 +708,11 @@ async fn a_loop_needs_an_output_that_fits() {
         .await
         .unwrap();
     let named = |node: &str, port: &str| -> Graph {
-        serde_json::from_value(json!({
-          "simulation_hz": 1000,
-          "nodes":[
-            {"id":"f","kind":"inc"},{"id":"other","kind":"inc"}
-          ],
-          "connections":[
-            {"from":{"node":node,"port":port},"to":{"node":"f","port":"x"}}
-          ]
-        }))
-        .unwrap()
+        let nodes = json!({"f":{"kind":"inc"},"other":{"kind":"inc"}});
+        Graph {
+            ticks: 1000,
+            ..wired(nodes, [wire([node, port, "f", "x"])])
+        }
     };
     assert_eq!(
         engine
@@ -766,24 +750,19 @@ async fn closing_a_live_loop_does_not_recirculate_the_old_open_input() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([
-            {"id":"a","kind":"pass"},
-            {"id":"b","kind":"pass"},
-            {"id":"d","kind":"delay","config":{"delay":0.001}},
-            {"id":"e","kind":"pass"}
-        ]),
+        json!({
+            "a":{"kind":"pass"},
+            "b":{"kind":"pass"},
+            "d":{"kind":"delay","settings":{"delay":0.001}},
+            "e":{"kind":"pass"}
+        }),
         &[("a", "y", "b", "x"), ("b", "y", "d", "value")],
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["a", "b"].map(str::to_owned);
     live.refresh_at(&ids, ms(0)).unwrap();
     assert_eq!(live.results()["b"]["y"], 42);
-    g.connections.push(
-        serde_json::from_value(
-            json!({"from":{"node":"d","port":"value"},"to":{"node":"a","port":"x"}}),
-        )
-        .unwrap(),
-    );
+    g.connections.push(wire(["d", "value", "a", "x"]));
     live.update(&g).unwrap();
     live.refresh_at(&ids, ms(3)).unwrap();
     assert!(live.errors().is_empty(), "{:?}", live.errors());
@@ -819,7 +798,7 @@ async fn feedback_keeps_declared_choices_and_settles_open_ones() {
     }"#;
     engine.register("open", source).await.unwrap();
     let g = graph(
-        json!([{"id":"a","kind":"open"},{"id":"d","kind":"delay"}]),
+        json!({"a":{"kind":"open"},"d":{"kind":"delay"}}),
         &[("a", "y", "d", "value"), ("d", "value", "a", "x")],
     );
     let settled = engine.check(&g).unwrap();
@@ -835,7 +814,7 @@ async fn feedback_keeps_declared_choices_and_settles_open_ones() {
         .await
         .unwrap();
     let g = graph(
-        json!([{"id":"a","kind":"choices"},{"id":"d","kind":"delay"}]),
+        json!({"a":{"kind":"choices"},"d":{"kind":"delay"}}),
         &[("a", "y", "d", "value"), ("d", "value", "a", "x")],
     );
     let mut plan = engine.compile(&g).unwrap();
@@ -872,7 +851,7 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
         engine.register(kind, source).await.unwrap();
     }
     let g = graph(
-        json!([{"id":"seed","kind":"seed"}, {"id":"either","kind":"either"}, {"id":"wider","kind":"wider"}]),
+        json!({"seed":{"kind":"seed"},"either":{"kind":"either"},"wider":{"kind":"wider"}}),
         &[
             ("seed", "y", "either", "b"),
             ("either", "y", "wider", "x"),
@@ -890,14 +869,14 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
 async fn a_sub_tick_window_opens_only_if_a_tick_lands_in_it() {
     let mut engine = library(&["window", "tally"]).await;
     let mut g = graph(
-        json!([
-            {"id":"pulse","kind":"window","config":{"start":0.000005,"width":0.003}},
-            {"id":"count","kind":"tally"}
-        ]),
+        json!({
+            "pulse":{"kind":"window","settings":{"start":0.000005,"width":0.003}},
+            "count":{"kind":"tally"}
+        }),
         &[("pulse", "value", "count", "count")],
     );
     for (hz, seen) in [(1000, false), (1_000_000, true)] {
-        g.simulation_hz = hz;
+        g.ticks = hz;
         let mut plan = engine.compile(&g).unwrap();
         for us in [4, 5, 6, 7, 8, 1000, 6] {
             let sample = plan.run_at(Duration::from_micros(us)).unwrap();
@@ -911,11 +890,11 @@ async fn a_sub_tick_window_opens_only_if_a_tick_lands_in_it() {
 async fn a_hidden_counter_keeps_time_when_the_requested_outputs_change() {
     let engine = library(&["window", "tally", "fixed"]).await;
     let g = graph(
-        json!([
-            {"id":"window","kind":"window","config":{"start":0.01,"width":1}},
-            {"id":"c","kind":"tally"},
-            {"id":"n","kind":"fixed"}
-        ]),
+        json!({
+            "window":{"kind":"window","settings":{"start":0.01,"width":1}},
+            "c":{"kind":"tally"},
+            "n":{"kind":"fixed"}
+        }),
         &[("window", "value", "c", "count")],
     );
     let mut live = engine.live(&g).unwrap();
@@ -945,7 +924,7 @@ async fn a_node_runs_only_once_while_its_inputs_stay_and_another_one_remembers()
         engine.register(kind, source).await.unwrap();
     }
     let g = graph(
-        json!([{"id":"still","kind":"still"},{"id":"ticks","kind":"ticks"}]),
+        json!({"still":{"kind":"still"},"ticks":{"kind":"ticks"}}),
         &[],
     );
     let mut live = engine.live(&g).unwrap();
@@ -977,7 +956,7 @@ async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!([{"id":"s","kind":"slow"}]), &[]);
+    let mut g = graph(json!({"s":{"kind":"slow"}}), &[]);
     let ids = ["s".into()];
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(0), 1).unwrap();
@@ -1001,13 +980,13 @@ async fn watchdog_quarantines_a_clock_that_stalls_after_the_first_step() {
 
 fn narrow_window() -> Graph {
     graph(
-        json!([
-            {"id":"clock","kind":"now"},
-            {"id":"signal","kind":"window","config":{"start":0.039,"width":2}},
-            {"id":"n","kind":"tally"},
-            {"id":"capture","kind":"capture"},
-            {"id":"previous","kind":"last"},
-        ]),
+        json!({
+            "clock":{"kind":"now"},
+            "signal":{"kind":"window","settings":{"start":0.039,"width":2}},
+            "n":{"kind":"tally"},
+            "capture":{"kind":"capture"},
+            "previous":{"kind":"last"}
+        }),
         &[
             ("signal", "value", "n", "count"),
             ("signal", "value", "capture", "trigger"),
@@ -1059,9 +1038,7 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([
-            {"id":"t","kind":"now"}, {"id":"draw","kind":"draw"}
-        ]),
+        json!({"t":{"kind":"now"},"draw":{"kind":"draw"}}),
         &[("t", "value", "draw", "x")],
     );
     let mut plan = engine.compile(&g).unwrap();
@@ -1070,14 +1047,8 @@ async fn pure_animation_seeks_directly_and_failed_observations_do_not_commit() {
         assert_eq!(sample["draw"]["v"], t as f64 / 1000. * 3.);
     }
     drop(plan);
-    g.nodes
-        .push(serde_json::from_value(json!({"id":"history","kind":"last"})).unwrap());
-    g.connections.push(
-        serde_json::from_value(json!({
-            "from":{"node":"t","port":"value"},"to":{"node":"history","port":"value"}
-        }))
-        .unwrap(),
-    );
+    g.nodes.push(Node::new("history", "last"));
+    g.connections.push(wire(["t", "value", "history", "value"]));
     let mut plan = engine.compile(&g).unwrap();
     let start = plan.run_at(ms(20)).unwrap();
     assert!(
@@ -1113,8 +1084,7 @@ async fn live_sampling_and_edits_cannot_inject_clock_ticks() {
         .await
         .unwrap();
     let mut g = narrow_window();
-    g.nodes
-        .push(serde_json::from_value(json!({"id":"probe","kind":"probe"})).unwrap());
+    g.nodes.push(Node::new("probe", "probe"));
     let ids = g.nodes.iter().map(|n| n.id.clone()).collect::<Vec<_>>();
     let reference = engine.compile(&g).unwrap().run_at(ms(1000)).unwrap();
     let mut live = engine.live(&g).unwrap();
@@ -1169,11 +1139,11 @@ async fn an_integrator_accounts_for_each_microsecond_once() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([
-            {"id":"clock","kind":"integrator"},
-            {"id":"gate","kind":"window","config":{"start":0.003,"width":1}},
-            {"id":"button","kind":"fixed","config":{"value":false}}
-        ]),
+        json!({
+            "clock":{"kind":"integrator"},
+            "gate":{"kind":"window","settings":{"start":0.003,"width":1}},
+            "button":{"kind":"fixed","settings":{"value":false}}
+        }),
         &[
             ("gate", "value", "clock", "gate"),
             ("button", "value", "clock", "pressed"),
@@ -1229,11 +1199,12 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
         .await
         .unwrap();
     let g = graph(
-        json!([
-            {"id":"p","kind":"pure"},{"id":"s","kind":"stored"},
-            {"id":"window","kind":"window","config":{"start":0.039,"width":2}},
-            {"id":"result","kind":"probe"}
-        ]),
+        json!({
+            "p":{"kind":"pure"},
+            "s":{"kind":"stored"},
+            "window":{"kind":"window","settings":{"start":0.039,"width":2}},
+            "result":{"kind":"probe"}
+        }),
         &[
             ("window", "value", "result", "gate"),
             ("p", "v", "result", "x"),
@@ -1257,20 +1228,14 @@ async fn off_grid_reads_show_the_last_tick_of_pure_and_ticking_clocks() {
 #[tokio::test]
 async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history() {
     let engine = library(&["fixed", "delay"]).await;
-    let mut g: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"n","kind":"fixed","config":{"value":1}},
-                 {"id":"d","kind":"delay","config":{"delay":0.002}}],
-        "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"d","port":"value"}}]
-    }))
+    let mut g: Graph = serde_json::from_value(json!({"nodes":{
+        "n":{"kind":"fixed","settings":{"value":1}},
+        "d":{"kind":"delay","inputs":{"value":"n.value"},"settings":{"delay":0.002}}
+    }}))
     .unwrap();
-    assert_eq!(g.simulation_hz, 120);
-    assert_eq!(g.simulation_hz, Graph::default().simulation_hz);
-    assert!(
-        serde_json::to_value(&g)
-            .unwrap()
-            .get("simulation_hz")
-            .is_none()
-    );
+    assert_eq!(g.ticks, 120);
+    assert_eq!(g.ticks, Graph::default().ticks);
+    assert!(serde_json::to_value(&g).unwrap().get("ticks").is_none());
     let mut live = engine.live(&g).unwrap();
     let ids = ["d".into()];
     for _ in 0..3 {
@@ -1279,22 +1244,22 @@ async fn the_rate_round_trips_and_only_a_successful_rate_change_resets_history()
     }
     let first = live.step().unwrap();
     assert_eq!((first.tick, first.time), (Some(0), 0.));
-    for hz in [0, gemma::MAX_SIMULATION_HZ + 1] {
-        g.simulation_hz = hz;
+    for hz in [0, gemma::MOST_TICKS + 1] {
+        g.ticks = hz;
         assert!(
             matches!(live.update(&g), Err(Error::Graph(GraphError::SimulationRate(n))) if n == hz)
         );
-        assert_eq!(live.simulation_hz(), 120);
+        assert_eq!(live.ticks(), 120);
     }
-    g.simulation_hz = 120;
+    g.ticks = 120;
     live.update(&g).unwrap();
     assert_eq!(live.step().unwrap().tick, Some(1));
     live.refresh_at(&ids, ms(9)).unwrap();
     assert_eq!(live.results()["d"]["value"], 1);
-    g.simulation_hz = 125;
+    g.ticks = 125;
     g.nodes[0].config.insert("value".into(), 2.into());
     let saved = serde_json::to_value(&g).unwrap();
-    assert_eq!(saved["simulation_hz"], 125);
+    assert_eq!(saved["ticks"], 125);
     let restored: Graph = serde_json::from_value(saved).unwrap();
     assert_eq!(restored, g);
     live.update(&restored).unwrap();
@@ -1333,12 +1298,10 @@ async fn state_is_private_frozen_and_committed_once_per_tick_including_on_consta
         .await
         .unwrap();
     let mut g = graph(
-        json!([
-            {"id":"a","kind":"memory"},{"id":"b","kind":"memory","config":{"amount":3}}
-        ]),
+        json!({"a":{"kind":"memory"},"b":{"kind":"memory","settings":{"amount":3}}}),
         &[],
     );
-    g.simulation_hz = 60;
+    g.ticks = 60;
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(plan.run().unwrap()["a"]["sum"], 1);
     for i in [1, 2, 20, 20, 59, 0, 1, 59] {
@@ -1391,13 +1354,15 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
         engine.register(kind, source).await.unwrap();
     }
     let mut g = graph(
-        json!([
-            {"id":"a","kind":"fixed","config":{"value":1}},
-            {"id":"b","kind":"fixed","config":{"value":5}},
-            {"id":"check","kind":"check"}, {"id":"late","kind":"late"},
-            {"id":"after","kind":"relay"}, {"id":"sum","kind":"sum"},
-            {"id":"wait","kind":"delay","config":{"delay":0.002}}
-        ]),
+        json!({
+            "a":{"kind":"fixed","settings":{"value":1}},
+            "b":{"kind":"fixed","settings":{"value":5}},
+            "check":{"kind":"check"},
+            "late":{"kind":"late"},
+            "after":{"kind":"relay"},
+            "sum":{"kind":"sum"},
+            "wait":{"kind":"delay","settings":{"delay":0.002}}
+        }),
         &[
             ("a", "value", "check", "x"),
             ("check", "value", "late", "x"),
@@ -1406,7 +1371,7 @@ async fn a_tick_takes_over_no_preview_of_another_time_input_or_failure() {
             ("check", "value", "wait", "value"),
         ],
     );
-    g.simulation_hz = 1000;
+    g.ticks = 1000;
     let ids = ["check", "late", "after", "sum", "wait"].map(str::to_owned);
     let mut live = engine.live(&g).unwrap();
     let mut look = |g: &Graph, at: u64, expected: Value| {

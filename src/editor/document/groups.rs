@@ -1,17 +1,17 @@
 use std::collections::{HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph, Interface, Interfaces, NodeGroup, Role, Routes};
+use gemma::{Connection, Endpoint, Graph, Interface, Interfaces, LEAVING, NodeGroup, Role, Routes};
 use indexmap::IndexMap;
 
-use super::{Document, GROUP_GONE, NODE_GONE, Refusal};
+use super::{Document, GROUP_GONE, NODE_GONE, Refusal, fresh_id};
 use crate::editor::Socket;
 
 pub const NEW_PORT: &str = "";
 pub const LONGEST_NAME: usize = 60;
 pub const TOO_FEW: &str = "Select at least two nodes to group.";
 
-pub(super) fn free_name(wish: &str, taken: &[&String]) -> String {
-    let free = |name: &String| !taken.contains(&name);
+pub(super) fn free_name(wish: &str, taken: &[impl AsRef<str>]) -> String {
+    let free = |name: &String| taken.iter().all(|taken| taken.as_ref() != name);
     let end = wish.rsplit_once(' ');
     let base = end.filter(|(_, end)| end.parse::<u32>().is_ok());
     let base = base.map_or(wish, |(base, _)| base);
@@ -25,12 +25,18 @@ pub(super) fn tidy(name: &str) -> String {
     name.chars().take(LONGEST_NAME).collect()
 }
 
+fn port_name(name: &str) -> String {
+    tidy(name.trim_start_matches(|c: char| c == LEAVING || c.is_whitespace()))
+}
+
 #[derive(Default)]
 struct Names(Vec<String>);
 
 impl Names {
     fn add(&mut self, wish: &str) -> String {
-        let name = free_name(&tidy(wish), &Vec::from_iter(&self.0));
+        let name = port_name(wish);
+        let name = if name.is_empty() { "Port" } else { &name };
+        let name = free_name(name, &self.0);
         self.0.push(name.clone());
         name
     }
@@ -137,8 +143,9 @@ impl Document {
         }
 
         let names: Vec<_> = self.graph.groups.iter().map(|group| &group.name).collect();
+        let mut next = self.next_id;
         let mut group = NodeGroup {
-            id: format!("group-{}", self.next_id),
+            id: fresh_id(&self.graph, "group", &mut next),
             name: free_name("Group", &names),
             members: ids.to_vec(),
             inputs: vec![],
@@ -223,7 +230,7 @@ impl Document {
         (group.inputs, group.outputs) = (inputs.0, outputs.0);
         graph.groups.push(group);
         self.commit(graph)?;
-        self.next_id += 1;
+        self.next_id = next;
         Ok(id)
     }
 
@@ -237,7 +244,7 @@ impl Document {
         let mut graph = self.graph.clone();
         let name = tidy(name);
         if let Some(node) = graph.nodes.iter_mut().find(|node| node.id == id) {
-            node.name = Some(name);
+            node.name = Some(name).filter(|name| !name.is_empty());
             return self.commit(graph);
         }
         let group = graph.groups.iter_mut().find(|group| group.id == id);
@@ -297,7 +304,7 @@ impl Document {
         };
         let at = names.iter().position(|name| *name == old.port);
         let at = at.ok_or("That port is gone.")?;
-        let name = tidy(name);
+        let name = port_name(name);
         if name.is_empty() {
             return Err("A port needs a name.".into());
         }
@@ -349,7 +356,7 @@ impl Document {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::WireSource;
+    use crate::editor::{WireSource, document::excerpt};
     use gemma::Shape;
     use serde_json::{Value, json};
 
@@ -601,7 +608,7 @@ mod tests {
         doc.remove_port(&port(&inlet, "Input")).unwrap();
         doc.remove_port(&port(&outlet, "Output")).unwrap();
 
-        doc.rename_port(&port(&inlet, "Color"), "  Warm \n color ")
+        doc.rename_port(&port(&inlet, "Color"), " > Warm \n color ")
             .unwrap();
         doc.rename_port(&port(&outlet, "Mixed 2"), "Warm color")
             .unwrap();
@@ -698,7 +705,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn one_open_input_keeps_one_value_in_all_that_it_feeds() {
+    async fn a_value_typed_at_an_open_input_goes_to_all_that_it_feeds() {
         let mut doc = Document::demo().await.unwrap();
         let group = group_of(&mut doc, ["color-1", "color-2"]);
         let inlet = format!("{group}/in");
@@ -711,18 +718,21 @@ mod tests {
             .unwrap();
         doc.connect(port(&inlet, "Hue"), port("color-2", "hue"))
             .unwrap();
-        assert_eq!(hues(&doc), [77, 77]);
+        assert_eq!(hues(&doc), [77, 210]);
+        let (clip, _) = excerpt(&doc.graph, std::slice::from_ref(&group), false);
+        let ids = doc.paste(clip, None, vec![]).unwrap();
+        let specs = doc.live.interfaces();
+        let copied = ["color-1", "color-2"].map(|id| &specs[&ids[id]].config["hue"]);
+        assert_eq!(copied, [77, 210]);
         set(&mut doc, "color-2", "hue", json!(88));
         assert_eq!(hues(&doc), [88, 88]);
-        doc.reset(&["color-2".to_owned()]).unwrap();
-        assert_eq!(hues(&doc), [30, 30]);
         let number = doc.add("number").unwrap();
         let door = port(&group, "Hue");
         doc.connect(port(&number, "value"), door.clone()).unwrap();
         set(&mut doc, "color-2", "hue", json!(12));
         assert_eq!(hues(&doc)[1], 12);
         doc.disconnect(&door, true).unwrap();
-        assert_eq!(hues(&doc), [30, 30]);
+        assert_eq!(hues(&doc), [88, 12]);
     }
 
     #[tokio::test]
@@ -793,10 +803,17 @@ mod tests {
                     ..Connection::new(end(from), end(to))
                 }
             });
-            let group = json!({"id": "g", "name": "G", "members": ["b"]});
-            let graph =
-                json!({"simulation_hz": 60, "nodes": [], "connections": wires, "groups": [group]});
-            let mut graph: Graph = serde_json::from_value(graph).unwrap();
+            let mut graph = Graph {
+                connections: wires.into(),
+                groups: vec![NodeGroup {
+                    id: "g".into(),
+                    name: "G".into(),
+                    members: vec!["b".into()],
+                    inputs: vec![],
+                    outputs: vec![],
+                }],
+                ..Graph::default()
+            };
             dissolve(&mut graph, "g").unwrap();
             let left = graph.connections.iter();
             let left = left.map(|wire| {

@@ -1,50 +1,19 @@
 {
   "main": "lens-blur",
-  "node": "Lens Blur",
-  "about": "Sharp at one distance and blurred nearer and farther. Wire a picture to Lens Blur and its depth map to Focus",
-  "tags": [
-    "focus distance",
-    "rack focus",
-    "camera focus",
-    "z depth",
-    "depth map",
-    "out of focus"
-  ],
-  "workspace": {
-    "graph": {
-      "nodes": [
-        {
-          "id": "lens-blur",
-          "kind": "@gemma/graphics#lens-blur",
-          "config": {
-            "radius": 40
-          }
-        },
-        {
-          "id": "shader",
-          "kind": "@gemma/graphics#shader",
-          "config": {
-            "source": "name Focus;\ninput depthMap: map, \"The depth map from Render, which says how far away each pixel is.\";\ninput focus: f32 = 1000, 0 to 5000 px, \"How far from the camera the sharp part lies.\";\ninput range: f32 = 200, 0 to 2000 px, \"How deep the sharp part is.\";\ninput fade: f32 = 1000, 0 to 5000 px, \"How far it takes to go from sharp to fully blurred.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depthMap, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
-          }
-        }
-      ],
-      "connections": [
-        {
-          "from": {
-            "node": "shader",
-            "port": "image"
-          },
-          "to": {
-            "node": "lens-blur",
-            "port": "radiusMap"
-          }
-        }
-      ]
+  "description": "Sharp at one distance and blurred nearer and farther. Wire a picture to Lens Blur and its depth map to Focus",
+  "tags": ["focus distance", "rack focus", "camera focus", "z depth", "depth map", "out of focus"],
+  "nodes": {
+    "lens-blur": {
+      "kind": "lens-blur",
+      "at": [0, 0],
+      "inputs": { "radiusMap": "shader.image" },
+      "settings": { "radius": 40 }
     },
-    "layout": {
-      "positions": {
-        "lens-blur": [0, 0],
-        "shader": [-506, 0]
+    "shader": {
+      "kind": "shader",
+      "at": [-506, 0],
+      "settings": {
+        "source": "name Focus;\ninput depthMap: map, \"The depth map from Render, which says how far away each pixel is.\";\ninput focus: f32 = 1000, 0 to 5000 px, \"How far from the camera the sharp part lies.\";\ninput range: f32 = 200, 0 to 2000 px, \"How deep the sharp part is.\";\ninput fade: f32 = 1000, 0 to 5000 px, \"How far it takes to go from sharp to fully blurred.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depthMap, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
       }
     }
   }

@@ -286,7 +286,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"dial"},{"id":"other","kind":"dial"}]}}"#,
+            r#"{"nodes":{"n":{"kind":"dial"},"other":{"kind":"dial"}}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });

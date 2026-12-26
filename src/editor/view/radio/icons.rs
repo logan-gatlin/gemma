@@ -76,8 +76,9 @@ impl Editor {
         if let Some(channel) = self.worker.snapshot.graph.channel(id) {
             let mut told = channel.clone();
             change(&mut told);
-            if told != *channel {
-                self.worker.queue(Edit::Radio(Radio::Tell(Box::new(told))));
+            if told != channel {
+                self.worker
+                    .queue(Edit::Radio(Radio::Tell(id.to_owned(), Box::new(told))));
             }
         }
     }
@@ -88,12 +89,12 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<gpui::AnyElement> {
         let channel = self.worker.snapshot.graph.channel(&icons.channel)?;
-        let color = on_cream(self.tone_of(&channel.id));
+        let color = on_cream(self.tone_of(&channel.name));
         let kinds = self.worker.library.values().filter(|kind| kind.listed);
         let mut kinds: Vec<_> = kinds.collect();
         kinds.sort_by_key(|kind| &kind.stem);
         let cells = kinds.into_iter().enumerate().map(|(at, kind)| {
-            let (id, stem) = (channel.id.clone(), kind.stem.clone());
+            let (id, stem) = (channel.name.clone(), kind.stem.clone());
             let chosen = channel.icon == stem;
             let icon = &kind.metadata.icon;
             row()

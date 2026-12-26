@@ -1,97 +1,113 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
-            "inputs": {
-              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
-            }
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "connect",
-                    "port": "lines",
-                    "config": {"distance": 175, "thickness": 6},
-                    "inputs": {
-                      "points": {
-                        "node": "distribute",
-                        "port": "places",
-                        "config": {"layout": "Scatter", "count": 46, "seed": 3},
-                        "inputs": {
-                          "guide": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 960, "height": 620}}
-                        }
-                      }
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [0.565, 0.718, 0.878]}}
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "instance",
-                    "port": "copies",
-                    "inputs": {
-                      "original": {
-                        "node": "mesh",
-                        "port": "mesh",
-                        "config": {"shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 48}
-                      },
-                      "places": {
-                        "node": "pose",
-                        "port": "items",
-                        "config": {"move": [0, 0, 50]},
-                        "inputs": {
-                          "items": {
-                            "node": "distribute",
-                            "port": "places",
-                            "config": {"layout": "Scatter", "count": 46, "seed": 3},
-                            "inputs": {
-                              "guide": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 960, "height": 620}}
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          },
-          "surfaceShader": {
-            "node": "surface-shader",
-            "port": "surfaceShader",
-            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.7674418604651,
+        "saturation": 0.7624113475177304,
+        "brightness": 0.282
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "camera.camera",
+        "light0": "list-2.value",
+        "object0": "list.value",
+        "surfaceShader": "surface-shader.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "object.object", "in1": "object-2.object" }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "connect.lines", "material": "material.material" }
+    },
+    "connect": {
+      "kind": "connect",
+      "inputs": { "points": "distribute.places" },
+      "settings": { "distance": 175, "thickness": 6 }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "inputs": { "guide": "shape.path" },
+      "settings": { "layout": "Scatter", "count": 46, "seed": 3 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Rectangle", "width": 960, "height": 620 }
+    },
+    "material": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "object-2": {
+      "kind": "object",
+      "inputs": { "geometry": "instance.copies", "material": "material-2.material" }
+    },
+    "instance": {
+      "kind": "instance",
+      "inputs": { "original": "mesh.mesh", "places": "pose.items" }
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 48 }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "distribute.places" },
+      "settings": { "move": [0, 0, 50] }
+    },
+    "material-2": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.0,
+        "rotation": -35,
+        "tilt": 48,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+    },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
       }
     }
   }

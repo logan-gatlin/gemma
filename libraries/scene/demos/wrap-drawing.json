@@ -1,94 +1,102 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.247, 0.447, 0.706]}},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "pose",
-            "port": "drawing",
-            "config": {"scale": [1.12, 1.12, 1]},
-            "inputs": {
-              "items": {
-                "node": "wrap-drawing",
-                "port": "flatNet",
-                "config": {"face": 4, "scale": 1},
-                "inputs": {
-                  "mesh": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Box", "width": 170, "height": 170, "depth": 170, "divisions": 1}
-                  },
-                  "drawing0": {
-                    "node": "paint",
-                    "port": "drawing",
-                    "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
-                    "inputs": {
-                      "path": {
-                        "node": "shape",
-                        "port": "path",
-                        "config": {"shape": "Ellipse", "width": 400, "height": 400, "position": [0, 0]}
-                      }
-                    }
-                  },
-                  "drawing1": {
-                    "node": "paint",
-                    "port": "drawing",
-                    "config": {"fill0": [1, 0.98, 0.95], "thickness": 0},
-                    "inputs": {
-                      "path": {
-                        "node": "shape",
-                        "port": "path",
-                        "config": {"shape": "Ellipse", "width": 320, "height": 320, "position": [0, 0]}
-                      }
-                    }
-                  },
-                  "drawing2": {
-                    "node": "paint",
-                    "port": "drawing",
-                    "config": {"fill0": [0.247, 0.447, 0.706], "thickness": 0},
-                    "inputs": {
-                      "path": {
-                        "node": "shape",
-                        "port": "path",
-                        "config": {"shape": "Ellipse", "width": 240, "height": 240, "position": [0, 0]}
-                      }
-                    }
-                  },
-                  "drawing3": {
-                    "node": "paint",
-                    "port": "drawing",
-                    "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
-                    "inputs": {
-                      "path": {
-                        "node": "shape",
-                        "port": "path",
-                        "config": {"shape": "Ellipse", "width": 160, "height": 160, "position": [0, 0]}
-                      }
-                    }
-                  },
-                  "drawing4": {
-                    "node": "paint",
-                    "port": "drawing",
-                    "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
-                    "inputs": {
-                      "path": {
-                        "node": "shape",
-                        "port": "path",
-                        "config": {"shape": "Ellipse", "width": 80, "height": 80, "position": [0, 0]}
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": { "drawing0": "pose.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "wrap-drawing.flatNet" },
+      "settings": { "scale": [1.12, 1.12, 1] }
+    },
+    "wrap-drawing": {
+      "kind": "wrap-drawing",
+      "inputs": {
+        "drawing0": "paint.drawing",
+        "drawing1": "paint-2.drawing",
+        "drawing2": "paint-3.drawing",
+        "drawing3": "paint-4.drawing",
+        "drawing4": "paint-5.drawing",
+        "mesh": "mesh.mesh"
+      },
+      "settings": { "face": 4, "scale": 1 }
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 170, "height": 170, "depth": 170, "divisions": 1 }
+    },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 400, "height": 400, "position": [0, 0] }
+    },
+    "paint-2": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-2.path" },
+      "settings": { "fill0": [1, 0.98, 0.95], "thickness": 0 }
+    },
+    "shape-2": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 320, "height": 320, "position": [0, 0] }
+    },
+    "paint-3": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-3.path" },
+      "settings": { "fill0": [0.247, 0.447, 0.706], "thickness": 0 }
+    },
+    "shape-3": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 240, "height": 240, "position": [0, 0] }
+    },
+    "paint-4": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-4.path" },
+      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+    },
+    "shape-4": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 160, "height": 160, "position": [0, 0] }
+    },
+    "paint-5": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-5.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape-5": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 80, "height": 80, "position": [0, 0] }
     }
   }
 }

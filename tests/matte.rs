@@ -13,7 +13,7 @@ struct Lab {
 impl Lab {
     fn new(kinds: &[(&str, String)], graph: Value) -> Self {
         let folder = tempfile::tempdir().unwrap();
-        let empty = serde_json::from_value(json!({"nodes": []})).unwrap();
+        let empty = serde_json::from_value(json!({"nodes":{}})).unwrap();
         let mut engine = Project::open(ROOT).unwrap().engine(&empty).unwrap();
         let place = json!(folder.path());
         for (kind, source) in kinds {
@@ -42,7 +42,7 @@ impl Lab {
                 async execute() {{ return {{ found: JSON.stringify(await {name}()) }}; }},
             }};"
         );
-        let nodes = json!({"simulation_hz": 1000, "nodes": [{"id": "check", "kind": "check"}]});
+        let nodes = json!({"ticks":1000,"nodes":{"check":{"kind":"check"}}});
         let lab = Self::new(&[("check", source)], nodes);
         let found = lab.graph.results()["check"]["found"].clone();
         serde_json::from_str(found.as_str().unwrap()).unwrap()
@@ -76,9 +76,11 @@ fn the_subject_stays_and_the_rest_turns_clear() {
     let mut lab = Lab::new(
         &[("photo", photo.into()), ("cut", cut)],
         json!({
-            "simulation_hz": 1000,
-            "nodes": [{"id": "photo", "kind": "photo"}, {"id": "cut", "kind": "cut"}],
-            "connections": [{"from": {"node": "photo", "port": "image"}, "to": {"node": "cut", "port": "image"}}],
+            "ticks":1000,
+            "nodes":{
+                "photo":{"kind":"photo"},
+                "cut":{"kind":"cut","inputs":{"image":"photo.image"}}
+            }
         }),
     );
     let (image, mask) = (lab.bytes("image", "rgba8"), lab.bytes("mask", "r8"));

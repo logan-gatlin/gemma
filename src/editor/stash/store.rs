@@ -1,16 +1,19 @@
 use super::{Card, Own, Saved, Trashed, discard};
 use crate::{
     editor::{
+        catalog::Catalog,
         disk::{Stamp, blank, stage},
+        display::Display,
+        document::Document,
         project_preview::bounded,
         projects::home,
-        workspace::Workspace,
+        workspace::{Workspace, readable},
     },
     naming::{FORBIDDEN, flaw},
 };
-use gemma::{Graph, Node, Project};
+use gemma::{Form, Graph, Node, Project, Sheet};
 use gemma_shared::{Real as _, system};
-use serde::{Deserialize, Serialize};
+use serde::Deserialize as _;
 use serde_json::Value;
 use std::{
     collections::{BTreeSet, HashMap},
@@ -23,7 +26,7 @@ use std::{
 pub const NODES: &str = "Nodes";
 const GROUPS: &str = "Groups";
 const VARIANTS: &str = "Variants";
-const SHIPPED: &str = "variants";
+const SHIPPED: [(&str, bool); 2] = [("variants", false), ("groups", true)];
 pub const FILE: &str = "setup.json";
 const PICTURE: &str = "picture.png";
 const FILES: &str = "files";
@@ -49,34 +52,36 @@ pub fn folder(_: &Path) -> Option<PathBuf> {
     folder.map(|dir| dir.real().unwrap_or(dir))
 }
 
-#[derive(Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
 pub struct Setup {
     pub main: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub node: Option<String>,
-    #[serde(default, skip_serializing_if = "String::is_empty")]
-    pub about: String,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub description: String,
     pub tags: Vec<String>,
     pub workspace: Workspace,
 }
 
 impl Setup {
     fn parse(text: &[u8]) -> Result<Self, String> {
-        let setup: Self = serde_json::from_slice(text)
-            .map_err(|e| format!("Its file {FILE} is damaged at line {}.", e.line()))?;
-        setup.workspace.check()?;
-        let graph = &setup.workspace.graph;
-        graph.routes().map_err(|e| e.to_string())?;
-        let (there, sort) = match setup.node {
-            Some(_) => (setup.kind().is_some(), "node"),
-            None => (graph.group(&setup.main).is_some(), "group"),
+        let (workspace, own) = Workspace::of(text, Form::Setup)
+            .map_err(|error| format!("Its file {FILE} is damaged. {error}"))?;
+        Ok(Self {
+            main: own
+                .main
+                .ok_or_else(|| format!("Its file {FILE} names no main node."))?,
+            description: own.description.unwrap_or_default(),
+            tags: own.tags,
+            workspace,
+        })
+    }
+
+    fn text(&self) -> String {
+        let description = Some(&self.description).filter(|text| !text.is_empty());
+        let sheet = Sheet {
+            main: Some(self.main.clone()),
+            description: description.cloned(),
+            tags: self.tags.clone(),
+            ..self.workspace.sheet()
         };
-        if !there {
-            return Err(format!("Its file {FILE} names no {sort}."));
-        }
-        Ok(setup)
+        sheet.text()
     }
 
     pub fn node(&self) -> Option<&Node> {
@@ -89,16 +94,24 @@ impl Setup {
     }
 
     pub fn read(folder: &Path) -> Result<Self, String> {
-        let file = folder.join(FILE);
-        match fs::metadata(&file) {
-            Err(e) if e.kind() == io::ErrorKind::NotFound => return Err(GONE.into()),
-            Err(e) => return Err(e.to_string()),
-            Ok(data) if data.len() > LARGEST => return Err("It is too large.".into()),
-            Ok(_) => {}
+        let text = fs::read(folder.join(FILE)).map_err(|e| match e.kind() {
+            io::ErrorKind::NotFound => GONE.to_owned(),
+            _ => e.to_string(),
+        })?;
+        let mut setup = Self::parse(&text)?;
+        if let Some(package) = maker(folder) {
+            setup.workspace.graph.belong(&package);
         }
-        let text = bounded(&file, LARGEST).ok_or("Gemma cannot read it.")?;
-        Self::parse(&text)
+        Ok(setup)
     }
+}
+
+fn maker(folder: &Path) -> Option<String> {
+    let mut around = folder.ancestors().skip(1).take(DEEPEST);
+    let shelf = around.find(|at| SHIPPED.iter().any(|(name, _)| at.ends_with(name)))?;
+    let manifest = fs::read(shelf.with_file_name("package.json")).ok()?;
+    let manifest: Value = serde_json::from_slice(&manifest).ok()?;
+    Some(manifest["name"].as_str()?.to_owned())
 }
 
 fn cards(graph: &Graph, main: &str, workspace: &Workspace) -> (Vec<Card>, usize) {
@@ -116,7 +129,7 @@ fn cards(graph: &Graph, main: &str, workspace: &Workspace) -> (Vec<Card>, usize)
     let near = all.filter(|id| around.contains(&routes.home(id))).count();
     let mut layout = workspace.layout.clone();
     layout.complete(graph);
-    let [places, _] = layout.places();
+    let places = layout.places();
     let at = |id: &str| places.get(id).copied().unwrap_or_default();
     let nodes = graph.nodes.iter();
     let nodes = nodes.map(|node| (&node.id, Some(node.kind.clone())));
@@ -157,7 +170,7 @@ impl Saved {
             damage: None,
             stamps,
         };
-        let setup = Setup::read(folder).and_then(|setup| match setup.node.is_none() == group {
+        let setup = Setup::read(folder).and_then(|setup| match setup.kind().is_none() == group {
             true => Ok(setup),
             false => Err("It lies in the wrong folder of the library.".into()),
         });
@@ -168,8 +181,7 @@ impl Saved {
                 let kinds = graph.nodes.iter().map(|node| node.kind.clone());
                 saved.kinds = kinds.collect();
                 (saved.cards, saved.guests) = cards(graph, &setup.main, &setup.workspace);
-                saved.node = setup.node;
-                saved.about = setup.about;
+                saved.about = setup.description;
                 saved.tags = setup.tags;
             }
             Err(damage) => saved.damage = Some(damage),
@@ -190,9 +202,8 @@ pub fn list(folder: &Path, packages: &[PathBuf], known: &[Arc<Saved>]) -> Vec<Ar
         (folder.join(VARIANTS), false, 1, false),
     ];
     next.extend(
-        packages
-            .iter()
-            .map(|dir| (dir.join(SHIPPED), false, 1, true)),
+        (packages.iter())
+            .flat_map(|dir| SHIPPED.map(|(name, group)| (dir.join(name), group, 1, true))),
     );
     while let Some((folder, group, depth, shipped)) = next.pop() {
         for entry in fs::read_dir(&folder).into_iter().flatten().flatten() {
@@ -319,6 +330,7 @@ type Picture = Box<dyn FnOnce() -> Option<Vec<u8>> + Send>;
 
 pub struct Draft {
     pub name: String,
+    pub node: Option<String>,
     pub setup: Setup,
     pub nodes: Vec<Own>,
     pub project: Arc<Project>,
@@ -353,13 +365,14 @@ pub fn save(
 ) -> Result<(PathBuf, Option<Trashed>), Refusal> {
     let Draft {
         name,
+        node,
         mut setup,
         nodes,
         project,
         picture,
     } = draft;
     let name = title(&name).map_err(Refusal::Other)?;
-    let shelf = match &setup.node {
+    let shelf = match &node {
         Some(node) => shelf(folder, node, setup.kind().unwrap_or_default()),
         None => folder.join(GROUPS),
     };
@@ -402,9 +415,9 @@ pub fn save(
         carried.push((from, to.clone()));
         Ok(to)
     })?;
-    let mut text = serde_json::to_string_pretty(&setup).map_err(io::Error::from)?;
-    text.push('\n');
+    let text = setup.text();
     write(&stage.path().join(FILE), text.as_bytes())?;
+    readable(Setup::read(stage.path()).map(drop))?;
     if let Some(png) = picture() {
         write(&stage.path().join(PICTURE), &png)?;
     }
@@ -462,25 +475,38 @@ fn brought(saved: &Path, path: &str) -> Option<PathBuf> {
     (inside && real.is_file()).then_some(real)
 }
 
-pub fn bring_files(saved: &Path, graph: &mut Graph, root: &Path) -> Result<(), String> {
-    let mut known = std::collections::HashMap::new();
-    for node in &mut graph.nodes {
-        for value in node.config.values_mut() {
-            let Value::String(path) = value else { continue };
-            let Some(from) = brought(saved, path) else {
-                continue;
-            };
-            if !known.contains_key(path) {
-                let (to, _) = bring(&from, root).map_err(|error| {
-                    let name = from.file_name().unwrap_or_default().to_string_lossy();
-                    format!("Could not copy {name} into the project. {error}")
-                })?;
-                known.insert(path.clone(), to);
-            }
-            path.clone_from(&known[path]);
-        }
+pub fn bring_files(
+    saved: &Path,
+    clip: &mut Workspace,
+    doc: &mut Document,
+    catalog: &Catalog,
+) -> Result<(), String> {
+    if !saved.join(FILES).is_dir() {
+        return Ok(());
     }
-    Ok(())
+    let faces = doc.rehearse(&mut clip.graph.clone());
+    let faces = faces.map(|(_, faces)| faces).unwrap_or_default();
+    let faces = faces.into_iter().filter_map(|(id, face)| {
+        let face = Display::deserialize(face).ok()?;
+        Some((id, Arc::new(face)))
+    });
+    clip.find_files(&catalog.entries, &faces.collect());
+    let mut known = HashMap::<String, String>::new();
+    let carried = clip.carry_files(&mut |path, _| {
+        if let Some(to) = known.get(path) {
+            return Ok(to.clone());
+        }
+        let Some(from) = brought(saved, path) else {
+            return Ok(path.to_owned());
+        };
+        let (to, _) = bring(&from, &catalog.sources.project.root).map_err(|error| {
+            let name = from.file_name().unwrap_or_default().to_string_lossy();
+            io::Error::other(format!("Could not copy {name} into the project. {error}"))
+        })?;
+        known.insert(path.to_owned(), to.clone());
+        Ok(to)
+    });
+    carried.map_err(|error| error.to_string())
 }
 
 pub fn bring(from: &Path, root: &Path) -> io::Result<(String, bool)> {
@@ -577,21 +603,31 @@ pub(in crate::editor) mod tests {
             layout.complete(&graph);
             let entries = &self.catalog.entries;
             let workspace = Workspace::capture(&graph, entries, &Default::default(), layout);
-            let mut nodes = graph.nodes.iter();
-            let main = nodes.find(|node| node.id == main).unwrap();
-            let title = entries[&main.kind].metadata.name.clone();
             Setup {
-                main: main.id.clone(),
-                node: Some(title),
-                about: String::new(),
+                main: main.into(),
+                description: String::new(),
                 tags: vec![],
                 workspace,
             }
         }
 
         fn save(&self, name: &str, setup: Setup, replace: bool) -> Result<PathBuf, Refusal> {
+            let entries = &self.catalog.entries;
+            let title = |kind| entries[kind].metadata.name.clone();
+            let node = setup.kind().map(title);
+            self.save_as(name, node, setup, replace)
+        }
+
+        fn save_as(
+            &self,
+            name: &str,
+            node: Option<String>,
+            setup: Setup,
+            replace: bool,
+        ) -> Result<PathBuf, Refusal> {
             let draft = Draft {
                 name: name.into(),
+                node,
                 setup,
                 nodes: vec![],
                 project: self.catalog.sources.project.clone(),
@@ -626,7 +662,7 @@ pub(in crate::editor) mod tests {
     }
 
     fn picture(path: &str) -> Value {
-        json!({"nodes":[{"id":"a", "kind":"image", "config":{"file":path}}]})
+        json!({"nodes":{"a":{"kind":"image","settings":{"file":path}}}})
     }
 
     fn put(path: &Path, text: &str) {
@@ -638,7 +674,9 @@ pub(in crate::editor) mod tests {
     fn a_variant_keeps_its_files_and_gives_them_to_the_project_that_uses_it() {
         let mut desk = Desk::new();
         put(&desk.root.join("art/sun.png"), "sun");
-        let setup = desk.setup(picture("art/sun.png"), "a");
+        let mut graph = picture("art/sun.png");
+        graph["nodes"]["a"]["settings"]["caption"] = json!("files/sun.png");
+        let setup = desk.setup(graph, "a");
         let place = desk.save("Sun", setup, false).unwrap();
         assert_eq!(place, desk.shelf.join("Variants/Image/Sun"));
         assert_eq!(fs::read(place.join("files/sun.png")).unwrap(), b"sun");
@@ -656,6 +694,8 @@ pub(in crate::editor) mod tests {
         };
         desk.fit(&all[0], add(None)).unwrap();
         assert_eq!(desk.path("image-1"), "assets/sun 2.png");
+        let whole = desk.doc.loose.whole(&desk.doc.graph);
+        assert_eq!(whole.nodes[0].config["caption"], "files/sun.png");
         desk.fit(&all[0], Goal::Apply("image-1".into())).unwrap();
         assert_eq!(desk.path("image-1"), "assets/sun 2.png");
         assert_eq!(fs::read_dir(desk.root.join("assets")).unwrap().count(), 2);
@@ -682,8 +722,18 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
-    fn files_that_nobody_can_copy_keep_their_whole_path() {
+    fn what_was_saved_can_be_read_again_however_large_it_is() {
         let desk = Desk::new();
+        let words = "x".repeat(17 << 20);
+        let graph = json!({"nodes":{"a":{"kind":"number","settings":{"words":words}}}});
+        let place = desk.save("Long", desk.setup(graph, "a"), false).unwrap();
+        let setup = Setup::read(&place).unwrap();
+        assert_eq!(setup.workspace.graph.nodes[0].config["words"], words);
+    }
+
+    #[test]
+    fn files_that_nobody_can_copy_keep_their_whole_path() {
+        let mut desk = Desk::new();
         put(&desk.root.join("secret.txt"), "secret");
         for path in ["gone.png", "secret.txt"] {
             let setup = desk.setup(picture(path), "a");
@@ -694,25 +744,20 @@ pub(in crate::editor) mod tests {
             assert_eq!(config["file"], whole.to_str().unwrap());
             assert!(!place.join(FILES).exists());
         }
-        let mut graph: Graph =
-            serde_json::from_value(picture("files/../../../secret.txt")).unwrap();
-        bring_files(
-            &desk.shelf.join("Variants/Image/Odd"),
-            &mut graph,
-            &desk.root,
-        )
-        .unwrap();
-        assert_eq!(graph.nodes[0].config["file"], "files/../../../secret.txt");
+        let mut odd = desk.setup(picture("files/../../../secret.txt"), "a");
+        let place = desk.shelf.join("Variants/Image/Odd");
+        fs::create_dir(place.join(FILES)).unwrap();
+        bring_files(&place, &mut odd.workspace, &mut desk.doc, &desk.catalog).unwrap();
+        let config = &odd.workspace.graph.nodes[0].config;
+        assert_eq!(config["file"], "files/../../../secret.txt");
     }
 
     #[test]
     fn a_name_is_taken_in_any_spelling_until_someone_agrees_to_replace_it() {
         let desk = Desk::new();
         let setup = |value: u32| {
-            let graph = json!({"nodes":[{"id":"a", "kind":"number", "config":{"value":value}}]});
-            let mut setup = desk.setup(graph, "a");
-            setup.node = Some("Image".into());
-            setup
+            let graph = json!({"nodes":{"a":{"kind":"number","settings":{"value":value}}}});
+            desk.setup(graph, "a")
         };
         desk.save("Deep  glow ", setup(1), false).unwrap();
         let taken = desk.save("deep Glow", setup(2), false);
@@ -729,7 +774,7 @@ pub(in crate::editor) mod tests {
         rename(&other, "Dim 10").unwrap();
         desk.save("dim 9", setup(4), false).unwrap();
         assert_eq!(desk.names(), ["deep Glow", "dim 9", "Dim 10"]);
-        fs::create_dir(desk.shelf.join("Variants/Image/Mine")).unwrap();
+        fs::create_dir(desk.shelf.join("Variants/Number/Mine")).unwrap();
         assert!(matches!(
             desk.save("mine", setup(5), true),
             Err(Refusal::Other(_))
@@ -738,7 +783,7 @@ pub(in crate::editor) mod tests {
             assert!(title(name).is_err(), "{name}");
         }
         let hidden = |entry: fs::DirEntry| entry.file_name().to_string_lossy().starts_with('.');
-        let mut left = fs::read_dir(desk.shelf.join("Variants/Image"))
+        let mut left = fs::read_dir(desk.shelf.join("Variants/Number"))
             .unwrap()
             .flatten();
         assert!(!left.any(hidden));
@@ -759,17 +804,15 @@ pub(in crate::editor) mod tests {
             &text.replace("\"image\"", "\"@else/where#image\""),
         );
         write("Palette", &text.replace("\"image\"", "\"palette\""));
-        write("Stranger", &text.replace("\"Image\"", "\"Picture\""));
         put(&desk.shelf.join("notes.txt"), "mine");
         let all = desk.list();
         let reasons: Vec<_> = all.iter().map(|saved| desk.trouble(saved)).collect();
         let expect = [
             Some("is damaged"),
             None,
-            Some("names no node"),
+            Some("there is no node \"b\""),
             Some("the package @else/where"),
             Some("the node palette, which"),
-            None,
         ];
         assert_eq!(all.len(), expect.len());
         for ((saved, reason), expect) in all.iter().zip(&reasons).zip(expect) {
@@ -798,14 +841,12 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
-    fn settings_of_an_older_node_get_left_out_with_a_word_about_it() {
+    fn settings_of_an_older_node_stay_with_a_word_about_it() {
         let mut desk = Desk::new();
-        let graph = json!({
-            "nodes":[
-                {"id":"n", "kind":"number", "config":{"value":3}},
-                {"id":"m", "kind":"mix"}],
-            "connections":[
-                {"from":{"node":"n", "port":"value"}, "to":{"node":"m", "port":"color0"}}]});
+        let graph = json!({"nodes":{
+            "n":{"kind":"number","settings":{"value":3}},
+            "m":{"kind":"mix","inputs":{"color0":"n.value"}}
+        }});
         let place = desk.save("Old", desk.setup(graph, "m"), false).unwrap();
         let text = fs::read_to_string(place.join(FILE)).unwrap();
         let text = text.replace("\"value\": 3", "\"value\": 3, \"old\": 1");
@@ -819,16 +860,16 @@ pub(in crate::editor) mod tests {
         desk.fit(&saved, goal).unwrap();
         assert_eq!(desk.doc.graph.nodes.len(), 2);
         let note = desk.doc.note.take().unwrap();
-        assert_eq!(note.text, "Left out 1 setting that no longer fits.");
+        assert_eq!(note.text, "1 setting no longer fits.");
     }
 
     #[test]
     fn a_variant_tells_how_many_cards_it_brings_to_a_node() {
         let desk = Desk::new();
-        let numbers = ["a", "b", "c", "d"].map(|id| json!({"id":id, "kind":"number"}));
-        let graph = json!({"nodes":numbers, "groups":[
-            {"id":"inner", "name":"Inner", "members":["a", "b"]},
-            {"id":"outer", "name":"Outer", "members":["inner", "c"]}]});
+        let number = json!({"kind":"number"});
+        let inner = json!({"name":"Inner", "nodes":{"a":number, "b":number}});
+        let outer = json!({"name":"Outer", "nodes":{"inner":inner, "c":number}});
+        let graph = json!({"nodes":{"outer":outer, "d":number}});
         for (main, guests, group) in [("a", 3, true), ("c", 2, true), ("d", 1, false)] {
             let setup = desk.setup(graph.clone(), main);
             desk.save("Some", setup, true).unwrap();
@@ -838,13 +879,6 @@ pub(in crate::editor) mod tests {
             assert!(saved.cards[0].main && !saved.cards[1].main);
             assert_eq!(saved.cards[0].kind.is_none(), group);
         }
-        let package = desk.root.join("package");
-        fs::create_dir_all(&package).unwrap();
-        fs::rename(desk.shelf.join(VARIANTS), package.join(SHIPPED)).unwrap();
-        let [saved] = &list(&desk.shelf, &[package], &[])[..] else {
-            panic!("one variant ships with the package");
-        };
-        assert!(saved.shipped && saved.name == "Some");
     }
 
     fn dial(value: u32) -> String {
@@ -888,8 +922,7 @@ pub(in crate::editor) mod tests {
     fn a_node_from_the_library_takes_over_from_its_missing_file() {
         let mut desk = Desk::new();
         let own = desk.shelf.join("Nodes/dial.ts");
-        let text = r#"{"graph":{"nodes":[
-            {"id":"a", "kind":"dial", "config":{"value":5}}]}}"#;
+        let text = r#"{"nodes":{"a":{"kind":"dial","settings":{"value":5}}}}"#;
         let open = |desk: &mut Desk| {
             let workspace = Workspace::parse(text.as_bytes()).unwrap();
             workspace.apply(&mut desk.doc, &mut desk.catalog).unwrap();
@@ -918,13 +951,11 @@ pub(in crate::editor) mod tests {
             let project = &desk.catalog.sources.project;
             Own::of(&desk.catalog.entries[&desk.key("dial")], project).unwrap()
         };
-        let graph = json!({"nodes":[{"id":"a", "kind":desk.key("dial")}],
-            "groups":[{"id":"g", "name":"Group", "members":["a"]}]});
-        let mut setup = desk.setup(graph, "a");
-        (setup.main, setup.node) = ("g".into(), None);
+        let group = json!({"name":"Group", "nodes":{"a":{"kind":desk.key("dial")}}});
         let draft = Draft {
             name: "Dials".into(),
-            setup,
+            node: None,
+            setup: desk.setup(json!({"nodes":{"g":group}}), "g"),
             nodes: vec![own()],
             project: desk.catalog.sources.project.clone(),
             picture: Box::new(|| None),
@@ -964,22 +995,44 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
+    fn a_package_brings_variants_and_groups_of_its_own_nodes() {
+        let desk = Desk::new();
+        let package = desk.shelf.join("lung");
+        put(&package.join("package.json"), r#"{"name": "lung"}"#);
+        put(
+            &package.join("variants/breath/Asleep").join(FILE),
+            r#"{"nodes": {"breath": {"kind": "breath"}}, "main": "breath"}"#,
+        );
+        put(
+            &package.join("groups/Chart").join(FILE),
+            r#"{"nodes": {"g": {"name": "Chart",
+                "nodes": {"breath": {"kind": "breath"}}}}, "main": "g"}"#,
+        );
+        let all = list(&desk.shelf, &[package], &[]);
+        let told = |saved: &Arc<Saved>| (saved.name.clone(), saved.is_group(), saved.shipped);
+        let expect = [("Chart", true, true), ("Asleep", false, true)];
+        let expect = expect.map(|(name, group, shipped)| (name.to_owned(), group, shipped));
+        assert_eq!(all.iter().map(told).collect::<Vec<_>>(), expect);
+        for saved in &all {
+            assert_eq!(saved.damage, None);
+            assert!(saved.kinds.iter().eq(["lung#breath"]), "{}", saved.name);
+        }
+    }
+
+    #[test]
     fn a_held_variant_is_the_card_that_comes_and_changes_nothing_yet() {
         let mut desk = Desk::new();
         put(&desk.root.join("art/sun.png"), "sun");
-        let graph = json!({
-            "nodes":[
-                {"id":"n", "kind":"color", "config":{"hue":3}},
-                {"id":"o", "kind":"number"},
-                {"id":"m", "kind":"mix", "pinned_inputs":["color3"]},
-                {"id":"i", "kind":"image", "config":{"file":"art/sun.png"}}],
-            "connections":[
-                {"from":{"node":"n", "port":"color"}, "to":{"node":"m", "port":"color0"}}],
-            "groups":[
-                {"id":"g", "name":"Group", "members":["n", "o", "m"], "outputs":["Mean"]}]});
+        let graph = json!({"nodes":{
+            "g":{"name":"Group", "outputs":{"Mean":null}, "nodes":{
+                "n":{"kind":"color", "settings":{"hue":3}},
+                "o":{"kind":"number"},
+                "m":{"kind":"mix", "inputs":{"color0":"n.color", "color3":null}}
+            }},
+            "i":{"kind":"image", "settings":{"file":"art/sun.png"}}
+        }});
         let mix = desk.setup(graph.clone(), "m");
-        let mut group = desk.setup(graph, "m");
-        (group.main, group.node) = ("g".into(), None);
+        let group = desk.setup(graph, "g");
         desk.save("Pair", mix, false).unwrap();
         desk.save("Both", group, false).unwrap();
         let assets = desk.root.join("assets");
@@ -1007,13 +1060,14 @@ pub(in crate::editor) mod tests {
     #[test]
     fn two_nodes_with_one_name_get_shelves_of_their_own() {
         let desk = Desk::new();
-        let number = json!({"nodes":[{"id":"a", "kind":"number"}]});
+        let number = json!({"nodes":{"a":{"kind":"number"}}});
         let one = desk
             .save("Sun", desk.setup(picture(""), "a"), false)
             .unwrap();
-        let mut other = desk.setup(number, "a");
-        other.node = Some("Image".into());
-        let two = desk.save("Sun", other, false).unwrap();
+        let other = desk.setup(number, "a");
+        let two = desk
+            .save_as("Sun", Some("Image".into()), other, false)
+            .unwrap();
         assert_eq!(one, desk.shelf.join("Variants/Image/Sun"));
         assert_eq!(two, desk.shelf.join("Variants/Image (number)/Sun"));
         assert_eq!(desk.list().len(), 2);

@@ -1,5 +1,5 @@
 use crate::{common, hand::Hand, patience::until, shown::look};
-use gemma::{Engine, Graph, embedded_ui};
+use gemma::{Engine, Graph, Node, embedded_ui};
 use serde_json::{Value, json};
 use std::{sync::Arc, time::Duration};
 
@@ -19,7 +19,7 @@ fn figure(widget: &Value) -> [&str; 3] {
 }
 
 fn single(kind: &str) -> Graph {
-    serde_json::from_value(json!({"nodes":[{"id":"n","kind":kind}]})).unwrap()
+    serde_json::from_value(json!({"nodes":{"n":{"kind":kind}}})).unwrap()
 }
 
 fn arrived(
@@ -122,8 +122,8 @@ async fn nested_elements_share_the_validation_of_ports_and_actions() {
         "not a row of a list",
     ];
     let nodes = (0..reasons.len())
-        .map(|i| json!({"id":format!("n{i}"),"kind":"bad","config":{"bad":i}}))
-        .collect::<Vec<_>>();
+        .map(|i| (format!("n{i}"), json!({"kind":"bad","settings":{"bad":i}})))
+        .collect::<Value>();
     let graph = serde_json::from_value(json!({"nodes":nodes})).unwrap();
     let mut live = engine.live(&graph).unwrap();
     let ids = live.interfaces().keys().cloned().collect::<Vec<_>>();
@@ -165,10 +165,10 @@ async fn actions_propose_atomic_patches_and_cannot_overwrite_driven_settings() {
           },
           display:[ui.field(gp.text("Move").onDrag(ui.action("move"))), ui.field(gp.text("Go").onPress(ui.action("move", {by:2})))]
         }"#).await.unwrap();
-    let graph = serde_json::from_value(json!({
-        "nodes":[{"id":"src","kind":"source"},{"id":"pad","kind":"pad"}],
-        "connections":[{"from":{"node":"src","port":"out"},"to":{"node":"pad","port":"level"}}]
-    }))
+    let graph = serde_json::from_value(json!({"nodes":{
+        "src":{"kind":"source"},
+        "pad":{"kind":"pad","inputs":{"level":"src.out"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let event = json!({"x":0.4,"y":0.7,"gesture":"drag","fine":0.1});
@@ -428,7 +428,7 @@ async fn automatic_anchors_respect_explicit_placement() {
         .await
         .unwrap();
     let mut graph = single("panel");
-    graph.nodes[0].pinned_inputs = ["term0", "term1", "term2"].map(String::from).into();
+    graph.nodes[0].open = ["term0", "term1", "term2"].map(String::from).into();
     let mut live = engine.live(&graph).unwrap();
     let d = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(d["error"].is_null(), "{d}");
@@ -526,7 +526,7 @@ async fn isolated_previews_read_committed_values_without_reexecuting_or_sharing_
     let new = live.prepare_preview(&ids, None, false, None)(&mut renderer).unwrap();
     assert_eq!(shown(new), "50");
     let mut graph = single("watch");
-    graph.simulation_hz = 100;
+    graph.ticks = 100;
     live.update(&graph).unwrap();
     live.advance_to(Duration::from_millis(10), 2).unwrap();
     let retimed = live.prepare_preview(&ids, None, false, None)(&mut renderer).unwrap();
@@ -567,8 +567,7 @@ async fn isolated_previews_preserve_media() {
         display: [ui.readout({ output: 'image' })],
     }";
     engine.register("listed", listed).await.unwrap();
-    let graph =
-        json!({"nodes": [{"id": "n", "kind": "media"}, {"id": "listed", "kind": "listed"}]});
+    let graph = json!({"nodes":{"n":{"kind":"media"},"listed":{"kind":"listed"}}});
     let mut live = engine
         .live(&serde_json::from_value(graph).unwrap())
         .unwrap();
@@ -623,10 +622,10 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         engine.register(kind, source).await.unwrap();
     }
     let graph = |seed: u32, stop: &str| -> Graph {
-        serde_json::from_value(json!({"nodes":[
-            {"id":"a","kind":"direct","config":{"seed":seed,"stop":stop}},
-            {"id":"b","kind":"threaded","config":{"seed":seed + 50}},
-        ]}))
+        serde_json::from_value(json!({"nodes":{
+            "a":{"kind":"direct","settings":{"seed":seed,"stop":stop}},
+            "b":{"kind":"threaded","settings":{"seed":seed + 50}}
+        }}))
         .unwrap()
     };
     let ids = ["a".to_owned(), "b".to_owned()];
@@ -688,13 +687,12 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
         engine.register(kind, card).await.unwrap();
     }
     let graph = |seed: u32| -> Graph {
-        let cable =
-            |id: &str| json!({"from":{"node":"s","port":"list"},"to":{"node":id,"port":"list"}});
-        serde_json::from_value(json!({
-            "nodes":[{"id":"s","kind":"source","config":{"seed":seed}},
-                {"id":"a","kind":"sizes"}, {"id":"b","kind":"reads"}, {"id":"c","kind":"sizes"}],
-            "connections":[cable("a"), cable("b"), cable("c")]
-        }))
+        serde_json::from_value(json!({"nodes":{
+            "s":{"kind":"source","settings":{"seed":seed}},
+            "a":{"kind":"sizes","inputs":{"list":"s.list"}},
+            "b":{"kind":"reads","inputs":{"list":"s.list"}},
+            "c":{"kind":"sizes","inputs":{"list":"s.list"}}
+        }}))
         .unwrap()
     };
     let mut live = engine.live(&graph(1)).unwrap();
@@ -840,8 +838,7 @@ async fn a_face_that_read_something_gets_it_at_once_from_then_on() {
         );
         engine.register("n", source).await.unwrap();
         let graph = |n: u32| -> Graph {
-            serde_json::from_value(json!({"nodes":[{"id":"n","kind":"n","config":{"n":n}}]}))
-                .unwrap()
+            serde_json::from_value(json!({"nodes":{"n":{"kind":"n","settings":{"n":n}}}})).unwrap()
         };
         let mut live = engine.live(&graph(0)).unwrap();
         let mut presenter = gemma::Presenter::default();
@@ -934,16 +931,12 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         engine.register(kind, source).await.unwrap();
     }
     let graph = |value: i32| -> Graph {
-        let wire =
-            |to: &str| json!({"from":{"node":"list","port":"list"},"to":{"node":to,"port":"list"}});
-        serde_json::from_value(json!({
-            "nodes":[
-                {"id":"list","kind":"list"}, {"id":"good","kind":"card"},
-                {"id":"torn","kind":"card","config":{"at":1}}, {"id":"number","kind":"number","config":{"value":value}}
-            ],
-            "connections":[wire("good"), wire("torn"),
-                {"from":{"node":"number","port":"value"},"to":{"node":"torn","port":"n"}}]
-        }))
+        serde_json::from_value(json!({"nodes":{
+            "list":{"kind":"list"},
+            "good":{"kind":"card","inputs":{"list":"list.list"}},
+            "torn":{"kind":"card","inputs":{"n":"number.value","list":"list.list"},"settings":{"at":1}},
+            "number":{"kind":"number","settings":{"value":value}}
+        }}))
         .unwrap()
     };
     let mut live = engine.live(&graph(0)).unwrap();
@@ -1004,14 +997,15 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     for (kind, source) in kinds {
         engine.register(kind, source).await.unwrap();
     }
-    let wire = |from: &str, to: &str| json!({"from":{"node":from,"port":"image"},"to":{"node":to,"port":"image"}});
     let mut graph: Graph = serde_json::from_value(json!({
-        "simulation_hz": 1000,
-        "nodes":[
-            {"id":"ink","kind":"ink"}, {"id":"fine","kind":"ink","config":{"slow":false}},
-            {"id":"dark","kind":"view"}, {"id":"lit","kind":"view"}, {"id":"sum","kind":"sum"}
-        ],
-        "connections":[wire("ink", "dark"), wire("fine", "lit")]
+        "ticks":1000,
+        "nodes":{
+            "ink":{"kind":"ink"},
+            "fine":{"kind":"ink","settings":{"slow":false}},
+            "dark":{"kind":"view","inputs":{"image":"ink.image"}},
+            "lit":{"kind":"view","inputs":{"image":"fine.image"}},
+            "sum":{"kind":"sum"}
+        }
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
@@ -1031,8 +1025,8 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     assert!(frame.displays["lit"].to_string().contains("1,2,3,4"));
 
     let mut read = graph.clone();
-    let cable = serde_json::from_value(wire("ink", "sum")).unwrap();
-    read.connections.push(cable);
+    read.connections
+        .push(common::cable("ink.image", "sum.image"));
     live.update(&read).unwrap();
     live.reset().unwrap();
     let frame = show(&mut live, 0);
@@ -1050,7 +1044,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     assert!(frame.errors.is_empty(), "{:?}", frame.errors);
     assert!(frame.displays["dark"].to_string().contains("1,2,3,4"));
 
-    let graph = serde_json::from_value(json!({"nodes":[{"id":"sketch","kind":"sketch"}]})).unwrap();
+    let graph = serde_json::from_value(json!({"nodes":{"sketch":{"kind":"sketch"}}})).unwrap();
     live.update(&graph).unwrap();
     let frame = look(&mut live, &["sketch".into()], None);
     let error = frame.displays["sketch"]["error"].as_str().unwrap();
@@ -1137,15 +1131,12 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
         .register("rising-edge", common::library_node("rising-edge"))
         .await
         .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[
-            {"id":"gauge","kind":"gauge"},
-            {"id":"twin","kind":"gauge"},
-            {"id":"lever","kind":"lever"},
-            {"id":"edge","kind":"rising-edge"},
-        ],
-        "connections":[{"from":{"node":"lever","port":"on"},"to":{"node":"edge","port":"trigger"}}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "gauge":{"kind":"gauge"},
+        "twin":{"kind":"gauge"},
+        "lever":{"kind":"lever"},
+        "edge":{"kind":"rising-edge","inputs":{"trigger":"lever.on"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let mut whole = gemma::Presenter::default();
@@ -1165,13 +1156,13 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
             graph.nodes.remove(1);
         }
         if frame == 30 {
-            let twin = json!({"id":"twin","kind":"gauge","config":{"rate":2}});
-            graph.nodes.push(serde_json::from_value(twin).unwrap());
+            let mut twin = Node::new("twin", "gauge");
+            twin.config.insert("rate".into(), json!(2));
+            graph.nodes.push(twin);
         }
         let faces = 26..34;
         if frame == faces.start {
-            let face = json!({"id":"face","kind":"face"});
-            graph.nodes.push(serde_json::from_value(face).unwrap());
+            graph.nodes.push(Node::new("face", "face"));
         }
         if frame == faces.end {
             graph.nodes.retain(|node| node.id != "face");
@@ -1265,10 +1256,11 @@ async fn scrolls_both_edges(detector: &str) {
     }
     let marked = detector != "changed";
     let input = if marked { "trigger" } else { "value" };
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"d","kind":detector,"config":{"duration":0.75}}],
-        "connections":[{"from":{"node":"lever","port":"value"},"to":{"node":"d","port":input}}]
-    })).unwrap();
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "lever":{"kind":"fixed","settings":{"value":false}},
+        "d":{"kind":detector,"inputs":{input:"lever.value"},"settings":{"duration":0.75}}
+    }}))
+    .unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::from_millis(999), 1000).unwrap();
     graph.nodes[0].config.insert("value".into(), json!(true));
@@ -1347,16 +1339,16 @@ async fn keeps_its_history(detector: &str, input: &str) {
             .unwrap();
     }
     let mut graph: Graph = serde_json::from_value(json!({
-        "simulation_hz": 1000,
-        "nodes":[
-            {"id":"lever","kind":"fixed","config":{"value":false}},
-            {"id":"length","kind":"fixed","config":{"value":0.75}},
-            {"id":"d","kind":detector,"config":{"duration":0.75}}
-        ],
-        "connections":[
-            {"from":{"node":"lever","port":"value"},"to":{"node":"d","port":input}},
-            {"from":{"node":"length","port":"value"},"to":{"node":"d","port":"duration"}}
-        ]
+        "ticks":1000,
+        "nodes":{
+            "lever":{"kind":"fixed","settings":{"value":false}},
+            "length":{"kind":"fixed","settings":{"value":0.75}},
+            "d":{
+                "kind":detector,
+                "inputs":{input:"lever.value","duration":"length.value"},
+                "settings":{"duration":0.75}
+            }
+        }
     }))
     .unwrap();
     let cables = graph.connections.clone();
@@ -1428,14 +1420,11 @@ async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
         )
         .await
         .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[
-            {"id":"n","kind":"number","config":{"value":0.5}},
-            {"id":"other","kind":"fader"},
-            {"id":"d","kind":"fader","config":{"level":100}}
-        ],
-        "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"d","port":"level"}}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "n":{"kind":"number","settings":{"value":0.5}},
+        "other":{"kind":"fader"},
+        "d":{"kind":"fader","inputs":{"level":"n.value"},"settings":{"level":100}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     type Step = (bool, f64, f64);
@@ -1535,10 +1524,10 @@ async fn a_drag_knows_what_came_in_when_it_began_and_what_comes_in_now() {
         )
         .await
         .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"n","kind":"number","config":{"value":1}},{"id":"d","kind":"pad"}],
-        "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"d","port":"level"}}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "n":{"kind":"number","settings":{"value":1}},
+        "d":{"kind":"pad","inputs":{"level":"n.value"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let ids = ["d".to_string()];
@@ -1700,9 +1689,10 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
         )
         .await
         .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"far","kind":"far"},{"id":"n","kind":"list"}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "far":{"kind":"far"},
+        "n":{"kind":"list"}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let ids = ["n".to_string()];
@@ -1717,10 +1707,7 @@ async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     graph.nodes[1].config.insert("at".into(), json!(2));
     live.update(&graph).unwrap();
     assert_eq!(figure(&show(&mut live)["widgets"][0]), ["—", "", ""]);
-    graph.connections = serde_json::from_value(
-        json!([{"from":{"node":"far","port":"list"},"to":{"node":"n","port":"points"}}]),
-    )
-    .unwrap();
+    graph.connections = vec![common::cable("far.list", "n.points")];
     live.update(&graph).unwrap();
     let display = show(&mut live);
     assert_eq!(display["error"], Value::Null, "{display}");
@@ -1736,13 +1723,11 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
             .await
             .unwrap();
     }
-    let graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"source","kind":"fixed","config":{"value":1}},
-            {"id":"d","kind":"delay","config":{"delay":2.1}},
-            {"id":"idle","kind":"delay","config":{"delay":0}}],
-        "connections":[{"from":{"node":"source","port":"value"},"to":{"node":"d","port":"value"}},
-            {"from":{"node":"source","port":"value"},"to":{"node":"idle","port":"value"}}]
-    }))
+    let graph: Graph = serde_json::from_value(json!({"nodes":{
+        "source":{"kind":"fixed","settings":{"value":1}},
+        "d":{"kind":"delay","inputs":{"value":"source.value"},"settings":{"delay":2.1}},
+        "idle":{"kind":"delay","inputs":{"value":"source.value"},"settings":{"delay":0}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let mut presenter = gemma::Presenter::default();
@@ -1808,12 +1793,10 @@ async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit
         )
         .await
         .unwrap();
-    let wire =
-        |from: &str, to: &str| json!({"from":{"node":"n","port":from},"to":{"node":"v","port":to}});
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"n","kind":"n"},{"id":"v","kind":"list"}],
-        "connections":[wire("v", "in0"), wire("none", "in1"), wire("v", "in2")]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "n":{"kind":"n"},
+        "v":{"kind":"list","inputs":{"in0":"n.v","in1":"n.none","in2":"n.v"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
@@ -1827,8 +1810,7 @@ async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit
         ["#d2584a", "#3f9d68", "#59656a", "#4a86cc"].map(|jacket| text.matches(jacket).count())
     };
     assert_eq!(jackets(&text), [1, 0, 1, 1]);
-    let added = serde_json::from_value(wire("v", "in3")).unwrap();
-    graph.connections.push(added);
+    graph.connections.push(common::cable("n.v", "v.in3"));
     live.update(&graph).unwrap();
     let face = live.prepare_preview(&["v".into()], None, true, None);
     let face = face(&mut gemma::Presenter::default()).unwrap();
@@ -1849,10 +1831,10 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
         )
         .await
         .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"v","kind":"list"},{"id":"r","kind":"repeat"}],
-        "connections":[{"from":{"node":"v","port":"value"},"to":{"node":"r","port":"list"}}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "v":{"kind":"list"},
+        "r":{"kind":"repeat","inputs":{"list":"v.value"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     for (samples, copies, labels) in [
@@ -2091,12 +2073,13 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
         .map(String::from)
         .collect();
     let graph = |torn: bool| -> Graph {
-        let nodes = ids.iter().map(|id| json!({"id":id,"kind":id}));
-        let ink = json!({"id":"ink","kind":"ink","config":{"torn":torn}});
-        let wires = ids.iter().map(
-            |id| json!({"from":{"node":"ink","port":"image"},"to":{"node":id,"port":"image"}}),
-        );
-        serde_json::from_value(json!({"nodes":nodes.chain([ink]).collect::<Vec<_>>(),"connections":wires.collect::<Vec<_>>()})).unwrap()
+        let fed = |id: &String| {
+            let node = json!({"kind":id,"inputs":{"image":"ink.image"}});
+            (id.clone(), node)
+        };
+        let mut nodes: Value = ids.iter().map(fed).collect();
+        nodes["ink"] = json!({"kind":"ink","settings":{"torn":torn}});
+        serde_json::from_value(json!({"nodes":nodes})).unwrap()
     };
     let mut live = engine.live(&graph(true)).unwrap();
     let mut presenter = gemma::Presenter::default();
@@ -2158,7 +2141,7 @@ async fn a_card_holds_any_number_of_jacks_on_one_widget() {
         .await
         .unwrap();
     let mut graph = single("bank");
-    graph.nodes[0].pinned_inputs = (0..300).map(|i| format!("list{i}")).collect();
+    graph.nodes[0].open = (0..300).map(|i| format!("list{i}")).collect();
     let mut live = engine.live(&graph).unwrap();
     let display = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(display["error"].is_null(), "{display}");

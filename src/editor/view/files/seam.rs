@@ -864,8 +864,8 @@ mod tests {
             for name in ["orbit", "spare"] {
                 std::fs::write(root.join("nodes").join(name).with_extension("js"), node).unwrap();
             }
-            let node = json!({"id": "cube", "kind": "orbit", "config": {"view": START}});
-            let workspace = json!({"graph": {"nodes": [node]}});
+            let node = json!({"kind": "orbit", "settings": {"view": START}});
+            let workspace = json!({"nodes": {"cube": node}});
             let file = root.join("workspace.json");
             std::fs::write(&file, workspace.to_string()).unwrap();
             change(&root);
@@ -986,7 +986,7 @@ mod tests {
         fn on_disk(&self) -> Value {
             let text = std::fs::read_to_string(&self.file).unwrap();
             let workspace: Value = serde_json::from_str(&text).unwrap();
-            workspace["graph"]["nodes"][0]["config"]["view"].clone()
+            workspace["nodes"]["cube"]["settings"]["view"].clone()
         }
     }
 
@@ -1017,7 +1017,7 @@ mod tests {
     fn unreadable(root: &Path) {
         let file = root.join("workspace.json");
         let text = std::fs::read_to_string(&file).unwrap();
-        let text = text.replace(r#""graph":"#, r#""grid":"#);
+        let text = text.replace(r#""nodes":"#, r#""grid":"#);
         std::fs::write(file, text).unwrap();
     }
 
@@ -1066,7 +1066,7 @@ mod tests {
             assert_eq!(desk.failed.take(), refused());
         }
         let text = std::fs::read_to_string(&desk.file).unwrap();
-        let text = text.replace(r#""grid":"#, r#""graph":"#);
+        let text = text.replace(r#""grid":"#, r#""nodes":"#);
         std::fs::write(&desk.file, text).unwrap();
         desk.until(|desk| !desk.worker.never_loaded()).await;
         assert_eq!(desk.bar.status.trouble, None);
@@ -1077,7 +1077,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Beat does not load");
         assert!(reason.starts_with("Autosave is paused until "));
-        assert!(reason.ends_with("The file is damaged: the end is missing."));
+        assert!(reason.ends_with("The file is damaged: the end is missing in line 1."));
         assert_eq!(ways, SAVE_AS);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
@@ -1137,6 +1137,8 @@ mod tests {
         assert_eq!(std::fs::read(&desk.file).unwrap(), original);
         let text = std::fs::read_to_string(rescue).unwrap();
         let rescued: Value = serde_json::from_str(&text).unwrap();
-        assert_eq!(rescued["graph"]["nodes"][0]["kind"], "spare");
+        let nodes = rescued["nodes"].as_object().unwrap();
+        assert!(nodes.values().all(|node| node["kind"] == "spare"));
+        assert_eq!(nodes.len(), 1);
     }
 }

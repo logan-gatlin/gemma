@@ -1,9 +1,30 @@
 {
-  "show": {
-    "node": "@halves",
-    "inputs": {
-      "before": {"node": "@glare"},
-      "after": {"node": "@Tone Map", "port": "image", "config": {"exposure": -2.4}, "inputs": {"image": {"node": "@glare"}}}
+  "main": "halves",
+  "nodes": {
+    "halves": {
+      "kind": "shader",
+      "inputs": { "after": "tone-map.image", "before": "glare.image" },
+      "settings": {
+        "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "glare": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Glare;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let far = length(p - vec2f(510, 330));\n  var c = toLight(vec4f(blue, 1)).rgb * 0.9;\n  let tones = array<vec3f, 5>(coral, yellow, coral, yellow, cream);\n  for (var i = 0; i < 5; i++) { c = mix(c, toLight(vec4f(tones[i], 1)).rgb * pow(2.0, 1.5 + 0.75 * f32(i)), edge(far - (300 - 58 * f32(i)))); }\n  let hills = min(wedge(p, vec2f(200, 430), vec2f(620, 760), vec2f(-220, 760)), wedge(p, vec2f(820, 470), vec2f(1200, 760), vec2f(440, 760)));\n  c = mix(c, toLight(vec4f(navy, 1)).rgb, edge(hills));\n  return vec4f(c, 1);\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tone-map": {
+      "kind": "shader",
+      "inputs": { "image": "glare.image" },
+      "settings": {
+        "source": "name Tone Map;\ninput image: texture, \"The texture to change.\";\ninput exposure: f32 = 0, -10 to 10 EV, \"How much brighter it gets; each 1 doubles the light.\";\ninput soft: bool = true, \"Keeps detail in the brightest parts instead of cutting them off.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let light = max(c.rgb, vec3f(0)) / max(c.a, 1e-5) * exp2(exposure);\n  return vec4f(select(light, light / (1 + light), soft) * c.a, c.a);\n}",
+        "exposure": -2.4
+      }
     }
   }
 }

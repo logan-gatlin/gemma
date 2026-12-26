@@ -1,4 +1,5 @@
 use crate::common;
+use crate::common::{cable, wired};
 use crate::{patience::until, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Presenter, devices::News};
 use serde_json::{Value, json};
@@ -17,15 +18,7 @@ fn ms(ms: u64) -> Duration {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    let end = |end: &str| {
-        let (node, port) = end.split_once('.').unwrap();
-        json!({"node": node, "port": port})
-    };
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|(from, to)| json!({"from": end(from), "to": end(to)}))
-        .collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap()
+    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn live(budget: u64, nodes: &[(&str, &str)], graph: &Graph) -> LiveGraph {
@@ -56,12 +49,9 @@ fn runs(live: &mut LiveGraph, id: &str) -> u64 {
 fn many_quick_nodes_may_take_longer_together_than_one_may_alone() {
     let _turn = alone();
     let ids: Vec<_> = (0..24).map(|i| format!("w{i}")).collect();
-    let nodes: Vec<_> = ids
-        .iter()
-        .map(|id| json!({"id": id, "kind": "work"}))
-        .collect();
+    let nodes = ids.iter().map(|id| (id.as_str(), json!({"kind": "work"})));
     let work = "export default { outputs: { n: number() }, execute() { Bun.sleepSync(12); return { n: 1 }; } };";
-    let mut live = live(200, &[("work", work)], &graph(json!(nodes), &[]));
+    let mut live = live(200, &[("work", work)], &graph(nodes.collect(), &[]));
     let start = Instant::now();
     let progress = live.advance_to(ms(0), 1).unwrap();
     assert!(start.elapsed() > ms(225));
@@ -78,9 +68,10 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
         execute({ config }) { if (config.on) for (;;) Bun.sleepSync(1); return { n: 1 }; } };";
     let nodes = ids.each_ref().map(|id| {
         let on = ["b", "d"].contains(&id.as_str());
-        json!({"id": id, "kind": "work", "config": {"on": on}})
+        (id.as_str(), json!({"kind": "work", "settings": {"on": on}}))
     });
-    let mut live = live(100, &[("work", work)], &graph(json!(nodes), &[]));
+    let nodes = nodes.into_iter().collect();
+    let mut live = live(100, &[("work", work)], &graph(nodes, &[]));
     live.advance_to(ms(0), 1).unwrap();
     let frame = look(&mut live, &ids, None);
     assert_eq!(frame.errors.keys().collect::<Vec<_>>(), ["b", "d"]);
@@ -95,9 +86,7 @@ fn only_the_slow_nodes_of_a_row_are_switched_off() {
 fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
     let _turn = alone();
     let with = |n: i32| {
-        let nodes = json!([
-            {"id": "n", "kind": "value", "config": {"n": n}}, {"id": "w", "kind": "work"},
-        ]);
+        let nodes = json!({"n":{"kind":"value","settings":{"n":n}},"w":{"kind":"work"}});
         graph(nodes, &[("n.n", "w.n")])
     };
     let ids = ["w".to_owned()];
@@ -120,7 +109,7 @@ fn a_node_that_ran_out_of_time_tries_again_with_another_value() {
 #[test]
 fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_stop() {
     let _turn = alone();
-    let nodes = json!([{"id": "t", "kind": "clock"}, {"id": "w", "kind": "work"}, {"id": "k", "kind": "knob"}]);
+    let nodes = json!({"t":{"kind":"clock"},"w":{"kind":"work"},"k":{"kind":"knob"}});
     let clock = CLOCK.replace("performance.now()", "performance.now() + 2000");
     let knob = "export default { outputs: { n: number() },
         connect({ watch }) { watch('Knob', () => { for (;;); }); } };";
@@ -146,11 +135,13 @@ fn a_node_on_a_clock_waits_before_it_tries_again_and_the_clock_outlives_every_st
 #[test]
 fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
     let _turn = alone();
-    let nodes = json!([
-        {"id": "n", "kind": "count"}, {"id": "bad", "kind": "block"}, {"id": "end", "kind": "work"},
-        {"id": "seven", "kind": "long", "config": {"n": 7}},
-        {"id": "eight", "kind": "long", "config": {"n": 8}},
-    ]);
+    let nodes = json!({
+        "n":{"kind":"count"},
+        "bad":{"kind":"block"},
+        "end":{"kind":"work"},
+        "seven":{"kind":"long","settings":{"n":7}},
+        "eight":{"kind":"long","settings":{"n":8}}
+    });
     let mut graph = graph(nodes, &[("n.n", "end.n")]);
     let count = "export default { remembers: true, everyTick: true, outputs: { n: number() },
         execute: ({ previous }) => ({ n: (previous?.outputs.n ?? 0) + 1 }) };";
@@ -208,12 +199,14 @@ fn a_node_that_blocks_the_engine_is_named_and_the_rest_goes_on() {
 fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
     let _turn = alone();
     let inks: Vec<_> = (0..24).map(|i| format!("p{i}")).collect();
-    let mut nodes = vec![
-        json!({"id": "bad", "kind": "ink", "config": {"on": true}}),
-        json!({"id": "good", "kind": "sum"}),
-        json!({"id": "dark", "kind": "sum"}),
-    ];
-    nodes.extend(inks.iter().map(|id| json!({"id": id, "kind": "ink"})));
+    let mut nodes = json!({
+        "bad": {"kind": "ink", "settings": {"on": true}},
+        "good": {"kind": "sum"},
+        "dark": {"kind": "sum"}
+    });
+    for id in &inks {
+        nodes[id]["kind"] = "ink".into();
+    }
     let ends: Vec<_> = inks
         .iter()
         .map(|id| (format!("{id}.image"), format!("good.{id}")))
@@ -230,7 +223,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
             for (const image of Object.values(inputs)) if (image) n += readBuffer(image)[0];
             return { n }; } };";
     let kinds = [("ink", ink), ("sum", sum)];
-    let mut live = live(200, &kinds, &graph(json!(nodes), &wires));
+    let mut live = live(200, &kinds, &graph(nodes, &wires));
     let ids = ["good", "dark", "bad"].map(String::from);
     live.refresh_at(&ids, ms(0)).unwrap();
     live.refresh_at(&ids, ms(10)).unwrap();
@@ -243,9 +236,7 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
 fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
     let _turn = alone();
     let with = |n: i32| {
-        let nodes = json!([
-            {"id": "n", "kind": "value", "config": {"n": n}}, {"id": "view", "kind": "view"},
-        ]);
+        let nodes = json!({"n":{"kind":"value","settings":{"n":n}},"view":{"kind":"view"}});
         graph(nodes, &[("n.n", "view.n")])
     };
     let view = "export default { inputs: { n: number() },
@@ -274,12 +265,14 @@ fn a_display_that_ran_out_of_time_tries_again_with_another_value() {
 fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
     let _turn = alone();
     let run = |on: bool| {
-        let nodes = json!([
-            {"id": "early", "kind": "tally"}, {"id": "early-late", "kind": "later"},
-            {"id": "slow", "kind": "slow", "config": {"on": on}},
-            {"id": "reader", "kind": "tally"},
-            {"id": "late", "kind": "tally"}, {"id": "late-late", "kind": "later"},
-        ]);
+        let nodes = json!({
+            "early":{"kind":"tally"},
+            "early-late":{"kind":"later"},
+            "slow":{"kind":"slow","settings":{"on":on}},
+            "reader":{"kind":"tally"},
+            "late":{"kind":"tally"},
+            "late-late":{"kind":"later"}
+        });
         let wires = [
             ("early.n", "early-late.n"),
             ("early.n", "slow.n"),

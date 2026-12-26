@@ -1,37 +1,67 @@
 {
-  "parts": {
-    "x": {"node": "number-series", "port": "numbers", "config": {"from": -430, "to": 430, "count": 11}},
-    "y": {
-      "node": "list",
-      "inputs": {
-        "in0": 90,
-        "in1": -150,
-        "in2": 210,
-        "in3": -40,
-        "in4": 170,
-        "in5": -230,
-        "in6": 60,
-        "in7": -90,
-        "in8": 240,
-        "in9": 10,
-        "in10": 130
+  "main": "bar",
+  "nodes": {
+    "bar": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "limit": "limit.value", "passed": "switch.selected", "places": "list.value" },
+      "settings": {
+        "source": "name Bar;\ninput places: array<vec2f>;\ninput passed: array<f32>;\ninput limit: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(cream, deep, 340 - limit - p.y);\n  c = over(c, white, abs(p.y - 340 + limit) - 8);\n  for (var i = 0; i < placesCount; i++) {\n    c = over(c, select(pale, coral, passed[i] > 0.5), ball(p, vec2f(510 + places[i].x, 340 - places[i].y), 34));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "show": {
-    "node": "@bar",
-    "inputs": {
-      "places": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": {"node": "@x"}, "in1": {"node": "@y"}}},
-      "passed": {
-        "node": "switch",
-        "port": "selected",
-        "inputs": {
-          "index": {"node": "compare", "port": "result", "config": {"op": ">"}, "inputs": {"a": {"node": "@y"}, "b": 20}},
-          "case0": 0,
-          "case1": 1
-        }
-      },
-      "limit": 20
-    }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "x.numbers", "in1": "y.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "x": {
+      "kind": "@gemma/basics#number-series",
+      "settings": { "from": -430, "to": 430, "count": 11 }
+    },
+    "y": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value",
+        "in5": "number-6.value",
+        "in6": "number-7.value",
+        "in7": "number-8.value",
+        "in8": "number-9.value",
+        "in9": "number-10.value",
+        "in10": "number-11.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 210 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": -40 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 170 } },
+    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": -230 } },
+    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
+    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": -90 } },
+    "number-9": { "kind": "@gemma/basics#number", "settings": { "value": 240 } },
+    "number-10": { "kind": "@gemma/basics#number", "settings": { "value": 10 } },
+    "number-11": { "kind": "@gemma/basics#number", "settings": { "value": 130 } },
+    "switch": {
+      "kind": "@gemma/signals#switch",
+      "inputs": {
+        "case0": "number-12.value",
+        "case1": "number-13.value",
+        "index": "compare.result"
+      }
+    },
+    "compare": {
+      "kind": "compare",
+      "inputs": { "a": "y.value", "b": "b.value" },
+      "settings": { "op": ">" }
+    },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 20 } },
+    "number-12": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-13": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "limit": { "kind": "@gemma/basics#number", "settings": { "value": 20 } }
   }
 }

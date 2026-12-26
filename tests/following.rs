@@ -33,9 +33,11 @@ async fn track(
     engine.register(&from, source).await.unwrap();
     engine.register(&to, library_node(kind)).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({
-        "simulation_hz": hz,
-        "nodes": [{"id":"source","kind":from},{"id":"node","kind":to,"config":config}],
-        "connections": [{"from":{"node":"source","port":"value"},"to":{"node":"node","port":port}}],
+        "ticks":hz,
+        "nodes":{
+            "source":{"kind":from},
+            "node":{"kind":to,"inputs":{port:"source.value"},"settings":config}
+        }
     }))
     .unwrap();
     let mut plan = engine.compile(&graph).unwrap();
@@ -86,12 +88,12 @@ async fn smooth_goes_on_after_a_moment_without_its_rise() {
         .register("smooth", library_node("smooth"))
         .await
         .unwrap();
-    let wire =
-        |port| json!({"from":{"node":"source","port":port},"to":{"node":"smooth","port":port}});
     let graph: Graph = serde_json::from_value(json!({
-        "simulation_hz": 100,
-        "nodes": [{"id":"source","kind":"source"},{"id":"smooth","kind":"smooth"}],
-        "connections": [wire("value"), wire("rise")],
+        "ticks":100,
+        "nodes":{
+            "source":{"kind":"source"},
+            "smooth":{"kind":"smooth","inputs":{"value":"source.value","rise":"source.rise"}}
+        }
     }))
     .unwrap();
     let mut plan = engine.compile(&graph).unwrap();
@@ -223,9 +225,11 @@ async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Val
     engine.register("source", source).await.unwrap();
     engine.register(kind, library_node(kind)).await.unwrap();
     let graph: Graph = serde_json::from_value(json!({
-        "simulation_hz": 120,
-        "nodes": [{"id":"source","kind":"source"},{"id":"node","kind":kind,"config":config}],
-        "connections": [{"from":{"node":"source","port":"value"},"to":{"node":"node","port":port}}],
+        "ticks":120,
+        "nodes":{
+            "source":{"kind":"source"},
+            "node":{"kind":kind,"inputs":{port:"source.value"},"settings":config}
+        }
     }))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();

@@ -21,10 +21,10 @@ pub fn capital(text: &str) -> String {
 }
 
 pub fn misread(error: &serde_json::Error) -> String {
-    if error.is_eof() {
-        return "the end is missing".into();
-    }
-    let said = error.to_string();
+    let said = match error.is_eof() {
+        true => "the end is missing".into(),
+        false => error.to_string(),
+    };
     let mut said = said
         .rsplit_once(" at line ")
         .map_or(&*said, |(said, _)| said);
@@ -587,7 +587,7 @@ mod tests {
     #[test]
     fn misread_files_tell_what_is_wrong_and_in_which_line() {
         let said = |text| misread(&serde_json::from_str::<crate::Endpoint>(text).unwrap_err());
-        assert_eq!(said("{\n\"node\":"), "the end is missing");
+        assert_eq!(said("{\n\"node\":"), "the end is missing in line 2");
         assert_eq!(said("{\n\"node\" 1}"), "expected `:` in line 2");
         let wrong = "unknown field `nose` in line 1";
         assert_eq!(said(r#"{"nose":1}"#), wrong);

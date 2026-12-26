@@ -4,21 +4,24 @@ use super::{
     controls::{Input, Target},
     disk::{Seen, blank, pace, rights, same_file},
     display::{Display, Widget},
-    document::{Batch, Document, Loose},
+    document::Document,
     files::Failure,
     panel::Panel,
+    placement::Seat,
     pos,
     projects::home,
     sources::{Code, Paths},
     surface::Press,
 };
-use gemma::{Endpoint, Graph, Node, NodeGroup, Values, project, words::misread};
+use gemma::{
+    Endpoint, Form, Graph, LEAVING, Node, NodeGroup, Sheet, Spot, Values, View, project,
+    words::misread,
+};
 use gemma_shared::{Real as _, system};
 use gpui::{Bounds, Context, Pixels, Size};
-use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, BTreeSet, HashMap, HashSet},
     fs,
     io::{self, Write},
     path::{Path, PathBuf},
@@ -31,7 +34,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-pub(super) const EMPTY: &str = r#"{"graph":{"nodes":[]}}"#;
+pub(super) const EMPTY: &str = r#"{"nodes":{}}"#;
 pub(super) const MISSING: &str = "The file does not exist.";
 pub const NO_PROJECT: &str = "This is not a project.";
 pub(super) const UNLOADED: &str =
@@ -53,19 +56,13 @@ pub(super) struct Look {
     due: Option<Instant>,
 }
 
-#[derive(Clone, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone)]
 pub(super) struct Workspace {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub project: Option<PathBuf>,
     pub graph: Graph,
-    #[serde(default)]
     pub layout: Layout,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub brought: Vec<Batch>,
-    #[serde(skip)]
+    pub brought: BTreeMap<String, String>,
     files: BTreeMap<(usize, String), bool>,
-    #[serde(skip)]
     pub code: Code,
 }
 
@@ -88,35 +85,21 @@ pub(super) struct Applied {
     pub graph_changed: bool,
 }
 
-#[derive(Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Layout {
-    positions: BTreeMap<String, [f64; 2]>,
-    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
-    placed: BTreeMap<String, [f64; 2]>,
+    positions: BTreeMap<String, Spot>,
+    found: BTreeSet<String>,
     order: Vec<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
-    closed: Vec<super::Socket>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    closed: BTreeMap<String, Vec<String>>,
     camera: Option<View>,
-    #[serde(skip_serializing_if = "Option::is_none")]
-    pub film: Option<f64>,
-    #[serde(skip_serializing_if = "Panel::is_empty")]
     pub panel: Panel,
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct View {
-    zoom: f32,
-    center: Option<[f64; 2]>,
-}
-
-fn xy(p: Pos) -> [f64; 2] {
+fn xy(p: Pos) -> Spot {
     [f32::from(p.x) as f64, f32::from(p.y) as f64]
 }
 
-fn centroid(points: impl ExactSizeIterator<Item = [f64; 2]>) -> [f64; 2] {
+fn centroid(points: impl ExactSizeIterator<Item = Spot>) -> Spot {
     let count = points.len().max(1) as f64;
     let sum = points.fold([0., 0.], |[x, y], [dx, dy]| [x + dx, y + dy]);
     sum.map(|v| v / count)
@@ -125,7 +108,6 @@ fn centroid(points: impl ExactSizeIterator<Item = [f64; 2]>) -> [f64; 2] {
 #[derive(Default)]
 pub(super) struct Viewport {
     size: Option<Size<Pixels>>,
-    file_origin: [f64; 2],
     goal: Option<View>,
     framed: Option<Camera>,
 }
@@ -151,39 +133,20 @@ impl Viewport {
             return self.goal.clone();
         };
         (camera.log_zoom >= LEAST_ZOOM).then(|| View {
-            zoom: camera.scale(),
-            center: Some(xy(camera.unproject(size.center())).map(f64::round)),
+            zoom: (f64::from(camera.scale()) * 1e4).round() / 1e4,
+            center: xy(camera.unproject(size.center())).map(f64::round),
         })
     }
 
-    fn save(&mut self, layout: &mut Layout) {
-        self.file_origin = layout.rebase().map(|v| -v);
-    }
-
-    fn restore(
-        &mut self,
-        layout: &mut Layout,
-        camera: &mut Camera,
-        positions: &HashMap<String, Pos>,
-    ) -> (Pos, bool) {
-        let [ox, oy] = self.file_origin;
-        let anchored = positions.iter().any(|(id, &at)| {
-            layout
-                .positions
-                .get(id)
-                .is_some_and(|[x, y]| at == pos((x - ox) as f32, (y - oy) as f32))
-        });
-        self.file_origin = layout.rebase();
-        let [x, y] = self.file_origin;
-        let moved = pos((x - ox) as f32, (y - oy) as f32);
-        if anchored {
-            camera.pan += moved * camera.scale();
-        } else {
+    fn restore(&mut self, layout: &Layout, positions: &HashMap<String, Pos>) -> bool {
+        let known = |(id, at): (&String, &Pos)| layout.positions.get(id) == Some(&xy(*at));
+        let anchored = positions.iter().any(known);
+        if !anchored {
             self.goal.clone_from(&layout.camera);
             self.size = None;
             self.framed = None;
         }
-        (moved, anchored)
+        anchored
     }
 
     pub(super) fn update(
@@ -201,12 +164,12 @@ impl Viewport {
             }
             None => {
                 let goal = self.goal.take();
-                let goal = goal.and_then(|goal| Some((goal.zoom, goal.center?)));
                 self.framed = goal
                     .is_none()
                     .then(|| Camera::over(cards, view, 1.))
                     .flatten();
                 *camera = self.framed.unwrap_or_else(|| {
+                    let goal = goal.map(|View { zoom, center }| (zoom as f32, center));
                     let (zoom, [x, y]) = goal.unwrap_or((1., [0., 0.]));
                     let mut camera = Camera {
                         pan: view.center() - pos(x as f32, y as f32) * zoom,
@@ -313,22 +276,39 @@ pub(super) fn find_kinds(
     }
     let nodes = graph.nodes.iter().map(|node| &node.id);
     let groups = graph.groups.iter().map(|group| &group.id);
-    let channels = graph.channels.iter().map(|channel| &channel.id);
-    for id in nodes.chain(groups).chain(channels) {
+    for id in nodes.chain(groups) {
         if let Some((_, number)) = id.rsplit_once('-')
-            && let Ok(n) = number.parse::<usize>()
-            && let Some(next) = n.checked_add(1)
-            && next < usize::MAX
+            && let Ok(number) = number.parse::<u32>()
         {
-            next_id = next_id.max(next);
+            next_id = next_id.max(number as usize + 1);
         }
     }
     Ok(next_id)
 }
 
+impl From<Sheet> for Workspace {
+    fn from(sheet: Sheet) -> Self {
+        Self {
+            project: sheet.project,
+            graph: sheet.graph,
+            layout: Layout {
+                positions: sheet.places,
+                found: BTreeSet::new(),
+                order: sheet.order,
+                closed: sheet.closed,
+                camera: sheet.view,
+                panel: sheet.panel.into(),
+            },
+            brought: sheet.brought,
+            files: BTreeMap::new(),
+            code: Code::new(),
+        }
+    }
+}
+
 impl Workspace {
     pub fn starter() -> Self {
-        serde_json::from_str(Self::fresh()).expect("built-in workspace")
+        Self::parse(Self::fresh().as_bytes()).expect("built-in workspace")
     }
 
     pub fn fresh() -> &'static str {
@@ -357,17 +337,46 @@ impl Workspace {
     }
 
     pub fn parse(bytes: &[u8]) -> Result<Self, String> {
-        let workspace: Self = serde_json::from_slice(bytes).map_err(|e| unread(bytes, &e))?;
-        workspace.check()?;
-        Ok(workspace)
+        Ok(Self::of(bytes, Form::Project)?.0)
     }
 
-    pub fn text(&self) -> Result<String, String> {
-        encode(self).map_err(|e| e.to_string())
+    pub fn of(bytes: &[u8], form: Form) -> Result<(Self, Sheet), String> {
+        let text = str::from_utf8(bytes).map_err(|_| NO_PROJECT)?;
+        let mut sheet = Sheet::read(text, form).map_err(|said| unread(bytes, &said))?;
+        let own = Sheet {
+            main: sheet.main.take(),
+            description: sheet.description.take(),
+            tags: std::mem::take(&mut sheet.tags),
+            ..Sheet::default()
+        };
+        let workspace = Self::from(sheet);
+        let sound = workspace.layout.panel.validate();
+        sound.map_err(|flaw| unread(bytes, &flaw.said(text)))?;
+        Ok((workspace, own))
     }
 
-    pub fn check(&self) -> Result<(), String> {
-        self.layout.validate()
+    pub fn sheet(&self) -> Sheet {
+        let layout = &self.layout;
+        let there = |id: &str| self.graph.place(id).is_some();
+        let mut panel = layout.panel.clone();
+        panel.keep(there);
+        let mut brought = self.brought.clone();
+        brought.retain(|id, main| there(id) && there(main));
+        Sheet {
+            project: self.project.clone(),
+            view: layout.camera.clone(),
+            panel: (&panel).into(),
+            graph: self.graph.clone(),
+            places: layout.positions.clone(),
+            order: layout.order.clone(),
+            closed: layout.closed.clone(),
+            brought,
+            ..Sheet::default()
+        }
+    }
+
+    pub fn text(&self) -> String {
+        self.sheet().text()
     }
 
     pub fn belongs(&self, file: &Path, root: &Path) -> Result<(), String> {
@@ -387,25 +396,32 @@ impl Workspace {
         displays: &BTreeMap<String, Arc<Display>>,
         layout: Layout,
     ) -> Self {
-        let mut graph = graph.clone();
-        let mut files = BTreeMap::new();
-        for (index, node) in graph.nodes.iter_mut().enumerate() {
-            let definition = &library[&node.kind];
-            let display = displays.get(&node.id).map(|d| &**d);
-            for display in [Some(&*definition.display), display].into_iter().flatten() {
-                for (key, wanted) in named_files(node, display) {
-                    *files.entry((index, key)).or_default() |= wanted;
-                }
-            }
-            make_portable(node, definition, display);
-        }
-        Self {
+        let mut workspace = Self {
             project: None,
-            graph,
+            graph: graph.clone(),
             layout,
-            brought: vec![],
-            files,
+            brought: BTreeMap::new(),
+            files: BTreeMap::new(),
             code: Code::new(),
+        };
+        workspace.find_files(library, displays);
+        for node in &mut workspace.graph.nodes {
+            let display = displays.get(&node.id).map(|display| &**display);
+            make_portable(node, &library[&node.kind], display);
+        }
+        workspace
+    }
+
+    pub fn find_files(&mut self, library: &Library, displays: &BTreeMap<String, Arc<Display>>) {
+        for (index, node) in self.graph.nodes.iter().enumerate() {
+            let faces = [Some(&library[&node.kind].display), displays.get(&node.id)];
+            for (key, wanted) in faces
+                .into_iter()
+                .flatten()
+                .flat_map(|face| named_files(node, face))
+            {
+                *self.files.entry((index, key)).or_default() |= wanted;
+            }
         }
     }
 
@@ -474,21 +490,20 @@ impl Workspace {
     }
 
     pub fn resolve(&mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<usize, String> {
-        self.check()?;
         find_kinds(&mut self.graph, doc, catalog)
     }
 
     pub fn apply(mut self, doc: &mut Document, catalog: &mut Catalog) -> Result<Applied, String> {
         let next_id = self.resolve(doc, catalog)?;
-        let graph_changed = self.graph != doc.graph;
+        let known = self.graph.same(&doc.loose.whole(&doc.graph));
+        let graph_changed = !known || self.brought != doc.untouched();
         if graph_changed {
             for node in &self.graph.nodes {
                 catalog.ensure(doc, &node.kind)?;
             }
-            doc.admit(self.graph)?;
+            doc.loose = doc.fit(&self.graph)?;
             doc.next_id = next_id;
             doc.recall(self.brought);
-            doc.loose = Loose::default();
         }
         Ok(Applied {
             layout: self.layout,
@@ -500,70 +515,52 @@ impl Workspace {
 impl Layout {
     pub fn new(
         positions: &HashMap<String, Pos>,
-        placed: &HashMap<String, Pos>,
         order: &[String],
-        closed: &[super::Socket],
-        camera: Camera,
-        viewport: &mut Viewport,
+        closed: &[Socket],
+        view: Option<View>,
+        panel: &Panel,
     ) -> Self {
-        let places = |places: &HashMap<String, Pos>| {
-            let places = places.iter().map(|(id, p)| (id.clone(), xy(*p)));
-            places.collect()
-        };
         let mut layout = Self {
-            positions: places(positions),
-            placed: places(placed),
+            positions: positions
+                .iter()
+                .map(|(id, p)| (id.clone(), xy(*p)))
+                .collect(),
+            found: BTreeSet::new(),
             order: order.to_vec(),
-            closed: closed.to_vec(),
-            camera: viewport.seen(camera),
-            film: None,
-            panel: Panel::default(),
+            closed: BTreeMap::new(),
+            camera: view,
+            panel: panel.clone(),
         };
-        viewport.save(&mut layout);
+        for Socket { endpoint, input } in closed {
+            let ports = layout.closed.entry(endpoint.node.clone()).or_default();
+            ports.push(match input {
+                true => endpoint.port.clone(),
+                false => format!("{LEAVING}{}", endpoint.port),
+            });
+        }
         layout
     }
 
-    fn validate(&self) -> Result<(), String> {
-        if self
-            .positions
-            .values()
-            .chain(self.placed.values())
-            .chain(self.camera.iter().filter_map(|view| view.center.as_ref()))
-            .flatten()
-            .any(|v| !(*v as f32).is_finite())
-        {
-            return Err("Positions must be finite".into());
-        }
-        if let Some(camera) = &self.camera
-            && !(0.25..=4.).contains(&camera.zoom)
-        {
-            return Err("Camera needs a zoom between 0.25 and 4".into());
-        }
-        self.panel.validate()
+    pub fn places(&self) -> HashMap<String, Pos> {
+        let places = self.positions.iter();
+        let places = places.map(|(id, [x, y])| (id.clone(), pos(*x as f32, *y as f32)));
+        places.collect()
     }
 
-    fn grid_origin(&self) -> [f64; 2] {
-        let step = f64::from(GRID);
-        centroid(self.positions.values().copied()).map(|v| (v / step + 0.5).floor() * step)
-    }
-
-    fn rebase(&mut self) -> [f64; 2] {
-        let [x, y] = self.grid_origin();
-        let center = self.camera.as_mut().and_then(|view| view.center.as_mut());
-        let places = self.positions.values_mut().chain(self.placed.values_mut());
-        for p in places.chain(center) {
-            p[0] -= x;
-            p[1] -= y;
-        }
-        [x, y]
-    }
-
-    pub fn places(&self) -> [HashMap<String, Pos>; 2] {
-        [&self.positions, &self.placed].map(|places| {
-            let places = places.iter();
-            let places = places.map(|(id, [x, y])| (id.clone(), pos(*x as f32, *y as f32)));
-            places.collect()
-        })
+    fn sockets(&self) -> Vec<Socket> {
+        let ports = self.closed.iter();
+        let ports = ports.flat_map(|(node, ports)| ports.iter().map(move |port| (node, port)));
+        let sockets = ports.map(|(node, port)| {
+            let output = port.strip_prefix(LEAVING);
+            Socket {
+                endpoint: Endpoint {
+                    node: node.clone(),
+                    port: output.unwrap_or(port).to_owned(),
+                },
+                input: output.is_none(),
+            }
+        });
+        sockets.collect()
     }
 
     #[cfg(test)]
@@ -572,38 +569,38 @@ impl Layout {
     }
 
     pub fn dissolve(&mut self, group: &NodeGroup) {
-        let place = |places: &BTreeMap<String, [f64; 2]>| places.get(&group.id).copied();
-        if let Some(([x, y], [from_x, from_y])) = place(&self.positions).zip(place(&self.placed)) {
-            for id in &group.members {
-                if let Some(at) = self.positions.get_mut(id) {
-                    *at = [at[0] + x - from_x, at[1] + y - from_y];
-                }
+        let [x, y] = self.positions.get(&group.id).copied().unwrap_or_default();
+        for id in &group.members {
+            if let Some(at) = self.positions.get_mut(id) {
+                *at = [at[0] + x, at[1] + y];
             }
         }
         self.forget(&[group.id.clone(), group.inlet(), group.outlet()]);
     }
 
     pub fn forget(&mut self, ids: &[String]) {
-        for places in [&mut self.positions, &mut self.placed] {
-            places.retain(|id, _| !ids.contains(id));
-        }
+        self.positions.retain(|id, _| !ids.contains(id));
         self.order.retain(|id| !ids.contains(id));
-        self.closed
-            .retain(|socket| !ids.contains(&socket.endpoint.node));
+        self.closed.retain(|id, _| !ids.contains(id));
         self.panel.keep(|id| !ids.iter().any(|gone| gone == id));
     }
 
     pub fn rename(&mut self, ids: &HashMap<String, String>) {
-        let new = |id: &String| ids.get(id).cloned();
-        for places in [&mut self.positions, &mut self.placed] {
-            let old = std::mem::take(places).into_iter();
-            *places = old.filter_map(|(id, at)| Some((new(&id)?, at))).collect();
+        fn renamed<T>(
+            old: &mut BTreeMap<String, T>,
+            ids: &HashMap<String, String>,
+        ) -> BTreeMap<String, T> {
+            let old = std::mem::take(old).into_iter();
+            old.filter_map(|(id, own)| Some((ids.get(&id)?.clone(), own)))
+                .collect()
         }
-        self.order = self.order.iter().filter_map(new).collect();
-        self.closed.retain_mut(|socket| {
-            let id = new(&socket.endpoint.node);
-            id.map(|id| socket.endpoint.node = id).is_some()
-        });
+        self.positions = renamed(&mut self.positions, ids);
+        self.closed = renamed(&mut self.closed, ids);
+        self.order = self
+            .order
+            .iter()
+            .filter_map(|id| ids.get(id).cloned())
+            .collect();
         self.panel = Panel::default();
     }
 
@@ -613,54 +610,61 @@ impl Layout {
         let groups = groups.flat_map(|group| [group.id.clone(), group.inlet(), group.outlet()]);
         let ids: Vec<_> = nodes.chain(groups).collect();
         let mut remaining: HashSet<_> = ids.iter().map(String::as_str).collect();
-        self.closed
-            .retain(|socket| remaining.contains(socket.endpoint.node.as_str()));
+        self.closed.retain(|id, _| remaining.contains(&**id));
         self.panel.keep(|id| remaining.contains(id));
-        self.positions
-            .retain(|id, _| remaining.contains(id.as_str()));
-        self.placed.retain(|id, _| {
-            self.positions.contains_key(id) && !graph.nodes.iter().any(|node| node.id == *id)
-        });
-        self.order.retain(|id| remaining.remove(id.as_str()));
+        self.positions.retain(|id, _| remaining.contains(&**id));
+        self.order.retain(|id| remaining.remove(&**id));
         let missing = ids.iter().filter(|id| remaining.contains(id.as_str()));
         self.order.extend(missing.cloned());
 
-        let [left, top] = self.grid_origin();
-        let mut next = self.positions.len();
-        for node in &graph.nodes {
-            self.positions.entry(node.id.clone()).or_insert_with(|| {
-                let x = (next % 3) as f64 * 16. * f64::from(GRID);
-                let y = (next / 3) as f64 * 14. * f64::from(GRID);
-                next += 1;
-                [left + x, top + y]
-            });
+        let inside: HashSet<_> = graph
+            .groups
+            .iter()
+            .flat_map(|group| &group.members)
+            .collect();
+        let cards = ids
+            .iter()
+            .filter(|id| !inside.contains(id) && !id.contains('/'));
+        self.find_places(&cards.collect::<Vec<_>>());
+        for group in &graph.groups {
+            self.find_places(&group.members.iter().collect::<Vec<_>>());
+            self.place_ends(group);
         }
-        self.place_groups(graph);
     }
 
-    fn place_groups(&mut self, graph: &Graph) {
-        let mut groups: Vec<_> = graph.groups.iter().collect();
-        groups.sort_by_key(|group| graph.contents(&group.id).len());
+    fn known<'a>(&self, ids: impl Iterator<Item = &'a String>) -> Vec<Spot> {
+        ids.filter_map(|id| self.positions.get(id).copied())
+            .collect()
+    }
+
+    fn find_places(&mut self, ids: &[&String]) {
         let step = f64::from(GRID);
-        for group in groups {
-            let members = group.members.iter();
-            let members: Vec<_> = members
-                .filter_map(|id| self.positions.get(id).copied())
-                .collect();
-            let [x, y] = centroid(members.iter().copied()).map(|v| (v / step).round() * step);
-            let edges = members.iter().map(|[x, _]| *x);
-            let left = edges.clone().fold(x, f64::min) - 16. * step;
-            let right = edges.fold(x, f64::max) + 24. * step;
-            let places = [
-                (group.id.clone(), x),
-                (group.inlet(), left),
-                (group.outlet(), right),
-            ];
-            for (id, x) in places {
-                self.positions.entry(id).or_insert([x, y]);
+        let known = self.known(ids.iter().copied()).into_iter();
+        let corner = known.reduce(|a, b| [a[0].min(b[0]), a[1].max(b[1])]);
+        let below = corner.map(|[x, y]| [x, y + 14. * step]);
+        let [left, top] = below.unwrap_or_default().map(|v| (v / step).round() * step);
+        let free = ids.iter().filter(|id| !self.positions.contains_key(**id));
+        let free: Vec<_> = free.copied().cloned().collect();
+        for (place, id) in free.into_iter().enumerate() {
+            let x = (place % 3) as f64 * 16. * step;
+            let y = (place / 3) as f64 * 14. * step;
+            self.found.insert(id.clone());
+            self.positions.insert(id, [left + x, top + y]);
+        }
+    }
+
+    fn place_ends(&mut self, group: &NodeGroup) {
+        let step = f64::from(GRID);
+        let members = self.known(group.members.iter());
+        let [x, y] = centroid(members.iter().copied()).map(|v| (v / step).round() * step);
+        let edges = members.iter().map(|[x, _]| *x);
+        let left = edges.clone().fold(x, f64::min) - 16. * step;
+        let right = edges.fold(x, f64::max) + 24. * step;
+        for (id, x) in [(group.inlet(), left), (group.outlet(), right)] {
+            if !self.positions.contains_key(&id) {
+                self.found.insert(id.clone());
+                self.positions.insert(id, [x, y]);
             }
-            let at = self.positions[&group.id];
-            self.placed.entry(group.id.clone()).or_insert(at);
         }
     }
 }
@@ -721,62 +725,50 @@ impl Editor {
         if self.saving.take().is_none() || !self.worker.can_save() {
             return;
         }
+        let layout = self.layout();
+        self.worker.save_workspace(layout);
+    }
+
+    pub(super) fn layout(&mut self) -> Layout {
         let goal = self.destination();
         let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
-        let mut layout = Layout::new(
+        let view = viewport.seen(camera);
+        Layout::new(
             &self.positions,
-            &self.placed,
             &self.order,
             &self.controls.closed,
-            camera,
-            viewport,
-        );
-        layout.film = self.lasting;
-        layout.panel.clone_from(&self.panel);
-        self.worker.save_workspace(layout);
+            view,
+            &self.panel,
+        )
     }
 
     pub(super) fn layout_of(&self, graph: &Graph) -> Layout {
         let mut layout = Layout::new(
             &self.positions,
-            &self.placed,
             &self.order,
             &self.controls.closed,
-            Camera::default(),
-            &mut Viewport::default(),
+            None,
+            &Panel::default(),
         );
         layout.complete(graph);
-        layout.rebase();
         layout
     }
 
     pub(super) fn add_layout(&mut self, layout: Layout) {
-        let [positions, placed] = layout.places();
-        self.positions.extend(positions);
-        self.placed.extend(placed);
+        let closed = layout.sockets();
+        self.controls.closed.extend(closed);
+        self.positions.extend(layout.places());
         self.order.extend(layout.order);
-        self.controls.closed.extend(layout.closed);
     }
 
-    pub(super) fn meet_view(&mut self, layout: &mut Layout) -> bool {
+    pub(super) fn meet_view(&self, layout: &mut Layout) -> bool {
         let graph = &self.worker.snapshot.graph;
         layout.complete(graph);
         let mut mine = self.layout_of(graph);
-        mine.film = self.lasting;
         mine.panel.clone_from(&self.panel);
-        let mut theirs = layout.clone();
-        theirs.camera = None;
-        theirs.rebase();
-        if mine != theirs {
-            return false;
-        }
-        let origin = self.positions.iter().find_map(|(id, at)| {
-            let [x, y] = layout.positions.get(id)?;
-            Some([x - f64::from(at.x), y - f64::from(at.y)])
-        });
-        let (_, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
-        viewport.file_origin = origin.unwrap_or_default();
-        true
+        mine.camera.clone_from(&layout.camera);
+        mine.found.clone_from(&layout.found);
+        mine == *layout
     }
 
     fn drop_work(&mut self) {
@@ -791,29 +783,19 @@ impl Editor {
         self.controls = Default::default();
     }
 
-    fn keep_work(&mut self, moved: Pos) {
+    fn keep_work(&mut self) {
         let known = &self.worker.snapshot.interfaces;
         let gone = |target: &Target| !known.contains_key(&target.node);
-        let lost = match &mut self.drag {
+        let lost = match &self.drag {
             Some(Drag::Control(drag)) => gone(drag.gesture.target()),
             Some(Drag::Jack { socket, .. }) => !socket.stands(&self.worker.snapshot),
-            Some(Drag::Move(carry)) => {
-                carry.shift(moved);
-                !carry.cards().all(|id| known.contains_key(id))
-            }
-            Some(Drag::Marquee { anchor: at, .. } | Drag::Create { initial: at, .. }) => {
-                *at -= moved;
-                false
-            }
+            Some(Drag::Move(carry)) => !carry.cards().all(|id| known.contains_key(id)),
             _ => false,
         };
         if lost {
             self.drag = None;
         }
         self.controls.keep(|target| !gone(target));
-        if let Some(laid) = &mut self.laid {
-            *laid -= moved;
-        }
         let entry = self.controls.entry.as_ref().map(|entry| &entry.target);
         let named = |target: &Target| {
             let [input, output] = [true, false].map(|input| Socket {
@@ -847,24 +829,26 @@ impl Editor {
         layout.complete(&self.worker.snapshot.graph);
         self.settle_view();
         let mut views = self.levels.views(&mut self.camera, &mut self.viewport);
-        let (camera, viewport) = views.next().expect("at least one canvas");
-        let (moved, same) = viewport.restore(&mut layout, camera, &self.positions);
-        for (camera, viewport) in views {
-            if same {
-                camera.pan += moved * camera.scale();
-            } else {
-                *viewport = Viewport::default();
-            }
+        let (_, viewport) = views.next().expect("at least one canvas");
+        if !viewport.restore(&layout, &self.positions) {
+            views
+                .by_ref()
+                .for_each(|(_, viewport)| *viewport = Viewport::default());
         }
-        self.history.shift(moved);
+        drop(views);
         if kept {
-            self.keep_work(moved);
+            self.keep_work();
+        } else {
+            self.lasting = None;
         }
-        [*self.positions, self.placed] = layout.places();
-        self.crowded = true;
+        *self.positions = layout.places();
+        let seats = self.positions.keys().map(|id| {
+            let found = layout.found.contains(id);
+            (id.clone(), if found { Seat::Found } else { Seat::Given })
+        });
+        self.crowd = seats.collect();
+        self.controls.closed = layout.sockets();
         *self.order = layout.order;
-        self.controls.closed = layout.closed;
-        self.lasting = layout.film;
         self.panel = layout.panel;
     }
 }
@@ -883,14 +867,14 @@ fn read(path: &Path) -> io::Result<Contents> {
     })
 }
 
-pub(super) fn with_graph(text: &[u8]) -> serde_json::Result<bool> {
+pub(super) fn with_nodes(text: &[u8]) -> serde_json::Result<bool> {
     let json: Value = serde_json::from_slice(text)?;
-    Ok(json.get("graph").is_some())
+    Ok(json.get("nodes").is_some())
 }
 
-fn unread(text: &[u8], error: &serde_json::Error) -> String {
-    match with_graph(text) {
-        Ok(true) => format!("It does not fit this version of Gemma: {}.", misread(error)),
+fn unread(text: &[u8], said: &str) -> String {
+    match with_nodes(text) {
+        Ok(true) => format!("It does not fit this version of Gemma: {said}."),
         Err(error) if text.trim_ascii().starts_with(b"{") => {
             format!("The file is damaged: {}.", misread(&error))
         }
@@ -1031,9 +1015,10 @@ impl Store {
         &self,
         from: PathBuf,
         name: String,
+        held: Option<Arc<str>>,
         notify: impl Fn(Event) + Send + 'static,
     ) -> Self {
-        self.follow(notify, move |present| rename(&from, &name, present))
+        self.follow(notify, move |present| rename(&from, &name, held, present))
     }
 
     fn follow(
@@ -1174,18 +1159,13 @@ fn watch(
 }
 
 fn named_project(contents: &Contents) -> Option<PathBuf> {
-    #[derive(Deserialize)]
-    struct Head {
-        project: Option<PathBuf>,
-    }
     let text = contents.as_ref().ok()?.as_ref()?;
-    serde_json::from_str::<Head>(text).ok()?.project
+    let json: Value = serde_json::from_str(text).ok()?;
+    Some(json.get("project")?.as_str()?.into())
 }
 
-fn encode(workspace: &Workspace) -> io::Result<String> {
-    let mut json = serde_json::to_string_pretty(workspace)?;
-    json.push('\n');
-    Ok(json)
+pub(super) fn readable(said: Result<(), String>) -> io::Result<()> {
+    said.map_err(|said| io::Error::other(format!("Gemma could not read it again. {said}")))
 }
 
 fn save(
@@ -1194,10 +1174,11 @@ fn save(
     workspace: &Workspace,
     shared: &Shared,
 ) -> io::Result<bool> {
-    let json = encode(workspace)?;
+    let json = workspace.text();
     if matches!(known, Ok(Some(text)) if text.as_ref() == json) {
         return Ok(true);
     }
+    readable(Workspace::parse(json.as_bytes()).map(drop))?;
     let new = match known {
         Ok(text) => text.is_none(),
         Err(e) => return Err(io::Error::other(e.clone())),
@@ -1246,19 +1227,23 @@ fn folder(path: &Path) -> Option<PathBuf> {
     path.parent().map(Path::to_owned)
 }
 
-fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure> {
+fn rename(
+    from: &Path,
+    name: &str,
+    held: Option<Arc<str>>,
+    present: &Shared,
+) -> Result<Created, Failure> {
     let turn = present.replacing.lock().unwrap();
     let path = home::rename(from, name).map_err(|refusal| Failure::Other(refusal.text()))?;
     present.leave();
     drop(turn);
-    let contents = read(&path).unwrap_or_else(|e| Err(e.to_string()));
     let folders = folder(from).zip(folder(&path));
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),
         copied: false,
         path,
         revision: Revision {
-            contents,
+            contents: Ok(held),
             ..Revision::first()
         },
     })
@@ -1291,7 +1276,9 @@ fn create(
         let code = std::mem::take(&mut workspace.code);
         let copied = home::copy(&root, (&place, &file), &code, |carry| {
             workspace.carry_files(carry)?;
-            encode(&workspace)
+            let json = workspace.text();
+            readable(Workspace::parse(json.as_bytes()).map(drop))?;
+            Ok(json)
         });
         let (path, json) = copied.map_err(broken)?;
         let moves = Some(root).zip(folder(&path));
@@ -1329,8 +1316,9 @@ fn create(
     let near = Paths::around(&path);
     let far = |root: &PathBuf| near.as_ref() != Some(root) && root.to_str().is_some();
     workspace.project = workspace.project.filter(far);
-    let json = encode(&workspace).map_err(broken)?;
+    let json = workspace.text();
     let write = || {
+        readable(Workspace::parse(json.as_bytes()).map(drop))?;
         let mut file = blank(path.parent().unwrap())?;
         file.as_file_mut().write_all(json.as_bytes())?;
         if let Some(rights) = old {
@@ -1389,21 +1377,15 @@ mod tests {
             pan: pos(200., 100.) - far * 0.75,
             log_zoom: 0.75_f32.log2(),
         };
-        let mut viewport = Viewport::of(window(1210., 780.));
-        let mut layout = Layout {
-            positions: at.iter().map(|(id, &p)| (id.clone(), xy(p))).collect(),
-            camera: viewport.seen(camera),
-            ..Layout::default()
-        };
+        let viewport = Viewport::of(window(1210., 780.));
+        let layout = Layout::new(&at, &[], &[], viewport.seen(camera), &Panel::default());
         let before = camera.project(at["b"]) - viewport.size().unwrap().center();
-        viewport.save(&mut layout);
-        layout.validate().unwrap();
 
         let view = window(1600., 900.);
         let mut viewport = Viewport::default();
-        viewport.restore(&mut layout, &mut camera, &HashMap::new());
+        assert!(!viewport.restore(&layout, &HashMap::new()));
         assert_eq!(viewport.seen(camera), layout.camera);
-        let [places, _] = layout.places();
+        let places = layout.places();
         let card = Bounds::new(places["b"], window(200., 100.));
         assert!(viewport.update(&mut camera, view, &[card]));
         let off = camera.project(places["b"]) - view.center() - before;
@@ -1420,7 +1402,7 @@ mod tests {
             let cards = [0., span].map(|x| Bounds::new(pos(x, 0.), size(px(302.), px(200.))));
             let mut camera = Camera::default();
             let mut viewport = Viewport::default();
-            viewport.restore(&mut layout, &mut camera, &HashMap::new());
+            viewport.restore(&layout, &HashMap::new());
             viewport.update(&mut camera, window, &cards);
             assert_eq!(camera.scale() == 1., span == 400.);
             for card in cards {
@@ -1439,129 +1421,92 @@ mod tests {
     }
 
     #[test]
-    fn autosave_and_hot_reload_preserve_the_panned_view_across_origin_changes() {
-        let mut viewport = Viewport::default();
-        let mut camera = Camera::default();
-        let view = gpui::size(gpui::px(1200.), gpui::px(800.));
-        viewport.update(&mut camera, view, &[]);
+    fn a_reload_keeps_the_view_while_a_card_stands_where_it_stood() {
+        let window = gpui::size(gpui::px(1200.), gpui::px(800.));
         let at = pos(1100000., -2200000.);
-        camera.pan = pos(180., 240.) - at;
-        let cards = HashMap::from([("a".to_owned(), at), ("b".to_owned(), at + pos(22., -22.))]);
-        let mut layout = Layout {
-            positions: cards.iter().map(|(id, &p)| (id.clone(), xy(p))).collect(),
-            ..Layout::default()
+        let places = HashMap::from([("a".to_owned(), at), ("b".into(), at + pos(22., -22.))]);
+        let mut camera = Camera {
+            pan: pos(180., 240.) - at,
+            ..Camera::default()
         };
-        viewport.save(&mut layout);
-        assert_eq!(camera.project(at), pos(180., 240.));
-        let saved = layout.positions.clone();
-        for p in saved.values().flatten() {
-            assert!(p.abs() <= 22. && p % 22. == 0.);
+        let mut viewport = Viewport::of(window);
+        let file = |x: f64| {
+            let text = json!({"nodes":{
+                "a":{"kind":"number","at":[x, -2200000]},
+                "b":{"kind":"number","at":[0, 0]}
+            }});
+            let workspace = Workspace::parse(text.to_string().as_bytes()).unwrap();
+            workspace.layout
+        };
+        for (x, stays) in [(1100000., true), (1100001., false)] {
+            assert_eq!(viewport.restore(&file(x), &places), stays);
+            let card = Bounds::new(at, Size::default());
+            assert_eq!(viewport.update(&mut camera, window, &[card]), !stays);
+            assert_eq!(camera.project(at) == pos(180., 240.), stays);
         }
-        for _ in 0..3 {
-            layout.rebase();
-            assert_eq!(layout.positions, saved);
-        }
-        layout.positions.insert("b".into(), [660., -440.]);
-        viewport.restore(&mut layout, &mut camera, &cards);
-        let [x, y] = layout.positions["a"];
-        let local = pos(x as f32, y as f32);
-        viewport.update(&mut camera, view, &[Bounds::new(local, Size::default())]);
-        assert_eq!(camera.project(local), pos(180., 240.));
     }
 
     #[test]
-    fn empty_and_single_card_workspaces_have_a_usable_origin() {
-        let mut viewport = Viewport::default();
-        let mut camera = Camera::default();
+    fn a_workspace_with_one_card_or_none_opens_on_it() {
         let view = gpui::size(gpui::px(1000.), gpui::px(700.));
-        viewport.update(&mut camera, view, &[]);
-        assert_eq!(camera.project(Pos::default()), view.center());
-        let mut layout: Layout = serde_json::from_value(json!({
-            "positions":{"solo":[-2200000,1100000]}
-        }))
-        .unwrap();
-        viewport.restore(&mut layout, &mut camera, &HashMap::new());
-        assert_eq!(layout.positions["solo"], [0., 0.]);
-        let center = pos(133., 92.);
-        viewport.update(&mut camera, view, &[Bounds::new(center, Size::default())]);
-        assert_eq!(
-            camera.project(center),
-            crate::editor::view::clear_area(view).center()
-        );
+        let middle = crate::editor::view::clear_area(view).center();
+        let far = Bounds::new(pos(-2200000., 1100000.), Size::default());
+        for (cards, at) in [(vec![], view.center()), (vec![far], middle)] {
+            let (mut viewport, mut camera) = (Viewport::default(), Camera::default());
+            viewport.restore(&Layout::default(), &HashMap::new());
+            viewport.update(&mut camera, view, &cards);
+            let card = cards.first().map_or(Pos::default(), |card| card.origin);
+            assert_eq!(camera.project(card), at);
+        }
     }
 
     #[test]
-    fn hand_edits_can_add_and_remove_cards_without_repairing_the_layout() {
-        let mut layout: Layout = serde_json::from_value(json!({
-            "positions":{"gone":[12,30], "b":[-11,13]},
-            "order":["gone","b","b"]
-        }))
-        .unwrap();
-        let graph = serde_json::from_value(json!({"nodes":[
-            {"id":"a","kind":"number"},{"id":"b","kind":"number"}
-        ]}))
-        .unwrap();
+    fn cards_without_a_place_find_one_around_the_others() {
+        let text = json!({"nodes":{
+            "a":{"kind":"number","at":[-11, 13]},
+            "outer":{"name":"Outer","at":[-22, 440],"nodes":{
+                "inner":{"name":"Inner","nodes":{
+                    "b":{"kind":"number","at":[0, 0]},
+                    "c":{"kind":"number","at":[440, 220]}
+                }},
+                "d":{"kind":"number"}
+            }},
+            "empty":{"name":"Empty","nodes":{}},
+            "e":{"kind":"number"}
+        }});
+        let Workspace {
+            graph, mut layout, ..
+        } = Workspace::parse(text.to_string().as_bytes()).unwrap();
         layout.complete(&graph);
-        assert_eq!(layout.order, ["b", "a"]);
-        assert_eq!(layout.positions.len(), 2);
-        assert_eq!(layout.positions["b"], [-11., 13.]);
-        assert!(layout.positions["a"][0] - layout.positions["b"][0] > 300.);
-        layout.camera = Some(View {
-            zoom: 0.,
-            center: None,
-        });
-        assert!(layout.validate().is_err());
-    }
-
-    #[test]
-    fn groups_and_their_ends_find_a_place_around_their_nodes() {
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes":[{"id":"a","kind":"number"}, {"id":"b","kind":"number"},
-                {"id":"c","kind":"number"}],
-            "groups":[
-                {"id":"outer","name":"Outer","members":["inner","c"]},
-                {"id":"inner","name":"Inner","members":["a","b"]},
-                {"id":"empty","name":"Empty","members":[]}
-            ]
-        }))
-        .unwrap();
-        let mut layout: Layout = serde_json::from_value(json!({
-            "positions":{"a":[0,0], "b":[440,220], "c":[0,880], "outer":[-22,44]},
-            "order":["b","inner"]
-        }))
-        .unwrap();
-        layout.complete(&graph);
-        let mut ids: Vec<_> = layout.order.clone();
-        assert_eq!(ids[..2], ["b", "inner"]);
-        ids.sort();
-        let all = [
-            "a",
-            "b",
-            "c",
-            "empty",
-            "empty/in",
-            "empty/out",
-            "inner",
-            "inner/in",
-            "inner/out",
-            "outer",
-            "outer/in",
-            "outer/out",
-        ];
-        assert_eq!(ids, all);
         let at = |id: &str| layout.positions[id];
-        assert_eq!(at("inner"), [220., 110.]);
-        assert_eq!(at("outer"), [-22., 44.], "the place in the file");
-        for (group, members) in [("inner", ["a", "b"]), ("outer", ["inner", "c"])] {
+        assert_eq!(at("a"), [-11., 13.]);
+        assert_eq!(at("outer"), [-22., 440.]);
+        let mut ids: Vec<_> = layout.order.clone();
+        ids.sort();
+        assert!(layout.positions.keys().eq(&ids));
+        assert_eq!(ids.len(), 14);
+        for level in [
+            &["a", "outer", "empty", "e"][..],
+            &["inner", "d"],
+            &["b", "c"],
+        ] {
+            for (i, one) in level.iter().enumerate() {
+                for other in &level[..i] {
+                    let [x, y] = [0, 1].map(|axis| (at(one)[axis] - at(other)[axis]).abs());
+                    assert!(x >= 300. || y >= 200., "{one} covers {other}");
+                }
+            }
+        }
+        for (group, members) in [("inner", ["b", "c"]), ("outer", ["inner", "d"])] {
             let [left, right] = ["in", "out"].map(|side| at(&format!("{group}/{side}")));
             assert_eq!(left[1], right[1]);
             for member in members {
                 assert!(at(member)[0] - left[0] >= 350. && right[0] - at(member)[0] >= 350.);
             }
         }
-        let before = layout.positions.clone();
+        let before = layout.clone();
         layout.complete(&graph);
-        assert_eq!(layout.positions, before);
+        assert!(layout == before);
     }
 
     #[test]
@@ -1569,7 +1514,7 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         let mut workspace = Workspace::bare();
-        workspace.graph.simulation_hz = 125;
+        workspace.graph.ticks = 125;
         workspace.apply(&mut doc, &mut catalog).unwrap();
         let file = folder.path().join("nodes/color.js");
         fs::write(
@@ -1585,37 +1530,32 @@ mod tests {
         let button = doc.add("button").unwrap();
         doc.set(&button, [("pressed".into(), json!(true))].into())
             .unwrap();
-        let layout = serde_json::from_value(json!({
-            "order":["mix-3","color-1","color-2","button-4"],
-            "positions":{"button-4":[220,66]},
-            "camera":{"zoom":0.5}
-        }))
-        .unwrap();
+        let order = ["mix-3", "color-1", "color-2", "button-4"].map(str::to_owned);
+        let layout = Layout::new(
+            &[("button-4".into(), pos(220., 66.))].into(),
+            &order,
+            &[],
+            Some(View {
+                zoom: 0.5,
+                center: [0., 0.],
+            }),
+            &Panel::default(),
+        );
         let workspace =
             Workspace::capture(&doc.graph, &catalog.entries, &Default::default(), layout);
-        let encoded = serde_json::to_value(&workspace).unwrap();
-        assert_eq!(encoded["graph"]["simulation_hz"], 125);
-        assert_eq!(encoded["graph"]["nodes"][0]["kind"], "color");
-        assert!(
-            encoded["graph"]["nodes"][3]["config"]
-                .get("pressed")
-                .is_none()
-        );
+        let encoded = workspace.text();
+        let page: Value = serde_json::from_str(&encoded).unwrap();
+        assert_eq!(page["ticks"], 125);
+        assert!(page["nodes"].as_object().unwrap().keys().eq(&order));
+        assert_eq!(page["nodes"]["color-1"]["kind"], "color");
+        assert!(page["nodes"]["button-4"].get("settings").is_none());
         assert_eq!(doc.graph.nodes[3].config["pressed"], true);
         let (mut fresh, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
-        let reloaded: Workspace = serde_json::from_value(encoded.clone()).unwrap();
+        let reloaded = Workspace::parse(encoded.as_bytes()).unwrap();
         let layout = reloaded.apply(&mut fresh, &mut library).unwrap().layout;
-        assert_eq!(fresh.live.simulation_hz(), 125);
-        assert_eq!(
-            serde_json::to_value(Workspace::capture(
-                &fresh.graph,
-                &library.entries,
-                &Default::default(),
-                layout
-            ))
-            .unwrap(),
-            encoded
-        );
+        assert_eq!(fresh.live.ticks(), 125);
+        let again = Workspace::capture(&fresh.graph, &library.entries, &Default::default(), layout);
+        assert_eq!(again.text(), encoded);
         assert_eq!(fresh.live.interfaces()[&button].config["pressed"], false);
         library.ensure(&mut fresh, "button").unwrap();
         assert_eq!(fresh.add("button").unwrap(), "button-5");
@@ -1669,7 +1609,7 @@ mod tests {
         let (store, old) = Store::start(path.clone(), move |event| {
             tx.send(event).unwrap();
         });
-        let external = r#"{"graph":{"nodes":[]}}"#;
+        let external = r#"{"nodes":{}}"#;
         fs::write(&path, external).unwrap();
         store.save(1, &old, Workspace::starter());
         let Event::Changed(new) = arrives(&rx) else {
@@ -1684,12 +1624,12 @@ mod tests {
 
     fn with(hz: u32) -> Workspace {
         let mut workspace = Workspace::starter();
-        workspace.graph.simulation_hz = hz;
+        workspace.graph.ticks = hz;
         workspace
     }
 
     fn hz(path: &Path) -> u32 {
-        Workspace::read(path).unwrap().graph.simulation_hz
+        Workspace::read(path).unwrap().graph.ticks
     }
 
     struct Shelf {
@@ -1758,7 +1698,7 @@ mod tests {
         let nothing: Meanwhile = |_, _| ();
         let leave: Meanwhile = |_, shared| shared.leave();
         let lock: Meanwhile = |path, _| protect(path, true);
-        let (old, other) = (encode(&with(1)).unwrap(), encode(&with(50)).unwrap());
+        let (old, other) = (with(1).text(), with(50).text());
         for (meanwhile, text, result) in [
             (nothing, &old, Ok(true)),
             (nothing, &other, Ok(false)),
@@ -1853,7 +1793,7 @@ mod tests {
 
     #[test]
     fn a_failed_save_never_comes_back_over_a_file_that_has_changed_or_gone() {
-        let theirs = encode(&with(50)).unwrap();
+        let theirs = with(50).text();
         thread::scope(|threads| {
             for removed in [true, false] {
                 let theirs = &theirs;
@@ -1958,7 +1898,7 @@ mod tests {
     fn an_older_save_never_ends_up_on_top_of_save_as_to_the_same_file() {
         let folder = tempfile::tempdir_in("target").unwrap();
         let path = folder.path().real().unwrap().join("beat.json");
-        let first = encode(&with(1)).unwrap();
+        let first = with(1).text();
         for round in 0..200 {
             let new = if round % 2 == 0 { 3 } else { 1 };
             fs::write(&path, &first).unwrap();

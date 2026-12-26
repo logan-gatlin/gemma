@@ -1,750 +1,889 @@
 {
-  "parts": {
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "fog.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 35.52000000000003,
+        "saturation": 0.12807377049180327,
+        "brightness": 0.976
+      }
+    },
+    "fog": {
+      "kind": "shader",
+      "inputs": { "depthMap": "scene.depthMap", "image": "scene.image" },
+      "settings": {
+        "source": "name Fog;\ninput image: texture, \"The texture to put fog in.\";\ninput depthMap: map = 0, \"The depth map from Render, which says how far away each pixel is.\";\ninput start: f32 = 800, 0 to 5000 px, \"How far from the camera the fog begins.\";\ninput end: f32 = 2000, 0 to 10000 px, \"How far from the camera the fog hides everything.\";\ninput fog: color = #c3cfd9, \"The color of the fog.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let far = look(depthMap, at).r;\n  return mix(look(image, at), fog, saturate((far - start) / max(end - start, 1)));\n}",
+        "start": 700,
+        "end": 2600,
+        "fog": [0.976, 0.925, 0.851]
+      }
+    },
     "scene": {
-      "node": "render",
+      "kind": "@gemma/scene#render",
+      "inputs": { "camera": "camera.camera", "light0": "list-2.value", "object0": "list.value" }
+    },
+    "camera": {
+      "kind": "@gemma/scene#camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 330, 1000], "target": [0, 150, 0] }
+    },
+    "lens": { "kind": "@gemma/scene#lens", "settings": { "viewAngle": 42, "size": [1020, 680] } },
+    "list": {
+      "kind": "@gemma/basics#list",
       "inputs": {
-        "camera": {
-          "node": "camera",
-          "port": "camera",
-          "config": {"position": [0, 330, 1000], "target": [0, 150, 0]},
-          "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 42, "size": [1020, 680]}}}
-        },
-        "object0": {
-          "node": "list",
-          "inputs": {
-            "in0": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 9000, "height": 9000, "divisions": 1}},
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 0, 0], "rotation": [-90, 0, 0]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
-              }
-            },
-            "in1": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 321.24432807636913,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 321.24432807636913,
-                        "height": 321.24432807636913,
-                        "depth": 321.24432807636913,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [222.3799241076859, 150, 420]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in2": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 335.64524183496127,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 335.64524183496127,
-                        "height": 335.64524183496127,
-                        "depth": 335.64524183496127,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-228.59667249628924, 150, 315]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in3": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 305.9863586111631,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 305.9863586111631,
-                        "height": 305.9863586111631,
-                        "depth": 305.9863586111631,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [488.190921738209, 150, 210]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in4": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 382.6159538778947,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 382.6159538778947,
-                        "height": 382.6159538778947,
-                        "depth": 382.6159538778947,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-536.054282179497, 150, 105]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in5": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 368.86463422548945,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 368.86463422548945,
-                        "height": 368.86463422548945,
-                        "depth": 368.86463422548945,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [236.63138108283812, 150, 0]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in6": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 348.30120073573323,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 348.30120073573323,
-                        "height": 348.30120073573323,
-                        "depth": 348.30120073573323,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-243.20191721297402, 150, -105]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in7": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 315.5398076356832,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 315.5398076356832,
-                        "height": 315.5398076356832,
-                        "depth": 315.5398076356832,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [452.7419950917836, 150, -210]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in8": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 319.2960389321025,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 319.2960389321025,
-                        "height": 319.2960389321025,
-                        "depth": 319.2960389321025,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-551.2970757713672, 150, -315]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in9": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 374.6028043900577,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 374.6028043900577,
-                        "height": 374.6028043900577,
-                        "depth": 374.6028043900577,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [306.7982816042788, 150, -420]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in10": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 372.04030546886696,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 372.04030546886696,
-                        "height": 372.04030546886696,
-                        "depth": 372.04030546886696,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-233.2122741623088, 150, -525]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in11": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 327.8864961569582,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 327.8864961569582,
-                        "height": 327.8864961569582,
-                        "depth": 327.8864961569582,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [515.2370722895756, 150, -630]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in12": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 365.8705237990846,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 365.8705237990846,
-                        "height": 365.8705237990846,
-                        "depth": 365.8705237990846,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-542.5578029589617, 150, -735]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in13": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 379.20456762250797,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 379.20456762250797,
-                        "height": 379.20456762250797,
-                        "depth": 379.20456762250797,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [220.40619031619062, 150, -840]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in14": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 354.52666953478916,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 354.52666953478916,
-                        "height": 354.52666953478916,
-                        "depth": 354.52666953478916,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-290.6041747819768, 150, -945]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in15": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 345.5358398139374,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 345.5358398139374,
-                        "height": 345.5358398139374,
-                        "depth": 345.5358398139374,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [461.33482090889413, 150, -1050]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in16": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 342.62290988266307,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 342.62290988266307,
-                        "height": 342.62290988266307,
-                        "depth": 342.62290988266307,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-450.72154487184685, 150, -1155]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in17": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 384.1129527509917,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 384.1129527509917,
-                        "height": 384.1129527509917,
-                        "depth": 384.1129527509917,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [313.85810042221, 150, -1260]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in18": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 349.28749826283484,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 349.28749826283484,
-                        "height": 349.28749826283484,
-                        "depth": 349.28749826283484,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-246.02948874879897, 150, -1365]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in19": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 381.7983260473218,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 381.7983260473218,
-                        "height": 381.7983260473218,
-                        "depth": 381.7983260473218,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [508.68401620230696, 150, -1470]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in20": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 379.4085515890911,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 379.4085515890911,
-                        "height": 379.4085515890911,
-                        "depth": 379.4085515890911,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-541.7652905868362, 150, -1575]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in21": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 345.75351377994764,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 345.75351377994764,
-                        "height": 345.75351377994764,
-                        "depth": 345.75351377994764,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [259.67352517580787, 150, -1680]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in22": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 353.90212249709907,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 353.90212249709907,
-                        "height": 353.90212249709907,
-                        "depth": 353.90212249709907,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-261.72516207519686, 150, -1785]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in23": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 314.51885455094475,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 314.51885455094475,
-                        "height": 314.51885455094475,
-                        "depth": 314.51885455094475,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [476.6133915719287, 150, -1890]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in24": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 373.13330867711585,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 373.13330867711585,
-                        "height": 373.13330867711585,
-                        "depth": 373.13330867711585,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-445.1886162886698, 150, -1995]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in25": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 304.1689799103161,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 304.1689799103161,
-                        "height": 304.1689799103161,
-                        "depth": 304.1689799103161,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [285.16208946478844, 150, -2100]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in26": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "deform",
-                  "port": "result",
-                  "config": {"source": "@cone"},
-                  "inputs": {
-                    "tall": 325.2389890454597,
-                    "mesh": {
-                      "node": "mesh",
-                      "port": "mesh",
-                      "config": {
-                        "shape": "Sphere",
-                        "width": 325.2389890454597,
-                        "height": 325.2389890454597,
-                        "depth": 325.2389890454597,
-                        "divisions": 64
-                      }
-                    }
-                  }
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-274.15461538553063, 150, -2205]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            }
-          }
-        },
-        "light0": {
-          "node": "list",
-          "inputs": {
-            "in0": {"node": "sun", "port": "light", "config": {"intensity": 1.3}},
-            "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.45}}
-          }
-        }
+        "in0": "object.object",
+        "in1": "object-2.object",
+        "in2": "object-3.object",
+        "in3": "object-4.object",
+        "in4": "object-5.object",
+        "in5": "object-6.object",
+        "in6": "object-7.object",
+        "in7": "object-8.object",
+        "in8": "object-9.object",
+        "in9": "object-10.object",
+        "in10": "object-11.object",
+        "in11": "object-12.object",
+        "in12": "object-13.object",
+        "in13": "object-14.object",
+        "in14": "object-15.object",
+        "in15": "object-16.object",
+        "in16": "object-17.object",
+        "in17": "object-18.object",
+        "in18": "object-19.object",
+        "in19": "object-20.object",
+        "in20": "object-21.object",
+        "in21": "object-22.object",
+        "in22": "object-23.object",
+        "in23": "object-24.object",
+        "in24": "object-25.object",
+        "in25": "object-26.object",
+        "in26": "object-27.object"
       }
-    }
-  },
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.976, 0.925, 0.851]}},
-      "image": {
-        "node": "@Fog",
-        "port": "image",
-        "config": {"start": 700, "end": 2600, "fog": [0.976, 0.925, 0.851]},
-        "inputs": {"image": {"node": "@scene", "port": "image"}, "depthMap": {"node": "@scene", "port": "depthMap"}}
+    },
+    "object": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh.mesh",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
       }
-    }
+    },
+    "mesh": {
+      "kind": "@gemma/scene#mesh",
+      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+    },
+    "transform-3d": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+    },
+    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "object-2": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-2.transform"
+      }
+    },
+    "deform": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-2.mesh", "tall": "tall.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall": { "kind": "@gemma/basics#number", "settings": { "value": 321.24432807636913 } },
+    "mesh-2": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 321.24432807636913,
+        "height": 321.24432807636913,
+        "depth": 321.24432807636913,
+        "divisions": 64
+      }
+    },
+    "transform-3d-2": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [222.3799241076859, 150, 420] }
+    },
+    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "object-3": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-2.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-3.transform"
+      }
+    },
+    "deform-2": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-3.mesh", "tall": "tall-2.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-2": { "kind": "@gemma/basics#number", "settings": { "value": 335.64524183496127 } },
+    "mesh-3": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 335.64524183496127,
+        "height": 335.64524183496127,
+        "depth": 335.64524183496127,
+        "divisions": 64
+      }
+    },
+    "transform-3d-3": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-228.59667249628924, 150, 315] }
+    },
+    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "object-4": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-3.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-4.transform"
+      }
+    },
+    "deform-3": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-4.mesh", "tall": "tall-3.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-3": { "kind": "@gemma/basics#number", "settings": { "value": 305.9863586111631 } },
+    "mesh-4": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 305.9863586111631,
+        "height": 305.9863586111631,
+        "depth": 305.9863586111631,
+        "divisions": 64
+      }
+    },
+    "transform-3d-4": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [488.190921738209, 150, 210] }
+    },
+    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "object-5": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-4.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-5.transform"
+      }
+    },
+    "deform-4": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-5.mesh", "tall": "tall-4.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-4": { "kind": "@gemma/basics#number", "settings": { "value": 382.6159538778947 } },
+    "mesh-5": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 382.6159538778947,
+        "height": 382.6159538778947,
+        "depth": 382.6159538778947,
+        "divisions": 64
+      }
+    },
+    "transform-3d-5": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-536.054282179497, 150, 105] }
+    },
+    "object-6": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-5.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-6.transform"
+      }
+    },
+    "deform-5": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-6.mesh", "tall": "tall-5.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-5": { "kind": "@gemma/basics#number", "settings": { "value": 368.86463422548945 } },
+    "mesh-6": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 368.86463422548945,
+        "height": 368.86463422548945,
+        "depth": 368.86463422548945,
+        "divisions": 64
+      }
+    },
+    "transform-3d-6": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [236.63138108283812, 150, 0] }
+    },
+    "object-7": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-6.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-7.transform"
+      }
+    },
+    "deform-6": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-7.mesh", "tall": "tall-6.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-6": { "kind": "@gemma/basics#number", "settings": { "value": 348.30120073573323 } },
+    "mesh-7": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 348.30120073573323,
+        "height": 348.30120073573323,
+        "depth": 348.30120073573323,
+        "divisions": 64
+      }
+    },
+    "transform-3d-7": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-243.20191721297402, 150, -105] }
+    },
+    "object-8": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-7.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-8.transform"
+      }
+    },
+    "deform-7": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-8.mesh", "tall": "tall-7.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-7": { "kind": "@gemma/basics#number", "settings": { "value": 315.5398076356832 } },
+    "mesh-8": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 315.5398076356832,
+        "height": 315.5398076356832,
+        "depth": 315.5398076356832,
+        "divisions": 64
+      }
+    },
+    "transform-3d-8": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [452.7419950917836, 150, -210] }
+    },
+    "object-9": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-8.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-9.transform"
+      }
+    },
+    "deform-8": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-9.mesh", "tall": "tall-8.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-8": { "kind": "@gemma/basics#number", "settings": { "value": 319.2960389321025 } },
+    "mesh-9": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 319.2960389321025,
+        "height": 319.2960389321025,
+        "depth": 319.2960389321025,
+        "divisions": 64
+      }
+    },
+    "transform-3d-9": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-551.2970757713672, 150, -315] }
+    },
+    "object-10": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-9.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-10.transform"
+      }
+    },
+    "deform-9": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-10.mesh", "tall": "tall-9.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-9": { "kind": "@gemma/basics#number", "settings": { "value": 374.6028043900577 } },
+    "mesh-10": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 374.6028043900577,
+        "height": 374.6028043900577,
+        "depth": 374.6028043900577,
+        "divisions": 64
+      }
+    },
+    "transform-3d-10": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [306.7982816042788, 150, -420] }
+    },
+    "object-11": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-10.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-11.transform"
+      }
+    },
+    "deform-10": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-11.mesh", "tall": "tall-10.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-10": { "kind": "@gemma/basics#number", "settings": { "value": 372.04030546886696 } },
+    "mesh-11": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 372.04030546886696,
+        "height": 372.04030546886696,
+        "depth": 372.04030546886696,
+        "divisions": 64
+      }
+    },
+    "transform-3d-11": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-233.2122741623088, 150, -525] }
+    },
+    "object-12": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-11.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-12.transform"
+      }
+    },
+    "deform-11": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-12.mesh", "tall": "tall-11.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-11": { "kind": "@gemma/basics#number", "settings": { "value": 327.8864961569582 } },
+    "mesh-12": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 327.8864961569582,
+        "height": 327.8864961569582,
+        "depth": 327.8864961569582,
+        "divisions": 64
+      }
+    },
+    "transform-3d-12": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [515.2370722895756, 150, -630] }
+    },
+    "object-13": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-12.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-13.transform"
+      }
+    },
+    "deform-12": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-13.mesh", "tall": "tall-12.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-12": { "kind": "@gemma/basics#number", "settings": { "value": 365.8705237990846 } },
+    "mesh-13": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 365.8705237990846,
+        "height": 365.8705237990846,
+        "depth": 365.8705237990846,
+        "divisions": 64
+      }
+    },
+    "transform-3d-13": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-542.5578029589617, 150, -735] }
+    },
+    "object-14": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-13.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-14.transform"
+      }
+    },
+    "deform-13": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-14.mesh", "tall": "tall-13.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-13": { "kind": "@gemma/basics#number", "settings": { "value": 379.20456762250797 } },
+    "mesh-14": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 379.20456762250797,
+        "height": 379.20456762250797,
+        "depth": 379.20456762250797,
+        "divisions": 64
+      }
+    },
+    "transform-3d-14": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [220.40619031619062, 150, -840] }
+    },
+    "object-15": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-14.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-15.transform"
+      }
+    },
+    "deform-14": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-15.mesh", "tall": "tall-14.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-14": { "kind": "@gemma/basics#number", "settings": { "value": 354.52666953478916 } },
+    "mesh-15": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 354.52666953478916,
+        "height": 354.52666953478916,
+        "depth": 354.52666953478916,
+        "divisions": 64
+      }
+    },
+    "transform-3d-15": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-290.6041747819768, 150, -945] }
+    },
+    "object-16": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-15.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-16.transform"
+      }
+    },
+    "deform-15": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-16.mesh", "tall": "tall-15.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-15": { "kind": "@gemma/basics#number", "settings": { "value": 345.5358398139374 } },
+    "mesh-16": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 345.5358398139374,
+        "height": 345.5358398139374,
+        "depth": 345.5358398139374,
+        "divisions": 64
+      }
+    },
+    "transform-3d-16": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [461.33482090889413, 150, -1050] }
+    },
+    "object-17": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-16.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-17.transform"
+      }
+    },
+    "deform-16": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-17.mesh", "tall": "tall-16.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-16": { "kind": "@gemma/basics#number", "settings": { "value": 342.62290988266307 } },
+    "mesh-17": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 342.62290988266307,
+        "height": 342.62290988266307,
+        "depth": 342.62290988266307,
+        "divisions": 64
+      }
+    },
+    "transform-3d-17": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-450.72154487184685, 150, -1155] }
+    },
+    "object-18": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-17.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-18.transform"
+      }
+    },
+    "deform-17": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-18.mesh", "tall": "tall-17.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-17": { "kind": "@gemma/basics#number", "settings": { "value": 384.1129527509917 } },
+    "mesh-18": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 384.1129527509917,
+        "height": 384.1129527509917,
+        "depth": 384.1129527509917,
+        "divisions": 64
+      }
+    },
+    "transform-3d-18": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [313.85810042221, 150, -1260] }
+    },
+    "object-19": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-18.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-19.transform"
+      }
+    },
+    "deform-18": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-19.mesh", "tall": "tall-18.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-18": { "kind": "@gemma/basics#number", "settings": { "value": 349.28749826283484 } },
+    "mesh-19": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 349.28749826283484,
+        "height": 349.28749826283484,
+        "depth": 349.28749826283484,
+        "divisions": 64
+      }
+    },
+    "transform-3d-19": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-246.02948874879897, 150, -1365] }
+    },
+    "object-20": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-19.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-20.transform"
+      }
+    },
+    "deform-19": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-20.mesh", "tall": "tall-19.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-19": { "kind": "@gemma/basics#number", "settings": { "value": 381.7983260473218 } },
+    "mesh-20": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 381.7983260473218,
+        "height": 381.7983260473218,
+        "depth": 381.7983260473218,
+        "divisions": 64
+      }
+    },
+    "transform-3d-20": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [508.68401620230696, 150, -1470] }
+    },
+    "object-21": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-20.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-21.transform"
+      }
+    },
+    "deform-20": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-21.mesh", "tall": "tall-20.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-20": { "kind": "@gemma/basics#number", "settings": { "value": 379.4085515890911 } },
+    "mesh-21": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 379.4085515890911,
+        "height": 379.4085515890911,
+        "depth": 379.4085515890911,
+        "divisions": 64
+      }
+    },
+    "transform-3d-21": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-541.7652905868362, 150, -1575] }
+    },
+    "object-22": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-21.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-22.transform"
+      }
+    },
+    "deform-21": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-22.mesh", "tall": "tall-21.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-21": { "kind": "@gemma/basics#number", "settings": { "value": 345.75351377994764 } },
+    "mesh-22": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 345.75351377994764,
+        "height": 345.75351377994764,
+        "depth": 345.75351377994764,
+        "divisions": 64
+      }
+    },
+    "transform-3d-22": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [259.67352517580787, 150, -1680] }
+    },
+    "object-23": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-22.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-23.transform"
+      }
+    },
+    "deform-22": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-23.mesh", "tall": "tall-22.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-22": { "kind": "@gemma/basics#number", "settings": { "value": 353.90212249709907 } },
+    "mesh-23": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 353.90212249709907,
+        "height": 353.90212249709907,
+        "depth": 353.90212249709907,
+        "divisions": 64
+      }
+    },
+    "transform-3d-23": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-261.72516207519686, 150, -1785] }
+    },
+    "object-24": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-23.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-24.transform"
+      }
+    },
+    "deform-23": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-24.mesh", "tall": "tall-23.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-23": { "kind": "@gemma/basics#number", "settings": { "value": 314.51885455094475 } },
+    "mesh-24": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 314.51885455094475,
+        "height": 314.51885455094475,
+        "depth": 314.51885455094475,
+        "divisions": 64
+      }
+    },
+    "transform-3d-24": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [476.6133915719287, 150, -1890] }
+    },
+    "object-25": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-24.result",
+        "material": "material-4.material",
+        "transform": "transform-3d-25.transform"
+      }
+    },
+    "deform-24": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-25.mesh", "tall": "tall-24.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-24": { "kind": "@gemma/basics#number", "settings": { "value": 373.13330867711585 } },
+    "mesh-25": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 373.13330867711585,
+        "height": 373.13330867711585,
+        "depth": 373.13330867711585,
+        "divisions": 64
+      }
+    },
+    "transform-3d-25": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-445.1886162886698, 150, -1995] }
+    },
+    "object-26": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-25.result",
+        "material": "material-2.material",
+        "transform": "transform-3d-26.transform"
+      }
+    },
+    "deform-25": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-26.mesh", "tall": "tall-25.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-25": { "kind": "@gemma/basics#number", "settings": { "value": 304.1689799103161 } },
+    "mesh-26": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 304.1689799103161,
+        "height": 304.1689799103161,
+        "depth": 304.1689799103161,
+        "divisions": 64
+      }
+    },
+    "transform-3d-26": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [285.16208946478844, 150, -2100] }
+    },
+    "object-27": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "deform-26.result",
+        "material": "material-3.material",
+        "transform": "transform-3d-27.transform"
+      }
+    },
+    "deform-26": {
+      "kind": "@gemma/scene#deform",
+      "inputs": { "mesh": "mesh-27.mesh", "tall": "tall-26.value" },
+      "settings": {
+        "source": "name Cone;\ninput tall: f32 = 100;\n\nfn place(v: Vertex) -> vec3f {\n  let share = saturate(v.position.y / tall + 0.5);\n  let way = v.position.xz / max(length(v.position.xz), 0.001);\n  let wide = 0.4 * tall * (1 - share);\n  return vec3f(way.x * wide, v.position.y, way.y * wide);\n}\n"
+      }
+    },
+    "tall-26": { "kind": "@gemma/basics#number", "settings": { "value": 325.2389890454597 } },
+    "mesh-27": {
+      "kind": "@gemma/scene#mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 325.2389890454597,
+        "height": 325.2389890454597,
+        "depth": 325.2389890454597,
+        "divisions": 64
+      }
+    },
+    "transform-3d-27": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-274.15461538553063, 150, -2205] }
+    },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": { "kind": "@gemma/scene#sun", "settings": { "intensity": 1.3 } },
+    "ambient-light": { "kind": "@gemma/scene#ambient-light", "settings": { "intensity": 0.45 } }
   }
 }

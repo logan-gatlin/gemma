@@ -139,6 +139,7 @@ fn shelf(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io
         let name = path.file_name().unwrap_or_default();
         let spare = [
             "variants",
+            "groups",
             "demos",
             "shots.json",
             "tsconfig.json",

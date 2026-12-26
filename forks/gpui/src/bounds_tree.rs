@@ -763,8 +763,6 @@ impl BoundsTree {
         self.insert_stack(new_bounds, 1, kind, max_shared_kind)
     }
 
-    /// Inserts bounds that take up `depth` orderings one above the other, the
-    /// lowest of which is assigned as by [`Self::insert`] and returned.
     pub fn insert_stack(
         &mut self,
         new_bounds: Bounds<ScaledPixels>,

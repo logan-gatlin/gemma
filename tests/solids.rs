@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node, node_file};
+use crate::common::{graphics, library_node, node_file, wire, wired};
 use crate::hand::Hand;
 use crate::shown::look;
 use gemma::{Engine, Graph, MediaBuffer, Values};
@@ -16,14 +16,14 @@ use std::{
 const ROOT: &str = env!("CARGO_MANIFEST_DIR");
 
 fn graph(kind: &str, inputs: &Value, config: Value) -> Graph {
-    let mut nodes = vec![json!({"id":"n","kind":kind,"config":config})];
+    let mut nodes = json!({"n":{"kind":kind,"settings":config}});
     let mut wires = Vec::new();
     for (port, value) in inputs.as_object().unwrap() {
         let source = if value.is_object() { "path" } else { "fixed" };
-        nodes.push(json!({"id":port,"kind":source,"config":{"value":value}}));
-        wires.push(json!({"from":{"node":port,"port":"value"},"to":{"node":"n","port":port}}));
+        nodes[port] = json!({"kind":source,"settings":{"value":value}});
+        wires.push(wire([port, "value", "n", port]));
     }
-    serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
+    wired(nodes, wires)
 }
 
 async fn prepare(mut engine: Engine, kind: &str) -> Engine {
@@ -1286,13 +1286,10 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
         .unwrap();
     engine.register("parts", PARTS).await.unwrap();
     let mut read = |name: &str| -> Value {
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": [
-                {"id": "model", "kind": "model", "config": {"file": folder.path().join(name)}},
-                {"id": "parts", "kind": "parts"},
-            ],
-            "connections": [{"from": {"node": "model", "port": "objects"}, "to": {"node": "parts", "port": "objects"}}],
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "model":{"kind":"model","settings":{"file":folder.path().join(name)}},
+            "parts":{"kind":"parts","inputs":{"objects":"model.objects"}}
+        }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
         serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()
@@ -1396,13 +1393,10 @@ export default {{ inputs: {{ objects: array(part) }}, outputs: {{ text: string()
         .unwrap();
     engine.register("looks", looks).await.unwrap();
     let mut read = |name: &str| -> Value {
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": [
-                {"id": "model", "kind": "model", "config": {"file": folder.path().join(name)}},
-                {"id": "looks", "kind": "looks"},
-            ],
-            "connections": [{"from": {"node": "model", "port": "objects"}, "to": {"node": "looks", "port": "objects"}}],
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "model":{"kind":"model","settings":{"file":folder.path().join(name)}},
+            "looks":{"kind":"looks","inputs":{"objects":"model.objects"}}
+        }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
         serde_json::from_str(results["looks"]["text"].as_str().unwrap()).unwrap()
@@ -1483,19 +1477,16 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
     engine.register("time", time).await.unwrap();
     engine.register("parts", PARTS).await.unwrap();
     let mut parts = |looped: bool| -> Value {
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": [
-                {"id": "things", "kind": "things", "config": {"file": path}},
-                {"id": "time", "kind": "time"},
-                {"id": "animation", "kind": "animation", "config": {"loop": looped}},
-                {"id": "parts", "kind": "parts"},
-            ],
-            "connections": [
-                {"from": {"node": "things", "port": "objects"}, "to": {"node": "animation", "port": "objects"}},
-                {"from": {"node": "time", "port": "time"}, "to": {"node": "animation", "port": "time"}},
-                {"from": {"node": "animation", "port": "objects"}, "to": {"node": "parts", "port": "objects"}},
-            ],
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "things":{"kind":"things","settings":{"file":path}},
+            "time":{"kind":"time"},
+            "animation":{
+                "kind":"animation",
+                "inputs":{"objects":"things.objects","time":"time.time"},
+                "settings":{"loop":looped}
+            },
+            "parts":{"kind":"parts","inputs":{"objects":"animation.objects"}}
+        }}))
         .unwrap();
         let results = engine.compile(&graph).unwrap().run().unwrap();
         serde_json::from_str(results["parts"]["text"].as_str().unwrap()).unwrap()

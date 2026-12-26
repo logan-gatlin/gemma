@@ -157,10 +157,10 @@ async fn a_missing_sample_cannot_move_a_wired_field_or_its_neighbor() {
         )
         .await
         .unwrap();
-    let graph = serde_json::from_value(json!({
-        "nodes":[{"id":"s","kind":"source"},{"id":"n","kind":"meter"}],
-        "connections":[{"from":{"node":"s","port":"v"},"to":{"node":"n","port":"v"}}]
-    }))
+    let graph = serde_json::from_value(json!({"nodes":{
+        "s":{"kind":"source"},
+        "n":{"kind":"meter","inputs":{"v":"s.v"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     let ids = ["s".to_owned(), "n".to_owned()];

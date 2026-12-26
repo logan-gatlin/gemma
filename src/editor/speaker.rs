@@ -33,7 +33,7 @@ impl Speaker {
         if cfg!(test) || self.book.is_blank() && self.session.is_none() {
             return;
         }
-        let hz = f64::from(live.simulation_hz());
+        let hz = f64::from(live.ticks());
         if self.session.is_none() {
             beats = vec![self.book.anew((status.position * hz).round() as u64)];
         }

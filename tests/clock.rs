@@ -2,19 +2,15 @@ use crate::{patience::until, shown::look};
 use std::collections::BTreeMap;
 use std::time::{Duration, SystemTime};
 
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use gemma::{Engine, Graph, LiveGraph, Presenter, Values};
 use serde_json::{Value, json};
 
-fn graph(simulation_hz: u64, nodes: Value, wires: &[[&str; 4]]) -> Graph {
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|[a, b, c, d]| json!({"from":{"node":a,"port":b},"to":{"node":c,"port":d}}))
-        .collect();
-    serde_json::from_value(
-        json!({"simulation_hz": simulation_hz, "nodes": nodes, "connections": wires}),
-    )
-    .unwrap()
+fn graph(hz: u64, nodes: Value, wires: &[[&str; 4]]) -> Graph {
+    Graph {
+        ticks: hz as u32,
+        ..wired(nodes, wires.iter().copied().map(wire))
+    }
 }
 
 fn editor() -> Engine {
@@ -44,9 +40,7 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
     let mut engine = Engine::new().unwrap();
     engine.register("pure", reader(false)).await.unwrap();
     engine.register("ticking", reader(true)).await.unwrap();
-    let nodes = json!([
-        {"id":"a","kind":"pure"},{"id":"b","kind":"pure"},{"id":"c","kind":"ticking"}
-    ]);
+    let nodes = json!({"a":{"kind":"pure"},"b":{"kind":"pure"},"c":{"kind":"ticking"}});
     for hz in [1, 3, 24, 60, 144, 1000, 1024, 44_100, 1_000_000] {
         let g = graph(hz, nodes.clone(), &[]);
         let mut plan = engine.compile(&g).unwrap();
@@ -70,7 +64,7 @@ async fn a_time_between_two_ticks_reads_as_the_earlier_one_at_every_rate() {
 async fn one_millisecond_steps_never_show_a_fraction() {
     let mut engine = Engine::new().unwrap();
     engine.register("pure", reader(false)).await.unwrap();
-    let g = graph(1000, json!([{"id":"n","kind":"pure"}]), &[]);
+    let g = graph(1000, json!({"n":{"kind":"pure"}}), &[]);
     let mut plan = engine.compile(&g).unwrap();
     for (ns, expected) in [
         (39_000_000, "39"),
@@ -101,7 +95,7 @@ async fn one_millisecond_steps_never_show_a_fraction() {
         )
         .await
         .unwrap();
-    let g = graph(1000, json!([{"id":"n","kind":"watch"}]), &[]);
+    let g = graph(1000, json!({"n":{"kind":"watch"}}), &[]);
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(20)).unwrap();
     assert_eq!(sample["n"]["ticks"], 20_000);
@@ -155,7 +149,7 @@ async fn every_standard_clock_gives_the_time_of_the_same_tick() {
         )
         .await
         .unwrap();
-    let g = graph(60, json!([{"id":"n","kind":"clocks"}]), &[]);
+    let g = graph(60, json!({"n":{"kind":"clocks"}}), &[]);
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_millis(2090)).unwrap();
     let seen: Value = serde_json::from_str(sample["n"]["seen"].as_str().unwrap()).unwrap();
@@ -221,7 +215,7 @@ async fn dates_with_arguments_and_the_other_tools_of_date_stay_as_they_were() {
         )
         .await
         .unwrap();
-    let g = graph(1000, json!([{"id":"n","kind":"dates"}]), &[]);
+    let g = graph(1000, json!({"n":{"kind":"dates"}}), &[]);
     let mut plan = engine.compile(&g).unwrap();
     let sample = plan.run_at(Duration::from_secs(1)).unwrap();
     assert_eq!(sample["n"]["failed"], "");
@@ -266,10 +260,12 @@ async fn a_node_runs_at_every_tick_only_while_it_reads_the_clock() {
         .unwrap();
     let mut g = graph(
         1000,
-        json!([
-            {"id":"lever","kind":"fixed","config":{"value":false}},{"id":"n","kind":"sometimes"},
-            {"id":"after","kind":"after"},{"id":"still","kind":"still"}
-        ]),
+        json!({
+            "lever":{"kind":"fixed","settings":{"value":false}},
+            "n":{"kind":"sometimes"},
+            "after":{"kind":"after"},
+            "still":{"kind":"still"}
+        }),
         &[["lever", "value", "n", "on"], ["n", "now", "after", "x"]],
     );
     let ids = ["n", "after", "still"].map(str::to_owned);
@@ -320,7 +316,7 @@ async fn a_node_that_failed_after_it_read_the_clock_runs_again_at_the_next_tick(
         )
         .await
         .unwrap();
-    let g = graph(1000, json!([{"id":"n","kind":"source"}]), &[]);
+    let g = graph(1000, json!({"n":{"kind":"source"}}), &[]);
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     for ms in 0..6 {
@@ -345,7 +341,7 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
         (60, "33.333333333333336 33 33.333333333333336"),
         (1000, "39 39 39"),
     ] {
-        let nodes = json!([{"id":"n","kind":"face"},{"id":"run","kind":"now"}]);
+        let nodes = json!({"n":{"kind":"face"},"run":{"kind":"now"}});
         let mut live = engine.live(&graph(hz, nodes, &[])).unwrap();
         let mut presenter = Presenter::default();
         let shown = |display: &Value| {
@@ -381,7 +377,7 @@ async fn traces_scroll_in_whole_ticks() {
     }
     let mut g = graph(
         10,
-        json!([{"id":"lever","kind":"fixed","config":{"value":false}},{"id":"n","kind":"rising-edge"}]),
+        json!({"lever":{"kind":"fixed","settings":{"value":false}},"n":{"kind":"rising-edge"}}),
         &[["lever", "value", "n", "trigger"]],
     );
     let mut live = engine.live(&g).unwrap();
@@ -410,7 +406,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
         .unwrap();
     let mut g = graph(
         1000,
-        json!([{"id":"n","kind":"fixed"},{"id":"face","kind":"face"}]),
+        json!({"n":{"kind":"fixed"},"face":{"kind":"face"}}),
         &[],
     );
     let mut live = engine.live(&g).unwrap();
@@ -493,7 +489,7 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
         oscillators(&mut engine).await;
         let mut g = graph(
             hz,
-            json!([{"id":"phase","kind":"phase"},{"id":"wave","kind":"wave"}]),
+            json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}),
             &[],
         );
         let at = |tick: u64| Duration::from_secs_f64(tick as f64 / hz as f64);
@@ -539,7 +535,7 @@ async fn seeking_in_any_order_gives_what_playback_gave() {
     for hz in [50, 60, 1000, 48_000] {
         let g = graph(
             hz,
-            json!([{"id":"phase","kind":"phase"},{"id":"wave","kind":"wave"}]),
+            json!({"phase":{"kind":"phase"},"wave":{"kind":"wave"}}),
             &[],
         );
         let mut plan = engine.compile(&g).unwrap();
@@ -564,7 +560,7 @@ async fn modules_and_declarations_stand_at_the_start_of_the_simulation() {
             execute: () => ({seen: [...new Set([...born, ...declared])].join() + "/" + performance.now()}),
         }"#;
     engine.register("first", source).await.unwrap();
-    let mut g = graph(1000, json!([{"id":"n","kind":"first"}]), &[]);
+    let mut g = graph(1000, json!({"n":{"kind":"first"}}), &[]);
     let mut live = engine.live(&g).unwrap();
     let ids = ["n".to_owned()];
     live.refresh_at(&ids, Duration::from_millis(500)).unwrap();
@@ -611,7 +607,7 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
         )
         .await
         .unwrap();
-    let walls = json!([{"id":"a","kind":"wall"},{"id":"b","kind":"wall"}]);
+    let walls = json!({"a":{"kind":"wall"},"b":{"kind":"wall"}});
     let moment = |values: &BTreeMap<String, Values>| {
         let [a, b] = ["a", "b"].map(|id| values[id]["now"].as_f64().unwrap());
         assert_eq!(a, b);
@@ -633,10 +629,12 @@ async fn a_live_connection_and_real_time_follow_the_wall_and_no_other_node_does(
     drop(plan);
     let g = graph(
         1000,
-        json!([
-            {"id":"device","kind":"device"},{"id":"n","kind":"reader"},
-            {"id":"a","kind":"wall"},{"id":"b","kind":"wall"}
-        ]),
+        json!({
+            "device":{"kind":"device"},
+            "n":{"kind":"reader"},
+            "a":{"kind":"wall"},
+            "b":{"kind":"wall"}
+        }),
         &[["n", "now", "device", "n"]],
     );
     let began = now();
@@ -725,7 +723,7 @@ async fn the_watchdog_and_the_stopwatch_of_the_console_measure_real_time() {
         .unwrap();
     let g = graph(
         1000,
-        json!([{"id":"waits","kind":"waits"},{"id":"times","kind":"times"}]),
+        json!({"waits":{"kind":"waits"},"times":{"kind":"times"}}),
         &[],
     );
     let mut live = engine.live(&g).unwrap();

@@ -1,6 +1,6 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use crate::shown::look;
-use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
+use gemma::{ArrayLength, Connection, Engine, Error, Graph, GraphError, Node, Shape, Values};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -10,11 +10,7 @@ fn graph(data: Value) -> Graph {
 }
 
 fn single(kind: &str) -> Graph {
-    graph(json!({"nodes": [{"id": "n", "kind": kind}]}))
-}
-
-fn wire(a: &str, out: &str, b: &str, input: &str) -> Value {
-    json!({"from":{"node":a,"port":out},"to":{"node":b,"port":input}})
+    graph(json!({"nodes":{"n":{"kind":kind}}}))
 }
 
 const BLEND: &str = "export default {
@@ -25,17 +21,11 @@ const BLEND: &str = "export default {
 }";
 
 fn mixer() -> (Engine, Graph) {
-    let graph = graph(json!({
-        "nodes": [
-            {"id":"blend","kind":"blend"},
-            {"id":"warm","kind":"tint","config":{"color":[1,0,0]}},
-            {"id":"cool","kind":"tint","config":{"color":[0,0,1]}}
-        ],
-        "connections": [
-            wire("warm","color","blend","color0"),
-            wire("cool","color","blend","color1")
-        ]
-    }));
+    let graph = graph(json!({"nodes":{
+        "blend":{"kind":"blend","inputs":{"color0":"warm.color","color1":"cool.color"}},
+        "warm":{"kind":"tint","settings":{"color":[1,0,0]}},
+        "cool":{"kind":"tint","settings":{"color":[0,0,1]}}
+    }}));
     let mut engine = Engine::new().unwrap();
     engine.register_at("blend", BLEND, None).unwrap();
     engine
@@ -144,10 +134,10 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
           outputs: ({ shapes }) => ({ first: shapes.point[0] ?? vector(), keys: array(string()) }),
           execute: ({ inputs, names }) => ({ first: inputs.point[0], keys: [...names.point, ...names.label, ...Object.keys(inputs)] })
         }"#).await.unwrap();
-    let mut g = graph(json!({
-        "nodes":[{"id":"s","kind":"source"},{"id":"j","kind":"join"}],
-        "connections":[wire("s","rgb","j","point11"), wire("s","title","j","label0"), wire("s","rgb","j","point2")]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "s":{"kind":"source"},
+        "j":{"kind":"join","inputs":{"point11":"s.rgb","label0":"s.title","point2":"s.rgb"}}
+    }}));
     {
         let mut compiled = engine.compile(&g).unwrap();
         let spec = &compiled.interfaces()["j"];
@@ -173,7 +163,7 @@ async fn variadic_groups_expand_only_real_wires_and_share_dimension_constraints(
 }
 
 #[tokio::test]
-async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
+async fn open_inputs_round_trip_per_group_and_supply_null_until_connected() {
     let mut engine = Engine::new().unwrap();
     engine
         .register(
@@ -187,24 +177,26 @@ async fn pinned_inputs_round_trip_per_group_and_supply_null_until_connected() {
         )
         .await
         .unwrap();
-    let g = graph(json!({
-        "nodes":[{"id":"a","kind":"pair"},
-                 {"id":"b","kind":"pair","pinned_inputs":["right2","left10","left3"]}],
-        "connections":[wire("a","out","b","left3"),wire("a","out","b","right1")]
-    }));
+    let g = graph(json!({"nodes":{
+        "a":{"kind":"pair"},
+        "b":{
+            "kind":"pair",
+            "inputs":{"right2":null,"left10":null,"left3":"a.out","right1":"a.out"}
+        }
+    }}));
     let saved = serde_json::to_value(&g).unwrap();
-    assert!(saved["nodes"][0].get("pinned_inputs").is_none());
+    assert_eq!(saved["nodes"]["a"], json!({"kind":"pair"}));
     let mut restored = graph(saved);
     {
         let mut compiled = engine.compile(&restored).unwrap();
         let b = &compiled.interfaces()["b"];
         assert_eq!(b.variadic["left"].members, ["left3", "left10"]);
-        assert!(b.variadic["left"].pinned.iter().eq(["left10", "left3"]));
+        assert!(b.variadic["left"].pinned.iter().eq(["left10"]));
         assert!(b.variadic["right"].pinned.iter().eq(["right2"]));
         assert_eq!(compiled.run().unwrap()["b"]["out"], 3);
     }
     for invalid in ["fixed", "left", "right01", "gone2"] {
-        restored.nodes[1].pinned_inputs = [invalid.to_string()].into();
+        restored.nodes[1].open = [invalid.to_string()].into();
         let b = &engine.check(&restored).unwrap()["b"];
         assert!(b.variadic.values().all(|group| group.pinned.is_empty()));
     }
@@ -347,28 +339,28 @@ async fn rejects_malformed_definitions_and_shapes() {
 async fn topology_errors_are_reported_without_execution() {
     let mut engine = Engine::new().unwrap();
     engine.register("pass", "export default {config:{}, inputs:()=>({i:'string'}), outputs:()=>({o:'string'}), execute(){throw Error('must not run')}}").await.unwrap();
-    let check = |engine: &mut Engine, connections: Vec<Value>| {
-        let g = graph(
-            json!({"nodes":[{"id":"x","kind":"pass"},{"id":"y","kind":"pass"}],"connections":connections}),
-        );
-        engine.check(&g)
+    let check = |engine: &mut Engine, wires: Vec<Connection>| {
+        engine.check(&wired(
+            json!({"x":{"kind":"pass"},"y":{"kind":"pass"}}),
+            wires,
+        ))
     };
-    let xy = wire("x", "o", "y", "i");
+    let xy = wire(["x", "o", "y", "i"]);
     check(&mut engine, vec![xy.clone()]).unwrap();
     assert!(matches!(
         check(&mut engine, vec![xy.clone(), xy]),
         Err(Error::Graph(GraphError::DuplicateInput(_)))
     ));
     assert!(matches!(
-        check(&mut engine, vec![wire("x", "o", "z", "i")]),
+        check(&mut engine, vec![wire(["x", "o", "z", "i"])]),
         Err(Error::Graph(GraphError::UnknownNode(_)))
     ));
     assert!(matches!(
-        check(&mut engine, vec![wire("x", "no", "y", "i")]),
+        check(&mut engine, vec![wire(["x", "no", "y", "i"])]),
         Err(Error::Graph(GraphError::UnknownOutput(_)))
     ));
     assert!(matches!(
-        check(&mut engine, vec![wire("x", "o", "y", "no")]),
+        check(&mut engine, vec![wire(["x", "o", "y", "no"])]),
         Err(Error::Graph(GraphError::UnknownInput(_)))
     ));
     let mut g = single("pass");
@@ -419,11 +411,11 @@ async fn shared_outputs_are_immutable_and_ports_resolve_once_per_plan() {
         )
         .await
         .unwrap();
-    let g = graph(json!({
-        "nodes":[{"id":"left","kind":"sink"},{"id":"right","kind":"sink"},{"id":"s","kind":"source"}],
-        "connections":[wire("s","frame","left","a"),wire("s","frame","left","b"),
-                       wire("s","frame","right","a"),wire("s","frame","right","b")]
-    }));
+    let g = graph(json!({"nodes":{
+        "left":{"kind":"sink","inputs":{"a":"s.frame","b":"s.frame"}},
+        "right":{"kind":"sink","inputs":{"a":"s.frame","b":"s.frame"}},
+        "s":{"kind":"source"}
+    }}));
     let mut plan = engine.compile(&g).unwrap();
     for n in 1..=3 {
         let results = plan.run().unwrap();
@@ -460,10 +452,10 @@ async fn checks_every_output_on_every_run_before_forwarding() {
         )
         .await
         .unwrap();
-    let g = graph(json!({
-        "nodes":[{"id":"producer","kind":"source"},{"id":"consumer","kind":"count"}],
-        "connections":[wire("producer","x","consumer","x")]
-    }));
+    let g = graph(json!({"nodes":{
+        "producer":{"kind":"source"},
+        "consumer":{"kind":"count","inputs":{"x":"producer.x"}}
+    }}));
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(plan.run().unwrap()["consumer"]["count"], 1);
     let err = plan.run().unwrap_err().to_string();
@@ -580,9 +572,7 @@ async fn ports_keep_declaration_order_independent_of_connection_order() {
     let mut many = graph.clone();
     many.connections = (0..12)
         .rev()
-        .map(|i| {
-            serde_json::from_value(wire("cool", "color", "blend", &format!("color{i}"))).unwrap()
-        })
+        .map(|i| wire(["cool", "color", "blend", &format!("color{i}")]))
         .collect();
     let checked = engine.check(&many).unwrap();
     let expected: Vec<_> = (0..12).map(|i| format!("color{i}")).collect();
@@ -648,10 +638,10 @@ async fn variable_vectors_change_length_without_recompiling() {
         json!([2, 0])
     );
 
-    let g = graph(json!({
-        "nodes": [{"id":"a","kind":"source"}, {"id":"b","kind":"double"}],
-        "connections": [wire("a","samples","b","samples")]
-    }));
+    let g = graph(json!({"nodes":{
+        "a":{"kind":"source"},
+        "b":{"kind":"double","inputs":{"samples":"a.samples"}}
+    }}));
     let mut plan = engine.compile(&g).unwrap();
     assert_eq!(
         plan.interfaces()["a"].outputs["samples"],
@@ -717,10 +707,10 @@ async fn vector_connections_check_length_direction_and_nested_item_shapes() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!({
-        "nodes": [{"id":"a","kind":"points"}, {"id":"b","kind":"count"}],
-        "connections": [wire("a","data","b","data")]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "a":{"kind":"points"},
+        "b":{"kind":"count","inputs":{"data":"a.data"}}
+    }}));
     assert_eq!(engine.compile(&g).unwrap().run().unwrap()["b"]["count"], 2);
     g.nodes[0].config.insert("dimensions".into(), json!(3));
     assert!(matches!(
@@ -771,21 +761,16 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!({
-        "nodes": [
-            {"id":"end","kind":"sink"}, {"id":"r","kind":"repeat"},
-            {"id":"p","kind":"pass"}, {"id":"c","kind":"tint","config":{"color":[1,0,0]}}
-        ],
-        "connections": [
-            wire("p","y","r","list")
-        ]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "end":{"kind":"sink"},
+        "r":{"kind":"repeat","inputs":{"list":"p.y"}},
+        "p":{"kind":"pass"},
+        "c":{"kind":"tint","settings":{"color":[1,0,0]}}
+    }}));
     let open = engine.check(&g).unwrap();
     assert_eq!(open["r"].outputs["repeated"], open["p"].inputs["x"]);
-    g.connections
-        .push(serde_json::from_value(wire("c", "color", "p", "x")).unwrap());
-    g.connections
-        .push(serde_json::from_value(wire("r", "repeated", "end", "x")).unwrap());
+    g.connections.push(wire(["c", "color", "p", "x"]));
+    g.connections.push(wire(["r", "repeated", "end", "x"]));
     let checked = engine.check(&g).unwrap();
     assert_eq!(checked["p"].inputs["x"], open["p"].inputs["x"]);
     assert_eq!(checked["p"].outputs["y"], checked["c"].outputs["color"]);
@@ -857,10 +842,10 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     engine.register("make", make).await.unwrap();
     engine.register("read", read).await.unwrap();
     let mut live = engine
-        .live(&graph(json!({
-            "nodes": [{"id":"make","kind":"make"},{"id":"read","kind":"read"}],
-            "connections": [wire("make", "list", "read", "image")],
-        })))
+        .live(&graph(json!({"nodes":{
+            "make":{"kind":"make"},
+            "read":{"kind":"read","inputs":{"image":"make.list"}}
+        }})))
         .unwrap();
     live.step().unwrap();
     live.refresh(&["read".into()]).unwrap();
@@ -925,11 +910,11 @@ async fn a_checked_value_passes_through_a_node_without_a_copy() {
         engine.register(kind, source).await.unwrap();
     }
     let mut run = |edit: &str| {
-        let g = graph(json!({
-            "nodes": [{"id":"s","kind":"source"}, {"id":"p","kind":"pass","config":{"edit":edit}},
-                      {"id":"c","kind":"compare"}],
-            "connections": [wire("s","list","p","list"), wire("s","list","c","a"), wire("p","list","c","b")]
-        }));
+        let g = graph(json!({"nodes":{
+            "s":{"kind":"source"},
+            "p":{"kind":"pass","inputs":{"list":"s.list"},"settings":{"edit":edit}},
+            "c":{"kind":"compare","inputs":{"a":"s.list","b":"p.list"}}
+        }}));
         engine.compile(&g)?.run()
     };
     for (edit, same) in [("none", true), ("turned", false)] {
@@ -995,11 +980,15 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
         engine.register(kind, source).await.unwrap();
     }
     let mut run = |edit: &str, length: u32| {
-        let g = graph(json!({
-            "nodes": [{"id":"s","kind":"source"}, {"id":"c","kind":"compare"},
-                      {"id":"p","kind":"pass","config":{"edit":edit,"length":length}}],
-            "connections": [wire("s","list","p","list"), wire("s","list","c","a"), wire("p","list","c","b")]
-        }));
+        let g = graph(json!({"nodes":{
+            "s":{"kind":"source"},
+            "c":{"kind":"compare","inputs":{"a":"s.list","b":"p.list"}},
+            "p":{
+                "kind":"pass",
+                "inputs":{"list":"s.list"},
+                "settings":{"edit":edit,"length":length}
+            }
+        }}));
         engine.compile(&g)?.run()
     };
     for (edit, length, same) in [
@@ -1034,8 +1023,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
     }";
     engine.register("late", late).await.unwrap();
     let g = graph(
-        json!({"nodes": [{"id":"s","kind":"source"}, {"id":"l","kind":"late"}],
-        "connections": [wire("s","list","l","list")]}),
+        json!({"nodes":{"s":{"kind":"source"},"l":{"kind":"late","inputs":{"list":"s.list"}}}}),
     );
     let mut live = engine.live(&g).unwrap();
     let found: Vec<bool> = (0..30)
@@ -1088,10 +1076,12 @@ async fn points_hand_on_the_columns_they_do_not_change() {
     }
     for (length, sparse) in [(3, false), (1000, false), (1000, true)] {
         let config = json!({"length": length, "sparse": sparse});
-        let g = graph(json!({
-            "nodes": [{"id":"s","kind":"source","config":config}, {"id":"m","kind":"move"}, {"id":"n","kind":"move"}, {"id":"c","kind":"compare"}],
-            "connections": [wire("s","list","m","list"), wire("m","list","n","list"), wire("m","list","c","a"), wire("n","list","c","b")]
-        }));
+        let g = graph(json!({"nodes":{
+            "s":{"kind":"source","settings":config},
+            "m":{"kind":"move","inputs":{"list":"s.list"}},
+            "n":{"kind":"move","inputs":{"list":"m.list"}},
+            "c":{"kind":"compare","inputs":{"a":"m.list","b":"n.list"}}
+        }}));
         let found = engine.compile(&g).unwrap().run().unwrap();
         assert_eq!(found["c"]["same"], json!(["size", "id"]));
         let (mut given, moved) = (json!(found["s"]["list"]), json!(found["n"]["list"]));
@@ -1122,10 +1112,10 @@ async fn points_travel_inside_a_struct() {
             .await
             .unwrap();
     }
-    let g = graph(json!({
-        "nodes": [{"id":"s","kind":"source"}, {"id":"r","kind":"reader"}],
-        "connections": [wire("s","thing","r","thing")]
-    }));
+    let g = graph(json!({"nodes":{
+        "s":{"kind":"source"},
+        "r":{"kind":"reader","inputs":{"thing":"s.thing"}}
+    }}));
     let found = engine.compile(&g).unwrap().run().unwrap();
     assert_eq!(json!(found["r"]), json!({"length": 1000, "sum": 4498500}));
 }
@@ -1146,7 +1136,7 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
     engine.register("source", source).await.unwrap();
     for (length, tuple) in [(3, false), (3, true), (1000, false)] {
         let config = json!({"length": length, "tuple": tuple});
-        let g = graph(json!({"nodes": [{"id":"s","kind":"source","config":config}]}));
+        let g = graph(json!({"nodes":{"s":{"kind":"source","settings":config}}}));
         let error = engine.compile(&g).unwrap().run().unwrap_err().to_string();
         assert!(
             error.contains("list[2]: missing array item"),
@@ -1195,10 +1185,16 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
             let mut run = |count: usize| {
                 let config = json!({"kind": kind, "count": count, "wrong": wrong});
                 let g = if each {
-                    json!({"nodes": [{"id":"c","kind":"count","config":{"count": count}}, {"id":"s","kind":"each","config":{"kind": kind, "wrong": wrong}}],
-                        "connections": [wire("c", "list", "s", "i")]})
+                    json!({"nodes":{
+                        "c":{"kind":"count","settings":{"count":count}},
+                        "s":{
+                            "kind":"each",
+                            "inputs":{"i":"c.list"},
+                            "settings":{"kind":kind,"wrong":wrong}
+                        }
+                    }})
                 } else {
-                    json!({"nodes": [{"id":"s","kind":"kinds","config":config}]})
+                    json!({"nodes":{"s":{"kind":"kinds","settings":config}}})
                 };
                 let found = engine.compile(&graph(g)).unwrap().run();
                 let port = ["list", "item"][usize::from(each)];
@@ -1250,11 +1246,11 @@ async fn live_edits_preserve_unaffected_caches_and_refresh_hidden_consumers() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!({
-        "nodes": [{"id":"a","kind":"source"}, {"id":"b","kind":"source"},
-                  {"id":"c","kind":"consumer"}],
-        "connections": [wire("a","out","c","x")]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "a":{"kind":"source"},
+        "b":{"kind":"source"},
+        "c":{"kind":"consumer","inputs":{"x":"a.out"}}
+    }}));
     let mut live = engine.live(&g).unwrap();
     let preview = ["c".to_string()];
     assert!(!live.refresh(&preview).unwrap());
@@ -1303,10 +1299,11 @@ async fn edits_of_a_sleeping_graph_run_only_what_they_change() {
             }"#;
         engine.register(kind, source).await.unwrap();
     }
-    let mut g = graph(json!({
-        "nodes": [{"id":"a","kind":"source"}, {"id":"b","kind":"consumer"}, {"id":"other","kind":"source"}],
-        "connections": [wire("a","out","b","x")]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "a":{"kind":"source"},
+        "b":{"kind":"consumer","inputs":{"x":"a.out"}},
+        "other":{"kind":"source"}
+    }}));
     let ids = ["a", "b", "other"].map(String::from);
     let report = serde_json::from_value(json!({"node":"b","port":"report"})).unwrap();
     let mut live = engine.live(&g).unwrap();
@@ -1376,10 +1373,13 @@ async fn live_clock_is_shared_and_only_changed_ports_wake_consumers() {
         .await
         .unwrap();
     let g = graph(json!({
-        "simulation_hz": 1000,
-        "nodes": [{"id":"t","kind":"clock"}, {"id":"other","kind":"clock"},
-                  {"id":"fixed","kind":"read"}, {"id":"changing","kind":"read"}],
-        "connections": [wire("t","fixed","fixed","x"), wire("t","tick","changing","x")]
+        "ticks":1000,
+        "nodes":{
+            "t":{"kind":"clock"},
+            "other":{"kind":"clock"},
+            "fixed":{"kind":"read","inputs":{"x":"t.fixed"}},
+            "changing":{"kind":"read","inputs":{"x":"t.tick"}}
+        }
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = [
@@ -1436,11 +1436,13 @@ async fn live_output_failure_clears_only_its_branch_and_recovers_next_frame() {
         .await
         .unwrap();
     let g = graph(json!({
-        "simulation_hz": 1000,
-        "nodes": [{"id":"s","kind":"source"}, {"id":"b","kind":"bad"},
-                  {"id":"r","kind":"repeat"}, {"id":"good","kind":"repeat"}],
-        "connections": [wire("s","samples","b","samples"),wire("b","out","r","list"),
-                        wire("s","samples","good","list")]
+        "ticks":1000,
+        "nodes":{
+            "s":{"kind":"source"},
+            "b":{"kind":"bad","inputs":{"samples":"s.samples"}},
+            "r":{"kind":"repeat","inputs":{"list":"b.out"}},
+            "good":{"kind":"repeat","inputs":{"list":"s.samples"}}
+        }
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["r".into(), "good".into()];
@@ -1473,15 +1475,14 @@ async fn open_sinks_also_demand_their_hidden_inputs() {
         )
         .await
         .unwrap();
-    let mut g = graph(json!({
-        "nodes": [{"id":"p","kind":"oscillator"}, {"id":"s","kind":"sink"}],
-        "connections": [wire("p","value","s","a")]
-    }));
+    let mut g = graph(json!({"nodes":{
+        "p":{"kind":"oscillator"},
+        "s":{"kind":"sink","inputs":{"a":"p.value"}}
+    }}));
     let mut live = engine.live(&g).unwrap();
     assert!(live.refresh(&["s".into()]).unwrap());
     assert!(live.errors().is_empty());
-    g.connections
-        .push(serde_json::from_value(wire("p", "value", "s", "b")).unwrap());
+    g.connections.push(wire(["p", "value", "s", "b"]));
     live.update(&g).unwrap();
     assert!(live.refresh(&[]).unwrap());
     assert!(live.errors()["s"].contains("sink ran"));
@@ -1556,18 +1557,26 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
         )
         .await
         .unwrap();
-    let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"v","port":to}});
     let mut plan = engine.live(&Graph::default()).unwrap();
-    let gap = || vec![wire("a", "v", "in0"), wire("b", "none", "in1")];
+    let gap = || {
+        vec![
+            wire(["a", "v", "v", "in0"]),
+            wire(["b", "none", "v", "in1"]),
+        ]
+    };
     for (kind, wires, expected) in [
         ("List", vec![], json!([])),
         (
             "List",
-            vec![wire("a", "v", "in10"), wire("b", "v", "in2")],
+            vec![wire(["a", "v", "v", "in10"]), wire(["b", "v", "v", "in2"])],
             json!([4, -1.5]),
         ),
         ("List", gap(), json!([-1.5, null])),
-        ("Vector", vec![wire("a", "v", "in0")], json!([-1.5, 0])),
+        (
+            "Vector",
+            vec![wire(["a", "v", "v", "in0"])],
+            json!([-1.5, 0]),
+        ),
         ("Vector", gap(), json!(null)),
     ] {
         let length = if kind == "Vector" {
@@ -1575,12 +1584,12 @@ async fn a_list_keeps_a_gap_and_a_vector_waits_for_all_of_its_numbers() {
         } else {
             wires.len() as u32
         };
-        let g = serde_json::from_value(json!({"nodes":[
-            {"id":"a","kind":"n","config":{"v":-1.5}},{"id":"b","kind":"n","config":{"v":4}},
-            {"id":"v","kind":"list","config":{"kind":kind}}
-        ],"connections":wires}))
-        .unwrap();
-        plan.update(&g).unwrap();
+        let nodes = json!({
+            "a":{"kind":"n","settings":{"v":-1.5}},
+            "b":{"kind":"n","settings":{"v":4}},
+            "v":{"kind":"list","settings":{"kind":kind}}
+        });
+        plan.update(&wired(nodes, wires)).unwrap();
         plan.refresh(&["v".into()]).unwrap();
         assert_eq!(plan.results()["v"]["value"], expected);
         assert_eq!(
@@ -1640,15 +1649,11 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         engine.register(kind, source).await.unwrap();
     }
     let graph = |ports: &[&str]| -> Graph {
-        let wires: Vec<_> = ports
+        let wires = ports
             .iter()
             .enumerate()
-            .map(|(i, port)| json!({"from":{"node":"s","port":port},"to":{"node":"l","port":format!("in{i}")}}))
-            .collect();
-        serde_json::from_value(json!({"nodes":[
-            {"id":"s","kind":"s"},{"id":"l","kind":"list"}
-        ],"connections":wires}))
-        .unwrap()
+            .map(|(i, port)| wire(["s", port, "l", &format!("in{i}")]));
+        wired(json!({"s":{"kind":"s"},"l":{"kind":"list"}}), wires)
     };
     let numbers = |length: Value| json!({"length":length,"items":"number","vector":true});
     let mut plan = engine.live(&Graph::default()).unwrap();
@@ -1710,21 +1715,20 @@ async fn a_list_holds_the_type_of_its_first_cable() {
         assert!(error.ends_with(message), "{error}");
     }
     for (fed, misfits) in [(&[][..], 0), (&["x"], 1), (&["x", "gone"], 1)] {
-        let mut wires = vec![wire("s", "text", "l", "in0"), wire("o", "y", "l", "in1")];
-        wires.extend(fed.iter().map(|port| wire("s", "n", "o", port)));
-        let nodes =
-            json!([{"id":"s","kind":"s"},{"id":"o","kind":"open"},{"id":"l","kind":"list"}]);
-        let graph = self::graph(json!({"nodes":nodes,"connections":wires}));
-        plan.update(&graph).unwrap();
+        let mut wires = vec![
+            wire(["s", "text", "l", "in0"]),
+            wire(["o", "y", "l", "in1"]),
+        ];
+        wires.extend(fed.iter().map(|port| wire(["s", "n", "o", port])));
+        let nodes = json!({"s":{"kind":"s"},"o":{"kind":"open"},"l":{"kind":"list"}});
+        plan.update(&wired(nodes, wires)).unwrap();
         assert_eq!(plan.interfaces()["l"].misfits.len(), misfits);
         plan.refresh(&["l".into()]).unwrap();
         assert_eq!(plan.results()["l"]["value"][0], "hi");
     }
-    for cable in [Some(wire("o", "y", "k", "x")), None] {
-        let nodes = json!([{"id":"o","kind":"open"},{"id":"k","kind":"strict"}]);
-        let wires: Vec<_> = cable.into_iter().collect();
-        plan.update(&self::graph(json!({"nodes":nodes,"connections":wires})))
-            .unwrap();
+    for cable in [Some(wire(["o", "y", "k", "x"])), None] {
+        let nodes = json!({"o":{"kind":"open"},"k":{"kind":"strict"}});
+        plan.update(&wired(nodes, cable)).unwrap();
         assert_eq!(plan.interfaces()["k"].outputs["y"], Shape::Any);
     }
 }
@@ -1858,9 +1862,12 @@ async fn open_and_null_ports_run_in_standalone_compiled_and_live_graphs() {
         .await
         .unwrap();
     let g = graph(json!({
-        "simulation_hz": 1000,
-        "nodes":[{"id":"s","kind":"source"},{"id":"r","kind":"repeat"},{"id":"n","kind":"read"}],
-        "connections":[wire("s","samples","r","list"),wire("r","repeated","n","x"),wire("s","active","n","active")]
+        "ticks":1000,
+        "nodes":{
+            "s":{"kind":"source"},
+            "r":{"kind":"repeat","inputs":{"list":"s.samples"}},
+            "n":{"kind":"read","inputs":{"x":"r.repeated","active":"s.active"}}
+        }
     }));
     let expected = [
         json!({"n":-1,"active":null}),
@@ -1964,17 +1971,18 @@ async fn an_input_or_setting_that_its_mode_does_not_use_stays_but_has_no_effect(
         ),
         (json!({}), vec!["kind"], "note", [2, 1, 0]),
     ];
-    let mut live = engine.live(&graph(json!({"nodes":[]}))).unwrap();
+    let mut live = engine.live(&graph(json!({"nodes":{}}))).unwrap();
     for (config, cabled, unused, value) in cases {
         let wires = cabled.iter().map(|port| {
             let from = if *port == "kind" { "t" } else { "x" };
-            wire(from, "value", "n", port)
+            wire([from, "value", "n", port])
         });
-        let graph = graph(json!({
-            "nodes":[{"id":"t","kind":"text"},{"id":"x","kind":"number"},{"id":"n","kind":"layout","config":config}],
-            "connections":wires.collect::<Vec<_>>()
-        }));
-        live.update(&graph).unwrap();
+        let nodes = json!({
+            "t":{"kind":"text"},
+            "x":{"kind":"number"},
+            "n":{"kind":"layout","settings":config}
+        });
+        live.update(&wired(nodes, wires)).unwrap();
         live.refresh(&["n".into()]).unwrap();
         let spec = &live.interfaces()["n"];
         let names: Vec<_> = spec.unused.iter().map(String::as_str).collect();
@@ -2031,9 +2039,8 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
         .await
         .unwrap();
     let mut g = graph(json!({
-        "simulation_hz": 1000,
-        "nodes":[{"id":"s","kind":"source"},{"id":"v","kind":"view"}],
-        "connections":[wire("s","vector","v","pos")]
+        "ticks":1000,
+        "nodes":{"s":{"kind":"source"},"v":{"kind":"view","inputs":{"pos":"s.vector"}}}
     }));
     let mut live = engine.live(&g).unwrap();
     let ids = ["v".into()];
@@ -2085,10 +2092,10 @@ async fn wire_inspection_samples_an_offscreen_output_once_per_tick() {
         )
         .await
         .unwrap();
-    let g = graph(json!({
-        "nodes":[{"id":"t","kind":"ticker"},{"id":"r","kind":"reader"}],
-        "connections":[wire("t","calls","r","value")]
-    }));
+    let g = graph(json!({"nodes":{
+        "t":{"kind":"ticker"},
+        "r":{"kind":"reader","inputs":{"value":"t.calls"}}
+    }}));
     let mut live = engine.live(&g).unwrap();
     let output = &g.connections[0].from;
     for i in 1..=3 {
@@ -2126,7 +2133,7 @@ async fn wire_flow_tracks_null_per_output_even_without_preview_bindings() {
         .await
         .unwrap();
     let mut g = single("values");
-    g.simulation_hz = 1000;
+    g.ticks = 1000;
     let mut live = engine.live(&g).unwrap();
     for on in [true, false, true] {
         live.step().unwrap();
@@ -2205,9 +2212,7 @@ async fn display_errors_are_local_and_symbolic_previews_reuse_layouts() {
         )
         .await
         .unwrap();
-    let g = graph(
-        json!({"simulation_hz": 1000, "nodes":[{"id":"b","kind":"bad"},{"id":"p","kind":"meter"}]}),
-    );
+    let g = graph(json!({"ticks":1000,"nodes":{"b":{"kind":"bad"},"p":{"kind":"meter"}}}));
     let mut live = engine.live(&g).unwrap();
     let ids = ["p".into(), "b".into()];
     look(&mut live, &ids, None);
@@ -2399,7 +2404,7 @@ async fn a_text_can_have_any_line_break() {
     engine.register("text", library_node("text")).await.unwrap();
     let mut plan = engine
         .compile(&graph(
-            json!({"nodes":[{"id":"n","kind":"text","config":{"text":text}}]}),
+            json!({"nodes":{"n":{"kind":"text","settings":{"text":text}}}}),
         ))
         .unwrap();
     for _ in 0..3 {
@@ -2561,10 +2566,10 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
         )
         .await
         .unwrap();
-    let g = graph(
-        json!({"nodes":[{"id":"bad","kind":"bad"},{"id":"reader","kind":"reader"}],
-        "connections":[wire("bad","a","reader","a"),wire("bad","b","reader","b")]}),
-    );
+    let g = graph(json!({"nodes":{
+        "bad":{"kind":"bad"},
+        "reader":{"kind":"reader","inputs":{"a":"bad.a","b":"bad.b"}}
+    }}));
     let ids = ["bad".into(), "reader".into()];
     let mut live = engine.live(&g).unwrap();
     live.refresh(&ids).unwrap();
@@ -2609,7 +2614,7 @@ async fn runaway_editor_callbacks_are_isolated_and_recover_after_an_edit() {
         .await
         .unwrap();
     let mut g = graph(
-        json!({"nodes":[{"id":"bad","kind":"slow"},{"id":"ok","kind":"slow","config":{"slow":false}}]}),
+        json!({"nodes":{"bad":{"kind":"slow"},"ok":{"kind":"slow","settings":{"slow":false}}}}),
     );
     let mut live = engine.live(&g).unwrap();
     let ids = ["bad".into(), "ok".into()];
@@ -2856,10 +2861,11 @@ async fn counted() -> (Engine, Graph) {
     ] {
         engine.register(kind, source).await.unwrap();
     }
-    let graph = graph(json!({
-        "nodes":[{"id":"a","kind":"source"},{"id":"b","kind":"pass"},{"id":"other","kind":"source"}],
-        "connections":[wire("a","v","b","v")]
-    }));
+    let graph = graph(json!({"nodes":{
+        "a":{"kind":"source"},
+        "b":{"kind":"pass","inputs":{"v":"a.v"}},
+        "other":{"kind":"source"}
+    }}));
     (engine, graph)
 }
 
@@ -2948,8 +2954,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     }
     g.nodes.swap(0, 2);
     g.nodes.retain(|node| node.id != "other");
-    g.nodes
-        .push(serde_json::from_value(json!({"id":"other","kind":"pass"})).unwrap());
+    g.nodes.push(Node::new("other", "pass"));
     live.update(&g).unwrap();
     check(&mut live, true);
 
@@ -2961,7 +2966,7 @@ async fn partial_plans_reach_every_presenter_and_survive_a_crash() {
     live.update(&g).unwrap();
     let shown = check(&mut live, true);
     assert!(shown.contains("[6,6,6,6,6,6]"), "{shown}");
-    g.simulation_hz = 60;
+    g.ticks = 60;
     live.update(&g).unwrap();
     check(&mut live, true);
 }
@@ -2995,10 +3000,10 @@ async fn a_value_of_unknown_type_is_checked_where_it_arrives() {
             "export default {{ outputs: {{ x: {shape} }}, execute: () => ({{ x: {value} }}) }}"
         );
         live.register_at(&kind, &source, None).unwrap();
-        live.update(&graph(json!({
-            "nodes": [{"id":"s","kind":kind}, {"id":"d","kind":"double"}],
-            "connections": [wire("s","x","d","n")]
-        })))
+        live.update(&graph(json!({"nodes":{
+            "s":{"kind":kind},
+            "d":{"kind":"double","inputs":{"n":"s.x"}}
+        }})))
         .unwrap();
         live.refresh(&["d".into()]).unwrap();
         assert_eq!(live.results()["d"]["n"], expected, "{value}");
@@ -3027,13 +3032,11 @@ async fn a_node_with_memory_keeps_the_type_of_its_last_cable() {
     ] {
         engine.register(kind, source).await.unwrap();
     }
-    let at = |wires: Vec<Value>| {
-        graph(json!({
-            "nodes": [{"id":"s","kind":"source"}, {"id":"k","kind":"keep"}, {"id":"d","kind":"double"}],
-            "connections": wires
-        }))
+    let at = |wires: Vec<Connection>| {
+        let nodes = json!({"s":{"kind":"source"},"k":{"kind":"keep"},"d":{"kind":"double"}});
+        wired(nodes, wires)
     };
-    let (before, after) = (wire("s", "x", "k", "x"), wire("k", "x", "d", "n"));
+    let (before, after) = (wire(["s", "x", "k", "x"]), wire(["k", "x", "d", "n"]));
     let mut live = engine.live(&at(vec![after.clone()])).unwrap();
     for (wires, expected) in [
         (vec![after.clone()], json!(null)),

@@ -632,14 +632,10 @@ mod tests {
         };
         package(
             "@gemma/math",
-            json!({ "displayName": "Math", "groups": { "Decide": ["same", "above"], "Count": ["sum"] } }),
+            json!({ "name": "Math", "groups": { "Decide": ["same", "above"], "Count": ["sum"] } }),
             &["sum", "above", "same", "rest"],
         );
-        package(
-            "colors",
-            json!({ "displayName": "Colors" }),
-            &["shade", "tint"],
-        );
+        package("colors", json!({ "name": "Colors" }), &["shade", "tint"]);
         write(
             "nodes/own.js".into(),
             "export default { name: 'Own sum' }".into(),

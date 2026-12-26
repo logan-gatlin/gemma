@@ -320,7 +320,7 @@ impl Resolved {
 pub struct Prepared {
     resolved: Resolved,
     plan: Vec<Arc<PlanStep>>,
-    simulation_hz: u32,
+    ticks: u32,
 }
 
 impl Prepared {
@@ -448,7 +448,7 @@ impl Engine {
     }
 
     fn resolve_plain(&mut self, kind: &str, config: &Values) -> Result<Interface, Error> {
-        let mut interface = self.resolve_inputs(kind, kind, config, &[], &Default::default())?;
+        let mut interface = self.resolve_inputs(kind, kind, config, [&[]; 2])?;
         let shapes = crate::graph::InputShapes {
             levels: Vec::new(),
             actual: interface.inputs.clone(),
@@ -466,10 +466,9 @@ impl Engine {
         id: &str,
         kind: &str,
         config: &Values,
-        names: &[&str],
-        groups: &std::collections::BTreeMap<String, crate::InputGroup>,
+        [names, open]: [&[&str]; 2],
     ) -> Result<Interface, Error> {
-        let payload = json!(["inputs", kind, config, names, groups]);
+        let payload = json!(["inputs", kind, config, names, open]);
         self.ports
             .inputs
             .resolve(&payload, || ask(&mut self.runtime, id, kind, &payload))
@@ -605,8 +604,8 @@ impl Engine {
             }
         }
         for wire in &graph.connections {
-            let ends = [(&wire.from, &wire.lost.from), (&wire.to, &wire.lost.to)];
-            for (input, (Endpoint { node, port }, name)) in [false, true].into_iter().zip(ends) {
+            for (input, end) in [(false, &wire.from), (true, &wire.to)] {
+                let Endpoint { node, port } = end;
                 let Some(spec) = interfaces.get_mut(node) else {
                     continue;
                 };
@@ -615,8 +614,7 @@ impl Engine {
                 }
                 let old = known.and_then(|all| all.get(node));
                 let old = old.filter(|old| old.told(input, port).is_some());
-                let old = old.map(|old| old.name(input, port));
-                if let Some(name) = old.or_else(|| name.clone()) {
+                if let Some(name) = old.map(|old| old.name(input, port)) {
                     let labels = &mut Arc::make_mut(spec).labels;
                     let labels = match input {
                         true => &mut labels.inputs,
@@ -874,15 +872,11 @@ impl Engine {
         let node = step.node;
         let wired = |name: &str| step.sources.contains_key(name) || step.open.contains(name);
         let cables = step.sources.keys().chain(&step.open);
-        let pins = node.pinned_inputs.iter().filter(|name| !wired(name));
-        let names: Vec<_> = cables.chain(pins).map(String::as_str).collect();
-        let mut interface = self.resolve_inputs(
-            &node.id,
-            &node.kind,
-            &node.config,
-            &names,
-            &node.input_groups,
-        )?;
+        let names: Vec<_> = cables.map(String::as_str).collect();
+        let open = node.open.iter().filter(|name| !wired(name));
+        let open: Vec<_> = open.map(String::as_str).collect();
+        let mut interface =
+            self.resolve_inputs(&node.id, &node.kind, &node.config, [&names, &open])?;
         let lost = |port: &&String| !interface.inputs.contains_key(*port);
         if let Some(port) = step.open.iter().find(lost) {
             return Err(GraphError::UnknownInput(Endpoint {
@@ -891,8 +885,8 @@ impl Engine {
             })
             .into());
         }
-        if !node.pinned_inputs.is_empty() {
-            let mut pins = node.pinned_inputs.clone();
+        if !node.open.is_empty() {
+            let mut pins = node.open.clone();
             for group in interface.variadic.values_mut().filter(|g| !g.stays) {
                 group.pinned = group
                     .members
@@ -995,11 +989,11 @@ impl Engine {
         resolved: Resolved,
         plan: Vec<Arc<PlanStep>>,
     ) -> Result<CompiledGraph<'_>, Error> {
-        self.install("compile", plan, graph.simulation_hz)?;
+        self.install("compile", plan, graph.ticks)?;
         Ok(CompiledGraph {
             engine: self,
             interfaces: resolved.interfaces,
-            simulation_hz: graph.simulation_hz,
+            ticks: graph.ticks,
             film: None,
             recordings: vec![],
             warned: IndexSet::new(),
@@ -1008,21 +1002,21 @@ impl Engine {
 
     pub fn recorded(&mut self, graph: &Graph) -> Result<(Interfaces, Vec<u8>), Error> {
         let (resolved, plan) = self.resolve_graph(graph, None)?;
-        let plan = crate::bun::recorded(plan, graph.simulation_hz);
+        let plan = crate::bun::recorded(plan, graph.ticks);
         Ok((resolved.interfaces, plan))
     }
 
     pub fn live(mut self, graph: &Graph) -> Result<LiveGraph, Error> {
         let (resolved, plan) = self.resolve_graph(graph, None)?;
         let resolved = resolved.strict()?;
-        self.install("live", plan, graph.simulation_hz)?;
+        self.install("live", plan, graph.ticks)?;
         Ok(LiveGraph {
             engine: self,
             resolved,
             results: BTreeMap::new(),
             errors: BTreeMap::new(),
             idle_requests: None,
-            simulation_hz: graph.simulation_hz,
+            ticks: graph.ticks,
             shows_clock: Arc::default(),
             asks: Arc::default(),
             beats: vec![],
@@ -1058,7 +1052,7 @@ pub struct LiveGraph {
     results: BTreeMap<String, Values>,
     errors: BTreeMap<String, String>,
     idle_requests: Option<Vec<String>>,
-    simulation_hz: u32,
+    ticks: u32,
     shows_clock: Arc<AtomicBool>,
     asks: Arc<Mutex<Asks>>,
     beats: Vec<Beat>,
@@ -1383,7 +1377,7 @@ impl LiveGraph {
         Ok(Prepared {
             resolved,
             plan,
-            simulation_hz: graph.simulation_hz,
+            ticks: graph.ticks,
         })
     }
 
@@ -1391,13 +1385,13 @@ impl LiveGraph {
         let Prepared {
             resolved,
             plan,
-            simulation_hz,
+            ticks,
         } = prepared;
-        self.engine.install("live", plan, simulation_hz)?;
-        if self.simulation_hz != simulation_hz {
+        self.engine.install("live", plan, ticks)?;
+        if self.ticks != ticks {
             self.results.clear();
             self.errors.clear();
-            self.simulation_hz = simulation_hz;
+            self.ticks = ticks;
         }
         self.resolved = resolved;
         self.idle_requests = None;
@@ -1423,8 +1417,8 @@ impl LiveGraph {
         Ok(true)
     }
 
-    pub fn simulation_hz(&self) -> u32 {
-        self.simulation_hz
+    pub fn ticks(&self) -> u32 {
+        self.ticks
     }
 
     pub fn shows_clock(&self) -> bool {
@@ -1482,7 +1476,7 @@ impl LiveGraph {
     ) -> Result<Progress, Error> {
         let film = self
             .film
-            .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
+            .get_or_insert_with(|| Offline::new(FILM, self.ticks));
         for beat in self.beats.drain(..) {
             self.ears = (FILM, film.listen(&beat));
             film.sound.clear();
@@ -1772,7 +1766,7 @@ pub type Taken = Result<Vec<u8>, String>;
 pub struct CompiledGraph<'a> {
     engine: &'a mut Engine,
     interfaces: Interfaces,
-    simulation_hz: u32,
+    ticks: u32,
     film: Option<Offline>,
     recordings: Vec<Arc<Recording>>,
     warned: IndexSet<(String, String)>,
@@ -1854,7 +1848,7 @@ impl CompiledGraph<'_> {
             for beat in beats {
                 let film = self
                     .film
-                    .get_or_insert_with(|| Offline::new(FILM, self.simulation_hz));
+                    .get_or_insert_with(|| Offline::new(FILM, self.ticks));
                 let (about, blocks) = packed((FILM, film.listen(&beat)));
                 if !blocks.is_empty() {
                     let request = json!(["hear", about[0], about[1]]);

@@ -1,17 +1,14 @@
-use super::{
-    parts::{Parts, SIZE},
-    scene::Showcase,
-};
+use super::scene::{Film as Kept, Showcase};
 use crate::{
     editor,
     saving::{Failure, Maker},
 };
-use gemma::{Endpoint, Graph, Interrupt, MediaBuffer, Project};
-use serde::Deserialize;
-use serde_json::Value;
+use gemma::{
+    Endpoint, Film, Form, Graph, Interfaces, Interrupt, MediaBuffer, Project, Shape, Sheet,
+};
 use std::{
     collections::BTreeMap,
-    fs, mem,
+    fs,
     path::Path,
     process::Command,
     sync::Mutex,
@@ -29,25 +26,12 @@ folder of a variant, and is kept beside it with the ending .webp. If it moves,
 that is its first picture and the file with the ending .webm is the film.
 Without any NODE, all of them are rendered.";
 const FPS: u32 = 30;
+const SIZE: (u32, u32) = (1020, 680);
 const FILM: &str = "-vf scale=out_color_matrix=bt709:out_range=tv,format=yuv420p \
     -colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
     -c:v libvpx-vp9 -crf 28 -b:v 0 -cpu-used 2 -row-mt 1";
 const STILL: &str =
     "-pix_fmt yuv420p -c:v libwebp -preset drawing -quality 90 -compression_level 6";
-
-#[derive(Deserialize)]
-#[serde(deny_unknown_fields)]
-pub(super) struct Demo {
-    show: Value,
-    #[serde(default)]
-    parts: BTreeMap<String, Value>,
-    #[serde(default)]
-    from: f64,
-    #[serde(default)]
-    seconds: f64,
-    #[serde(default)]
-    opens: f64,
-}
 
 pub fn command(args: impl Iterator<Item = String>) -> i32 {
     match run(args) {
@@ -79,7 +63,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
     };
     for name in &names {
         files.push(match showcase.variants.get(name) {
-            Some(folder) => folder.join("demo.json"),
+            Some(film) => film.clone(),
             None => showcase.demo(name)?,
         });
     }
@@ -93,8 +77,12 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<bool, Failure> {
                         return;
                     };
                     let start = Instant::now();
-                    let name = file.strip_prefix(&root).unwrap_or(&file).display();
-                    match render(&root, &showcase, &file) {
+                    let name = file
+                        .file
+                        .strip_prefix(&root)
+                        .unwrap_or(&file.file)
+                        .display();
+                    match render(&root, &file) {
                         Ok((frames, size, said)) => {
                             let (took, size) = (start.elapsed().as_secs_f64(), size.div_ceil(1024));
                             println!("{name}  {frames} frames  {size} KB  {took:.1} s");
@@ -124,33 +112,52 @@ fn maker(look: &str, file: &Path) -> Result<Maker, Failure> {
     Maker::start(ffmpeg.arg(file), &Interrupt::default())
 }
 
-pub(super) fn read(
-    root: &Path,
-    showcase: &Showcase,
-    file: &Path,
-) -> Result<(Demo, Graph, Endpoint), Failure> {
-    let mut demo: Demo = serde_json::from_slice(&fs::read(file)?)?;
-    let (folder, own) = (file.with_file_name(""), mem::take(&mut demo.parts));
-    Parts::new(root, &folder, own, &showcase.variants).fill(&mut demo.show)?;
-    let (graph, from) = showcase.graph(&serde_json::from_value(demo.show.take())?)?;
-    Ok((demo, graph, from))
+pub(super) fn read(kept: &Kept) -> Result<(Graph, String, Film), Failure> {
+    let Sheet {
+        main,
+        film,
+        mut graph,
+        ..
+    } = Sheet::read(&fs::read_to_string(&kept.file)?, Form::Demo)?;
+    if let Some(package) = &kept.package {
+        graph.belong(package);
+    }
+    Ok((
+        graph,
+        main.ok_or("It names no main node.")?,
+        film.unwrap_or_default(),
+    ))
 }
 
-fn render(
-    root: &Path,
-    showcase: &Showcase,
-    file: &Path,
-) -> Result<(u32, u64, Vec<String>), Failure> {
-    let (demo, graph, from) = read(root, showcase, file)?;
+pub(super) fn picture(main: &str, interfaces: &Interfaces) -> Option<Endpoint> {
+    let (node, port) = match main.split_once('.') {
+        Some((node, port)) => (node, Some(port)),
+        None => (main, None),
+    };
+    let mut outputs = interfaces.get(node)?.outputs.iter();
+    let (port, _) = outputs.find(|(name, shape)| match port {
+        Some(port) => *name == port,
+        None => matches!(shape, Shape::Texture { .. }),
+    })?;
+    Some(Endpoint {
+        node: node.to_owned(),
+        port: port.clone(),
+    })
+}
+
+fn render(root: &Path, kept: &Kept) -> Result<(u32, u64, Vec<String>), Failure> {
+    let (graph, main, film) = read(kept)?;
     let project = Project::open(root)?;
     let mut engine = project.engine(&graph)?;
+    let from = picture(&main, &engine.check(&graph)?);
+    let from = from.ok_or_else(|| format!("{main} gives no picture."))?;
     let mut plan = engine.compile(&graph)?;
     plan.export_only(&from, false, &BTreeMap::new())?;
     let [count, first, opens] =
-        [demo.seconds, demo.from, demo.opens].map(|time| (time * f64::from(FPS)).round() as u32);
+        [film.seconds, film.from, film.opens].map(|time| (time * f64::from(FPS)).round() as u32);
     let count = count.max(1);
     let mut rest = vec![];
-    let made = ["webp", "webm"].map(|kind| file.with_extension(kind));
+    let made = ["webp", "webm"].map(|kind| kept.file.with_extension(kind));
     let mut still = maker(STILL, &made[0])?;
     let mut film = if count > 1 {
         Some(maker(FILM, &made[1])?)

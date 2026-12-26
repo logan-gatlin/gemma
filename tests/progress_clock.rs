@@ -24,14 +24,11 @@ async fn engine() -> Engine {
 
 fn graph(hz: u32, first: u32, held: bool, duration: f64) -> Graph {
     serde_json::from_value(json!({
-        "nodes": [
-            {"id": "go", "kind": "trigger", "config": {"at": first, "hold": held}},
-            {"id": "p", "kind": "progress", "config": {"duration": duration}}
-        ],
-        "connections": [
-            {"from": {"node": "go", "port": "value"}, "to": {"node": "p", "port": "start"}}
-        ],
-        "simulation_hz": hz,
+        "ticks":hz,
+        "nodes":{
+            "go":{"kind":"trigger","settings":{"at":first,"hold":held}},
+            "p":{"kind":"progress","inputs":{"start":"go.value"},"settings":{"duration":duration}}
+        }
     }))
     .unwrap()
 }

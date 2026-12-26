@@ -1,73 +1,98 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "instance",
-            "port": "copies",
-            "inputs": {
-              "original": {
-                "node": "paint",
-                "port": "drawing",
-                "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
-                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
-              },
-              "places": {
-                "node": "distribute",
-                "port": "places",
-                "config": {"layout": "Ring", "count": 14, "radius": 150, "position": [-300, 140, 0]}
-              }
-            }
-          },
-          "drawing1": {
-            "node": "instance",
-            "port": "copies",
-            "inputs": {
-              "original": {
-                "node": "paint",
-                "port": "drawing",
-                "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
-                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 52, "height": 52}}}
-              },
-              "places": {
-                "node": "distribute",
-                "port": "places",
-                "config": {"layout": "Grid", "count": 5, "rows": 4, "spacing": [84, 84], "position": [250, 150, 0]}
-              }
-            }
-          },
-          "drawing2": {
-            "node": "instance",
-            "port": "copies",
-            "inputs": {
-              "original": {
-                "node": "paint",
-                "port": "drawing",
-                "config": {"fill0": [0.565, 0.718, 0.878], "thickness": 0},
-                "inputs": {"path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 30, "height": 30}}}
-              },
-              "places": {
-                "node": "distribute",
-                "port": "places",
-                "config": {"layout": "Path", "count": 34},
-                "inputs": {
-                  "guide": {
-                    "node": "path",
-                    "port": "path",
-                    "config": {"points": [[-440, -200], [-220, -90], [0, -260], [220, -110], [440, -220]]}
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.7674418604651,
+        "saturation": 0.7624113475177304,
+        "brightness": 0.282
+      }
+    },
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": {
+        "drawing0": "instance.copies",
+        "drawing1": "instance-2.copies",
+        "drawing2": "instance-3.copies"
+      },
+      "settings": { "size": [1020, 680] }
+    },
+    "instance": {
+      "kind": "instance",
+      "inputs": { "original": "paint.drawing", "places": "distribute.places" }
+    },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 52, "height": 52 }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": { "layout": "Ring", "count": 14, "radius": 150, "position": [-300, 140, 0] }
+    },
+    "instance-2": {
+      "kind": "instance",
+      "inputs": { "original": "paint-2.drawing", "places": "distribute-2.places" }
+    },
+    "paint-2": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape.path" },
+      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+    },
+    "distribute-2": {
+      "kind": "distribute",
+      "settings": {
+        "layout": "Grid",
+        "count": 5,
+        "rows": 4,
+        "spacing": [84, 84],
+        "position": [250, 150, 0]
+      }
+    },
+    "instance-3": {
+      "kind": "instance",
+      "inputs": { "original": "paint-3.drawing", "places": "distribute-3.places" }
+    },
+    "paint-3": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape-2.path" },
+      "settings": { "fill0": [0.565, 0.718, 0.878], "thickness": 0 }
+    },
+    "shape-2": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 30, "height": 30 }
+    },
+    "distribute-3": {
+      "kind": "distribute",
+      "inputs": { "guide": "path.path" },
+      "settings": { "layout": "Path", "count": 34 }
+    },
+    "path": {
+      "kind": "@gemma/graphics#path",
+      "settings": { "points": [[-440, -200], [-220, -90], [0, -260], [220, -110], [440, -220]] }
     }
   }
 }

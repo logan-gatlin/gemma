@@ -1,82 +1,127 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
-            "inputs": {
-              "path": {
-                "node": "shape",
-                "port": "path",
-                "config": {"shape": "Rectangle", "width": 230, "height": 230, "position": [-300, 155], "cornerRadius": 0}
-              }
-            }
-          },
-          "drawing1": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
-            "inputs": {
-              "path": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 230, "height": 230, "position": [0, 155]}}
-            }
-          },
-          "drawing2": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [0.565, 0.718, 0.878], "thickness": 0},
-            "inputs": {
-              "path": {
-                "node": "shape",
-                "port": "path",
-                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [300, 150], "sides": 3}
-              }
-            }
-          },
-          "drawing3": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [0.976, 0.925, 0.851], "thickness": 0},
-            "inputs": {
-              "path": {
-                "node": "shape",
-                "port": "path",
-                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [-300, -155], "sides": 6}
-              }
-            }
-          },
-          "drawing4": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [0.247, 0.447, 0.706], "thickness": 0},
-            "inputs": {
-              "path": {
-                "node": "shape",
-                "port": "path",
-                "config": {"shape": "Rectangle", "width": 250, "height": 160, "position": [0, -155], "cornerRadius": 80}
-              }
-            }
-          },
-          "drawing5": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
-            "inputs": {
-              "path": {
-                "node": "shape",
-                "port": "path",
-                "config": {"shape": "Polygon", "width": 230, "height": 230, "position": [300, -155], "sides": 5, "cornerRadius": 30}
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 213.7674418604651,
+        "saturation": 0.7624113475177304,
+        "brightness": 0.282
+      }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": {
+        "drawing0": "paint.drawing",
+        "drawing1": "paint-2.drawing",
+        "drawing2": "paint-3.drawing",
+        "drawing3": "paint-4.drawing",
+        "drawing4": "paint-5.drawing",
+        "drawing5": "paint-6.drawing"
+      },
+      "settings": { "size": [1020, 680] }
+    },
+    "paint": {
+      "kind": "paint",
+      "inputs": { "path": "shape.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape": {
+      "kind": "shape",
+      "settings": {
+        "shape": "Rectangle",
+        "width": 230,
+        "height": 230,
+        "position": [-300, 155],
+        "cornerRadius": 0
+      }
+    },
+    "paint-2": {
+      "kind": "paint",
+      "inputs": { "path": "shape-2.path" },
+      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+    },
+    "shape-2": {
+      "kind": "shape",
+      "settings": { "shape": "Ellipse", "width": 230, "height": 230, "position": [0, 155] }
+    },
+    "paint-3": {
+      "kind": "paint",
+      "inputs": { "path": "shape-3.path" },
+      "settings": { "fill0": [0.565, 0.718, 0.878], "thickness": 0 }
+    },
+    "shape-3": {
+      "kind": "shape",
+      "settings": {
+        "shape": "Polygon",
+        "width": 230,
+        "height": 230,
+        "position": [300, 150],
+        "sides": 3
+      }
+    },
+    "paint-4": {
+      "kind": "paint",
+      "inputs": { "path": "shape-4.path" },
+      "settings": { "fill0": [0.976, 0.925, 0.851], "thickness": 0 }
+    },
+    "shape-4": {
+      "kind": "shape",
+      "settings": {
+        "shape": "Polygon",
+        "width": 230,
+        "height": 230,
+        "position": [-300, -155],
+        "sides": 6
+      }
+    },
+    "paint-5": {
+      "kind": "paint",
+      "inputs": { "path": "shape-5.path" },
+      "settings": { "fill0": [0.247, 0.447, 0.706], "thickness": 0 }
+    },
+    "shape-5": {
+      "kind": "shape",
+      "settings": {
+        "shape": "Rectangle",
+        "width": 250,
+        "height": 160,
+        "position": [0, -155],
+        "cornerRadius": 80
+      }
+    },
+    "paint-6": {
+      "kind": "paint",
+      "inputs": { "path": "shape-6.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape-6": {
+      "kind": "shape",
+      "settings": {
+        "shape": "Polygon",
+        "width": 230,
+        "height": 230,
+        "position": [300, -155],
+        "sides": 5,
+        "cornerRadius": 30
       }
     }
   }

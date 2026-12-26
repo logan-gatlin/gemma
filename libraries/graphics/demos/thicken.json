@@ -1,45 +1,79 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {
-        "node": "@over",
-        "inputs": {
-          "under": {
-            "node": "@over",
-            "inputs": {
-              "under": {"node": "@plain", "inputs": {"tint": [0.11, 0.294, 0.49]}},
-              "image": {
-                "node": "recolor",
-                "port": "image",
-                "config": {"color0": [1, 0.773, 0.18], "color1": [1, 0.773, 0.18]},
-                "inputs": {
-                  "image": {
-                    "node": "thicken",
-                    "port": "image",
-                    "config": {"amount": 64},
-                    "inputs": {"image": {"node": "@cat", "inputs": {"clear": true}}}
-                  }
-                }
-              }
-            }
-          },
-          "image": {
-            "node": "recolor",
-            "port": "image",
-            "config": {"color0": [1, 0.98, 0.95], "color1": [1, 0.98, 0.95]},
-            "inputs": {
-              "image": {
-                "node": "thicken",
-                "port": "image",
-                "config": {"amount": 30},
-                "inputs": {"image": {"node": "@cat", "inputs": {"clear": true}}}
-              }
-            }
-          }
-        }
-      },
-      "image": {"node": "@cat", "inputs": {"clear": true}}
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cat.image", "under": "over-2.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "over-2": {
+      "kind": "shader",
+      "inputs": { "image": "recolor-2.image", "under": "over-3.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "over-3": {
+      "kind": "shader",
+      "inputs": { "image": "recolor.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 210.94736842105263,
+        "saturation": 0.7755102040816326,
+        "brightness": 0.49
+      }
+    },
+    "recolor": {
+      "kind": "recolor",
+      "inputs": { "image": "thicken.image" },
+      "settings": { "color0": [1, 0.773, 0.18], "color1": [1, 0.773, 0.18] }
+    },
+    "thicken": {
+      "kind": "thicken",
+      "inputs": { "image": "cat.image" },
+      "settings": { "amount": 64 }
+    },
+    "cat": {
+      "kind": "shader",
+      "inputs": { "clear": "clear.on" },
+      "settings": {
+        "source": "name Cat;\ninput back: color = #90b7e0;\ninput clear: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = vec2f(510 + abs(p.x - 510), p.y);\n  let head = length((q - vec2f(510, 390)) / vec2f(1.22, 1)) - 212;\n  let ear = wedge(q, vec2f(590, 230), vec2f(745, 330), vec2f(735, 80)) - 14;\n  let shape = min(min(head, ear), box(p, vec2f(380, 540), vec2f(640, 900), 60));\n  var c = coral;\n  c = over(c, peach, wedge(q, vec2f(645, 220), vec2f(722, 275), vec2f(718, 135)) - 4);\n  c = over(c, coral, head);\n  c = over(c, navy, pill(q, vec2f(510, 190), vec2f(510, 262), 13));\n  c = over(c, navy, pill(q, vec2f(566, 196), vec2f(556, 246), 12));\n  c = over(c, navy, max(pill(q, vec2f(700, 372), vec2f(790, 352), 11), head));\n  c = over(c, navy, max(pill(q, vec2f(704, 418), vec2f(790, 418), 11), head));\n  c = over(c, white, length((q - vec2f(510, 484)) / vec2f(1.35, 1)) - 78);\n  c = over(c, white, length((q - vec2f(612, 356)) / vec2f(1, 1.1)) - 50);\n  c = over(c, navy, length((q - vec2f(604, 360)) / vec2f(0.75, 1.2)) - 32);\n  c = over(c, white, ball(p, vec2f(424, 340), 10));\n  c = over(c, white, ball(p, vec2f(612, 340), 10));\n  c = over(c, navy, wedge(q, vec2f(482, 436), vec2f(538, 436), vec2f(510, 464)) - 6);\n  c = over(c, navy, max(ring(q, vec2f(544, 470), 34, 11), 474 - q.y));\n  let hairs = min(pill(q, vec2f(650, 474), vec2f(830, 440), 5), pill(q, vec2f(650, 500), vec2f(836, 512), 5));\n  let cover = edge(min(shape, hairs));\n  c = over(c, navy, hairs);\n  return toLight(vec4f(c, 1)) * cover + select(back, vec4f(), clear) * (1 - cover);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn tree(p: vec2f, foot: vec2f, tall: f32) -> f32 {\n  let q = (p - foot) / tall;\n  let far = min(min(wedge(q, vec2f(0, -1), vec2f(0.2, -0.58), vec2f(-0.2, -0.58)), wedge(q, vec2f(0, -0.78), vec2f(0.27, -0.3), vec2f(-0.27, -0.3))),\n    wedge(q, vec2f(0, -0.54), vec2f(0.34, 0.02), vec2f(-0.34, 0.02)));\n  return far * tall;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\nfn square(p: vec2f, at: vec2f, half: f32) -> f32 { return box(p, at - half, at + half, 0.25 * half); }\nfn shape(p: vec2f, at: vec2f, r: f32, kind: i32) -> f32 {\n  if (kind == 1) { return square(p, at, 0.88 * r); }\n  if (kind == 2) { return tree(p, at + vec2f(0, 1.5 * r), 3 * r); }\n  return ball(p, at, r);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "clear": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+    "recolor-2": {
+      "kind": "recolor",
+      "inputs": { "image": "thicken-2.image" },
+      "settings": { "color0": [1, 0.98, 0.95], "color1": [1, 0.98, 0.95] }
+    },
+    "thicken-2": {
+      "kind": "thicken",
+      "inputs": { "image": "cat.image" },
+      "settings": { "amount": 30 }
     }
   }
 }

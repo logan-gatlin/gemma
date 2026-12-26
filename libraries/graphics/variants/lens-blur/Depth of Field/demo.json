@@ -1,158 +1,201 @@
 {
-  "parts": {
-    "scene": {
-      "node": "render",
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "depth-of-field.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "depth-of-field": {
+      "kind": "lens-blur",
+      "inputs": { "image": "scene.image", "radiusMap": "shader.image" },
+      "settings": { "radius": 44 }
+    },
+    "shader": {
+      "kind": "shader",
       "inputs": {
-        "camera": {
-          "node": "camera",
-          "port": "camera",
-          "config": {"position": [0, 330, 1000], "target": [0, 40, 0]},
-          "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 42, "size": [1020, 680]}}}
-        },
-        "object0": {
-          "node": "list",
-          "inputs": {
-            "in0": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Plane", "width": 30000, "height": 30000, "divisions": 1}},
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 0, 0], "rotation": [-90, 0, 0]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.11, 0.294, 0.49]}}
-              }
-            },
-            "in1": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-480, 105, 560]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in2": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-290, 105, 230]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in3": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-100, 105, -100]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in4": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [90, 105, -430]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in5": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [280, 105, -760]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            },
-            "in6": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [470, 105, -1090]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
-              }
-            },
-            "in7": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [660, 105, -1420]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-              }
-            },
-            "in8": {
-              "node": "object",
-              "port": "object",
-              "inputs": {
-                "geometry": {
-                  "node": "mesh",
-                  "port": "mesh",
-                  "config": {"shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48}
-                },
-                "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [850, 105, -1750]}},
-                "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
-              }
-            }
-          }
-        },
-        "light0": {
-          "node": "list",
-          "inputs": {
-            "in0": {"node": "sun", "port": "light", "config": {"intensity": 1.3}},
-            "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.45}}
-          }
-        }
+        "depthMap": "scene.depthMap",
+        "fade": "fade.value",
+        "focus": "focus.value",
+        "range": "range.value"
+      },
+      "settings": {
+        "source": "name Focus;\ninput depthMap: map, \"The depth map from Render, which says how far away each pixel is.\";\ninput focus: f32 = 1000, 0 to 5000 px, \"How far from the camera the sharp part lies.\";\ninput range: f32 = 200, 0 to 2000 px, \"How deep the sharp part is.\";\ninput fade: f32 = 1000, 0 to 5000 px, \"How far it takes to go from sharp to fully blurred.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let away = abs(look(depthMap, at).r - focus) - 0.5 * range;\n  return toLight(vec4f(vec3f(saturate(away / max(fade, 0.0001))), 1));\n}"
       }
-    }
-  },
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.565, 0.718, 0.878]}},
-      "image": {
-        "node": "@Depth of Field",
-        "port": "image",
-        "config": {"radius": 44},
-        "inputs": {
-          "image": {"node": "@scene", "port": "image"},
-          "shader.depthMap": {"node": "@scene", "port": "depthMap"},
-          "shader.focus": 1130,
-          "shader.range": 160,
-          "shader.fade": 700
-        }
+    },
+    "scene": {
+      "kind": "@gemma/scene#render",
+      "inputs": { "camera": "camera.camera", "light0": "list-2.value", "object0": "list.value" }
+    },
+    "camera": {
+      "kind": "@gemma/scene#camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 330, 1000], "target": [0, 40, 0] }
+    },
+    "lens": { "kind": "@gemma/scene#lens", "settings": { "viewAngle": 42, "size": [1020, 680] } },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "object.object",
+        "in1": "object-2.object",
+        "in2": "object-3.object",
+        "in3": "object-4.object",
+        "in4": "object-5.object",
+        "in5": "object-6.object",
+        "in6": "object-7.object",
+        "in7": "object-8.object",
+        "in8": "object-9.object"
       }
-    }
+    },
+    "object": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh.mesh",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
+      }
+    },
+    "mesh": {
+      "kind": "@gemma/scene#mesh",
+      "settings": { "shape": "Plane", "width": 30000, "height": 30000, "divisions": 1 }
+    },
+    "transform-3d": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [0, 0, 0], "rotation": [-90, 0, 0] }
+    },
+    "material": { "kind": "@gemma/scene#material", "settings": { "tint": [0.11, 0.294, 0.49] } },
+    "object-2": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-2.material",
+        "transform": "transform-3d-2.transform"
+      }
+    },
+    "mesh-2": {
+      "kind": "@gemma/scene#mesh",
+      "settings": { "shape": "Sphere", "width": 210, "height": 210, "depth": 210, "divisions": 48 }
+    },
+    "transform-3d-2": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-480, 105, 560] }
+    },
+    "material-2": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "object-3": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-3.material",
+        "transform": "transform-3d-3.transform"
+      }
+    },
+    "transform-3d-3": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-290, 105, 230] }
+    },
+    "material-3": { "kind": "@gemma/scene#material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "object-4": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-4.material",
+        "transform": "transform-3d-4.transform"
+      }
+    },
+    "transform-3d-4": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [-100, 105, -100] }
+    },
+    "material-4": { "kind": "@gemma/scene#material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "object-5": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-2.material",
+        "transform": "transform-3d-5.transform"
+      }
+    },
+    "transform-3d-5": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [90, 105, -430] }
+    },
+    "object-6": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-3.material",
+        "transform": "transform-3d-6.transform"
+      }
+    },
+    "transform-3d-6": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [280, 105, -760] }
+    },
+    "object-7": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-4.material",
+        "transform": "transform-3d-7.transform"
+      }
+    },
+    "transform-3d-7": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [470, 105, -1090] }
+    },
+    "object-8": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-2.material",
+        "transform": "transform-3d-8.transform"
+      }
+    },
+    "transform-3d-8": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [660, 105, -1420] }
+    },
+    "object-9": {
+      "kind": "@gemma/scene#object",
+      "inputs": {
+        "geometry": "mesh-2.mesh",
+        "material": "material-3.material",
+        "transform": "transform-3d-9.transform"
+      }
+    },
+    "transform-3d-9": {
+      "kind": "@gemma/scene#transform-3d",
+      "settings": { "position": [850, 105, -1750] }
+    },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": { "kind": "@gemma/scene#sun", "settings": { "intensity": 1.3 } },
+    "ambient-light": { "kind": "@gemma/scene#ambient-light", "settings": { "intensity": 0.45 } },
+    "focus": { "kind": "@gemma/basics#number", "settings": { "value": 1130 } },
+    "range": { "kind": "@gemma/basics#number", "settings": { "value": 160 } },
+    "fade": { "kind": "@gemma/basics#number", "settings": { "value": 700 } }
   }
 }

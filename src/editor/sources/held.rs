@@ -8,7 +8,7 @@ use std::{
 };
 use tempfile::TempDir;
 
-const LINKED: [&str; 3] = ["node_modules", "demos", "variants"];
+const LINKED: [&str; 4] = ["node_modules", "demos", "variants", "groups"];
 
 #[derive(Default)]
 struct Held {

@@ -8,7 +8,7 @@ use super::{
     projects::title,
     sources::{Sources, split},
     stash::nodes,
-    workspace::{Pick, Workspace},
+    workspace::{Pick, Workspace, readable},
 };
 use files::Files;
 use gemma::{Download, Graph, Metadata};
@@ -215,7 +215,8 @@ impl Parcel {
             }
         }
         goods.sort();
-        let text = workspace.text()?;
+        let text = workspace.text();
+        readable(Workspace::parse(text.as_bytes()).map(drop)).map_err(fault)?;
         hold.text(hold.own("workspace.json"), text).map_err(fault)?;
         let pieces: Vec<_> = hold.pieces.into_values().collect();
         let size = pieces.iter().map(Piece::guess).sum::<io::Result<u64>>();
@@ -272,7 +273,7 @@ mod tests {
         let folder = tempfile::tempdir_in("target").unwrap();
         let root = folder.path().real().unwrap();
         let file = root.join("workspace.json");
-        std::fs::write(&file, r#"{"graph":{"nodes":[{"id":"a","kind":"lamp"}]}}"#).unwrap();
+        std::fs::write(&file, r#"{"nodes":{"a":{"kind":"lamp"}}}"#).unwrap();
         let sources = Paths { root }.read().unwrap();
         let workspace = Workspace::read(&file).unwrap();
         let plan = Parcel::plan(&file, &sources, &Library::new(), workspace, &[]);
@@ -304,8 +305,10 @@ mod tests {
             ("own/node_modules/wave/index.js", ""),
             (
                 "desk/show.json",
-                r#"{"project":"../own","graph":{"nodes":[{"id":"a","kind":"lamp"},
-                {"id":"b","kind":"beam"},{"id":"c","kind":"glow#halo"}]}}"#,
+                r#"{
+                    "project":"../own",
+                    "nodes":{"a":{"kind":"lamp"},"b":{"kind":"beam"},"c":{"kind":"glow#halo"}}
+                }"#,
             ),
         ] {
             let path = top.join(path);

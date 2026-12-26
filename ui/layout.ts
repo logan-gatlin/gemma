@@ -328,16 +328,18 @@ function line(widgets: readonly Widget[], key: string, context: Face, kindOf: Ki
   return alone(loose(lineIn(widgets, key, setting) ?? expand(plain(), context, words)), fieldSize.width, context).widget;
 }
 
-interface Facts { readonly config: Table<unknown>; readonly labels: Table<string>; readonly groups: Table<unknown>; readonly words: Naming; readonly several: boolean; readonly out: Naming }
+interface Facts { readonly config: Table<unknown>; readonly inputs: Table<unknown>; readonly labels: Table<string>; readonly groups: Table<unknown>; readonly words: Naming; readonly several: boolean; readonly out: Naming }
 interface Titled { readonly key: string; readonly path: Numbers; name?: string; readonly sets: readonly string[] }
-function partsOf(widgets: readonly Widget[], { config, labels, groups, words, several, out }: Facts) {
+function partsOf(widgets: readonly Widget[], { config, inputs, labels, groups, words, several, out }: Facts) {
   const parts: Titled[] = [], known = new Map<string, number>();
+  let drawings = 0;
   const add = (widget: Widget, path: Numbers, ends: readonly Ends[]) => {
     const found = marksOf(widget, ends);
     const [input, binding, output, learn] = Object.values(found).map(([first]) => first), own: Bits = bare(widget), pane = panes.has(own.type);
     if (input !== undefined && Object.hasOwn(groups, input)) return;
     const settings = new Set([...[...found.input].filter(key => Object.hasOwn(config, key)), ...found.binding]), about = input ?? binding;
-    const key = input ?? (binding !== undefined ? binding + (own.path ?? "") : output !== undefined ? ">" + output : "screen");
+    const shared = output !== undefined && (Object.hasOwn(inputs, output) || Object.hasOwn(config, output));
+    const key = input ?? (binding !== undefined ? binding + (own.path ?? "") : output === undefined ? String(drawings++) : shared ? ">" + output : output);
     const times = (known.get(key) ?? 0) + 1;
     known.set(key, times);
     const print = () => {

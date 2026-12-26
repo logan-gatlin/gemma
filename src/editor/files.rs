@@ -270,21 +270,8 @@ impl Editor {
         if self.files.running.is_none() && !waits {
             return;
         }
-        let goal = self.destination();
-        self.files.advance(&mut self.worker, || {
-            let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
-            let mut layout = Layout::new(
-                &self.positions,
-                &self.placed,
-                &self.order,
-                &self.controls.closed,
-                camera,
-                viewport,
-            );
-            layout.film = self.lasting;
-            layout.panel.clone_from(&self.panel);
-            layout
-        });
+        let layout = self.layout();
+        self.files.advance(&mut self.worker, || layout.clone());
         if self.files.running.is_none() {
             cx.notify();
         }
@@ -320,6 +307,7 @@ mod tests {
         catalog::Destination,
         disk::rounds::Rounds,
         playback::Command,
+        pos,
         sources::Paths,
         worker::{Edit, Edited},
         workspace::{EMPTY, Event, UNLOADED},
@@ -568,7 +556,7 @@ mod tests {
         (folder, root)
     }
 
-    const DIAL: &str = r#"{"graph":{"nodes":[{"id":"d", "kind":"dial"}]}}"#;
+    const DIAL: &str = r#"{"nodes":{"d":{"kind":"dial"}}}"#;
 
     fn dials() -> (tempfile::TempDir, PathBuf) {
         let (folder, root) = folder();
@@ -591,8 +579,8 @@ mod tests {
     }
 
     fn at(path: &Path) -> f64 {
-        let config = &json(path)["graph"]["nodes"][0]["config"];
-        config["at"].as_f64().unwrap_or(0.)
+        let settings = &json(path)["nodes"]["d"]["settings"];
+        settings["at"].as_f64().unwrap_or(0.)
     }
 
     fn packages() -> (tempfile::TempDir, PathBuf) {
@@ -627,18 +615,15 @@ mod tests {
     }
 
     fn graph(path: &Path) -> Graph {
-        serde_json::from_value(json(path)["graph"].clone()).unwrap()
+        serde_json::from_value(json(path)).unwrap()
     }
 
     fn text(value: i64) -> String {
-        json!({"graph":{"nodes":[
-            {"id":"g", "kind":"gauge", "config":{"value":value}}
-        ]}})
-        .to_string()
+        json!({"nodes":{"g":{"kind":"gauge","settings":{"value":value}}}}).to_string()
     }
 
     fn unreadable(value: i64) -> String {
-        text(value).replace("\"graph\"", "\"grid\"")
+        text(value).replace("\"nodes\"", "\"grid\"")
     }
 
     fn write(path: &Path, value: i64) {
@@ -650,9 +635,7 @@ mod tests {
     }
 
     fn value(path: &Path) -> i64 {
-        json(path)["graph"]["nodes"][0]["config"]["value"]
-            .as_f64()
-            .unwrap() as i64
+        graph(path).nodes[0].config["value"].as_f64().unwrap() as i64
     }
 
     fn protect(path: &Path, on: bool) {
@@ -707,7 +690,7 @@ mod tests {
         };
         let connect = |from, to| Edit::Connect(WireSource::Output(from), to);
         let kept = port(hold, "value");
-        desk.worker.queue(Edit::SimulationHz(250));
+        desk.worker.queue(Edit::Ticks(250));
         for edit in [
             connect(port(boolean, "on"), kept.clone()),
             connect(kept.clone(), port(counter, "trigger")),
@@ -726,35 +709,42 @@ mod tests {
         let words = "Für \"alle\"\n\t🎛 \\ \u{7f}";
         desk.worker.set_field(label, "text", json!(words));
         desk.settle().await;
-        let layout = json!({
-            "positions": ids.iter().enumerate()
-                .map(|(i, id)| (id.clone(), json!([22. * i as f64, -44.5 * i as f64])))
-                .collect::<serde_json::Map<_, _>>(),
-            "order": ids.iter().rev().collect::<Vec<_>>(),
-            "camera": {"zoom": 0.75, "center": [12.0, -8.0]}
-        });
-        desk.layout = serde_json::from_value(layout.clone()).unwrap();
+        let places = ids.iter().enumerate();
+        let places = places.map(|(i, id)| (id.clone(), pos(22. * i as f32, -44.5 * i as f32)));
+        let mut order = ids.clone();
+        order.reverse();
+        let view = gemma::View {
+            zoom: 0.75,
+            center: [12.0, -8.0],
+        };
+        let layout = Layout::new(
+            &places.collect(),
+            &order,
+            &[],
+            Some(view),
+            &Default::default(),
+        );
+        desk.layout = layout.clone();
         assert_eq!(desk.save().await, Ok(first.clone()));
 
         let made = desk.worker.snapshot.graph.clone();
-        assert_eq!(made.simulation_hz, 250);
+        assert_eq!(made.ticks, 250);
         let node = |id: &str| made.nodes.iter().find(|node| node.id == id).unwrap();
-        assert!(node(mix).pinned_inputs.contains("color2"));
-        assert_eq!(node(switch).input_groups["case"].members, [1, 2]);
+        assert!(node(mix).open.contains("color2"));
+        assert!(node(switch).open.iter().eq(["case1", "case2"]));
         assert_eq!(node(number).config["value"], json!(odd));
         assert_eq!(node(label).config["text"], json!(words));
         assert_eq!(made.connections.len(), 3);
 
         assert_eq!(desk.save_as(&second, false).await, Ok(second.clone()));
         let mut elsewhere = json(&second);
-        assert_eq!(elsewhere["layout"], layout);
         let project = elsewhere.as_object_mut().unwrap().shift_remove("project");
         assert_eq!(project, Some(json!(root)));
         assert_eq!(elsewhere, json(&first));
 
         let mut desk = Desk::at(&second).await;
-        assert_eq!(desk.worker.snapshot.graph, made);
-        assert_eq!(serde_json::to_value(&desk.layout).unwrap(), layout);
+        assert!(desk.worker.snapshot.graph.same(&made));
+        assert!(desk.layout == layout);
         let written = fs::read_to_string(&second).unwrap();
         assert_eq!(desk.save().await, Ok(second.clone()));
         assert_eq!(fs::read_to_string(&second).unwrap(), written);
@@ -769,13 +759,13 @@ mod tests {
         let (_folder, root) = project("One");
         let mut desk = Desk::on(Worker::start_scene(EMPTY.into())).await;
         let path = root.join("other.json");
-        let node = r#"{"id":"n","kind":"gauge"}"#;
+        let node = r#""n":{"kind":"gauge"}"#;
         for (text, reason) in [
             (None, "The file does not exist."),
             (Some(String::new()), "The file is empty."),
             (
                 Some(text(5)[..40].into()),
-                "The file is damaged: the end is missing.",
+                "The file is damaged: the end is missing in line 1.",
             ),
             (Some("\u{89}PNG".into()), "This is not a project."),
             (Some(r#"{"name":"gemma"}"#.into()), "This is not a project."),
@@ -784,8 +774,8 @@ mod tests {
                 "It does not fit this version of Gemma: unknown field `version` in line 1.",
             ),
             (
-                Some(format!(r#"{{"graph":{{"nodes":[{node},{node}]}}}}"#)),
-                "duplicate node ID \"n\"",
+                Some(format!(r#"{{"nodes":{{{node},{node}}}}}"#)),
+                "It does not fit this version of Gemma: a second \"n\" in line 1.",
             ),
         ] {
             if let Some(text) = &text {
@@ -880,6 +870,27 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_someone_else_wrote_just_before_a_file_takes_another_name_stays() {
+        let (_folder, root) = project("One");
+        let [first, second, third] =
+            ["song", "Night", "Day"].map(|n| root.join(n).with_extension("json"));
+        write(&first, 1);
+        let mut desk = Desk::at(&first).await;
+        write(&first, 7);
+        assert_eq!(desk.rename("Night").await, Ok(second.clone()));
+        desk.until(|desk| desk.value() == 7).await;
+        assert_eq!(value(&second), 7);
+        desk.settle().await;
+        fs::write(&second, "{").unwrap();
+        assert_eq!(desk.rename("Day").await, Ok(third.clone()));
+        desk.set(8);
+        desk.until(|desk| desk.worker.workspace_error.is_some())
+            .await;
+        desk.rest().await;
+        assert_eq!(fs::read_to_string(&third).unwrap(), "{");
+    }
+
+    #[tokio::test]
     async fn a_save_that_fails_catches_up_without_another_edit() {
         let (_folder, root) = project("One");
         let (first, second) = (root.join("workspace.json"), root.join("second.json"));
@@ -917,7 +928,7 @@ mod tests {
         };
         let at = Pos::default();
         for edit in [
-            Edit::SimulationHz(250),
+            Edit::Ticks(250),
             Edit::Add("gauge".into(), at),
             Edit::Connect(WireSource::Output(port("g")), port("gauge-1")),
             Edit::Disconnect(Socket {
@@ -1297,11 +1308,14 @@ mod tests {
             ("gone.png", "gone.png"),
             (away, away),
         ];
-        let node = |(place, (path, _)): (usize, &(&str, &str))| json!({"id": format!("image-{place}"), "kind": "@gemma/graphics#image", "config": {"file": path}});
-        let mut nodes: Vec<_> = paths.iter().enumerate().map(node).collect();
-        let text = json!({"id": "text", "kind": "@gemma/basics#text", "config": {"text": ".private/a.png"}});
-        nodes.push(text.clone());
-        let graph = json!({"graph": {"nodes": nodes}});
+        let node = |(place, (path, _)): (usize, &(&str, &str))| {
+            let node = json!({"kind": "@gemma/graphics#image", "settings": {"file": path}});
+            (format!("image-{place}"), node)
+        };
+        let mut nodes: Value = paths.iter().enumerate().map(node).collect();
+        let text = json!({"text": ".private/a.png"});
+        nodes["text"] = json!({"kind": "@gemma/basics#text", "settings": text});
+        let graph = json!({"nodes": nodes});
         fs::write(root.join("workspace.json"), graph.to_string()).unwrap();
         let mut desk = Desk::start(&root).await;
         assert_eq!(desk.worker.workspace_error, None);
@@ -1315,11 +1329,11 @@ mod tests {
         assert_eq!(fs::read(own.join("assets/a.png")).unwrap(), picture);
         assert!(!own.join(".private").exists());
         let saved = json(&own.join("workspace.json"));
-        let nodes = &saved["graph"]["nodes"];
+        let nodes = &saved["nodes"];
         for (place, (_, path)) in paths.iter().enumerate() {
-            assert_eq!(&nodes[place]["config"]["file"], path);
+            assert_eq!(&nodes[format!("image-{place}")]["settings"]["file"], path);
         }
-        assert_eq!(nodes[paths.len()]["config"], text["config"]);
+        assert_eq!(nodes["text"]["settings"], text);
     }
 
     #[tokio::test]
@@ -1494,15 +1508,13 @@ mod tests {
 
     #[tokio::test]
     async fn nothing_writes_over_a_file_that_did_not_load_at_the_start() {
-        let torn = r#"{"graph":{"nodes":[],"connections":[
-            {"from":{"node":"a","port":"b"},"to":{"node":"c","port":"d"}}
-        ]}}"#;
+        let torn = r#"{"nodes":{"c":{"kind":"gauge","inputs":{"value":"a.b"}}}}"#;
         for (original, reason) in [
             (&b""[..], "The file is empty"),
-            (br#"{"graph":"#, "The file is damaged"),
+            (br#"{"nodes":"#, "The file is damaged"),
             (br#"{"name":"gemma"}"#, "This is not a project"),
             (b"\xff", "This is not a project"),
-            (torn.as_bytes(), "unknown node"),
+            (torn.as_bytes(), "It does not fit"),
         ] {
             let (_folder, root) = project("One");
             let active = root.join("workspace.json");
@@ -1580,7 +1592,7 @@ mod tests {
         desk.worker.queue(Edit::Delete([id].into()));
         desk.settle().await;
         assert!(!desk.worker.unsaved());
-        desk.worker.queue(Edit::SimulationHz(250));
+        desk.worker.queue(Edit::Ticks(250));
         desk.add("gauge");
         desk.settle().await;
         let made = desk.worker.snapshot.graph.clone();
@@ -1641,6 +1653,25 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_repaired_file_does_not_take_away_what_was_made_beside_it() {
+        let (_folder, root) = project("One");
+        let active = root.join("workspace.json");
+        let old = fs::read_to_string(&active).unwrap();
+        fs::write(&active, "{").unwrap();
+        let mut desk = Desk::start(&root).await;
+        desk.worker.queue(Edit::Add("gauge".into(), Pos::default()));
+        desk.until(|desk| desk.worker.unsaved()).await;
+        desk.settle().await;
+        fs::write(&active, &old).unwrap();
+        desk.until(|desk| desk.worker.clashes()).await;
+        desk.settle().await;
+        assert_eq!(desk.worker.snapshot.graph.nodes[0].id, "gauge-1");
+        assert_eq!(desk.save_as(&active, true).await, other(UNLOADED));
+        assert!(desk.save_as(&root.join("beside.json"), false).await.is_ok());
+        assert_eq!(fs::read_to_string(&active).unwrap(), old);
+    }
+
+    #[tokio::test]
     async fn a_file_that_did_not_load_leaves_its_name_when_it_is_removed() {
         let (_folder, root) = project("One");
         let active = root.join("workspace.json");
@@ -1662,7 +1693,7 @@ mod tests {
 
     #[tokio::test]
     async fn an_empty_or_new_workspace_is_saved_like_any_other() {
-        let empty = r#"{"graph":{"nodes":[]}}"#;
+        let empty = r#"{"nodes":{}}"#;
         for contents in [Some(empty), None] {
             let (_folder, root) = project("One");
             let active = root.join("workspace.json");
@@ -1859,7 +1890,10 @@ mod tests {
         assert_eq!(desk.value(), 5);
         assert!(!running(&desk));
         let trouble = || desk.worker.code_trouble().map(|trouble| trouble.reason);
-        assert_eq!(trouble().unwrap(), "package.json: the end is missing");
+        assert_eq!(
+            trouble().unwrap(),
+            "package.json: the end is missing in line 1"
+        );
 
         let whole = r#"{"workspaces":["own"],"dependencies":{"own":"workspace:*"}}"#;
         fs::write(&manifest, whole).unwrap();
@@ -1887,7 +1921,7 @@ mod tests {
         let good = text(5).replacen('{', &format!("{{\"project\":{one:?},"), 1);
         for broken in [
             good[..good.len() - 1].to_owned(),
-            good.replace("\"graph\"", "\"graf\""),
+            good.replace("\"nodes\"", "\"knots\""),
             text(5).replacen('{', "{\"project\":7,", 1),
             "[]".into(),
         ] {

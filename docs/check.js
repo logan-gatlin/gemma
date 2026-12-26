@@ -4,6 +4,7 @@ import { basename, join } from "node:path";
 import { called, families } from "../website/make/kinds.js";
 import { groupOf } from "../website/site/docs/engine/desk.js";
 import { cut } from "../website/site/docs/engine/script.js";
+import { opened } from "../website/site/docs/engine/sheet.js";
 import { running } from "../website/site/docs/runs.js";
 import { wrongIn } from "./faces.js";
 import { words as said } from "./markdown.js";
@@ -131,11 +132,10 @@ function open(page, line, parts, more, error) {
   scene(page, line, { nodes, files, ...more }, error);
 }
 function project(page, line, path, paneled) {
-  const home = projectAt(path), { graph, layout } = JSON.parse(readFileSync(join(home, "workspace.json"), "utf8"));
+  const home = projectAt(path), whole = JSON.parse(readFileSync(join(home, "workspace.json"), "utf8")), { nodes, cables, groups } = opened(whole);
   const files = Object.fromEntries(readdirSync(home, { recursive: true, withFileTypes: true }).filter(item => item.isFile())
     .map(item => join(item.parentPath, item.name)).map(file => [file.slice(home.length + 1), readFileSync(file, "utf8")]));
-  const { nodes, connections: cables, groups, channels } = graph;
-  scene(page, line, { nodes: nodes.map(({ id, kind, config = {} }) => ({ id, kind, config })), cables, groups, channels, files: running(files), ...paneled && { panel: layout.panel }, at: 1.5 });
+  scene(page, line, { nodes: nodes.map(({ id, kind, config }) => ({ id, kind, config })), cables, groups, files: running(files), ...paneled && { panel: whole.panel }, at: 1.5 });
 }
 
 async function portsOf(page, line, words, options) {
@@ -178,9 +178,16 @@ function trouble({ path, values }) {
   return troubles[key];
 }
 const label = (page, { line }) => `${page.slug}-${line}`;
-const feed = value => value === null || value === undefined ? undefined
-  : typeof value === "object" ? { node: "given", config: { value } } : value;
-const fed = inputs => Object.fromEntries(Object.entries(inputs).map(([key, value]) => [key, feed(value)]).filter(([, value]) => value !== undefined));
+const feeders = { number: ["@gemma/basics#number", "value"], boolean: ["@gemma/basics#toggle", "on"], string: ["@gemma/basics#text", "text"], object: ["given", "value"] };
+const fed = (id, values, nodes) => Object.fromEntries(Object.entries(values).filter(([, value]) => value !== null && value !== undefined).map(([port, value]) => {
+  const [kind, output] = feeders[typeof value], from = `${id}>${port}`;
+  nodes[from] = { kind, settings: { [output]: value } };
+  return [port, `${from}.${output}`];
+}));
+function state({ kind, config, inputs }, more) {
+  const nodes = {};
+  return { kind, inputs: fed("", inputs, nodes), settings: config, nodes, ...more };
+}
 
 async function graph(page, block) {
   const parts = new Map(), cables = [];
@@ -194,34 +201,34 @@ async function graph(page, block) {
     if (!source.gives(out)) fault(page, line, `${from} has no output ${out}`);
     if (!target.takes(into)) fault(page, line, `${to} has no input ${into}`);
   }
-  const nested = (id, path = []) => {
+  const nested = (id, nodes, path = []) => {
     if (path.includes(id)) return null;
-    const { config, inputs } = parts.get(id), all = fed(inputs);
+    const { kind, config, inputs } = parts.get(id), all = fed(id, inputs, nodes);
     for (const [, from, port, to, into] of cables) {
       if (to !== id) continue;
-      const source = nested(from, [...path, id]);
-      if (!source) return null;
-      all[into] = { node: parts.get(from).kind, port, ...source };
+      if (!(nodes["@" + from] = nested(from, nodes, [...path, id]))) return null;
+      all[into] = `@${from}.${port}`;
     }
-    return { config, inputs: all };
+    return { kind, inputs: all, settings: config };
   };
   if ([...parts.values()].includes(undefined)) return;
   open(page, block.line, Object.fromEntries(parts), { cables: cables.map(([, from, out, to, into]) => ({ from: { node: from, port: out }, to: { node: to, port: into } })) });
   for (const [id, { kind }] of parts) {
     if (cables.some(([, from]) => from === id)) continue;
-    const state = nested(id);
-    if (state) states(kind, `${label(page, block)}-${id}`, { ...state, at: 0.5 });
+    const nodes = {}, last = nested(id, nodes);
+    if (last) states(kind, `${label(page, block)}-${id}`, { ...last, nodes, after: 0.5 });
   }
 }
 
 const extra = JSON.parse(readFileSync(join(examples, "shaders/shots.json"), "utf8"));
 function shader(page, block) {
-  const file = block.path + ".wgsl", stem = block.path.replace("shaders/", ""), { node = "@gemma/graphics#shader", inputs = {}, options = {} } = extra[stem] ?? {};
+  const file = block.path + ".wgsl", stem = block.path.replace("shaders/", ""), { kind = "@gemma/graphics#shader", inputs = {}, settings = {}, nodes = {} } = extra[stem] ?? {};
   if (!existsSync(join(examples, file))) return fault(page, block.line, "an unknown shader: " + block.path);
   used.add(file);
   const source = readFileSync(join(examples, file), "utf8").trimEnd();
-  open(page, block.line, { a: { kind: node, values: { ...options, source, ...block.values } } });
-  states(node, label(page, block), { config: { ...options, source }, inputs: { ...inputs, ...fed(block.values) }, at: 0.5 });
+  open(page, block.line, { a: { kind, values: { ...settings, source, ...block.values } } });
+  const more = { ...nodes }, own = fed("", block.values, more);
+  states(kind, label(page, block), { inputs: { ...inputs, ...own }, settings: { ...settings, source }, nodes: more, after: 0.5 });
 }
 
 async function part(page, { path, line }) {
@@ -233,7 +240,8 @@ async function part(page, { path, line }) {
 }
 
 const stored = files().filter(file => file.endsWith(".json")).map(file => JSON.parse(readFileSync(join(examples, file), "utf8")));
-const holds = (whole, part) => Bun.deepEquals(whole, part) || Object(whole) === whole && Object.values(whole).some(value => holds(value, part));
+const partly = (whole, part) => Object.entries(part).every(([key, value]) => Bun.deepEquals(whole[key], value));
+const holds = (whole, part) => Object(whole) === whole && (partly(whole, part) || Object.values(whole).some(value => holds(value, part)));
 
 const counted = new Set();
 const kinds = {
@@ -242,7 +250,7 @@ const kinds = {
     if (!node) return;
     const error = trouble(block);
     open(page, block.line, { a: node }, { at }, error);
-    states("given", label(page, block), { module: block.path + ".js", config: node.config, inputs: fed(node.inputs), at, error });
+    states("given", label(page, block), state(node, { after: at, error }));
   },
   async bench(page, block) {
     const { at = 0.5, ...options } = block.values, node = await portsOf(page, block.line, block.path, options);
@@ -251,7 +259,7 @@ const kinds = {
     open(page, block.line, { a: node }, { at }, error);
     if (!Object.keys(block.values).length) return;
     if (node.port) node.config.port = 4100 + block.line;
-    states(node.kind, label(page, block), { config: node.config, inputs: fed(node.inputs), at, error });
+    states(node.kind, label(page, block), state(node, { after: at, error }));
   },
   async node(page, block) { for (const row of block.path ? [block] : block.rows) if (!row.wrong) await kinds.bench(page, row); },
   ticks: (page, block) => kinds.bench(page, { ...block, values: { ...block.values, ...Object.fromEntries(block.rows.filter(({ wrong }) => !wrong).map(({ port, values }) => [port, values[0]])) } }),
@@ -267,7 +275,7 @@ const kinds = {
   },
   panel(page, block) {
     const file = join(examples, block.path, "workspace.json");
-    if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).layout?.panel) project(page, block.line, block.path, true);
+    if (existsSync(file) && JSON.parse(readFileSync(file, "utf8")).panel) project(page, block.line, block.path, true);
     else fault(page, block.line, "a project without a panel: " + block.path);
   },
   js(page, block) { if (block.path) return part(page, block); },
@@ -278,7 +286,7 @@ const kinds = {
     for (const name of ["broken.js", "fixed.js"]) used.add(`${block.path}/${name}`);
     JSON.parse(readFileSync(tries, "utf8")).forEach((inputs, i) => {
       open(page, block.line, { a: { kind: basename(block.path), path: join(examples, block.path, "fixed.js"), own: true, values: inputs } });
-      states("given", `${label(page, block)}-${i}`, { module: block.path + "/fixed.js", inputs: fed(inputs) });
+      states("given", `${label(page, block)}-${i}`, state({ kind: basename(block.path), inputs }));
     });
   },
   fit(page, block) {
@@ -296,7 +304,7 @@ const kinds = {
   },
   json(page, block) {
     let value;
-    try { value = JSON.parse(block.body.join("\n")); } catch (error) { return fault(page, block.line, "no JSON: " + error.message); }
+    try { value = JSON.parse(block.body[0][0] === "{" ? block.body.join("\n") : `{${block.body.join("\n")}}`); } catch (error) { return fault(page, block.line, "no JSON: " + error.message); }
     if (!stored.some(file => holds(file, value))) fault(page, block.line, "JSON that stands in no example");
   },
   files() {}, terminal() {}, md() {},
@@ -309,30 +317,26 @@ for (const page of pages.values()) {
   }
 }
 async function saved(file, home) {
-  const page = "examples/" + file, whole = JSON.parse(readFileSync(join(examples, file), "utf8"));
+  const page = "examples/" + file, whole = JSON.parse(readFileSync(join(examples, file), "utf8")), near = file.match(/^projects\/[^/]+\/(libraries\/[^/]+)/)?.[1] ?? "nodes";
   const pathOf = kind => kind.startsWith("@gemma/") ? called(kind.split("#")[1])?.file : kind.includes("#")
-    ? join(home, "libraries", ...kind.split("#")) + ".js" : join(home, "nodes", kind + ".js");
-  async function meet(kind, { config = {}, inputs = {} }, ways) {
-    if (kind.startsWith("@") && !kind.includes("#")) return;
+    ? join(home, "libraries", ...kind.split("#")) + ".js" : join(home, near, kind + ".js");
+  async function meet({ kind, config }, ways) {
     const path = pathOf(kind);
     if (!path || !existsSync(path)) return void fault(page, 0, "an unknown node: " + kind);
-    const def = await load(path), own = { ...def.config, ...def.channel && { [def.channel]: null } }, settings = { ...own, ...config };
+    const def = await load(path), own = { ...def.config, ...def.channel && { [def.channel]: null, description: "", icon: "", category: "" } }, settings = { ...own, ...config };
     const make = (spec, more) => typeof spec === "function" ? spec({ config: settings, ...more }) : spec ?? {};
     const into = make(def.inputs), names = grouped(into), shapes = new Proxy({}, { get: (_, key) => names[key]?.map(() => core.any()) ?? core.any() });
-    const out = make(def.outputs, { connected: Object.keys(inputs), shapes, names });
+    const out = make(def.outputs, { connected: ways.into, shapes, names });
     for (const key of Object.keys(config)) if (!(key in own) && !has(into, key)) fault(page, 0, `${kind} has no setting ${key}`);
-    for (const key of [...Object.keys(inputs), ...ways.into]) if (!has(into, key)) fault(page, 0, `${kind} has no input ${key}`);
+    for (const key of ways.into) if (!has(into, key)) fault(page, 0, `${kind} has no input ${key}`);
     for (const key of ways.out) if (!has(out, key)) fault(page, 0, `${kind} has no output ${key}`);
   }
-  async function walk(value) {
-    if (Object(value) !== value) return;
-    if (value.nodes && Array.isArray(value.nodes)) {
-      const ends = (side, id) => (value.connections ?? []).filter(wire => wire[side].node === id).map(wire => wire[side].port);
-      for (const node of value.nodes) await meet(node.kind, node, { into: ends("to", node.id), out: ends("from", node.id) });
-    } else if (typeof value.node === "string" && !value.key && !value.workspace) await meet(value.node, value, { into: [], out: [value.port ?? "value"] });
-    for (const [key, item] of Object.entries(value)) if (key !== "connections") await walk(item);
+  const all = basename(file) !== "shots.json" ? [whole] : Object.entries(whole).flatMap(([stem, { nodes, ...states }]) =>
+    Object.values(states).map(state => ({ nodes: { ...nodes, ...state.nodes, [stem]: { kind: stem, ...state, nodes: undefined } } })));
+  for (const { nodes, cables } of all.map(opened)) {
+    const ends = (side, id) => cables.filter(cable => cable[side].node === id).map(cable => cable[side].port);
+    for (const node of nodes) await meet(node, { into: ends("to", node.id), out: ends("from", node.id) });
   }
-  await walk(whole);
 }
 for (const file of files()) {
   const home = file.match(/^projects\/[^/]+/)?.[0];
@@ -387,6 +391,8 @@ if (stage) {
   symlinkSync(join(root, "node_modules"), join(stage, "node_modules"));
   writeFileSync(join(stage, "nodes/given.js"), `import { any } from "@gemma/core";
 export default { name: "Given", config: { value: null }, outputs: { value: any() }, execute: ({ config }) => ({ value: config.value }) };\n`);
+  for (const file of files()) if (/^(steps\/.*|repairs\/.*\/fixed)\.js$/.test(file))
+    writeFileSync(join(stage, "nodes", basename(file.replace("/fixed", ""))), `export { default } from "../${file}";\n`);
   const mine = JSON.parse(readFileSync(join(examples, "nodes/shots.json"), "utf8"));
   for (const [stem, more] of Object.entries(shots[""] ?? {})) mine[stem] = { ...mine[stem], ...more };
   writeFileSync(join(stage, "nodes/shots.json"), JSON.stringify(mine));

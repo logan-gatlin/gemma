@@ -416,6 +416,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     source,
     cap: () => JSON.parse(instances.find(Boolean).handle(["portCap"])),
   };
-  for (const name of ["graph", "look", "advance", "act", "values", "reset", "fit", "word", "card", "lead", "panel", "fittings", "terminals"]) calls[name] = (...given) => ask(name, ...given);
+  for (const name of ["graph", "advance", "act", "values", "reset", "fit", "word", "card", "lead", "panel", "fittings", "terminals"]) calls[name] = (...given) => ask(name, ...given);
   return { calls, endless: engine.endless, start: async code => { wasm = (await WebAssembly.instantiate(code, imports)).instance.exports; } };
 }

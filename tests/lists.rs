@@ -1,25 +1,22 @@
-use crate::common::library_node;
-use gemma::{Engine, Graph, Values};
+use crate::common::{library_node, wire, wired};
+use gemma::{Engine, Values};
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 
 async fn run(kind: &str, config: Value, inputs: &[(&str, &str, Value)]) -> Values {
     let mut engine = Engine::new().unwrap();
     engine.register("node", library_node(kind)).await.unwrap();
-    let mut nodes = vec![json!({"id": "node", "kind": "node", "config": config})];
+    let mut nodes = json!({"node": {"kind": "node", "settings": config}});
     let mut wires = vec![];
     for (port, shape, value) in inputs {
         let source = format!(
             "export default {{ outputs: {{ value: array({shape}) }}, execute: () => ({{ value: withGaps({value}) }}) }}"
         );
         engine.register(port, source).await.unwrap();
-        nodes.push(json!({"id": port, "kind": port}));
-        wires.push(
-            json!({"from": {"node": port, "port": "value"}, "to": {"node": "node", "port": port}}),
-        );
+        nodes[port]["kind"] = json!(port);
+        wires.push(wire([port, "value", "node", port]));
     }
-    let graph: Graph =
-        serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap();
+    let graph = wired(nodes, wires);
     let mut results: BTreeMap<String, Values> = engine.compile(&graph).unwrap().run().unwrap();
     results.remove("node").unwrap()
 }
@@ -36,7 +33,7 @@ async fn item_counts_from_zero_and_gives_nothing_beyond_the_ends() {
 async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
     let mut engine = Engine::new().unwrap();
     engine.register("item", library_node("item")).await.unwrap();
-    let mut nodes = vec![json!({"id": "free", "kind": "item"})];
+    let mut nodes = json!({"free": {"kind": "item"}});
     let mut wires = vec![];
     let cases = [
         (
@@ -87,14 +84,11 @@ async fn item_picks_a_number_from_a_vector_and_a_thing_from_a_list() {
         );
         engine.register(id, source).await.unwrap();
         let item = format!("item-{id}");
-        nodes.push(json!({"id": id, "kind": id}));
-        nodes.push(json!({"id": item, "kind": "item", "config": {"index": position}}));
-        wires.push(
-            json!({"from": {"node": id, "port": "value"}, "to": {"node": item, "port": "list"}}),
-        );
+        nodes[id]["kind"] = json!(id);
+        nodes[&item] = json!({"kind": "item", "settings": {"index": position}});
+        wires.push(wire([id, "value", &item, "list"]));
     }
-    let graph: Graph =
-        serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap();
+    let graph = wired(nodes, wires);
     let mut plan = engine.compile(&graph).unwrap();
     let shape = |id: &str| serde_json::to_value(&plan.interfaces()[id].outputs["item"]).unwrap();
     assert_eq!(shape("free"), "any");

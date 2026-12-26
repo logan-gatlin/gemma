@@ -1,1 +1,16 @@
-{"show": {"node": "@watch", "inputs": {"elapsed": {"node": "clock", "port": "elapsed"}}}, "from": 0, "seconds": 4, "opens": 0.4}
+{
+  "main": "watch",
+  "film": { "seconds": 4, "opens": 0.4 },
+  "nodes": {
+    "watch": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "elapsed": "clock.elapsed" },
+      "settings": {
+        "source": "name Watch;\ninput elapsed: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 340);\n  var c = coral;\n  c = over(c, white, length(q) - 290);\n  let turn = fract(atan2(q.x, -q.y) / 6.2831853 + 1);\n  let ticks = (abs(fract(turn * 12 + 0.5) - 0.5) / 12 * 6.2831853) * length(q);\n  c = over(c, navy, max(ticks - 9, abs(length(q) - 246) - 22));\n  let part = elapsed * 1.5707963;\n  c = over(c, navy, pill(q, vec2f(0), 130 * vec2f(sin(-0.9), -cos(-0.9)), 17));\n  c = over(c, coral, pill(q, -50 * vec2f(sin(part), -cos(part)), 225 * vec2f(sin(part), -cos(part)), 9));\n  c = over(c, coral, length(q) - 30);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "clock": { "kind": "clock" }
+  }
+}

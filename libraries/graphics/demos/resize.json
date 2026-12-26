@@ -1,25 +1,37 @@
 {
-  "show": {
-    "node": "@sizes",
-    "inputs": {
-      "wide": {
-        "node": "resize",
-        "port": "image",
-        "config": {"fit": "Fill", "size": [570, 240]},
-        "inputs": {"image": {"node": "@balloon"}}
-      },
-      "tall": {
-        "node": "resize",
-        "port": "image",
-        "config": {"fit": "Fill", "size": [330, 600]},
-        "inputs": {"image": {"node": "@balloon"}}
-      },
-      "small": {
-        "node": "resize",
-        "port": "image",
-        "config": {"fit": "Fill", "size": [260, 240]},
-        "inputs": {"image": {"node": "@balloon"}}
+  "main": "sizes",
+  "nodes": {
+    "sizes": {
+      "kind": "shader",
+      "inputs": { "small": "resize-3.image", "tall": "resize-2.image", "wide": "resize.image" },
+      "settings": {
+        "source": "name Sizes;\ninput wide: texture;\ninput tall: texture;\ninput small: texture;\n\nfn put(c: vec3f, p: vec2f, middle: vec2f, own: vec2f, light: vec4f) -> vec3f {\n  return mix(over(c, white, box(p, middle - 0.5 * own - 10, middle + 0.5 * own + 10, 6)), paint(light), edge(box(p, middle - 0.5 * own, middle + 0.5 * own, 0)));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let a = vec2f(textureDimensions(wide)); let b = vec2f(textureDimensions(tall)); let d = vec2f(textureDimensions(small));\n  var c = coral;\n  c = put(c, p, vec2f(215, 340), b, look(tall, ((p - vec2f(215, 340)) / b + 0.5) * size));\n  c = put(c, p, vec2f(695, 175), a, look(wide, ((p - vec2f(695, 175)) / a + 0.5) * size));\n  c = put(c, p, vec2f(590, 490), d, look(small, ((p - vec2f(590, 490)) / d + 0.5) * size));\n  c = over(c, navy, min(arrow(p, vec2f(880, 550), vec2f(960, 630), 16), arrow(p, vec2f(880, 550), vec2f(800, 470), 16)));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn arrow(p: vec2f, a: vec2f, b: vec2f, wide: f32) -> f32 {\n  let way = normalize(b - a);\n  let side = vec2f(-way.y, way.x) * 2 * wide;\n  let neck = b - way * 3.2 * wide;\n  return min(pill(p, a, neck, 0.5 * wide), wedge(p, b, neck + side, neck - side) - 1);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "resize": {
+      "kind": "resize",
+      "inputs": { "image": "balloon.image" },
+      "settings": { "fit": "Fill", "size": [570, 240] }
+    },
+    "balloon": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Balloon;\ninput clear: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 262);\n  var c = over(pale, white, min(min(pill(p, vec2f(90, 210), vec2f(260, 210), 38), pill(p, vec2f(200, 160), vec2f(230, 160), 44)), min(pill(p, vec2f(780, 440), vec2f(960, 440), 38), pill(p, vec2f(850, 395), vec2f(880, 395), 44))));\n  c = over(c, blue, 610 - p.y + 26 * sin(p.x / 120));\n  let low = select(length(q), length(vec2f(q.x * (1 + 0.0030 * max(q.y, 0)), q.y * 0.86)), q.y > 0);\n  let bag = max(low - 222, q.y - 236);\n  let part = q.x / max(sqrt(max(222 * 222 - q.y * q.y * select(1.0, 0.74, q.y > 0), 1)) / select(1.0, 1 + 0.003 * q.y, q.y > 0), 1);\n  let stripe = i32(floor(asin(clamp(part, -1, 1)) / 3.14159 * 7 + 3.5));\n  let tones = array<vec3f, 7>(coral, yellow, coral, cream, coral, yellow, coral);\n  let ropes = min(pill(q, vec2f(-64, 230), vec2f(-40, 316), 4), pill(q, vec2f(64, 230), vec2f(40, 316), 4));\n  let basket = box(q, vec2f(-52, 312), vec2f(52, 388), 12);\n  let all_ = min(min(bag, ropes), basket);\n  c = over(c, navy, ropes);\n  c = over(c, navy, basket);\n  c = over(c, yellow, box(q, vec2f(-52, 326), vec2f(52, 340), 0));\n  c = over(c, tones[clamp(stripe, 0, 6)], bag);\n  c = over(c, navy, max(bag, 218 - q.y));\n  let whole = toLight(vec4f(c, 1));\n  if (!clear) { return whole; }\n  return whole * edge(all_);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "resize-2": {
+      "kind": "resize",
+      "inputs": { "image": "balloon.image" },
+      "settings": { "fit": "Fill", "size": [330, 600] }
+    },
+    "resize-3": {
+      "kind": "resize",
+      "inputs": { "image": "balloon.image" },
+      "settings": { "fit": "Fill", "size": [260, 240] }
     }
   }
 }

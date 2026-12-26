@@ -28,6 +28,7 @@ use gemma::{
     Verdict,
     devices::{Devices, POINTER, Wish},
     project::moved,
+    same_value,
 };
 use serde_json::Value;
 
@@ -37,7 +38,7 @@ use super::{
     clipboard::{Paste, Pasted},
     controls::{GO, Target},
     display::Display,
-    document::{Batch, Brought, Document, Loose, Misplaced, Radio, Refusal},
+    document::{Document, Loose, Misplaced, Radio, Refusal},
     groups::Inside,
     guests::Luggage,
     history::{Goal as Past, Parts, Way},
@@ -64,7 +65,7 @@ pub struct Snapshot {
     pub graph: Graph,
     nodes: HashMap<String, usize>,
     pub loose: Loose,
-    pub brought: Vec<Batch>,
+    pub brought: BTreeMap<String, String>,
     pub interfaces: Interfaces,
     pub routes: Routes,
     pub misfits: Misplaced,
@@ -84,7 +85,7 @@ impl Snapshot {
             graph: doc.graph.clone(),
             nodes: Self::places(&doc.graph),
             loose: doc.loose.clone(),
-            brought: doc.batches(),
+            brought: doc.untouched(),
             misfits: doc.misfits(&routes),
             insides: Inside::of_all(&doc.graph, &routes),
             lists: Lists::new(&doc.graph, &interfaces, &routes),
@@ -165,7 +166,7 @@ enum Submission {
 pub enum Edit {
     Package(Action),
     Transport(Command),
-    SimulationHz(u32),
+    Ticks(u32),
     Add(String, Pos),
     AddTo(String, String, Pos),
     Swap(String, String, Pos),
@@ -280,7 +281,7 @@ impl Edit {
             Self::Radio(radio) => match radio {
                 Radio::New(_) => "new channel",
                 Radio::Tune(..) => "tune channel",
-                Radio::Tell(_) => "edit channel",
+                Radio::Tell(..) => "edit channel",
                 Radio::Drop(_) => "delete",
                 Radio::Air(_) => "wireless",
                 Radio::Wire(_) => "cables",
@@ -288,7 +289,7 @@ impl Edit {
             Self::Action { event, .. } if event["gesture"] == GO => return None,
             Self::Set { .. } | Self::Action { .. } => "setting",
             Self::Publish(Destination::Text(_), _) => "change text",
-            Self::SimulationHz(_) => "change rate",
+            Self::Ticks(_) => "change rate",
             Self::Publish(Destination::File { .. }, _) => "change code",
             Self::Publish(..) => "create node",
             Self::Package(_) | Self::Trash(_) => return None,
@@ -565,7 +566,6 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             | Edit::GiveBack(_)
     );
     let before = passing.then(|| catalog.entries.clone());
-    doc.levelled.clear();
     let mut changed = false;
     let result: Result<(), Refusal> = match edit {
         Edit::Package(action) => {
@@ -575,9 +575,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             Ok(())
         }
         Edit::Transport(_) | Edit::Plug(..) => unreachable!(),
-        Edit::SimulationHz(hz) => {
+        Edit::Ticks(hz) => {
             let mut graph = doc.graph.clone();
-            graph.simulation_hz = hz;
+            graph.ticks = hz;
             doc.commit(graph)
         }
         Edit::Publish(dest, source) => {
@@ -649,11 +649,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::RenamePort(port, name) => doc.rename_port(&port, &name),
         Edit::RemovePort(port) => doc.remove_port(&port),
         Edit::Radio(radio) => match radio {
-            Radio::New(card) => doc
-                .new_channel(card.as_deref())
-                .map(|id| edited.channel = Some(id)),
+            Radio::New(card) => doc.new_channel(&card).map(|id| edited.channel = Some(id)),
             Radio::Tune(card, channel) => doc.tune(&card, &channel),
-            Radio::Tell(channel) => doc.tell_channel(*channel),
+            Radio::Tell(name, channel) => doc.tell_channel(&name, *channel),
             Radio::Drop(id) => doc.drop_channel(&id),
             Radio::Air(mut air) => {
                 let mut bring = |kind: &str| catalog.bring(doc, kind);
@@ -668,7 +666,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             }
             Radio::Wire(id) => doc.wire_channel(&id),
         },
-        Edit::Set { id, values, .. } => doc.set(&id, values),
+        Edit::Set { id, values, .. } => {
+            doc.set(&id, values).map(|changed| edited.checked = changed)
+        }
         Edit::Action { id, name, event } => doc
             .live
             .ui_action(&id, &name, &event)
@@ -680,7 +680,9 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
                 if values.is_empty() {
                     Ok(())
                 } else {
-                    doc.set(&id, values)
+                    let changed = doc.set(&id, values)?;
+                    edited.checked = changed;
+                    Ok(())
                 }
             }),
         Edit::Travel(way, goal) => goal
@@ -707,17 +709,11 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
             }
         });
         if let Some(card) = card.filter(|card| doc.transmits(card)) {
-            _ = doc.new_channel(Some(card));
+            _ = doc.new_channel(card);
         }
         edited
             .seated
             .get_or_insert_with(|| Box::new((wire, seated)));
-    }
-    if !edited.checked.is_empty() {
-        let levelled = doc.levelled.drain(..).map(|end| end.node);
-        edited.checked.extend(levelled);
-        edited.checked.sort_unstable();
-        edited.checked.dedup();
     }
     changed &= result.is_ok();
     if let Some(before) = before {
@@ -975,7 +971,7 @@ struct Restart {
     catalog: Catalog,
     graph: Graph,
     next_id: usize,
-    brought: Vec<Brought>,
+    brought: BTreeMap<String, String>,
     files: Sources,
     running: bool,
     rate: f64,
@@ -988,6 +984,7 @@ impl Restart {
     fn run(mut self, paths: Paths, replies: &Replies) -> Result<(), Box<dyn std::error::Error>> {
         let saved = Parts::of(
             &self.graph,
+            &self.brought,
             &self.catalog.entries,
             &Default::default(),
             None,
@@ -1012,7 +1009,6 @@ impl Restart {
             layouts(&mut doc, None)(&mut Painter::default())?;
         }
         doc.next_id = self.next_id;
-        doc.brought = self.brought;
         doc.windows = self.windows;
         catalog.sources.fits();
         self.catalog = catalog;
@@ -1132,7 +1128,7 @@ fn serve(
             painter
         })
         .expect("start preview renderer");
-    let mut simulation_hz = doc.live.simulation_hz();
+    let mut ticks = doc.live.ticks();
     let mut evaluate_plan = true;
     let mut structural_layout = true;
     let mut notified = false;
@@ -1193,8 +1189,8 @@ fn serve(
         }
         let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
         if evaluate_plan || wake {
-            if simulation_hz != doc.live.simulation_hz() {
-                simulation_hz = doc.live.simulation_hz();
+            if ticks != doc.live.ticks() {
+                ticks = doc.live.ticks();
                 clock.restart(Instant::now());
             }
             structural_layout |= evaluate_plan;
@@ -1479,7 +1475,7 @@ fn serve(
                         catalog: catalog.clone(),
                         graph: doc.loose.whole(&doc.graph).into_owned(),
                         next_id: doc.next_id,
-                        brought: doc.brought.clone(),
+                        brought: doc.untouched(),
                         files,
                         running: clock.status.running,
                         rate: clock.status.rate,
@@ -2206,6 +2202,10 @@ impl Worker {
         self.needs_layout
     }
 
+    pub fn shows_faces(&self) -> bool {
+        !self.awaits_faces() && !self.starting()
+    }
+
     pub fn managing(&self) -> bool {
         self.state == State::Managing
             || self
@@ -2461,7 +2461,7 @@ impl Worker {
         }
         if values
             .iter()
-            .all(|(key, value)| spec.config.get(key) == Some(value))
+            .all(|(key, value)| same_value(spec.config.get(key), Some(value)))
         {
             return;
         }
@@ -3274,7 +3274,7 @@ mod tests {
             assert_eq!(worker.snapshot.graph.nodes.len(), 3);
             assert!(worker.library["color"].rejected.is_none());
         }
-        let saved = r#"{"graph":{"nodes":[{"id":"green","kind":"color","config":{"hue":120}}]}}"#;
+        let saved = r#"{"nodes":{"green":{"kind":"color","settings":{"hue":120}}}}"#;
         std::fs::write(folder.path().join("workspace.json"), saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -3287,9 +3287,9 @@ mod tests {
     async fn a_scene_stays_in_the_project_that_it_is_drawn_for() {
         let (_folder, other) = Paths::fixture();
         let scene = |value: u32| {
-            let node = serde_json::json!({"id":"n", "kind":"@gemma/basics#number",
-                "config":{"value":value}});
-            serde_json::json!({"project":other.root, "graph":{"nodes":[node]}}).to_string()
+            let node = serde_json::json!({"kind":"@gemma/basics#number",
+                "settings":{"value":value}});
+            serde_json::json!({"project":other.root, "nodes":{"n":node}}).to_string()
         };
         let checkout = Path::new(env!("CARGO_MANIFEST_DIR"));
         let (mut worker, mut events) = Worker::start_scene(scene(1));
@@ -3315,7 +3315,7 @@ mod tests {
         use std::fs;
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let original = r#"{"graph":{"nodes":[{"id":"late","kind":"new-source"}]}}"#;
+        let original = r#"{"nodes":{"late":{"kind":"new-source"}}}"#;
         fs::write(&file, original).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
@@ -3338,7 +3338,7 @@ mod tests {
         use crate::editor::project_preview::{pack, unpack};
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let saved = r#"{"graph":{"nodes":[{"id":"late","kind":"new-source"}]}}"#;
+        let saved = r#"{"nodes":{"late":{"kind":"new-source"}}}"#;
         std::fs::write(&file, saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths.clone());
         worker.receive(next(&mut events).await).unwrap();
@@ -3359,30 +3359,26 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_project_opens_without_what_no_longer_fits_and_says_so() {
+    async fn a_project_keeps_what_no_longer_fits() {
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let saved = r#"{"graph":{
-            "nodes":[{"id":"a","kind":"number","config":{"value":4,"gone":1}},{"id":"b","kind":"math"}],
-            "connections":[{"from":{"node":"a","port":"gone"},"to":{"node":"b","port":"a"}}]}}"#;
+        let saved = r#"{"nodes":{
+            "a":{"kind":"number","settings":{"value":4,"gone":1}},
+            "b":{"kind":"math","inputs":{"a":"a.gone"}}
+        }}"#;
         std::fs::write(&file, saved).unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
-        let reply = next(&mut events).await;
-        let Reply::Ready { note, .. } = &reply else {
-            panic!("not open");
-        };
-        assert_eq!(
-            note.as_ref().map(|note| &*note.text),
-            Some("Left out 1 setting that no longer fits.")
-        );
-        worker.receive(reply).unwrap();
+        worker.receive(next(&mut events).await).unwrap();
         assert!(worker.can_save());
         let graph = &worker.snapshot.graph;
         assert!(graph.nodes[0].config.keys().eq(["value"]));
         assert_eq!(graph.connections.len(), 1);
         let why = worker.snapshot.misfit(&graph.connections[0].to);
         assert_eq!(why, Some("Number has no output “gone”."));
-        assert_eq!(std::fs::read_to_string(&file).unwrap(), saved);
+        worker.save_workspace(Layout::default());
+        drop(worker);
+        let kept = Workspace::read(&file).unwrap().graph;
+        assert!(kept.same(&serde_json::from_str(saved).unwrap()));
     }
 
     #[tokio::test]
@@ -3404,8 +3400,7 @@ mod tests {
         let file = folder.path().join("workspace.json");
         let write = |x, value| {
             let workspace = serde_json::json!({
-                "graph":{"nodes":[{"id":"n","kind":"marker","config":{"value":value}}]},
-                "layout":{"positions":{"n":[x,0]}}
+                "nodes":{"n":{"kind":"marker","at":[x,0],"settings":{"value":value}}}
             });
             fs::write(&file, workspace.to_string()).unwrap();
         };
@@ -3466,7 +3461,7 @@ mod tests {
         for bad in [
             r#"{"graph":"#,
             r#"{"name":"gemma"}"#,
-            r#"{"graph":{"nodes":[{"id":"n","kind":"number"}],"connections":[{"from":{"node":"missing","port":"value"},"to":{"node":"n","port":"value"}}]}}"#,
+            r#"{"nodes":{"n":{"kind":"number","inputs":{"value":"missing.value"}}}}"#,
         ] {
             fs::write(&file, bad).unwrap();
             worker.receive(next(&mut events).await).unwrap();
@@ -3478,8 +3473,7 @@ mod tests {
             assert_eq!(fs::read_to_string(&file).unwrap(), bad);
         }
         let swap = folder.path().join("atomic-save");
-        let fixed =
-            r#"{"graph":{"nodes":[{"id":"number-20","kind":"number","config":{"value":77}}]}}"#;
+        let fixed = r#"{"nodes":{"number-20":{"kind":"number","settings":{"value":77}}}}"#;
         fs::write(&swap, fixed).unwrap();
         fs::rename(swap, &file).unwrap();
         worker.receive(next(&mut events).await).unwrap();
@@ -3567,7 +3561,7 @@ mod tests {
         drop(worker);
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
-        assert_eq!(worker.snapshot.graph, graph);
+        assert!(worker.snapshot.graph.same(&graph));
         assert_eq!(graph.groups[0].name, "Warm mix");
         assert_eq!(graph.groups[0].inputs, ["Color", "Glow"]);
         drain(&mut worker, &mut events, &mix).await;
@@ -3578,8 +3572,7 @@ mod tests {
         drain(&mut worker, &mut events, &mix).await;
         assert_eq!(mixed(&worker), before);
 
-        let saved = r#"{"graph":{"nodes":[{"id":"n","kind":"number"}],
-            "groups":[{"id":"group-20","name":"Late","members":["n"]}]}}"#;
+        let saved = r#"{"nodes":{"group-20":{"name":"Late","nodes":{"n":{"kind":"number"}}}}}"#;
         fs::write(&file, saved).unwrap();
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &[]).await;
@@ -3606,8 +3599,7 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         drain(&mut worker, &mut events, &[]).await;
-        let clip = r#"{"graph":{"nodes":[
-            {"id":"m", "kind":"marker", "config":{"value":7}}]}}"#;
+        let clip = r#"{"nodes":{"m":{"kind":"marker","settings":{"value":7}}}}"#;
         let paste = Paste {
             name: "duplicate",
             clip: Workspace::parse(clip.as_bytes()).unwrap(),
@@ -3752,7 +3744,7 @@ mod tests {
                 );
                 std::fs::write(folder.path().join(format!("nodes/{name}.js")), source).unwrap();
             }
-            let saved = serde_json::json!({"graph":{"nodes":[{"id":"n","kind":kind}]}});
+            let saved = serde_json::json!({"nodes":{"n":{"kind":kind}}});
             std::fs::write(folder.path().join("workspace.json"), saved.to_string()).unwrap();
             let (mut worker, mut events) = Worker::start_at(paths);
             worker.receive(next(&mut events).await).unwrap();
@@ -3824,7 +3816,7 @@ mod tests {
         assert_eq!(reading(&worker, "counter-5"), 7.);
         assert_eq!(
             worker.status.position,
-            14. / f64::from(worker.snapshot.graph.simulation_hz)
+            14. / f64::from(worker.snapshot.graph.ticks)
         );
         worker.queue(Edit::Transport(Command::Reset));
         drain(&mut worker, &mut events, &ids).await;
@@ -3848,9 +3840,9 @@ mod tests {
             worker.queue(Edit::Connect(WireSource::Output(from), to));
         }
         let ids = ["counter-6".to_owned()];
-        worker.queue(Edit::SimulationHz(10));
+        worker.queue(Edit::Ticks(10));
         drain(&mut worker, &mut events, &ids).await;
-        assert_eq!(worker.snapshot.graph.simulation_hz, 10);
+        assert_eq!(worker.snapshot.graph.ticks, 10);
         assert!(!worker.status.running);
         assert_eq!(worker.status.position, 0.);
         for (tick, expected) in [0., 1., 1., 2., 2.].into_iter().enumerate() {
@@ -3861,7 +3853,7 @@ mod tests {
             assert_eq!(reading(&worker, "counter-6"), expected);
         }
         worker.queue(Edit::Transport(Command::Rate(0.5)));
-        worker.queue(Edit::SimulationHz(240));
+        worker.queue(Edit::Ticks(240));
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(worker.status.position, 0.);
         assert_eq!(worker.status.rate, 0.5);
@@ -3950,9 +3942,9 @@ mod tests {
         }
         std::fs::write(
             root.join("workspace.json"),
-            serde_json::json!({"graph": {
-                "nodes": [{"id": "b", "kind": "tap"}, {"id": "c", "kind": "count"}],
-                "connections": [{"from": {"node": "b", "port": "on"}, "to": {"node": "c", "port": "on"}}],
+            serde_json::json!({"nodes":{
+                "b":{"kind":"tap"},
+                "c":{"kind":"count","inputs":{"on":"b.on"}}
             }})
             .to_string(),
         )
@@ -3967,7 +3959,7 @@ mod tests {
         let (_, worker, events) = desk;
         let ids = ["b".to_owned(), "c".to_owned()];
         worker.queue(Edit::Transport(Command::Pause));
-        worker.queue(Edit::SimulationHz(hz));
+        worker.queue(Edit::Ticks(hz));
         drain(worker, events, &ids).await;
         let count = |worker: &Worker| reading(worker, "c") as u64;
         let before = count(worker);
@@ -4209,7 +4201,7 @@ mod tests {
         let position = worker.status.position;
         worker.queue(Edit::Transport(Command::Step));
         drain(&mut worker, &mut events, &ids).await;
-        let step = 1. / f64::from(worker.snapshot.graph.simulation_hz);
+        let step = 1. / f64::from(worker.snapshot.graph.ticks);
         assert!((worker.status.position - position - step).abs() < 1e-9);
         check_time(&worker);
 
@@ -4260,7 +4252,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             folder.path().join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"k","kind":"knob"}]}}"#,
+            r#"{"nodes":{"k":{"kind":"knob"}}}"#,
         )
         .unwrap();
         let shows = |text: &'static str| {
@@ -4333,7 +4325,7 @@ mod tests {
         .unwrap();
         fs::write(
             folder.path().join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"dig","kind":"dig"},{"id":"n","kind":"echo"}]}}"#,
+            r#"{"nodes":{"dig":{"kind":"dig"},"n":{"kind":"echo"}}}"#,
         )
         .unwrap();
         let ids = ["dig", "n"].map(String::from);
@@ -4473,11 +4465,12 @@ mod tests {
         ] {
             engine.register(kind, source).await.unwrap();
         }
-        let graph = serde_json::from_value(
-            serde_json::json!({"nodes":[{"id":"n","kind":"gain","config":{"gain":1.5}},
-            {"id":"style","kind":"style"},{"id":"pair","kind":"pair"},
-            {"id":"spacing","kind":"spacing"}]}),
-        )
+        let graph = serde_json::from_value(serde_json::json!({"nodes":{
+            "n":{"kind":"gain","settings":{"gain":1.5}},
+            "style":{"kind":"style"},
+            "pair":{"kind":"pair"},
+            "spacing":{"kind":"spacing"}
+        }}))
         .unwrap();
         let mut live = engine.live(&graph).unwrap();
         let ids = live.interfaces().keys().cloned().collect::<Vec<_>>();
@@ -4538,9 +4531,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[
-            {"id":"n","kind":"meter","config":{"count":1}}
-        ]}}"#,
+            r#"{"nodes":{"n":{"kind":"meter","settings":{"count":1}}}}"#,
         )
         .unwrap();
         let ids = ["n".to_owned()];
@@ -4826,7 +4817,7 @@ mod tests {
         }
         let project = r#"{"workspaces":["libraries/*"]}"#;
         fs::write(root.join("package.json"), project).unwrap();
-        let graph = r#"{"graph":{"nodes":[{"id":"m","kind":"@gemma/math#math"}]}}"#;
+        let graph = r#"{"nodes":{"m":{"kind":"@gemma/math#math"}}}"#;
         fs::write(root.join("workspace.json"), graph).unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root: root.clone() });
         worker.receive(next(&mut events).await).unwrap();
@@ -5062,9 +5053,7 @@ mod tests {
         let (folder, paths) = Paths::fixture();
         std::fs::write(
             folder.path().join("workspace.json"),
-            r#"{"graph":{
-            "nodes":[{"id":"s","kind":"switch","input_groups":{"case":{"members":[0,1,2],"next":3}}}]
-        }}"#,
+            r#"{"nodes":{"s":{"kind":"switch"}}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);
@@ -5111,8 +5100,7 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[
-                {"id":"n","kind":"fader"},{"id":"m","kind":"fader"}]}}"#,
+            r#"{"nodes":{"n":{"kind":"fader"},"m":{"kind":"fader"}}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });
@@ -5258,17 +5246,20 @@ mod tests {
         .unwrap();
         std::fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[
-                {"id":"a","kind":"gain"},{"id":"b","kind":"gain"},
-                {"id":"c","kind":"gain"},{"id":"d","kind":"gain"},{"id":"e","kind":"gain"}],
-              "groups":[{"id":"g","name":"G","members":["b","d","e"],"inputs":["in","open"],"outputs":["out"]}],
-              "connections":[
-                {"from":{"node":"g/in","port":"open"},"to":{"node":"d","port":"x"}},
-                {"from":{"node":"g/in","port":"open"},"to":{"node":"e","port":"x"}},
-                {"from":{"node":"a","port":"x"},"to":{"node":"g","port":"in"}},
-                {"from":{"node":"g/in","port":"in"},"to":{"node":"b","port":"x"}},
-                {"from":{"node":"b","port":"x"},"to":{"node":"g/out","port":"out"}},
-                {"from":{"node":"g","port":"out"},"to":{"node":"c","port":"x"}}]}}"#,
+            r#"{"nodes":{
+                "a":{"kind":"gain"},
+                "c":{"kind":"gain","inputs":{"x":"g.out"}},
+                "g":{
+                    "name":"G",
+                    "inputs":{"in":"a.x","open":null},
+                    "outputs":{"out":"b.x"},
+                    "nodes":{
+                        "b":{"kind":"gain","inputs":{"x":"in.in"}},
+                        "d":{"kind":"gain","inputs":{"x":"in.open"}},
+                        "e":{"kind":"gain","inputs":{"x":"in.open"}}
+                    }
+                }
+            }}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(Paths { root });
@@ -5345,9 +5336,11 @@ mod tests {
             display: [ui.readout({ output: "tick" })],
         }"#;
         std::fs::write(root.join("nodes/ticks.js"), source).unwrap();
-        let workspace = r#"{"graph":{"nodes":[
-            {"id":"a","kind":"ticks"}, {"id":"b","kind":"ticks"},
-            {"id":"c","kind":"ticks","config":{"bad":true}}]}}"#;
+        let workspace = r#"{"nodes":{
+            "a":{"kind":"ticks"},
+            "b":{"kind":"ticks"},
+            "c":{"kind":"ticks","settings":{"bad":true}}
+        }}"#;
         std::fs::write(root.join("workspace.json"), workspace).unwrap();
         let ids = ["a", "b", "c"].map(str::to_owned);
         let (mut worker, mut events) = Worker::start_at(Paths { root });
@@ -5476,7 +5469,7 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"rail"}]}}"#,
+            r#"{"nodes":{"n":{"kind":"rail"}}}"#,
         )
         .unwrap();
         let ids = vec!["n".to_owned()];
@@ -5650,7 +5643,7 @@ mod tests {
 
     #[tokio::test]
     async fn package_labels_reload_without_a_new_simulation() {
-        use serde_json::{Value, json};
+        use serde_json::json;
         use std::fs;
         let (_folder, paths) = Paths::bare();
         let root = paths.root.clone();
@@ -5669,12 +5662,13 @@ mod tests {
         .unwrap();
         fs::write(
             root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"n","kind":"test#runs"}]}}"#,
+            r#"{"nodes":{"n":{"kind":"test#runs"}}}"#,
         )
         .unwrap();
-        let save = |version: &str, mut gemma: Value| {
-            gemma["nodes"] = json!({"runs":"./runs.js"});
-            let manifest = json!({"name":"test","version":version,"gemma":gemma});
+        let save = |version: &str, name: &str, description: &str| {
+            let gemma = json!({"name":name,"nodes":{"runs":"./runs.js"}});
+            let manifest =
+                json!({"name":"test","version":version,"description":description,"gemma":gemma});
             fs::write(library.join("package.json"), manifest.to_string()).unwrap();
         };
         let state = |worker: &Worker| {
@@ -5687,7 +5681,7 @@ mod tests {
             )
         };
         let ids = ["n".to_owned()];
-        save("1.0.0", json!({}));
+        save("1.0.0", "", "");
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         worker.queue(Edit::Transport(Command::Pause));
@@ -5697,20 +5691,13 @@ mod tests {
         assert_eq!(label, ["test", ""].map(String::from));
         assert!(position > 0.);
 
-        for (gemma, name, description) in [
-            (
-                json!({"displayName":"Titles","description":"Big letters"}),
-                "Titles",
-                "Big letters",
-            ),
-            (json!({"displayName":"Captions"}), "Captions", ""),
-        ] {
-            save("1.0.0", gemma);
+        for (name, description) in [("Titles", "Big letters"), ("Captions", "")] {
+            save("1.0.0", name, description);
             reload(&mut worker, &mut events, &ids).await;
             let label = [name, description].map(String::from);
             assert_eq!(state(&worker), (label, runs, position));
         }
-        save("1.1.0", json!({"displayName":"Captions"}));
+        save("1.1.0", "Captions", "");
         reload(&mut worker, &mut events, &ids).await;
         let (label, _, position) = state(&worker);
         assert_eq!((label, position), (["Captions", ""].map(String::from), 0.));
@@ -5745,7 +5732,7 @@ mod tests {
         }
         fs::write(
             paths.root.join("workspace.json"),
-            r#"{"graph":{"nodes":[{"id":"a","kind":"test#a"},{"id":"b","kind":"test#b"}]}}"#,
+            r#"{"nodes":{"a":{"kind":"test#a"},"b":{"kind":"test#b"}}}"#,
         )
         .unwrap();
         let (mut worker, mut events) = Worker::start_at(paths);

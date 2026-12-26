@@ -1,108 +1,71 @@
 {
-  "show": {
-    "node": "@halves",
-    "inputs": {
-      "before": {
-        "node": "resize",
-        "port": "image",
-        "config": {"fit": "Stretch", "size": [1020, 680]},
-        "inputs": {
-          "image": {
-            "node": "recolor",
-            "port": "image",
-            "config": {
-              "color0": [0.565, 0.718, 0.878],
-              "color1": [0.565, 0.718, 0.878],
-              "color2": [1, 0.337, 0.22],
-              "color3": [1, 0.337, 0.22],
-              "color4": [1, 0.773, 0.18],
-              "color5": [1, 0.773, 0.18],
-              "color6": [0.067, 0.161, 0.282],
-              "color7": [0.067, 0.161, 0.282],
-              "color8": [1, 0.98, 0.95],
-              "color9": [1, 0.98, 0.95],
-              "stops": {
-                "color0": 0,
-                "color1": 0.12,
-                "color2": 0.13,
-                "color3": 0.37,
-                "color4": 0.38,
-                "color5": 0.62,
-                "color6": 0.63,
-                "color7": 0.87,
-                "color8": 0.88,
-                "color9": 1
-              }
-            },
-            "inputs": {
-              "image": {
-                "node": "@Numbers to Picture",
-                "port": "image",
-                "config": {"columns": 15, "size": [15, 10]},
-                "inputs": {
-                  "numbers": {
-                    "node": "parse",
-                    "port": "data",
-                    "inputs": {
-                      "text": "[0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0,0,0,0.75,0.75,0.25,1,1,0.25,0.25,0.25,1,0.75,0.75,0,0,0,0.75,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,0.75,0,0.75,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.75,0,0,0,0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0]"
-                    }
-                  }
-                }
-              }
-            }
-          }
+  "main": "halves",
+  "nodes": {
+    "halves": {
+      "kind": "shader",
+      "inputs": { "after": "enlarge-pixel-art.image", "before": "resize.image" },
+      "settings": {
+        "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "resize": {
+      "kind": "resize",
+      "inputs": { "image": "recolor.image" },
+      "settings": { "fit": "Stretch", "size": [1020, 680] }
+    },
+    "recolor": {
+      "kind": "recolor",
+      "inputs": { "image": "numbers-to-picture.image" },
+      "settings": {
+        "color0": [0.565, 0.718, 0.878],
+        "color1": [0.565, 0.718, 0.878],
+        "color2": [1, 0.337, 0.22],
+        "color3": [1, 0.337, 0.22],
+        "color4": [1, 0.773, 0.18],
+        "color5": [1, 0.773, 0.18],
+        "color6": [0.067, 0.161, 0.282],
+        "color7": [0.067, 0.161, 0.282],
+        "color8": [1, 0.98, 0.95],
+        "color9": [1, 0.98, 0.95],
+        "stops": {
+          "color0": 0,
+          "color1": 0.12,
+          "color2": 0.13,
+          "color3": 0.37,
+          "color4": 0.38,
+          "color5": 0.62,
+          "color6": 0.63,
+          "color7": 0.87,
+          "color8": 0.88,
+          "color9": 1
         }
-      },
-      "after": {
-        "node": "@Enlarge Pixel Art",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "image": {
-            "node": "recolor",
-            "port": "image",
-            "config": {
-              "color0": [0.565, 0.718, 0.878],
-              "color1": [0.565, 0.718, 0.878],
-              "color2": [1, 0.337, 0.22],
-              "color3": [1, 0.337, 0.22],
-              "color4": [1, 0.773, 0.18],
-              "color5": [1, 0.773, 0.18],
-              "color6": [0.067, 0.161, 0.282],
-              "color7": [0.067, 0.161, 0.282],
-              "color8": [1, 0.98, 0.95],
-              "color9": [1, 0.98, 0.95],
-              "stops": {
-                "color0": 0,
-                "color1": 0.12,
-                "color2": 0.13,
-                "color3": 0.37,
-                "color4": 0.38,
-                "color5": 0.62,
-                "color6": 0.63,
-                "color7": 0.87,
-                "color8": 0.88,
-                "color9": 1
-              }
-            },
-            "inputs": {
-              "image": {
-                "node": "@Numbers to Picture",
-                "port": "image",
-                "config": {"columns": 15, "size": [15, 10]},
-                "inputs": {
-                  "numbers": {
-                    "node": "parse",
-                    "port": "data",
-                    "inputs": {
-                      "text": "[0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0,0,0,0.75,0.75,0.25,1,1,0.25,0.25,0.25,1,0.75,0.75,0,0,0,0.75,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,0.75,0,0.75,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.75,0,0,0,0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0]"
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+      }
+    },
+    "numbers-to-picture": {
+      "kind": "shader",
+      "inputs": { "numbers": "parse.data" },
+      "settings": {
+        "source": "name Numbers to Picture;\ninput numbers: array<f32>, \"The numbers to draw, from 0 for black to 1 for white.\";\ninput columns: i32 = 16, 1 to 256, \"How many squares there are in a row.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let across = max(columns, 1);\n  let rows = max((numbersCount + across - 1) / across, 1);\n  let cell = vec2i(at / size * vec2f(f32(across), f32(rows)));\n  let i = cell.y * across + cell.x;\n  if (i >= numbersCount) { return vec4f(0); }\n  return toLight(vec4f(vec3f(numbers[i]), 1));\n}",
+        "columns": 15,
+        "size": [15, 10]
+      }
+    },
+    "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
+    "text": {
+      "kind": "@gemma/basics#text",
+      "settings": {
+        "text": "[0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0,0,0,0.75,0.75,0.25,1,1,0.25,0.25,0.25,1,0.75,0.75,0,0,0,0.75,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,0.75,0,0.75,0.25,0.25,0.25,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.25,1,1,0.25,0.25,0.25,0.25,0.25,1,1,0.25,0.25,0.25,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.75,0.5,0.75,0.5,0.5,0.75,0,0,0,0,0,0,0.75,0.5,0.5,0.5,0.5,0.5,0.5,0.5,0.75,0,0,0,0,0,0,0,0.75,0.75,0.75,0.75,0.75,0.75,0.75,0,0,0,0]"
+      }
+    },
+    "enlarge-pixel-art": {
+      "kind": "shader",
+      "inputs": { "image": "recolor.image" },
+      "settings": {
+        "source": "name Enlarge Pixel Art;\ninput image: texture, \"The texture to enlarge.\";\ninput whole: bool = true, \"Enlarges only by whole numbers, so that all pixels stay the same size.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let own = vec2f(textureDimensions(image));\n  let fit = min(size.x / own.x, size.y / own.y);\n  let times = select(fit, max(floor(fit), 1), whole);\n  let pixel = vec2i(floor((at - size / 2) / times + own / 2));\n  if (any(pixel < vec2i(0)) || any(pixel >= vec2i(own))) {\n    return vec4f(0);\n  }\n  return textureLoad(image, pixel, 0);\n}",
+        "resize": true,
+        "size": [1020, 680]
       }
     }
   }

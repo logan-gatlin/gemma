@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use gemma::{Engine, Graph, Values};
 use gemma_shared::Real as _;
 use resvg::{tiny_skia, usvg};
@@ -155,13 +155,12 @@ async fn letters_stand_where_another_shaper_puts_them() {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|&(a, out, b, input)| {
-            json!({"from": {"node":a, "port":out}, "to": {"node":b, "port":input}})
-        })
-        .collect();
-    serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
+    wired(
+        nodes,
+        wires
+            .iter()
+            .map(|&(a, out, b, input)| wire([a, out, b, input])),
+    )
 }
 
 #[tokio::test]
@@ -336,10 +335,10 @@ async fn a_changed_text_is_set_as_if_it_were_new() {
     ];
     let expected =
         texts.map(|text| run(&mut engine, "text-layout", json!({}), json!({"text":text})));
-    let mut graph: Graph = serde_json::from_value(json!({
-        "nodes": [{"id":"source","kind":"source"}, {"id":"set","kind":"text-layout"}],
-        "connections": [{"from":{"node":"source","port":"text"},"to":{"node":"set","port":"text"}}]
-    }))
+    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
+        "source":{"kind":"source"},
+        "set":{"kind":"text-layout","inputs":{"text":"source.text"}}
+    }}))
     .unwrap();
     let mut live = engine.live(&graph).unwrap();
     for (text, expected) in texts.iter().zip(expected) {
@@ -556,12 +555,12 @@ fn a_custom_node_can_reposition_and_assemble_text_elements() {
         .register_at("fixed", &library_node("fixed"), None)
         .unwrap();
     let graph = graph(
-        json!([
-            {"id":"made","kind":"made"},
-            {"id":"text","kind":"fixed","config":{"value":"AV\n\tH"}},
-            {"id":"layout","kind":"text-layout","config":{"size":1000,"leading":1,"align":"Left"}},
-            {"id":"float","kind":"float","config":{"phase":0.5}}
-        ]),
+        json!({
+            "made":{"kind":"made"},
+            "text":{"kind":"fixed","settings":{"value":"AV\n\tH"}},
+            "layout":{"kind":"text-layout","settings":{"size":1000,"leading":1,"align":"Left"}},
+            "float":{"kind":"float","settings":{"phase":0.5}}
+        }),
         &[
             ("text", "value", "layout", "text"),
             ("layout", "textPieces", "float", "elements"),

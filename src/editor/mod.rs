@@ -59,6 +59,7 @@ pub use disk::{FULL, blank, plain, stage};
 pub use helper::{serve, tell};
 use layout::CardLayout;
 pub use parcel::amount;
+use placement::Seat;
 use plan::{Plan, Tracked};
 use ports::*;
 pub use projects::home::{folder as projects, share, unshare};
@@ -167,12 +168,18 @@ impl Camera {
 }
 
 const FALLBACK_WIDTH: f32 = layout::FIELD + 2. * (RAIL + layout::GAP);
-fn lay_out(layouts: &mut HashMap<String, CardLayout>, id: String, layout: CardLayout) -> bool {
+fn lay_out(
+    layouts: &mut HashMap<String, CardLayout>,
+    id: String,
+    layout: CardLayout,
+) -> Option<Seat> {
     let size = layout.bounds.size;
-    layouts.insert(id, layout).is_none_or(|old| {
-        let old = old.bounds.size;
-        size.width > old.width || size.height > old.height
-    })
+    let Some(old) = layouts.insert(id, layout) else {
+        return Some(Seat::New);
+    };
+    let old = old.bounds;
+    let grown = size.width > old.size.width || size.height > old.size.height;
+    grown.then_some(Seat::Grown(old))
 }
 
 const GRID: f32 = 22.;
@@ -224,7 +231,8 @@ impl Socket {
     }
 
     fn can_close(&self, snapshot: &worker::Snapshot) -> bool {
-        self.closes(snapshot) && !self.wired(snapshot)
+        let missing = snapshot.node(&self.endpoint.node).is_some() && !self.stands(snapshot);
+        (missing || self.closes(snapshot)) && !self.wired(snapshot)
     }
 
     fn closes(&self, snapshot: &worker::Snapshot) -> bool {
@@ -412,11 +420,10 @@ pub struct Editor {
     library_layouts: Layouts,
     measured: catalog::Library,
     measure_layout: bool,
-    crowded: bool,
+    crowd: HashMap<String, Seat>,
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
     afloat: Tracked<HashMap<String, Flight>>,
-    placed: HashMap<String, Pos>,
     order: Tracked<Vec<String>>,
     selected: HashSet<String>,
     selected_wire: Option<Connection>,
@@ -679,11 +686,10 @@ impl Editor {
             library_layouts: HashMap::new(),
             measured: Default::default(),
             measure_layout: false,
-            crowded: false,
+            crowd: HashMap::new(),
             typography: layout::Typography::new(window),
             positions: Default::default(),
             afloat: Default::default(),
-            placed: HashMap::new(),
             order: Default::default(),
             camera: Camera::default(),
             viewport: Default::default(),
@@ -1084,9 +1090,8 @@ impl Editor {
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
             self.panel.keep(|id| snapshot.interfaces.contains_key(id));
-            for places in [&mut *self.positions, &mut self.placed] {
-                places.retain(|id, _| snapshot.interfaces.contains_key(id));
-            }
+            self.positions
+                .retain(|id, _| snapshot.interfaces.contains_key(id));
             let open = self.levels.groups().next_back();
             self.selected.retain(|id| {
                 snapshot.interfaces.contains_key(id) && snapshot.routes.home(id) == open
@@ -1347,7 +1352,9 @@ impl Editor {
             self.cables.reserve_rows(&id, &mut layout);
             self.measure_layout |= layout.needs_measurement();
             self.canvas.owe([id.clone()]);
-            self.crowded |= lay_out(&mut self.layouts, id, layout);
+            if let Some(seat) = lay_out(&mut self.layouts, id.clone(), layout) {
+                self.crowd.entry(id).or_insert(seat);
+            }
         }
     }
 

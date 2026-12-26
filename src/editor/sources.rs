@@ -392,11 +392,7 @@ impl Paths {
     pub fn fixture() -> (tempfile::TempDir, Self) {
         let (folder, Self { root }) = Self::bare();
         let nodes = root.join("nodes");
-        fs::write(
-            root.join("workspace.json"),
-            Workspace::bare().text().unwrap(),
-        )
-        .unwrap();
+        fs::write(root.join("workspace.json"), Workspace::bare().text()).unwrap();
         for (kind, source) in super::samples::NODES {
             fs::write(nodes.join(format!("{kind}.js")), source).unwrap();
         }
@@ -536,8 +532,7 @@ fn unlabeled(manifest: &[u8]) -> Option<String> {
     let mut manifest: serde_json::Map<_, _> = serde_json::from_slice(manifest).ok()?;
     manifest.shift_remove("description");
     if let Some(gemma) = manifest.get_mut("gemma").and_then(|g| g.as_object_mut()) {
-        gemma.shift_remove("displayName");
-        gemma.shift_remove("description");
+        gemma.shift_remove("name");
     }
     serde_json::to_string(&manifest).ok()
 }

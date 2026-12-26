@@ -1,5 +1,11 @@
-use crate::{common::library_node, patience::until};
-use gemma::{Endpoint, Engine, Error, Graph, GraphError, Interfaces, LiveGraph, Role, Shape};
+use crate::{
+    common::{cable, library_node, wired},
+    patience::until,
+};
+use gemma::{
+    Connection, Endpoint, Engine, Error, Graph, GraphError, Interfaces, LiveGraph, NodeGroup, Role,
+    Shape,
+};
 use serde_json::{Value, json};
 use std::time::Duration;
 
@@ -58,19 +64,29 @@ fn a_setting_makes_no_channel_by_its_name_alone() {
     assert!(error.contains(r#"channel: "receives""#), "{error}");
 }
 
-fn cable(text: &str) -> Value {
-    let end = |text: &str| {
-        let (node, port) = text.trim().rsplit_once('.').unwrap();
-        json!({"node": node, "port": port})
-    };
+fn joint(text: &str) -> Connection {
     let (from, to) = text.split_once('>').unwrap();
-    json!({"from": end(from), "to": end(to)})
+    cable(from, to)
 }
 
-fn graph(nodes: &Value, cables: &[&str], groups: Value) -> Graph {
-    let cables: Vec<_> = cables.iter().map(|text| cable(text)).collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": cables, "groups": groups}))
-        .unwrap()
+fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeGroup {
+    let [members, inputs, outputs] =
+        [members, inputs, outputs].map(|names| names.iter().map(ToString::to_string).collect());
+    NodeGroup {
+        id: id.into(),
+        name: id.into(),
+        members,
+        inputs,
+        outputs,
+    }
+}
+
+fn graph(nodes: &Value, cables: &[&str], groups: &[NodeGroup]) -> Graph {
+    let cables = cables.iter().map(|text| joint(text));
+    Graph {
+        groups: groups.to_vec(),
+        ..wired(nodes.clone(), cables)
+    }
 }
 
 fn port(node: &str, port: &str) -> Endpoint {
@@ -89,13 +105,13 @@ fn number(value: f64) -> Value {
 }
 
 fn adders() -> Value {
-    json!([
-        {"id": "a", "kind": "fixed", "config": number(2.)},
-        {"id": "b", "kind": "fixed", "config": number(30.)},
-        {"id": "sum", "kind": "sum"},
-        {"id": "twice", "kind": "sum"},
-        {"id": "end", "kind": "relay"},
-    ])
+    json!({
+        "a":{"kind":"fixed","settings":number(2.)},
+        "b":{"kind":"fixed","settings":number(30.)},
+        "sum":{"kind":"sum"},
+        "twice":{"kind":"sum"},
+        "end":{"kind":"relay"}
+    })
 }
 
 fn nested() -> Graph {
@@ -116,12 +132,10 @@ fn nested() -> Graph {
             "h.past > g/out.past",
             "g.twice > end.value",
         ],
-        json!([
-            {"id": "g", "name": "Adders", "members": ["sum", "h"],
-             "inputs": ["x", "y"], "outputs": ["twice", "past"]},
-            {"id": "h", "name": "Twice", "members": ["twice"],
-             "inputs": ["total", "past"], "outputs": ["twice", "past"]},
-        ]),
+        &[
+            group("g", &["sum", "h"], &["x", "y"], &["twice", "past"]),
+            group("h", &["twice"], &["total", "past"], &["twice", "past"]),
+        ],
     )
 }
 
@@ -137,7 +151,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
             "sum.total > twice.in1",
             "twice.total > end.value",
         ],
-        json!([]),
+        &[],
     );
     let grouped = nested();
     let interfaces = engine.check(&flat).unwrap();
@@ -147,21 +161,15 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
     assert_eq!(engine.compile(&grouped).unwrap().run().unwrap(), results);
 
     let mut air = nested();
-    let waves = json!([
-        {"id": "first", "kind": "receiver", "config": {"receives": "sum"}},
-        {"id": "second", "kind": "receiver", "config": {"receives": "sum"}},
-        {"id": "tower", "kind": "sender", "config": {"transmits": "sum"}},
-        {"id": "late", "kind": "sender", "config": {"transmits": "sum"}},
-    ]);
-    air.nodes
-        .extend(serde_json::from_value::<Vec<_>>(waves).unwrap());
-    air.channels = serde_json::from_value(json!([
-        {"id": "sum", "name": "Sum", "sender": "tower"},
-    ]))
-    .unwrap();
+    let waves = json!({
+        "first":{"kind":"receiver","settings":{"receives":"sum"}},
+        "second":{"kind":"receiver","settings":{"receives":"sum"}},
+        "late":{"kind":"sender","settings":{"transmits":"sum"}},
+        "tower":{"kind":"sender","settings":{"transmits":"sum"}}
+    });
+    air.nodes.splice(0..0, wired(waves, []).nodes);
     air.groups[0].members.push("tower".into());
     air.groups[1].members.push("first".into());
-    let wire = |text| serde_json::from_value(cable(text)).unwrap();
     air.connections
         .retain(|wire| !["twice", "end"].contains(&&*wire.to.node));
     let wires = [
@@ -171,7 +179,7 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
         "first.value > twice.in1",
         "second.value > end.value",
     ];
-    air.connections.extend(wires.map(wire));
+    air.connections.extend(wires.map(joint));
     let sent = engine.compile(&air).unwrap().run().unwrap();
     assert_eq!(sent["twice"], results["twice"]);
     assert_eq!(sent["end"]["value"], 32);
@@ -180,7 +188,9 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
         let source = source.source(&port(receiver, "value")).cloned();
         assert_eq!(source, Some(port("sum", "total")));
     }
-    air.channels[0].sender = None;
+    for sender in &mut air.nodes[2..4] {
+        sender.retune(|_| None);
+    }
     let sent = engine.compile(&air).unwrap().run().unwrap();
     assert_eq!(sent["second"]["value"], Value::Null);
 
@@ -220,12 +230,12 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
 async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
     let mut engine = engine();
     let graph = graph(
-        &json!([
-            {"id": "a", "kind": "fixed"},
-            {"id": "compare", "kind": "above"},
-            {"id": "relay", "kind": "relay"},
-            {"id": "loud", "kind": "loud"},
-        ]),
+        &json!({
+            "a":{"kind":"fixed"},
+            "compare":{"kind":"above"},
+            "relay":{"kind":"relay"},
+            "loud":{"kind":"loud"}
+        }),
         &[
             "a.value > g.number",
             "g/in.number > compare.a",
@@ -234,8 +244,12 @@ async fn ports_have_the_types_of_the_nodes_at_the_other_end() {
             "relay.value > g/out.number",
             "compare.result > g/out.open",
         ],
-        json!([{"id": "g", "name": "G", "members": ["compare", "relay", "loud"],
-            "inputs": ["number", "word", "spare"], "outputs": ["number", "open", "spare"]}]),
+        &[group(
+            "g",
+            &["compare", "relay", "loud"],
+            &["number", "word", "spare"],
+            &["number", "open", "spare"],
+        )],
     );
     let nodes = engine.check(&graph).unwrap();
     let ports = around(&graph, &nodes);
@@ -270,14 +284,14 @@ fn running(graph: &Graph) -> LiveGraph {
 
 #[tokio::test]
 async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
-    let nodes = json!([
-        {"id": "high", "kind": "above"},
-        {"id": "later", "kind": "delay", "config": {"delay": 0.004}},
-        {"id": "sum", "kind": "sum"},
-        {"id": "one", "kind": "fixed", "config": number(1.)},
-        {"id": "count", "kind": "tally"},
-        {"id": "clock", "kind": "now"},
-    ]);
+    let nodes = json!({
+        "high":{"kind":"above"},
+        "later":{"kind":"delay","settings":{"delay":0.004}},
+        "sum":{"kind":"sum"},
+        "one":{"kind":"fixed","settings":number(1.)},
+        "count":{"kind":"tally"},
+        "clock":{"kind":"now"}
+    });
     let mut flat = graph(
         &nodes,
         &[
@@ -288,7 +302,7 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "one.value > high.b",
             "high.result > count.count",
         ],
-        json!([]),
+        &[],
     );
     let mut grouped = graph(
         &nodes,
@@ -304,11 +318,15 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
             "g/in.one > high.b",
             "high.result > count.count",
         ],
-        json!([{"id": "g", "name": "G", "members": ["sum", "high", "count"],
-            "inputs": ["one", "back", "time"], "outputs": ["total"]}]),
+        &[group(
+            "g",
+            &["sum", "high", "count"],
+            &["one", "back", "time"],
+            &["total"],
+        )],
     );
-    flat.simulation_hz = 1000;
-    grouped.simulation_hz = flat.simulation_hz;
+    flat.ticks = 1000;
+    grouped.ticks = flat.ticks;
     let ids = ["sum", "count"].map(str::to_owned);
     let mut plain = running(&flat);
     let mut live = running(&flat);
@@ -332,14 +350,18 @@ async fn a_node_keeps_its_state_when_it_goes_into_a_group_and_comes_out() {
 #[tokio::test]
 async fn an_open_port_leaves_the_node_behind_it_unconnected() {
     let mut engine = engine();
-    let nodes = json!([
-        {"id": "sum", "kind": "sum"},
-        {"id": "relay", "kind": "relay", "config": number(7.)},
-        {"id": "end", "kind": "relay", "config": number(4.)},
-        {"id": "a", "kind": "fixed", "config": number(3.)},
-    ]);
-    let groups = json!([{"id": "g", "name": "G", "members": ["sum", "relay"],
-        "inputs": ["first", "second", "value"], "outputs": ["total", "open"]}]);
+    let nodes = json!({
+        "sum":{"kind":"sum"},
+        "relay":{"kind":"relay","settings":number(7.)},
+        "end":{"kind":"relay","settings":number(4.)},
+        "a":{"kind":"fixed","settings":number(3.)}
+    });
+    let groups = [group(
+        "g",
+        &["sum", "relay"],
+        &["first", "second", "value"],
+        &["total", "open"],
+    )];
     let cables = [
         "g/in.first > sum.in0",
         "g/in.second > sum.in4",
@@ -347,7 +369,7 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
         "sum.total > g/out.total",
         "g.open > end.value",
     ];
-    let open = graph(&nodes, &cables, groups.clone());
+    let open = graph(&nodes, &cables, &groups);
     let ports = engine.check(&open).unwrap();
     assert_eq!(ports["sum"].variadic["in"].members, ["in0", "in4"]);
     assert_eq!(open.routes().unwrap().source(&port("g", "open")), None);
@@ -359,22 +381,22 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
     let fed = graph(
         &nodes,
         &[&cables[..], &["a.value > g.second", "a.value > g.value"]].concat(),
-        groups.clone(),
+        &groups,
     );
     let results = engine.compile(&fed).unwrap().run().unwrap();
     assert_eq!(results["sum"]["total"], 3);
     assert_eq!(results["relay"]["value"], 3);
 
-    let lost = graph(&nodes, &["g/in.first > relay.gone"], groups);
+    let lost = graph(&nodes, &["g/in.first > relay.gone"], &groups);
     assert!(matches!(
         engine.check(&lost),
         Err(Error::Graph(GraphError::UnknownInput(to))) if to == port("relay", "gone")
     ));
 
     let behind = graph(
-        &json!([{"id": "later", "kind": "delay"}, {"id": "loud", "kind": "loud"}]),
+        &json!({"later":{"kind":"delay"},"loud":{"kind":"loud"}}),
         &["g/in.text > later.value", "later.value > loud.text"],
-        json!([{"id": "g", "name": "G", "members": ["later", "loud"], "inputs": ["text"]}]),
+        &[group("g", &["later", "loud"], &["text"], &[])],
     );
     let results = engine.compile(&behind).unwrap().run().unwrap();
     assert_eq!(results["loud"]["text"], "NOTHING");
@@ -384,9 +406,9 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
 async fn a_type_that_does_not_fit_names_the_nodes_at_the_ends() {
     let mut engine = engine();
     let graph = graph(
-        &json!([{"id": "a", "kind": "above"}, {"id": "loud", "kind": "loud"}]),
+        &json!({"a":{"kind":"above"},"loud":{"kind":"loud"}}),
         &["a.result > g.text", "g/in.text > loud.text"],
-        json!([{"id": "g", "name": "G", "members": ["loud"], "inputs": ["text"]}]),
+        &[group("g", &["loud"], &["text"], &[])],
     );
     assert!(matches!(
         engine.check(&graph),
@@ -397,74 +419,65 @@ async fn a_type_that_does_not_fit_names_the_nodes_at_the_ends() {
 
 #[test]
 fn a_file_cannot_hold_groups_that_make_no_sense() {
-    let nodes = json!([{"id": "a", "kind": "relay"}, {"id": "b", "kind": "relay"}]);
+    let nodes = json!({"a":{"kind":"relay"},"b":{"kind":"relay"}});
     let error =
-        |cables: &[&str], groups: Value| graph(&nodes, cables, groups).routes().unwrap_err();
-    let group = |id: &str, members: &[&str]| json!({"id": id, "name": id, "members": members, "inputs": ["i"], "outputs": ["o"]});
-    let one = || json!([group("g", &["a"])]);
+        |cables: &[&str], groups: &[NodeGroup]| graph(&nodes, cables, groups).routes().unwrap_err();
+    let pack = |id: &str, members: &[&str]| group(id, members, &["i"], &["o"]);
+    let one = [pack("g", &["a"])];
 
-    assert!(matches!(
-        error(&[], json!([group("", &[])])),
-        GraphError::EmptyId
-    ));
+    assert!(matches!(error(&[], &[pack("", &[])]), GraphError::EmptyId));
     for groups in [
-        json!([group("a", &[])]),
-        json!([group("g", &[]), group("g", &[])]),
-        json!([group("g", &[]), group("g/in", &[])]),
+        vec![pack("a", &[])],
+        vec![pack("g", &[]), pack("g", &[])],
+        vec![pack("g", &[]), pack("g/in", &[])],
     ] {
-        assert!(matches!(error(&[], groups), GraphError::DuplicateId(_)));
+        assert!(matches!(error(&[], &groups), GraphError::DuplicateId(_)));
     }
     assert!(matches!(
-        error(&[], json!([group("g", &["lost"])])),
+        error(&[], &[pack("g", &["lost"])]),
         GraphError::UnknownNode(id) if id == "lost"
     ));
-    let twice = json!({"id": "g", "name": "", "members": [], "outputs": ["o", "o"]});
-    let blank = json!({"id": "g", "name": "", "members": [], "inputs": [" "]});
     for groups in [
-        json!([group("g", &["a"]), group("h", &["a"])]),
-        json!([group("g", &["a", "a"])]),
-        json!([group("g", &["g/out"])]),
-        json!([group("g", &["g"])]),
-        json!([group("g", &["h"]), group("h", &["g", "a"])]),
-        json!([twice]),
-        json!([blank]),
+        vec![pack("g", &["a"]), pack("h", &["a"])],
+        vec![pack("g", &["a", "a"])],
+        vec![pack("g", &["g/out"])],
+        vec![pack("g", &["g"])],
+        vec![pack("g", &["h"]), pack("h", &["g", "a"])],
+        vec![group("g", &[], &[], &["o", "o"])],
+        vec![group("g", &[], &[" "], &[])],
     ] {
-        let error = error(&[], groups);
+        let error = error(&[], &groups);
         assert!(matches!(error, GraphError::Group(..)), "{error}");
     }
     for cable in ["a.value > b.value", "b.value > g/out.o", "g/in.i > b.value"] {
         assert!(
-            matches!(error(&[cable], one()), GraphError::Crossing { .. }),
+            matches!(error(&[cable], &one), GraphError::Crossing { .. }),
             "{cable}"
         );
     }
     for cable in ["b.value > g.lost", "a.value > g/in.i", "b.value > g.o"] {
         assert!(
-            matches!(error(&[cable], one()), GraphError::UnknownInput(_)),
+            matches!(error(&[cable], &one), GraphError::UnknownInput(_)),
             "{cable}"
         );
     }
     for cable in ["g.lost > b.value", "g/out.o > a.value", "g.i > b.value"] {
         assert!(
-            matches!(error(&[cable], one()), GraphError::UnknownOutput(_)),
+            matches!(error(&[cable], &one), GraphError::UnknownOutput(_)),
             "{cable}"
         );
     }
     assert!(matches!(
-        error(&["b.value > g.i", "b.value > g.i"], one()),
+        error(&["b.value > g.i", "b.value > g.i"], &one),
         GraphError::DuplicateInput(to) if to == port("g", "i")
     ));
 }
 
 #[test]
-fn groups_are_saved_with_the_graph_and_leave_no_trace_without_them() {
+fn groups_are_saved_with_the_graph() {
     let graph = nested();
     let saved = serde_json::to_string(&graph).unwrap();
-    assert_eq!(serde_json::from_str::<Graph>(&saved).unwrap(), graph);
-    let mut plain = graph;
-    plain.groups.clear();
-    let saved = serde_json::to_value(&plain).unwrap();
-    assert!(!saved.as_object().unwrap().contains_key("groups"));
+    assert!(serde_json::from_str::<Graph>(&saved).unwrap().same(&graph));
 }
 
 #[test]
@@ -473,10 +486,9 @@ fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
         Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(5)).unwrap();
     let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {}, display: () => [ui.select('on')] }";
     engine.register_at("switch", switch, None).unwrap();
-    let nodes = json!([{"id": "n", "kind": "switch", "config": {"on": false}}]);
-    let groups =
-        json!([{"id": "g", "name": "g", "members": ["n"], "inputs": ["on"], "outputs": []}]);
-    let mut graph = graph(&nodes, &["g/in.on > n.on"], groups);
+    let nodes = json!({"n":{"kind":"switch","settings":{"on":false}}});
+    let groups = [group("g", &["n"], &["on"], &[])];
+    let mut graph = graph(&nodes, &["g/in.on > n.on"], &groups);
     let mut live = engine.live(&graph).unwrap();
     let faces = json!({"n": [{"key": "on", "room": 300}]});
     let mut presenter = gemma::Presenter::default();

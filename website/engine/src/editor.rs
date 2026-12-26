@@ -86,19 +86,20 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
     let hex = |color: u32| format!("#{color:06x}");
     let sign = |(id, spec): (&String, &std::sync::Arc<Interface>)| {
         let wave = spec.wave()?;
-        let channel = spec.config[wave].as_str();
-        let Some(channel) = channel.and_then(|channel| graph.channel(channel)) else {
+        let Some(name) = spec.config[wave].as_str() else {
             let (color, ink) = (hex(DEAD), hex(colors::CREAM));
             return Some((
                 id.clone(),
                 json!({ "name": CHOOSE, "arrow": ARROW, "color": color, "ink": ink }),
             ));
         };
-        let from = graph.feed(&channel.id).and_then(|end| routes.source(end));
+        let from = graph.feed(name).and_then(|end| routes.source(end));
         let kind = |id: &str| graph.nodes.iter().find(|node| node.id == id);
         let kind = from.and_then(|from| Some(&kind(&from.node)?.kind));
         let shape = from.and_then(|from| specs.get(&from.node)?.outputs.get(&from.port));
-        let lost = wave == TRANSMITS && channel.sender.as_deref() != Some(id);
+        let sender = graph.sender(name);
+        let lost = sender.is_none_or(|sender| wave == TRANSMITS && sender.id != *id);
+        let icon = graph.channel(name).map(|channel| channel.icon);
         let color = shape.filter(|_| !lost).map_or(DEAD, tone);
         let ink = if color == DEAD {
             colors::CREAM
@@ -106,7 +107,7 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
             colors::ink(color)
         };
         let sign = json!({
-            "name": channel.name, "icon": channel.icon, "kind": kind, "lost": lost,
+            "name": name, "icon": icon.unwrap_or_default(), "kind": kind, "lost": lost,
             "color": hex(color), "ink": hex(ink), "arrow": ARROW,
         });
         Some((id.clone(), sign))

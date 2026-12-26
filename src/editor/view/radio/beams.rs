@@ -104,7 +104,7 @@ impl Tag {
 }
 
 impl Editor {
-    fn tuned_to(&self, id: &str) -> Option<&Channel> {
+    fn tuned_to(&self, id: &str) -> Option<Channel> {
         let graph = &self.worker.snapshot.graph;
         graph.channel(self.worker.snapshot.node(id)?.channel()?)
     }
@@ -154,12 +154,12 @@ impl Editor {
     fn radiate(&self, card: &str, view: gpui::Size<Pixels>) -> Option<Rays> {
         let graph = &self.worker.snapshot.graph;
         let channel = self.tuned_to(card)?;
-        let sender = &graph.sender(&channel.id)?.id;
-        let color = match self.tone_of(&channel.id) {
+        let sender = &graph.sender(&channel.name)?.id;
+        let color = match self.tone_of(&channel.name) {
             DEAD => MIST,
             color => color,
         };
-        let all = graph.receivers(&channel.id).map(|node| node.id.as_str());
+        let all = graph.receivers(&channel.name).map(|node| node.id.as_str());
         let ends: Vec<_> = match card == sender {
             true => all.collect(),
             false => all.filter(|id| *id == card).collect(),
@@ -239,7 +239,7 @@ impl Editor {
             (!both_away).then(|| Beam::between(edge(from, true), edge(end, false), color))
         });
         let rays = rays.flatten().collect();
-        let others = graph.receivers(&channel.id).map(|node| &node.id);
+        let others = graph.receivers(&channel.name).map(|node| &node.id);
         let others = others.filter(|id| card == sender || *id == card);
         let lit = others.chain([sender]).filter_map(|id| self.card_of(id));
         let lit = lit.filter(|id| *id != card);
@@ -268,7 +268,7 @@ impl Editor {
             let name = match tag.ids.len() {
                 1 if sends => {
                     let channel = self.tuned_to(&first);
-                    let source = channel.and_then(|channel| snapshot.sent(&channel.id));
+                    let source = channel.and_then(|channel| snapshot.sent(&channel.name));
                     source.and_then(|from| self.node_title(&from.node))
                 }
                 1 => self.feeds(&first),

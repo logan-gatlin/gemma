@@ -1,33 +1,61 @@
 {
-  "parts": {
-    "fish": {
-      "node": "list",
-      "inputs": {
-        "in0": 0,
-        "in1": 0,
-        "in2": 0,
-        "in3": 0,
-        "in4": 0,
-        "in5": 0,
-        "in6": 0,
-        "in7": 0,
-        "in8": 0,
-        "in9": 0,
-        "in10": 0,
-        "in11": 0,
-        "in12": 1,
-        "in13": 0,
-        "in14": 0,
-        "in15": 0,
-        "in16": 0,
-        "in17": 0,
-        "in18": 0,
-        "in19": 0
+  "main": "school",
+  "nodes": {
+    "school": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "found": "find.index", "kinds": "fish.value" },
+      "settings": {
+        "source": "name School;\ninput kinds: array<f32>;\ninput found: f32;\n\nfn fish(p: vec2f, at: vec2f, r: f32) -> f32 {\n  let q = p - at;\n  let body = length(q / vec2f(1.5, 1)) - r;\n  return min(body, wedge(q, vec2f(1.1 * r, 0), vec2f(2.2 * r, -0.85 * r), vec2f(2.2 * r, 0.85 * r)));\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = over(deep, navy, 420 - p.y);\n  for (var i = 0; i < kindsCount; i++) {\n    let spot = vec2f(130 + 180 * f32(i % 5) + 40 * f32(i / 5 % 2), 130 + 140 * f32(i / 5));\n    if (i == i32(found)) {\n      c = over(c, cream, ball(p, spot + vec2f(8, 0), 100));\n      c = over(c, yellow, ring(p, spot + vec2f(8, 0), 100, 20));\n    }\n    c = over(c, select(pale, coral, kinds[i] > 0.5), fish(p, spot, 34));\n    c = over(c, navy, ball(p, spot - vec2f(28, 6), 6));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn ring(p: vec2f, at: vec2f, r: f32, wide: f32) -> f32 { return abs(length(p - at) - r) - 0.5 * wide; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "show": {
-    "node": "@school",
-    "inputs": {"kinds": {"node": "@fish"}, "found": {"node": "find", "port": "index", "inputs": {"list": {"node": "@fish"}, "value": 1}}}
+    },
+    "fish": {
+      "kind": "list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value",
+        "in5": "number-6.value",
+        "in6": "number-7.value",
+        "in7": "number-8.value",
+        "in8": "number-9.value",
+        "in9": "number-10.value",
+        "in10": "number-11.value",
+        "in11": "number-12.value",
+        "in12": "number-13.value",
+        "in13": "number-14.value",
+        "in14": "number-15.value",
+        "in15": "number-16.value",
+        "in16": "number-17.value",
+        "in17": "number-18.value",
+        "in18": "number-19.value",
+        "in19": "number-20.value"
+      }
+    },
+    "number": { "kind": "number", "settings": { "value": 0 } },
+    "number-2": { "kind": "number", "settings": { "value": 0 } },
+    "number-3": { "kind": "number", "settings": { "value": 0 } },
+    "number-4": { "kind": "number", "settings": { "value": 0 } },
+    "number-5": { "kind": "number", "settings": { "value": 0 } },
+    "number-6": { "kind": "number", "settings": { "value": 0 } },
+    "number-7": { "kind": "number", "settings": { "value": 0 } },
+    "number-8": { "kind": "number", "settings": { "value": 0 } },
+    "number-9": { "kind": "number", "settings": { "value": 0 } },
+    "number-10": { "kind": "number", "settings": { "value": 0 } },
+    "number-11": { "kind": "number", "settings": { "value": 0 } },
+    "number-12": { "kind": "number", "settings": { "value": 0 } },
+    "number-13": { "kind": "number", "settings": { "value": 1 } },
+    "number-14": { "kind": "number", "settings": { "value": 0 } },
+    "number-15": { "kind": "number", "settings": { "value": 0 } },
+    "number-16": { "kind": "number", "settings": { "value": 0 } },
+    "number-17": { "kind": "number", "settings": { "value": 0 } },
+    "number-18": { "kind": "number", "settings": { "value": 0 } },
+    "number-19": { "kind": "number", "settings": { "value": 0 } },
+    "number-20": { "kind": "number", "settings": { "value": 0 } },
+    "find": { "kind": "find", "inputs": { "list": "fish.value", "value": "value.value" } },
+    "value": { "kind": "number", "settings": { "value": 1 } }
   }
 }

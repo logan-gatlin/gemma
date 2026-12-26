@@ -1,4 +1,4 @@
-use crate::common::{library_node, shipped};
+use crate::common::{cable, library_node, shipped, wired};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
@@ -354,23 +354,12 @@ async fn a_path_is_trimmed_and_never_made_up() {
     assert_eq!(count(both), 2);
 }
 
-fn wired(nodes: &[(&str, &str, Value)], wires: &[&str]) -> Graph {
-    let nodes: Vec<_> = nodes
+fn graph(nodes: &[(&str, &str, Value)], wires: &[&str]) -> Graph {
+    let nodes = nodes
         .iter()
-        .map(|(id, kind, config)| json!({"id":id,"kind":kind,"config":config}))
-        .collect();
-    let end = |text: &str| {
-        let (node, port) = text.split_once('.').unwrap();
-        json!({"node":node,"port":port})
-    };
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|wire| {
-            let (from, to) = wire.split_once(' ').unwrap();
-            json!({"from":end(from),"to":end(to)})
-        })
-        .collect();
-    serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
+        .map(|(id, kind, config)| (*id, json!({"kind":kind,"settings":config})));
+    let wires = wires.iter().map(|wire| wire.split_once(' ').unwrap());
+    wired(nodes.collect(), wires.map(|(from, to)| cable(from, to)))
 }
 
 fn point(value: &Value) -> [f64; 2] {
@@ -379,7 +368,7 @@ fn point(value: &Value) -> [f64; 2] {
 
 #[test]
 fn a_node_can_place_beads_at_regular_distances_on_a_path() {
-    let graph = wired(
+    let graph = graph(
         &[
             (
                 "curve",

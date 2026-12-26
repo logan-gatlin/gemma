@@ -228,7 +228,6 @@ fn fetch_path_curve_texel(index: u32) -> vec4<f32> {
     return bitcast<vec4<f32>>(textureLoad(t_path_curves, vec2<u32>(index % width, index / width), 0));
 }
 
-// Two curves take up five texels, so every other curve starts halfway through a texel.
 fn load_path_curve(index: u32) -> PathCurve {
     let first = index * 5u / 2u;
     let texels = array<vec4<f32>, 3>(
@@ -236,13 +235,13 @@ fn load_path_curve(index: u32) -> PathCurve {
         fetch_path_curve_texel(first + 1u),
         fetch_path_curve_texel(first + 2u),
     );
-    if (index % 2u == 0u) {
-        return PathCurve(texels[0].xy, texels[0].zw, texels[1].xy, texels[1].zw, texels[2].x, 0u);
+    let starts_halfway = index % 2u == 1u;
+    if (starts_halfway) {
+        return PathCurve(texels[0].zw, texels[1].xy, texels[1].zw, texels[2].xy, texels[2].z, 0u);
     }
-    return PathCurve(texels[0].zw, texels[1].xy, texels[1].zw, texels[2].xy, texels[2].z, 0u);
+    return PathCurve(texels[0].xy, texels[0].zw, texels[1].xy, texels[1].zw, texels[2].x, 0u);
 }
 
-// Tiles index this frame's paint array, which starts at the base in `globals`.
 fn load_path_paint(index: u32) -> PathPaint {
     var cursor = instance_cursor((globals.path_paint_base + index) * 30u);
     return PathPaint(

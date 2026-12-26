@@ -1,0 +1,89 @@
+{
+  "@gemma/devices#notes": {
+    "learning": { "lit": true }
+  },
+  "@gemma/devices#notes-out": {
+    "chord": { "lit": true }
+  },
+  "@gemma/devices#control-out": {
+    "sending": { "lit": true }
+  },
+  "@gemma/devices#serial": {
+    "sending": { "lit": true }
+  },
+  "@gemma/devices#osc-out": {
+    "number": { "lit": true }
+  },
+  "@gemma/devices#lights": {
+    "few": { "lit": true }
+  },
+  "@gemma/graphics#remove-background": {
+    "cutout": { "module": "src/shot/remove-background.ts" },
+    "wide": { "module": "src/shot/remove-background.ts" },
+    "hard": { "module": "src/shot/remove-background.ts" },
+    "downloading": { "module": "src/shot/remove-background.ts", "busy": true },
+    "failed": { "module": "src/shot/remove-background.ts" },
+    "masked": { "module": "src/shot/remove-background.ts" },
+    "no-mask-yet": { "module": "src/shot/remove-background.ts" }
+  },
+  "@gemma/graphics#screen": {
+    "two": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+      ]
+    },
+    "remembered": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+      ]
+    },
+    "open": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+      ],
+      "open": "HDMI-A-1"
+    },
+    "unplugged": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080, "gone":true}
+      ],
+      "open": "HDMI-A-1"
+    },
+    "three": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 3840, 2160], "width": 3840, "height": 2160},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [3840, 0, 1920, 1080], "width": 1920, "height": 1080},
+        {"id": "HDMI-A-2", "name": "HDMI-A-2", "place": [3840, 1080, 1920, 1080], "width": 1920, "height": 1080}
+      ],
+      "open": "HDMI-A-2"
+    },
+    "tall": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 0, 1080, 1920], "width": 1080, "height": 1920}
+      ],
+      "open": "HDMI-A-1"
+    },
+    "one": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440}
+      ]
+    },
+    "dark": {
+      "monitors": [
+        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+      ],
+      "open": "HDMI-A-1"
+    }
+  },
+  "@gemma/graphics#track-hands": {
+    "default": { "module": "src/shot/track-hands.ts" },
+    "wired": { "module": "src/shot/track-hands.ts" },
+    "no-hands": { "module": "src/shot/track-hands.ts" }
+  }
+}

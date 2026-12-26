@@ -2,6 +2,7 @@
   "name": "@gemma/scene",
   "version": "0.1.0",
   "type": "module",
+  "description": "Transform geometry and project it through a camera",
   "exports": {
     ".": "./view.ts",
     "./surface.ts": "./surface.ts",
@@ -29,8 +30,7 @@
     }
   },
   "gemma": {
-    "displayName": "Scene",
-    "description": "Transform geometry and project it through a camera",
+    "name": "Scene",
     "groups": {
       "Shapes": ["mesh", "model", "extrude", "sweep", "deform"],
       "Surface": ["material", "wrap-drawing", "surface-shader"],

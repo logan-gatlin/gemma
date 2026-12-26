@@ -37,33 +37,32 @@ The name of the folder is the name of the project.
 ## The smallest file
 
 ```json
-{ "graph": { "nodes": [] } }
+{ "nodes": {} }
 ```
 
 This is an empty project. Everything else in the file may be missing.
-
-The file has two big parts. `graph` says what is calculated: the nodes, their settings and the cables. `layout` says where things stand. Gemma could calculate without the second part.
 
 A word that Gemma does not know is an error. So a slip of the pen is noticed at once and not passed over.
 
 ## Nodes
 
 ```json
-{ "id": "pace", "kind": "@gemma/basics#number", "config": { "value": 12 } }
+"pace": { "kind": "@gemma/basics#number", "at": [0, 80], "settings": { "value": 12 } }
 ```
 
-`graph.nodes` is a list of such objects.
+`nodes` holds every node under its `id`, the name of this one node. The last one lies on top.
 
 | Field | What it is |
 |---|---|
-| `id` | the name of this one node. Every node has another one. |
 | `kind` | which node it is |
 | `name` | what stands at the top of the node instead of its title |
-| `config` | the settings that are not at their first value, and the values that were set on open inputs |
-| `pinned_inputs` | ports that were added with the plus and have no cable yet |
-| `input_groups` | the ports of a group whose values stand on the face: `members` are their numbers, `next` is the number that the next one gets |
+| `at` | the place `[x, y]` of its upper left corner. x grows to the right and y grows down, both in pixels at normal size. |
+| `inputs` | its cables. An input with `null` was added with the plus and has no cable yet. |
+| `settings` | the settings that are not at their first value, and the values that were set on open inputs |
+| `closed` | the ports that somebody closed with the right mouse button, with a `>` before an output |
+| `brought` | see [variants](order.md#brought) |
 
-Gemma makes an `id` out of the `kind` and a number, such as `breath-3`. Any other text will do. It stays in the file, and nobody sees it on the canvas.
+Gemma makes an `id` out of the `kind` and a number, such as `breath-3`. Any other text without a point or a slash will do. It stays in the file, and nobody sees it on the canvas.
 
 A `name` is only there when it differs from the title. In Gemma you change it with F2, or in the menu of the node: "Settings", then "Rename".
 
@@ -72,24 +71,19 @@ The `kind` has one of two forms:
 - `breath` is the file `nodes/breath.js` of this project.
 - `@gemma/basics#number` is the node `number` out of the package `@gemma/basics`.
 
-The last two fields are only there for nodes with [ports in any number](many-ports.md).
-
 ## Cables
 
 ```json
-{
-  "from": { "node": "pace", "port": "value" },
-  "to": { "node": "breath", "port": "pace" }
-}
+"inputs": { "pace": "pace.value" }
 ```
 
-`graph.connections` is a list of cables. A cable runs from an output to an input. An input takes one cable, an output as many as you like.
+A cable stands at the input where it ends, with the node and the output where it begins. An input takes one cable, an output as many as you like.
 
-When a port vanishes, because the code of a node was changed, the cable stays in the file, and it holds again when the port comes back. Such a cable can have a field `lost`. It keeps the words that stood beside the port, so that Gemma can still write them there.
+When a port vanishes, because the code of a node was changed, the cable stays in the file, and it holds again when the port comes back.
 
 ## Ticks
 
-`graph.simulation_hz` is how many [ticks](time.md#ticks) a second has. Without it there are 120. It can be any whole number from 1 to 1000000. In Gemma you change it under "Playback", "Rate".
+`ticks` is how many [ticks](time.md#ticks) a second has. Without it there are 120. It can be any whole number from 1 to 1000000. In Gemma you change it under "Playback", "Rate".
 
 ## Places
 
@@ -100,29 +94,17 @@ When a port vanishes, because the code of a node was changed, the cable stays in
 }
 ```
 
-This is the camera of the project from the beginning of this page. The fields of `layout` are:
-
-| Field | What it is |
-|---|---|
-| `positions` | for every `id` the place `[x, y]` of its upper left corner. x grows to the right and y grows down, both in pixels at normal size. |
-| `order` | the `id`s from the lowest to the uppermost, for nodes that lie on top of each other |
-| `camera` | the part of the canvas that you looked at last: `zoom` from 0.25 to 4, and the place in the middle of the window as `center` |
-| `closed` | the ports that somebody closed with the right mouse button. Each is written as `{ "endpoint": { "node": "breath", "port": "pace" }, "input": true }`, with `false` for an output. |
-| `film` | how many seconds the last exported film lasted |
-| `placed` | see [groups](order.md#groups) |
-| `panel` | see [the control panel](order.md#the-control-panel) |
+This is the `view` of the project from the beginning of this page, the part of the canvas that you looked at last: `zoom` from 0.25 to 4, and the place in the middle of the window as `center`.
 
 A node without a place gets one: Gemma puts such nodes in rows of three. So a script can write only the nodes and the cables.
 
-The numbers can look different after you open a project. Gemma counts them from the middle of all nodes when it saves.
-
 ## Things that belong to the order
 
-`graph.groups` and `graph.channels` are described on the page about the [order on the canvas](order.md). So is `brought`, a list next to `graph` and `layout`.
+Groups and `panel` are described on the page about the [order on the canvas](order.md).
 
 ## A file outside its project
 
-A project file can lie elsewhere than its nodes. Then it has the field `project` next to `graph`. It holds the path of the folder with the nodes, seen from the file.
+A project file can lie elsewhere than its nodes. Then it has the field `project` next to `nodes`. It holds the path of the folder with the nodes, seen from the file.
 
 ## Files that a node uses
 

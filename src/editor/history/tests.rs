@@ -11,14 +11,14 @@ use serde_json::json;
 
 fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
     for (name, hue, weight) in [("Blue", 240, 3), ("Red", 0, 5)] {
-        let graph = json!({
-            "nodes":[
-                {"id":"c", "kind":"color", "config":{"hue":hue}},
-                {"id":"m", "kind":"mix", "config":{"weights":{"color0":weight}}}],
-            "connections":[
-                {"from":{"node":"c", "port":"color"}, "to":{"node":"m", "port":"color1"}}]});
-        let workspace = json!({"graph":graph});
-        let saved = json!({"node":"Mix", "main":"m", "workspace":workspace});
+        let saved = json!({"main":"m", "nodes":{
+            "c":{"kind":"color","settings":{"hue":hue}},
+            "m":{
+                "kind":"mix",
+                "inputs":{"color1":"c.color"},
+                "settings":{"weights":{"color0":weight}}
+            }
+        }});
         let place = folder.join("Variants/Mix").join(name);
         std::fs::create_dir_all(&place).unwrap();
         std::fs::write(place.join("setup.json"), saved.to_string()).unwrap();
@@ -32,7 +32,6 @@ struct Desk {
     events: UnboundedReceiver<Reply>,
     history: History,
     positions: HashMap<String, Pos>,
-    placed: HashMap<String, Pos>,
     order: Vec<String>,
     closed: Vec<Socket>,
     film: Option<f64>,
@@ -72,7 +71,6 @@ impl Desk {
             events,
             history: History::default(),
             positions: HashMap::new(),
-            placed: HashMap::new(),
             order: vec![],
             closed: vec![],
             film: None,
@@ -89,7 +87,6 @@ impl Desk {
         let view = View {
             worker: &self.worker,
             positions: &self.positions,
-            placed: &self.placed,
             order: &self.order,
             closed: &self.closed,
             film: self.film,
@@ -138,13 +135,12 @@ impl Desk {
         if let Some(trip) = trip {
             let cards = Cards {
                 positions: &mut self.positions,
-                placed: &mut self.placed,
                 order: &mut self.order,
                 closed: &mut self.closed,
                 film: &mut self.film,
                 panel: &mut self.panel,
             };
-            trip.place(known, self.history.origin, cards);
+            trip.place(known, cards);
             self.changes = trip.changes();
             assert!(known.keys().all(|id| self.positions.contains_key(id)));
         }
@@ -163,11 +159,10 @@ impl Desk {
     fn save(&mut self) {
         let layout = Layout::new(
             &self.positions,
-            &self.placed,
             &self.order,
             &self.closed,
-            Camera::default(),
-            &mut Default::default(),
+            None,
+            &Panel::default(),
         );
         self.worker.save_workspace(layout);
     }
@@ -290,7 +285,11 @@ async fn closed_ports_come_back_with_their_card_and_closing_one_is_a_step() {
     let saved = |desk: &Desk| -> usize {
         let file = std::fs::read(desk.folder.path().join("workspace.json")).unwrap();
         let file: Value = serde_json::from_slice(&file).unwrap();
-        file["layout"]["closed"].as_array().map_or(0, Vec::len)
+        let nodes = file["nodes"].as_object().unwrap().values();
+        nodes
+            .filter_map(|node| node["closed"].as_array())
+            .map(Vec::len)
+            .sum()
     };
     desk.settle().await;
     assert_eq!(saved(&desk), 2);
@@ -353,7 +352,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     press!(wire([&one, "value"], [&two, "a"]));
     press!(Edit::Rename("mix-3".into(), "Dusk".into()));
     press!(Edit::OpenInput(port("mix-3", "color")));
-    press!(Edit::SimulationHz(250));
+    press!(Edit::Ticks(250));
     press!(Edit::Plug(
         Box::new(Edit::Add("compare".into(), Pos::default())),
         vec![WireSource::Output(port(&two, "result"))],
@@ -397,7 +396,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
     let file = desk.folder.path().join("workspace.json");
     let saved = || -> Value {
         let text = std::fs::read_to_string(&file).unwrap();
-        serde_json::from_str::<Value>(&text).unwrap()["graph"].take()
+        json!(serde_json::from_str::<gemma::Graph>(&text).unwrap())
     };
     for picture in pictures.iter().rev().skip(1) {
         desk.go(Way::Undo).await;
@@ -427,10 +426,18 @@ async fn a_variant_or_factory_settings_are_one_step_inside_a_group_too() {
     let mut desk = Desk::new().await;
     let shelf = shelve(&desk.folder.path().join("shelf"));
     let cards = vec!["color-2".to_owned(), "mix-3".to_owned()];
-    desk.press([Edit::Group(cards, Pos::default(), vec![])])
-        .await;
+    let free = Socket {
+        endpoint: port("mix-3", "color1"),
+        input: true,
+    };
+    desk.press([
+        Edit::Disconnect(free),
+        Edit::Group(cards, Pos::default(), vec![]),
+    ])
+    .await;
     let group = desk.worker.snapshot.graph.groups[0].id.clone();
     let mut pictures = vec![desk.picture()];
+    let mut brought = vec![desk.worker.snapshot.brought.clone()];
     let fit = |saved: &Arc<Saved>, goal| {
         let saved = saved.clone();
         Edit::Fit(Box::new(Fit { saved, goal }))
@@ -452,22 +459,38 @@ async fn a_variant_or_factory_settings_are_one_step_inside_a_group_too() {
         desk.press([edit]).await;
         assert_ne!(desk.picture().0, pictures.last().unwrap().0);
         pictures.push(desk.picture());
+        brought.push(desk.worker.snapshot.brought.clone());
     }
+    let sizes: Vec<_> = brought.iter().map(BTreeMap::len).collect();
+    assert_eq!(sizes, [0, 1, 1, 1, 2, 3]);
     let members = |picture: &(Value, HashMap<String, Pos>)| {
-        let members = &picture.0["groups"][0]["members"];
-        members.as_array().unwrap().len()
+        let members = &picture.0["nodes"][&group]["nodes"];
+        members.as_object().unwrap().len()
     };
     let sizes: Vec<_> = pictures.iter().map(members).collect();
     assert_eq!(sizes, [2, 3, 3, 3, 5, 6]);
     assert_eq!(desk.steps(), [6, 0]);
-    for picture in pictures.iter().rev().skip(1) {
+    let states = pictures.iter().zip(&brought);
+    for (picture, brought) in states.clone().rev().skip(1) {
         desk.go(Way::Undo).await;
         assert_eq!(desk.picture(), *picture);
+        assert_eq!(desk.worker.snapshot.brought, *brought);
     }
-    for picture in &pictures[1..] {
+    for (picture, brought) in states.skip(1) {
         desk.go(Way::Redo).await;
         assert_eq!(desk.picture(), *picture);
+        assert_eq!(desk.worker.snapshot.brought, *brought);
     }
+}
+
+#[tokio::test]
+async fn undo_brings_back_which_card_lies_on_top() {
+    let mut desk = Desk::new().await;
+    let order = desk.order.clone();
+    desk.move_card("mix-3", pos(22., 0.));
+    desk.order.reverse();
+    desk.go(Way::Undo).await;
+    assert_eq!(desk.order, order);
 }
 
 #[tokio::test]
@@ -550,14 +573,7 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     }])
     .await;
     assert_eq!(desk.steps(), [steps[0] + 1, 0]);
-    assert_eq!(
-        desk.picture().0["nodes"]
-            .as_array()
-            .unwrap()
-            .last()
-            .unwrap()["config"]["top"],
-        9
-    );
+    assert_eq!(desk.picture().0["nodes"][&table]["settings"]["top"], 9);
     desk.go(Way::Undo).await;
     assert_eq!(desk.setting(&table, "table"), json!(null));
     assert_eq!(desk.setting(&table, "top"), json!(9));
@@ -633,35 +649,23 @@ async fn a_step_fits_the_code_that_the_nodes_have_now() {
 }
 
 #[tokio::test]
-async fn cards_go_back_to_their_places_wherever_the_origin_is() {
+async fn cards_go_back_to_their_places() {
     let mut desk = Desk::new().await;
     let start = desk.positions.clone();
     desk.move_card("color-1", pos(44., 88.));
     desk.press([Edit::Delete(set(["color-2"]))]).await;
-    let by = pos(-220., 22.);
-    desk.history.shift(by);
-    desk.positions.values_mut().for_each(|at| *at += by);
-    assert_eq!(desk.look(|history, view| history.state(view)).origin, by);
-
     desk.go(Way::Undo).await;
     assert_eq!(desk.changes.cards, set(["color-2"]));
     assert_eq!(desk.changes.ends, set(["mix-3"]));
-    assert_eq!(desk.positions["color-2"], start["color-2"] + by);
+    assert_eq!(desk.positions["color-2"], start["color-2"]);
     assert_eq!(desk.order.len(), 3);
     desk.go(Way::Undo).await;
     assert_eq!(desk.changes.cards, set(["color-1"]));
-    let back: HashMap<_, _> = start
-        .iter()
-        .map(|(id, at)| (id.clone(), *at + by))
-        .collect();
-    assert_eq!(desk.positions, back);
+    assert_eq!(desk.positions, start);
     desk.go(Way::Redo).await;
     desk.go(Way::Redo).await;
     assert_eq!(desk.changes.gone, set(["color-2"]));
-    assert_eq!(
-        desk.positions["color-1"],
-        start["color-1"] + by + pos(44., 88.)
-    );
+    assert_eq!(desk.positions["color-1"], start["color-1"] + pos(44., 88.));
 }
 
 #[tokio::test]
@@ -797,4 +801,20 @@ async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
         let file = root.join(".private").join(file);
         assert_eq!(desk.setting(&page, "file"), json!(file));
     }
+}
+
+#[test]
+fn a_zero_with_another_sign_is_another_value() {
+    let library = Library::default();
+    let parts = |zero: f64, like: Option<&Parts>| {
+        let node = json!({"nodes": {"n": {"kind": "number", "settings": {"value": [zero]}}}});
+        let graph: Graph = serde_json::from_value(node).unwrap();
+        Parts::of(&graph, &[].into(), &library, &[].into(), like)
+    };
+    let below = parts(-0., None);
+    assert!(below == parts(-0., Some(&below)));
+    let above = parts(0., Some(&below));
+    assert!(below != above);
+    let value = above.nodes[0].config["value"][0].as_f64().unwrap();
+    assert!(value.is_sign_positive());
 }

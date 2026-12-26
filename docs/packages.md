@@ -21,7 +21,7 @@ Open the library with Tab and press "Packages" beside the list of nodes. "Add a 
 The nodes of the package now have a part of their own in the library. In the file of the project such a node is called after the package and after itself:
 
 ```json
-{ "id": "warm", "kind": "warm-colors#warmer" }
+"kind": "warm-colors#warmer"
 ```
 
 A package does not need to have nodes. The nodes of the project can import anything that is in a package, as in any other JavaScript project.
@@ -78,11 +78,11 @@ A node in a package looks like any other node. It can import the files that lie 
   "name": "warm-colors",
   "version": "0.1.0",
   "type": "module",
+  "description": "Bring colors nearer to a fire or to the sea",
   "peerDependencies": { "@gemma/core": "^0.1.0" },
   "peerDependenciesMeta": { "@gemma/core": { "optional": true } },
   "gemma": {
-    "displayName": "Warm colors",
-    "description": "Bring colors nearer to a fire or to the sea",
+    "name": "Warm colors",
     "groups": { "Move a color": ["warmer", "colder"] },
     "nodes": { "warmer": "./warmer.js", "colder": "./colder.js" }
   }
@@ -94,11 +94,10 @@ Everything for Gemma stands under `gemma`:
 | Field | What it is |
 |---|---|
 | `nodes` | for every node its name in the file of a project, and the script. The name can't have `#`, `/` or `\` in it. |
-| `displayName` | the title of the package in the library. Without it, `name` stands there. |
-| `description` | the sentence below the title |
+| `name` | the title of the package in the library. Without it, the name of the package stands there. |
 | `groups` | the headings of the library, and the nodes that stand under each of them |
 
-The other fields are those of every package. `peerDependencies` says for which `@gemma/core` the package was made. Gemma brings `@gemma/core` itself, so it is marked as `optional` and never downloaded.
+The other fields are those of every package. `description` is the sentence below the title in the library. `peerDependencies` says for which `@gemma/core` the package was made. Gemma brings `@gemma/core` itself, so it is marked as `optional` and never downloaded.
 
 A project can have `gemma.nodes` in its own `package.json` as well. Then its nodes can lie elsewhere than in `nodes`.
 

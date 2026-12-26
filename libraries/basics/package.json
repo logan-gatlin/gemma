@@ -2,6 +2,7 @@
   "name": "@gemma/basics",
   "version": "0.1.0",
   "type": "module",
+  "description": "Create and assemble values",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Basics",
-    "description": "Create and assemble values",
+    "name": "Basics",
     "groups": {
       "Set by hand": ["button", "number", "text", "toggle"],
       "Make a list": ["chain", "list", "number-series", "repeat"],

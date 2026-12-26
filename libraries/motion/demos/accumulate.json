@@ -1,63 +1,61 @@
 {
-  "parts": {
+  "main": "tank",
+  "film": { "from": 4, "seconds": 4, "opens": 2.4 },
+  "nodes": {
+    "tank": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "rate": "math.result", "total": "accumulate.total" },
+      "settings": {
+        "source": "name Tank;\ninput rate: f32;\ninput total: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = peach;\n  let glass = box(p, vec2f(250, 200), vec2f(770, 640), 40);\n  c = over(c, white, glass);\n  let top = 610 - 380 * total;\n  let ripple = 7 * sin(p.x / 40) * min(rate, 1);\n  c = over(c, blue, max(glass + 18, top + ripple - p.y));\n  c = over(c, pale, max(abs(p.x - 510) - 40 * rate, max(p.y - top - 60 * rate, 110 - p.y)));\n  c = over(c, navy, box(p, vec2f(420, -30), vec2f(600, 80), 20));\n  c = over(c, navy, box(p, vec2f(390, 70), vec2f(630, 118), 16));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "rate.result", "b": "b-3.value" },
+      "settings": { "op": "Multiply" }
+    },
     "rate": {
-      "node": "math",
-      "port": "result",
-      "config": {"op": "Multiply"},
-      "inputs": {
-        "a": {
-          "node": "math",
-          "port": "result",
-          "config": {"op": "Subtract"},
-          "inputs": {
-            "a": 1,
-            "b": {
-              "node": "trig",
-              "port": "result",
-              "config": {"op": "Cos"},
-              "inputs": {
-                "angle": {
-                  "node": "math",
-                  "port": "result",
-                  "config": {"op": "Multiply"},
-                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-                }
-              }
-            }
-          }
-        },
-        "b": 0.24
-      }
-    }
-  },
-  "show": {
-    "node": "@tank",
-    "inputs": {
-      "rate": {"node": "math", "port": "result", "config": {"op": "Multiply"}, "inputs": {"a": {"node": "@rate"}, "b": 1.4}},
-      "total": {
-        "node": "accumulate",
-        "port": "total",
-        "inputs": {
-          "rate": {"node": "@rate"},
-          "reset": {
-            "node": "compare",
-            "port": "result",
-            "config": {"op": ">"},
-            "inputs": {
-              "a": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Mod"},
-                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
-              },
-              "b": 3.93
-            }
-          }
-        }
-      }
-    }
-  },
-  "from": 4,
-  "seconds": 4,
-  "opens": 2.4
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a.value", "b": "trig.result" },
+      "settings": { "op": "Subtract" }
+    },
+    "a": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "trig": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "math-3.result" },
+      "settings": { "op": "Cos" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "clock": { "kind": "clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.24 } },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 1.4 } },
+    "accumulate": {
+      "kind": "accumulate",
+      "inputs": { "rate": "rate.result", "reset": "compare.result" }
+    },
+    "compare": {
+      "kind": "@gemma/math#compare",
+      "inputs": { "a": "math-4.result", "b": "b-5.value" },
+      "settings": { "op": ">" }
+    },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b-4.value" },
+      "settings": { "op": "Mod" }
+    },
+    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 3.93 } }
+  }
 }

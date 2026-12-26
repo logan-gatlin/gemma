@@ -1,6 +1,6 @@
 use super::{Goods, Hold, Lacking, Own};
 use crate::editor::{
-    projects::{self, USUAL, apart, home, worth_showing},
+    projects::{self, USUAL, another, apart, home},
     sources::Paths,
     workspace::{Pick, Picked},
 };
@@ -290,7 +290,7 @@ impl Files {
                 let name = path.file_name().unwrap_or_default().to_string_lossy();
                 let near = path.parent() == Some(&*self.root);
                 let lock = near && matches!(&*name, "bun.lock" | "bunfig.toml");
-                let other = name == USUAL || near && name.ends_with(".json") && worth_showing(path);
+                let other = name == USUAL || near && name.ends_with(".json") && another(path);
                 !apart(&name) && !lock && !other && !self.is_made(path)
             };
             walk(&self.root, "", &take, &mut |to, path| {
@@ -362,7 +362,7 @@ mod tests {
         gemma_start::pack(&starter, ["show"; 2], 1, &[], &[], &mut shown, |_| true).unwrap();
         let far = |path: &str| top.join(path).to_str().unwrap().to_owned();
         let nodes = [
-            ("in", json!(far("own/in.png")), Some(Picked::File)),
+            ("own", json!(far("own/in.png")), Some(Picked::File)),
             ("one", json!(far("one/a.png")), Some(Picked::File)),
             ("two", json!([far("two/a.png")]), None),
             ("scan", json!(far("scan/a.obj")), Some(Picked::File)),
@@ -371,10 +371,13 @@ mod tests {
             ("web", json!("https://a.b/c.png"), Some(Picked::File)),
             ("save", json!("take.png"), Some(Picked::Target)),
         ];
-        let list = nodes
-            .iter()
-            .map(|(id, file, _)| json!({"id": id, "kind": id, "config": {"file": file}}));
-        let graph = json!({"nodes": list.collect::<Vec<_>>()});
+        let list = nodes.iter().map(|(id, file, _)| {
+            (
+                id.to_string(),
+                json!({"kind": id, "settings": {"file": file}}),
+            )
+        });
+        let graph = json!({"nodes": list.collect::<serde_json::Map<_, _>>()});
         let mut graph: Graph = serde_json::from_value(graph).unwrap();
         let project = Project {
             root: top.join("own"),

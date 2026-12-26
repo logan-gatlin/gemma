@@ -232,7 +232,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
         let (_, mut data) = read_json(&staging.path().join("package.json"))?;
         data["name"] = json!(name);
         data["version"] = json!("0.1.0");
-        if let Some(shown) = data["gemma"].get_mut("displayName") {
+        if let Some(shown) = data["gemma"].get_mut("name") {
             *shown = json!(name);
         }
         data
@@ -887,7 +887,7 @@ mod tests {
         let mark = fs::File::create_new(folder.join(".gemma")).unwrap();
         mark.lock().unwrap();
         let kind = "@me/filters#four";
-        let graph = json!({"graph":{"nodes":[{"id":"late","kind":kind}]}});
+        let graph = json!({"nodes":{"late":{"kind":kind}}});
         fs::write(other.root.join("workspace.json"), graph.to_string()).unwrap();
         let (mut worker, mut events) = Worker::start_at(other);
         let found = |worker: &Worker| {
@@ -997,11 +997,11 @@ mod tests {
     fn missing_library_preserves_config_and_wires_until_it_returns() {
         let (_folder, paths) = project();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
-        let saved = json!({"graph":{"nodes":[
-            {"id":"a","kind":"missing#source","config":{"n":42}},
-            {"id":"b","kind":"missing#sink","config":{"caption":"kept"}}
-        ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
-        let workspace: Workspace = serde_json::from_value(saved.clone()).unwrap();
+        let saved = json!({"nodes":{
+            "a":{"kind":"missing#source","settings":{"n":42}},
+            "b":{"kind":"missing#sink","inputs":{"n":"a.value"},"settings":{"caption":"kept"}}
+        }});
+        let workspace = Workspace::parse(saved.to_string().as_bytes()).unwrap();
         workspace.apply(&mut doc, &mut library).unwrap();
         let mut gone = library.entries.values();
         assert!(gone.any(|e| e.stem.starts_with("missing#")));
@@ -1013,10 +1013,7 @@ mod tests {
             &Default::default(),
             Layout::default(),
         );
-        assert_eq!(
-            serde_json::to_value(&captured.graph).unwrap(),
-            saved["graph"]
-        );
+        assert_eq!(serde_json::to_value(&captured.graph).unwrap(), saved);
         library.manage(&Action::Create("missing".into())).unwrap();
         let (mut doc, mut library) = Catalog::open(paths.read().unwrap()).unwrap();
         for source in [
@@ -1056,12 +1053,12 @@ mod tests {
         fs::create_dir(paths.root.join("nodes")).unwrap();
         fs::write(paths.root.join("nodes/sink.js"),r#"
             export default {inputs:{n:number()},outputs:{result:number()},execute:({inputs})=>({result:inputs.n??7})};"#).unwrap();
-        let saved = json!({"graph":{"nodes":[
-            {"id":"a","kind":"broken#source","config":{"n":21}},
-            {"id":"b","kind":"sink","config":{}}
-        ],"connections":[{"from":{"node":"a","port":"value"},"to":{"node":"b","port":"n"}}]}});
+        let saved = json!({"nodes":{
+            "a":{"kind":"broken#source","settings":{"n":21}},
+            "b":{"kind":"sink","inputs":{"n":"a.value"}}
+        }});
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
-        let workspace: Workspace = serde_json::from_value(saved.clone()).unwrap();
+        let workspace = Workspace::parse(saved.to_string().as_bytes()).unwrap();
         workspace.apply(&mut doc, &mut lib).unwrap();
         let entry = &lib.entries["broken#source"];
         assert!(entry.listed);
@@ -1075,10 +1072,7 @@ mod tests {
             &Default::default(),
             Layout::default(),
         );
-        assert_eq!(
-            serde_json::to_value(&captured.graph).unwrap(),
-            saved["graph"]
-        );
+        assert_eq!(serde_json::to_value(&captured.graph).unwrap(), saved);
         fs::write(
             library.join("lost.ts"),
             "export const work = (v:number) => 2*v;",
@@ -1242,10 +1236,11 @@ mod tests {
             dependency: "numbers".into(),
         })
         .unwrap();
-        let workspace: Workspace = serde_json::from_value(json!({"graph":{"nodes":[
-            {"id":"value","kind":"numbers#start","config":{"n":41}},{"id":"sink","kind":"sink"}
-        ],"connections":[{"from":{"node":"value","port":"n"},"to":{"node":"sink","port":"n"}}]}}))
-        .unwrap();
+        let workspace = json!({"nodes":{
+            "value":{"kind":"numbers#start","settings":{"n":41}},
+            "sink":{"kind":"sink","inputs":{"n":"value.n"}}
+        }});
+        let workspace = Workspace::parse(workspace.to_string().as_bytes()).unwrap();
         let (mut doc, mut lib) = Catalog::open(paths.read().unwrap()).unwrap();
         assert!(lib.sources.project.workspaces.contains_key("numbers"));
         assert!(!lib.entries.contains_key("numbers#start"));

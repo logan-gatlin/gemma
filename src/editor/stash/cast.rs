@@ -28,9 +28,7 @@ fn set_apart(graph: &mut Graph) {
     let groups = groups.flat_map(|group| group.members.iter_mut().chain([&mut group.id]));
     let wires = graph.connections.iter_mut();
     let ends = wires.flat_map(|wire| [&mut wire.from.node, &mut wire.to.node]);
-    let senders = graph.channels.iter_mut();
-    let senders = senders.filter_map(|channel| channel.sender.as_mut());
-    for id in nodes.chain(groups).chain(ends).chain(senders) {
+    for id in nodes.chain(groups).chain(ends) {
         *id = held(id);
     }
 }
@@ -61,7 +59,7 @@ impl Cast {
             node.kind = kind;
         }
         clip.layout.complete(&clip.graph);
-        let [places, _] = clip.layout.places();
+        let places = clip.layout.places();
         let mut positions = Tracked::<HashMap<_, _>>::default();
         positions.extend(places.into_iter().map(|(id, at)| (held(&id), at)));
         set_apart(&mut clip.graph);

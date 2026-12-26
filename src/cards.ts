@@ -588,14 +588,8 @@ export default (api: Surroundings) => {
     if (Object.entries(updates).every(([key, value]) => sameValue(step.settings[key], value))) return step;
     const { id, kind, entry } = step, spec = entry.interface, [plain, look] = parted({ ...step.settings, ...updates }, step.def.view);
     if (!Object.keys(parted(updates, step.def.view)[0]).length) return regard({ ...step }, look);
-    const names = new Set(step.def.connected), saved: Record<string, { readonly members: readonly number[]; readonly next: number }> = {};
-    for (const [key, { members, stays }] of Object.entries(spec.variadic)) {
-      for (const name of members) names.add(name);
-      if (!stays) continue;
-      const ids = members.map(name => Number(name.slice(key.length)));
-      saved[key] = { members: ids, next: Math.max(-1, ...ids) + 1 };
-    }
-    const { config, locals, inputs, roles, unused } = resolveInputs(kind, plain, [...names], saved);
+    const rows = Object.values(spec.variadic).flatMap(({ members }) => members);
+    const { config, locals, inputs, roles, unused } = resolveInputs(kind, plain, step.def.connected, rows);
     if (!sameValue(Object.keys(inputs).sort(), Object.keys(spec.inputs).sort())) fail(id, "the setting changes its ports");
     const next: Entry = { ...entry, look, interface: { ...spec, config, locals, roles, unused } };
     return buildPlan([id], [next], { plan: new Map([[id, step]]) }).get(id) ?? step;
@@ -1052,7 +1046,7 @@ export default (api: Surroundings) => {
         const rest = expanded(groups.filter(lines => lines.length).map(lines => ui.column(lines) as Widget));
         widgets.push(...toolkit.compose(rest, context, widgets));
         grown.push(...rest);
-        const parts = editorUi ? toolkit.partsOf(widgets, { config, labels: step.labels, groups: step.variadic, words: sentence, several: Object.keys(outputs).length > 1,
+        const parts = editorUi ? toolkit.partsOf(widgets, { config, inputs: shapes, labels: step.labels, groups: step.variadic, words: sentence, several: Object.keys(outputs).length > 1,
           out: (key: string) => printLabels(step.def.labels({ config, connected: step.def.connected }).outputs, outputs)[key] }) : undefined;
         const openEdits = (element: Body) => {
           if (element.edit) element.edit = toolkit.openEdit(element.edit, config);

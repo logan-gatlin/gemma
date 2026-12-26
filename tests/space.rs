@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{cable, library_node, wired};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 
@@ -31,15 +31,7 @@ async fn library(kinds: &[&str]) -> Engine {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    let end = |text: &str| {
-        let (node, port) = text.split_once(':').unwrap();
-        json!({"node":node,"port":port})
-    };
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|&(from, to)| json!({"from":end(from),"to":end(to)}))
-        .collect();
-    serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
+    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn values(data: Value) -> Values {
@@ -142,11 +134,11 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
     let mut engine = library(&["apply-transform"]).await;
     let mut run = |kind: &str, to: &str, points: Value, by: Value| {
         let g = graph(
-            json!([
-                {"id":"t","kind":"turned","config":{"by":by}},
-                {"id":"points","kind":"points","config":{"value":points}},
-                {"id":"a","kind":"apply-transform","config":{"kind":kind,"to":to}}
-            ]),
+            json!({
+                "t":{"kind":"turned","settings":{"by":by}},
+                "points":{"kind":"points","settings":{"value":points}},
+                "a":{"kind":"apply-transform","settings":{"kind":kind,"to":to}}
+            }),
             &[("t:transform", "a:transform"), ("points:value", "a:point")],
         );
         engine.compile(&g).unwrap().run().unwrap()["a"]["result"].clone()
@@ -189,11 +181,11 @@ async fn points_directions_and_normals_go_through_a_transform_and_back() {
     assert_eq!(run("Point", "To local", json!([3, 4]), flat), Value::Null);
     let shapes = engine
         .check(&graph(
-            json!([
-                {"id":"t","kind":"turned","config":{"by":{"rotation":[0,0,0]}}},
-                {"id":"points","kind":"points","config":{"value":[[1,2],[3,4]]}},
-                {"id":"a","kind":"apply-transform"}
-            ]),
+            json!({
+                "t":{"kind":"turned","settings":{"by":{"rotation":[0,0,0]}}},
+                "points":{"kind":"points","settings":{"value":[[1,2],[3,4]]}},
+                "a":{"kind":"apply-transform"}
+            }),
             &[("t:transform", "a:transform"), ("points:value", "a:point")],
         ))
         .unwrap();
@@ -208,11 +200,14 @@ async fn parent_follows_only_what_its_switches_choose() {
     let mut engine = library(&["parent"]).await;
     let mut run = |config: Value| {
         let g = graph(
-            json!([
-                {"id":"wheel","kind":"turned","config":{"by":{"position":[1,0],"rotation":90,"scale":[2,3]}}},
-                {"id":"cabin","kind":"turned","config":{"by":{"position":[1,0],"scale":[1,0.5]}}},
-                {"id":"held","kind":"parent","config":config}
-            ]),
+            json!({
+                "wheel":{
+                    "kind":"turned",
+                    "settings":{"by":{"position":[1,0],"rotation":90,"scale":[2,3]}}
+                },
+                "cabin":{"kind":"turned","settings":{"by":{"position":[1,0],"scale":[1,0.5]}}},
+                "held":{"kind":"parent","settings":config}
+            }),
             &[
                 ("wheel:transform", "held:parent"),
                 ("cabin:transform", "held:child"),
@@ -243,11 +238,11 @@ async fn cables_drive_whole_vectors_and_even_scales() {
     let mut engine = library(&["transform"]).await;
     let mut run = |value: Value, scale: Value, port: &str| {
         let g = graph(
-            json!([
-                {"id":"t","kind":"transform","config":{"position":[1,2],"scale":[3,4]}},
-                {"id":"value","kind":"points","config":{"value":value}},
-                {"id":"n","kind":"fixed","config":{"value":scale}}
-            ]),
+            json!({
+                "t":{"kind":"transform","settings":{"position":[1,2],"scale":[3,4]}},
+                "value":{"kind":"points","settings":{"value":value}},
+                "n":{"kind":"fixed","settings":{"value":scale}}
+            }),
             &[("value:value", "t:position"), ("n:value", port)],
         );
         engine.compile(&g).unwrap().run().unwrap()["t"].clone()
@@ -272,11 +267,11 @@ async fn cables_drive_whole_vectors_and_even_scales() {
 async fn cables_drive_the_angles_of_a_solid_transform() {
     let mut engine = library(&["transform-3d"]).await;
     let g = graph(
-        json!([
-            {"id":"t","kind":"transform-3d"},
-            {"id":"xyz","kind":"points","config":{"value":[90,2,0]}},
-            {"id":"n","kind":"fixed","config":{"value":2}}
-        ]),
+        json!({
+            "t":{"kind":"transform-3d"},
+            "xyz":{"kind":"points","settings":{"value":[90,2,0]}},
+            "n":{"kind":"fixed","settings":{"value":2}}
+        }),
         &[("xyz:value", "t:rotation"), ("n:value", "t:scale")],
     );
     let out = engine.compile(&g).unwrap().run().unwrap();
@@ -314,7 +309,7 @@ async fn nodes_can_use_the_same_arithmetic() {
         .unwrap();
     let config = json!({"position":[1,2,3],"rotation":[10,20,30],"scale":[2,3,4]});
     let g = graph(
-        json!([{"id":"t","kind":"turned","config":{"by":config}},{"id":"m","kind":"matrices"}]),
+        json!({"t":{"kind":"turned","settings":{"by":config}},"m":{"kind":"matrices"}}),
         &[("t:transform", "m:t")],
     );
     let out = &engine.compile(&g).unwrap().run().unwrap()["m"];
@@ -337,7 +332,7 @@ async fn nodes_can_use_the_same_arithmetic() {
     let code = include_str!("fixtures/outline.js");
     engine.register("outline", code).await.unwrap();
     let g = graph(
-        json!([{"id":"t","kind":"turned","config":{"by":{"position":[5,0]}}},{"id":"o","kind":"outline"}]),
+        json!({"t":{"kind":"turned","settings":{"by":{"position":[5,0]}}},"o":{"kind":"outline"}}),
         &[("t:transform", "o:transform")],
     );
     let out = &engine.compile(&g).unwrap().run().unwrap()["o"]["path"];

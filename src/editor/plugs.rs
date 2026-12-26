@@ -795,7 +795,7 @@ impl Document {
         if values.is_empty() {
             return Ok(());
         }
-        let set = self.set(card, values);
+        let set = self.set(card, values).map(drop);
         set.or_else(|refusal| if told { Err(blame(refusal)) } else { Ok(()) })
     }
 
@@ -966,10 +966,10 @@ mod tests {
             json!({}),
             json!({ "image": picture }),
         );
-        let graph = json!({
-            "nodes": [{ "id": "last", "kind": "a", "config": {} }, { "id": "first", "kind": "b", "config": {} }],
-            "connections": [{ "from": { "node": "first", "port": "whole" }, "to": { "node": "last", "port": "image" } }],
-        });
+        let graph = json!({"nodes":{
+            "last":{"kind":"a","inputs":{"image":"first.whole"}},
+            "first":{"kind":"b"}
+        }});
         let graph = serde_json::from_value(graph).unwrap();
         let specs = [("first", first), ("last", last)];
         let specs = specs.map(|(id, spec)| (id.to_owned(), spec.into()));

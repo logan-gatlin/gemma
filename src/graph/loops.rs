@@ -56,14 +56,9 @@ impl Graph {
             *spots.entry((node, port)).or_insert(next)
         };
 
-        let on: HashSet<_> = self
-            .channels
-            .iter()
-            .filter_map(|c| c.sender.as_deref())
-            .collect();
-        let sent = self.nodes.iter().filter(|node| on.contains(&*node.id));
+        let sent = self.nodes.iter();
         let sent: HashMap<_, _> = sent
-            .filter_map(|n| Some((n.transmits()?, &*n.id)))
+            .filter_map(|node| Some((node.transmits()?, &*node.id)))
             .collect();
         let mut heard: Vec<_> = self
             .nodes

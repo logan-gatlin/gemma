@@ -315,13 +315,10 @@ struct WgpuResources {
     posing: Option<Posing>,
 }
 
-/// The curves of painted paths. They stay from frame to frame, so a path that
-/// is painted again, wherever it is moved to, writes none.
 struct PathCurves {
     data: InstanceData,
     capacity: usize,
     len: usize,
-    /// Tells apart what was written since the last time all were dropped, in any renderer.
     edition: u64,
 }
 
@@ -458,6 +455,9 @@ impl WgpuRenderer {
             .map(|ctx| ctx.instance.clone())
             .unwrap_or_else(|| WgpuContext::instance(Some(Box::new(window.clone()))));
 
+        // Safety: The caller guarantees that the window handle is valid for the
+        // lifetime of this renderer. In practice, the RawWindow struct is created
+        // from the native window handles and the surface is dropped before the window.
         let surface = create_surface(&instance, window.target()?)?;
 
         let mut ctx_ref = gpu_context.borrow_mut();
@@ -713,8 +713,7 @@ impl WgpuRendererCore {
             entries: &[instance_data_entry],
         });
 
-        // Path tiles read their curves and paints too. The texture transport
-        // reads the paints from the texture of the tiles.
+        // Path tiles read their curves and paints too.
         let entries = [0, 1, 2].map(|binding| wgpu::BindGroupLayoutEntry {
             binding,
             ..instance_data_entry
@@ -799,7 +798,6 @@ impl WgpuRendererCore {
         }
     }
 
-    /// Returns room for at least `requested_capacity` bytes and its actual size.
     fn create_instance_data(
         device: &wgpu::Device,
         requested_capacity: u64,
@@ -1158,7 +1156,6 @@ impl WgpuRenderer {
         }
     }
 
-    /// Until the next `recover`, text is drawn with these instead of the defaults.
     pub fn set_rendering_parameters(&mut self, rendering_params: RenderingParameters) {
         if let Some(core) = self.core_mut() {
             core.rendering_params = rendering_params;
@@ -1457,8 +1454,6 @@ impl WgpuRendererCore {
         &mut self.resources
     }
 
-    /// Copies a render target back to the CPU. Dimensions come from the
-    /// target texture itself, so the copy can never disagree with what was rendered.
     #[cfg(not(target_family = "wasm"))]
     fn read_texture(&self, texture: &wgpu::Texture) -> anyhow::Result<Picture> {
         let width = texture.width();
@@ -1771,8 +1766,7 @@ impl WgpuRendererCore {
                         &pipelines.poly_sprites,
                     ),
                     // Surfaces are macOS-only for video playback and are not
-                    // implemented by the WGPU renderer. Native views are only
-                    // composited by the Metal renderer.
+                    // implemented by the WGPU renderer.
                     PrimitiveKind::Surface | PrimitiveKind::NativeView => continue,
                 };
                 let range = batch.range.clone();
@@ -2208,9 +2202,9 @@ impl WgpuRendererCore {
         })
     }
 
-    /// Writes the curves that are not on the GPU yet.
     fn write_path_curves(&mut self, paths: &[PaintedPath]) -> Result<()> {
         const CURVE_SIZE: usize = std::mem::size_of::<PathCurve>();
+        const TEXEL_SIZE: usize = INSTANCE_TEXTURE_TEXEL_SIZE as usize;
         let known = &self.resources().path_curves;
         let new = paths.iter().filter(|path| !path.is_put(known.edition));
         let new: usize = new.map(PaintedPath::curve_count).sum();
@@ -2237,8 +2231,7 @@ impl WgpuRendererCore {
         for path in paths {
             path.put_curves(known.edition, known.len, &mut curves);
         }
-        // Two curves take up whole texels of the texture transport.
-        if curves.len() % 2 == 1 {
+        while !(curves.len() * CURVE_SIZE).is_multiple_of(TEXEL_SIZE) {
             curves.push(curves[0]);
         }
         let offset = (known.len * CURVE_SIZE) as u64;
@@ -2261,8 +2254,6 @@ impl WgpuRendererCore {
             path.append_to(&mut paint_data, &mut tile_data);
         }
 
-        // Both arrays are bound together, so they must not be split by a grow
-        // partway through.
         let reserved = self.instance_allocation_bound(&paint_data)
             + self.instance_allocation_bound(&tile_data);
         self.reserve_instance_data(instance_offset, reserved)?;
@@ -2889,6 +2880,8 @@ impl WgpuHeadlessRenderer {
         Ok(())
     }
 
+    /// Copies the current render target back to the CPU. Dimensions come from the
+    /// target texture itself, so the copy can never disagree with what was rendered.
     fn read_image(&mut self) -> anyhow::Result<image::RgbaImage> {
         let target = self
             .render_target
@@ -2959,7 +2952,6 @@ fn instance_range(range: Range<usize>) -> Range<u32> {
     range.start as u32..range.end as u32
 }
 
-/// What a renderer draws on: a window, or the layer that a window shows.
 #[cfg(not(target_family = "wasm"))]
 pub trait Canvas: HasDisplayHandle + std::fmt::Debug + Send + Sync + Clone + 'static {
     fn target(&self) -> anyhow::Result<wgpu::SurfaceTargetUnsafe>;
@@ -2992,7 +2984,6 @@ fn create_surface(
     instance: &wgpu::Instance,
     target: wgpu::SurfaceTargetUnsafe,
 ) -> anyhow::Result<wgpu::Surface<'static>> {
-    // Safety: The caller guarantees that the target is valid for the lifetime of the renderer.
     unsafe {
         instance
             .create_surface_unsafe(target)

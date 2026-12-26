@@ -277,7 +277,7 @@ impl Stand {
 
 pub(super) struct Dissolved {
     members: Vec<String>,
-    travel: Pos,
+    corner: Pos,
 }
 
 struct Table<'a> {
@@ -285,7 +285,6 @@ struct Table<'a> {
     routes: &'a Routes,
     layouts: &'a HashMap<String, CardLayout>,
     positions: &'a mut HashMap<String, Pos>,
-    placed: &'a mut HashMap<String, Pos>,
     arriving: Vec<Spot>,
 }
 
@@ -326,15 +325,10 @@ impl Table<'_> {
             let left = members.filter(|id| next.place(id).is_some());
             Some(Dissolved {
                 members: left.cloned().collect(),
-                travel: *self.positions.get(&group.id)? - *self.placed.get(&group.id)?,
+                corner: *self.positions.get(&group.id)?,
             })
         })
         .collect()
-    }
-
-    fn put(&mut self, id: String, at: Pos) {
-        self.positions.insert(id.clone(), at);
-        self.placed.insert(id, at);
     }
 
     fn ends(&self, group: &NodeGroup) -> Option<[(String, Pos); 2]> {
@@ -350,10 +344,14 @@ impl Table<'_> {
     fn place_group(&mut self, group: &NodeGroup, center: Pos) {
         let card = Stand::of(&self.layouts[&group.id]);
         let at = card.place(center, &self.rooms(&group.id));
-        self.put(group.id.clone(), at);
-        for (id, at) in self.ends(group).into_iter().flatten() {
-            self.put(id, at);
+        self.positions.insert(group.id.clone(), at);
+        for id in &group.members {
+            if let Some(member) = self.positions.get_mut(id) {
+                *member -= at;
+            }
         }
+        let ends = self.ends(group).into_iter().flatten();
+        self.positions.extend(ends);
     }
 
     fn loose(&self, canvas: Option<&str>) -> Vec<String> {
@@ -361,13 +359,7 @@ impl Table<'_> {
         let groups = groups.filter(|id| self.routes.home(id) == canvas);
         let ends = canvas.and_then(|id| self.graph.group(id));
         let ends = ends.map(|group| [group.inlet(), group.outlet()]);
-        let cards = groups.chain(ends.into_iter().flatten());
-        cards
-            .filter(|id| {
-                let placed = self.placed.get(id);
-                placed.is_some() && placed == self.positions.get(id)
-            })
-            .collect()
+        groups.chain(ends.into_iter().flatten()).collect()
     }
 
     fn place_contents(&mut self, group: &Dissolved) {
@@ -384,7 +376,7 @@ impl Table<'_> {
         });
         let beside: Vec<_> = others.iter().map(|card| card.room_beside(&cards)).collect();
         let cards: Vec<_> = cards.iter().map(|card| card.footprint).collect();
-        let shift = free_position(&cards, &beside, snap_to_grid(group.travel));
+        let shift = free_position(&cards, &beside, snap_to_grid(group.corner));
         for id in &group.members {
             if let Some(at) = self.positions.get_mut(id) {
                 *at += shift;
@@ -415,9 +407,15 @@ impl Table<'_> {
         if let Some((_, at)) = ends.find(|(end, _)| end == id) {
             way = free_position(&[card.footprint], &beside, at - self.positions[id]);
         }
-        for places in [&mut *self.positions, &mut *self.placed] {
-            if let Some(at) = places.get_mut(id) {
-                *at += way;
+        if let Some(at) = self.positions.get_mut(id) {
+            *at += way;
+        }
+        let Some(group) = self.graph.group(id) else {
+            return;
+        };
+        for id in group.members.iter().chain(&[group.inlet(), group.outlet()]) {
+            if let Some(at) = self.positions.get_mut(id) {
+                *at -= way;
             }
         }
     }
@@ -966,7 +964,6 @@ impl Editor {
             routes: &self.worker.snapshot.routes,
             layouts: &self.layouts,
             positions: &mut self.positions,
-            placed: &mut self.placed,
             arriving,
         }
     }
@@ -1023,7 +1020,8 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::document::Document;
+    use crate::editor::{document::Document, panel::Panel, workspace::Layout};
+    use gemma::{Connection, Node};
     use serde_json::json;
 
     fn view(x: f32, y: f32, log_zoom: f32) -> Camera {
@@ -1041,20 +1039,27 @@ mod tests {
     fn nested(connections: &[[&str; 2]]) -> (Graph, Routes) {
         let end = |end: &str| {
             let (node, port) = end.split_once('.').unwrap();
-            json!({"node":node, "port":port})
+            Endpoint {
+                node: node.into(),
+                port: port.into(),
+            }
         };
-        let wire = |[from, to]: &[&str; 2]| json!({"from":end(from), "to":end(to)});
-        let nodes = ["a", "b", "c"].map(|id| json!({"id":id, "kind":"hold"}));
-        let wires: Vec<_> = connections.iter().map(wire).collect();
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": nodes,
-            "groups": [
-                {"id":"h", "name":"H", "members":["c"], "inputs":["x"], "outputs":["y"]},
-                {"id":"g", "name":"G", "members":["b", "h"], "inputs":["x"], "outputs":["y"]},
-            ],
-            "connections": wires,
-        }))
-        .unwrap();
+        let group = |id: &str, members: &[&str]| NodeGroup {
+            id: id.into(),
+            name: id.into(),
+            members: members.iter().map(ToString::to_string).collect(),
+            inputs: vec!["x".into()],
+            outputs: vec!["y".into()],
+        };
+        let wires = connections.iter();
+        let graph = Graph {
+            nodes: ["a", "b", "c"].map(|id| Node::new(id, "hold")).into(),
+            connections: wires
+                .map(|[from, to]| Connection::new(end(from), end(to)))
+                .collect(),
+            groups: vec![group("h", &["c"]), group("g", &["b", "h"])],
+            ..Graph::default()
+        };
         let routes = graph.routes().unwrap();
         (graph, routes)
     }
@@ -1194,7 +1199,6 @@ mod tests {
         doc: Document,
         layouts: HashMap<String, CardLayout>,
         positions: HashMap<String, Pos>,
-        placed: HashMap<String, Pos>,
     }
 
     impl Desk {
@@ -1203,7 +1207,6 @@ mod tests {
                 doc: Document::demo().await.unwrap(),
                 layouts: HashMap::new(),
                 positions: HashMap::new(),
-                placed: HashMap::new(),
             }
         }
 
@@ -1213,7 +1216,6 @@ mod tests {
             self.doc.delete(&old).unwrap();
             self.layouts.clear();
             self.positions.clear();
-            self.placed.clear();
             let deal = |&[x, y, width, height]: &[f32; 4]| {
                 let id = self.doc.add("number").unwrap();
                 let spec = &self.doc.live.interfaces()[&id];
@@ -1232,7 +1234,6 @@ mod tests {
                 routes: &self.doc.routes(),
                 layouts: &self.layouts,
                 positions: &mut self.positions,
-                placed: &mut self.placed,
                 arriving: vec![],
             })
         }
@@ -1265,9 +1266,7 @@ mod tests {
             let gone = self.edit(|table| table.dissolved(&next));
             self.doc.ungroup(id).unwrap();
             let specs = self.doc.interfaces(&self.doc.routes());
-            for places in [&mut self.positions, &mut self.placed] {
-                places.retain(|id, _| specs.contains_key(id));
-            }
+            self.positions.retain(|id, _| specs.contains_key(id));
             self.edit(|table| gone.iter().for_each(|group| table.place_contents(group)));
             self.check();
         }
@@ -1285,19 +1284,10 @@ mod tests {
         }
 
         fn reopen(&mut self) {
-            let layout = workspace::Layout::new(
-                &self.positions,
-                &self.placed,
-                &[],
-                &[],
-                Camera::default(),
-                &mut Viewport::default(),
-            );
-            let text = serde_json::to_string(&layout).unwrap();
-            assert_eq!(text.contains("placed"), !self.doc.graph.groups.is_empty());
-            let mut layout: workspace::Layout = serde_json::from_str(&text).unwrap();
+            let places = &self.positions;
+            let mut layout = Layout::new(places, &[], &[], None, &Panel::default());
             layout.complete(&self.doc.graph);
-            [self.positions, self.placed] = layout.places();
+            self.positions = layout.places();
         }
 
         fn arrangement(&self, ids: &[String]) -> Vec<Pos> {
@@ -1354,7 +1344,6 @@ mod tests {
                         desk.ungroup(&ids[cards.len() + (order + i) % count]);
                     }
                     assert_eq!(desk.arrangement(&nodes), before, "{groups:?} from {order}");
-                    assert!(desk.placed.is_empty());
                     desk.reopen();
                 }
             }
@@ -1489,7 +1478,7 @@ mod tests {
         wires.push(["g.y", "a.v"]);
         wires.remove(0);
         assert_eq!(inside(&wires, "g").1, "bc");
-        let flat = serde_json::from_value(json!({"nodes":[{"id":"n", "kind":"hold"}]}));
+        let flat = serde_json::from_value(json!({"nodes":{"n":{"kind":"hold"}}}));
         assert!(Inside::of_all(&flat.unwrap(), &Routes::default()).is_empty());
     }
 }

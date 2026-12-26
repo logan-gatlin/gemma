@@ -3,23 +3,18 @@ use std::{
     sync::Arc,
 };
 
-use serde::{Deserialize, Serialize};
-
 use super::{Connection, Endpoint, Graph, GraphError, Node};
 use crate::{Interface, Interfaces, Role, Shape};
 
 const INLET: &str = "in";
 const OUTLET: &str = "out";
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub struct NodeGroup {
     pub id: String,
     pub name: String,
     pub members: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub inputs: Vec<String>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub outputs: Vec<String>,
 }
 
@@ -293,7 +288,7 @@ impl Graph {
         }
 
         let late = self.late();
-        let mut feeds = self.heard(&places, &arriving, &late)?;
+        let mut feeds = self.heard(&arriving, &late)?;
         let heard = feeds.keys().cloned().collect();
         for group in &self.groups {
             for (names, end, start) in group.sides() {

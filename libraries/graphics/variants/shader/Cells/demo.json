@@ -1,49 +1,56 @@
 {
-  "show": {
-    "node": "composite",
-    "port": "image",
-    "config": {"mode": "Multiply"},
-    "inputs": {
-      "background": {
-        "node": "recolor",
-        "port": "image",
-        "config": {
-          "color0": [1, 0.337, 0.22],
-          "color1": [1, 0.337, 0.22],
-          "color2": [1, 0.773, 0.18],
-          "color3": [1, 0.773, 0.18],
-          "color4": [0.976, 0.925, 0.851],
-          "color5": [0.976, 0.925, 0.851],
-          "color6": [0.565, 0.718, 0.878],
-          "color7": [0.565, 0.718, 0.878],
-          "color8": [0.247, 0.447, 0.706],
-          "color9": [0.247, 0.447, 0.706],
-          "stops": {
-            "color0": 0,
-            "color1": 0.17,
-            "color2": 0.17,
-            "color3": 0.296,
-            "color4": 0.296,
-            "color5": 0.448,
-            "color6": 0.448,
-            "color7": 0.638,
-            "color8": 0.638,
-            "color9": 1
-          }
-        },
-        "inputs": {"image": {"node": "@Cells", "port": "shades", "config": {"scale": 190, "size": [1020, 680]}}}
-      },
-      "foreground": {
-        "node": "recolor",
-        "port": "image",
-        "config": {
-          "color0": [0.067, 0.161, 0.282],
-          "color1": [0.067, 0.161, 0.282],
-          "color2": [1, 0.98, 0.95],
-          "color3": [1, 0.98, 0.95],
-          "stops": {"color0": 0, "color1": 0.013, "color2": 0.022, "color3": 1}
-        },
-        "inputs": {"image": {"node": "@Cells", "port": "borders", "config": {"scale": 190, "size": [1020, 680]}}}
+  "main": "composite",
+  "nodes": {
+    "composite": {
+      "kind": "composite",
+      "inputs": { "background": "recolor.image", "foreground": "recolor-2.image" },
+      "settings": { "mode": "Multiply" }
+    },
+    "recolor": {
+      "kind": "recolor",
+      "inputs": { "image": "cells.shades" },
+      "settings": {
+        "color0": [1, 0.337, 0.22],
+        "color1": [1, 0.337, 0.22],
+        "color2": [1, 0.773, 0.18],
+        "color3": [1, 0.773, 0.18],
+        "color4": [0.976, 0.925, 0.851],
+        "color5": [0.976, 0.925, 0.851],
+        "color6": [0.565, 0.718, 0.878],
+        "color7": [0.565, 0.718, 0.878],
+        "color8": [0.247, 0.447, 0.706],
+        "color9": [0.247, 0.447, 0.706],
+        "stops": {
+          "color0": 0,
+          "color1": 0.17,
+          "color2": 0.17,
+          "color3": 0.296,
+          "color4": 0.296,
+          "color5": 0.448,
+          "color6": 0.448,
+          "color7": 0.638,
+          "color8": 0.638,
+          "color9": 1
+        }
+      }
+    },
+    "cells": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Cells;\ninput position: vec2f, \"How far the pattern is moved.\";\ninput time: f32, \"The seconds that have passed; connect Clock to make it move.\";\ninput scale: f32 = 150, 10 to 2000 px, \"How large the cells are.\";\ninput detail: i32 = 1, 1 to 5, \"How many layers of finer detail are added.\";\noutput shades: f32, \"The same cells, each in a gray of its own.\";\noutput borders: f32, \"The lines between the cells, dark on bright.\";\n\nfn random(cell: vec2f) -> vec2f {\n  let q = fract(cell.xyx * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yzx + 33.33);\n  return fract((r.xx + r.yz) * r.zy);\n}\n\nfn draw(at: vec2f) -> vec4f {\n  var p = (fromMiddle(at) - position) / max(scale, 1) + 1000;\n  var sum = 0.0;\n  var part = 1.0;\n  for (var i = 0; i < detail; i++) {\n    var near = vec2f(9);\n    var mine = vec2f(0);\n    for (var n = 0; n < 9; n++) {\n      let cell = floor(p) + vec2f(f32(n % 3), f32(n / 3)) - 1;\n      let far = distance(p, cell + 0.5 + 0.45 * sin(6.2831853 * random(cell) + time));\n      if (far < near.x) {\n        near = vec2f(far, near.x);\n        mine = cell;\n      } else {\n        near.y = min(near.y, far);\n      }\n    }\n    if (i == 0) {\n      shades = random(mine + 0.5).x;\n      borders = near.y - near.x;\n    }\n    sum += part * near.x;\n    p = p * 2.02 + 17.3;\n    part /= 2;\n  }\n  return toLight(vec4f(vec3f(saturate(sum / (2 - 2 * part))), 1));\n}",
+        "scale": 190,
+        "size": [1020, 680]
+      }
+    },
+    "recolor-2": {
+      "kind": "recolor",
+      "inputs": { "image": "cells.borders" },
+      "settings": {
+        "color0": [0.067, 0.161, 0.282],
+        "color1": [0.067, 0.161, 0.282],
+        "color2": [1, 0.98, 0.95],
+        "color3": [1, 0.98, 0.95],
+        "stops": { "color0": 0, "color1": 0.013, "color2": 0.022, "color3": 1 }
       }
     }
   }

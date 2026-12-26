@@ -1,12 +1,21 @@
 {
-  "parts": {
-    "grass": { "node": "@gemma/graphics#color", "port": "color", "config": { "hue": 120 } }
-  },
   "warmer": {
-    "grass": { "inputs": { "color": { "node": "@grass" } } },
-    "whole-way": { "inputs": { "color": { "node": "@grass" }, "share": 1 } }
+    "grass": {
+      "inputs": { "color": "grass.color" },
+      "nodes": { "grass": { "kind": "@gemma/graphics#color", "settings": { "hue": 120 } } }
+    },
+    "whole-way": {
+      "inputs": { "color": "grass.color", "share": "share.value" },
+      "nodes": {
+        "grass": { "kind": "@gemma/graphics#color", "settings": { "hue": 120 } },
+        "share": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+      }
+    }
   },
   "colder": {
-    "grass": { "inputs": { "color": { "node": "@grass" } } }
+    "grass": {
+      "inputs": { "color": "grass.color" },
+      "nodes": { "grass": { "kind": "@gemma/graphics#color", "settings": { "hue": 120 } } }
+    }
   }
 }

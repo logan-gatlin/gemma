@@ -1,3 +1,4 @@
+use crate::common::{cable, wired};
 use gemma::{Engine, Graph, Presenter};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -7,15 +8,7 @@ fn ms(ms: u64) -> Duration {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str)]) -> Graph {
-    let end = |end: &str| {
-        let (node, port) = end.split_once('.').unwrap();
-        json!({"node": node, "port": port})
-    };
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|(from, to)| json!({"from": end(from), "to": end(to)}))
-        .collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap()
+    wired(nodes, wires.iter().map(|(from, to)| cable(from, to)))
 }
 
 fn engine(nodes: &[(&str, &str)]) -> Engine {
@@ -37,7 +30,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
         execute: () => ({ half: "😀"[0], text: "C:\\ud83d" }),
         display: ({ outputs }) => [ui.field(gp.text(outputs.half)), ui.field(gp.text(outputs.text))],
     };"#;
-    let nodes = json!([{"id": "t", "kind": "text"}, {"id": "p", "kind": "parse"}, {"id": "h", "kind": "half"}]);
+    let nodes = json!({"t":{"kind":"text"},"p":{"kind":"parse"},"h":{"kind":"half"}});
     let mut graph = graph(nodes, &[("t.text", "p.text")]);
     let mut live = engine(&[("text", text), ("parse", parse), ("half", half)])
         .live(&graph)
@@ -78,7 +71,7 @@ fn values_that_cannot_be_kept_are_named() {
         );
         let mut engine = engine(&[("bad", &source)]);
         let mut plan = engine
-            .compile(&graph(json!([{"id": "b", "kind": "bad"}]), &[]))
+            .compile(&graph(json!({"b":{"kind":"bad"}}), &[]))
             .unwrap();
         let error = plan.run().unwrap_err().to_string();
         assert!(error.contains(message), "{error}");
@@ -90,7 +83,7 @@ fn zero_has_no_sign() {
     let zero = "export default { outputs: { v: any(), n: number() }, execute: () => ({ v: [-0], n: -0 }) };";
     let look = "export default { inputs: { n: number() }, outputs: { s: string() },
         execute: ({ inputs: { n } }) => ({ s: String(1 / n) }) };";
-    let nodes = json!([{"id": "z", "kind": "zero"}, {"id": "l", "kind": "look"}]);
+    let nodes = json!({"z":{"kind":"zero"},"l":{"kind":"look"}});
     let mut engine = engine(&[("zero", zero), ("look", look)]);
     let mut plan = engine.compile(&graph(nodes, &[("z.n", "l.n")])).unwrap();
     assert_eq!(plan.run().unwrap()["l"]["s"], "Infinity");
@@ -102,7 +95,7 @@ fn a_picture_drawn_later_shows_its_own_moment_and_moves() {
         image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4).fill(performance.now())) }) };";
     let look = "export default { inputs: { image: texture() }, outputs: { n: number() },
         execute: ({ inputs }) => ({ n: readBuffer(inputs.image)[0] }) };";
-    let nodes = json!([{"id": "f", "kind": "film"}, {"id": "l", "kind": "look"}]);
+    let nodes = json!({"f":{"kind":"film"},"l":{"kind":"look"}});
     let graph = graph(nodes, &[("f.image", "l.image")]);
     let kinds = [("film", film), ("look", look)];
     let mut live = engine(&kinds).live(&graph).unwrap();

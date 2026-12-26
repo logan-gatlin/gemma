@@ -49,7 +49,7 @@ pub struct Report {
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct State {
     pub running: bool,
-    pub simulation_hz: u32,
+    pub ticks: u32,
     pub rate: f64,
     pub fault: Option<String>,
     pub nodes: BTreeMap<String, NodeInfo>,
@@ -210,7 +210,7 @@ impl fmt::Display for Report {
             None => writeln!(f, "The window did not answer. Its main thread is stuck.")?,
             Some(state) => {
                 let ticks = recording.counters.get("ticks").copied().unwrap_or(0) as f64;
-                let speed = ticks / seconds / f64::from(state.simulation_hz);
+                let speed = ticks / seconds / f64::from(state.ticks);
                 let what = if state.fault.is_some() {
                     "stopped by an error"
                 } else if !state.running {
@@ -223,7 +223,7 @@ impl fmt::Display for Report {
                 writeln!(
                     f,
                     "Simulation {what}: {ticks} ticks, {speed:.2}× of {}× at {} Hz",
-                    state.rate, state.simulation_hz
+                    state.rate, state.ticks
                 )?;
                 if let Some(fault) = &state.fault {
                     writeln!(f, "  {fault}")?;
@@ -401,7 +401,7 @@ mod tests {
             },
             state: Some(State {
                 running: true,
-                simulation_hz: 1000,
+                ticks: 1000,
                 rate: 1.,
                 fault: None,
                 nodes: [("heavy".into(), info("/p/nodes/heavy.js"))].into(),

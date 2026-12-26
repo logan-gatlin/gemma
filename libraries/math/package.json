@@ -2,6 +2,7 @@
   "name": "@gemma/math",
   "version": "0.1.0",
   "type": "module",
+  "description": "Calculate and compare values",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Math",
-    "description": "Calculate and compare values",
+    "name": "Math",
     "groups": {
       "Calculate": ["math", "range", "clamp", "linear-interpolate", "trig"],
       "Decide": ["compare", "equals", "logic"]

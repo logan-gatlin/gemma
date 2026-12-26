@@ -2,10 +2,10 @@ use gemma::{Engine, Error, Graph, GraphError, Shape, Values};
 use serde_json::{Value, json};
 
 fn pipeline() -> Graph {
-    serde_json::from_value(json!({
-        "nodes":[{"id":"a","kind":"source"},{"id":"b","kind":"transform"}],
-        "connections":[{"from":{"node":"a","port":"particles"},"to":{"node":"b","port":"points"}}]
-    }))
+    serde_json::from_value(json!({"nodes":{
+        "a":{"kind":"source"},
+        "b":{"kind":"transform","inputs":{"points":"a.particles"}}
+    }}))
     .unwrap()
 }
 
@@ -264,13 +264,10 @@ async fn input_roles_follow_the_declaration_unless_a_node_states_them() {
         .register("n", "export default { outputs: { n: number() } }")
         .await
         .unwrap();
-    let graph: Graph = serde_json::from_value(json!({
-        "nodes":[{"id":"n","kind":"n"},{"id":"r","kind":"roles"}],
-        "connections":[
-            {"from":{"node":"n","port":"n"},"to":{"node":"r","port":"in0"}},
-            {"from":{"node":"n","port":"n"},"to":{"node":"r","port":"extra0"}}
-        ]
-    }))
+    let graph: Graph = serde_json::from_value(json!({"nodes":{
+        "n":{"kind":"n"},
+        "r":{"kind":"roles","inputs":{"in0":"n.n","extra0":"n.n"}}
+    }}))
     .unwrap();
     let interface = engine.check(&graph).unwrap().remove("r").unwrap();
     for (name, role) in [

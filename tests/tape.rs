@@ -95,17 +95,16 @@ impl Deck {
 }
 
 fn graph(config: &Value, led: Option<(&str, f64)>) -> Graph {
-    let mut graph = json!({"simulation_hz": HZ, "nodes": [
-        {"id": "hand", "kind": "hand"}, {"id": "tape", "kind": "tape", "config": config},
-    ], "connections": [{"from": {"node": "hand", "port": "value"}, "to": {"node": "tape", "port": "value"}}]});
+    let mut graph = json!({
+        "ticks":HZ,
+        "nodes":{
+            "hand":{"kind":"hand"},
+            "tape":{"kind":"tape","inputs":{"value":"hand.value"},"settings":config}
+        }
+    });
     if let Some((port, at)) = led {
-        graph["nodes"]
-            .as_array_mut()
-            .unwrap()
-            .push(json!({"id": "time", "kind": "time", "config": {"at": at}}));
-        graph["connections"].as_array_mut().unwrap().push(
-            json!({"from": {"node": "time", "port": "at"}, "to": {"node": "tape", "port": port}}),
-        );
+        graph["nodes"]["time"] = json!({"kind": "time", "settings": {"at": at}});
+        graph["nodes"]["tape"]["inputs"][port] = "time.at".into();
     }
     serde_json::from_value(graph).unwrap()
 }

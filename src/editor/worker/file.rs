@@ -436,7 +436,7 @@ impl Worker {
 
     fn capture(&self, layout: Layout) -> Workspace {
         let mut workspace = Workspace::capture(
-            &self.snapshot.graph,
+            &self.snapshot.loose.whole(&self.snapshot.graph),
             &self.library,
             &self.previews.displays,
             layout,
@@ -485,7 +485,8 @@ impl Worker {
     pub fn rename(&mut self, name: String) {
         self.move_file(|file, notify| {
             file.away = true;
-            file.store.rename(file.path.clone(), name, notify)
+            let held = file.held.clone();
+            file.store.rename(file.path.clone(), name, held, notify)
         });
     }
 
@@ -629,7 +630,6 @@ fn install(root: &Path, number: u64, replies: Replies) -> bool {
 
 fn load(path: &Path) -> Result<Arrival, String> {
     let workspace = Workspace::read(path)?;
-    workspace.graph.routes().map_err(|e| e.to_string())?;
     let file = path.real().map_err(|e| e.to_string())?;
     let paths = Paths::of(&file, workspace.project.as_deref());
     let cards = last(&file, &workspace.graph).map(Arc::new);

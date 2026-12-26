@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node, needs_graphics};
+use crate::common::{graphics, library_node, needs_graphics, wired};
 use crate::{patience::until, shown::look};
 use gemma::{CompiledGraph, Engine, Graph, LiveGraph, MediaBuffer, Values};
 use gemma_measure::{
@@ -276,8 +276,7 @@ fn thing(mesh: Value, place: Value, color: Vec3) -> Thing {
 
 #[derive(Clone, Default)]
 struct Scene {
-    nodes: Vec<Value>,
-    cables: Vec<Value>,
+    nodes: Value,
     things: Vec<Thing>,
     light: Value,
 }
@@ -318,37 +317,31 @@ impl Scene {
     }
 
     fn node(mut self, id: &str, kind: &str, config: Value) -> Self {
-        let node = json!({"id": id, "kind": kind, "config": config});
-        self.nodes.push(node);
+        self.nodes[id]["kind"] = kind.into();
+        self.nodes[id]["settings"] = config;
         self
     }
 
     fn cable(mut self, from: &str, to: &str) -> Self {
-        let end = |text: &str| {
-            let (node, port) = text.split_once(':').unwrap();
-            json!({"node": node, "port": port})
-        };
-        let cable = json!({"from": end(from), "to": end(to)});
-        self = self.without(to);
-        self.cables.push(cable);
+        let (node, port) = to.split_once(':').unwrap();
+        self.nodes[node]["inputs"][port] = from.replace(':', ".").into();
         self
     }
 
     fn without(mut self, port: &str) -> Self {
         let (node, port) = port.split_once(':').unwrap();
-        self.cables
-            .retain(|cable| cable["to"] != json!({"node": node, "port": port}));
+        let inputs = self.nodes[node]["inputs"].as_object_mut().unwrap();
+        inputs.remove(port);
         self
     }
 
     fn opened(mut self, id: &str, port: &str) -> Self {
-        let node = self.nodes.iter_mut().find(|node| node["id"] == id).unwrap();
-        node["pinned_inputs"] = json!([port]);
+        self.nodes[id]["inputs"][port] = Value::Null;
         self
     }
 
     fn graph(&self) -> Graph {
-        serde_json::from_value(json!({"nodes": self.nodes, "connections": self.cables})).unwrap()
+        wired(self.nodes.clone(), [])
     }
 }
 
@@ -1052,9 +1045,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     let spots: Vec<_> = (0..60)
         .map(|i| [f64::from(i * 37 % 97) - 47.7, f64::from(i * 23 % 55) - 26.7])
         .collect();
-    let scene = Scene::staged(&things())
-        .seen_from(json!({"frame":[97, 55]}))
-        .without("render:camera");
+    let scene = Scene::staged(&things()).node("camera", "camera", json!({"frame":[97, 55]}));
     let mut plan = engine.compile(&scene.graph()).unwrap();
     let results = plan.run().unwrap();
     let world = world(&mut plan, &results, &scene);
@@ -1101,8 +1092,7 @@ async fn a_pick_meets_the_first_thing_on_its_ray_one_tick_later() {
     let places = [-100, 0, 100].map(|x| json!({"position":[x, 0, 0]}));
     let dots = json!({"stands":[[[-50, -100, 0], 0, 1], [[50, -100, 0], 0, 1]]});
     let scene = Scene::default()
-        .seen_from(camera)
-        .without("render:camera")
+        .node("camera", "camera", camera)
         .node(
             "box",
             "mesh",
@@ -1464,9 +1454,7 @@ async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
     };
     for detail in [0.5, 0.25, 0.01] {
         let mut scene = scene.clone();
-        for node in scene.nodes.iter_mut().filter(|node| node["id"] == "render") {
-            node["config"] = json!({"detail":detail});
-        }
+        scene.nodes["render"]["settings"] = json!({"detail":detail});
         let (results, _) = desk.show(&scene, "render");
         for port in ["image", "depthMap", "objectMap"] {
             let made = &results["render"][port]["texture"];
@@ -1643,10 +1631,8 @@ async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
     engine.register("particles", source).await.unwrap();
     let config =
         json!({"rate": 300, "duration": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
-    let nodes = json!([{"id": "particles", "kind": "particles", "config": config}]);
-    let mut live = engine
-        .live(&serde_json::from_value(json!({"nodes": nodes, "connections": []})).unwrap())
-        .unwrap();
+    let nodes = json!({"particles":{"kind":"particles","settings":config}});
+    let mut live = engine.live(&wired(nodes, [])).unwrap();
     let mut ticks: Vec<BTreeMap<u64, f64>> = vec![];
     for _ in 0..60 {
         live.step().unwrap();

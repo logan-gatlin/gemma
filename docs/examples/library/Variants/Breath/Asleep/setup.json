@@ -1,20 +1,14 @@
 {
   "main": "breath",
-  "node": "Breath",
-  "about": "Four slow breaths a minute, with a knob to change them",
+  "description": "Four slow breaths a minute, with a knob to change them",
   "tags": ["calm", "sleep"],
-  "workspace": {
-    "graph": {
-      "nodes": [
-        { "id": "breath", "kind": "breath", "config": { "way": "Steady" } },
-        { "id": "pace", "kind": "@gemma/basics#number", "config": { "value": 4 } }
-      ],
-      "connections": [
-        { "from": { "node": "pace", "port": "value" }, "to": { "node": "breath", "port": "pace" } }
-      ]
+  "nodes": {
+    "breath": {
+      "kind": "breath",
+      "at": [0, 0],
+      "inputs": { "pace": "pace.value" },
+      "settings": { "way": "Steady" }
     },
-    "layout": {
-      "positions": { "breath": [0, 0], "pace": [-420, 80] }
-    }
+    "pace": { "kind": "@gemma/basics#number", "at": [-420, 80], "settings": { "value": 4 } }
   }
 }

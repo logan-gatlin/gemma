@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use crate::hand::Hand;
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -238,13 +238,7 @@ async fn every_lens_makes_a_camera() {
 }
 
 fn graph(nodes: Value, wires: &[[&str; 4]]) -> Graph {
-    let wires: Vec<_> = wires
-        .iter()
-        .map(
-            |[a, out, b, input]| json!({"from":{"node":a,"port":out},"to":{"node":b,"port":input}}),
-        )
-        .collect();
-    serde_json::from_value(json!({"nodes": nodes, "connections": wires})).unwrap()
+    wired(nodes, wires.iter().copied().map(wire))
 }
 
 #[tokio::test]
@@ -252,10 +246,11 @@ async fn a_depth_map_hides_what_lies_behind_its_surfaces() {
     let mut engine = library("project-point").await;
     for (margin, visible) in [(0., false), (70., false), (101., true)] {
         let graph = graph(
-            json!([
-                {"id":"camera","kind":"view"}, {"id":"balls","kind":"balls"},
-                {"id":"project","kind":"project-point","config":{"depthMargin":margin}},
-            ]),
+            json!({
+                "camera":{"kind":"view"},
+                "balls":{"kind":"balls"},
+                "project":{"kind":"project-point","settings":{"depthMargin":margin}}
+            }),
             &[
                 ["camera", "camera", "balls", "camera"],
                 ["camera", "camera", "project", "camera"],
@@ -307,12 +302,17 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
     ] {
         {
             let nodes = |points: Value, frame: Value| {
-                json!([
-                    {"id":"camera","kind":"view","config":{"projection":lens,"position":eye}},
-                    {"id":"other","kind":"view","config":{"projection":lens,"position":eye,"frame":frame}},
-                    {"id":"balls","kind":"balls"}, {"id":"points","kind":"points","config":{"value":points}},
-                    {"id":"project","kind":"project-point"}, {"id":"free","kind":"project-point"},
-                ])
+                json!({
+                    "camera":{"kind":"view","settings":{"projection":lens,"position":eye}},
+                    "other":{
+                        "kind":"view",
+                        "settings":{"projection":lens,"position":eye,"frame":frame}
+                    },
+                    "balls":{"kind":"balls"},
+                    "points":{"kind":"points","settings":{"value":points}},
+                    "project":{"kind":"project-point"},
+                    "free":{"kind":"project-point"}
+                })
             };
             let wires = [
                 ["camera", "camera", "project", "camera"],
@@ -358,7 +358,10 @@ async fn points_on_a_surface_are_visible_at_any_slope() {
 #[tokio::test]
 async fn the_controls_follow_the_pointer_and_leave_cables_alone() {
     let still = [0., 0.];
-    let nodes = json!([{"id":"c","kind":"camera"}, {"id":"p","kind":"points","config":{"value":[[900,200,-300]]}}]);
+    let nodes = json!({
+        "c":{"kind":"camera"},
+        "p":{"kind":"points","settings":{"value":[[900,200,-300]]}}
+    });
     let mut hand = Hand::new(editor("camera").await, graph(nodes, &[]));
     hand.data = json!({"square":200});
     for (action, way) in [

@@ -619,8 +619,6 @@ impl WgpuContext {
     /// 2. Compositor GPU match — the GPU the display server is rendering on
     /// 3. Device type (Discrete > Integrated > Other > Virtual > Cpu).
     ///    "Other" ranks above "Virtual" because OpenGL seems to count as "Other".
-    /// 4. Backend — prefer Vulkan/Metal/Dx12 over GL/etc., but GL on a CPU
-    /// 5. Dx12 over Vulkan, which resizes windows better on Windows
     #[cfg(not(target_family = "wasm"))]
     fn sort_adapters(
         adapters: &mut [wgpu::Adapter],
@@ -653,15 +651,16 @@ impl WgpuContext {
                 wgpu::DeviceType::VirtualGpu => 3,
                 wgpu::DeviceType::Cpu => 4,
             };
-            let backend_priority = (info.backend == wgpu::Backend::Gl)
-                != (info.device_type == wgpu::DeviceType::Cpu);
+            let on_cpu = info.device_type == wgpu::DeviceType::Cpu;
+            let backend_priority = (info.backend == wgpu::Backend::Gl) != on_cpu;
+            let resizes_worse = info.backend != wgpu::Backend::Dx12;
 
             (
                 user_override,
                 compositor_match,
                 type_priority,
                 backend_priority,
-                info.backend != wgpu::Backend::Dx12,
+                resizes_worse,
             )
         });
     }

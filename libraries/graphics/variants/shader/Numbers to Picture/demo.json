@@ -1,22 +1,30 @@
 {
-  "show": {
-    "node": "recolor",
-    "port": "image",
-    "config": {"color0": [0.067, 0.161, 0.282], "color1": [1, 0.337, 0.22], "color2": [1, 0.773, 0.18], "stops": {"color0": 0, "color1": 0.6, "color2": 1}},
-    "inputs": {
-      "image": {
-        "node": "@Numbers to Picture",
-        "port": "image",
-        "config": {"columns": 12, "size": [1020, 680]},
-        "inputs": {
-          "numbers": {
-            "node": "parse",
-            "port": "data",
-            "inputs": {
-              "text": "[0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0.3,0.6,0.6,0.3,0.6,0.6,0.3,0,0,0, 0,0,0.6,1,0.9,0.9,0.9,0.9,0.6,0,0,0, 0,0,0.6,0.9,0.9,0.9,0.9,0.6,0.6,0,0,0, 0,0,0,0.6,0.9,0.9,0.6,0.6,0,0,0,0, 0,0,0,0,0.6,0.6,0.6,0,0,0,0,0, 0,0,0,0,0,0.6,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0]"
-            }
-          }
-        }
+  "main": "recolor",
+  "nodes": {
+    "recolor": {
+      "kind": "recolor",
+      "inputs": { "image": "numbers-to-picture.image" },
+      "settings": {
+        "color0": [0.067, 0.161, 0.282],
+        "color1": [1, 0.337, 0.22],
+        "color2": [1, 0.773, 0.18],
+        "stops": { "color0": 0, "color1": 0.6, "color2": 1 }
+      }
+    },
+    "numbers-to-picture": {
+      "kind": "shader",
+      "inputs": { "numbers": "parse.data" },
+      "settings": {
+        "source": "name Numbers to Picture;\ninput numbers: array<f32>, \"The numbers to draw, from 0 for black to 1 for white.\";\ninput columns: i32 = 16, 1 to 256, \"How many squares there are in a row.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let across = max(columns, 1);\n  let rows = max((numbersCount + across - 1) / across, 1);\n  let cell = vec2i(at / size * vec2f(f32(across), f32(rows)));\n  let i = cell.y * across + cell.x;\n  if (i >= numbersCount) { return vec4f(0); }\n  return toLight(vec4f(vec3f(numbers[i]), 1));\n}",
+        "columns": 12,
+        "size": [1020, 680]
+      }
+    },
+    "parse": { "kind": "@gemma/data#parse", "inputs": { "text": "text.text" } },
+    "text": {
+      "kind": "@gemma/basics#text",
+      "settings": {
+        "text": "[0,0,0,0,0,0,0,0,0,0,0,0, 0,0,0.3,0.6,0.6,0.3,0.6,0.6,0.3,0,0,0, 0,0,0.6,1,0.9,0.9,0.9,0.9,0.6,0,0,0, 0,0,0.6,0.9,0.9,0.9,0.9,0.6,0.6,0,0,0, 0,0,0,0.6,0.9,0.9,0.6,0.6,0,0,0,0, 0,0,0,0,0.6,0.6,0.6,0,0,0,0,0, 0,0,0,0,0,0.6,0,0,0,0,0,0, 0,0,0,0,0,0,0,0,0,0,0,0]"
       }
     }
   }

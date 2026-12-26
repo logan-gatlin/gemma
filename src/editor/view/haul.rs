@@ -328,7 +328,7 @@ impl Editor {
         view: gpui::Size<Pixels>,
     ) {
         let library = &self.worker.library;
-        let (mut nodes, mut positions) = (vec![], serde_json::Map::new());
+        let mut nodes = serde_json::Map::new();
         let mut left = vec![];
         let wide = (haul.files.len() as f32).sqrt().ceil() as usize;
         let wide = wide.max(ABREAST);
@@ -338,19 +338,18 @@ impl Editor {
                 left.push(file);
                 continue;
             };
-            if nodes.len() % wide == 0 {
+            if nodes.len().is_multiple_of(wide) {
                 (at.x, at.y) = (px(0.), foot);
             }
             let room = self.library_layouts.get(id).map(CardLayout::footprint);
             let room = room.unwrap_or_default();
-            let name = nodes.len().to_string();
             let place = at - room.origin;
-            positions.insert(
-                name.clone(),
-                json!([f32::from(place.x), f32::from(place.y)]),
-            );
+            let place = [f32::from(place.x), f32::from(place.y)];
             let path = file.path.to_string_lossy();
-            nodes.push(json!({"id": name, "kind": kind.stem, "config": {key: path}}));
+            nodes.insert(
+                nodes.len().to_string(),
+                json!({"kind": kind.stem, "at": place, "settings": {key: path}}),
+            );
             at.x += room.size.width + px(GRID);
             foot = foot.max(at.y + room.size.height + px(GRID));
         }
@@ -361,7 +360,7 @@ impl Editor {
             } else {
                 "add files"
             };
-            let clip = json!({"graph": {"nodes": nodes}, "layout": {"positions": positions}});
+            let clip = json!({"nodes": nodes});
             match Workspace::parse(clip.to_string().as_bytes()) {
                 Ok(clip) => self.bring(name, clip, vec![], Aim::At(self.aim(aim, view))),
                 Err(error) => return self.refuse(error),

@@ -129,7 +129,7 @@ impl Editor {
         let snapshot = &self.worker.snapshot;
         let mut kinds = self.worker.library.values();
         let kind = if channel.icon.is_empty() {
-            let from = snapshot.sent(&channel.id)?;
+            let from = snapshot.sent(&channel.name)?;
             self.worker.library.get(&snapshot.node(&from.node)?.kind)
         } else {
             kinds.find(|kind| kind.stem == channel.icon)
@@ -141,7 +141,7 @@ impl Editor {
         let Some(channel) = self.worker.snapshot.graph.channel(id) else {
             return Heart::default();
         };
-        let icon = self.icon_of(channel).and_then(|icon| badge(icon, INK));
+        let icon = self.icon_of(&channel).and_then(|icon| badge(icon, INK));
         let emblem = match icon {
             Some(icon) => Emblem::Icon(icon, self.tone_of(id)),
             None => Emblem::Art(Art::Radio),
@@ -160,20 +160,24 @@ impl Editor {
         Sign {
             name: channel.name.clone(),
             icon: self.icon_of(channel).map(str::to_owned),
-            color: self.tone_of(&channel.id),
+            color: self.tone_of(&channel.name),
             lost: false,
         }
     }
 
     pub(super) fn sign(&self, id: &str, spec: &gemma::Interface) -> Option<Sign> {
         let wave = spec.wave()?;
-        let tuned = &spec.config[wave];
-        let graph = &self.worker.snapshot.graph;
-        let Some(channel) = tuned.as_str().and_then(|channel| graph.channel(channel)) else {
+        let Some(name) = spec.config[wave].as_str() else {
             return Some(Sign::choose());
         };
-        let mut sign = self.sign_of(channel);
-        if wave == TRANSMITS && channel.sender.as_deref() != Some(id) {
+        let graph = &self.worker.snapshot.graph;
+        let channel = graph.channel(name).unwrap_or_else(|| Channel {
+            name: name.to_owned(),
+            ..Channel::default()
+        });
+        let mut sign = self.sign_of(&channel);
+        let sender = graph.sender(name);
+        if sender.is_none_or(|sender| wave == TRANSMITS && sender.id != id) {
             sign.lost = true;
             sign.color = DEAD;
         }

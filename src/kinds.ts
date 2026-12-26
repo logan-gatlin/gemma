@@ -8,7 +8,6 @@ interface Written extends Partial<Pick<Def, "execute" | "connect" | "inFilm" | "
   readonly config?: Config; readonly inputs?: Config | Def["inputs"]; readonly outputs?: Config | Def["outputs"]; readonly labels?: Partial<Labels> | Def["labels"]; readonly validate?: Table<Shape | string | Rule["asks"]>;
   readonly display?: readonly unknown[] | NonNullable<Def["display"]>; downloads?(): readonly { readonly file: string; readonly size: number }[];
 }
-interface Saved { readonly members: readonly number[]; readonly next: number }
 type Side = "inputs" | "outputs";
 
 export default (api: Shared & Values) => {
@@ -118,7 +117,9 @@ export default (api: Shared & Values) => {
   function splitPorts<K extends Kind | undefined>(declarations: unknown, side: Side, read: (value: unknown, path: string) => K): Ports<K> {
     const ports: Record<string, Port & { readonly kind: K }> = Object.create(null), roles: Record<string, Role> = Object.create(null), words: Record<string, string> = Object.create(null);
     for (const [key, given] of Object.entries(record(declarations, side))) {
-      const path = side + "." + key, form = typeof given === "object" && given ? portForms[side].find(form => Object.hasOwn(given, form)) : undefined;
+      const path = side + "." + key;
+      if (key.startsWith(">")) fail(path, "the name of a port can't begin with >");
+      const form = typeof given === "object" && given ? portForms[side].find(form => Object.hasOwn(given, form)) : undefined;
       if (!form) {
         if (Array.isArray(given)) fail(path, `expected a kind or ${side.slice(0, -1)}(…)`);
         ports[key] = { kind: read(given, path) };
@@ -285,7 +286,7 @@ export default (api: Shared & Values) => {
     if (taken) fail(taken, `only a node with channel: "${taken}" has this setting, and it gets it by itself`);
     if (channel !== undefined) {
       if (!waves.includes(channel)) fail("channel", "expected \"transmits\" or \"receives\"");
-      saved[channel] = null;
+      for (const key of channel === "transmits" ? [channel, "description", "icon", "category"] : [channel]) if (!Object.hasOwn(saved, key)) saved[key] = null;
     }
     const display = layout === undefined ? null : declaration<NonNullable<Def["display"]>>(layout, "display");
     const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
@@ -463,7 +464,7 @@ export default (api: Shared & Values) => {
     return value;
   };
 
-  function resolveInputs(kind: string, overrides: Config, names: readonly string[] = [], savedGroups: Table<Saved> = {}) {
+  function resolveInputs(kind: string, overrides: Config, names: readonly string[] = [], free: readonly string[] = []) {
     const def = definitions.get(kind) ?? fail(kind, "unknown node kind");
     const [given, seen] = parted(overrides, def.view), [others, own] = parted(given, Object.keys(def.config));
     def.sees({ ...def.look, ...seen });
@@ -493,11 +494,9 @@ export default (api: Shared & Values) => {
       const path = "inputs." + key, member = memberOf(key), { kind, min = 0, stays } = port;
       if (!key.trim()) fail(path, "expected a name for the group");
       if (Object.keys(declared).some(member)) fail(path, "numbered port name is reserved");
-      const place = (name: string) => Number(name.slice(key.length)), saved = stays && Object.hasOwn(savedGroups, key) ? savedGroups[key] : null;
-      const known = saved?.members.map(id => key + id) ?? [...Array.from({ length: min }, (_, i) => key + i), ...names, ...stays ? Object.keys(others) : []].filter(member);
-      const members = saved ? known : [...new Set(known)].sort((a, b) => place(a) - place(b));
-      if (saved && (members.length < min || new Set(members).size !== members.length || saved.next > 0x100000000 || saved.members.some(id => id >= saved.next)))
-        fail(path, "invalid saved input identities");
+      const place = (name: string) => Number(name.slice(key.length)), known = new Set([...names, ...free, ...stays ? Object.keys(others) : []].filter(member));
+      for (let i = 0; known.size < min; i++) known.add(key + i);
+      const members = [...known].sort((a, b) => place(a) - place(b));
       const role = stated[key] ?? (port.value === null ? "required" : "override");
       groups[key] = { shape: kind, members, row, ...stays && { stays, min }, ...role !== "required" && { role } };
       members.forEach((name, i) => open(name, { ...port, value: begun(port.value, place(name)) }, def.rules[key], rowOf(key, i, members.length)));

@@ -1,6 +1,6 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use crate::shown::look;
-use gemma::{Engine, Graph, Values};
+use gemma::{Engine, Graph, Node, Values};
 use serde_json::{Value, json};
 
 async fn library(names: &[&str]) -> Engine {
@@ -14,29 +14,21 @@ async fn library(names: &[&str]) -> Engine {
 fn feed(g: &mut Graph, node: &str, values: &[(&str, Value)]) {
     for (port, value) in values {
         let id = format!("{node}-{port}");
-        g.nodes.push(
-            serde_json::from_value(json!({"id":id,"kind":"fixed","config":{"value":value}}))
-                .unwrap(),
-        );
-        g.connections.push(
-            serde_json::from_value(
-                json!({"from":{"node":id,"port":"value"},"to":{"node":node,"port":port}}),
-            )
-            .unwrap(),
-        );
+        let mut fixed = Node::new(&id, "fixed");
+        fixed.config.insert("value".into(), value.clone());
+        g.nodes.push(fixed);
+        g.connections.push(wire([&id, "value", node, port]));
     }
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let wires: Vec<_> = wires
+    let wires = wires
         .iter()
-        .map(|&(a, out, b, input)| {
-            json!({
-                "from": {"node":a, "port":out}, "to": {"node":b, "port":input}
-            })
-        })
-        .collect();
-    serde_json::from_value(json!({"simulation_hz":1000,"nodes":nodes,"connections":wires})).unwrap()
+        .map(|&(a, out, b, input)| wire([a, out, b, input]));
+    Graph {
+        ticks: 1000,
+        ..wired(nodes, wires)
+    }
 }
 
 #[tokio::test]
@@ -75,7 +67,7 @@ async fn unwired_locals_are_checked_and_wired_null_is_never_a_fallback() {
         .await
         .unwrap();
     let mut g = graph(
-        json!([{"id":"a","kind":"empty"},{"id":"b","kind":"gain","config":{"factor":7}}]),
+        json!({"a":{"kind":"empty"},"b":{"kind":"gain","settings":{"factor":7}}}),
         &[("a", "value", "b", "factor")],
     );
     let mut live = engine.live(&g).unwrap();
@@ -119,11 +111,10 @@ async fn local_union_accepts_more_than_the_type_of_its_default() {
 async fn wired_switch_index_uses_visible_positions_after_removal() {
     let mut engine = library(&["switch", "fixed"]).await;
     let mut g = graph(
-        json!([
-            {"id":"flag","kind":"fixed","config":{"value":true}},
-            {"id":"s","kind":"switch","config":{"index":"case1"},
-             "input_groups":{"case":{"members":[1,2],"next":3}}}
-        ]),
+        json!({
+            "flag":{"kind":"fixed","settings":{"value":true}},
+            "s":{"kind":"switch","settings":{"index":"case1"}}
+        }),
         &[("flag", "value", "s", "index")],
     );
     feed(&mut g, "s", &[("case1", json!(20)), ("case2", json!(30))]);
@@ -167,11 +158,11 @@ async fn switch_takes_true_false_and_whole_numbers_as_an_index() {
 async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
     let engine = library(&["fixed", "hold"]).await;
     let mut g = graph(
-        json!([
-            {"id":"n","kind":"fixed","config":{"value":42}},
-            {"id":"gate","kind":"fixed","config":{"value":true}},
-            {"id":"h","kind":"hold"}
-        ]),
+        json!({
+            "n":{"kind":"fixed","settings":{"value":42}},
+            "gate":{"kind":"fixed","settings":{"value":true}},
+            "h":{"kind":"hold"}
+        }),
         &[("n", "value", "h", "value"), ("gate", "value", "h", "open")],
     );
     let ids = ["h".into()];
@@ -204,9 +195,7 @@ async fn hold_follows_while_it_is_open_and_keeps_the_last_value_while_closed() {
 async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
     let engine = library(&["color"]).await;
     let g = graph(
-        json!([
-            {"id":"on","kind":"color","config":{"alpha":true,"opacity":0.6}}
-        ]),
+        json!({"on":{"kind":"color","settings":{"alpha":true,"opacity":0.6}}}),
         &[],
     );
     let mut live = engine.live(&g).unwrap();
@@ -232,7 +221,7 @@ async fn color_opacity_slider_reaches_both_stops_and_gray_keeps_its_hue() {
 async fn color_has_one_output_and_preserves_opacity_while_disabled() {
     let mut engine = library(&["color"]).await;
     let mut g = graph(
-        json!([{"id":"c","kind":"color","config":{"hue":480,"opacity":0.25}}]),
+        json!({"c":{"kind":"color","settings":{"hue":480,"opacity":0.25}}}),
         &[],
     );
     for alpha in [false, true, false, true] {

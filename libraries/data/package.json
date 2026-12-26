@@ -2,6 +2,7 @@
   "name": "@gemma/data",
   "version": "0.1.0",
   "type": "module",
+  "description": "Read and write files, and take values out of them",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Data",
-    "description": "Read and write files, and take values out of them",
+    "name": "Data",
     "groups": {
       "Files": ["folder", "load", "parse", "save"],
       "Records": ["date", "pick", "record", "table"]

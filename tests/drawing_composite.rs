@@ -1,3 +1,4 @@
+use crate::common::{cable, wired};
 use crate::{
     common::{graphics, library_node},
     patience::until,
@@ -51,16 +52,11 @@ fn ms(ms: u64) -> Duration {
 }
 
 async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
-    let end = |end: &str| {
-        let (node, port) = end.split_once('.').unwrap();
-        json!({"node": node, "port": port})
-    };
     let wires = wires.iter().map(|wire| wire.split_once(' ').unwrap());
-    let connections: Vec<_> = wires
-        .map(|(from, to)| json!({"from": end(from), "to": end(to)}))
-        .collect();
-    let whole = json!({"simulation_hz": 1000, "nodes": nodes, "connections": connections});
-    let graph: Graph = serde_json::from_value(whole).unwrap();
+    let graph = Graph {
+        ticks: 1000,
+        ..wired(nodes, wires.map(|(from, to)| cable(from, to)))
+    };
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         ("composite", library_node("composite")),
@@ -93,10 +89,12 @@ async fn an_animation_paints_only_the_pictures_in_use() {
     if !graphics() {
         return;
     }
-    let nodes = json!([
-        {"id":"front","kind":"ink"}, {"id":"back","kind":"ink","config":{"width":3}},
-        {"id":"over","kind":"composite"}, {"id":"cut","kind":"cut"}
-    ]);
+    let nodes = json!({
+        "front":{"kind":"ink"},
+        "back":{"kind":"ink","settings":{"width":3}},
+        "over":{"kind":"composite"},
+        "cut":{"kind":"cut"}
+    });
     let wires = [
         "front.image over.foreground",
         "back.image over.background",
@@ -130,9 +128,9 @@ async fn a_failed_picture_stops_a_trail_at_its_tick_and_the_next_one_starts_over
     if !graphics() {
         return;
     }
-    let nodes = json!([
-        {"id":"tally","kind":"tally","config":{"fails":3}}, {"id":"over","kind":"composite","config":{"mode":"Add"}}
-    ]);
+    let nodes = json!({
+        "tally":{"kind":"tally","settings":{"fails":3}}, "over":{"kind":"composite","settings":{"mode":"Add"}}
+    });
     let wires = ["tally.image over.foreground", "over.image over.background"];
     let mut live = run(nodes, &wires).await;
     for tick in 0..=9 {

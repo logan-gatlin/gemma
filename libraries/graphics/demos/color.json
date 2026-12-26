@@ -1,41 +1,72 @@
 {
-  "show": {
-    "node": "@wheel",
-    "inputs": {
-      "strong": {
-        "node": "list",
-        "inputs": {
-          "in0": {"node": "color", "port": "color", "config": {"hue": 0, "saturation": 0.85}},
-          "in1": {"node": "color", "port": "color", "config": {"hue": 30, "saturation": 0.85}},
-          "in2": {"node": "color", "port": "color", "config": {"hue": 60, "saturation": 0.85}},
-          "in3": {"node": "color", "port": "color", "config": {"hue": 90, "saturation": 0.85}},
-          "in4": {"node": "color", "port": "color", "config": {"hue": 120, "saturation": 0.85}},
-          "in5": {"node": "color", "port": "color", "config": {"hue": 150, "saturation": 0.85}},
-          "in6": {"node": "color", "port": "color", "config": {"hue": 180, "saturation": 0.85}},
-          "in7": {"node": "color", "port": "color", "config": {"hue": 210, "saturation": 0.85}},
-          "in8": {"node": "color", "port": "color", "config": {"hue": 240, "saturation": 0.85}},
-          "in9": {"node": "color", "port": "color", "config": {"hue": 270, "saturation": 0.85}},
-          "in10": {"node": "color", "port": "color", "config": {"hue": 300, "saturation": 0.85}},
-          "in11": {"node": "color", "port": "color", "config": {"hue": 330, "saturation": 0.85}}
-        }
-      },
-      "gentle": {
-        "node": "list",
-        "inputs": {
-          "in0": {"node": "color", "port": "color", "config": {"hue": 0, "saturation": 0.35}},
-          "in1": {"node": "color", "port": "color", "config": {"hue": 30, "saturation": 0.35}},
-          "in2": {"node": "color", "port": "color", "config": {"hue": 60, "saturation": 0.35}},
-          "in3": {"node": "color", "port": "color", "config": {"hue": 90, "saturation": 0.35}},
-          "in4": {"node": "color", "port": "color", "config": {"hue": 120, "saturation": 0.35}},
-          "in5": {"node": "color", "port": "color", "config": {"hue": 150, "saturation": 0.35}},
-          "in6": {"node": "color", "port": "color", "config": {"hue": 180, "saturation": 0.35}},
-          "in7": {"node": "color", "port": "color", "config": {"hue": 210, "saturation": 0.35}},
-          "in8": {"node": "color", "port": "color", "config": {"hue": 240, "saturation": 0.35}},
-          "in9": {"node": "color", "port": "color", "config": {"hue": 270, "saturation": 0.35}},
-          "in10": {"node": "color", "port": "color", "config": {"hue": 300, "saturation": 0.35}},
-          "in11": {"node": "color", "port": "color", "config": {"hue": 330, "saturation": 0.35}}
-        }
+  "main": "wheel",
+  "nodes": {
+    "wheel": {
+      "kind": "shader",
+      "inputs": { "gentle": "list-2.value", "strong": "list.value" },
+      "settings": {
+        "source": "name Wheel;\ninput strong: array<color>;\ninput gentle: array<color>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at) - vec2f(510, 340);\n  let count = f32(strongCount);\n  let turned = fract(atan2(p.x, -p.y) / 6.2831853 + 0.5 / count) * count;\n  let i = i32(floor(turned));\n  let r = length(p);\n  let gap = (0.5 - abs(fract(turned) - 0.5)) * 6.2831853 / count * r - 5;\n  var c = navy;\n  c = mix(c, paint(strong[i]), edge(max(abs(r - 245) - 70, -gap)));\n  c = mix(c, paint(gentle[i]), edge(max(abs(r - 120) - 45, -gap)));\n  return toLight(vec4f(c, 1));\n}\n\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "color.color",
+        "in1": "color-2.color",
+        "in2": "color-3.color",
+        "in3": "color-4.color",
+        "in4": "color-5.color",
+        "in5": "color-6.color",
+        "in6": "color-7.color",
+        "in7": "color-8.color",
+        "in8": "color-9.color",
+        "in9": "color-10.color",
+        "in10": "color-11.color",
+        "in11": "color-12.color"
+      }
+    },
+    "color": { "kind": "color", "settings": { "hue": 0, "saturation": 0.85 } },
+    "color-2": { "kind": "color", "settings": { "hue": 30, "saturation": 0.85 } },
+    "color-3": { "kind": "color", "settings": { "hue": 60, "saturation": 0.85 } },
+    "color-4": { "kind": "color", "settings": { "hue": 90, "saturation": 0.85 } },
+    "color-5": { "kind": "color", "settings": { "hue": 120, "saturation": 0.85 } },
+    "color-6": { "kind": "color", "settings": { "hue": 150, "saturation": 0.85 } },
+    "color-7": { "kind": "color", "settings": { "hue": 180, "saturation": 0.85 } },
+    "color-8": { "kind": "color", "settings": { "hue": 210, "saturation": 0.85 } },
+    "color-9": { "kind": "color", "settings": { "hue": 240, "saturation": 0.85 } },
+    "color-10": { "kind": "color", "settings": { "hue": 270, "saturation": 0.85 } },
+    "color-11": { "kind": "color", "settings": { "hue": 300, "saturation": 0.85 } },
+    "color-12": { "kind": "color", "settings": { "hue": 330, "saturation": 0.85 } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "color-13.color",
+        "in1": "color-14.color",
+        "in2": "color-15.color",
+        "in3": "color-16.color",
+        "in4": "color-17.color",
+        "in5": "color-18.color",
+        "in6": "color-19.color",
+        "in7": "color-20.color",
+        "in8": "color-21.color",
+        "in9": "color-22.color",
+        "in10": "color-23.color",
+        "in11": "color-24.color"
+      }
+    },
+    "color-13": { "kind": "color", "settings": { "hue": 0, "saturation": 0.35 } },
+    "color-14": { "kind": "color", "settings": { "hue": 30, "saturation": 0.35 } },
+    "color-15": { "kind": "color", "settings": { "hue": 60, "saturation": 0.35 } },
+    "color-16": { "kind": "color", "settings": { "hue": 90, "saturation": 0.35 } },
+    "color-17": { "kind": "color", "settings": { "hue": 120, "saturation": 0.35 } },
+    "color-18": { "kind": "color", "settings": { "hue": 150, "saturation": 0.35 } },
+    "color-19": { "kind": "color", "settings": { "hue": 180, "saturation": 0.35 } },
+    "color-20": { "kind": "color", "settings": { "hue": 210, "saturation": 0.35 } },
+    "color-21": { "kind": "color", "settings": { "hue": 240, "saturation": 0.35 } },
+    "color-22": { "kind": "color", "settings": { "hue": 270, "saturation": 0.35 } },
+    "color-23": { "kind": "color", "settings": { "hue": 300, "saturation": 0.35 } },
+    "color-24": { "kind": "color", "settings": { "hue": 330, "saturation": 0.35 } }
   }
 }

@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use crate::hand::Hand;
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
@@ -865,14 +865,16 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
         engine.register(kind, source).await.unwrap();
     }
     let graph = |config: Value, wires: &[(&str, &str)]| -> Graph {
-        let wires = wires.iter().enumerate().map(|(i, (node, port))| {
-            json!({"from":{"node":node,"port":port},"to":{"node":"cel","port":format!("drawing{i}")}})
+        let wires = wires
+            .iter()
+            .enumerate()
+            .map(|(i, (node, port))| wire([node, port, "cel", &format!("drawing{i}")]));
+        let nodes = json!({
+            "back":{"kind":"back"},
+            "front":{"kind":"front"},
+            "cel":{"kind":"cel","settings":config}
         });
-        serde_json::from_value(json!({
-            "nodes":[{"id":"back","kind":"back"},{"id":"front","kind":"front"},{"id":"cel","kind":"cel","config":config}],
-            "connections":wires.collect::<Vec<_>>()
-        }))
-        .unwrap()
+        wired(nodes, wires)
     };
     let size = json!({"size":[100, 80]});
     let both = [("back", "drawing"), ("front", "none"), ("front", "drawing")];
@@ -981,7 +983,7 @@ const STILL: [f64; 2] = [0., 0.];
 
 #[tokio::test]
 async fn quick_presses_on_the_scale_of_a_board_all_count() {
-    let graph = json!({"nodes":[{"id":"n","kind":"shape"}]});
+    let graph = json!({"nodes":{"n":{"kind":"shape"}}});
     let mut hand = Board::new(&["shape"], graph, STILL).await;
     let press = |by: i32| {
         let data = json!({"binding":"square","values":[100, 200, 500],"by":by,"from":100});
@@ -994,7 +996,7 @@ async fn quick_presses_on_the_scale_of_a_board_all_count() {
 
 #[tokio::test]
 async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
-    let graph = json!({"nodes":[{"id":"n","kind":"shape"}]});
+    let graph = json!({"nodes":{"n":{"kind":"shape"}}});
     let mut hand = Board::new(&["shape"], graph, STILL).await;
     assert_eq!(hand.pull("move", STILL, STILL), json!({}));
     let moved = hand.pull("move", STILL, [102., 48.]);
@@ -1023,15 +1025,18 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     hand.pull("last", STILL, [0., 7.7]);
     assert_eq!(ends(&hand), json!([[-200, -150], [200, 160]]));
 
-    let wire = |port: &str, from: &str| json!({"from":{"node":"k","port":from},"to":{"node":"n","port":port}});
-    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"fixed","config":{"value":600}}],
-        "connections":[wire("width", "value")]});
+    let graph = json!({"nodes":{
+        "n":{"kind":"shape","inputs":{"width":"k.value"},"settings":line},
+        "k":{"kind":"fixed","settings":{"value":600}}
+    }});
     let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
     hand.pull("last", STILL, [80., 40.]);
     assert_eq!(ends(&hand), json!([[-300, -150], [300, 190]]));
 
-    let graph = json!({"nodes":[{"id":"n","kind":"shape","config":line},{"id":"k","kind":"fixed","config":{"value":[10,10],"shape":pair(None)}}],
-        "connections":[wire("position", "value")]});
+    let graph = json!({"nodes":{
+        "n":{"kind":"shape","inputs":{"position":"k.value"},"settings":line},
+        "k":{"kind":"fixed","settings":{"value":[10,10],"shape":pair(None)}}
+    }});
     let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
     hand.pull("last", STILL, [40., 0.]);
@@ -1040,7 +1045,7 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
 
 #[tokio::test]
 async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
-    let graph = json!({"nodes":[{"id":"n","kind":"path"}]});
+    let graph = json!({"nodes":{"n":{"kind":"path"}}});
     let mut hand = Board::new(&["path"], graph, [154., 99.]).await;
     let start = json!([[-300, -100], [-100, 100], [100, -100], [300, 100]]);
     let knot = |hand: &Board, i: usize| -> [f64; 6] {
@@ -1152,11 +1157,14 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
 #[tokio::test]
 async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
     let points = json!([[-400, 0], [0, 200], [400, 0]]);
-    let graph = json!({
-        "nodes":[{"id":"n","kind":"path","config":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}},
-            {"id":"list","kind":"fixed","config":{"value":points,"shape":pair(Some(3))}}],
-        "connections":[{"from":{"node":"list","port":"value"},"to":{"node":"n","port":"points"}}],
-    });
+    let graph = json!({"nodes":{
+        "n":{
+            "kind":"path",
+            "inputs":{"points":"list.value"},
+            "settings":{"bends":["Auto","Free"],"handles":[null,[-80,0,0,120]],"selected":3}
+        },
+        "list":{"kind":"fixed","settings":{"value":points,"shape":pair(Some(3))}}
+    }});
     let mut hand = Board::new(&["path", "fixed"], graph, [154., 99.]).await;
     let knots = hand.output("path")["contours"][0]["knots"].clone();
     assert_eq!(knots.as_array().unwrap().len(), 3);
@@ -1175,13 +1183,13 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
 
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
-    let wire = |from: &str, port: &str, to: &str| json!({"from":{"node":from,"port":port},"to":{"node":"n","port":to}});
-    let color = |id: &str, color: [u8; 3]| json!({"id":id,"kind":"tint","config":{"color":color}});
-    let graph = json!({
-        "nodes":[{"id":"n","kind":"paint"},{"id":"s","kind":"outline"},
-            color("red", [1, 0, 0]), color("green", [0, 1, 0]), color("blue", [0, 0, 1])],
-        "connections":[wire("s", "path", "path"), wire("red", "color", "fill0"), wire("green", "color", "fill1"), wire("blue", "color", "fill2")]
-    });
+    let graph = json!({"nodes":{
+        "n":{"kind":"paint","inputs":{"path":"s.path","fill0":"red.color","fill1":"green.color","fill2":"blue.color"}},
+        "s":{"kind":"outline"},
+        "red":{"kind":"tint","settings":{"color":[1, 0, 0]}},
+        "green":{"kind":"tint","settings":{"color":[0, 1, 0]}},
+        "blue":{"kind":"tint","settings":{"color":[0, 0, 1]}}
+    }});
     let kinds = ["paint", "outline", "tint"];
     let sheet = [132., 77.];
     let mut hand = Board::new(&kinds, graph.clone(), sheet).await;
@@ -1224,11 +1232,11 @@ async fn a_gradient_is_set_on_the_picture() {
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
-    flat["connections"].as_array_mut().unwrap().truncate(2);
+    flat["nodes"]["n"]["inputs"] = json!({"path":"s.path","fill0":"red.color"});
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
     assert_eq!(grade(&mut hand, 0, [-100., 75.]), json!({}));
-    flat["nodes"][1]["config"] = json!({"open":true});
+    flat["nodes"]["s"]["settings"] = json!({"open":true});
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);
     let stroke = &hand.output("drawing")["layers"][0]["stroke"];
@@ -1256,16 +1264,16 @@ fn project() -> (tempfile::TempDir, Engine) {
 #[test]
 fn custom_nodes_can_construct_measure_and_render_drawings() {
     let (_folder, mut engine) = project();
-    let mut nodes = vec![];
+    let mut nodes = json!({});
     for (kind, source) in [
         ("wave", include_str!("fixtures/wave.js")),
         ("ruler", include_str!("fixtures/ruler.js")),
         ("moon", include_str!("fixtures/moon.js")),
     ] {
         engine.register_at(kind, source, None).unwrap();
-        nodes.push(json!({"id":kind,"kind":kind}));
+        nodes[kind]["kind"] = kind.into();
     }
-    let graph: Graph = serde_json::from_value(json!({"nodes":nodes})).unwrap();
+    let graph = wired(nodes, []);
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["wave".into(), "ruler".into(), "moon".into()])
         .unwrap();
@@ -1301,7 +1309,7 @@ fn a_node_of_another_library_shows_a_path_on_the_board() {
             },
         };"##;
     engine.register_at("disc", source, None).unwrap();
-    let graph = json!({"nodes":[{"id":"disc","kind":"disc"}]});
+    let graph = json!({"nodes":{"disc":{"kind":"disc"}}});
     let mut live = engine
         .live(&serde_json::from_value(graph).unwrap())
         .unwrap();

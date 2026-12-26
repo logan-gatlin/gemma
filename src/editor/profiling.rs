@@ -51,7 +51,7 @@ impl Editor {
         });
         State {
             running: worker.status.runs(),
-            simulation_hz: worker.snapshot.graph.simulation_hz,
+            ticks: worker.snapshot.graph.ticks,
             rate: worker.status.rate,
             fault: worker.status.fault.clone(),
             nodes: nodes.collect(),

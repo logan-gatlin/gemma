@@ -1,91 +1,137 @@
 {
-  "parts": {
-    "bits": {
-      "node": "particles",
-      "port": "places",
-      "config": {"rate": 26, "duration": 3, "velocity": [0, -420, 0], "spread": 0, "variation": 0.35, "seed": 1},
+  "main": "over",
+  "film": { "from": 2.6 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "render": {
+      "kind": "render",
       "inputs": {
-        "places": {
-          "node": "distribute",
-          "port": "places",
-          "config": {"layout": "Line", "count": 12, "spacing": [95, 95], "position": [-120, 400, 0], "rotation": 0, "turn": "Upright"}
-        },
-        "force0": {"node": "@Wind", "port": "force", "config": {"velocity": [560, -40, 0], "grip": 1.3}}
+        "camera": "camera.camera",
+        "light0": "list-2.value",
+        "object0": "list.value",
+        "surfaceShader": "surface-shader.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "object.object", "in1": "object-2.object" }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "trail.lines", "material": "material.material" }
+    },
+    "trail": {
+      "kind": "trail",
+      "inputs": { "points": "bits.places" },
+      "settings": { "duration": 0.55, "thickness": 12 }
+    },
+    "bits": {
+      "kind": "particles",
+      "inputs": { "force0": "wind.force", "places": "distribute.places" },
+      "settings": {
+        "rate": 26,
+        "duration": 3,
+        "velocity": [0, -420, 0],
+        "spread": 0,
+        "variation": 0.35,
+        "seed": 1
+      }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": {
+        "layout": "Line",
+        "count": 12,
+        "spacing": [95, 95],
+        "position": [-120, 400, 0],
+        "rotation": 0,
+        "turn": "Upright"
+      }
+    },
+    "wind": {
+      "kind": "force",
+      "settings": {
+        "source": "name Wind;\ninput velocity: vec3f = 100, 0, 0, \"How fast and which way the wind blows.\";\ninput grip: f32 = 1, 0 to 10, \"How quickly they take on the speed of the wind.\";\n\nfn push(p: Particle) -> vec3f {\n  return grip * (velocity - p.velocity);\n}",
+        "velocity": [560, -40, 0],
+        "grip": 1.3
+      }
+    },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "object-2": {
+      "kind": "object",
+      "inputs": { "geometry": "instance.copies", "material": "material-2.material" }
+    },
+    "instance": {
+      "kind": "instance",
+      "inputs": { "original": "mesh.mesh", "places": "pose.items" }
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 16 }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "bits.places" },
+      "settings": { "move": [0, 0, 60] }
+    },
+    "material-2": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.0,
+        "rotation": -35,
+        "tilt": 48,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+    },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
       }
     }
-  },
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.565, 0.718, 0.878]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
-            "inputs": {
-              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
-            }
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "trail",
-                    "port": "lines",
-                    "config": {"duration": 0.55, "thickness": 12},
-                    "inputs": {"points": {"node": "@bits"}}
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "instance",
-                    "port": "copies",
-                    "inputs": {
-                      "original": {
-                        "node": "mesh",
-                        "port": "mesh",
-                        "config": {"shape": "Sphere", "width": 34, "height": 34, "depth": 34, "divisions": 16}
-                      },
-                      "places": {"node": "pose", "port": "items", "config": {"move": [0, 0, 60]}, "inputs": {"items": {"node": "@bits"}}}
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [0.247, 0.447, 0.706]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          },
-          "surfaceShader": {
-            "node": "surface-shader",
-            "port": "surfaceShader",
-            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-          }
-        }
-      }
-    }
-  },
-  "from": 2.6
+  }
 }

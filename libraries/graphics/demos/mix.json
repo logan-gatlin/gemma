@@ -1,10 +1,39 @@
 {
-  "show": {
-    "node": "@drops",
-    "inputs": {
-      "one": [1, 0.773, 0.18],
-      "two": [0.247, 0.447, 0.706],
-      "mixed": {"node": "mix", "port": "mixed", "inputs": {"color0": [1, 0.773, 0.18], "color1": [0.247, 0.447, 0.706]}}
+  "main": "drops",
+  "nodes": {
+    "drops": {
+      "kind": "shader",
+      "inputs": { "mixed": "mix.mixed", "one": "one.color", "two": "two.color" },
+      "settings": {
+        "source": "name Drops;\ninput one: color;\ninput two: color;\ninput mixed: color;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = cream;\n  let a = ball(p, vec2f(355, 340), 270);\n  let b = ball(p, vec2f(665, 340), 270);\n  c = over(c, paint(one), a);\n  c = over(c, paint(two), b);\n  c = over(c, paint(mixed), max(a, b));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "one": {
+      "kind": "color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "two": {
+      "kind": "color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "mix": { "kind": "mix", "inputs": { "color0": "color.color", "color1": "color-2.color" } },
+    "color": {
+      "kind": "color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-2": {
+      "kind": "color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
     }
   }
 }

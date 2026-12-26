@@ -49,7 +49,7 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
             None,
         )
         .unwrap();
-    let plan = graph(json!({"nodes":[{"id":"dev","kind":"device"}]}));
+    let plan = graph(json!({"nodes":{"dev":{"kind":"device"}}}));
     let mut offline = engine.compile(&plan).unwrap();
     assert_eq!(
         offline.run_at(Duration::from_secs(3)).unwrap()["dev"]["n"],
@@ -134,14 +134,13 @@ fn async_writes_stay_in_order() {
         .unwrap();
     let mut live = engine
         .live(&graph(json!({
-            "simulation_hz":1000,
-            "nodes":[{"id":"reader","kind":"reader"},{"id":"second","kind":"reader"},
-                     {"id":"calc","kind":"combine"},{"id":"writer","kind":"writer"}],
-            "connections":[
-             {"from":{"node":"reader","port":"n"},"to":{"node":"calc","port":"a"}},
-             {"from":{"node":"second","port":"n"},"to":{"node":"calc","port":"b"}},
-             {"from":{"node":"calc","port":"total"},"to":{"node":"writer","port":"n"}}
-            ]
+            "ticks":1000,
+            "nodes":{
+                "reader":{"kind":"reader"},
+                "second":{"kind":"reader"},
+                "calc":{"kind":"combine","inputs":{"a":"reader.n","b":"second.n"}},
+                "writer":{"kind":"writer","inputs":{"n":"calc.total"}}
+            }
         })))
         .unwrap();
     let file = dir.path().join("writes");
@@ -173,7 +172,7 @@ fn stale_results_are_ignored_and_bad_outputs_are_reported_on_the_device() {
           emit({n:config.mode===2?"wrong":1});
         }};
     "#,None).unwrap();
-    let mut plan = graph(json!({"nodes":[{"id":"s","kind":"sensor"}]}));
+    let mut plan = graph(json!({"nodes":{"s":{"kind":"sensor"}}}));
     let mut live = engine.live(&plan).unwrap();
     live.advance_to(Duration::ZERO, 1).unwrap();
     plan.nodes[0].config.insert("mode".into(), 2.into());
@@ -208,7 +207,7 @@ fn cancelling_a_draft_leaves_the_live_process_and_connection_intact() {
             None,
         )
         .unwrap();
-    let plan = graph(json!({"nodes":[{"id":"dev","kind":"device"}]}));
+    let plan = graph(json!({"nodes":{"dev":{"kind":"device"}}}));
     let mut live = engine.live(&plan).unwrap();
     drive(&mut live, |live| {
         look(live, &["dev".into()], None)
@@ -270,7 +269,7 @@ fn a_tick_takes_the_newest_value_and_misses_no_press() {
         .unwrap();
     let mut live = engine
         .live(&graph(
-            json!({"simulation_hz":1000,"nodes":[{"id":"s","kind":"source"}]}),
+            json!({"ticks":1000,"nodes":{"s":{"kind":"source"}}}),
         ))
         .unwrap();
     let mut read = |tick: u64| {
@@ -310,7 +309,7 @@ fn only_a_setting_that_connect_reads_opens_the_device_again() {
             None,
         )
         .unwrap();
-    let mut plan = graph(json!({"nodes":[{"id":"d","kind":"device"}]}));
+    let mut plan = graph(json!({"nodes":{"d":{"kind":"device"}}}));
     let mut live = engine.live(&plan).unwrap();
     let mut tick = 0;
     let mut turn = |live: &mut LiveGraph| {
@@ -364,7 +363,7 @@ fn a_watched_control_wakes_the_node_and_the_newest_of_hand_and_face_counts() {
             None,
         )
         .unwrap();
-    let mut plan = graph(json!({"nodes":[{"id":"k","kind":"knob"}]}));
+    let mut plan = graph(json!({"nodes":{"k":{"kind":"knob"}}}));
     let mut offline = engine.compile(&plan).unwrap();
     let still = offline.run_at(Duration::from_secs(1)).unwrap();
     assert_eq!(still["k"]["n"], json!(0.25));
@@ -463,7 +462,7 @@ fn a_connected_node_can_change_what_it_watches_and_say_what_is_wrong() {
             None,
         )
         .unwrap();
-    let mut plan = graph(json!({"nodes":[{"id":"s","kind":"sender"}]}));
+    let mut plan = graph(json!({"nodes":{"s":{"kind":"sender"}}}));
     let mut live = engine.live(&plan).unwrap();
     let mut at = 0;
     let mut follow = |live: &mut LiveGraph, from: &str| {
@@ -535,14 +534,13 @@ fn an_export_refuses_only_the_live_input_it_needs() {
         ("dial", "USB", false, Ok(7.)),
         ("dial", "USB", true, Err("ear: Live input cannot be saved.")),
     ] {
-        let plan = graph(json!({"nodes":[
-            {"id":"knob","kind":"knob","config":{"device":device}},
-            {"id":"dial","kind":"dial","config":{"device":device}},
-            {"id":"ear","kind":"ear"},{"id":"speaker","kind":"speaker"},{"id":"face","kind":"face"},
-        ],"connections":[
-            {"from":{"node":source,"port":"n"},"to":{"node":"face","port":"n"}},
-            {"from":{"node":"ear","port":"s"},"to":{"node":"speaker","port":"s"}},
-        ]}));
+        let plan = graph(json!({"nodes":{
+            "knob":{"kind":"knob","settings":{"device":device}},
+            "dial":{"kind":"dial","settings":{"device":device}},
+            "ear":{"kind":"ear"},
+            "speaker":{"kind":"speaker","inputs":{"s":"ear.s"}},
+            "face":{"kind":"face","inputs":{"n":format!("{source}.n")}}
+        }}));
         let shown = serde_json::from_value(json!({"dial":{"n":7}})).unwrap();
         let mut film = engine.compile(&plan).unwrap();
         let from = Endpoint {

@@ -1,1 +1,22 @@
-{"show": {"node": "@Polar", "port": "image", "config": {"seam": 0, "zoom": 1.35}, "inputs": {"image": {"node": "@strip"}}}}
+{
+  "main": "polar",
+  "nodes": {
+    "polar": {
+      "kind": "shader",
+      "inputs": { "image": "strip.image" },
+      "settings": {
+        "source": "name Polar;\ninput image: texture, \"The texture to bend into a ring.\";\ninput unwrap: bool = false, \"Unrolls a ring into a strip instead.\";\ninput rotation: f32 = 0, -180 to 180 °, \"How far the ring is turned, in degrees.\";\ninput zoom: f32 = 1, 0.1 to 4, \"How large the ring is, where 1 is unchanged.\";\ninput seam: f32 = 0.15, 0 to 0.5 %, \"How far the two ends of the strip blend into each other, from 0 to 0.5.\";\ninput center: vec2f, \"Where the middle of the ring lies.\";\n\nfn draw(at: vec2f) -> vec4f {\n  if (unwrap) {\n    let a = 6.2831853 * (at.x / size.x - 0.25) - radians(rotation);\n    let far = 0.5 * size.y * (1 - at.y / size.y) / max(zoom, 0.01);\n    return look(image, toPixel(center + far * vec2f(cos(a), sin(a))));\n  }\n  let p = (fromMiddle(at) - center) / max(zoom, 0.01);\n  let place = fract(atan2(p.x, p.y) / 6.2831853 + 0.5 - rotation / 360);\n  let high = 1 - 2 * length(p) / size.y;\n  let c = look(image, vec2f(place, max(high, 0)) * size);\n  let other = look(image, vec2f(1 - place, max(high, 0)) * size);\n  return mix(c, other, 0.5 * (1 - smoothstep(0, max(seam, 1e-4), min(place, 1 - place))));\n}",
+        "seam": 0,
+        "zoom": 1.35
+      }
+    },
+    "strip": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Strip;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(deep, navy, 0);\n  let i = floor(p.x / 85);\n  let k = i32(i) % 4;\n  let q = vec2f(p.x - (i + 0.5) * 85, p.y);\n  let ground = 470.0;\n  if (k == 1) {\n    c = over(c, cream, box(q, vec2f(-28, 330), vec2f(28, 500), 0));\n    c = over(c, coral, wedge(q, vec2f(0, 260), vec2f(40, 334), vec2f(-40, 334)));\n    c = over(c, navy, box(q, vec2f(-10, 380), vec2f(10, 420), 0));\n  } else if (k == 3) {\n    c = over(c, yellow, box(q, vec2f(-24, 270), vec2f(24, 500), 0));\n    c = over(c, navy, min(box(q, vec2f(-9, 300), vec2f(9, 330), 0), box(q, vec2f(-9, 370), vec2f(9, 400), 0)));\n  } else {\n    c = over(c, pale, box(q, vec2f(-5, 360), vec2f(5, 500), 0));\n    c = over(c, pale, length((q - vec2f(0, 330)) / vec2f(0.55, 1.2)) - 48);\n  }\n  for (var n = 0; n < 6; n++) { c = over(c, white, length((p - vec2f(90 + 170 * f32(n), 60 + 60 * f32(n % 3))) / vec2f(0.4, 1)) - 9); }\n  c = over(c, coral, ground - p.y);\n  c = over(c, yellow, ground + 60 - p.y);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    }
+  }
+}

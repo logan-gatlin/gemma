@@ -1,101 +1,129 @@
 {
-  "graph": {
-    "nodes": [
-      {"id": "clock-2", "kind": "@gemma/motion#clock"},
-      {"id": "math-3", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "trig-4", "kind": "@gemma/math#trig"},
-      {"id": "math-5", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "clock-7", "kind": "@gemma/motion#clock"},
-      {"id": "math-8", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "trig-9", "kind": "@gemma/math#trig"},
-      {"id": "math-10", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "number-11", "kind": "@gemma/basics#number", "config": {"value": 120}},
-      {"id": "number-12", "kind": "@gemma/basics#number", "config": {"value": 0.5}},
-      {"id": "number-13", "kind": "@gemma/basics#number", "config": {"value": 3}},
-      {"id": "math-14", "kind": "@gemma/math#math", "config": {"op": "Add"}},
-      {"id": "clock-16", "kind": "@gemma/motion#clock"},
-      {"id": "math-17", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "trig-18", "kind": "@gemma/math#trig"},
-      {"id": "math-19", "kind": "@gemma/math#math", "config": {"op": "Multiply"}},
-      {"id": "mix-20", "kind": "@gemma/math#math", "config": {"op": "Add"}},
-      {"id": "text-21", "kind": "@gemma/basics#text", "config": {"text": "A note inside"}},
-      {"id": "clock-23", "kind": "@gemma/motion#clock"}
-    ],
-    "groups": [
-      {"id": "group-1", "name": "Wobble", "members": ["clock-2", "math-3", "trig-4", "math-5"], "inputs": ["speed", "size"], "outputs": ["value"]},
-      {"id": "group-6", "name": "Wobble", "members": ["clock-7", "math-8", "trig-9", "math-10"], "inputs": ["speed", "size"], "outputs": ["value"]},
-      {"id": "group-15", "name": "Wobble inside", "members": ["clock-16", "math-17", "trig-18", "math-19"], "inputs": ["speed", "size"], "outputs": ["value"]},
-      {"id": "group-22", "name": "The gears of the big clock on the tower", "members": ["group-15", "mix-20", "text-21"], "inputs": ["speed of the first wheel", "size", "how far the second wheel turns in one step", "b"], "outputs": ["the wheel that turns around the first one", "sum"]},
-      {"id": "group-24", "name": "Group", "members": []}
-    ],
-    "connections": [
-      {"from": {"node": "clock-2", "port": "elapsed"}, "to": {"node": "math-3", "port": "a"}},
-      {"from": {"node": "group-1/in", "port": "speed"}, "to": {"node": "math-3", "port": "b"}},
-      {"from": {"node": "math-3", "port": "result"}, "to": {"node": "trig-4", "port": "angle"}},
-      {"from": {"node": "trig-4", "port": "result"}, "to": {"node": "math-5", "port": "a"}},
-      {"from": {"node": "group-1/in", "port": "size"}, "to": {"node": "math-5", "port": "b"}},
-      {"from": {"node": "math-5", "port": "result"}, "to": {"node": "group-1/out", "port": "value"}},
-      {"from": {"node": "clock-7", "port": "elapsed"}, "to": {"node": "math-8", "port": "a"}},
-      {"from": {"node": "group-6/in", "port": "speed"}, "to": {"node": "math-8", "port": "b"}},
-      {"from": {"node": "math-8", "port": "result"}, "to": {"node": "trig-9", "port": "angle"}},
-      {"from": {"node": "trig-9", "port": "result"}, "to": {"node": "math-10", "port": "a"}},
-      {"from": {"node": "group-6/in", "port": "size"}, "to": {"node": "math-10", "port": "b"}},
-      {"from": {"node": "math-10", "port": "result"}, "to": {"node": "group-6/out", "port": "value"}},
-      {"from": {"node": "number-11", "port": "value"}, "to": {"node": "group-6", "port": "speed"}},
-      {"from": {"node": "number-12", "port": "value"}, "to": {"node": "group-6", "port": "size"}},
-      {"from": {"node": "group-6", "port": "value"}, "to": {"node": "math-14", "port": "a"}},
-      {"from": {"node": "clock-16", "port": "elapsed"}, "to": {"node": "math-17", "port": "a"}},
-      {"from": {"node": "group-15/in", "port": "speed"}, "to": {"node": "math-17", "port": "b"}},
-      {"from": {"node": "math-17", "port": "result"}, "to": {"node": "trig-18", "port": "angle"}},
-      {"from": {"node": "trig-18", "port": "result"}, "to": {"node": "math-19", "port": "a"}},
-      {"from": {"node": "group-15/in", "port": "size"}, "to": {"node": "math-19", "port": "b"}},
-      {"from": {"node": "math-19", "port": "result"}, "to": {"node": "group-15/out", "port": "value"}},
-      {"from": {"node": "group-22/in", "port": "speed of the first wheel"}, "to": {"node": "group-15", "port": "speed"}},
-      {"from": {"node": "group-22/in", "port": "size"}, "to": {"node": "group-15", "port": "size"}},
-      {"from": {"node": "group-22/in", "port": "how far the second wheel turns in one step"}, "to": {"node": "mix-20", "port": "a"}},
-      {"from": {"node": "group-22/in", "port": "b"}, "to": {"node": "mix-20", "port": "b"}},
-      {"from": {"node": "group-15", "port": "value"}, "to": {"node": "group-22/out", "port": "the wheel that turns around the first one"}},
-      {"from": {"node": "mix-20", "port": "result"}, "to": {"node": "group-22/out", "port": "sum"}},
-      {"from": {"node": "clock-23", "port": "elapsed"}, "to": {"node": "group-22", "port": "speed of the first wheel"}},
-      {"from": {"node": "number-13", "port": "value"}, "to": {"node": "group-22", "port": "size"}}
-    ]
-  },
-  "layout": {
-    "positions": {
-      "clock-2": [0, 0],
-      "math-3": [418, 88],
-      "trig-4": [836, 0],
-      "math-5": [1254, 154],
-      "clock-7": [0, 0],
-      "math-8": [418, 88],
-      "trig-9": [836, 0],
-      "math-10": [1254, 154],
-      "number-11": [-704, 660],
-      "number-12": [-704, 880],
-      "number-13": [-1100, 660],
-      "math-14": [704, 660],
-      "clock-16": [0, 0],
-      "math-17": [418, 88],
-      "trig-18": [836, 0],
-      "math-19": [1254, 154],
-      "mix-20": [440, 440],
-      "text-21": [880, 220],
-      "clock-23": [-704, 1320],
-      "group-1": [0, 0],
-      "group-1/in": [-352, 352],
-      "group-1/out": [1672, 286],
-      "group-6": [0, 660],
-      "group-6/in": [-352, 352],
-      "group-6/out": [1672, 286],
-      "group-15": [440, 0],
-      "group-15/in": [-352, 352],
-      "group-15/out": [1672, 286],
-      "group-22": [0, 1320],
-      "group-22/in": [-22, 220],
-      "group-22/out": [1342, 220],
-      "group-24": [0, 2200],
-      "group-24/in": [-352, 0],
-      "group-24/out": [352, 0]
+  "nodes": {
+    "number-11": { "kind": "@gemma/basics#number", "at": [-704, 660], "settings": { "value": 120 } },
+    "number-12": { "kind": "@gemma/basics#number", "at": [-704, 880], "settings": { "value": 0.5 } },
+    "number-13": { "kind": "@gemma/basics#number", "at": [-1100, 660], "settings": { "value": 3 } },
+    "math-14": {
+      "kind": "@gemma/math#math",
+      "at": [704, 660],
+      "inputs": { "a": "group-6.value" },
+      "settings": { "op": "Add" }
+    },
+    "clock-23": { "kind": "@gemma/motion#clock", "at": [-704, 1320] },
+    "group-1": {
+      "name": "Wobble",
+      "at": [0, 0],
+      "inputs": { "speed": null, "size": null },
+      "outputs": { "value": "math-5.result" },
+      "ends": [[-352, 352], [1672, 286]],
+      "nodes": {
+        "clock-2": { "kind": "@gemma/motion#clock", "at": [0, 0] },
+        "math-3": {
+          "kind": "@gemma/math#math",
+          "at": [418, 88],
+          "inputs": { "a": "clock-2.elapsed", "b": "in.speed" },
+          "settings": { "op": "Multiply" }
+        },
+        "trig-4": {
+          "kind": "@gemma/math#trig",
+          "at": [836, 0],
+          "inputs": { "angle": "math-3.result" }
+        },
+        "math-5": {
+          "kind": "@gemma/math#math",
+          "at": [1254, 154],
+          "inputs": { "a": "trig-4.result", "b": "in.size" },
+          "settings": { "op": "Multiply" }
+        }
+      }
+    },
+    "group-6": {
+      "name": "Wobble",
+      "at": [0, 660],
+      "inputs": { "speed": "number-11.value", "size": "number-12.value" },
+      "outputs": { "value": "math-10.result" },
+      "ends": [[-352, -308], [1672, -374]],
+      "nodes": {
+        "clock-7": { "kind": "@gemma/motion#clock", "at": [0, -660] },
+        "math-8": {
+          "kind": "@gemma/math#math",
+          "at": [418, -572],
+          "inputs": { "a": "clock-7.elapsed", "b": "in.speed" },
+          "settings": { "op": "Multiply" }
+        },
+        "trig-9": {
+          "kind": "@gemma/math#trig",
+          "at": [836, -660],
+          "inputs": { "angle": "math-8.result" }
+        },
+        "math-10": {
+          "kind": "@gemma/math#math",
+          "at": [1254, -506],
+          "inputs": { "a": "trig-9.result", "b": "in.size" },
+          "settings": { "op": "Multiply" }
+        }
+      }
+    },
+    "group-22": {
+      "name": "The gears of the big clock on the tower",
+      "at": [0, 1320],
+      "inputs": {
+        "speed of the first wheel": "clock-23.elapsed",
+        "size": "number-13.value",
+        "how far the second wheel turns in one step": null,
+        "b": null
+      },
+      "outputs": {
+        "the wheel that turns around the first one": "group-15.value",
+        "sum": "mix-20.result"
+      },
+      "ends": [[-22, -1100], [1342, -1100]],
+      "nodes": {
+        "mix-20": {
+          "kind": "@gemma/math#math",
+          "at": [440, -880],
+          "inputs": { "a": "in.how far the second wheel turns in one step", "b": "in.b" },
+          "settings": { "op": "Add" }
+        },
+        "text-21": {
+          "kind": "@gemma/basics#text",
+          "at": [880, -1100],
+          "settings": { "text": "A note inside" }
+        },
+        "group-15": {
+          "name": "Wobble inside",
+          "at": [440, -1320],
+          "inputs": { "speed": "in.speed of the first wheel", "size": "in.size" },
+          "outputs": { "value": "math-19.result" },
+          "ends": [[-792, 352], [1232, 286]],
+          "nodes": {
+            "clock-16": { "kind": "@gemma/motion#clock", "at": [-440, 0] },
+            "math-17": {
+              "kind": "@gemma/math#math",
+              "at": [-22, 88],
+              "inputs": { "a": "clock-16.elapsed", "b": "in.speed" },
+              "settings": { "op": "Multiply" }
+            },
+            "trig-18": {
+              "kind": "@gemma/math#trig",
+              "at": [396, 0],
+              "inputs": { "angle": "math-17.result" }
+            },
+            "math-19": {
+              "kind": "@gemma/math#math",
+              "at": [814, 154],
+              "inputs": { "a": "trig-18.result", "b": "in.size" },
+              "settings": { "op": "Multiply" }
+            }
+          }
+        }
+      }
+    },
+    "group-24": {
+      "name": "Group",
+      "at": [0, 2200],
+      "ends": [[-352, -2200], [352, -2200]],
+      "nodes": {}
     }
   }
 }

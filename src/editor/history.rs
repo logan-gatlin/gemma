@@ -6,7 +6,7 @@ use super::{
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, Values};
+use gemma::{Graph, Interfaces, Node, NodeGroup, Values, same_value};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -64,17 +64,17 @@ fn share<T: PartialEq + Clone>(old: Option<&Arc<T>>, new: &T) -> Arc<T> {
 
 #[derive(Clone)]
 pub struct Parts {
-    simulation_hz: u32,
+    ticks: u32,
     nodes: Vec<Arc<Node>>,
     looks: HashMap<String, Values>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
-    channels: Arc<Vec<Channel>>,
+    brought: Arc<BTreeMap<String, String>>,
 }
 
 fn same_settings(old: &Values, new: &Values, view: &[String]) -> bool {
     let count = |all: &Values| all.keys().filter(|key| !view.contains(key)).count();
-    let same = |(key, value)| view.contains(key) || old.get(key) == Some(value);
+    let same = |(key, value)| view.contains(key) || same_value(old.get(key), Some(value));
     std::ptr::eq(old, new) || count(old) == count(new) && new.iter().all(same)
 }
 
@@ -82,10 +82,9 @@ fn only_looks(old: &Snapshot, new: &Snapshot, library: &Library) -> bool {
     let (was, is) = (&old.graph, &new.graph);
     let mut nodes = was.nodes.iter().zip(&is.nodes);
     old.loose == new.loose
-        && was.simulation_hz == is.simulation_hz
+        && was.ticks == is.ticks
         && was.connections == is.connections
         && was.groups == is.groups
-        && was.channels == is.channels
         && was.nodes.len() == is.nodes.len()
         && nodes.all(|(old, new)| alike(old, new, looks(library, new)))
 }
@@ -98,9 +97,7 @@ fn alike(old: &Node, new: &Node, view: &[String]) -> bool {
 }
 
 fn shaped(old: &Node, new: &Node) -> bool {
-    old.name == new.name
-        && old.pinned_inputs == new.pinned_inputs
-        && old.input_groups == new.input_groups
+    old.name == new.name && old.open == new.open
 }
 
 fn looks<'a>(library: &'a Library, node: &Node) -> &'a [String] {
@@ -123,18 +120,19 @@ fn keep_look(node: &mut Node, from: &Node, view: &[String]) {
 impl PartialEq for Parts {
     fn eq(&self, other: &Self) -> bool {
         let nodes = || self.nodes.iter().zip(&other.nodes);
-        self.simulation_hz == other.simulation_hz
+        self.ticks == other.ticks
             && self.nodes.len() == other.nodes.len()
             && nodes().all(|(a, b)| same(a, b))
             && same(&self.connections, &other.connections)
             && same(&self.groups, &other.groups)
-            && same(&self.channels, &other.channels)
+            && same(&self.brought, &other.brought)
     }
 }
 
 impl Parts {
     pub fn of(
         graph: &Graph,
+        brought: &BTreeMap<String, String>,
         library: &Library,
         displays: &BTreeMap<String, Arc<Display>>,
         like: Option<&Self>,
@@ -171,12 +169,12 @@ impl Parts {
             share(old, &node)
         });
         Self {
-            simulation_hz: graph.simulation_hz,
+            ticks: graph.ticks,
             nodes: nodes.collect(),
             looks: looks.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
-            channels: share(like.map(|like| &like.channels), &graph.channels),
+            brought: share(like.map(|like| &like.brought), brought),
         }
     }
 
@@ -189,11 +187,10 @@ impl Parts {
             node
         });
         Graph {
-            simulation_hz: self.simulation_hz,
+            ticks: self.ticks,
             nodes: nodes.collect(),
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
-            channels: (*self.channels).clone(),
         }
     }
 
@@ -225,8 +222,7 @@ impl Parts {
         }
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
-            && old.channels == graph.channels
-            && old.simulation_hz == graph.simulation_hz
+            && old.ticks == graph.ticks
             && old.nodes.len() == graph.nodes.len()
             && old
                 .nodes
@@ -236,11 +232,11 @@ impl Parts {
         let changed = old.nodes.iter().zip(&graph.nodes);
         let changed = changed.filter(|(old, new)| settings && old.config != new.config);
         let changed: Vec<_> = changed.map(|(_, new)| new.id.clone()).collect();
-        if settings && changed.is_empty() {
-            return Ok(vec![]);
+        if !settings || !changed.is_empty() {
+            doc.loose = doc.fit(&graph)?;
+            doc.next_id = doc.next_id.max(next_id);
         }
-        doc.loose = doc.fit(&graph)?;
-        doc.next_id = doc.next_id.max(next_id);
+        doc.recall((*self.brought).clone());
         Ok(changed)
     }
 }
@@ -299,9 +295,7 @@ impl Aside {
 #[derive(Clone)]
 struct State {
     parts: Parts,
-    origin: Pos,
     positions: Arc<HashMap<String, Pos>>,
-    placed: Arc<HashMap<String, Pos>>,
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
     film: Option<f64>,
@@ -310,22 +304,20 @@ struct State {
 
 impl State {
     fn same(&self, other: &Self) -> bool {
-        let shift = other.origin - self.origin;
         self.parts == other.parts
             && self.film == other.film
             && same(&self.panel, &other.panel)
-            && self.positions.len() == other.positions.len()
-            && self
-                .positions
-                .iter()
-                .all(|(id, at)| other.positions.get(id) == Some(&(*at + shift)))
+            && same(&self.positions, &other.positions)
+            && same(&self.order, &other.order)
             && self.closed.len() == other.closed.len()
             && self.closed.iter().all(|port| other.closed.contains(port))
     }
 
-    fn leads_to(&self, next: &Graph, worker: &Worker) -> bool {
+    fn leads_to(&self, next: &Snapshot, worker: &Worker) -> bool {
         let (library, displays) = (&worker.library, &worker.previews.displays);
-        self.parts != Parts::of(next, library, displays, Some(&self.parts))
+        let graph = next.loose.whole(&next.graph);
+        let next = Parts::of(&graph, &next.brought, library, displays, Some(&self.parts));
+        self.parts != next
     }
 
     fn weight(&self, next: &Self) -> usize {
@@ -359,9 +351,7 @@ impl State {
                 192 * old.connections.len(),
             )
             + part(&old.groups, &new.groups, 128 * old.groups.len() + 48 * ids)
-            + part(&old.channels, &new.channels, 256 * old.channels.len())
             + part(&self.positions, &next.positions, 80 * ids)
-            + part(&self.placed, &next.placed, 80 * self.placed.len())
             + part(&self.order, &next.order, 48 * ids)
             + part(&self.closed, &next.closed, 96 * self.closed.len())
             + part(&self.panel, &next.panel, self.panel.weight())
@@ -371,7 +361,6 @@ impl State {
 struct View<'a> {
     worker: &'a Worker,
     positions: &'a HashMap<String, Pos>,
-    placed: &'a HashMap<String, Pos>,
     order: &'a [String],
     closed: &'a Vec<Socket>,
     film: Option<f64>,
@@ -380,7 +369,6 @@ struct View<'a> {
 
 struct Cards<'a> {
     positions: &'a mut HashMap<String, Pos>,
-    placed: &'a mut HashMap<String, Pos>,
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
     film: &'a mut Option<f64>,
@@ -411,11 +399,10 @@ struct Changes {
 }
 
 impl Trip {
-    fn place(&self, known: &Interfaces, origin: Pos, cards: Cards) {
+    fn place(&self, known: &Interfaces, cards: Cards) {
         let missing = |id: &&String| !cards.positions.contains_key(*id);
         let back: HashSet<_> = known.keys().filter(missing).cloned().collect();
         let (from, to) = (&self.from, &self.to);
-        let shift = to.origin - from.origin;
         if from.film != to.film {
             *cards.film = to.film;
         }
@@ -423,15 +410,10 @@ impl Trip {
             cards.panel.clone_from(&to.panel);
             cards.panel.keep(|id| known.contains_key(id));
         }
-        for (old, new, places) in [
-            (&from.positions, &to.positions, &mut *cards.positions),
-            (&from.placed, &to.placed, cards.placed),
-        ] {
-            for (id, at) in &**new {
-                let stays = old.get(id).is_some_and(|old| *old + shift == *at);
-                if known.contains_key(id) && (back.contains(id) || !stays) {
-                    places.insert(id.clone(), *at + origin - to.origin);
-                }
+        for (id, at) in &*to.positions {
+            let stays = from.positions.get(id) == Some(at);
+            if known.contains_key(id) && (back.contains(id) || !stays) {
+                cards.positions.insert(id.clone(), *at);
             }
         }
         cards
@@ -446,7 +428,7 @@ impl Trip {
                 cards.closed.push(port.clone());
             }
         }
-        if back.is_empty() {
+        if back.is_empty() && same(&from.order, &to.order) {
             return;
         }
         for id in &back {
@@ -473,7 +455,10 @@ impl Trip {
         planted.any(|(node, key)| shows(node, key))
             || kept.any(|(new, old)| {
                 let mut keys = new.config.keys().chain(old.config.keys());
-                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+                keys.any(|key| {
+                    let same = same_value(new.config.get(key), old.config.get(key));
+                    !same && shows(&new.id, key)
+                })
             })
     }
 
@@ -506,16 +491,6 @@ impl Trip {
                 changes.cards.insert(node.id.clone());
             }
         }
-        let told = |channel: &Channel| old.channels.contains(channel);
-        let told: HashSet<_> = new
-            .channels
-            .iter()
-            .filter(|c| !told(c))
-            .map(|c| &*c.id)
-            .collect();
-        let tuned = new.nodes.iter();
-        let tuned = tuned.filter(|node| node.channel().is_some_and(|id| told.contains(id)));
-        changes.cards.extend(tuned.map(|node| node.id.clone()));
         for group in &*new.groups {
             let Some(old) = old.group(&group.id) else {
                 changes.cards.insert(group.id.clone());
@@ -550,11 +525,10 @@ impl Trip {
             changes.cards.extend(left.cloned());
         }
         if old == new {
-            let shift = self.to.origin - self.from.origin;
             let places = self.to.positions.iter();
             let moved = places.filter(|(id, at)| {
                 let from = self.from.positions.get(*id);
-                from.is_some_and(|from| *from + shift != **at)
+                from.is_some_and(|from| from != *at)
             });
             changes.cards.extend(moved.map(|(id, _)| id.clone()));
         }
@@ -586,7 +560,6 @@ pub struct History {
     future: Vec<Step>,
     kept: Vec<Step>,
     open: Option<u64>,
-    origin: Pos,
     trip: Option<Trip>,
 }
 
@@ -604,17 +577,15 @@ impl History {
             Some(goal) => goal.parts.clone(),
             None => Parts::of(
                 &snapshot.loose.whole(&snapshot.graph),
+                &snapshot.brought,
                 &view.worker.library,
                 &view.worker.previews.displays,
                 like.map(|like| &like.parts),
             ),
         };
-        let still = like.filter(|like| like.origin == self.origin);
         State {
             parts,
-            origin: self.origin,
-            positions: share(still.map(|like| &like.positions), view.positions),
-            placed: share(still.map(|like| &like.placed), view.placed),
+            positions: share(like.map(|like| &like.positions), view.positions),
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
             closed: share(like.map(|like| &like.closed), view.closed),
             film: view.film,
@@ -638,7 +609,7 @@ impl History {
             return;
         }
         let before = self.state(view);
-        if before.leads_to(&next.loose.whole(&next.graph), view.worker) {
+        if before.leads_to(next, view.worker) {
             self.record(step, name, before);
         }
     }
@@ -795,10 +766,6 @@ impl History {
                 code.move_to(from, to);
             }
         }
-    }
-
-    pub fn shift(&mut self, by: Pos) {
-        self.origin += by;
     }
 
     pub fn rename(&mut self, old: &str, new: &str) {

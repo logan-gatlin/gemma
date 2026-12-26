@@ -1,16 +1,11 @@
+use crate::common::{wire, wired};
 use gemma::{Engine, Graph, MediaBuffer, Values};
 use serde_json::json;
 use std::time::Duration;
 
 fn graph(ports: &[(&str, &str)]) -> Graph {
-    let wires: Vec<_> = ports
-        .iter()
-        .map(|(p, q)| json!({"from":{"node":"s","port":p},"to":{"node":"t","port":q}}))
-        .collect();
-    serde_json::from_value(
-        json!({"nodes":[{"id":"s","kind":"src"},{"id":"t","kind":"dst"}],"connections":wires}),
-    )
-    .unwrap()
+    let wires = ports.iter().map(|(p, q)| wire(["s", p, "t", q]));
+    wired(json!({"s":{"kind":"src"},"t":{"kind":"dst"}}), wires)
 }
 async fn engine(src: &str, dst: &str) -> Engine {
     let mut e = Engine::new().unwrap();
@@ -146,10 +141,10 @@ async fn a_reader_gets_the_real_size_and_the_pixels_of_a_picture() {
       }"#,
     )
     .await;
-    let g = serde_json::from_value(json!({
-        "nodes":[{"id":"s","kind":"src"},{"id":"r","kind":"dst"}],
-        "connections":[{"from":{"node":"s","port":"image"},"to":{"node":"r","port":"image"}}]
-    }))
+    let g = serde_json::from_value(json!({"nodes":{
+        "s":{"kind":"src"},
+        "r":{"kind":"dst","inputs":{"image":"s.image"}}
+    }}))
     .unwrap();
     let mut live = e.live(&g).unwrap();
     live.refresh(&["r".into()]).unwrap();
@@ -205,10 +200,10 @@ async fn a_picture_on_demand_is_drawn_once_and_only_for_a_reader() {
         .await
         .unwrap();
     let graph = |port: &str, read: bool| -> Graph {
-        serde_json::from_value(json!({
-            "nodes":[{"id":"w","kind":"waiting"},{"id":"r","kind":"reader","config":{"read":read}}],
-            "connections":[{"from":{"node":"w","port":port},"to":{"node":"r","port":"image"}}]
-        }))
+        serde_json::from_value(json!({"nodes":{
+            "w":{"kind":"waiting"},
+            "r":{"kind":"reader","inputs":{"image":format!("w.{port}")},"settings":{"read":read}}
+        }}))
         .unwrap()
     };
     let mut live = engine.live(&graph("fine", false)).unwrap();
@@ -272,10 +267,10 @@ async fn a_remembered_mesh_that_can_be_built_later_holds_only_what_it_needs() {
             .await
             .unwrap();
     }
-    let graph = json!({
-        "nodes":[{"id":"b","kind":"base"},{"id":"k","kind":"keeper"}],
-        "connections":[{"from":{"node":"b","port":"mesh"},"to":{"node":"k","port":"base"}}]
-    });
+    let graph = json!({"nodes":{
+        "b":{"kind":"base"},
+        "k":{"kind":"keeper","inputs":{"base":"b.mesh"}}
+    }});
     let mut live = engine
         .live(&serde_json::from_value(graph).unwrap())
         .unwrap();
@@ -329,10 +324,10 @@ async fn a_mesh_on_demand_is_built_once_and_only_for_a_reader() {
         .await
         .unwrap();
     let graph = |port: &str, read: bool| -> Graph {
-        serde_json::from_value(json!({
-            "nodes":[{"id":"w","kind":"waiting"},{"id":"r","kind":"reader","config":{"read":read}}],
-            "connections":[{"from":{"node":"w","port":port},"to":{"node":"r","port":"mesh"}}]
-        }))
+        serde_json::from_value(json!({"nodes":{
+            "w":{"kind":"waiting"},
+            "r":{"kind":"reader","inputs":{"mesh":format!("w.{port}")},"settings":{"read":read}}
+        }}))
         .unwrap()
     };
     let mut live = engine.live(&graph("fine", false)).unwrap();
@@ -391,12 +386,15 @@ async fn a_mesh_of_another_mesh_never_has_to_catch_up() {
         }";
     let mut engine = Engine::new().unwrap();
     engine.register("step", step).await.unwrap();
-    let graph = serde_json::from_value(
-        json!({"simulation_hz":1000,"nodes":[{"id":"a","kind":"step"}],
-        "connections":[{"from":{"node":"a","port":"mesh"},"to":{"node":"a","port":"mesh"}}]}),
-    );
+    let graph = Graph {
+        ticks: 1000,
+        ..wired(
+            json!({"a":{"kind":"step"}}),
+            [wire(["a", "mesh", "a", "mesh"])],
+        )
+    };
     let end = Duration::from_secs(10);
-    let mut live = engine.live(&graph.unwrap()).unwrap();
+    let mut live = engine.live(&graph).unwrap();
     assert!(live.advance_to(end, usize::MAX).unwrap().reached);
     live.refresh_at(&["a".into()], end).unwrap();
     assert_eq!(live.results()["a"]["built"], 10_000);

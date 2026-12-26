@@ -56,6 +56,34 @@ impl Spot {
     }
 }
 
+pub(super) enum Seat {
+    Given,
+    Found,
+    New,
+    Grown(Bounds<Pixels>),
+}
+
+pub(super) struct Seated {
+    spot: Spot,
+    stood: Option<Bounds<Pixels>>,
+    found: bool,
+}
+
+impl Seated {
+    fn of(card: &CardLayout, at: Pos, seat: Option<&Seat>) -> Self {
+        let stood = match seat {
+            None | Some(Seat::Given) => Some(card.bounds),
+            Some(Seat::Grown(bounds)) => Some(*bounds),
+            Some(Seat::Found | Seat::New) => None,
+        };
+        Self {
+            spot: Spot::of(card, at),
+            stood: stood.map(|bounds| bounds + at),
+            found: matches!(seat, Some(Seat::Found)),
+        }
+    }
+}
+
 impl std::ops::Add<Pos> for Spot {
     type Output = Self;
 
@@ -183,17 +211,30 @@ pub(super) fn free_position(
     nearest(cards, fixed, target, ENDLESS).expect("an endless canvas")
 }
 
-pub(super) fn part(cards: &[Spot]) -> Vec<Pos> {
+pub(super) fn part(cards: &[Seated]) -> Vec<Pos> {
     let mut order: Vec<_> = (0..cards.len()).collect();
-    let corner = |i: &usize| f32::from(cards[*i].face.origin.x + cards[*i].face.origin.y);
-    order.sort_by(|a, b| corner(a).total_cmp(&corner(b)));
+    let corner = |i: &usize| {
+        let face = cards[*i].spot.face;
+        f32::from(face.origin.x + face.origin.y)
+    };
+    order.sort_by(|a, b| {
+        let last = cards[*a].found.cmp(&cards[*b].found);
+        last.then(corner(a).total_cmp(&corner(b)))
+    });
+    let stood = |a: usize, b: usize| {
+        let both = cards[a].stood.zip(cards[b].stood);
+        both.is_some_and(|(a, b)| a.intersects(&b))
+    };
     let mut ways = vec![Pos::default(); cards.len()];
-    let mut settled: Vec<Spot> = Vec::with_capacity(cards.len());
+    let mut settled: Vec<(usize, Spot)> = Vec::with_capacity(cards.len());
     for i in order {
         let mut way = Pos::default();
         let card = loop {
-            let card = cards[i] + way;
-            let Some(other) = settled.iter().find(|s| s.face.intersects(&card.face)) else {
+            let card = cards[i].spot + way;
+            let mut others = settled.iter();
+            let hides =
+                |(j, other): &&(usize, Spot)| other.face.intersects(&card.face) && !stood(i, *j);
+            let Some((_, other)) = others.find(hides) else {
                 break card;
             };
             let right = other.footprint.right() - card.footprint.left();
@@ -206,7 +247,7 @@ pub(super) fn part(cards: &[Spot]) -> Vec<Pos> {
             }
         };
         ways[i] = way;
-        settled.push(card);
+        settled.push((i, card));
     }
     ways
 }
@@ -223,30 +264,31 @@ impl Editor {
     }
 
     pub(super) fn part_cards(&mut self) -> bool {
-        if !self.crowded || self.worker.awaits_faces() || self.drag.is_some() || self.film.is_some()
+        if self.crowd.is_empty()
+            || !self.worker.shows_faces()
+            || self.measure_layout
+            || self.drag.is_some()
+            || self.film.is_some()
         {
             return false;
         }
-        self.crowded = false;
+        let crowd = std::mem::take(&mut self.crowd);
         let routes = &self.worker.snapshot.routes;
         let mut canvases: HashMap<_, Vec<_>> = HashMap::new();
         for id in self.order.iter() {
             if let (Some(at), Some(layout)) = (self.positions.get(id), self.layouts.get(id)) {
                 let cards = canvases.entry(routes.home(id)).or_default();
-                cards.push((id.clone(), Spot::of(layout, *at)));
+                cards.push((id.clone(), Seated::of(layout, *at, crowd.get(id))));
             }
         }
         let mut moves = vec![];
         for cards in canvases.into_values() {
-            let spots: Vec<_> = cards.iter().map(|(_, spot)| *spot).collect();
-            let ways = cards.into_iter().zip(part(&spots));
+            let (ids, cards): (Vec<_>, Vec<_>) = cards.into_iter().unzip();
+            let ways = ids.into_iter().zip(part(&cards));
             moves.extend(ways.filter(|(_, way)| *way != Pos::default()));
         }
-        for ((id, _), way) in &moves {
+        for (id, way) in &moves {
             let at = self.positions.get_mut(id).expect("a card on the canvas");
-            if let Some(placed) = self.placed.get_mut(id).filter(|placed| *placed == at) {
-                *placed += *way;
-            }
             *at += *way;
         }
         !moves.is_empty()
@@ -460,14 +502,20 @@ mod tests {
             );
             Spot { face, footprint }
         };
+        let new = |spot| Seated {
+            spot,
+            stood: None,
+            found: false,
+        };
         let ways = |cards: &[(f32, f32, f32, f32)]| {
             let spots: Vec<_> = cards.iter().copied().map(spot).collect();
-            let ways = part(&spots);
+            let ways = part(&spots.iter().copied().map(new).collect::<Vec<_>>());
             let apart: Vec<_> = spots.iter().zip(&ways).map(|(s, way)| *s + *way).collect();
             for (i, a) in apart.iter().enumerate() {
                 assert!(apart[..i].iter().all(|b| !a.face.intersects(&b.face)));
             }
-            assert!(part(&apart).iter().all(|way| *way == Pos::default()));
+            let again: Vec<_> = apart.into_iter().map(new).collect();
+            assert!(part(&again).iter().all(|way| *way == Pos::default()));
             ways
         };
         let still = Pos::default();
@@ -491,6 +539,25 @@ mod tests {
         assert_eq!(ways(&row), [still, pos(66., 0.), pos(88., 0.)]);
         let pile = [(0., 0., 302., 200.); 5];
         assert_eq!(ways(&pile)[0], still);
+
+        let seated = |face, stood| Seated {
+            stood,
+            ..new(spot(face))
+        };
+        let (one, two) = ((0., 0., 302., 200.), (22., 22., 302., 200.));
+        let given = |face: (f32, f32, f32, f32)| {
+            let (x, y, width, height) = face;
+            seated(face, Some(card(x, y, width, height)))
+        };
+        assert_eq!(part(&[given(one), given(two)]), [still; 2]);
+        let small = seated(one, Some(card(0., 0., 20., 20.)));
+        assert_ne!(part(&[small, given(two)]), [still; 2]);
+        let found = Seated {
+            found: true,
+            ..seated(one, None)
+        };
+        let ways = part(&[found, given(two)]);
+        assert!(ways[0] != still && ways[1] == still);
     }
 
     #[test]

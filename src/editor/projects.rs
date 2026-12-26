@@ -3,9 +3,13 @@ pub(super) mod home;
 use super::{
     disk::{PATIENCE, blank, each, is_folder},
     sources::Paths,
+    workspace::Workspace,
 };
 use gemma_shared::{Real as _, system};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{
+    Deserialize, Serialize,
+    de::{DeserializeOwned, IgnoredAny},
+};
 use std::{
     collections::{BTreeMap, HashSet},
     ffi::OsStr,
@@ -168,41 +172,35 @@ pub(super) fn title(path: &Path) -> String {
 
 #[derive(Deserialize)]
 struct Head {
-    graph: Nodes,
+    main: Option<IgnoredAny>,
+    nodes: BTreeMap<String, IgnoredAny>,
 }
 
-#[derive(Deserialize)]
-struct Nodes {
-    nodes: Vec<serde::de::IgnoredAny>,
-}
-
-fn start(path: &Path) -> io::Result<Option<(Vec<u8>, fs::File)>> {
+fn cards(path: &Path) -> io::Result<Option<usize>> {
     let mut file = fs::File::open(path)?;
     let mut start = Vec::new();
     Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
-    let word = b"\"graph\"";
-    let right = start.windows(word.len()).any(|part| part == word);
-    Ok(right.then_some((start, file)))
+    let holds = |word: &[u8]| start.windows(word.len()).any(|part| part == word);
+    if !holds(b"\"nodes\"") && !holds(b"\"panel\"") {
+        return Ok(None);
+    }
+    let all = io::BufReader::new(io::Cursor::new(start).chain(file));
+    let head: Head = serde_json::from_reader(all)?;
+    Ok(head.main.is_none().then_some(head.nodes.len()))
 }
 
 pub(super) fn looks_right(path: &Path) -> bool {
-    start(path).is_ok_and(|start| start.is_some())
+    cards(path).is_ok_and(|cards| cards.is_some())
 }
 
 pub(super) fn worth_showing(path: &Path) -> bool {
     let data = fs::metadata(path);
-    if !data.is_ok_and(|data| data.is_file() && data.len() <= SIZE) {
-        return false;
-    }
-    let read = || -> io::Result<bool> {
-        let Some((start, file)) = start(path)? else {
-            return Ok(false);
-        };
-        let all = io::BufReader::new(io::Cursor::new(start).chain(file));
-        let head: Head = serde_json::from_reader(all)?;
-        Ok(!head.graph.nodes.is_empty())
-    };
-    read().unwrap_or(false)
+    data.is_ok_and(|data| data.is_file() && data.len() <= SIZE)
+        && cards(path).is_ok_and(|cards| cards > Some(0))
+}
+
+pub(super) fn another(path: &Path) -> bool {
+    worth_showing(path) && Workspace::read(path).is_ok()
 }
 
 pub(super) fn apart(name: &str) -> bool {
@@ -552,7 +550,7 @@ where
 mod tests {
     use super::*;
 
-    const WORKSPACE: &str = r#"{"graph": {"nodes": [{"id": "a", "kind": "b"}]}}"#;
+    const WORKSPACE: &str = r#"{"nodes":{"a":{"kind":"b"}}}"#;
 
     fn folder() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir_in("target").unwrap();
@@ -622,9 +620,10 @@ mod tests {
         let deep = put(&root, "songs/wheel/workspace.json", WORKSPACE);
         for (file, text) in [
             ("src/starter.json", WORKSPACE),
-            ("songs/wheel/graph.json", r#"{"version": 1, "nodes": []}"#),
-            ("songs/empty/workspace.json", r#"{"graph": {"nodes": []}}"#),
-            ("songs/broken/workspace.json", r#"{"graph": {"nodes": ["#),
+            ("songs/wheel/graph.json", r#"{"version":1,"nodes":{}}"#),
+            ("songs/empty/workspace.json", r#"{"nodes":{}}"#),
+            ("setup.json", r#"{"main":"a","nodes":{"a":{"kind":"b"}}}"#),
+            ("songs/broken/workspace.json", r#"{"nodes": {"a": {"#),
             ("node_modules/x/workspace.json", WORKSPACE),
             ("target/x/workspace.json", WORKSPACE),
             (".trash/x/workspace.json", WORKSPACE),

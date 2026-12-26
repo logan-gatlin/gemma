@@ -1,31 +1,38 @@
 {
-  "parts": {
-    "moving": {
-      "node": "@movers",
-      "inputs": {
-        "part": {
-          "node": "math",
-          "port": "result",
-          "config": {"op": "Divide"},
-          "inputs": {
-            "a": {
-              "node": "math",
-              "port": "result",
-              "config": {"op": "Mod"},
-              "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
-            },
-            "b": 3
-          }
-        }
+  "main": "arrows",
+  "film": { "from": 0.5 },
+  "nodes": {
+    "arrows": {
+      "kind": "shader",
+      "inputs": { "image": "moving.image", "motionMap": "find-motion.motionMap" },
+      "settings": {
+        "source": "name Arrows;\ninput image: texture;\ninput motionMap: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = mix(toScreen(look(image, at)).rgb, navy, 0.2);\n  let cell = 68.0;\n  let spot = (floor(p / cell) + 0.5) * cell;\n  let way = look(motionMap, spot / vec2f(1020, 680) * size).rg * -1.0;\n  let far = length(way);\n  if (far > 2) {\n    let d = way / far * clamp(far * 3.4, 26, 33);\n    c = over(c, white, arrow(p, spot - d, spot + d, 8));\n  } else { c = over(c, blue, ball(p, spot, 4)); }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\nfn arrow(p: vec2f, a: vec2f, b: vec2f, wide: f32) -> f32 {\n  let way = normalize(b - a);\n  let side = vec2f(-way.y, way.x) * 2 * wide;\n  let neck = b - way * 3.2 * wide;\n  return min(pill(p, a, neck, 0.5 * wide), wedge(p, b, neck + side, neck - side) - 1);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "show": {
-    "node": "@arrows",
-    "inputs": {
-      "image": {"node": "@moving"},
-      "motionMap": {"node": "find-motion", "port": "motionMap", "inputs": {"image": {"node": "@moving"}}}
-    }
-  },
-  "from": 0.5
+    },
+    "moving": {
+      "kind": "shader",
+      "inputs": { "part": "math.result" },
+      "settings": {
+        "source": "name Movers;\ninput part: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = ink;\n  let tones = array<vec3f, 3>(coral, yellow, pale);\n  for (var i = 0; i < 3; i++) {\n    let a = 6.2831853 * (part * select(1.0, -1, i == 1) + f32(i) / 3);\n    let spot = array<vec2f, 3>(vec2f(240, 230), vec2f(760, 250), vec2f(510, 500))[i] + vec2f(130, 90) * vec2f(cos(a), sin(a));\n    let q = p - spot;\n    c = over(c, tones[i], length(q) - 112);\n    c = over(c, mix(tones[i], navy, 0.8), max(length(q) - 112, min(min(length(q) - 30, abs(length(q) - 74) - 9), min(abs(q.x + q.y) - 8, abs(q.x - q.y) - 8))));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+    "find-motion": { "kind": "find-motion", "inputs": { "image": "moving.image" } }
+  }
 }

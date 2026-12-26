@@ -1,4 +1,4 @@
-use crate::shown::look;
+use crate::{common::wire, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
 
@@ -33,9 +33,7 @@ impl Hand {
     }
 
     pub fn wire(&mut self, cables: &[[&str; 4]]) {
-        let cable = |&[from, output, to, input]: &[&str; 4]| json!({"from":{"node":from,"port":output},"to":{"node":to,"port":input}});
-        let cables: Vec<_> = cables.iter().map(cable).collect();
-        self.graph.connections = serde_json::from_value(cables.into()).unwrap();
+        self.graph.connections = cables.iter().copied().map(wire).collect();
         self.set(json!({}));
     }
 

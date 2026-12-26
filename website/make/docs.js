@@ -5,6 +5,7 @@ import { aim, contents, fileOf, keyOf, pages, projectAt } from "../../docs/pages
 import { el, html, plug } from "../site/docs/card.js";
 import { code, fresh } from "../site/docs/code.js";
 import { cut } from "../site/docs/engine/script.js";
+import { opened } from "../site/docs/engine/sheet.js";
 import { NARROW } from "../site/docs/floor.js";
 import { mapped } from "../site/docs/json.js";
 import { reason, reel, running } from "../site/docs/runs.js";
@@ -206,7 +207,7 @@ class Page {
   async floor(block, example, extra, positions) {
     example.id = this.next();
     this.examples.push(example);
-    const drawn = await face({ nodes: example.nodes, cables: example.cables, groups: example.groups, channels: example.channels, files: example.files, time: example.time, positions });
+    const drawn = await face({ nodes: example.nodes, cables: example.cables, groups: example.groups, files: example.files, time: example.time, positions });
     if (example.groups?.length) example.laid = { far: drawn.layouts, close: drawn.narrow };
     const { size = [0, 0], narrow, cards = {}, frames = [], cables = "", close = "" } = drawn, px = n => n + "px", rope = (name, [wide, high], drawn) => raw(`<svg class="cables ${name}" width="${wide}" height="${high}" aria-hidden="true">${drawn}</svg>`);
     return { floor: el("figure", { class: "floor", id: example.id, "data-role": example.role }, this.troubled(block.line, drawn),
@@ -275,8 +276,8 @@ class Page {
   }
 
   project(block, bare) {
-    const { problem, example, files, layout } = this.projected(block, "project");
-    return problem ?? this.floor(block, example, !bare && el("div", { class: "shelf" }, Object.entries(files).sort(([a], [b]) => a.includes("/") - b.includes("/")).map(([name, body]) => this.glass(name, body))), layout?.positions);
+    const { problem, example, files, positions } = this.projected(block, "project");
+    return problem ?? this.floor(block, example, !bare && el("div", { class: "shelf" }, Object.entries(files).sort(([a], [b]) => a.includes("/") - b.includes("/")).map(([name, body]) => this.glass(name, body))), positions);
   }
   glass(name, body) { return el("div", { class: "glass", "data-file": name }, el("div", { class: "tabs" }, el("b", null, name)), el("pre", { class: "code" }, el("code", null, code(body, { names: name.endsWith(".js") ? this.docs.names : undefined })))); }
 
@@ -284,19 +285,19 @@ class Page {
     const folder = projectAt(path, source());
     if (!folder) return { problem: this.wrong(line, `there is no project docs/examples/${path}.`) };
     const files = Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)).map(name => [name, text(join(folder, name))]));
-    const { graph, layout } = JSON.parse(files["workspace.json"]);
-    return { files, layout, example: { role, path, title: path.split("/").at(-1), time: 1.5, nodes: graph.nodes.map(({ id, kind, config }) => ({ id, kind, config: config ?? {} })), cables: graph.connections, groups: graph.groups, channels: graph.channels, files: running(files), shelf: files } };
+    const { panel, ...sheet } = JSON.parse(files["workspace.json"]), { positions, ...graph } = opened(sheet);
+    return { files, positions, panel, example: { role, path, title: path.split("/").at(-1), time: 1.5, ...graph, files: running(files), shelf: files } };
   }
 
   async panel(block) {
-    const { problem, example, files, layout } = this.projected(block, "panel"), title = "layout.panel";
+    const { problem, example, files, panel } = this.projected(block, "panel"), title = "panel";
     if (problem) return problem;
-    if (!layout?.panel) return this.wrong(block.line, `the project ${example.path} has no ${title}.`);
-    const { from, to } = mapped(files["workspace.json"]).span("layout", "panel"), rows = files["workspace.json"].split("\n").slice(from - 1, to), least = /^ */.exec(rows[0])[0].length;
+    if (!panel) return this.wrong(block.line, `the project ${example.path} has no ${title}.`);
+    const { from, to } = mapped(files["workspace.json"]).span("panel"), rows = files["workspace.json"].split("\n").slice(from - 1, to), least = /^ */.exec(rows[0])[0].length;
     const source = rows.map(row => row.slice(least)).join("\n").replace(/^"panel": /, "").replace(/,$/, "") + "\n";
     Object.assign(example, { id: this.next(), source, own: true, language: "json" });
     this.examples.push(example);
-    const { nodes, cables, groups, channels, files: own, time } = example, drawn = await face({ nodes, cables, groups, channels, files: own, time, panel: layout.panel, across: 366 });
+    const { nodes, cables, groups, files: own, time } = example, drawn = await face({ nodes, cables, groups, files: own, time, panel, across: 366 });
     return { floor: el("figure", { class: "floor paneled", id: example.id, "data-role": "panel" }, this.troubled(block.line, drawn),
       el("div", { class: "bed" }, el("div", { class: "fit" }, ["far", "close"].map(look => el("div", { class: look }, raw(drawn[look] ?? ""))))), this.glass(title, source)) };
   }

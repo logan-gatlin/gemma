@@ -15,7 +15,7 @@ use super::{
     surface::Drawing,
 };
 use gemma::{
-    Interface, Metadata, Project, Values,
+    Interface, Metadata, Project, RECEIVES, TRANSMITS, Values,
     project::{SCRIPTS, moved},
 };
 use std::{
@@ -408,11 +408,15 @@ impl Catalog {
             let mut inputs = json!({});
             let mut outputs = json!({});
             let mut groups = std::collections::BTreeSet::new();
+            let mut wave = None;
             for node in graph.nodes.iter().filter(|n| n.kind == *stem) {
                 for key in node.config.keys() {
-                    config[key] = json!(null);
+                    match key.as_str() {
+                        TRANSMITS | RECEIVES => wave = Some(key),
+                        _ => config[key] = json!(null),
+                    }
                 }
-                for name in &node.pinned_inputs {
+                for name in &node.open {
                     let prefix = name.trim_end_matches(|c: char| c.is_ascii_digit());
                     if !prefix.is_empty() && prefix != name {
                         groups.insert(prefix);
@@ -434,13 +438,21 @@ impl Catalog {
                     .retain(|key, _| key.trim_end_matches(|c: char| c.is_ascii_digit()) != prefix);
                 inputs[prefix] = json!({"variadic":"any"});
             }
+            match wave.map(String::as_str) {
+                Some(TRANSMITS) => inputs["value"] = json!("any"),
+                Some(_) => outputs["value"] = json!("any"),
+                None => {}
+            }
             let (key, original) = match existing {
                 Some((key, entry)) => (key.clone(), Some(entry.clone())),
                 None => (self.next_kind(doc), None),
             };
             let name = original.as_ref().map(|entry| entry.metadata.name.clone());
             let name = name.unwrap_or_else(|| format!("Missing · {stem}"));
-            let stub = json!({"name":name, "config":config,"inputs":inputs,"outputs":outputs,"display":[]});
+            let mut stub = json!({"name":name, "config":config,"inputs":inputs,"outputs":outputs,"display":[]});
+            if let Some(wave) = wave {
+                stub["channel"] = json!(wave);
+            }
             let source = format!("export default JSON.parse({:?});", stub.to_string());
             doc.live
                 .register_at(&key, &source, None)
@@ -1146,6 +1158,44 @@ mod tests {
         assert!(catalog.entries["repeat"].rejected.is_some());
         assert!(catalog.entries["color"].rejected.is_none());
         assert_eq!(doc.graph.connections.len(), 2);
+    }
+
+    #[test]
+    fn a_missing_node_keeps_its_channel() {
+        use crate::editor::workspace::Workspace;
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        for wave in [TRANSMITS, RECEIVES] {
+            let node = serde_json::json!({"kind":format!("no-{wave}"), "settings":{wave:"Signal"}});
+            let file = serde_json::json!({"nodes":{"a":node}}).to_string();
+            let file = Workspace::parse(file.as_bytes()).unwrap();
+            file.apply(&mut doc, &mut catalog).unwrap();
+            assert_eq!(doc.graph.nodes[0].channel(), Some("Signal"));
+            assert!(doc.live.interfaces()["a"].wave() == Some(wave));
+        }
+    }
+
+    #[test]
+    fn a_new_node_gets_a_free_id_beside_the_largest_number() {
+        use crate::editor::workspace::Workspace;
+        let (_folder, paths) = Paths::fixture();
+        let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
+        let ids = [
+            "a-18446744073709551615",
+            "a-4294967295",
+            "number-4294967296",
+        ];
+        let nodes: serde_json::Map<_, _> = ids
+            .map(|id| (id.to_owned(), serde_json::json!({"kind":"number"})))
+            .into_iter()
+            .collect();
+        let file = serde_json::json!({"nodes":nodes}).to_string();
+        let file = Workspace::parse(file.as_bytes()).unwrap();
+        file.apply(&mut doc, &mut catalog).unwrap();
+        for _ in 0..2 {
+            doc.add("number").unwrap();
+        }
+        assert_eq!(doc.graph.nodes.len(), 5);
     }
 
     #[test]

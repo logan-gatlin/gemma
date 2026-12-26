@@ -355,7 +355,7 @@ mod tests {
     fn projects_are_told_from_other_folders_and_files() {
         let folder = tempfile::tempdir().unwrap();
         let root = folder.path();
-        let project = r#"{"graph": {"nodes": []}}"#;
+        let project = r#"{"nodes":{}}"#;
         fs::create_dir(root.join("song")).unwrap();
         fs::write(root.join("song/workspace.json"), project).unwrap();
         fs::write(root.join("beat.json"), project).unwrap();

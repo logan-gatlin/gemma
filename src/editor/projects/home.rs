@@ -431,8 +431,8 @@ impl Copy {
             let (path, name) = (entry.path(), entry.file_name());
             let (to, kind) = (to.join(&name), entry.file_type()?);
             let name = name.to_string_lossy();
-            let workspace = name == USUAL
-                || from == self.root && name.ends_with(".json") && super::worth_showing(&path);
+            let other = || name.ends_with(".json") && super::another(&path);
+            let workspace = from == self.root && (name == USUAL || other());
             if apart(&name) || workspace {
                 continue;
             }
@@ -573,11 +573,10 @@ pub(in crate::editor) mod tests {
     }
 
     fn graph(ids: &[&str]) -> String {
-        let nodes: Vec<_> = ids
-            .iter()
-            .map(|id| serde_json::json!({"id": id, "kind": "k"}))
-            .collect();
-        serde_json::json!({"graph": {"nodes": nodes}}).to_string()
+        let node = serde_json::json!({"kind": "k"});
+        let nodes = ids.iter().map(|id| (id.to_string(), node.clone()));
+        let nodes: serde_json::Map<_, _> = nodes.collect();
+        serde_json::json!({"nodes": nodes}).to_string()
     }
 
     #[test]
@@ -688,6 +687,7 @@ pub(in crate::editor) mod tests {
         for file in [USUAL, "night.json", "other/workspace.json"] {
             put(old.join(file), &graph(&["a"]));
         }
+        put(old.join("data.json"), r#"{"nodes":{"vertex":42}}"#);
         put(old.join("other/cover.png"), "cover");
         put(top.join("outside.png"), "outside");
         let new = top.join("new");
@@ -714,11 +714,19 @@ pub(in crate::editor) mod tests {
         assert_eq!(text, expected.join("\n"));
         assert_eq!(fs::read(new.join("other/cover.png")).unwrap(), b"cover");
         assert!(new.join("other/dist/b.js").is_file());
-        assert!(!new.join("other").join(USUAL).exists());
+        assert!(new.join("other").join(USUAL).is_file());
         let mut names: Vec<_> = fs::read_dir(&new).unwrap().flatten().collect();
         names.sort_by_key(|entry| entry.file_name());
         let names: Vec<_> = names.iter().map(|entry| entry.file_name()).collect();
-        assert_eq!(names, ["assets", "nodes", "other", "package.json", USUAL]);
+        let own = [
+            "assets",
+            "data.json",
+            "nodes",
+            "other",
+            "package.json",
+            USUAL,
+        ];
+        assert_eq!(names, own);
         assert_eq!(fs::read(new.join(USUAL)).unwrap(), text.as_bytes());
 
         copy(

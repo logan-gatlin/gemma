@@ -17,7 +17,7 @@ const TIMES: [f64; 6] = [0., 2.5, 0.31, 2.95, 2.9, 1.2];
 const NUMBERS: [u32; 6] = [0, 75, 9, 88, 87, 36];
 
 fn graph(nodes: &Value) -> Graph {
-    serde_json::from_value(json!({ "nodes": nodes, "connections": [] })).unwrap()
+    serde_json::from_value(json!({ "nodes": nodes })).unwrap()
 }
 
 fn graphics() -> bool {
@@ -32,7 +32,7 @@ fn teller() -> (Engine, Graph) {
     let mut engine = Engine::new().unwrap();
     engine.register_at("teller", TELLER, None).unwrap();
     let config = json!({ "path": film("plain.mp4"), "times": TIMES });
-    let graph = graph(&json!([{ "id": "teller", "kind": "teller", "config": config }]));
+    let graph = graph(&json!({"teller":{"kind":"teller","settings":config}}));
     (engine, graph)
 }
 
@@ -81,7 +81,7 @@ fn every_film_shows_its_own_colors() {
     let source = format!("export {{ default }} from {library:?};");
     engine.register_at("video", &source, None).unwrap();
     for name in ["blue-601.mp4", "blue-709.mp4", "blue-2020.mkv"] {
-        let nodes = json!([{ "id": "video", "kind": "video", "config": { "file": film(name) } }]);
+        let nodes = json!({"video":{"kind":"video","settings":{"file":film(name)}}});
         let mut plan = engine.compile(&graph(&nodes)).unwrap();
         plan.run_at(Duration::ZERO).unwrap();
         let picture = match plan.read_buffer("video", "image", None) {
@@ -124,11 +124,13 @@ fn a_film_that_brings_its_reader_down_twice_stays_out_alone() {
     let ids = ["bad", "good"].map(str::to_owned);
     let node = |i: usize| {
         let config = json!({ "path": films[i], "times": [0] });
-        json!({ "id": ids[i], "kind": "teller", "config": config })
+        json!({ "kind": "teller", "settings": config })
     };
     let mut engine = Engine::new().unwrap();
     engine.register_at("teller", TELLER, None).unwrap();
-    let mut live = engine.live(&graph(&json!([node(0), node(1)]))).unwrap();
+    let mut live = engine
+        .live(&graph(&json!({ "bad": node(0), "good": node(1) })))
+        .unwrap();
     let mut time = Duration::ZERO;
     let mut play = |done: &dyn Fn(&LiveGraph) -> bool| {
         until(|| {

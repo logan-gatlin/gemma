@@ -56,13 +56,14 @@ struct Bench {
 
 impl Bench {
     async fn new(keys: Value, selected: usize) -> Self {
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes":[
-                {"id":"n","kind":"fixed","config":{"value":0.45}},
-                {"id":"k","kind":"curve","config":{"keys":keys,"selected":selected}}
-            ],
-            "connections":[{"from":{"node":"n","port":"value"},"to":{"node":"k","port":"progress"}}]
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "n":{"kind":"fixed","settings":{"value":0.45}},
+            "k":{
+                "kind":"curve",
+                "inputs":{"progress":"n.value"},
+                "settings":{"keys":keys,"selected":selected}
+            }
+        }}))
         .unwrap();
         let engine = engine("curve").await;
         let live = engine.live(&graph).unwrap();
@@ -605,7 +606,8 @@ async fn range_places_a_value_between_two_ends() {
 #[tokio::test]
 async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right_press() {
     let engine = engine("curves").await;
-    let card = json!({"nodes":[{"id":"card","kind":"curves","config":{"channel":"Red","selected":0}}],"connections":[]});
+    let card =
+        json!({"nodes":{"card":{"kind":"curves","settings":{"channel":"Red","selected":0}}}});
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
     let close = |points: &Value, wanted: [[f64; 2]; 3]| {
         let found: Vec<[f64; 2]> = serde_json::from_value(points.clone()).unwrap();
@@ -639,7 +641,7 @@ async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right
 #[tokio::test]
 async fn a_color_wheel_leans_toward_the_pointer_and_rests_in_its_middle() {
     let engine = engine("color-wheels").await;
-    let card = json!({"nodes":[{"id":"card","kind":"color-wheels","config":{}}],"connections":[]});
+    let card = json!({"nodes":{"card":{"kind":"color-wheels"}}});
     let mut hand = Hand::new(engine, serde_json::from_value(card).unwrap());
     let pull = |key, x, dx, fine| json!({"gesture":"drag","begin":dx == 0.,"data":{"key":key},"x":x,"y":56,"dx":dx,"dy":0,"fine":fine});
     hand.act("turn", pull("shadows", 103., 0., 1.));

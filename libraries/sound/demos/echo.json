@@ -1,97 +1,74 @@
 {
-  "show": {
-    "node": "@repeats",
-    "inputs": {
-      "level": {
-        "node": "history",
-        "port": "history",
-        "config": {"duration": 2, "count": 90},
-        "inputs": {
-          "value": {
-            "node": "sound-level",
-            "port": "level",
-            "inputs": {
-              "sound": {
-                "node": "echo",
-                "port": "sound",
-                "config": {"delay": 0.4, "feedback": 0.62},
-                "inputs": {
-                  "sound": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Multiply"},
-                    "inputs": {
-                      "a": {"node": "tone", "port": "sound", "config": {"frequency": 330, "wave": "Sine"}},
-                      "b": {
-                        "node": "math",
-                        "port": "result",
-                        "config": {"op": "Multiply"},
-                        "inputs": {
-                          "a": {
-                            "node": "math",
-                            "port": "result",
-                            "config": {"op": "Power"},
-                            "inputs": {
-                              "a": {
-                                "node": "math",
-                                "port": "result",
-                                "config": {"op": "Subtract"},
-                                "inputs": {
-                                  "a": 1,
-                                  "b": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Divide"},
-                                    "inputs": {
-                                      "a": {
-                                        "node": "math",
-                                        "port": "result",
-                                        "config": {"op": "Mod"},
-                                        "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
-                                      },
-                                      "b": 3
-                                    }
-                                  }
-                                }
-                              },
-                              "b": 1
-                            }
-                          },
-                          "b": {
-                            "node": "switch",
-                            "port": "selected",
-                            "inputs": {
-                              "index": {
-                                "node": "compare",
-                                "port": "result",
-                                "config": {"op": "<"},
-                                "inputs": {
-                                  "a": {
-                                    "node": "math",
-                                    "port": "result",
-                                    "config": {"op": "Mod"},
-                                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
-                                  },
-                                  "b": 0.12
-                                }
-                              },
-                              "case0": 0,
-                              "case1": 1
-                            }
-                          }
-                        }
-                      }
-                    }
-                  }
-                }
-              }
-            }
-          }
-        }
+  "main": "repeats",
+  "film": { "from": 6, "seconds": 3, "opens": 1.4 },
+  "nodes": {
+    "repeats": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "level": "history.history" },
+      "settings": {
+        "source": "name Repeats;\ninput level: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = blue;\n  let i = levelCount - 1 - i32((p.x - 180) / 840 * f32(levelCount));\n  let hub = vec2f(120, 340);\n  let far = length(p - hub);\n  let k = levelCount - 1 - clamp(i32((far - 110) / 940 * f32(levelCount)), 0, levelCount - 1);\n  let reach = abs(atan2(p.y - hub.y, p.x - hub.x));\n  if (far > 118) { c = mix(c, white, floor(saturate((level[k] - 0.25) * 2) * 6 + 0.5) / 6 * edge((reach - 0.62) * far)); }\n  c = over(c, navy, ball(p, hub, 100));\n  c = over(c, yellow, ball(p, hub, 50 + 40 * level[levelCount - 1]));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 6,
-  "seconds": 3,
-  "opens": 1.4
+    },
+    "history": {
+      "kind": "@gemma/motion#history",
+      "inputs": { "value": "sound-level.level" },
+      "settings": { "duration": 2, "count": 90 }
+    },
+    "sound-level": { "kind": "sound-level", "inputs": { "sound": "echo.sound" } },
+    "echo": {
+      "kind": "echo",
+      "inputs": { "sound": "math.result" },
+      "settings": { "delay": 0.4, "feedback": 0.62 }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone.sound", "b": "math-2.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "tone": { "kind": "tone", "settings": { "frequency": 330, "wave": "Sine" } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-3.result", "b": "switch.selected" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-4.result", "b": "b-3.value" },
+      "settings": { "op": "Power" }
+    },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a.value", "b": "math-5.result" },
+      "settings": { "op": "Subtract" }
+    },
+    "a": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-6.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-6": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "switch": {
+      "kind": "@gemma/signals#switch",
+      "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "compare.result" }
+    },
+    "compare": {
+      "kind": "@gemma/math#compare",
+      "inputs": { "a": "math-6.result", "b": "b-4.value" },
+      "settings": { "op": "<" }
+    },
+    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.12 } },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 1 } }
+  }
 }

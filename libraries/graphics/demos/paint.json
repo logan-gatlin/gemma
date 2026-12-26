@@ -1,50 +1,68 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.565, 0.718, 0.878]}},
-      "image": {
-        "node": "cel",
-        "port": "image",
-        "config": {"size": [1020, 680]},
-        "inputs": {
-          "drawing0": {
-            "node": "paint",
-            "port": "drawing",
-            "config": {
-              "fill0": [1, 0.337, 0.22],
-              "fill1": [1, 0.773, 0.18],
-              "stroke": [0.067, 0.161, 0.282],
-              "thickness": 26,
-              "dash": [52, 30],
-              "cap": "Flat",
-              "join": "Round",
-              "linear": [0, -1, 0, 1]
-            },
-            "inputs": {
-              "path": {
-                "node": "path",
-                "port": "path",
-                "config": {
-                  "points": [
-                    [0, 280],
-                    [88, 101],
-                    [285, 73],
-                    [143, -66],
-                    [176, -263],
-                    [0, -170],
-                    [-176, -263],
-                    [-143, -66],
-                    [-285, 73],
-                    [-88, 101]
-                  ],
-                  "ends": "Closed",
-                  "bend": "Sharp"
-                }
-              }
-            }
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": { "drawing0": "paint.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "paint": {
+      "kind": "paint",
+      "inputs": { "path": "path.path" },
+      "settings": {
+        "fill0": [1, 0.337, 0.22],
+        "fill1": [1, 0.773, 0.18],
+        "stroke": [0.067, 0.161, 0.282],
+        "thickness": 26,
+        "dash": [52, 30],
+        "cap": "Flat",
+        "join": "Round",
+        "linear": [0, -1, 0, 1]
+      }
+    },
+    "path": {
+      "kind": "path",
+      "settings": {
+        "points": [
+          [0, 280],
+          [88, 101],
+          [285, 73],
+          [143, -66],
+          [176, -263],
+          [0, -170],
+          [-176, -263],
+          [-143, -66],
+          [-285, 73],
+          [-88, 101]
+        ],
+        "ends": "Closed",
+        "bend": "Sharp"
       }
     }
   }

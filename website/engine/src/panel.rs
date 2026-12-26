@@ -1,7 +1,7 @@
 use super::{Parts, layout, told, tree};
 use controls::Target;
 use fit::Fit;
-use gemma::{Graph, Interfaces};
+use gemma::{Graph, Interfaces, Zone};
 use names::Name;
 use panel::{Panel, Stroke};
 use serde::Deserialize;
@@ -96,9 +96,9 @@ pub struct PanelView {
 }
 
 impl PanelView {
-    pub fn of(panel: Value, across: Option<f32>, graph: &Graph) -> Result<Self, String> {
-        let mut panel: Panel = serde_json::from_value(panel).map_err(|error| error.to_string())?;
-        panel.validate()?;
+    pub fn of(panel: Vec<Zone>, across: Option<f32>, graph: &Graph) -> Result<Self, String> {
+        let mut panel = Panel::from(panel);
+        panel.validate().map_err(|flaw| flaw.why)?;
         panel.keep(|id| graph.nodes.iter().any(|node| node.id == id));
         Ok(Self { panel, across })
     }

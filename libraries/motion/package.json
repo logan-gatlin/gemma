@@ -2,6 +2,7 @@
   "name": "@gemma/motion",
   "version": "0.1.0",
   "type": "module",
+  "description": "Drive animation and timing",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Motion",
-    "description": "Drive animation and timing",
+    "name": "Motion",
     "groups": {
       "Time": ["accumulate", "alarm", "clock", "progress", "tempo"],
       "Shape": ["curve", "envelope", "oscillator"],

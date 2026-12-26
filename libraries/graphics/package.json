@@ -2,6 +2,7 @@
   "name": "@gemma/graphics",
   "version": "0.1.0",
   "type": "module",
+  "description": "Draw paths, mix colors and composite images",
   "exports": {
     ".": "./index.ts",
     "./board.ts": "./board.ts",
@@ -24,8 +25,7 @@
     }
   },
   "gemma": {
-    "displayName": "Graphics",
-    "description": "Draw paths, mix colors and composite images",
+    "name": "Graphics",
     "groups": {
       "Draw": ["path", "shape", "paint", "trim-path", "point-on-path", "cel", "gradient", "text-layout", "pick-text"],
       "Blur": ["blur", "lens-blur", "motion-blur", "radial-blur", "surface-blur"],

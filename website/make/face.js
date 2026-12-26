@@ -40,14 +40,14 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, leads, positions, groups = [], channels, panel, across }) {
+async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, leads, positions, groups = [], panel, across }) {
   if (leads) return leads.map(given => calls.lead(given));
   if (tries) return tried(call, tries.kind, tries.source, tries.given);
   if (pairs) {
     const found = await shapes(call, pairs.flat());
     return Promise.all(pairs.map((_, i) => matched(call, found[2 * i], found[2 * i + 1])));
   }
-  const desk = new Desk(call, { nodes, cables, files, groups, channels, panel });
+  const desk = new Desk(call, { nodes, cables, files, groups, panel });
   if (!await desk.open()) return { faults: desk.faults };
   desk.time = time;
   const notes = rows && await walked(call, desk, rows);

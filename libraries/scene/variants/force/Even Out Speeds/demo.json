@@ -1,72 +1,117 @@
 {
-  "parts": {
-    "bits": {
-      "node": "particles",
-      "port": "places",
-      "config": {"rate": 40, "duration": 4, "velocity": [380, 0, 0], "spread": 50, "variation": 0.3, "seed": 1},
+  "main": "over",
+  "film": { "from": 3.6 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 26.232558139534877,
+        "saturation": 0.21849593495934957,
+        "brightness": 0.984
+      }
+    },
+    "render": {
+      "kind": "render",
       "inputs": {
-        "places": {
-          "node": "distribute",
-          "port": "places",
-          "config": {"layout": "Line", "count": 9, "spacing": [64, 64], "position": [-540, 0, 0], "rotation": 90, "turn": "Upright"}
-        },
-        "force0": {"node": "@Even Out Speeds", "port": "force", "config": {"reach": 150, "strength": 9}}
+        "camera": "camera.camera",
+        "light0": "list-2.value",
+        "object0": "list.value",
+        "surfaceShader": "surface-shader.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "trail.lines", "material": "material.material" }
+    },
+    "trail": {
+      "kind": "trail",
+      "inputs": { "points": "bits.places" },
+      "settings": { "duration": 1.6, "thickness": 16 }
+    },
+    "bits": {
+      "kind": "particles",
+      "inputs": { "force0": "even-out-speeds.force", "places": "distribute.places" },
+      "settings": {
+        "rate": 40,
+        "duration": 4,
+        "velocity": [380, 0, 0],
+        "spread": 50,
+        "variation": 0.3,
+        "seed": 1
+      }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": {
+        "layout": "Line",
+        "count": 9,
+        "spacing": [64, 64],
+        "position": [-540, 0, 0],
+        "rotation": 90,
+        "turn": "Upright"
+      }
+    },
+    "even-out-speeds": {
+      "kind": "force",
+      "settings": {
+        "source": "name Even Out Speeds;\ninput reach: f32 = 50, 1 to 500, \"How close two must be to drag each other along.\";\ninput strength: f32 = 5, 0 to 50, \"How strongly they drag each other along.\";\n\nfn meet(p: Particle, other: Particle) -> vec3f {\n  return strength * (other.velocity - p.velocity);\n}",
+        "square": 20,
+        "reach": 150,
+        "strength": 9
+      }
+    },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.0,
+        "rotation": -35,
+        "tilt": 48,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+    },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
       }
     }
-  },
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.984, 0.863, 0.769]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
-            "inputs": {
-              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
-            }
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "trail",
-                    "port": "lines",
-                    "config": {"duration": 1.6, "thickness": 16},
-                    "inputs": {"points": {"node": "@bits"}}
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          },
-          "surfaceShader": {
-            "node": "surface-shader",
-            "port": "surfaceShader",
-            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-          }
-        }
-      }
-    }
-  },
-  "from": 3.6
+  }
 }

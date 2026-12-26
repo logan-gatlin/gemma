@@ -1,3 +1,5 @@
+import { folded } from "./sheet.js";
+
 const { width = 1920, height = 1080 } = globalThis.screen ?? {};
 const MONITORS = [{ id: "this-screen", name: "This screen", place: [0, 0, width, height], width, height }];
 
@@ -30,8 +32,8 @@ export function shaped(value, port) {
 }
 
 export class Desk {
-  constructor(call, { nodes, cables = [], files = {}, groups = [], channels = [], panel, across }) {
-    Object.assign(this, { call, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, channels, panel, across, time: 0, sizes: {}, strange: [] });
+  constructor(call, { nodes, cables = [], files = {}, groups = [], panel, across }) {
+    Object.assign(this, { call, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, panel, across, time: 0, sizes: {}, strange: [] });
     this.clear();
   }
 
@@ -44,13 +46,14 @@ export class Desk {
   node(id) { return this.nodes.find(node => node.id === id); }
 
   graph() {
-    const nodes = this.nodes.map(({ id, kind, config }) => ({ id, kind, config })), connections = [...this.cables];
+    const nodes = [...this.nodes], cables = [...this.cables], groups = this.groups.map(group => ({ ...group, members: [...group.members] }));
     for (const { id, given } of this.nodes) for (const [port, value] of Object.entries(given)) {
       const from = id + ">" + port, spec = this.interfaces?.[id];
       nodes.push({ id: from, kind: "given", config: { value, shape: shaped(value, spec?.inputs?.[port] ?? groupOf(spec?.variadic, port)?.shape ?? "any") } });
-      connections.push({ from: { node: from, port: "value" }, to: { node: id, port } });
+      cables.push({ from: { node: from, port: "value" }, to: { node: id, port } });
+      groups.find(({ members }) => members.includes(id))?.members.push(from);
     }
-    return { nodes, connections, groups: this.groups, channels: this.channels };
+    return folded({ nodes, cables, groups });
   }
 
   async open() {

@@ -33,9 +33,13 @@ shots/breath.custom.png  868x688
 
 ```json
 {
-  "full": { "at": 2.5 },
-  "steady": { "at": 1.5, "config": { "way": "Steady" } },
-  "driven": { "at": 1.5, "inputs": { "pace": 20 } }
+  "full": { "after": 2.5 },
+  "steady": { "settings": { "way": "Steady" }, "after": 1.5 },
+  "driven": {
+    "inputs": { "pace": "pace.value" },
+    "after": 1.5,
+    "nodes": { "pace": { "kind": "@gemma/basics#number", "settings": { "value": 20 } } }
+  }
 }
 ```
 
@@ -43,52 +47,16 @@ States that you want to see again have names. For the nodes of a project they st
 
 Now `gemma shot breath` draws four pictures: `breath.png`, which nobody has to write down, `breath.full.png`, `breath.steady.png` and `breath.driven.png`. All of them together are in `sheet.png`.
 
+A state is written like a [node in the file of a project](project.md#nodes), and can also have these.
+
 | Field | What it does |
 |---|---|
-| `config` | settings |
-| `inputs` | values on the inputs |
-| `at` | the second at which the picture is taken, from 0 to 3600 |
+| `after` | the second at which the picture is taken, from 0 to 3600 |
+| `nodes` | the nodes that it needs |
 | `error` | a part of the sentence with which the node has to stop. If it does not stop with it, that is a fault. |
 | `item` | which item of a [list](lists.md) the node shows, counted from 0 |
-| `busy` | `true` takes the picture while a [slow node](background.md) is still working |
-| `lit` | `true` lights the lamps of the node, as when it has just sent something |
-| `open` | the name of the [popup](hands.md#open-a-popup) that stands open |
-| `monitors` | screens that a node can find, for nodes with a [window](files.md) |
-| `module` | another script to draw instead of the node |
 
-## Values on the inputs
-
-An input takes `true` and `false`, a number, a text, or a list of three numbers. The three numbers are a color.
-
-Everything else comes from a node:
-
-```json
-{
-  "numbers": {
-    "node": "@gemma/basics#list",
-    "inputs": { "in0": 2, "in1": 4, "in2": 9 }
-  }
-}
-```
-
-Such an object can have `node`, `port`, `config` and `inputs`. `port` is the output that is used, and without it that is `value`. `inputs` can hold further nodes, as deep as you like.
-
-What is needed more than once gets a name in `parts`. With an `@` before it, the name stands in place of a node:
-
-```json
-{
-  "parts": {
-    "grass": { "node": "@gemma/graphics#color", "port": "color", "config": { "hue": 120 } }
-  },
-  "warmer": {
-    "grass": { "inputs": { "color": { "node": "@grass" } } },
-    "whole-way": { "inputs": { "color": { "node": "@grass" }, "share": 1 } }
-  },
-  "colder": {
-    "grass": { "inputs": { "color": { "node": "@grass" } } }
-  }
-}
-```
+Nodes that several states need can stand once as `nodes` beside the states.
 
 ## Find faults with it
 
@@ -130,35 +98,30 @@ You can make the two files with any program. Or you let Gemma make them out of n
 
 ```json
 {
-  "show": {
-    "node": "@gemma/graphics#cel",
-    "port": "image",
-    "config": { "size": [1020, 680] },
-    "inputs": { "drawing0": { "node": "@ring" } }
-  },
-  "parts": {
+  "main": "cel",
+  "film": { "seconds": 2 },
+  "nodes": {
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": { "drawing0": "ring.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
     "ring": {
-      "node": "@gemma/graphics#paint",
-      "port": "drawing",
-      "config": { "thickness": 120 },
-      "inputs": { "path": { "node": "@circle" }, "stroke": { "node": "@color" } }
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "circle.path", "stroke": "color.color" },
+      "settings": { "thickness": 120 }
     },
     "circle": {
-      "node": "@gemma/graphics#shape",
-      "port": "path",
-      "config": { "shape": "Ellipse", "width": 400, "height": 400 }
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 400, "height": 400 }
     },
-    "color": {
-      "node": "warm-colors#warmer",
-      "port": "color",
-      "inputs": { "color": [0.1, 0.5, 0.15], "share": { "node": "@swing" } }
+    "color": { "kind": "warmer", "inputs": { "color": "color-2.color", "share": "swing.value" } },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 127.5, "saturation": 0.8, "brightness": 0.5 }
     },
-    "swing": {
-      "node": "@gemma/motion#oscillator",
-      "config": { "rate": 0.5 }
-    }
-  },
-  "seconds": 2
+    "swing": { "kind": "@gemma/motion#oscillator", "settings": { "rate": 0.5 } }
+  }
 }
 ```
 
@@ -173,11 +136,10 @@ The film shows a ring whose color goes to the fire and back.
 
 | Field | What it is |
 |---|---|
-| `show` | the picture. It has to be 1020 wide and 680 high. The first picture of the film is also `demos/warmer.webp`. |
-| `parts` | nodes with a name, as in `shots.json` |
-| `seconds` | how long the film lasts. Without it there is only a picture. |
-| `from` | the second at which the film begins |
-| `opens` | the second of the film with which it opens. What comes before is moved to the end, so a film that goes round stays whole. |
+| `main` | the node that gives the picture. It has to be 1020 wide and 680 high. The first picture of the film is also `demos/warmer.webp`. |
+| `film` | `seconds` is how long the film lasts. Without it there is only a picture. `from` is the second at which the film begins, and `opens` the second of the film with which it opens. What comes before is moved to the end, so a film that goes round stays whole. |
+
+The other fields are those of every [project](project.md). In a package, `warmer` alone is a node of the same package.
 
 The nodes run as in every other project, with 30 pictures a second. The program FFmpeg has to be installed.
 

@@ -1,6 +1,6 @@
 use std::{borrow::Cow, collections::HashMap};
 
-use gemma::{Error, Graph, LiveGraph, Node, Rehearsal, words};
+use gemma::{Error, Graph, LiveGraph, Node, Rehearsal, same_value, words};
 use serde_json::Value;
 
 use super::{Document, Refusal};
@@ -23,18 +23,10 @@ fn by_id(nodes: &[Node]) -> HashMap<&str, &Node> {
     nodes.iter().map(|node| (&*node.id, node)).collect()
 }
 
-pub(super) fn left_out(settings: usize, cables: usize) -> Option<String> {
-    let parts = [(settings, "setting"), (cables, "cable")];
-    let parts = parts.into_iter().filter(|(count, _)| *count > 0);
-    let parts: Vec<_> = parts
-        .map(|(count, name)| words::count(count, name))
-        .collect();
-    let fit = if settings + cables == 1 {
-        "fits"
-    } else {
-        "fit"
-    };
-    (!parts.is_empty()).then(|| format!("Left out {} that no longer {fit}.", parts.join(" and ")))
+pub(super) fn misfits(count: usize, noun: &str) -> Option<Note> {
+    let fit = if count == 1 { "fits" } else { "fit" };
+    let said = || format!("{} no longer {fit}.", words::count(count, noun)).into();
+    (count > 0).then(said)
 }
 
 impl Loose {
@@ -45,7 +37,7 @@ impl Loose {
             let left = nodes[&*node.id];
             for (key, value) in node.config.iter() {
                 let now = left.config.get(key);
-                if now != Some(value) {
+                if !same_value(now, Some(value)) {
                     loose.settings.push(Setting {
                         node: node.id.clone(),
                         key: key.clone(),
@@ -65,8 +57,14 @@ impl Loose {
         let nodes = by_id(&graph.nodes);
         self.settings.retain(|setting| {
             let node = nodes.get(&*setting.node);
-            node.is_some_and(|node| node.config.get(&setting.key) == setting.left.as_ref())
+            node.is_some_and(|node| {
+                same_value(node.config.get(&setting.key), setting.left.as_ref())
+            })
         });
+    }
+
+    pub(super) fn forget(&mut self, node: &str) {
+        self.settings.retain(|setting| setting.node != node);
     }
 
     pub fn whole<'a>(&self, graph: &'a Graph) -> Cow<'a, Graph> {
@@ -123,25 +121,27 @@ impl Document {
             }
         }
         self.apply_graph(&mut fitted, &[], &[])?;
-        let mut loose = Loose::between(graph, &self.graph);
-        loose.settings.retain(|setting| {
-            let mut levelled = self.levelled.iter();
-            !levelled.any(|end| end.node == setting.node && end.port == setting.key)
-        });
-        Ok(loose)
+        Ok(Loose::between(graph, &self.graph))
     }
 
     pub fn admit(&mut self, graph: Graph) -> Result<(), Refusal> {
         let loose = self.fit(&graph)?;
-        let settings = loose.settings.iter();
-        let settings = settings.filter(|setting| setting.left.is_none());
-        self.note = left_out(settings.count(), 0).map(Note::from);
+        self.hold(loose);
         Ok(())
+    }
+
+    pub(super) fn hold(&mut self, loose: Loose) {
+        let lost = loose.settings.iter();
+        let lost = lost.filter(|setting| setting.left.is_none());
+        self.note = misfits(lost.count(), "setting");
+        self.loose.settings.extend(loose.settings);
     }
 
     pub fn recode(&mut self, graph: &Graph) -> Result<(), Error> {
         let whole = self.loose.whole(graph).into_owned();
+        let brought = self.untouched();
         self.loose = self.try_fit(&whole)?;
+        self.recall(brought);
         Ok(())
     }
 }
@@ -179,16 +179,16 @@ mod tests {
     async fn wired() -> Document {
         let mut doc = Document::demo().await.unwrap();
         doc.live.register_at("whole", WHOLE, None).unwrap();
-        let graph = json!({
-            "nodes": [
-                {"id":"a", "kind":"number"}, {"id":"b", "kind":"number"},
-                {"id":"sum", "kind":"whole", "pinned_inputs":["in2"],
-                 "config":{"size":5, "weights":{"in0":3, "in1":2}}},
-                {"id":"end", "kind":"math"}],
-            "connections": [
-                {"from":{"node":"a", "port":"value"}, "to":{"node":"sum", "port":"in0"}},
-                {"from":{"node":"b", "port":"value"}, "to":{"node":"sum", "port":"in1"}},
-                {"from":{"node":"sum", "port":"sum"}, "to":{"node":"end", "port":"a"}}]});
+        let graph = json!({"nodes":{
+            "a":{"kind":"number"},
+            "b":{"kind":"number"},
+            "sum":{
+                "kind":"whole",
+                "inputs":{"in2":null,"in0":"a.value","in1":"b.value"},
+                "settings":{"size":5,"weights":{"in0":3,"in1":2}}
+            },
+            "end":{"kind":"math","inputs":{"a":"sum.sum"}}
+        }});
         doc.admit(serde_json::from_value(graph).unwrap()).unwrap();
         assert_eq!(doc.note, None);
         doc

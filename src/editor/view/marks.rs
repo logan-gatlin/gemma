@@ -352,7 +352,7 @@ pub(in crate::editor) struct Cuts {
 }
 
 impl Cuts {
-    const FITS: [f32; 2] = [CutPath::LEAST, 2.];
+    const FITS: [f32; 2] = [CutPath::LEAST_GROWTH, 2.];
 
     fn of(shape: &Shape) -> Self {
         let reach = shape.reach();

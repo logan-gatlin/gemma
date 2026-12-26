@@ -84,8 +84,8 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
         engine.register_at(kind, &source, None).unwrap();
     }
     let config = json!({ "device": "Counting Camera" });
-    let nodes = json!([{ "id": "teller", "kind": "teller", "config": config }]);
-    let graph = serde_json::from_value(json!({ "nodes": nodes, "connections": [] })).unwrap();
+    let nodes = json!({"teller":{"kind":"teller","settings":config}});
+    let graph = serde_json::from_value(json!({ "nodes": nodes })).unwrap();
     let mut show = Show {
         live: engine.live(&graph).unwrap(),
         start: Instant::now(),
@@ -120,16 +120,15 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
     drop(again);
 
     let mut send = |number: u64, on: bool| {
-        let graph = json!({
-            "nodes": [
-                { "id": "paper", "kind": "paper", "config": { "number": number } },
-                { "id": "webcam", "kind": "webcam", "config": { "name": "Paper", "on": on } },
-                { "id": "teller", "kind": "teller", "config": { "device": "Paper" } },
-            ],
-            "connections": [
-                { "from": { "node": "paper", "port": "image" }, "to": { "node": "webcam", "port": "image" } },
-            ],
-        });
+        let graph = json!({"nodes":{
+            "paper":{"kind":"paper","settings":{"number":number}},
+            "webcam":{
+                "kind":"webcam",
+                "inputs":{"image":"paper.image"},
+                "settings":{"name":"Paper","on":on}
+            },
+            "teller":{"kind":"teller","settings":{"device":"Paper"}}
+        }});
         show.live
             .update(&serde_json::from_value(graph).unwrap())
             .unwrap();

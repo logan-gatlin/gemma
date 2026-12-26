@@ -42,7 +42,7 @@ impl Act {
         Ok(Self {
             name: title(&file),
             paths: Paths::of(&file, workspace.project.as_deref()),
-            text: workspace.text()?,
+            text: workspace.text(),
             panel: workspace.layout.panel,
             stage: gemma_shared::perform(),
         })

@@ -2,6 +2,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::sync::Arc;
 
 use serde::{Deserialize, Serialize};
+use serde_json::{Number, Value};
 use thiserror::Error;
 
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
@@ -10,56 +11,65 @@ mod channels;
 mod groups;
 mod loops;
 mod misfits;
+mod sheet;
 mod spread;
 
 pub use channels::{Channel, RECEIVES, TRANSMITS, on_air};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
+pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, Zone, node_id};
 pub(crate) use spread::{Level, Turn};
 
-pub const DEFAULT_SIMULATION_HZ: u32 = 120;
-pub const MAX_SIMULATION_HZ: u32 = 1_000_000;
+pub const DEFAULT_TICKS: u32 = 120;
+pub const MOST_TICKS: u32 = 1_000_000;
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Graph {
-    #[serde(
-        default = "default_simulation_hz",
-        skip_serializing_if = "uses_default_rate"
-    )]
-    pub simulation_hz: u32,
+    pub ticks: u32,
     pub nodes: Vec<Node>,
-    #[serde(default)]
     pub connections: Vec<Connection>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub groups: Vec<NodeGroup>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub channels: Vec<Channel>,
 }
 
 impl Default for Graph {
     fn default() -> Self {
         Self {
-            simulation_hz: DEFAULT_SIMULATION_HZ,
+            ticks: DEFAULT_TICKS,
             nodes: Vec::new(),
             connections: Vec::new(),
             groups: Vec::new(),
-            channels: Vec::new(),
         }
     }
 }
 
-fn default_simulation_hz() -> u32 {
-    DEFAULT_SIMULATION_HZ
-}
-
-fn uses_default_rate(hz: &u32) -> bool {
-    *hz == DEFAULT_SIMULATION_HZ
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[derive(Clone, Debug, Default, Eq, Serialize, Deserialize)]
 #[serde(transparent)]
 pub struct Settings(Arc<Values>);
+
+impl PartialEq for Settings {
+    fn eq(&self, other: &Self) -> bool {
+        let mut all = self.iter();
+        Arc::ptr_eq(&self.0, &other.0)
+            || self.len() == other.len()
+                && all.all(|(key, value)| same_value(Some(value), other.get(key)))
+    }
+}
+
+pub fn same_value(one: Option<&Value>, other: Option<&Value>) -> bool {
+    let below = |number: &Number| number.as_f64().is_some_and(f64::is_sign_negative);
+    match (one, other) {
+        (Some(Value::Number(a)), Some(Value::Number(b))) => a == b && below(a) == below(b),
+        (Some(Value::Array(a)), Some(Value::Array(b))) => {
+            let mut pairs = a.iter().zip(b);
+            a.len() == b.len() && pairs.all(|(a, b)| same_value(Some(a), Some(b)))
+        }
+        (Some(Value::Object(a)), Some(Value::Object(b))) => {
+            let mut all = a.iter();
+            a.len() == b.len() && all.all(|(key, value)| same_value(Some(value), b.get(key)))
+        }
+        _ => one == other,
+    }
+}
 
 impl From<Values> for Settings {
     fn from(values: Values) -> Self {
@@ -81,68 +91,32 @@ impl std::ops::DerefMut for Settings {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub struct Node {
     pub id: String,
     pub kind: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
-    #[serde(default)]
     pub config: Settings,
-    #[serde(default, skip_serializing_if = "BTreeSet::is_empty")]
-    pub pinned_inputs: BTreeSet<String>,
-    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
-    pub input_groups: BTreeMap<String, InputGroup>,
-}
-
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct InputGroup {
-    pub members: Vec<u32>,
-    pub next: u64,
+    pub open: BTreeSet<String>,
 }
 
 impl Node {
-    pub fn input_group(&mut self, prefix: &str, ports: &[String]) -> &mut InputGroup {
-        let numbers = || {
-            ports
-                .iter()
-                .filter_map(|port| port[prefix.len()..].parse().ok())
-        };
-        self.input_groups
-            .entry(prefix.to_owned())
-            .or_insert_with(|| InputGroup {
-                members: numbers().collect(),
-                next: numbers().max().map_or(0, |last: u32| u64::from(last) + 1),
-            })
+    pub fn new(id: &str, kind: &str) -> Self {
+        Self {
+            id: id.to_owned(),
+            kind: kind.to_owned(),
+            name: None,
+            config: Settings::default(),
+            open: BTreeSet::new(),
+        }
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct Connection {
     pub from: Endpoint,
     pub to: Endpoint,
-    #[serde(default, skip_serializing_if = "Lost::is_empty")]
-    pub lost: Lost,
-    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub late: bool,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Lost {
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub from: Option<String>,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
-    pub to: Option<String>,
-}
-
-impl Lost {
-    fn is_empty(&self) -> bool {
-        *self == Self::default()
-    }
 }
 
 impl Connection {
@@ -150,7 +124,6 @@ impl Connection {
         Self {
             from,
             to,
-            lost: Lost::default(),
             late: false,
         }
     }
@@ -175,7 +148,7 @@ fn some(cards: &[String]) -> String {
 
 #[derive(Clone, Debug, PartialEq, Error)]
 pub enum GraphError {
-    #[error("Simulation rate must be between 1 and {MAX_SIMULATION_HZ} Hz, got {0}.")]
+    #[error("Simulation rate must be between 1 and {MOST_TICKS} Hz, got {0}.")]
     SimulationRate(u32),
     #[error("node ID cannot be empty")]
     EmptyId,
@@ -330,8 +303,8 @@ impl<'a> Step<'a> {
 
 impl Graph {
     pub(crate) fn schedule(&self) -> Result<Vec<Group<'_>>, GraphError> {
-        if !(1..=MAX_SIMULATION_HZ).contains(&self.simulation_hz) {
-            return Err(GraphError::SimulationRate(self.simulation_hz));
+        if !(1..=MOST_TICKS).contains(&self.ticks) {
+            return Err(GraphError::SimulationRate(self.ticks));
         }
         let routes = self.routes()?;
         let mut index = BTreeMap::new();

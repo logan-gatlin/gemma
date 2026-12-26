@@ -1,13 +1,30 @@
 {
-  "show": {
-    "node": "@halves",
-    "inputs": {
-      "before": {"node": "@balloon"},
-      "after": {
-        "node": "@Four-Color Print",
-        "port": "image",
-        "config": {"spacing": 24, "paper": [1, 0.98, 0.95]},
-        "inputs": {"image": {"node": "@balloon"}}
+  "main": "halves",
+  "nodes": {
+    "halves": {
+      "kind": "shader",
+      "inputs": { "after": "four-color-print.image", "before": "balloon.image" },
+      "settings": {
+        "source": "name Before and After;\ninput before: texture;\ninput after: texture;\ninput place: f32 = 0.5, 0 to 1 %;\n\nfn draw(at: vec2f) -> vec4f {\n  let away = at.x - place * size.x;\n  let c = mix(look(before, at), look(after, at), saturate(away + 0.5));\n  return mix(c, toLight(vec4f(cream, 1)), saturate(0.004 * size.x - abs(away) + 0.5));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "balloon": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Balloon;\ninput clear: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 262);\n  var c = over(pale, white, min(min(pill(p, vec2f(90, 210), vec2f(260, 210), 38), pill(p, vec2f(200, 160), vec2f(230, 160), 44)), min(pill(p, vec2f(780, 440), vec2f(960, 440), 38), pill(p, vec2f(850, 395), vec2f(880, 395), 44))));\n  c = over(c, blue, 610 - p.y + 26 * sin(p.x / 120));\n  let low = select(length(q), length(vec2f(q.x * (1 + 0.0030 * max(q.y, 0)), q.y * 0.86)), q.y > 0);\n  let bag = max(low - 222, q.y - 236);\n  let part = q.x / max(sqrt(max(222 * 222 - q.y * q.y * select(1.0, 0.74, q.y > 0), 1)) / select(1.0, 1 + 0.003 * q.y, q.y > 0), 1);\n  let stripe = i32(floor(asin(clamp(part, -1, 1)) / 3.14159 * 7 + 3.5));\n  let tones = array<vec3f, 7>(coral, yellow, coral, cream, coral, yellow, coral);\n  let ropes = min(pill(q, vec2f(-64, 230), vec2f(-40, 316), 4), pill(q, vec2f(64, 230), vec2f(40, 316), 4));\n  let basket = box(q, vec2f(-52, 312), vec2f(52, 388), 12);\n  let all_ = min(min(bag, ropes), basket);\n  c = over(c, navy, ropes);\n  c = over(c, navy, basket);\n  c = over(c, yellow, box(q, vec2f(-52, 326), vec2f(52, 340), 0));\n  c = over(c, tones[clamp(stripe, 0, 6)], bag);\n  c = over(c, navy, max(bag, 218 - q.y));\n  let whole = toLight(vec4f(c, 1));\n  if (!clear) { return whole; }\n  return whole * edge(all_);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "four-color-print": {
+      "kind": "shader",
+      "inputs": { "image": "balloon.image" },
+      "settings": {
+        "source": "name Four-Color Print;\ninput image: texture, \"The texture to print in dots.\";\ninput spacing: f32 = 5, 3 to 60 px, \"How far apart the dots are, in pixels.\";\ninput shift: f32 = 0, 0 to 20 px, \"How far the inks are printed out of place, in pixels.\";\ninput paper: color = #fbf7ec, \"The color of the paper.\";\n\nfn inks(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  let seen = displayRGB(saturate(c.rgb / max(c.a, 1e-5)));\n  let black = 1 - max(seen.r, max(seen.g, seen.b));\n  let dark = 0.9 * black * black;\n  return c.a * saturate(vec4f((1 - seen - dark) / (1 - dark), dark));\n}\n\nfn dots(at: vec2f, ink: i32, angle: f32) -> f32 {\n  let a = radians(angle);\n  let turn = mat2x2f(cos(a), sin(a), -sin(a), cos(a));\n  let p = turn * (at - size / 2) / spacing;\n  var covered = 0.0;\n  for (var y = -1; y <= 1; y++) {\n    for (var x = -1; x <= 1; x++) {\n      let spot = floor(p) + vec2f(f32(x), f32(y)) + 0.5;\n      let amount = inks(spot * turn * spacing + size / 2)[ink];\n      let radius = select(sqrt(amount / 3.1415927), mix(0.5, 0.72, (amount - 0.785) / 0.215), amount > 0.785);\n      covered = max(covered, saturate((radius - length(p - spot)) * spacing + 0.5) * smoothstep(0, 0.03, amount));\n    }\n  }\n  return covered;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  let off = vec2f(shift, 0);\n  var c = toScreen(paper).rgb;\n  c *= mix(vec3f(1), vec3f(0, 0.62, 0.89), dots(at + off, 0, 15));\n  c *= mix(vec3f(1), vec3f(0.89, 0.04, 0.49), dots(at - off, 1, 75));\n  c *= mix(vec3f(1), vec3f(1, 0.9, 0.05), dots(at + off.yx, 2, 0));\n  c *= mix(vec3f(1), vec3f(0.12, 0.11, 0.12), dots(at, 3, 45));\n  return toLight(vec4f(c, 1));\n}",
+        "spacing": 24,
+        "paper": [1, 0.98, 0.95]
       }
     }
   }

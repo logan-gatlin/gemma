@@ -91,7 +91,7 @@ impl Glimpse {
             graph, mut layout, ..
         } = workspace;
         layout.complete(&graph);
-        let [places, _] = layout.places();
+        let places = layout.places();
         let routes = graph.routes().ok()?;
         let nodes = graph
             .nodes
@@ -322,31 +322,24 @@ mod tests {
 
     #[test]
     fn a_map_shows_the_cards_of_any_file_and_goes_into_a_group_that_is_alone() {
-        let node = |id: &str| serde_json::json!({"id": id, "kind": "nowhere#to-be-found"});
-        let map = |places: serde_json::Value, groups: serde_json::Value| {
-            glimpse(serde_json::json!({
-                "graph": {
-                    "nodes": [node("a"), node("b"), node("c")],
-                    "connections": [{"from": {"node": "a", "port": "x"}, "to": {"node": "b", "port": "y"}}],
-                    "groups": groups,
-                },
-                "layout": {"positions": places},
-            }))
-            .unwrap()
-        };
+        let kind = "nowhere#to-be-found";
+        let a = serde_json::json!({"kind": kind, "at": [0, 0]});
+        let b = serde_json::json!({"kind": kind, "at": [900, 40], "inputs": {"y": "a.x"}});
+        let c = serde_json::json!({"kind": kind, "at": [40000, 600]});
+        let map = |nodes| glimpse(serde_json::json!({"nodes": nodes})).unwrap();
         let sheet = Bounds::new(Pos::default(), size(px(SHEET.0), px(SHEET.1)));
-        let near = serde_json::json!({"a": [0, 0], "b": [900, 40], "c": [40000, 600]});
-        let all = map(near.clone(), serde_json::json!([]));
+        let all = map(serde_json::json!({"a": a, "b": b, "c": c}));
         assert_eq!(all.plates.len(), 3);
         for plate in &all.plates {
             assert!(sheet.contains(&plate.bounds.origin));
             assert!(sheet.contains(&plate.bounds.bottom_right()));
             assert!(plate.icon.is_some());
         }
-        let group = |members: &[&str]| serde_json::json!([{"id": "g", "name": "G", "members": members, "inputs": [], "outputs": []}]);
-        assert_eq!(map(near.clone(), group(&["a", "b", "c"])).plates.len(), 3);
-        assert_eq!(map(near, group(&["a", "b"])).plates.len(), 2);
-        let empty = serde_json::json!({"graph": {"nodes": [], "connections": []}});
+        let whole = serde_json::json!({"g": {"nodes": {"a": a, "b": b, "c": c}}});
+        assert_eq!(map(whole).plates.len(), 3);
+        let beside = serde_json::json!({"g": {"nodes": {"a": a, "b": b}}, "c": c});
+        assert_eq!(map(beside).plates.len(), 2);
+        let empty = serde_json::json!({"nodes":{}});
         assert!(glimpse(empty).is_none());
     }
 }

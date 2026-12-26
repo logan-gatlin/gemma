@@ -1,61 +1,73 @@
 {
-  "parts": {
-    "beat": {
-      "node": "math",
-      "port": "result",
-      "config": {"op": "Multiply"},
-      "inputs": {
-        "a": {"node": "tone", "port": "sound", "config": {"frequency": 110}},
-        "b": {
-          "node": "math",
-          "port": "result",
-          "config": {"op": "Multiply"},
-          "inputs": {
-            "a": {
-              "node": "math",
-              "port": "result",
-              "config": {"op": "Power"},
-              "inputs": {
-                "a": {
-                  "node": "math",
-                  "port": "result",
-                  "config": {"op": "Subtract"},
-                  "inputs": {"a": 1, "b": {"node": "tempo", "port": "beatPhase", "config": {"tempo": 120, "first": 0}}}
-                },
-                "b": 4
-              }
-            },
-            "b": {
-              "node": "item",
-              "port": "item",
-              "inputs": {
-                "list": {"node": "list", "inputs": {"in0": 1, "in1": 0.35, "in2": 0.7, "in3": 0.2}},
-                "index": {
-                  "node": "math",
-                  "port": "result",
-                  "config": {"op": "Floor"},
-                  "inputs": {"a": {"node": "tempo", "port": "barPosition", "config": {"tempo": 120, "first": 0}}}
-                }
-              }
-            }
-          }
-        }
+  "main": "loud",
+  "film": { "from": 2, "seconds": 2, "opens": 0.1 },
+  "nodes": {
+    "loud": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "level": "math.result", "wave": "waveform.left" },
+      "settings": {
+        "source": "name Loud;\ninput level: f32 = 0, 0 to 1;\ninput wave: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let sun = length(p - vec2f(510, 240));\n  let r = 50 + 190 * level;\n  var c = sky(p);\n  c = over(c, vec3f(1, 0.72, 0.6), sun - 1.3 * r);\n  c = over(c, coral, sun - r);\n  c = over(c, deep, 486 - p.y);\n  let wide = 1020 / f32(waveCount);\n  let i = min(i32(p.x / wide), waveCount - 1);\n  let x = (f32(i) + 0.5) * wide;\n  let tall = 70 * min(1.5 * abs(wave[i]), 1);\n  c = over(c, cream, pill(p, vec2f(x, 583 - tall), vec2f(x, 583 + tall), 0.3 * wide));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn sky(p: vec2f) -> vec3f { return over(cream, peach, 200 - p.y); }\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "sound-level.level", "b": "b-2.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "sound-level": { "kind": "sound-level", "inputs": { "sound": "beat.result" } },
+    "beat": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tone.sound", "b": "math-2.result" },
+      "settings": { "op": "Multiply" }
+    },
+    "tone": { "kind": "tone", "settings": { "frequency": 110 } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-3.result", "b": "item.item" },
+      "settings": { "op": "Multiply" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-4.result", "b": "b.value" },
+      "settings": { "op": "Power" }
+    },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "a.value", "b": "tempo.beatPhase" },
+      "settings": { "op": "Subtract" }
+    },
+    "a": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "tempo": { "kind": "@gemma/motion#tempo", "settings": { "tempo": 120, "first": 0 } },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "item": {
+      "kind": "@gemma/basics#item",
+      "inputs": { "index": "math-5.result", "list": "list.value" }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.2 } },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "tempo.barPosition" },
+      "settings": { "op": "Floor" }
+    },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.8 } },
+    "waveform": {
+      "kind": "waveform",
+      "inputs": { "sound": "beat.result" },
+      "settings": { "duration": 0.03, "count": 25 }
     }
-  },
-  "show": {
-    "node": "@loud",
-    "inputs": {
-      "level": {
-        "node": "math",
-        "port": "result",
-        "config": {"op": "Multiply"},
-        "inputs": {"a": {"node": "sound-level", "port": "level", "inputs": {"sound": {"node": "@beat"}}}, "b": 0.8}
-      },
-      "wave": {"node": "waveform", "port": "left", "config": {"duration": 0.03, "count": 25}, "inputs": {"sound": {"node": "@beat"}}}
-    }
-  },
-  "from": 2,
-  "seconds": 2,
-  "opens": 0.1
+  }
 }

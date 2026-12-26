@@ -1,14 +1,61 @@
 {
-  "show": {
-    "node": "@points",
-    "inputs": {
-      "cases": {"node": "list", "inputs": {"in0": [1, 0.337, 0.22], "in1": [1, 0.773, 0.18], "in2": [0.247, 0.447, 0.706]}},
-      "chosen": {
-        "node": "switch",
-        "port": "selected",
-        "inputs": {"index": 0, "case0": [1, 0.337, 0.22], "case1": [1, 0.773, 0.18], "case2": [0.247, 0.447, 0.706]}
-      },
-      "index": 0
-    }
+  "main": "points",
+  "nodes": {
+    "points": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "cases": "list.value", "chosen": "switch.selected", "index": "index-2.value" },
+      "settings": {
+        "source": "name Points;\ninput cases: array<color>;\ninput chosen: color;\ninput index: f32;\n\nfn bend(p: vec2f, a: vec2f, b: vec2f, wide: f32) -> f32 {\n  let x = clamp(p.x, a.x, b.x);\n  let u = (x - a.x) / (b.x - a.x);\n  let s = u * u * (3 - 2 * u);\n  let slope = 6 * u * (1 - u) * (b.y - a.y) / (b.x - a.x);\n  return max(abs(p.y - mix(a.y, b.y, s)) / length(vec2f(1, slope)) - wide, p.x - b.x);\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = cream;\n  let gap = 180.0;\n  for (var i = 0; i < casesCount; i++) {\n    let y = 340 + gap * (f32(i) - 0.5 * f32(casesCount - 1));\n    let on = i == i32(index);\n    let tone = paint(cases[i]);\n    if (on) { c = over(c, paint(chosen), bend(p, vec2f(320, y), vec2f(640, 340), 34)); }\n    c = over(c, tone, box(p, vec2f(-9, y - 34), vec2f(select(290.0, 330, on), y + 34), 0));\n    if (!on) { c = over(c, navy, box(p, vec2f(290, y - 60), vec2f(314, y + 60), 10)); }\n  }\n  c = over(c, paint(chosen), box(p, vec2f(630, 306), vec2f(1029, 374), 0));\n  c = over(c, navy, ball(p, vec2f(700, 340), 74));\n  c = over(c, paint(chosen), ball(p, vec2f(700, 340), 50));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "color.color", "in1": "color-2.color", "in2": "color-3.color" }
+    },
+    "color": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+    },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-3": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "switch": {
+      "kind": "switch",
+      "inputs": {
+        "case0": "color-4.color",
+        "case1": "color-5.color",
+        "case2": "color-6.color",
+        "index": "index.value"
+      }
+    },
+    "index": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "color-4": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+    },
+    "color-5": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-6": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "index-2": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
   }
 }

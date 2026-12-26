@@ -1,70 +1,340 @@
 {
-  "parts": {
-    "beat": {"node": "@gemma/sound#sound", "port": "sound", "config": {"file": "tests/sounds/beat.opus"}}
-  },
   "math": {
-    "mod": {"config": {"op": "Mod"}, "inputs": {"a": 13, "b": 12}},
-    "sqrt": {"config": {"op": "Root"}, "inputs": {"a": 16}},
-    "divide-by-zero": {"config": {"op": "Divide"}, "inputs": {"a": 5, "b": 0}, "error": "B must not be 0"},
-    "typed": {"config": {"op": "Multiply", "b": 2.5}, "inputs": {"a": 5}},
-    "typed-long": {"config": {"op": "Add", "b": -1234567.891}, "inputs": {"a": 5}},
-    "one-sound": {"inputs": {"a": {"node": "@beat"}}},
-    "unused-b": {"config": {"op": "Round"}, "inputs": {"a": -12.75, "b": 4}},
-    "long": {"config": {"op": "Multiply"}, "inputs": {"a": -1234567.891, "b": 0.00001234}},
-    "quieter": {"config": {"op": "Multiply"}, "inputs": {"a": {"node": "@beat"}, "b": 0.4}},
-    "mixed": {"inputs": {"a": {"node": "@beat"}, "b": {"node": "@beat"}}},
-    "no-sound": {"config": {"op": "Round"}, "inputs": {"a": {"node": "@beat"}}, "error": "Round needs a number"},
-    "note": {"config": {"op": "Hertz"}, "inputs": {"a": 60}},
-    "sound-and-number": {"inputs": {"a": {"node": "@beat"}, "b": 2}, "error": "B must be a sound"}
+    "mod": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "Mod" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": 13 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 12 } }
+      }
+    },
+    "sqrt": {
+      "inputs": { "a": "a.value" },
+      "settings": { "op": "Root" },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 16 } } }
+    },
+    "divide-by-zero": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "Divide" },
+      "error": "B must not be 0",
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0 } }
+      }
+    },
+    "typed": {
+      "inputs": { "a": "a.value" },
+      "settings": { "op": "Multiply", "b": 2.5 },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 5 } } }
+    },
+    "typed-long": {
+      "inputs": { "a": "a.value" },
+      "settings": { "op": "Add", "b": -1234567.891 },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 5 } } }
+    },
+    "one-sound": {
+      "inputs": { "a": "beat.sound" },
+      "nodes": {
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
+      }
+    },
+    "unused-b": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "Round" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": -12.75 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+      }
+    },
+    "long": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "Multiply" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.00001234 } }
+      }
+    },
+    "quieter": {
+      "inputs": { "a": "beat.sound", "b": "b.value" },
+      "settings": { "op": "Multiply" },
+      "nodes": {
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } }
+      }
+    },
+    "mixed": {
+      "inputs": { "a": "beat.sound", "b": "beat-2.sound" },
+      "nodes": {
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "beat-2": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
+      }
+    },
+    "no-sound": {
+      "inputs": { "a": "beat.sound" },
+      "settings": { "op": "Round" },
+      "error": "Round needs a number",
+      "nodes": {
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
+      }
+    },
+    "note": {
+      "inputs": { "a": "a.value" },
+      "settings": { "op": "Hertz" },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 60 } } }
+    },
+    "sound-and-number": {
+      "inputs": { "a": "beat.sound", "b": "b.value" },
+      "error": "B must be a sound",
+      "nodes": {
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } }
+      }
+    }
   },
   "trig": {
-    "wired": {"inputs": {"angle": 126}},
-    "cos": {"config": {"op": "Cos"}, "inputs": {"angle": 30}},
-    "tan": {"config": {"op": "Tan"}, "inputs": {"angle": 60}},
-    "pole": {"config": {"op": "Tan"}, "inputs": {"angle": 90}, "error": "Tan has no value at 90°"},
-    "list": {"inputs": {"angle": {"node": "list", "inputs": {"in0": 30, "in1": 200, "in2": 300}}}}
+    "wired": {
+      "inputs": { "angle": "angle.value" },
+      "nodes": { "angle": { "kind": "@gemma/basics#number", "settings": { "value": 126 } } }
+    },
+    "cos": {
+      "inputs": { "angle": "angle.value" },
+      "settings": { "op": "Cos" },
+      "nodes": { "angle": { "kind": "@gemma/basics#number", "settings": { "value": 30 } } }
+    },
+    "tan": {
+      "inputs": { "angle": "angle.value" },
+      "settings": { "op": "Tan" },
+      "nodes": { "angle": { "kind": "@gemma/basics#number", "settings": { "value": 60 } } }
+    },
+    "pole": {
+      "inputs": { "angle": "angle.value" },
+      "settings": { "op": "Tan" },
+      "error": "Tan has no value at 90°",
+      "nodes": { "angle": { "kind": "@gemma/basics#number", "settings": { "value": 90 } } }
+    },
+    "list": {
+      "inputs": { "angle": "list.value" },
+      "nodes": {
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "number.value", "in1": "number-2.value", "in2": "number-3.value" }
+        },
+        "number": { "kind": "@gemma/basics#number", "settings": { "value": 30 } },
+        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 200 } },
+        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 300 } }
+      }
+    }
   },
   "clamp": {
-    "wired": {"inputs": {"value": 0.35}},
-    "above": {"inputs": {"value": 1.4}},
-    "below": {"inputs": {"value": -20, "min": -10, "max": 10}},
-    "reversed": {"inputs": {"value": 25}, "config": {"min": 100, "max": 0}},
-    "long": {"inputs": {"value": -1234567.891}, "config": {"min": -2000000, "max": -0.00001234}}
+    "wired": {
+      "inputs": { "value": "value.value" },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } } }
+    },
+    "above": {
+      "inputs": { "value": "value.value" },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 1.4 } } }
+    },
+    "below": {
+      "inputs": { "value": "value.value", "min": "min.value", "max": "max.value" },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": -20 } },
+        "min": { "kind": "@gemma/basics#number", "settings": { "value": -10 } },
+        "max": { "kind": "@gemma/basics#number", "settings": { "value": 10 } }
+      }
+    },
+    "reversed": {
+      "inputs": { "value": "value.value" },
+      "settings": { "min": 100, "max": 0 },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 25 } } }
+    },
+    "long": {
+      "inputs": { "value": "value.value" },
+      "settings": { "min": -2000000, "max": -0.00001234 },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+      }
+    }
   },
   "linear-interpolate": {
-    "wired": {"inputs": {"progress": 0.35}, "config": {"toLow": -90, "toHigh": 90}},
-    "beyond": {"inputs": {"progress": 1.12}, "config": {"toHigh": 100}},
-    "reversed": {"inputs": {"progress": 0.25}, "config": {"toLow": 1, "toHigh": -1}},
-    "constant": {"inputs": {"progress": 0.5}, "config": {"toLow": 1}},
-    "wired-range": {"inputs": {"progress": 0.5, "toLow": -90, "toHigh": 360}},
-    "long": {"inputs": {"progress": -1234567.891}, "config": {"toLow": -0.00001234, "toHigh": 98765432.1}},
-    "crossfade": {"inputs": {"progress": 0.3, "toLow": {"node": "@beat"}, "toHigh": {"node": "@gemma/sound#tone", "port": "sound"}}, "at": 0.5},
-    "fade-in": {"inputs": {"progress": 0.7, "toHigh": {"node": "@beat"}}, "at": 0.5},
-    "sound-and-number": {"inputs": {"progress": 0.5, "toLow": {"node": "@beat"}}, "at": 0.5, "error": "At 1 must be a sound"}
+    "wired": {
+      "inputs": { "progress": "progress.value" },
+      "settings": { "toLow": -90, "toHigh": 90 },
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } } }
+    },
+    "beyond": {
+      "inputs": { "progress": "progress.value" },
+      "settings": { "toHigh": 100 },
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 1.12 } } }
+    },
+    "reversed": {
+      "inputs": { "progress": "progress.value" },
+      "settings": { "toLow": 1, "toHigh": -1 },
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.25 } } }
+    },
+    "constant": {
+      "inputs": { "progress": "progress.value" },
+      "settings": { "toLow": 1 },
+      "nodes": { "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } } }
+    },
+    "wired-range": {
+      "inputs": { "progress": "progress.value", "toLow": "toLow.value", "toHigh": "toHigh.value" },
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+        "toLow": { "kind": "@gemma/basics#number", "settings": { "value": -90 } },
+        "toHigh": { "kind": "@gemma/basics#number", "settings": { "value": 360 } }
+      }
+    },
+    "long": {
+      "inputs": { "progress": "progress.value" },
+      "settings": { "toLow": -0.00001234, "toHigh": 98765432.1 },
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+      }
+    },
+    "crossfade": {
+      "inputs": { "progress": "progress.value", "toLow": "beat.sound", "toHigh": "tone.sound" },
+      "after": 0.5,
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
+        "tone": { "kind": "@gemma/sound#tone" }
+      }
+    },
+    "fade-in": {
+      "inputs": { "progress": "progress.value", "toHigh": "beat.sound" },
+      "after": 0.5,
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
+      }
+    },
+    "sound-and-number": {
+      "inputs": { "progress": "progress.value", "toLow": "beat.sound" },
+      "after": 0.5,
+      "error": "At 1 must be a sound",
+      "nodes": {
+        "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+        "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
+      }
+    }
   },
   "compare": {
-    "greater": {"inputs": {"a": 3, "b": 2}},
-    "less": {"config": {"op": "≤"}, "inputs": {"a": -1, "b": 4}},
-    "most": {"config": {"op": "≥"}, "inputs": {"a": 4, "b": 4}},
-    "typed": {"config": {"b": 0.5}, "inputs": {"a": 0.72}}
+    "greater": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } }
+      }
+    },
+    "less": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "≤" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": -1 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+      }
+    },
+    "most": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "settings": { "op": "≥" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+      }
+    },
+    "typed": {
+      "inputs": { "a": "a.value" },
+      "settings": { "b": 0.5 },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 0.72 } } }
+    }
   },
   "equals": {
-    "same": {"inputs": {"a": 4, "b": 4}},
-    "different": {"inputs": {"a": "yes", "b": "no"}},
-    "one-empty": {"inputs": {"a": 1}}
+    "same": {
+      "inputs": { "a": "a.value", "b": "b.value" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+        "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+      }
+    },
+    "different": {
+      "inputs": { "a": "a.text", "b": "b.text" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#text", "settings": { "text": "yes" } },
+        "b": { "kind": "@gemma/basics#text", "settings": { "text": "no" } }
+      }
+    },
+    "one-empty": {
+      "inputs": { "a": "a.value" },
+      "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 1 } } }
+    }
   },
   "logic": {
-    "or": {"config": {"op": "OR"}, "inputs": {"a": false, "b": false}},
-    "not": {"config": {"op": "NOT"}, "inputs": {"a": false}},
-    "true": {"inputs": {"a": true, "b": true}},
-    "xor": {"config": {"op": "XOR"}, "inputs": {"a": true, "b": false}}
+    "or": {
+      "inputs": { "a": "a.on", "b": "b.on" },
+      "settings": { "op": "OR" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#toggle", "settings": { "on": false } },
+        "b": { "kind": "@gemma/basics#toggle", "settings": { "on": false } }
+      }
+    },
+    "not": {
+      "inputs": { "a": "a.on" },
+      "settings": { "op": "NOT" },
+      "nodes": { "a": { "kind": "@gemma/basics#toggle", "settings": { "on": false } } }
+    },
+    "true": {
+      "inputs": { "a": "a.on", "b": "b.on" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+        "b": { "kind": "@gemma/basics#toggle", "settings": { "on": true } }
+      }
+    },
+    "xor": {
+      "inputs": { "a": "a.on", "b": "b.on" },
+      "settings": { "op": "XOR" },
+      "nodes": {
+        "a": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+        "b": { "kind": "@gemma/basics#toggle", "settings": { "on": false } }
+      }
+    }
   },
   "range": {
-    "wired": {"inputs": {"value": 30}, "config": {"low": 20, "high": 60}},
-    "beyond": {"inputs": {"value": 112}},
-    "reversed": {"inputs": {"value": 0.5}, "config": {"low": 1, "high": -1}},
-    "equal": {"inputs": {"value": 5, "low": 3, "high": 3}},
-    "wired-range": {"inputs": {"value": 0.5, "low": -90, "high": 360}},
-    "long": {"inputs": {"value": -1234567.891}, "config": {"low": -1.234e-05, "high": 98765432.1}}
+    "wired": {
+      "inputs": { "value": "value.value" },
+      "settings": { "low": 20, "high": 60 },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 30 } } }
+    },
+    "beyond": {
+      "inputs": { "value": "value.value" },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 112 } } }
+    },
+    "reversed": {
+      "inputs": { "value": "value.value" },
+      "settings": { "low": 1, "high": -1 },
+      "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } } }
+    },
+    "equal": {
+      "inputs": { "value": "value.value", "low": "low.value", "high": "high.value" },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": 5 } },
+        "low": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+        "high": { "kind": "@gemma/basics#number", "settings": { "value": 3 } }
+      }
+    },
+    "wired-range": {
+      "inputs": { "value": "value.value", "low": "low.value", "high": "high.value" },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+        "low": { "kind": "@gemma/basics#number", "settings": { "value": -90 } },
+        "high": { "kind": "@gemma/basics#number", "settings": { "value": 360 } }
+      }
+    },
+    "long": {
+      "inputs": { "value": "value.value" },
+      "settings": { "low": -1.234e-05, "high": 98765432.1 },
+      "nodes": {
+        "value": { "kind": "@gemma/basics#number", "settings": { "value": -1234567.891 } }
+      }
+    }
   }
 }

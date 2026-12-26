@@ -1073,7 +1073,7 @@ impl Render for Editor {
         if self.viewport.update(&mut self.camera, view, &opening) {
             self.update_hover();
         }
-        let settled = !self.crowded && !self.worker.awaits_faces() && !self.worker.starting();
+        let settled = self.crowd.is_empty() && self.worker.shows_faces();
         let mut camera = self.camera;
         let mut viewport = std::mem::take(&mut self.viewport);
         let framed = settled && viewport.settle(&mut camera, || self.canvas_bounds());

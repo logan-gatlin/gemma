@@ -1,4 +1,4 @@
-use crate::common::{graphics, library_node};
+use crate::common::{graphics, library_node, wire, wired};
 use crate::patience::{again, until};
 use gemma::{Engine, Graph, LiveGraph};
 use gemma_shared::Real as _;
@@ -40,15 +40,14 @@ struct Desk {
 }
 
 fn graph(paint: &str, file: &str, pressed: bool) -> Graph {
-    let wire =
-        |port| json!({"from": {"node": port, "port": port}, "to": {"node": "save", "port": port}});
-    let wires = ["image", "sound", "data"].map(wire);
-    let config = json!({"file": file, "savePressed": pressed});
-    let graph = json!({"nodes": [
-        {"id": "image", "kind": paint}, {"id": "sound", "kind": "hum"}, {"id": "data", "kind": "rows"},
-        {"id": "save", "kind": "save", "config": config},
-    ], "connections": wires});
-    serde_json::from_value(graph).unwrap()
+    let nodes = json!({
+        "image":{"kind":paint},
+        "sound":{"kind":"hum"},
+        "data":{"kind":"rows"},
+        "save":{"kind":"save","settings":{"file": file, "savePressed": pressed}}
+    });
+    let wires = ["image", "sound", "data"].map(|port| wire([port, port, "save", port]));
+    wired(nodes, wires)
 }
 
 impl Desk {
@@ -286,7 +285,7 @@ fn a_film_goes_along_without_the_node_that_took_it() {
     desk.live.perform(true).unwrap();
     desk.press();
     desk.runs(0.1);
-    let bare = serde_json::from_value(json!({"nodes": [], "connections": []})).unwrap();
+    let bare = serde_json::from_value(json!({"nodes":{}})).unwrap();
     let new = tempfile::tempdir_in("target").unwrap();
     let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
     desk.live.update(&bare).unwrap();
@@ -442,12 +441,10 @@ fn a_file_ends_with_the_item_that_writes_it() {
     engine.register_at("writer", WRITER, None).unwrap();
     engine.register_at("names", NAMES, None).unwrap();
     let graph = |count: u32| -> Graph {
-        let graph = json!({"nodes": [
-            {"id": "names", "kind": "names", "config": {"count": count}},
-            {"id": "writer", "kind": "writer"},
-        ], "connections": [
-            {"from": {"node": "names", "port": "names"}, "to": {"node": "writer", "port": "name"}},
-        ]});
+        let graph = json!({"nodes":{
+            "names":{"kind":"names","settings":{"count":count}},
+            "writer":{"kind":"writer","inputs":{"name":"names.names"}}
+        }});
         serde_json::from_value(graph).unwrap()
     };
     let mut live = engine.live(&graph(2)).unwrap();

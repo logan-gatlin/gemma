@@ -83,10 +83,8 @@ impl Label {
             groups: groups
                 .map(|(name, list)| (name.clone(), nodes(list)))
                 .collect(),
-            name: line(&gemma["displayName"]).unwrap_or_else(|| key.into()),
-            description: line(&gemma["description"])
-                .or_else(|| line(&manifest["description"]))
-                .unwrap_or_default(),
+            name: line(&gemma["name"]).unwrap_or_else(|| key.into()),
+            description: line(&manifest["description"]).unwrap_or_default(),
         }
     }
 }

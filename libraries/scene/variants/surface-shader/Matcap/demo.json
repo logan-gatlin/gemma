@@ -1,69 +1,119 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.984, 0.863, 0.769]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 60, 1000], "target": [0, 0, 0]},
-            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 34, "size": [1020, 680]}}}
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {"shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 48}
-                  },
-                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-200, 0, 0]}},
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "@Bumps",
-                    "port": "result",
-                    "config": {"height": 130, "scale": 130, "detail": 1},
-                    "inputs": {
-                      "mesh": {
-                        "node": "mesh",
-                        "port": "mesh",
-                        "config": {"shape": "Sphere", "width": 320, "height": 320, "depth": 320, "divisions": 160}
-                      }
-                    }
-                  },
-                  "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [210, 0, 0]}},
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          },
-          "surfaceShader": {"node": "@Matcap", "port": "surfaceShader", "inputs": {"ball": {"node": "@pearl"}}}
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 26.232558139534877,
+        "saturation": 0.21849593495934957,
+        "brightness": 0.984
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "camera.camera",
+        "light0": "list-2.value",
+        "object0": "list.value",
+        "surfaceShader": "matcap.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 60, 1000], "target": [0, 0, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 34, "size": [1020, 680] } },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "object.object", "in1": "object-2.object" }
+    },
+    "object": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "mesh.mesh",
+        "material": "material.material",
+        "transform": "transform-3d.transform"
+      }
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 330, "height": 330, "depth": 330, "divisions": 48 }
+    },
+    "transform-3d": { "kind": "transform-3d", "settings": { "position": [-200, 0, 0] } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "object-2": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "bumps.result",
+        "material": "material.material",
+        "transform": "transform-3d-2.transform"
+      }
+    },
+    "bumps": {
+      "kind": "deform",
+      "inputs": { "mesh": "mesh-2.mesh" },
+      "settings": {
+        "source": "name Bumps;\ninput position: vec3f, \"How far the pattern is moved.\";\ninput height: f32 = 20, 0 to 200, \"How high the bumps are.\";\ninput scale: f32 = 50, 2 to 1000, \"How large the bumps are.\";\ninput detail: i32 = 3, 1 to 8, \"How many layers of finer detail are added.\";\n\nfn way(cell: vec3f) -> vec3f {\n  let q = fract(cell * vec3f(0.1031, 0.1030, 0.0973));\n  let r = q + dot(q, q.yxz + 33.33);\n  return fract((r.xxy + r.yxx) * r.zyx) * 2 - 1;\n}\n\nfn noise(p: vec3f) -> f32 {\n  let i = floor(p);\n  let f = fract(p);\n  let u = f * f * f * (f * (f * 6 - 15) + 10);\n  var sum = 0.0;\n  for (var n = 0; n < 8; n++) {\n    let corner = vec3f(f32(n % 2), f32(n / 2 % 2), f32(n / 4));\n    let part = mix(1 - u, u, corner);\n    sum += part.x * part.y * part.z * dot(way(i + corner), f - corner);\n  }\n  return sum;\n}\n\nfn place(v: Vertex) -> vec3f {\n  var p = (v.position - position) / max(scale, 0.01) + 1000;\n  var sum = 0.0;\n  var part = 1.0;\n  for (var i = 0; i < detail; i++) {\n    sum += part * noise(p);\n    p = p * 2.02 + 17.3;\n    part /= 2;\n  }\n  return v.position + v.out * height * sum;\n}",
+        "height": 130,
+        "scale": 130,
+        "detail": 1
+      }
+    },
+    "mesh-2": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 320, "height": 320, "depth": 320, "divisions": 160 }
+    },
+    "transform-3d-2": { "kind": "transform-3d", "settings": { "position": [210, 0, 0] } },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.0,
+        "rotation": -35,
+        "tilt": 48,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+    },
+    "matcap": {
+      "kind": "surface-shader",
+      "inputs": { "ball": "pearl.image" },
+      "settings": {
+        "source": "name Matcap;\ninput ball: texture, \"A picture of a lit ball whose look is put on the object.\";\n\nfn shade(s: Surface) -> vec3f {\n  let paint = look(ball, 0.5 + 0.49 * s.facing);\n  return s.color * paint.rgb + s.lit * (1 - paint.a);\n}"
+      }
+    },
+    "pearl": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Pearl;\n\nfn draw(at: vec2f) -> vec4f {\n  let q = (at / size - 0.5) * 2;\n  let r = length(q);\n  var c = mix(blue, navy, smoothstep(-0.9, 0.9, q.y));\n  c = mix(c, coral, smoothstep(0.5, 0, length(q - vec2f(0.45, 0.35))));\n  c = mix(c, peach, smoothstep(0.7, 0, length(q - vec2f(-0.35, -0.4))));\n  c = mix(c, white, smoothstep(0.28, 0.12, length(q - vec2f(-0.35, -0.45))));\n  c = mix(c, yellow, 0.8 * smoothstep(0.72, 0.98, r) * smoothstep(-0.2, 0.8, q.x));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\n",
+        "size": [1020, 680],
+        "resize": true
       }
     }
   }

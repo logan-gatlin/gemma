@@ -1,42 +1,71 @@
 {
-  "parts": {
-    "now": {
-      "node": "item",
-      "port": "item",
-      "inputs": {
-        "list": {
-          "node": "list",
-          "inputs": {"in0": [1, 0.337, 0.22], "in1": [1, 0.773, 0.18], "in2": [0.247, 0.447, 0.706], "in3": [0.067, 0.161, 0.282]}
-        },
-        "index": {
-          "node": "math",
-          "port": "result",
-          "config": {"op": "Floor"},
-          "inputs": {
-            "a": {
-              "node": "math",
-              "port": "result",
-              "config": {"op": "Divide"},
-              "inputs": {
-                "a": {
-                  "node": "math",
-                  "port": "result",
-                  "config": {"op": "Mod"},
-                  "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 3}
-                },
-                "b": 0.75
-              }
-            }
-          }
-        }
+  "main": "cards",
+  "film": { "from": 3, "seconds": 3, "opens": 0.3 },
+  "nodes": {
+    "cards": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "before": "previous.previous", "now": "now.item" },
+      "settings": {
+        "source": "name Cards;\ninput now: color;\ninput before: color;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = cream;\n  c = over(c, peach, box(p, vec2f(140, 80), vec2f(560, 500), 60));\n  c = over(c, paint(before), box(p, vec2f(150, 90), vec2f(550, 490), 60));\n  c = over(c, cream, box(p, vec2f(396, 166), vec2f(884, 654), 80));\n  c = over(c, paint(now), box(p, vec2f(420, 190), vec2f(860, 630), 60));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "show": {
-    "node": "@cards",
-    "inputs": {"now": {"node": "@now"}, "before": {"node": "previous", "port": "previous", "inputs": {"value": {"node": "@now"}}}}
-  },
-  "from": 3,
-  "seconds": 3,
-  "opens": 0.3
+    },
+    "now": {
+      "kind": "@gemma/basics#item",
+      "inputs": { "index": "math.result", "list": "list.value" }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "color.color",
+        "in1": "color-2.color",
+        "in2": "color-3.color",
+        "in3": "color-4.color"
+      }
+    },
+    "color": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+    },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-3": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.8562091503268,
+        "saturation": 0.6501416430594901,
+        "brightness": 0.706
+      }
+    },
+    "color-4": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 213.7674418604651,
+        "saturation": 0.7624113475177304,
+        "brightness": 0.282
+      }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result" },
+      "settings": { "op": "Floor" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-3.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } },
+    "previous": { "kind": "previous", "inputs": { "value": "now.item" } }
+  }
 }

@@ -4,7 +4,7 @@ use super::{
     guests::Luggage,
     placement::{Spot, free_position},
     view::Haul,
-    workspace::{Layout, Workspace, with_graph},
+    workspace::{Layout, Workspace, with_nodes},
     *,
 };
 use gemma::Graph;
@@ -86,6 +86,7 @@ impl Paste {
         }
         let canvas = self.canvas.as_deref();
         let ids = doc.paste(clip.graph, canvas, self.feeds)?;
+        doc.copy_brought(&clip.brought, &ids);
         notes.extend(doc.note.take().map(|note| note.text));
         doc.note = (!notes.is_empty()).then(|| notes.join("\n").into());
         let mut layout = clip.layout;
@@ -104,12 +105,16 @@ impl Paste {
 impl Editor {
     pub(super) fn cut(&self, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
         let snapshot = &self.worker.snapshot;
-        excerpt(&snapshot.graph, cards, fed)
+        excerpt(&snapshot.loose.whole(&snapshot.graph), cards, fed)
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {
         let (library, displays) = (&self.worker.library, &self.worker.previews.displays);
-        Workspace::capture(graph, library, displays, self.layout_of(graph))
+        let layout = self.layout_of(graph);
+        let mut workspace = Workspace::capture(graph, library, displays, layout);
+        let brought = &self.worker.snapshot.brought;
+        workspace.brought.clone_from(brought);
+        workspace
     }
 
     fn clip(&self, fed: bool) -> Option<(Workspace, Vec<Connection>)> {
@@ -131,7 +136,7 @@ impl Editor {
 
     pub(super) fn hand_over(&mut self, cx: &mut Context<Self>) -> Option<Handful> {
         let (block, anchor) = self.held_block()?;
-        let clip = self.parcel()?.text().ok()?;
+        let clip = self.parcel()?.text();
         let grip = anchor - block.origin;
         self.drag = None;
         let held = self.empty_hand(cx);
@@ -176,10 +181,7 @@ impl Editor {
         let Some(clip) = self.parcel() else {
             return;
         };
-        match clip.text() {
-            Ok(text) => cx.write_to_clipboard(ClipboardItem::new_string(text)),
-            Err(error) => return self.refuse(error),
-        }
+        cx.write_to_clipboard(ClipboardItem::new_string(clip.text()));
         if transfer == Transfer::Cut {
             self.delete();
         }
@@ -191,7 +193,7 @@ impl Editor {
             Ok(clip) if !clip.graph.nodes.is_empty() || !clip.graph.groups.is_empty() => {
                 Some(Clip::Cards(clip.into()))
             }
-            Err(error) if with_graph(text.as_bytes()).unwrap_or(false) => Some(Clip::Broken(error)),
+            Err(error) if with_nodes(text.as_bytes()).unwrap_or(false) => Some(Clip::Broken(error)),
             _ => Haul::written(&text).map(Clip::Files),
         }
     }
@@ -321,17 +323,13 @@ mod tests {
         let starter = Workspace::bare();
         starter.apply(&mut doc, &mut catalog).unwrap();
         let picture = paths.root.join("assets/a.png");
-        let clip = json!({"graph":{
-                "nodes":[
-                    {"id":"a", "kind":"image", "config":{"file":picture}},
-                    {"id":"b", "kind":"image", "config":{"file":"/elsewhere/b.png"}},
-                    {"id":"n", "kind":"number"}],
-                "groups":[{"id":"g", "name":"Pictures", "members":["a", "b"]}]},
-            "layout":{
-                "positions":{"g":[0,0], "n":[440,0], "a":[22,0], "b":[22,440]},
-                "placed":{"g":[0,0]},
-                "order":["n", "g"],
-                "closed":[{"endpoint":{"node":"n", "port":"value"}, "input":false}]}});
+        let clip = json!({"nodes":{
+            "n":{"kind":"number", "at":[440,0], "closed":[">value"]},
+            "g":{"name":"Pictures", "at":[0,0], "nodes":{
+                "a":{"kind":"image", "at":[22,0], "settings":{"file":picture}, "brought":"b"},
+                "b":{"kind":"image", "at":[22,440], "settings":{"file":"/elsewhere/b.png"}}
+            }}
+        }});
         let paste = |clip: &serde_json::Value| Paste {
             name: "paste",
             clip: Workspace::parse(clip.to_string().as_bytes()).unwrap(),
@@ -342,19 +340,20 @@ mod tests {
         let pasted = paste(&clip).make(&mut doc, &mut catalog).unwrap();
         let mut cards = pasted.cards;
         cards.sort_unstable();
-        assert_eq!(cards, ["group-7", "number-6"]);
+        assert_eq!(cards, ["group-7", "number-4"]);
         assert_eq!(pasted.aim, Aim::At(pos(1., 2.)));
         let path = |id: &str| doc.live.interfaces()[id].config["file"].clone();
-        assert_eq!(path("image-4"), "assets/a.png");
-        assert_eq!(path("image-5"), "/elsewhere/b.png");
-        let [positions, placed] = pasted.layout.places();
-        assert_eq!(positions["number-6"], pos(440., 0.));
-        assert_eq!(positions["image-5"], pos(22., 440.));
+        assert_eq!(path("image-5"), "assets/a.png");
+        assert_eq!(path("image-6"), "/elsewhere/b.png");
+        let brought = [("image-5".to_owned(), "image-6".to_owned())];
+        assert_eq!(doc.untouched(), brought.into());
+        let positions = pasted.layout.places();
+        assert_eq!(positions["number-4"], pos(440., 0.));
+        assert_eq!(positions["image-6"], pos(22., 440.));
         assert_eq!(positions.len(), 6);
-        assert_eq!(placed, HashMap::from([("group-7".into(), Pos::default())]));
-        assert_eq!(pasted.layout.stack()[..2], ["number-6", "group-7"]);
+        assert_eq!(pasted.layout.stack()[..2], ["number-4", "group-7"]);
 
-        let missing = json!({"graph":{"nodes":[{"id":"n", "kind":"no-such-node"}]}});
+        let missing = json!({"nodes":{"n":{"kind":"no-such-node"}}});
         let pasted = paste(&missing).make(&mut doc, &mut catalog).unwrap();
         let mut nodes = doc.graph.nodes.iter();
         let node = nodes.find(|node| pasted.cards.contains(&node.id)).unwrap();
@@ -394,9 +393,13 @@ mod tests {
         put(&ours, "nodes/add.ts", "export const add = (n: number) => n");
         let (mut doc, mut catalog) = Catalog::open(ours.read().unwrap()).unwrap();
         Workspace::bare().apply(&mut doc, &mut catalog).unwrap();
-        let clip = json!({"project": theirs.root, "graph":{"nodes":[
-            {"id":"a", "kind":"image", "config":{"file":theirs.root.join("pictures/a.png")}},
-            {"id":"b", "kind":"own"}]}});
+        let clip = json!({
+            "project":theirs.root,
+            "nodes":{
+                "a":{"kind":"image","settings":{"file":theirs.root.join("pictures/a.png")}},
+                "b":{"kind":"own"}
+            }
+        });
         let mut paste = || {
             let paste = Paste {
                 name: "paste",

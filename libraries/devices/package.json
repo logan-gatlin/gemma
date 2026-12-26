@@ -2,6 +2,7 @@
   "name": "@gemma/devices",
   "version": "0.1.0",
   "type": "module",
+  "description": "Keys, controllers, lights and other programs",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Devices",
-    "description": "Keys, controllers, lights and other programs",
+    "name": "Devices",
     "groups": {
       "Receive": ["control", "notes", "osc", "pointer", "serial"],
       "Web page": ["page-area", "page-out", "page-value", "preferences", "scroll"],

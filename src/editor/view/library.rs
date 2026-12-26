@@ -617,7 +617,7 @@ impl Editor {
             query: self.showroom.search.read(cx).value().to_string(),
             swap: self.swap_kind().map(str::to_owned),
             want: self.wanted().filter(|_| self.laid.is_some()),
-            channels: self.worker.snapshot.graph.channels.clone(),
+            channels: self.worker.snapshot.graph.channels().collect(),
             space: self.showroom.space,
         };
         let stale = self.showroom.stale;

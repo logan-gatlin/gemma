@@ -1,6 +1,6 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
-    LiveGraph, Node, Presenter, Shape, Values, editor,
+    LiveGraph, Presenter, Shape, Zone, editor,
     editor::{Held, PanelView, Parts},
     words, wrapped,
 };
@@ -191,11 +191,6 @@ impl Page {
                 let graph = read(given, 2)?;
                 self.stage(given)?.install(&graph)
             }
-            "look" => {
-                let (node, values): (Node, Values) = (read(given, 2)?, read(given, 3)?);
-                let looked = self.stage(given)?.live.look(&node, &values);
-                Ok(json!(looked.map_err(said)?))
-            }
             "advance" => {
                 let (to, limit): (f64, usize) = (read(given, 2)?, read(given, 3)?);
                 let live = &mut self.stage(given)?.live;
@@ -226,11 +221,10 @@ impl Page {
                 editor::card(spec, display, &stage.parts, &title, measured)
             }
             "panel" => {
-                let (panel, across): (Value, _) = (read(given, 2)?, read(given, 3)?);
+                let (panel, across): (Option<Vec<Zone>>, _) = (read(given, 2)?, read(given, 3)?);
                 let stage = self.stage(given)?;
-                stage.panel = (!panel.is_null())
-                    .then(|| PanelView::of(panel, across, &stage.graph))
-                    .transpose()?;
+                let panel = panel.map(|panel| PanelView::of(panel, across, &stage.graph));
+                stage.panel = panel.transpose()?;
                 let asks = stage.panel.as_ref().map_or(Value::Null, PanelView::asks);
                 if *stage.presenter.faces != asks {
                     stage.presenter.faces = Arc::new(asks);

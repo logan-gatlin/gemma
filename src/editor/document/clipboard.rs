@@ -1,8 +1,10 @@
 use std::collections::{HashMap, HashSet};
 
-use gemma::{Channel, Connection, Endpoint, Graph};
+use gemma::{Connection, Endpoint, Graph};
 
-use super::{Document, GROUP_GONE, NODE_GONE, channels::bring_channels, groups::free_name};
+use super::{
+    Document, GROUP_GONE, NODE_GONE, channels::part_channels, fresh_id, groups::free_name,
+};
 
 pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
     let inside = cards.iter().flat_map(|id| graph.contents(id));
@@ -16,15 +18,7 @@ pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connec
     let copied = |end: &Endpoint| ids.contains(&*end.node) || ends.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
-    let used: HashSet<_> = nodes.iter().filter_map(|node| node.channel()).collect();
-    let channels = graph.channels.iter();
-    let channels = channels.filter(|channel| used.contains(&*channel.id));
-    let channels = channels.map(|channel| Channel {
-        sender: (channel.sender.clone()).filter(|sender| ids.contains(&**sender)),
-        ..channel.clone()
-    });
     let mut part = Graph {
-        channels: channels.collect(),
         connections: wires.cloned().collect(),
         nodes: nodes.iter().copied().cloned().collect(),
         groups: groups.iter().copied().cloned().collect(),
@@ -61,11 +55,6 @@ impl Document {
         let mut ids = HashMap::new();
         let mut next_id = self.next_id;
         let known = graph.groups.len();
-        let mut fresh = |kind: &str| {
-            let id = format!("{kind}-{next_id}");
-            next_id += 1;
-            id
-        };
         let mut top = Vec::new();
         for mut node in clip.nodes {
             if let Some((_, id)) = seat.filter(|(main, _)| *main == node.id) {
@@ -75,7 +64,7 @@ impl Document {
                 *nodes.find(|node| node.id == id).ok_or(NODE_GONE)? = node;
                 continue;
             }
-            let id = fresh(&node.kind);
+            let id = fresh_id(&graph, &node.kind, &mut next_id);
             let old = std::mem::replace(&mut node.id, id.clone());
             if within.home(&old).is_none() {
                 top.push(id.clone());
@@ -85,7 +74,7 @@ impl Document {
         }
         for mut group in clip.groups {
             let ends = [group.inlet(), group.outlet()];
-            let id = fresh("group");
+            let id = fresh_id(&graph, "group", &mut next_id);
             let old = std::mem::replace(&mut group.id, id.clone());
             if within.home(&old).is_none() {
                 let taken: Vec<_> = graph.groups.iter().map(|group| &group.name).collect();
@@ -96,12 +85,8 @@ impl Document {
             ids.insert(old, id);
             graph.groups.push(group);
         }
-        let channels = bring_channels(&mut graph, clip.channels, &ids, || fresh("channel"));
         let new: HashSet<_> = ids.values().collect();
-        let nodes = graph.nodes.iter_mut();
-        for node in nodes.filter(|node| new.contains(&node.id)) {
-            node.retune(|old| channels.get(old).cloned());
-        }
+        part_channels(&mut graph, &new);
         for group in &mut graph.groups[known..] {
             for member in &mut group.members {
                 member.clone_from(&ids[member]);
@@ -123,9 +108,6 @@ impl Document {
                 if let Some(id) = ids.get(&end.node) {
                     end.node.clone_from(id);
                 }
-            }
-            if seat.is_some_and(|(_, id)| wire.to.node == id) {
-                graph.connections.retain(|old| old.to != wire.to);
             }
             graph.connections.push(wire);
         }

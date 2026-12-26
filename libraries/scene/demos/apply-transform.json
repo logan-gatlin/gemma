@@ -1,82 +1,93 @@
 {
-  "show": {
-    "node": "@carried",
-    "inputs": {
-      "first": {
-        "node": "list",
-        "inputs": {
-          "in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": -190}},
-          "in1": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": 60}},
-          "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -300, "in1": 190}},
-          "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": 60}},
-          "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": -190}}
-        }
-      },
-      "after": {
-        "node": "list",
-        "inputs": {
-          "in0": {
-            "node": "apply-transform",
-            "port": "result",
-            "inputs": {
-              "transform": {
-                "node": "transform",
-                "port": "transform",
-                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
-              },
-              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": -190}}
-            }
-          },
-          "in1": {
-            "node": "apply-transform",
-            "port": "result",
-            "inputs": {
-              "transform": {
-                "node": "transform",
-                "port": "transform",
-                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
-              },
-              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -420, "in1": 60}}
-            }
-          },
-          "in2": {
-            "node": "apply-transform",
-            "port": "result",
-            "inputs": {
-              "transform": {
-                "node": "transform",
-                "port": "transform",
-                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
-              },
-              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -300, "in1": 190}}
-            }
-          },
-          "in3": {
-            "node": "apply-transform",
-            "port": "result",
-            "inputs": {
-              "transform": {
-                "node": "transform",
-                "port": "transform",
-                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
-              },
-              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": 60}}
-            }
-          },
-          "in4": {
-            "node": "apply-transform",
-            "port": "result",
-            "inputs": {
-              "transform": {
-                "node": "transform",
-                "port": "transform",
-                "config": {"position": [590, -150], "rotation": -22, "scale": [1.3, 1.3]}
-              },
-              "point": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -180, "in1": -190}}
-            }
-          }
-        }
+  "main": "carried",
+  "nodes": {
+    "carried": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "after": "list-7.value", "first": "list.value" },
+      "settings": {
+        "source": "name Carried;\ninput first: array<vec2f>;\ninput after: array<vec2f>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  for (var i = 0; i < firstCount; i++) { c = over(c, deep, pill(p, vec2f(510, 340) + first[i] * vec2f(1, -1), vec2f(510, 340) + after[i] * vec2f(1, -1), 3)); }\n  for (var i = 0; i < firstCount; i++) {\n    let n = (i + 1) % firstCount;\n    c = over(c, pale, pill(p, vec2f(510, 340) + first[i] * vec2f(1, -1), vec2f(510, 340) + first[n] * vec2f(1, -1), 7));\n    c = over(c, coral, pill(p, vec2f(510, 340) + after[i] * vec2f(1, -1), vec2f(510, 340) + after[n] * vec2f(1, -1), 11));\n  }\n  for (var i = 0; i < firstCount; i++) {\n    c = over(c, white, ball(p, vec2f(510, 340) + first[i] * vec2f(1, -1), 15));\n    c = over(c, yellow, ball(p, vec2f(510, 340) + after[i] * vec2f(1, -1), 26));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "list-2.value",
+        "in1": "list-3.value",
+        "in2": "list-4.value",
+        "in3": "list-5.value",
+        "in4": "list-6.value"
+      }
+    },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number.value", "in1": "number-2.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": -420 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": -190 } },
+    "list-3": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-3.value", "in1": "number-4.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -420 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
+    "list-4": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-5.value", "in1": "number-6.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
+    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 190 } },
+    "list-5": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-7.value", "in1": "number-8.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": -180 } },
+    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
+    "list-6": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-9.value", "in1": "number-10.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-9": { "kind": "@gemma/basics#number", "settings": { "value": -180 } },
+    "number-10": { "kind": "@gemma/basics#number", "settings": { "value": -190 } },
+    "list-7": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "apply-transform.result",
+        "in1": "apply-transform-2.result",
+        "in2": "apply-transform-3.result",
+        "in3": "apply-transform-4.result",
+        "in4": "apply-transform-5.result"
+      }
+    },
+    "apply-transform": {
+      "kind": "apply-transform",
+      "inputs": { "point": "list-2.value", "transform": "transform.transform" }
+    },
+    "transform": {
+      "kind": "transform",
+      "settings": { "position": [590, -150], "rotation": -22, "scale": [1.3, 1.3] }
+    },
+    "apply-transform-2": {
+      "kind": "apply-transform",
+      "inputs": { "point": "list-3.value", "transform": "transform.transform" }
+    },
+    "apply-transform-3": {
+      "kind": "apply-transform",
+      "inputs": { "point": "list-4.value", "transform": "transform.transform" }
+    },
+    "apply-transform-4": {
+      "kind": "apply-transform",
+      "inputs": { "point": "list-5.value", "transform": "transform.transform" }
+    },
+    "apply-transform-5": {
+      "kind": "apply-transform",
+      "inputs": { "point": "list-6.value", "transform": "transform.transform" }
     }
   }
 }

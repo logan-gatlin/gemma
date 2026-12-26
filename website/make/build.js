@@ -9,7 +9,7 @@ import { headers } from "./headers.js";
 import { at, families, homes, out, read, root, store, text } from "./kinds.js";
 
 const within = folder => existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)) : [];
-const count = project => read(at("website/make/projects", project, "workspace.json")).graph.nodes.length;
+const count = project => Object.keys(read(at("website/make/projects", project, "workspace.json")).nodes).length;
 
 const paint = source => source.replace(/&/g, "&amp;").replace(/</g, "&lt;")
   .replace(/("(?:[^"\n]*)"|`[^`]*`)|\b(import|from|export|default|const|if|return|null)\b|\b(\d[\d.]*)\b/g, (all, string, word) => `<span class="${string ? "s" : word ? "k" : "n"}">${all}</span>`);
@@ -29,7 +29,7 @@ function gallery(files) {
     if (there) files.set(`does/${name}.${kind}`, { from: `${from}.${kind}` });
     return there;
   });
-  const listed = families.map(({ id, displayName: name, description: about, nodes: all, groups = {} }) => {
+  const listed = families.map(({ id, name, description: about, nodes: all, groups = {} }) => {
     const there = Object.keys(all).filter(node => drawn[node] && told[node]);
     const kept = Object.entries(groups).map(([word, ids]) => [word, ids.filter(node => there.includes(node))]).filter(([, ids]) => ids.length);
     const rest = there.filter(node => !kept.some(([, ids]) => ids.includes(node)));
@@ -40,7 +40,7 @@ function gallery(files) {
       const titles = existsSync(variants) ? readdirSync(variants).sort() : [];
       const ready = titles.map(name => {
         const slug = name.toLowerCase().replace(/ /g, "-"), [seen, film] = show(join(variants, name, "demo"), `${node}-${slug}`);
-        const { about = "", tags = [] } = read(join(variants, name, "setup.json"));
+        const { description: about = "", tags = [] } = read(join(variants, name, "setup.json"));
         return seen && { slug, name, about: about.replace(/([^.!?])$/, "$1."), tags, film };
       }).filter(Boolean);
       nodes[node] = { ...told[node], w, h, W, H, film, ready };

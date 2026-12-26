@@ -1,20 +1,19 @@
 {
-  "graph": {
-    "nodes": [
-      { "id": "color-1", "kind": "@gemma/graphics#color", "config": { "hue": 8, "saturation": 0.75 } },
-      { "id": "color-2", "kind": "@gemma/graphics#color", "config": { "hue": 210, "saturation": 0.8 } },
-      { "id": "mix-3", "kind": "@gemma/graphics#mix" }
-    ],
-    "connections": [
-      { "from": { "node": "color-1", "port": "color" }, "to": { "node": "mix-3", "port": "color0" } },
-      { "from": { "node": "color-2", "port": "color" }, "to": { "node": "mix-3", "port": "color1" } }
-    ]
-  },
-  "layout": {
-    "positions": {
-      "color-1": [0, 0],
-      "color-2": [0, 374],
-      "mix-3": [506, 198]
+  "nodes": {
+    "color-1": {
+      "kind": "@gemma/graphics#color",
+      "at": [0, 0],
+      "settings": { "hue": 8, "saturation": 0.75 }
+    },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "at": [0, 374],
+      "settings": { "hue": 210, "saturation": 0.8 }
+    },
+    "mix-3": {
+      "kind": "@gemma/graphics#mix",
+      "at": [506, 198],
+      "inputs": { "color0": "color-1.color", "color1": "color-2.color" }
     }
   }
 }

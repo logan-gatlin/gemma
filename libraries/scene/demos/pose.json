@@ -1,93 +1,128 @@
 {
-  "show": {
-    "node": "@over",
-    "inputs": {
-      "under": {"node": "@plain", "inputs": {"tint": [0.976, 0.925, 0.851]}},
-      "image": {
-        "node": "render",
-        "port": "image",
-        "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {"position": [0, 0, 1000], "target": [0, 0, 0]},
-            "inputs": {
-              "lens": {"node": "lens", "port": "lens", "config": {"projection": "Orthographic", "viewHeight": 680, "size": [1020, 680]}}
-            }
-          },
-          "object0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "instance",
-                    "port": "copies",
-                    "inputs": {
-                      "original": {
-                        "node": "mesh",
-                        "port": "mesh",
-                        "config": {"shape": "Box", "width": 84, "height": 84, "depth": 84, "divisions": 1}
-                      },
-                      "places": {
-                        "node": "pose",
-                        "port": "items",
-                        "config": {"color": [1, 0.337, 0.22], "move": [0, 340, 0], "rotation": [0, 0, 45], "scale": [1.5, 1.5, 1]},
-                        "inputs": {
-                          "items": {
-                            "node": "pose",
-                            "port": "items",
-                            "config": {"color": [0.247, 0.447, 0.706]},
-                            "inputs": {
-                              "items": {
-                                "node": "distribute",
-                                "port": "places",
-                                "config": {"layout": "Line", "count": 9, "spacing": [104, 104], "position": [0, -190, 0]}
-                              }
-                            }
-                          },
-                          "strength": {
-                            "node": "list",
-                            "inputs": {
-                              "in0": 0,
-                              "in1": 0.08,
-                              "in2": 0.35,
-                              "in3": 0.75,
-                              "in4": 1,
-                              "in5": 0.75,
-                              "in6": 0.35,
-                              "in7": 0.08,
-                              "in8": 0
-                            }
-                          }
-                        }
-                      }
-                    }
-                  },
-                  "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.98, 0.95]}}
-                }
-              }
-            }
-          },
-          "light0": {
-            "node": "list",
-            "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {"intensity": 1.0, "rotation": -35, "tilt": 48, "shadows": true, "color": [1, 1, 1]}
-              },
-              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.35, "color": [0.8, 0.88, 1]}}
-            }
-          },
-          "surfaceShader": {
-            "node": "surface-shader",
-            "port": "surfaceShader",
-            "config": {"source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"}
-          }
-        }
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 35.52000000000003,
+        "saturation": 0.12807377049180327,
+        "brightness": 0.976
+      }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "camera.camera",
+        "light0": "list-3.value",
+        "object0": "list.value",
+        "surfaceShader": "surface-shader.surfaceShader"
+      }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "object.object" } },
+    "object": {
+      "kind": "object",
+      "inputs": { "geometry": "instance.copies", "material": "material.material" }
+    },
+    "instance": {
+      "kind": "instance",
+      "inputs": { "original": "mesh.mesh", "places": "pose.items" }
+    },
+    "mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 84, "height": 84, "depth": 84, "divisions": 1 }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "pose-2.items", "strength": "list-2.value" },
+      "settings": {
+        "color": [1, 0.337, 0.22],
+        "move": [0, 340, 0],
+        "rotation": [0, 0, 45],
+        "scale": [1.5, 1.5, 1]
+      }
+    },
+    "pose-2": {
+      "kind": "pose",
+      "inputs": { "items": "distribute.places" },
+      "settings": { "color": [0.247, 0.447, 0.706] }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": { "layout": "Line", "count": 9, "spacing": [104, 104], "position": [0, -190, 0] }
+    },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "number.value",
+        "in1": "number-2.value",
+        "in2": "number-3.value",
+        "in3": "number-4.value",
+        "in4": "number-5.value",
+        "in5": "number-6.value",
+        "in6": "number-7.value",
+        "in7": "number-8.value",
+        "in8": "number-9.value"
+      }
+    },
+    "number": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.08 } },
+    "number-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "number-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } },
+    "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 1 } },
+    "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } },
+    "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "number-8": { "kind": "@gemma/basics#number", "settings": { "value": 0.08 } },
+    "number-9": { "kind": "@gemma/basics#number", "settings": { "value": 0 } },
+    "material": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "list-3": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "sun.light", "in1": "ambient-light.light" }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "intensity": 1.0,
+        "rotation": -35,
+        "tilt": 48,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "ambient-light": {
+      "kind": "ambient-light",
+      "settings": { "intensity": 0.35, "color": [0.8, 0.88, 1] }
+    },
+    "surface-shader": {
+      "kind": "surface-shader",
+      "settings": {
+        "source": "name Flat;\n\nfn shade(s: Surface) -> vec3f {\n  return s.color;\n}"
       }
     }
   }

@@ -1,25 +1,29 @@
 {
-  "show": {
-    "node": "@reel",
-    "inputs": {
-      "image": {"node": "video", "port": "image", "config": {"file": "libraries/graphics/demos/clip.webm"}},
-      "part": {
-        "node": "math",
-        "port": "result",
-        "config": {"op": "Divide"},
-        "inputs": {
-          "a": {
-            "node": "math",
-            "port": "result",
-            "config": {"op": "Mod"},
-            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
-          },
-          "b": 2
-        }
+  "main": "reel",
+  "film": { "seconds": 2, "opens": 0.3 },
+  "nodes": {
+    "reel": {
+      "kind": "shader",
+      "inputs": { "image": "video.image", "part": "math.result" },
+      "settings": {
+        "source": "name Reel;\ninput image: texture;\ninput part: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = navy;\n  let light = look(image, vec2f((p.x - 150) / 720, (p.y - 100) / 480) * size);\n  c = mix(c, paint(light), edge(box(p, vec2f(150, 100), vec2f(870, 580), 26)));\n  let y = (fract((p.y + part * 680) / 113.333) - 0.5) * 113.333;\n  c = over(c, cream, min(box(vec2f(p.x, y), vec2f(45, -32), vec2f(105, 32), 12), box(vec2f(p.x, y), vec2f(915, -32), vec2f(975, 32), 12)));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 0,
-  "seconds": 2,
-  "opens": 0.3
+    },
+    "video": { "kind": "video", "settings": { "file": "libraries/graphics/demos/clip.webm" } },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 2 } }
+  }
 }

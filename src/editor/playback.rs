@@ -920,8 +920,7 @@ mod tests {
             .await
             .unwrap();
         let graph =
-            serde_json::from_str(r#"{"simulation_hz":2000,"nodes":[{"id":"t","kind":"tick"}]}"#)
-                .unwrap();
+            serde_json::from_str(r#"{"ticks":2000,"nodes":{"t":{"kind":"tick"}}}"#).unwrap();
         let mut live = engine.live(&graph).unwrap();
         let start = Instant::now();
         let mut clock = single(start);
@@ -969,9 +968,14 @@ mod tests {
             )
             .await
             .unwrap();
-        let graph = r#"{"simulation_hz":1000,"nodes":[
-            {"id":"a","kind":"slow"},{"id":"b","kind":"slow"},{"id":"c","kind":"slow","config":{"n":0}}],
-            "connections":[{"from":{"node":"a","port":"n"},"to":{"node":"b","port":"n"}}]}"#;
+        let graph = r#"{
+            "ticks":1000,
+            "nodes":{
+                "a":{"kind":"slow"},
+                "b":{"kind":"slow","inputs":{"n":"a.n"}},
+                "c":{"kind":"slow","settings":{"n":0}}
+            }
+        }"#;
         let mut live = engine.live(&serde_json::from_str(graph).unwrap()).unwrap();
         let mut clock = Playback::held(Instant::now());
         assert!(!clock.advance(&mut live, Duration::ZERO).unwrap());
@@ -1053,8 +1057,7 @@ mod tests {
             .await
             .unwrap();
         let mut graph: gemma::Graph =
-            serde_json::from_str(r#"{"simulation_hz":1000,"nodes":[{"id":"t","kind":"log"}]}"#)
-                .unwrap();
+            serde_json::from_str(r#"{"ticks":1000,"nodes":{"t":{"kind":"log"}}}"#).unwrap();
         let mut live = engine.live(&graph).unwrap();
         let start = Instant::now();
         let mut clock = Playback {

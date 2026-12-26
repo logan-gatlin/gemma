@@ -3797,7 +3797,6 @@ impl Window {
         Decorations::Server
     }
 
-    /// Returns whether the desktop leaves the title bar and the resizable edges to the application
     pub fn is_bare(&self) -> bool {
         matches!(
             self.platform_window.window_decorations(),
@@ -3982,11 +3981,6 @@ impl Window {
         }
     }
 
-    /// Draws `f` so that it comes out the same at every size: nothing is laid out on whole
-    /// device pixels, and letters and symbols are cut from their outlines without hinting,
-    /// larger than they are painted, so that a change of size needs no new ones.
-    ///
-    /// Elements drawn in it have to be laid out as roots in it.
     pub fn with_free_size<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
         let outer = mem::replace(&mut self.free_size, true);
         let result = f(self);
@@ -6027,8 +6021,6 @@ impl Window {
         ));
     }
 
-    /// Paint a path that was cut before, `growth` times as large as it was cut and with its
-    /// origin at `origin`.
     pub fn paint_cut_path(
         &mut self,
         path: &CutPath,
@@ -6398,9 +6390,6 @@ impl Window {
         Ok(())
     }
 
-    /// Paint pieces of an alpha mask that `draw` makes the first time it is needed, one byte
-    /// for each pixel. Each piece is a part of the mask, moved by a transformation in device
-    /// pixels that starts from the mask lying at the origin of the window.
     pub fn paint_mask(
         &mut self,
         name: SharedString,
@@ -7359,7 +7348,6 @@ impl Window {
         self.touch_prediction_enabled = enabled;
     }
 
-    /// Hands the platform's touches to the listener instead of the gesture recognizer.
     pub fn on_touch(&mut self, listener: impl Fn(TouchEvent) + 'static) {
         self.touch_listener = Some(Box::new(listener));
     }

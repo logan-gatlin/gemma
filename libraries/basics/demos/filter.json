@@ -1,46 +1,103 @@
 {
-  "parts": {
+  "main": "sieve",
+  "nodes": {
+    "sieve": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "keep": "switch.selected", "kept": "filter.kept", "list": "colors.value" },
+      "settings": {
+        "source": "name Sieve;\ninput list: array<color>;\ninput keep: array<f32>;\ninput kept: array<color>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = pale;\n  c = over(c, white, 330 - p.y);\n  let step = 1000 / f32(listCount);\n  c = over(c, navy, box(p, vec2f(-9, 330), vec2f(1029, 366), 0));\n  for (var i = 0; i < listCount; i++) {\n    let x = 10 + (f32(i) + 0.5) * step;\n    if (keep[i] > 0.5) { c = over(c, white, box(p, vec2f(x - 0.42 * step, 330), vec2f(x + 0.42 * step, 370), 0)); }\n    c = over(c, select(blue, paint(list[i]), keep[i] > 0.5), ball(p, vec2f(x, select(276.0, 170, keep[i] > 0.5)), 50));\n  }\n  for (var i = 0; i < keptCount; i++) {\n    c = over(c, paint(kept[i]), ball(p, vec2f(510 + (f32(i) - 0.5 * f32(keptCount - 1)) * 150, 540), 66));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn paint(c: vec4f) -> vec3f { return displayRGB(c.rgb); }\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
     "colors": {
-      "node": "list",
+      "kind": "list",
       "inputs": {
-        "in0": [1, 0.337, 0.22],
-        "in1": [0.565, 0.718, 0.878],
-        "in2": [1, 0.773, 0.18],
-        "in3": [0.565, 0.718, 0.878],
-        "in4": [0.565, 0.718, 0.878],
-        "in5": [1, 0.337, 0.22],
-        "in6": [1, 0.773, 0.18],
-        "in7": [0.565, 0.718, 0.878]
+        "in0": "color.color",
+        "in1": "color-2.color",
+        "in2": "color-3.color",
+        "in3": "color-4.color",
+        "in4": "color-5.color",
+        "in5": "color-6.color",
+        "in6": "color-7.color",
+        "in7": "color-8.color"
       }
-    }
-  },
-  "show": {
-    "node": "@sieve",
-    "inputs": {
-      "list": {"node": "@colors"},
-      "kept": {
-        "node": "filter",
-        "port": "kept",
-        "inputs": {
-          "list": {"node": "@colors"},
-          "keep": {
-            "node": "list",
-            "inputs": {"in0": true, "in1": false, "in2": true, "in3": false, "in4": false, "in5": true, "in6": true, "in7": false}
-          }
-        }
-      },
-      "keep": {
-        "node": "switch",
-        "port": "selected",
-        "inputs": {
-          "index": {
-            "node": "list",
-            "inputs": {"in0": true, "in1": false, "in2": true, "in3": false, "in4": false, "in5": true, "in6": true, "in7": false}
-          },
-          "case0": 0,
-          "case1": 1
-        }
+    },
+    "color": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+    },
+    "color-2": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
       }
-    }
+    },
+    "color-3": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-4": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "color-5": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "color-6": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 9.000000000000002, "saturation": 0.78, "brightness": 1 }
+    },
+    "color-7": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "color-8": {
+      "kind": "@gemma/graphics#color",
+      "settings": {
+        "hue": 210.67092651757187,
+        "saturation": 0.356492027334852,
+        "brightness": 0.878
+      }
+    },
+    "filter": { "kind": "filter", "inputs": { "keep": "list.value", "list": "colors.value" } },
+    "list": {
+      "kind": "list",
+      "inputs": {
+        "in0": "toggle.on",
+        "in1": "toggle-2.on",
+        "in2": "toggle-3.on",
+        "in3": "toggle-4.on",
+        "in4": "toggle-5.on",
+        "in5": "toggle-6.on",
+        "in6": "toggle-7.on",
+        "in7": "toggle-8.on"
+      }
+    },
+    "toggle": { "kind": "toggle", "settings": { "on": true } },
+    "toggle-2": { "kind": "toggle", "settings": { "on": false } },
+    "toggle-3": { "kind": "toggle", "settings": { "on": true } },
+    "toggle-4": { "kind": "toggle", "settings": { "on": false } },
+    "toggle-5": { "kind": "toggle", "settings": { "on": false } },
+    "toggle-6": { "kind": "toggle", "settings": { "on": true } },
+    "toggle-7": { "kind": "toggle", "settings": { "on": true } },
+    "toggle-8": { "kind": "toggle", "settings": { "on": false } },
+    "switch": {
+      "kind": "@gemma/signals#switch",
+      "inputs": { "case0": "number.value", "case1": "number-2.value", "index": "list.value" }
+    },
+    "number": { "kind": "number", "settings": { "value": 0 } },
+    "number-2": { "kind": "number", "settings": { "value": 1 } }
   }
 }

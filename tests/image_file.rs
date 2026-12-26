@@ -58,10 +58,8 @@ impl Lab {
 
     fn graph(path: &str) -> Graph {
         serde_json::from_value(json!({
-            "simulation_hz": 1000,
-            "nodes": [
-                {"id": "source", "kind": "@gemma/graphics#image", "config": {"file": path}},
-            ],
+            "ticks":1000,
+            "nodes":{"source":{"kind":"@gemma/graphics#image","settings":{"file":path}}}
         }))
         .unwrap()
     }
@@ -207,15 +205,11 @@ fn a_list_of_paths_gives_a_picture_for_each_and_a_bad_one_leaves_the_others() {
     lab.save("turned-6.jpg", "assets/two.jpg");
     let graph = |paths: &[&str]| -> Graph {
         serde_json::from_value(json!({
-            "simulation_hz": 1000,
-            "nodes": [
-                {"id": "paths", "kind": "paths", "config": {"paths": paths}},
-                {"id": "source", "kind": "@gemma/graphics#image"},
-            ],
-            "connections": [{
-                "from": {"node": "paths", "port": "paths"},
-                "to": {"node": "source", "port": "file"},
-            }],
+            "ticks":1000,
+            "nodes":{
+                "paths":{"kind":"paths","settings":{"paths":paths}},
+                "source":{"kind":"@gemma/graphics#image","inputs":{"file":"paths.paths"}}
+            }
         }))
         .unwrap()
     };

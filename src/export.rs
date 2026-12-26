@@ -520,10 +520,8 @@ mod tests {
             let file = folder.path().join("nodes").join(format!("{kind}.js"));
             fs::write(file, format!("export default {source}")).unwrap();
         }
-        let cards = nodes
-            .iter()
-            .map(|(kind, _)| json!({"id": kind, "kind": kind}));
-        let graph = json!({"nodes": cards.collect::<Vec<_>>()});
+        let cards = nodes.iter().map(|(kind, _)| (kind, json!({"kind": kind})));
+        let graph = json!({"nodes": cards.collect::<BTreeMap<_, _>>()});
         let job = Export {
             root: folder.path().to_owned(),
             graph: serde_json::from_value(graph).unwrap(),

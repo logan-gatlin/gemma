@@ -1,82 +1,85 @@
 {
-  "parts": {
-    "road": {
-      "node": "path",
-      "port": "path",
-      "config": {"points": [[-330, -150], [-300, 170], [0, 40], [300, 210], [340, -140], [60, -220]], "ends": "Closed"}
-    }
-  },
-  "show": {
-    "node": "@rider",
-    "inputs": {
-      "image": {
-        "node": "@over",
-        "inputs": {
-          "under": {"node": "@plain", "inputs": {"tint": [1, 0.773, 0.18]}},
-          "image": {
-            "node": "cel",
-            "port": "image",
-            "config": {"size": [1020, 680]},
-            "inputs": {
-              "drawing0": {
-                "node": "paint",
-                "port": "drawing",
-                "config": {"thickness": 74, "stroke": [0.067, 0.161, 0.282], "cap": "Round", "join": "Round"},
-                "inputs": {"path": {"node": "@road"}}
-              },
-              "drawing1": {
-                "node": "paint",
-                "port": "drawing",
-                "config": {"thickness": 8, "stroke": [0.976, 0.925, 0.851], "dash": [36, 34]},
-                "inputs": {"path": {"node": "@road"}}
-              }
-            }
-          }
-        }
+  "main": "rider",
+  "film": { "seconds": 4 },
+  "nodes": {
+    "rider": {
+      "kind": "shader",
+      "inputs": {
+        "image": "over.image",
+        "position": "point-on-path.position",
+        "tangent": "point-on-path.tangent"
       },
-      "position": {
-        "node": "point-on-path",
-        "port": "position",
-        "inputs": {
-          "path": {"node": "@road"},
-          "progress": {
-            "node": "math",
-            "port": "result",
-            "config": {"op": "Divide"},
-            "inputs": {
-              "a": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Mod"},
-                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
-              },
-              "b": 4
-            }
-          }
-        }
-      },
-      "tangent": {
-        "node": "point-on-path",
-        "port": "tangent",
-        "inputs": {
-          "path": {"node": "@road"},
-          "progress": {
-            "node": "math",
-            "port": "result",
-            "config": {"op": "Divide"},
-            "inputs": {
-              "a": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Mod"},
-                "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 4}
-              },
-              "b": 4
-            }
-          }
-        }
+      "settings": {
+        "source": "name Rider;\ninput image: texture;\ninput position: vec2f;\ninput tangent: vec2f;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = toScreen(look(image, at)).rgb;\n  let x = normalize(tangent * vec2f(1, -1));\n  let spot = vec2f(510 + position.x, 340 - position.y);\n  let q = vec2f(dot(p - spot, x), dot(p - spot, vec2f(-x.y, x.x)));\n  c = over(c, navy, wedge(q, vec2f(86, 0), vec2f(-64, 62), vec2f(-64, -62)) - 22);\n  c = over(c, coral, wedge(q, vec2f(86, 0), vec2f(-64, 62), vec2f(-64, -62)) - 8);\n  c = over(c, white, ball(q, vec2f(-16, 0), 20));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "seconds": 4
+    },
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": { "hue": 43.39024390243902, "saturation": 0.8200000000000001, "brightness": 1 }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": { "drawing0": "paint.drawing", "drawing1": "paint-2.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "paint": {
+      "kind": "paint",
+      "inputs": { "path": "road.path" },
+      "settings": {
+        "thickness": 74,
+        "stroke": [0.067, 0.161, 0.282],
+        "cap": "Round",
+        "join": "Round"
+      }
+    },
+    "road": {
+      "kind": "path",
+      "settings": {
+        "points": [[-330, -150], [-300, 170], [0, 40], [300, 210], [340, -140], [60, -220]],
+        "ends": "Closed"
+      }
+    },
+    "paint-2": {
+      "kind": "paint",
+      "inputs": { "path": "road.path" },
+      "settings": { "thickness": 8, "stroke": [0.976, 0.925, 0.851], "dash": [36, 34] }
+    },
+    "point-on-path": {
+      "kind": "point-on-path",
+      "inputs": { "path": "road.path", "progress": "math.result" }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 4 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 4 } }
+  }
 }

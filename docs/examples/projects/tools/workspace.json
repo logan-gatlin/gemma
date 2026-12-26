@@ -1,16 +1,12 @@
 {
-  "graph": {
-    "nodes": [
-      { "id": "green", "kind": "@gemma/graphics#color", "config": { "hue": 120 } },
-      { "id": "warm", "kind": "warm-colors#warmer" },
-      { "id": "cold", "kind": "warm-colors#colder", "config": { "share": 0.6 } }
-    ],
-    "connections": [
-      { "from": { "node": "green", "port": "color" }, "to": { "node": "warm", "port": "color" } },
-      { "from": { "node": "green", "port": "color" }, "to": { "node": "cold", "port": "color" } }
-    ]
-  },
-  "layout": {
-    "positions": { "green": [0, 0], "warm": [480, 0], "cold": [480, 240] }
+  "nodes": {
+    "green": { "kind": "@gemma/graphics#color", "at": [0, 0], "settings": { "hue": 120 } },
+    "warm": { "kind": "warm-colors#warmer", "at": [480, 0], "inputs": { "color": "green.color" } },
+    "cold": {
+      "kind": "warm-colors#colder",
+      "at": [480, 240],
+      "inputs": { "color": "green.color" },
+      "settings": { "share": 0.6 }
+    }
   }
 }

@@ -1,14 +1,13 @@
 #[cfg(test)]
 use gemma::words;
 use gemma::{
-    Connection, Endpoint, Error, Graph, GraphError, Interface, Interfaces, LiveGraph, Lost, Node,
-    Ports, Prepared, Shape, Values,
+    Connection, Endpoint, Error, Graph, GraphError, Interface, Interfaces, LiveGraph, Node, Ports,
+    Shape, Values, node_id,
 };
 use serde_json::Value;
 #[cfg(test)]
 use serde_json::json;
 use std::{
-    cell::LazyCell,
     collections::{BTreeMap, HashMap, HashSet},
     sync::Arc,
 };
@@ -27,7 +26,6 @@ pub use clipboard::excerpt;
 pub use fit::Loose;
 pub use groups::{LONGEST_NAME, NEW_PORT, TOO_FEW, dissolve};
 pub use refusal::{Misplaced, Refusal};
-pub use variants::{Batch, Brought};
 
 pub const NODE_GONE: &str = "That node is gone.";
 const GROUP_GONE: &str = "That group is gone.";
@@ -36,11 +34,10 @@ pub struct Document {
     pub live: LiveGraph,
     pub graph: Graph,
     pub(super) next_id: usize,
-    pub(super) brought: Vec<Brought>,
+    brought: BTreeMap<String, variants::Brought>,
     pub(super) loose: Loose,
     pub(super) note: Option<Note>,
     pub(super) looked: bool,
-    pub(super) levelled: Vec<Endpoint>,
     pub(super) windows: Windows,
     pub(super) held: Vec<String>,
     pub(super) popup: Option<Target>,
@@ -115,19 +112,28 @@ fn heir<'a>(old: &'a Interface, new: &'a Interface, port: &str) -> Option<&'a St
     (gone == come.len()).then(|| *come[place - start])
 }
 
-fn remember(graph: &mut Graph, specs: &Interfaces) {
-    let late = graph.late();
-    for wire in &mut graph.connections {
-        wire.late = late.contains(&wire.to);
-        let name = |input, end: &Endpoint| {
-            let spec = specs.get(&end.node);
-            let spec = spec.filter(|spec| spec.lost(input, &end.port))?;
-            spec.told(input, &end.port).map(str::to_owned)
+fn fresh_id(graph: &Graph, kind: &str, next: &mut usize) -> String {
+    let stem = node_id(kind);
+    loop {
+        let id = format!("{stem}-{next}");
+        *next += 1;
+        if graph.place(&id).is_none() {
+            return id;
+        }
+    }
+}
+
+fn hold_rows(graph: &mut Graph, specs: &Interfaces) {
+    for node in &mut graph.nodes {
+        let Some(spec) = specs.get(&node.id) else {
+            continue;
         };
-        wire.lost = Lost {
-            from: name(false, &wire.from),
-            to: name(true, &wire.to),
-        };
+        for (prefix, group) in spec.variadic.iter().filter(|(_, group)| group.stays) {
+            let usual = (0..group.min).map(|n| format!("{prefix}{n}"));
+            if !usual.eq(group.members.iter().cloned()) {
+                node.open.extend(group.members.iter().cloned());
+            }
+        }
     }
 }
 
@@ -150,11 +156,10 @@ impl Document {
             live,
             graph: Graph::default(),
             next_id: 1,
-            brought: vec![],
+            brought: BTreeMap::new(),
             loose: Loose::default(),
             note: None,
             looked: false,
-            levelled: vec![],
             windows: Windows::default(),
             held: vec![],
             popup: None,
@@ -220,76 +225,18 @@ impl Document {
         if self.follow_names(candidate, changed, next.interfaces()) {
             next = self.live.prepare(candidate)?;
         }
-        let mut levelled = vec![];
-        if let Some((graph, prepared, ends)) = self.level(candidate, next.interfaces()) {
-            (*candidate, next, levelled) = (graph, prepared, ends);
-            let ids: Vec<_> = levelled.iter().map(|end| end.node.clone()).collect();
-            if self.follow_names(candidate, &ids, next.interfaces()) {
-                next = self.live.prepare(candidate)?;
-            }
-        }
         if let Some(error) = self.unfit(candidate, ends, next.interfaces()) {
             return Err(error.into());
         }
-        remember(candidate, next.interfaces());
-        for node in &mut candidate.nodes {
-            let kind = self.live.name(&node.kind).unwrap_or(&node.kind);
-            let spec = next.interfaces().get(&node.id);
-            let given = spec.map_or(kind, |spec| spec.title(kind));
-            node.name.take_if(|name| name.is_empty() || name == given);
+        hold_rows(candidate, next.interfaces());
+        let late = candidate.late();
+        for wire in &mut candidate.connections {
+            wire.late = late.contains(&wire.to);
         }
         self.live.install(next)?;
         self.loose.keep(candidate);
         self.graph = std::mem::take(candidate);
-        self.levelled = levelled;
         Ok(())
-    }
-
-    fn level(
-        &mut self,
-        candidate: &Graph,
-        next: &Interfaces,
-    ) -> Option<(Graph, Prepared, Vec<Endpoint>)> {
-        fn value<'a>(specs: &'a Interfaces, end: &Endpoint) -> Option<&'a Value> {
-            specs.get(&end.node)?.config.get(&end.port)
-        }
-        let old = self.live.interfaces();
-        let before = LazyCell::new(|| self.graph.open_inputs());
-        let mut behind = vec![];
-        for ends in candidate.open_inputs() {
-            let ends = ends.into_iter();
-            let ends: Vec<_> = ends
-                .filter_map(|end| Some((end, value(next, end)?)))
-                .collect();
-            if ends.windows(2).all(|pair| pair[0].1 == pair[1].1) {
-                continue;
-            }
-            let turned = |end, new| value(old, end).is_some_and(|old| old != new);
-            let together = |old: &Vec<_>| ends.iter().all(|(end, _)| old.contains(end));
-            let giver = ends.iter().find(|(end, new)| turned(end, *new));
-            let giver = giver.or_else(|| ends.first().filter(|_| !before.iter().any(together)));
-            let Some((_, given)) = giver else { continue };
-            let others = ends.iter().filter(|(_, value)| value != given);
-            behind.extend(others.map(|(end, _)| ((*end).clone(), (*given).clone())));
-        }
-        if behind.is_empty() {
-            return None;
-        }
-        let mut graph = candidate.clone();
-        let mut levelled = vec![];
-        for (end, value) in behind {
-            let mut nodes = graph.nodes.iter_mut();
-            let node = nodes.find(|node| node.id == end.node)?;
-            let mut config = node.config.clone();
-            config.insert(end.port.clone(), value);
-            let misfits = self.live.misfits(&node.kind, &config).ok()?;
-            if !misfits.contains(&end.port) {
-                node.config = config;
-                levelled.push(end);
-            }
-        }
-        let next = self.live.prepare(&graph).ok()?;
-        Some((graph, next, levelled))
     }
 
     fn follow_names(&self, candidate: &mut Graph, changed: &[String], next: &Interfaces) -> bool {
@@ -350,22 +297,16 @@ impl Document {
     }
 
     pub fn add_to(&mut self, group: Option<&str>, kind: &str) -> Result<String, Refusal> {
-        let id = format!("{kind}-{}", self.next_id);
+        let mut next = self.next_id;
+        let id = fresh_id(&self.graph, kind, &mut next);
         let mut graph = self.graph.clone();
-        graph.nodes.push(Node {
-            id: id.clone(),
-            kind: kind.into(),
-            name: None,
-            config: Default::default(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        });
+        graph.nodes.push(Node::new(&id, kind));
         if let Some(home) = group {
             let home = graph.groups.iter_mut().find(|group| group.id == home);
             home.ok_or(GROUP_GONE)?.members.push(id.clone());
         }
         self.commit(graph)?;
-        self.next_id += 1;
+        self.next_id = next;
         Ok(id)
     }
 
@@ -376,15 +317,9 @@ impl Document {
             .iter_mut()
             .find(|node| node.id == id)
             .ok_or(NODE_GONE)?;
-        let new_id = format!("{kind}-{}", self.next_id);
-        *node = Node {
-            id: new_id.clone(),
-            kind: kind.into(),
-            name: None,
-            config: Default::default(),
-            pinned_inputs: Default::default(),
-            input_groups: Default::default(),
-        };
+        let mut next = self.next_id;
+        let new_id = fresh_id(&self.graph, kind, &mut next);
+        *node = Node::new(&new_id, kind);
         for group in &mut candidate.groups {
             for member in &mut group.members {
                 if member == id {
@@ -460,9 +395,8 @@ impl Document {
                 && let Some(last) = taken.filter_map(row).max()
                 && last >= first as u32
             {
-                let rows = node.input_group(prefix, &group.members);
-                rows.members.extend(first as u32..=last);
-                rows.next = u64::from(last) + 1;
+                node.open
+                    .extend((0..=last).map(|row| format!("{prefix}{row}")));
             }
         }
 
@@ -516,8 +450,8 @@ impl Document {
         }
         let cables = self.graph.connections.len();
         self.commit(candidate)?;
-        self.note = fit::left_out(0, cables - self.graph.connections.len()).map(Note::from);
-        self.next_id += 1;
+        self.note = fit::misfits(cables - self.graph.connections.len(), "cable");
+        self.next_id = next;
         Ok(new_id)
     }
 
@@ -526,7 +460,9 @@ impl Document {
         let mut nodes = graph.nodes.iter_mut();
         nodes.find(|node| node.id == id).ok_or(NODE_GONE)?.kind = kind.into();
         self.recode(&graph)
-            .map_err(|error| self.refuse(error, &graph))
+            .map_err(|error| self.refuse(error, &graph))?;
+        self.brought.retain(|_, own| !own.holds(id));
+        Ok(())
     }
 
     pub fn delete(&mut self, ids: &HashSet<String>) -> Result<(), Refusal> {
@@ -549,9 +485,6 @@ impl Document {
             }
             !gone
         });
-        for channel in &mut graph.channels {
-            channel.sender.take_if(|sender| ends.contains(sender));
-        }
         graph
             .connections
             .retain(|c| !ends.contains(&c.from.node) && !ends.contains(&c.to.node));
@@ -565,19 +498,6 @@ impl Document {
             .get(&to.node)
             .and_then(|spec| spec.variadic.get(&to.port))
         {
-            if group.stays {
-                let node = graph
-                    .nodes
-                    .iter_mut()
-                    .find(|n| n.id == to.node)
-                    .ok_or("Unknown node")?;
-                let sockets = node.input_group(&to.port, &group.members);
-                let id = u32::try_from(sockets.next).map_err(|_| "Input ID limit reached")?;
-                sockets.members.push(id);
-                sockets.next += 1;
-                to.port.push_str(&id.to_string());
-                return Ok(to);
-            }
             let next = match group.members.last() {
                 None => 0,
                 Some(last) => last[to.port.len()..]
@@ -587,6 +507,12 @@ impl Document {
                     .ok_or("Input ID limit reached")?,
             };
             to.port.push_str(&next.to_string());
+            if group.stays {
+                let mut nodes = graph.nodes.iter_mut();
+                let node = nodes.find(|n| n.id == to.node).ok_or("Unknown node")?;
+                node.open.extend(group.members.iter().cloned());
+                node.open.insert(to.port.clone());
+            }
         }
         Ok(to)
     }
@@ -597,15 +523,12 @@ impl Document {
         if input == group {
             return Err("That input group is no longer available.".into());
         }
-        if self.live.interfaces()[&group.node].variadic[&group.port].stays {
-            return self.commit(graph);
-        }
         let node = graph
             .nodes
             .iter_mut()
             .find(|n| n.id == input.node)
             .ok_or(NODE_GONE)?;
-        node.pinned_inputs.insert(input.port);
+        node.open.insert(input.port);
         self.commit(graph)
     }
 
@@ -617,18 +540,16 @@ impl Document {
             .find(|n| n.id == input.node)
             .ok_or(NODE_GONE)?;
         let spec = &self.live.interfaces()[&input.node];
-        if let Some((prefix, group, index)) = spec.variadic.iter().find_map(|(prefix, group)| {
-            group.stays.then_some(())?;
-            let index = group.members.iter().position(|p| p == &input.port)?;
-            Some((prefix, group, index))
-        }) {
+        let mut groups = spec.variadic.values();
+        let rows = groups.find(|group| group.stays && group.members.contains(&input.port));
+        if let Some(group) = rows {
             if group.members.len() <= group.min {
                 return Err(format!("Keep at least {} inputs.", group.min).into());
             }
-            let rows = node.input_group(prefix, &group.members);
-            rows.members.remove(index);
+            node.open.extend(group.members.iter().cloned());
             node.config.shift_remove(&input.port);
-        } else if !node.pinned_inputs.remove(&input.port) {
+        }
+        if !node.open.remove(&input.port) {
             return Err("That pinned input is no longer available.".into());
         }
         graph.connections.retain(|c| &c.to != input);
@@ -673,18 +594,38 @@ impl Document {
         self.commit(graph)
     }
 
-    pub fn set(&mut self, id: &str, values: Values) -> Result<(), Refusal> {
+    pub fn set(&mut self, id: &str, values: Values) -> Result<Vec<String>, Refusal> {
         let nodes = self.graph.nodes.iter();
         let at = nodes.clone().position(|n| n.id == id).ok_or(NODE_GONE)?;
         let looked = self.live.look(&self.graph.nodes[at], &values);
         if looked.map_err(|error| self.failure(error))? {
             self.graph.nodes[at].config.extend(values);
             self.looked = true;
-            return Ok(());
+            return Ok(vec![id.to_owned()]);
         }
         let mut graph = self.graph.clone();
+        let mut changed = vec![id.to_owned()];
+        for ends in self.graph.open_inputs() {
+            let mut own = ends.iter().filter(|end| end.node == id);
+            let Some(value) = own.find_map(|end| values.get(&end.port)) else {
+                continue;
+            };
+            for end in ends {
+                let mut nodes = graph.nodes.iter_mut();
+                let node = nodes.find(|node| node.id == end.node).ok_or(NODE_GONE)?;
+                let mut config = node.config.clone();
+                config.insert(end.port.clone(), value.clone());
+                let misfits = self.live.misfits(&node.kind, &config);
+                let misfits = misfits.map_err(|error| self.failure(error))?;
+                if !misfits.contains(&end.port) {
+                    node.config = config;
+                    changed.push(end.node.clone());
+                }
+            }
+        }
         graph.nodes[at].config.extend(values);
-        self.commit_with(graph, &[id.to_owned()], &[])
+        self.commit_with(graph, &changed, &[])?;
+        Ok(changed)
     }
 }
 
@@ -739,9 +680,12 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let nodes = ["box", "knob", "pair", "half", "times", "small"]
-            .map(|kind| json!({"id": kind, "kind": kind}));
-        let graph: Graph = serde_json::from_value(json!({"nodes": nodes})).unwrap();
+        let graph = Graph {
+            nodes: ["box", "knob", "pair", "half", "times", "small"]
+                .map(|kind| Node::new(kind, kind))
+                .into(),
+            ..Graph::default()
+        };
         let mut doc = Document::new(engine.live(&graph).unwrap());
         doc.graph = graph;
         for (card, input, config) in [
@@ -806,18 +750,12 @@ mod tests {
                 .await
                 .unwrap();
         }
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": [
-                {"id":"pair","kind":"pair","config":{"extra":true,"words":false}},
-                {"id":"sum","kind":"sum"},
-                {"id":"record","kind":"record"}, {"id":"either","kind":"either"},
-            ],
-            "connections": [
-                {"from":{"node":"pair","port":"a"},"to":{"node":"sum","port":"a"}},
-                {"from":{"node":"pair","port":"b"},"to":{"node":"sum","port":"b"}},
-                {"from":{"node":"record","port":"v"},"to":{"node":"either","port":"in"}},
-            ],
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "pair":{"kind":"pair","settings":{"extra":true,"words":false}},
+            "sum":{"kind":"sum","inputs":{"a":"pair.a","b":"pair.b"}},
+            "record":{"kind":"record"},
+            "either":{"kind":"either","inputs":{"in":"record.v"}}
+        }}))
         .unwrap();
         let mut doc = Document::new(engine.live(&graph).unwrap());
         doc.graph = graph;
@@ -879,20 +817,11 @@ mod tests {
         }
 
         let saved = serde_json::to_value(&doc.graph).unwrap().to_string();
-        let mut graph: Graph = serde_json::from_str(&saved).unwrap();
-        let mut reopen = |graph: &Graph| {
-            doc.live.update(&Graph::default()).unwrap();
-            doc.live.update(graph).unwrap();
-            let name = doc.live.interfaces()["either"].name(false, "more");
-            (name, whys(&doc))
-        };
-        let why = "either has no output “More” any more.";
-        assert_eq!(reopen(&graph), ("More".into(), vec![why.into()]));
-        for wire in &mut graph.connections {
-            wire.lost = Lost::default();
-        }
-        let why = "either has no output “more”.";
-        assert_eq!(reopen(&graph), ("more".into(), vec![why.into()]));
+        let graph: Graph = serde_json::from_str(&saved).unwrap();
+        doc.live.update(&Graph::default()).unwrap();
+        doc.live.update(&graph).unwrap();
+        assert_eq!(doc.live.interfaces()["either"].name(false, "more"), "more");
+        assert_eq!(whys(&doc), ["either has no output “more”."]);
     }
 
     #[tokio::test]
@@ -942,9 +871,10 @@ mod tests {
             )
             .await
             .unwrap();
-        let graph: Graph = serde_json::from_value(json!({
-            "nodes": [{"id":"a","kind":"rows"}, {"id":"b","kind":"rows"}],
-        }))
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "a":{"kind":"rows"},
+            "b":{"kind":"rows"}
+        }}))
         .unwrap();
         let mut doc = Document::new(engine.live(&graph).unwrap());
         doc.graph = graph;
@@ -1020,7 +950,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn deleting_a_latched_socket_survives_reload_and_a_new_last_row() {
+    async fn deleting_a_latched_socket_survives_reload() {
         let mut doc = Document::demo().await.unwrap();
         let id = doc.add("switch").unwrap();
         for _ in 0..2 {
@@ -1035,7 +965,6 @@ mod tests {
             doc.connect(port(&number, "value"), port(&id, &format!("case{i}")))
                 .unwrap();
         }
-        let add = port(&id, "case");
         doc.remove_input(&port(&id, "case0")).unwrap();
         refresh(&mut doc);
         assert_eq!(doc.live.results()[&id]["selected"], 40);
@@ -1045,9 +974,8 @@ mod tests {
         reopened
             .commit(serde_json::from_str(&saved).unwrap())
             .unwrap();
-        reopened.open_input(add).unwrap();
         let spec = &reopened.live.interfaces()[&id];
-        assert_eq!(spec.variadic["case"].members, ["case1", "case2", "case4"]);
+        assert_eq!(spec.variadic["case"].members, ["case1", "case2"]);
         assert_eq!(spec.config["index"], "case3");
         refresh(&mut reopened);
         assert_eq!(reopened.live.results()[&id]["selected"], 20);
@@ -1195,15 +1123,18 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_card_has_a_name_of_its_own_until_it_is_the_given_one() {
+    async fn a_card_keeps_the_name_that_someone_typed_until_it_is_empty() {
         let mut doc = Document::demo().await.unwrap();
         let id = doc.add("mix").unwrap();
         let given = doc.title(&doc.graph, &id);
         doc.rename(&id, " Warm  mix ").unwrap();
         assert_eq!(doc.title(&doc.graph, &id), "Warm mix");
         assert_eq!(doc.interfaces(&doc.routes())[&id].title(""), "Warm mix");
-        doc.rename(&id, &given).unwrap();
-        assert!(doc.graph.nodes.iter().all(|node| node.name.is_none()));
+        for (typed, kept) in [(&*given, Some(&given)), (" ", None)] {
+            doc.rename(&id, typed).unwrap();
+            doc.add("number").unwrap();
+            assert_eq!(doc.graph.nodes[3].name.as_ref(), kept);
+        }
     }
 
     #[tokio::test]

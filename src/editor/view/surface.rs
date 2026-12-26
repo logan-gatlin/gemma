@@ -5,6 +5,7 @@ use super::{
 use crate::editor::{
     controls::{Controls, Field, Frame, Gesture, Input, Target},
     display::{Display, legible},
+    placement::Seat,
     pull::{Grip, Slide},
     surface::{Align, Anchor, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
     worker::Edit,
@@ -461,10 +462,13 @@ impl Editor {
         for (id, layout) in self.layouts.iter_mut() {
             if let Some(display) = self.worker.previews.displays.get(id) {
                 let interface = &self.worker.snapshot.interfaces[id];
+                let before = layout.bounds;
                 if layout.resolve_nested(interface, |root, size| {
                     measure(root, size, display, window, cx)
                 }) {
                     self.canvas.owe([id.clone()]);
+                    let seat = self.crowd.entry(id.clone());
+                    seat.or_insert(Seat::Grown(before));
                     changed = true;
                 }
             }
@@ -488,7 +492,6 @@ impl Editor {
             self.showroom.restale();
         }
         if changed {
-            self.crowded = true;
             self.update_hover();
         }
     }

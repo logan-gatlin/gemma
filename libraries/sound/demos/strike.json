@@ -1,51 +1,37 @@
 {
-  "show": {
-    "node": "@drum",
-    "inputs": {
-      "level": {
-        "node": "sound-level",
-        "port": "level",
-        "inputs": {
-          "sound": {
-            "node": "strike",
-            "port": "sound",
-            "inputs": {
-              "sound": {"node": "sound", "port": "sound", "config": {"file": "libraries/sound/demos/beat.flac"}},
-              "start": {
-                "node": "compare",
-                "port": "result",
-                "config": {"op": "<"},
-                "inputs": {
-                  "a": {
-                    "node": "math",
-                    "port": "result",
-                    "config": {"op": "Mod"},
-                    "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.5}
-                  },
-                  "b": 0.25
-                }
-              }
-            }
-          }
-        }
-      },
-      "since": {
-        "node": "math",
-        "port": "result",
-        "config": {"op": "Divide"},
-        "inputs": {
-          "a": {
-            "node": "math",
-            "port": "result",
-            "config": {"op": "Mod"},
-            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 0.5}
-          },
-          "b": 0.5
-        }
+  "main": "drum",
+  "film": { "from": 2, "seconds": 2, "opens": 0.12 },
+  "nodes": {
+    "drum": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "level": "sound-level.level", "since": "math-2.result" },
+      "settings": {
+        "source": "name Drum;\ninput level: f32;\ninput since: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  let hop = 4 * since * (1 - since);\n  let dip = 26 * level * (1 - since);\n  c = over(c, coral, max(max(abs(p.x - 510) - 270, 400 - p.y), length((p - vec2f(510, 590)) / vec2f(1, 0.24)) - 270 + 1e3 * f32(p.y < 590)));\n  c = over(c, coral, box(p, vec2f(240, 400), vec2f(780, 590), 0));\n  for (var i = 0; i < 6; i++) {\n    let x = 240 + 90 * f32(i);\n    c = over(c, cream, max(min(pill(p, vec2f(x, 430), vec2f(x + 45, 620), 6), pill(p, vec2f(x + 45, 620), vec2f(x + 90, 430), 6)), abs(p.x - 510) - 270));\n  }\n  c = over(c, navy, length((p - vec2f(510, 412)) / vec2f(1, 0.27)) - 284);\n  c = over(c, white, length((p - vec2f(510, 398 + 0.4 * dip)) / vec2f(1, 0.25)) - 268);\n  c = over(c, mix(white, yellow, saturate(1.4 * level)), length((p - vec2f(510, 398 + dip)) / vec2f(1, 0.25)) - 268 * saturate(0.25 + since * 1.6));\n  c = over(c, white, ball(p, vec2f(510, 340 - 230 * hop + dip), 58));\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 2,
-  "seconds": 2,
-  "opens": 0.12
+    },
+    "sound-level": { "kind": "sound-level", "inputs": { "sound": "strike.sound" } },
+    "strike": { "kind": "strike", "inputs": { "sound": "sound.sound", "start": "compare.result" } },
+    "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } },
+    "compare": {
+      "kind": "@gemma/math#compare",
+      "inputs": { "a": "math.result", "b": "b-2.value" },
+      "settings": { "op": "<" }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.25 } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math.result", "b": "b-3.value" },
+      "settings": { "op": "Divide" }
+    },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } }
+  }
 }

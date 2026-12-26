@@ -1,7 +1,6 @@
 {
   "main": "text",
-  "node": "Text",
-  "about": "Write a number into a text, such as a score or a time. More words go around {number}, and {number:0.00} has two decimals",
+  "description": "Write a number into a text, such as a score or a time. More words go around {number}, and {number:0.00} has two decimals",
   "tags": [
     "show a number",
     "score",
@@ -12,18 +11,5 @@
     "string",
     "format"
   ],
-  "workspace": {
-    "graph": {
-      "nodes": [
-        {
-          "id": "text",
-          "kind": "@gemma/basics#text",
-          "config": {
-            "text": "{number}"
-          }
-        }
-      ],
-      "connections": []
-    }
-  }
+  "nodes": { "text": { "kind": "text", "settings": { "text": "{number}" } } }
 }

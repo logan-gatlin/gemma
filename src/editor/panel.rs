@@ -1,4 +1,4 @@
-use serde::{Deserialize, Serialize};
+use gemma::{Flaw, Zone as Written};
 use std::collections::HashSet;
 
 pub(super) const COLUMN: f32 = 264.;
@@ -27,8 +27,7 @@ const SIZES: [[u16; 2]; 8] = [
     [WIDEST, 30],
 ];
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
-#[serde(from = "[u16; 4]", into = "[u16; 4]")]
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
 pub(super) struct Cell {
     pub x: u16,
     pub y: u16,
@@ -84,23 +83,25 @@ impl Cell {
     }
 }
 
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[derive(Clone, Debug, PartialEq)]
 pub(super) struct Control {
     pub node: String,
     pub key: String,
-    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub cell: Cell,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default, deny_unknown_fields)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Zone {
-    #[serde(skip_serializing_if = "Option::is_none")]
     pub name: Option<String>,
     pub titles: Vec<Cell>,
     pub controls: Vec<Control>,
+}
+
+impl Control {
+    fn named(&self) -> String {
+        format!("{}.{}", self.node, self.key)
+    }
 }
 
 impl Zone {
@@ -149,12 +150,57 @@ struct Block {
     cells: Vec<Cell>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(default)]
+#[derive(Clone, Debug, Default, PartialEq)]
 pub(super) struct Panel {
     pub zones: Vec<Zone>,
-    #[serde(skip)]
     spare: [u16; 2],
+}
+
+impl From<Vec<Written>> for Panel {
+    fn from(zones: Vec<Written>) -> Self {
+        let zones = zones.into_iter().map(|zone| {
+            let mut labels = zone.labels;
+            let controls = zone.controls.into_iter().filter_map(|(name, cell)| {
+                let (node, key) = name.split_once('.')?;
+                Some(Control {
+                    node: node.to_owned(),
+                    key: key.to_owned(),
+                    name: labels.swap_remove(&name),
+                    cell: cell.into(),
+                })
+            });
+            Zone {
+                controls: controls.collect(),
+                titles: zone.title.into_iter().map(Cell::from).collect(),
+                name: zone.name,
+            }
+        });
+        let mut panel = Self {
+            zones: zones.collect(),
+            ..Self::default()
+        };
+        for zone in 0..panel.zones.len() {
+            panel.head(zone);
+        }
+        panel
+    }
+}
+
+impl From<&Panel> for Vec<Written> {
+    fn from(panel: &Panel) -> Self {
+        let zones = panel.zones.iter().map(|zone| {
+            let controls = zone.controls.iter();
+            let labels = controls.clone();
+            let labels = labels.filter_map(|own| Some((own.named(), own.name.clone()?)));
+            Written {
+                name: zone.name.clone(),
+                title: zone.titles.first().map(|cell| (*cell).into()),
+                controls: controls.map(|own| (own.named(), own.cell.into())).collect(),
+                labels: labels.collect(),
+            }
+        });
+        zones.collect()
+    }
 }
 
 fn room(step: usize) -> [u16; 2] {
@@ -312,22 +358,37 @@ impl Panel {
                 .sum::<usize>()
     }
 
-    pub fn validate(&self) -> Result<(), String> {
-        let cells: Vec<_> = self.zones.iter().flat_map(Zone::cells).collect();
-        let fits = |cell: &Cell| {
-            matches!((cell.w, cell.x % 2), (1, _) | (2 | 4, 0))
-                && cell.h > 0
-                && cell.right() <= 2 * u32::from(WIDEST)
+    pub fn validate(&self) -> Result<(), Flaw> {
+        let fits = |cell: Cell| {
+            matches!(cell.w, 1 | 2 | 4) && cell.h > 0 && cell.right() <= 2 * u32::from(WIDEST)
         };
-        let apart = |(i, cell): (usize, &Cell)| !cells[..i].iter().any(|other| other.hits(*cell));
-        if !cells.iter().all(fits) || !cells.iter().enumerate().all(apart) {
-            return Err("Controls on the panel must fit its size and lie apart".into());
-        }
-        let empty = self.zones.iter().any(|zone| zone.controls.is_empty());
-        let mut seen = HashSet::new();
-        let mut controls = self.controls();
-        if empty || !controls.all(|control| seen.insert((&control.node, &control.key))) {
-            return Err("Each part of the panel must hold controls, each of them once".into());
+        let (mut cells, mut seen) = (Vec::<Cell>::new(), HashSet::new());
+        for (at, zone) in self.zones.iter().enumerate() {
+            let at = at.to_string();
+            if zone.controls.is_empty() {
+                return Err(Flaw::new(&["panel", &at], "a zone without controls"));
+            }
+            let titles = zone.titles.iter().map(|cell| (None, *cell));
+            let controls = zone.controls.iter();
+            let controls = controls.map(|control| (Some(control.named()), control.cell));
+            for (name, cell) in titles.chain(controls) {
+                let place = match &name {
+                    Some(name) => &["panel", &*at, "controls", name][..],
+                    None => &["panel", &at, "title"],
+                };
+                let why = if !fits(cell) {
+                    "it does not fit the panel"
+                } else if cells.iter().any(|other| other.hits(cell)) {
+                    "it lies over another part of the panel"
+                } else if name.as_ref().is_some_and(|name| seen.contains(name)) {
+                    "a second time the same control"
+                } else {
+                    cells.push(cell);
+                    seen.extend(name);
+                    continue;
+                };
+                return Err(Flaw::new(place, why));
+            }
         }
         Ok(())
     }
@@ -413,6 +474,24 @@ impl Panel {
             (begins && seen.insert((x / 2, y))).then_some((at, beside))
         });
         tops.collect()
+    }
+
+    fn head(&mut self, zone: usize) {
+        if self.zones[zone].name.is_none() {
+            return;
+        }
+        for (at, beside) in self.tops(zone) {
+            let Cell { x, y, w, .. } = self.zones[zone].controls[at].cell;
+            let title = Cell {
+                x: x - x % 2,
+                y: y.wrapping_sub(1),
+                w: w.max(2),
+                h: 1,
+            };
+            if y > 0 && !beside && self.free(title) {
+                self.zones[zone].titles.push(title);
+            }
+        }
     }
 
     pub fn entitle(&mut self, zone: usize, name: Option<String>) {

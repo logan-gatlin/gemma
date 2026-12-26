@@ -12,7 +12,7 @@ use super::{
     *,
 };
 pub use cast::{Cast, ends};
-use gemma::{Channel, Config, RECEIVES};
+use gemma::{Channel, Config, Graph, Node, RECEIVES, Sheet};
 use nodes::{Own, Twins};
 use serde_json::json;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
@@ -84,28 +84,27 @@ impl Saved {
     }
 
     pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
-        let config = [(RECEIVES.to_owned(), json!(channel.id))];
+        let config = [(RECEIVES.to_owned(), json!(channel.name))];
         Self {
-            path: PathBuf::from("channel").join(format!("{} {}", channel.id, channel.name)),
+            path: PathBuf::from("channel").join(&channel.name),
             name: channel.name.clone(),
             about: channel.description.clone(),
             tags: vec![channel.category.clone()],
-            channel: Some(Channel {
-                sender: None,
-                ..channel.clone()
-            }),
+            channel: Some(channel.clone()),
             ..Self::standing(kind, config.into_iter().collect())
         }
     }
 
     fn open(&self) -> Result<(Workspace, String), String> {
         if let Some((config, kind)) = self.config.as_ref().zip(self.kind.as_ref()) {
-            let node = json!({"id": "main", "kind": kind, "config": config});
-            let channels = self.channel.as_slice();
-            let graph = json!({"nodes": [node], "connections": [], "channels": channels});
-            let workspace = json!({ "graph": graph });
-            let workspace = serde_json::from_value(workspace).map_err(|e| e.to_string())?;
-            return Ok((workspace, "main".into()));
+            let graph = Graph {
+                nodes: vec![Node {
+                    config: config.clone().into(),
+                    ..Node::new("main", kind)
+                }],
+                ..Graph::default()
+            };
+            return Ok((Sheet::from(graph).into(), "main".into()));
         }
         let Setup {
             main,
@@ -246,8 +245,7 @@ impl Fit {
             catalog.ensure(doc, &node.kind)?;
         }
         clip.layout.complete(&clip.graph);
-        let root = catalog.sources.project.root.clone();
-        store::bring_files(&self.saved.path, &mut clip.graph, &root)?;
+        store::bring_files(&self.saved.path, &mut clip, doc, catalog)?;
         let mut nodes = clip.graph.nodes.iter();
         let kind = nodes.find(|node| node.id == main);
         let kind = kind.map(|node| node.kind.clone());
@@ -278,7 +276,7 @@ impl Fit {
                 anchor = home;
             }
         }
-        let [places, _] = clip.layout.places();
+        let places = clip.layout.places();
         let from = places.get(&anchor).copied().unwrap_or_default();
         let ids = if let Some(id) = &seat {
             clip.layout.forget(std::slice::from_ref(&main));
@@ -289,10 +287,10 @@ impl Fit {
                 }
             })?
         } else {
-            let ids = doc.paste(clip.graph, canvas.as_deref(), vec![])?;
-            doc.record_brought(&ids[&main], &ids, vec![]);
-            ids
+            doc.paste(clip.graph, canvas.as_deref(), vec![])?
         };
+        doc.copy_brought(&clip.brought, &ids);
+        doc.record_brought(&ids[&main], &ids);
         clip.layout.rename(&ids);
         let main = ids[&anchor].clone();
         let routes = doc.routes();

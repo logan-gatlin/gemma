@@ -1,109 +1,110 @@
 {
-  "parts": {
-    "angle": {
-      "node": "math",
-      "port": "result",
-      "config": {"op": "Multiply"},
-      "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 90}
-    }
-  },
-  "show": {
-    "node": "@ridges",
-    "inputs": {
-      "far": {
-        "node": "noise",
-        "config": {"size": 1, "seed": 1, "detail": 0.45},
-        "inputs": {
-          "place": {
-            "node": "list",
-            "config": {"kind": "Vector"},
-            "inputs": {
-              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 5, "count": 61}},
-              "in1": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.3
-                }
-              },
-              "in2": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.3
-                }
-              }
-            }
-          }
-        }
-      },
-      "middle": {
-        "node": "noise",
-        "config": {"size": 1, "seed": 2, "detail": 0.35},
-        "inputs": {
-          "place": {
-            "node": "list",
-            "config": {"kind": "Vector"},
-            "inputs": {
-              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 4, "count": 61}},
-              "in1": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.35
-                }
-              },
-              "in2": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.35
-                }
-              }
-            }
-          }
-        }
-      },
-      "near": {
-        "node": "noise",
-        "config": {"size": 1, "seed": 3, "detail": 0.3},
-        "inputs": {
-          "place": {
-            "node": "list",
-            "config": {"kind": "Vector"},
-            "inputs": {
-              "in0": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 3, "count": 61}},
-              "in1": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Cos"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.4
-                }
-              },
-              "in2": {
-                "node": "math",
-                "port": "result",
-                "config": {"op": "Multiply"},
-                "inputs": {
-                  "a": {"node": "trig", "port": "result", "config": {"op": "Sin"}, "inputs": {"angle": {"node": "@angle"}}},
-                  "b": 0.4
-                }
-              }
-            }
-          }
-        }
+  "main": "ridges",
+  "film": { "seconds": 4 },
+  "nodes": {
+    "ridges": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "far": "noise.value", "middle": "noise-2.value", "near": "noise-3.value" },
+      "settings": {
+        "source": "name Ridges;\ninput far: array<f32>;\ninput middle: array<f32>;\ninput near: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let place = saturate(p.x / 1020) * f32(farCount - 1);\n  let i = min(i32(place), farCount - 2);\n  let part = place - f32(i);\n  let wide = 1020 / f32(farCount - 1);\n  let one = vec2f(far[i], far[i + 1]);\n  let two = vec2f(middle[i], middle[i + 1]);\n  let three = vec2f(near[i], near[i + 1]);\n  var c = over(sky(p), coral, length(p - vec2f(664, 232)) - 96);\n  c = over(c, pale, (430 - 330 * (mix(one.x, one.y, part) - 0.5) - p.y) / length(vec2f(1, 330 * (one.y - one.x) / wide)));\n  c = over(c, blue, (510 - 300 * (mix(two.x, two.y, part) - 0.5) - p.y) / length(vec2f(1, 300 * (two.y - two.x) / wide)));\n  c = over(c, navy, (610 - 220 * (mix(three.x, three.y, part) - 0.5) - p.y) / length(vec2f(1, 220 * (three.y - three.x) / wide)));\n  return toLight(vec4f(c, 1));\n}\n\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn sky(p: vec2f) -> vec3f { return over(cream, peach, 200 - p.y); }\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "seconds": 4
+    },
+    "noise": {
+      "kind": "noise",
+      "inputs": { "place": "list.value" },
+      "settings": { "size": 1, "seed": 1, "detail": 0.45 }
+    },
+    "list": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-series.numbers", "in1": "math.result", "in2": "math-2.result" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-series": {
+      "kind": "@gemma/basics#number-series",
+      "settings": { "from": 0, "to": 5, "count": 61 }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-2.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "angle.result" },
+      "settings": { "op": "Cos" }
+    },
+    "angle": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "clock": { "kind": "clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-2.result", "b": "b-3.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "trig-2": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "angle.result" },
+      "settings": { "op": "Sin" }
+    },
+    "b-3": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
+    "noise-2": {
+      "kind": "noise",
+      "inputs": { "place": "list-2.value" },
+      "settings": { "size": 1, "seed": 2, "detail": 0.35 }
+    },
+    "list-2": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-series-2.numbers", "in1": "math-3.result", "in2": "math-4.result" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-series-2": {
+      "kind": "@gemma/basics#number-series",
+      "settings": { "from": 0, "to": 4, "count": 61 }
+    },
+    "math-3": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-4.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-4": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "math-4": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-2.result", "b": "b-5.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-5": { "kind": "@gemma/basics#number", "settings": { "value": 0.35 } },
+    "noise-3": {
+      "kind": "noise",
+      "inputs": { "place": "list-3.value" },
+      "settings": { "size": 1, "seed": 3, "detail": 0.3 }
+    },
+    "list-3": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "number-series-3.numbers", "in1": "math-5.result", "in2": "math-6.result" },
+      "settings": { "kind": "Vector" }
+    },
+    "number-series-3": {
+      "kind": "@gemma/basics#number-series",
+      "settings": { "from": 0, "to": 3, "count": 61 }
+    },
+    "math-5": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig.result", "b": "b-6.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-6": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } },
+    "math-6": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "trig-2.result", "b": "b-7.value" },
+      "settings": { "op": "Multiply" }
+    },
+    "b-7": { "kind": "@gemma/basics#number", "settings": { "value": 0.4 } }
+  }
 }

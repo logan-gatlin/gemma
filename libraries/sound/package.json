@@ -2,6 +2,7 @@
   "name": "@gemma/sound",
   "version": "0.1.0",
   "type": "module",
+  "description": "Play, mix and measure sound",
   "peerDependencies": {
     "@gemma/core": "^0.1.0"
   },
@@ -11,8 +12,7 @@
     }
   },
   "gemma": {
-    "displayName": "Sound",
-    "description": "Play, mix and measure sound",
+    "name": "Sound",
     "groups": {
       "Play": ["sound", "tone", "sound-input", "strike", "speaker"],
       "Measure": ["sound-level", "spectrum", "waveform"],

@@ -1,36 +1,35 @@
 {
-  "show": {
-    "node": "@record",
-    "inputs": {
-      "level": {
-        "node": "history",
-        "port": "history",
-        "config": {"duration": 1, "count": 14},
-        "inputs": {
-          "value": {
-            "node": "sound-level",
-            "port": "level",
-            "inputs": {"sound": {"node": "sound", "port": "sound", "config": {"file": "libraries/sound/demos/beat.flac"}}}
-          }
-        }
-      },
-      "turn": {
-        "node": "math",
-        "port": "result",
-        "config": {"op": "Divide"},
-        "inputs": {
-          "a": {
-            "node": "math",
-            "port": "result",
-            "config": {"op": "Mod"},
-            "inputs": {"a": {"node": "clock", "port": "elapsed"}, "b": 2}
-          },
-          "b": 2
-        }
+  "main": "record",
+  "film": { "from": 2, "seconds": 2, "opens": 0.06 },
+  "nodes": {
+    "record": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "level": "history.history", "turn": "math.result" },
+      "settings": {
+        "source": "name Disc;\ninput level: array<f32>;\ninput turn: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = coral;\n  let hub = vec2f(330, 340);\n  let q = p - hub;\n  let far = length(q);\n  c = over(c, navy, far - 290);\n  let a = fract(atan2(q.x, -q.y) / 6.2831853 + 1);\n  let place = (290 - far) / 180;\n  if (place > 0 && place < 1) {\n    let i = clamp(i32(place * f32(levelCount)), 0, levelCount - 1);\n    c = mix(c, blue, 0.35 * f32(abs(fract(a + turn) - 0.5) > 0.42 || abs(fract(a + turn + 0.5) - 0.5) > 0.42));\n    c = over(c, ink, abs(fract(place * 6) - 0.5) * 30 - 1.6);\n  }\n  c = over(c, yellow, far - 104);\n  c = over(c, navy, length(q - 62 * vec2f(sin(6.2831853 * turn), -cos(6.2831853 * turn))) - 15);\n  c = over(c, white, far - 16);\n  for (var i = 0; i < levelCount; i++) {\n    let x = 690 + 300 * f32(i) / f32(levelCount - 1);\n    let tall = 10 + 240 * level[levelCount - 1 - i];\n    c = over(c, white, pill(p, vec2f(x, 340 - tall), vec2f(x, 340 + tall), 100 / f32(levelCount)));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
       }
-    }
-  },
-  "from": 2,
-  "seconds": 2,
-  "opens": 0.06
+    },
+    "history": {
+      "kind": "@gemma/motion#history",
+      "inputs": { "value": "sound-level.level" },
+      "settings": { "duration": 1, "count": 14 }
+    },
+    "sound-level": { "kind": "sound-level", "inputs": { "sound": "sound.sound" } },
+    "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "math-2.result", "b": "b-2.value" },
+      "settings": { "op": "Divide" }
+    },
+    "math-2": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed", "b": "b.value" },
+      "settings": { "op": "Mod" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "b": { "kind": "@gemma/basics#number", "settings": { "value": 2 } },
+    "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 2 } }
+  }
 }

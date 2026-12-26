@@ -1,10 +1,34 @@
 {
-  "parts": {"progress": {"node": "number-series", "port": "numbers", "config": {"from": 0, "to": 1, "count": 7}}},
-  "show": {
-    "node": "@between",
-    "inputs": {
-      "place": {"node": "linear-interpolate", "port": "result", "inputs": {"progress": {"node": "@progress"}, "toLow": 100, "toHigh": 850}},
-      "large": {"node": "linear-interpolate", "port": "result", "inputs": {"progress": {"node": "@progress"}, "toLow": 30, "toHigh": 160}}
-    }
+  "main": "between",
+  "nodes": {
+    "between": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "large": "linear-interpolate-2.result", "place": "linear-interpolate.result" },
+      "settings": {
+        "source": "name Between;\ninput place: array<f32>;\ninput large: array<f32>;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = deep;\n  c = over(c, blue, wedge(p, vec2f(-70, 340), vec2f(1000, 122), vec2f(1000, 558)));\n  for (var i = 0; i < placeCount; i++) {\n    let spot = vec2f(place[i], 340);\n    let end = i == 0 || i == placeCount - 1;\n    let part = f32(i) / f32(placeCount - 1);\n    c = over(c, mix(yellow, coral, part), ball(p, spot, large[i]));\n    if (!end) { c = over(c, blue, ball(p, spot, large[i] - 12)); }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "linear-interpolate": {
+      "kind": "linear-interpolate",
+      "inputs": { "progress": "progress.numbers", "toHigh": "toHigh.value", "toLow": "toLow.value" }
+    },
+    "progress": {
+      "kind": "@gemma/basics#number-series",
+      "settings": { "from": 0, "to": 1, "count": 7 }
+    },
+    "toLow": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
+    "toHigh": { "kind": "@gemma/basics#number", "settings": { "value": 850 } },
+    "linear-interpolate-2": {
+      "kind": "linear-interpolate",
+      "inputs": {
+        "progress": "progress.numbers",
+        "toHigh": "toHigh-2.value",
+        "toLow": "toLow-2.value"
+      }
+    },
+    "toLow-2": { "kind": "@gemma/basics#number", "settings": { "value": 30 } },
+    "toHigh-2": { "kind": "@gemma/basics#number", "settings": { "value": 160 } }
   }
 }

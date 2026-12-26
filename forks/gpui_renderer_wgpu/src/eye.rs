@@ -19,12 +19,10 @@ fn turn(eye: Eye) -> Eye {
     std::mem::replace(&mut own, eye)
 }
 
-/// Keeps a picture of the next frame that a window draws.
 pub fn look() {
     turn(Eye::Open);
 }
 
-/// Takes the picture that [`look`] asked for.
 pub fn seen() -> Option<Picture> {
     match turn(Eye::Shut) {
         Eye::Seen(picture) => Some(picture),

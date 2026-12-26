@@ -1,4 +1,4 @@
-use crate::common::library_node;
+use crate::common::{library_node, wire, wired};
 use gemma::{Engine, Graph, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -34,13 +34,12 @@ fn values(object: Value) -> Values {
 }
 
 fn graph(nodes: Value, wires: &[(&str, &str, &str, &str)]) -> Graph {
-    let wires: Vec<_> = wires
-        .iter()
-        .map(|&(a, out, b, input)| {
-            json!({"from": {"node":a, "port":out}, "to": {"node":b, "port":input}})
-        })
-        .collect();
-    serde_json::from_value(json!({"nodes":nodes,"connections":wires})).unwrap()
+    wired(
+        nodes,
+        wires
+            .iter()
+            .map(|&(a, out, b, input)| wire([a, out, b, input])),
+    )
 }
 
 fn close(actual: &Value, expected: &[f64]) {
@@ -374,8 +373,8 @@ async fn a_falloff_without_a_needed_value_is_silent() {
 #[tokio::test]
 async fn a_pulse_keeps_its_place_when_the_rate_changes() {
     let engine = library(&["oscillator"]).await;
-    let mut graph = graph(json!([{"id":"p","kind":"oscillator"}]), &[]);
-    graph.simulation_hz = 1000;
+    let mut graph = graph(json!({"p":{"kind":"oscillator"}}), &[]);
+    graph.ticks = 1000;
     let mut live = engine.live(&graph).unwrap();
     let mut look = |rate: Value, ms: u64| {
         graph.nodes[0].config.insert("rate".into(), rate);
@@ -402,8 +401,8 @@ async fn a_pulse_keeps_its_place_when_the_rate_changes() {
 #[tokio::test]
 async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
     let engine = library(&["tempo"]).await;
-    let mut graph = graph(json!([{"id":"t","kind":"tempo"}]), &[]);
-    graph.simulation_hz = 1000;
+    let mut graph = graph(json!({"t":{"kind":"tempo"}}), &[]);
+    graph.ticks = 1000;
     let mut live = engine.live(&graph).unwrap();
     let mut act = |graph: &mut Graph, ms: u64, name: &str, event: Value| {
         live.refresh_at(&["t".into()], Duration::from_millis(ms))
