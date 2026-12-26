@@ -1,37 +1,4 @@
-const { ceil, imul, log2, min } = Math, portion = 8192, trial = 3 * portion, worth = 0.7, most = 3_000_000, welds = new WeakMap();
-
-class Weld {
-  constructor({ count, columns }) {
-    this.count = count;
-    this.lists = Object.values(columns).filter(Boolean).map(data => ({ words: new Uint32Array(data.buffer, data.byteOffset, data.length), wide: data.length / count }));
-    this.slots = new Int32Array(2 ** ceil(log2(2 * count)));
-    this.index = new Uint32Array(new SharedArrayBuffer(4 * count));
-    this.kept = [];
-    this.at = 0;
-  }
-  same(a, b) {
-    for (const { words, wide } of this.lists) for (let k = 0; k < wide; k++) if (words[wide * a + k] !== words[wide * b + k]) return false;
-    return true;
-  }
-  find(corner) {
-    const { lists, slots, kept } = this;
-    let mix = 0;
-    for (const { words, wide } of lists) for (let k = 0; k < wide; k++) {
-      mix = imul(mix ^ words[wide * corner + k], 0x9e3779b1);
-      mix ^= mix >>> 15;
-    }
-    for (let slot = mix & slots.length - 1; ; slot = slot + 1 & slots.length - 1) {
-      if (!slots[slot]) return (slots[slot] = kept.push(corner)) - 1;
-      if (this.same(kept[slots[slot] - 1], corner)) return slots[slot] - 1;
-    }
-  }
-  go() {
-    const { count, kept, index } = this, end = min(count, this.at + portion);
-    for (; this.at < end; this.at++) index[this.at] = this.find(this.at);
-    if (kept.length > worth * end && end >= min(count, trial)) return false;
-    return end < count ? undefined : this;
-  }
-}
+const { ceil, imul, log2, min } = Math, portion = 8192, trial = 3 * portion, worth = 0.7;
 
 function pick(data, count, kept) {
   if (!data) return data;
@@ -40,19 +7,28 @@ function pick(data, count, kept) {
   return own;
 }
 
-export function welded(surface) {
-  const { count, columns } = surface;
-  if (!welds.has(surface)) welds.set(surface, count > most || Object.values(columns).some(data => data?.desk) ? { made: surface } : {});
-  const known = welds.get(surface);
-  if (known.made) return known.made;
-  if (!known.weld) {
-    if (known.seen) known.weld = new Weld(surface);
-    known.seen = true;
-    return surface;
+export function* welded({ count, columns }) {
+  const lists = Object.values(columns).filter(Boolean).map(data => ({ words: new Uint32Array(data.buffer, data.byteOffset, data.length), wide: data.length / count }));
+  const slots = new Int32Array(2 ** ceil(log2(2 * count))), index = new Uint32Array(new SharedArrayBuffer(4 * count)), kept = [];
+  function same(a, b) {
+    for (const { words, wide } of lists) for (let k = 0; k < wide; k++) if (words[wide * a + k] !== words[wide * b + k]) return false;
+    return true;
   }
-  const done = known.weld.go();
-  if (done === undefined) return surface;
-  const { index, kept } = known.weld;
-  known.weld = null;
-  return known.made = done ? { ...surface, levels: [{ index, count, error: 0 }], columns: Object.fromEntries(Object.entries(columns).map(([name, data]) => [name, pick(data, count, kept)])) } : surface;
+  function find(corner) {
+    let mix = 0;
+    for (const { words, wide } of lists) for (let k = 0; k < wide; k++) {
+      mix = imul(mix ^ words[wide * corner + k], 0x9e3779b1);
+      mix ^= mix >>> 15;
+    }
+    for (let slot = mix & slots.length - 1; ; slot = slot + 1 & slots.length - 1) {
+      if (!slots[slot]) return (slots[slot] = kept.push(corner)) - 1;
+      if (same(kept[slots[slot] - 1], corner)) return slots[slot] - 1;
+    }
+  }
+  for (let at = 0; at < count; at++) {
+    index[at] = find(at);
+    if (at + 1 === min(count, trial) && kept.length > worth * (at + 1)) return null;
+    if (at % portion === portion - 1) yield;
+  }
+  return kept.length > worth * count ? null : { index, columns: Object.fromEntries(Object.entries(columns).map(([name, data]) => [name, pick(data, count, kept)])) };
 }

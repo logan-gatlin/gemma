@@ -90,8 +90,8 @@ test:
       bunx --bun tsc -p ui
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.ts
       cargo clippy --locked --all-targets -- -D warnings
-      rustup target add wasm32-unknown-unknown
-      cargo check --locked -p gemma-page --features shipped --target wasm32-unknown-unknown
+      bash website/make/engine.sh
+      bun docs/check.js
       cargo test --locked --all-targets'
 
 docs: website-engine

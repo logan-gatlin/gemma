@@ -2,7 +2,7 @@ import { memo } from "@gemma/core";
 import { computeColumns } from "@gemma/graphics/pass.js";
 import { bindings, each, group, settings, threeOf } from "./on-card.js";
 
-const { ceil } = Math, block = 512, digits = 256, seen = 24;
+const { ceil, max } = Math, block = 512, digits = 256, least = 24;
 
 const whole = (tables, columns) => bindings(tables, columns).replaceAll("array<f32>", "array<u32>");
 
@@ -100,11 +100,11 @@ export function sorted(position, wide) {
 export const lookup = first => `@group(0) @binding(${first}) var<storage, read> gemmaRows: array<vec4f>;
 @group(0) @binding(${first + 1}) var<storage, read> gemmaSpans: array<vec2u>;
 ${cells}`;
-export const visiting = ({ at, wide, cells }, visit) => `  let home = gemmaCell(${at}, ${wide});
+export const visiting = ({ at, wide, cells, seen = `${least}.0` }, visit) => `  let home = gemmaCell(${at}, ${wide});
   for (var c = 0; c < 27; c++) {
     let cell = home + vec3i(c % 3, (c / 3) % 3, c / 9) - 1;
     let span = gemmaSpans[gemmaKey(cell, u32(${cells}))];
-    let stride = max(1u, (span.y - span.x + ${seen - 1}u) / ${seen}u);
+    let stride = max(1u, u32(ceil(f32(span.y - span.x) / ${seen})));
     for (var s = span.x + i % stride; s < span.y; s += stride) {
       let row = gemmaRows[s];
       let j = bitcast<u32>(row.w);
@@ -114,7 +114,7 @@ ${visit}
     }
   }`;
 
-const linking = memo(({ each: most }) => `${settings(["count", "wide", "cells"])}
+const linking = memo(({ each: most }) => `${settings(["count", "wide", "cells", "seen"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;
 ${lookup(2)}
 @group(0) @binding(4) var<storage, read_write> one: array<f32>;
@@ -126,7 +126,7 @@ ${each(`  let at = ${threeOf("position", "3u * i")};
   var found = 0u;
   var who = array<u32, ${most}>();
   var how = array<f32, ${most}>();
-${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      nearest = min(nearest, far);
+${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells", seen: "settings.seen" }, `      nearest = min(nearest, far);
       if ((j < i) != (((i + j) & 1u) == 1u) || (found == ${most}u && far >= how[${most - 1}u])) { continue; }
       var k = min(found, ${most - 1}u);
       for (; k > 0u && how[k - 1u] > far; k--) {
@@ -143,11 +143,11 @@ ${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells" }, `      
   }
   loose[i] = smoothstep(0.7, 1.0, nearest / settings.wide);`)}`);
 
-const kinds = [16, 8, 4].map(each => ({ each })), mostLinks = 2 ** 21;
+const usual = 16, mostLinks = 2 ** 21, mostExtra = 2 ** 17, mostVisits = 2 ** 18, kinds = Array.from({ length: 9 }, (_, i) => ({ each: 1024 >> i }));
 export function pairs(position, wide) {
-  const { count, cells, rows, spans } = sorted(position, wide), kind = kinds.find(({ each }) => each * count <= mostLinks) ?? kinds.at(-1), length = kind.each * count;
+  const { count, cells, rows, spans } = sorted(position, wide), kind = kinds.find(({ each }) => each > usual ? each < count && each * count <= mostExtra : each * count <= mostLinks) ?? kinds.at(-1), length = kind.each * count;
   const { one, two, opacity, loose } = computeColumns({
-    code: linking(kind), groups: ceil(count / group), numbers: Float32Array.of(count, wide, cells, 0), tables: [position, rows, spans],
+    code: linking(kind), groups: ceil(count / group), numbers: Float32Array.of(count, wide, cells, max(least, mostVisits / count)), tables: [position, rows, spans],
     columns: { one: length, two: length, opacity: length, loose: count },
   });
   return { from: one, to: two, opacity, loose };

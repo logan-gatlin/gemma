@@ -171,6 +171,7 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | | `cone` | how wide the lamp shines, in degrees |
 | | `size` | how large the light is: a length for a lamp, degrees for a sun. A larger one makes softer shadows |
 | | `shadows` | whether it throws shadows |
+| | `detail` | how finely its shadows are drawn, from 0 to 1. Without it they are as fine as can be |
 | | `corners` | whether less of a light from everywhere gets into corners and gaps |
 | | `image` | a panorama of the surroundings, for a light from everywhere. Its bright parts light the scene, and smooth objects mirror it |
 | object | `geometry` | a mesh, dots or lines |

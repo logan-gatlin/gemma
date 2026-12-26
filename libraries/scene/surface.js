@@ -166,4 +166,4 @@ export function surfacePoints(handle) {
   };
 }
 
-export const stepsOf = (n, most = 32) => n === null ? null : Math.max(1, Math.min(most, Math.round(n)));
+export const stepsOf = n => n === null ? null : Math.max(1, Math.min(32, Math.round(n)));

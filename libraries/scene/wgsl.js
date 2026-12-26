@@ -388,7 +388,18 @@ ${[0, 1, 2, 3].map(k => `    if (near[${k}].at == 0u || c.a >= ${whole}) { retur
     c += (1.0 - c.a) * vec4f(unpack2x16float(near[${k}].veil.color.x), unpack2x16float(near[${k}].veil.color.y));`).join("\n")}
     last = near[3];
   }
-  return c;
+  var rest = vec4f(0);
+  var clear = 1.0;
+  var link = first;
+  while (link != 0u) {
+    let one = Pick(veils[link - 1u], link);
+    link = one.veil.next & 0xfffffffu;
+    if (((one.veil.next >> 28u) & seen) == 0u || !closer(last, one)) { continue; }
+    let color = vec4f(unpack2x16float(one.veil.color.x), unpack2x16float(one.veil.color.y));
+    rest += color;
+    clear *= 1.0 - color.a;
+  }
+  return c + (1.0 - c.a) * (1.0 - clear) * rest / max(rest.a, 1e-6);
 }
 @fragment fn gather(@builtin(position) at: vec4f) -> Laid {
   let first = firstOf(at);

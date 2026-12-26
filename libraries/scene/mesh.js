@@ -1,11 +1,12 @@
-import { choice, input, number, output, ui } from "@gemma/core";
+import { atMost, choice, input, number, output, ui } from "@gemma/core";
 import { angles, home, lookAround } from "./orbit.js";
 import { largest, surfaceOf } from "./primitives.js";
-import { stepsOf, Surface } from "./surface.js";
+import { Surface } from "./surface.js";
 import { resize, viewer } from "./viewer.js";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"], dimensions = ["width", "height", "depth"];
 
+const stepsOf = divisions => divisions === null ? null : Math.max(1, Math.round(divisions));
 const sizesOf = (shape, read) => dimensions.map((key, axis) =>
   shape === "Plane" && axis === 2 ? 0 : read(key));
 
@@ -31,14 +32,16 @@ export default {
   execute({ inputs, config }) {
     const { shape } = config, size = sizesOf(shape, key => inputs[key]);
     if (Math.max(...size) > largest) throw "The mesh is too large";
-    return { mesh: surfaceOf(shape, size, stepsOf(inputs.divisions, finest)) };
+    const divisions = stepsOf(inputs.divisions);
+    atMost(divisions, finest, "divisions");
+    return { mesh: surfaceOf(shape, size, divisions) };
   },
   actions: { look: lookAround, resize },
   display(context) {
     const { shape } = context.config, flat = shape === "Plane";
     const wired = Object.values(context.ports).some(port => port.connected);
     const mesh = context.outputs.mesh || wired ? context.outputs.mesh
-      : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions, finest));
+      : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions));
     return [
       viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
       ui.select("shape", { options: shapes }),

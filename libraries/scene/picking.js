@@ -1,5 +1,5 @@
 import { readBuffer } from "@gemma/core";
-import { compute, draw, drawn as looks, goOn, order } from "@gemma/graphics/pass.js";
+import { compute, draw, drawn as looks, goOn, order, widest } from "@gemma/graphics/pass.js";
 import { arrived, farthest, matrixOf, stageOf } from "./painting.js";
 import { seenIn } from "./seen.js";
 import { drawn, none, sceneView } from "./shadows.js";
@@ -8,7 +8,7 @@ import { arrange } from "./things.js";
 import { scaleAt, unproject } from "./view.js";
 import { picking } from "./wgsl.js";
 
-const { max, min } = Math, widest = 8192;
+const { max, min } = Math;
 
 function traced(camera, things, last, { width, height, share, area, called }) {
   const [w, h] = camera.frame.map(n => n * share), scene = arrange(things, last, standard, camera, depth => share * scaleAt(camera, depth), { called });
@@ -22,7 +22,7 @@ function traced(camera, things, last, { width, height, share, area, called }) {
 }
 
 export function pick(camera, rows, spot, called) {
-  const share = min(1, widest / max(...camera.frame)), objects = arrived(thingsOf(rows));
+  const share = min(1, widest() / max(...camera.frame)), objects = arrived(thingsOf(rows));
   const { depth, which } = traced(camera, objects, looks.last, {
     width: 1, height: 1, share, called, area: [...spot.map(n => 0.5 - n * share), ...camera.frame.map(n => n * share)],
   });

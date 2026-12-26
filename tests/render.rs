@@ -93,11 +93,11 @@ const STAGE: &str = "
 const LIGHTS: &str = "
     import { lightFrom, lightShape } from 'ROOT/libraries/scene/shapes.js';
     export default {
-        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, detail: 1, corners: false, lamp: null }, outputs: { lights: array(lightShape) },
-        execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position } }) => ({ lights: [
+        config: { rotation: -20, tilt: 50, fill: 0.15, size: 0, detail: 1, corners: false, lamp: null, dark: 0 }, outputs: { lights: array(lightShape) },
+        execute: ({ config: { rotation, tilt, fill, size, detail, corners, lamp: position, dark } }) => ({ lights: [
             { toward: lightFrom(rotation, tilt), color: [1, 1, 1], intensity: 1 - fill, size, shadows: size > 0, detail },
             { color: [1, 1, 1], intensity: fill, corners },
-            ...(position ? [{ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: 1, size, shadows: true, detail }] : []),
+            ...(position ? Array.from({ length: 1 + dark }, (_, i) => ({ position, toward: lightFrom(rotation, tilt), cone: 360, color: [1, 1, 1], intensity: i ? 0 : 1, size, shadows: true, detail })) : []),
         ] }),
     };";
 const SPOTS: &str = "
@@ -1146,12 +1146,28 @@ async fn a_mesh_brings_a_color_for_each_corner_and_no_alpha_takes_it_away() {
 }
 
 #[tokio::test]
+async fn a_shadow_stays_as_fine_with_more_lamps() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let mut seen = |dark: usize| {
+        let light = json!({"size":3,"lamp":[120, 300, 200],"detail":0.5,"dark":dark});
+        let camera = json!({"position":[310, 260, 530],"frame":[96, 54]});
+        shoot(&mut engine, &Scene::new(camera, light, &things()))
+    };
+    let [one, four] = [0, 3].map(&mut seen);
+    assert!(same_colors(&one, &four));
+}
+
+#[tokio::test]
 async fn a_faint_copy_lets_through_what_is_behind_it() {
     let Some(mut engine) = library().await else {
         return;
     };
     let camera = json!({"projection":"Orthographic","orthoHeight":100,"position":[0, 0, 500],"target":[0, 0, 0],"frame":[9, 9]});
-    let mut center = |opacity: f64| {
+    let mut center = |count: usize, opacity: f64| {
+        let places =
+            (0..count).map(|z| json!({"position":[0, 0, z],"color":[1, 1, 1],"opacity":opacity}));
         let scene = Scene::default()
             .node("render", "render", json!({}))
             .seen_from(camera.clone())
@@ -1160,7 +1176,7 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
             .node(
                 "copy",
                 "copies",
-                json!({"places":[{"position":[0, 0, 0],"color":[1, 1, 1],"opacity":opacity}]}),
+                json!({"places":places.collect::<Vec<_>>()}),
             )
             .cable("mesh:mesh", "copy:original")
             .cable("copy:copies", "render:object0");
@@ -1168,9 +1184,10 @@ async fn a_faint_copy_lets_through_what_is_behind_it() {
         plan.run().unwrap();
         bytes(plan.read_buffer("render", "image", None).unwrap())[4 * 40..4 * 41].to_vec()
     };
-    assert_eq!(center(1.), [255; 4]);
-    assert_eq!(center(0.4), [255, 255, 255, 102]);
-    assert_eq!(center(0.), [0; 4]);
+    assert_eq!(center(1, 1.), [255; 4]);
+    assert_eq!(center(1, 0.4), [255, 255, 255, 102]);
+    assert_eq!(center(1, 0.), [0; 4]);
+    assert!(center(100, 0.05)[3] > 250);
 }
 
 struct Desk(LiveGraph);

@@ -35,7 +35,7 @@ fn gemmaFront(sight: GemmaSight, at: vec2f, level: i32) -> f32 {
   return textureLoad(gemmaSheet, vec2i(at) >> vec2u(u32(level)), i32(sight.layer), level);
 }
 fn gemmaNearest(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, radius: f32) -> f32 {
-  let level = clamp(i32(ceil(log2(radius))), 0, 7);
+  let level = clamp(i32(ceil(log2(radius))), 0, 9);
   let cell = f32(1 << u32(level));
   let first = floor((at - radius) / cell);
   var front = z;
@@ -70,7 +70,7 @@ fn gemmaSoft(sight: GemmaSight, at: vec2f, z: f32, slope: vec2f, wide: f32, spre
   gemmaRamp = vec2f(0);
   let steep = length(slope);
   var levels: array<i32, 8>;
-  for (var k = 0; k < 8; k++) { levels[k] = clamp(i32(floor(log2(0.7 * wide * (rims[k + 1] - rims[k])))), 0, 7); }
+  for (var k = 0; k < 8; k++) { levels[k] = clamp(i32(floor(log2(0.7 * wide * (rims[k + 1] - rims[k])))), 0, 9); }
   for (var i = 0; i < 12; i++) {
     if (i == 6 && covered == 192u) { return 0.0; }
     let angle = 0.5235988 * (f32((i * 7) % 12) + gemmaTurn);
