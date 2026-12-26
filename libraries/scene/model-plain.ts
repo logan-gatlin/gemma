@@ -1,18 +1,19 @@
-import { clamp, type Mesh, type Numbers, type Picture, type Transform, type Vector4 } from "@gemma/core";
+import { clamp, type Mesh, type Picture, type Size, type Transform, type Vector2, type Vector4 } from "@gemma/core";
 import { triangles } from "./triangles.ts";
 import type { Rig } from "./rig.ts";
 import type { Material } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 type Load = () => Promise<Uint8Array>;
+export interface Pixels extends Size { readonly data: Uint8Array }
 export interface Help {
   readonly lacks: Set<unknown>; fetch(uri: string): Promise<Uint8Array>;
-  picture(key: unknown, load: Load, opaque?: boolean): Promise<Picture | null>; average(key: unknown, load: Load): Promise<Numbers | null>;
+  picture(key: unknown, load: Load, opaque?: boolean): Promise<Picture | null>; pixels<T>(key: string, load: Load, use: (pixels: Pixels) => T): Promise<T | null>;
 }
 export interface Solid { readonly name: string; readonly geometry: Mesh | null; readonly placement?: Transform; readonly material?: Material; readonly rig?: Rig }
 type Tale = readonly [read: "getInt8" | "getUint8" | "getInt16" | "getUint16" | "getInt32" | "getUint32" | "getFloat32" | "getFloat64", size: number];
 interface Field { readonly name: string; readonly size?: Tale; readonly kind?: Tale }
-interface Looked { tint: Vector4; alpha: "Cutout"; roughness?: number; metal?: number; image?: Picture }
+interface Looked { tint: Vector4; readonly alpha: "Cutout"; readonly repeat: Vector2; roughness?: number | Picture; metal?: number | Picture; image?: Picture; normalMap?: Picture }
 type Triple = readonly [place: number, uv: number, normal: number];
 const damaged = "This file is damaged", empty = "This file holds no triangles";
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
@@ -151,6 +152,7 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
   }));
 }
 
+const maps = { map_Kd: "image", map_Pr: "roughness", map_Pm: "metal", norm: "normalMap" } as const, isMap = (word: string): word is keyof typeof maps => Object.hasOwn(maps, word);
 async function looksOf(libraries: readonly string[], { fetch, picture, lacks }: Pick<Help, "fetch" | "picture" | "lacks">) {
   const looks = new Map<string, Looked>(), waits: Promise<void>[] = [];
   for (const library of libraries) {
@@ -158,16 +160,16 @@ async function looksOf(libraries: readonly string[], { fetch, picture, lacks }: 
     try { all = text(await fetch(library)); } catch (reason) { lacks.add(reason); continue; }
     for (const line of all.split(/\r?\n/)) {
       const [word, ...rest] = line.trim().split(/\s+/), [n] = rest.map(Number);
-      if (word === "newmtl") looks.set(rest.join(" "), look = { tint: [1, 1, 1, 1], alpha: "Cutout" });
+      if (word === "newmtl") looks.set(rest.join(" "), look = { tint: [1, 1, 1, 1], alpha: "Cutout", repeat: [1, 1] });
       if (!look) continue;
       const [r, g, b, a] = look.tint;
       if (word === "Kd") look.tint = [...three(k => clamp(Number(rest[k]) || 0)), a];
       if (word === "d" || word === "Tr") look.tint = [r, g, b, clamp(word === "d" ? Number(rest.at(-1)) : 1 - n)];
       if (word === "Pr") look.roughness = n;
       if (word === "Pm") look.metal = n;
-      if (word === "map_Kd") {
-        const file = line.trim().replace(/^map_Kd\s+/, "").replace(/^(-(o|s|t)(\s+-?[\d.]+)+\s+|-(mm\s+\S+\s+\S+|\w+\s+\S+)\s+)*/, ""), own = look;
-        waits.push(picture(file, () => fetch(file)).then(image => { if (image) own.image = image; }));
+      if (isMap(word)) {
+        const file = line.trim().replace(/^\S+\s+/, "").replace(/^(-(o|s|t)(\s+-?[\d.]+)+\s+|-(mm\s+\S+\s+\S+|\w+\s+\S+)\s+)*/, ""), own = look;
+        waits.push(picture(file, () => fetch(file)).then(image => { if (image) own[maps[word]] = image; }));
       }
     }
   }

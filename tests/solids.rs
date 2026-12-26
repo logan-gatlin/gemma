@@ -1337,6 +1337,90 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
 }
 
 #[tokio::test]
+async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
+    let folder = tempfile::tempdir().unwrap();
+    let save = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
+    let picture = |name: &str, colors: [[u8; 3]; 2]| {
+        let image = image::RgbImage::from_raw(2, 1, colors.concat()).unwrap();
+        image.save(folder.path().join(name)).unwrap();
+    };
+    picture("mixed.png", [[9, 100, 0], [80, 200, 0]]);
+    picture("bumps.png", [[128, 128, 255], [168, 128, 225]]);
+    let corners: [f32; 15] = [0., 0., 0., 1., 0., 0., 1., 1., 0., 0., 1., 1., 1., 1., 0.];
+    let bytes: Vec<u8> = corners.iter().flat_map(|n| n.to_le_bytes()).collect();
+    save("one.bin", &bytes);
+    let wide = json!({"KHR_texture_transform": {"scale": [4, 4]}});
+    let mixed = json!({"index": 0});
+    let gltf = json!({
+        "asset": {"version": "2.0"},
+        "nodes": [{"mesh": 0}],
+        "meshes": [{"primitives": [
+            {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 0},
+            {"attributes": {"POSITION": 0, "TEXCOORD_0": 1}, "material": 1},
+            {"attributes": {"POSITION": 0}, "material": 0},
+        ]}],
+        "materials": [
+            {"normalTexture": {"index": 1, "scale": 2}, "pbrMetallicRoughness": {"metallicRoughnessTexture": mixed, "roughnessFactor": 0.5}},
+            {"normalTexture": {"index": 1, "extensions": wide}, "pbrMetallicRoughness": {"baseColorTexture": mixed, "metallicRoughnessTexture": {"index": 0, "extensions": wide}}},
+        ],
+        "textures": [{"source": 0}, {"source": 1}],
+        "images": [{"uri": "mixed.png"}, {"uri": "bumps.png"}],
+        "buffers": [{"uri": "one.bin", "byteLength": 60}],
+        "bufferViews": [{"buffer": 0, "byteLength": 36}, {"buffer": 0, "byteOffset": 36, "byteLength": 24}],
+        "accessors": [
+            {"bufferView": 0, "componentType": 5126, "count": 3, "type": "VEC3"},
+            {"bufferView": 1, "componentType": 5126, "count": 3, "type": "VEC2"},
+        ],
+    });
+    save("one.gltf", gltf.to_string().as_bytes());
+    save(
+        "one.obj",
+        b"mtllib one.mtl\nv 0 0 0\nv 1 0 0\nv 1 1 0\nvt 0 0\nvt 1 0\nvt 1 1\nusemtl Bumpy\nf 1/1 2/2 3/3\n",
+    );
+    save(
+        "one.mtl",
+        b"newmtl Bumpy\nmap_Pr bumps.png\nPr 0.5\nPm 0.25\nnorm -bm 1 bumps.png\n",
+    );
+    let looks = format!(
+        "import {{ materialShape }} from '{ROOT}/libraries/scene/shapes.ts';
+const part = struct({{ geometry: mesh({{ position: vector(3) }}), material: optional(materialShape) }}, 'object');
+const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(readBuffer(value, value.texture.format));
+export default {{ inputs: {{ objects: array(part) }}, outputs: {{ text: string() }},
+    execute: ({{ inputs }}) => ({{ text: JSON.stringify(inputs.objects.map(({{ geometry, material: {{ image, roughness, metal, normalMap }} }}) =>
+        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.mesh.uv])) }}) }}"
+    );
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("model", library_node("model"))
+        .await
+        .unwrap();
+    engine.register("looks", looks).await.unwrap();
+    let mut read = |name: &str| -> Value {
+        let graph: Graph = serde_json::from_value(json!({
+            "nodes": [
+                {"id": "model", "kind": "model", "config": {"file": folder.path().join(name)}},
+                {"id": "looks", "kind": "looks"},
+            ],
+            "connections": [{"from": {"node": "model", "port": "objects"}, "to": {"node": "looks", "port": "objects"}}],
+        }))
+        .unwrap();
+        let results = engine.compile(&graph).unwrap().run().unwrap();
+        serde_json::from_str(results["looks"]["text"].as_str().unwrap()).unwrap()
+    };
+    let leaning = json!([128, 128, 255, 255, 209, 128, 226, 255]);
+    assert_eq!(
+        read("one.gltf"),
+        json!([
+            [false, [50, 100], 0, leaning, true],
+            [true, 59, 0, null, true],
+            [false, [50, 100], 0, leaning, true],
+        ])
+    );
+    let plain = json!([128, 128, 255, 255, 168, 128, 225, 255]);
+    assert_eq!(read("one.obj"), json!([[false, plain, 25, plain, true]]));
+}
+
+#[tokio::test]
 async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     if !graphics() {
         return;

@@ -5,17 +5,9 @@ import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
 import { readGltf } from "./model-gltf.ts";
 import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.ts";
 
-interface Pixels { readonly data: ArrayLike<number> }
 type Load = () => Promise<Uint8Array>;
 const empty = "This file holds no triangles";
 const readers: Readonly<Partial<Record<string, (bytes: Uint8Array, name: string, help: Help) => Promise<Solid[]> | Solid[]>>> = { ".glb": (bytes, _, help) => readGltf(bytes, help), ".gltf": (bytes, _, help) => readGltf(bytes, help), ".obj": readObj, ".stl": readStl, ".ply": readPly };
-
-function average({ data }: Pixels) {
-  const sum = [0, 0, 0], step = 4 * Math.ceil(data.length / 400_000);
-  let count = 0;
-  for (let i = 0; i < data.length; i += step, count++) for (let k = 0; k < 3; k++) sum[k] += data[i + k] / 255;
-  return sum.map(n => n / count);
-}
 
 export const stampOf = (file: string) => stat(file).then(({ mtimeMs, size }) => mtimeMs + " " + size, () => "");
 
@@ -59,7 +51,7 @@ export async function readModel(path: string, signal: AbortSignal, watchFile: (p
         const { data, ...size } = await decodeImage(bytes, opaque);
         return createTexture(size, data);
       })),
-      average: (key: Pixels, load) => once("average " + key, () => see(load, async bytes => average(await decodeImage(bytes, true)))),
+      pixels: (key, load, use) => once("pixels " + key, () => see(load, async bytes => use(await decodeImage(bytes, true)))),
     };
     if (!read) throw empty;
     const objects = (await read(bytes, name, help)).filter((solid): solid is Solid & { readonly geometry: Mesh } => !!solid.geometry);

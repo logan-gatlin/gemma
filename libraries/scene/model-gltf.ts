@@ -1,8 +1,8 @@
-import { clamp, createMesh, light, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { clamp, createMesh, createTexture, light, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.ts";
 import { standard, type Material } from "./shapes.ts";
 import { metres, triangles, type Listing } from "./triangles.ts";
-import type { Help, Solid } from "./model-plain.ts";
+import type { Help, Pixels, Solid } from "./model-plain.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 type Data = Float32Array | Uint32Array;
@@ -20,7 +20,7 @@ interface Accessor { readonly type: keyof typeof widths; readonly count: number;
 interface Shift { readonly offset?: Vector2; readonly scale?: Vector2; readonly rotation?: number; readonly texCoord?: number }
 interface Info { readonly index: number; readonly texCoord?: number; readonly extensions?: { readonly KHR_texture_transform?: Shift } }
 interface Look {
-  readonly name?: string; readonly alphaMode?: string;
+  readonly name?: string; readonly alphaMode?: string; readonly normalTexture?: Info & { readonly scale?: number };
   readonly pbrMetallicRoughness?: { readonly baseColorFactor?: Numbers; readonly baseColorTexture?: Info; readonly metallicRoughnessTexture?: Info; readonly roughnessFactor?: number; readonly metallicFactor?: number };
   readonly extensions?: { readonly KHR_materials_unlit?: object; readonly KHR_materials_pbrSpecularGlossiness?: { readonly diffuseFactor?: Numbers; readonly diffuseTexture?: Info; readonly glossinessFactor?: number } };
 }
@@ -46,7 +46,7 @@ interface Gltf {
   readonly materials?: readonly Look[]; readonly skins?: readonly Skin[]; readonly textures?: readonly Texture[];
   readonly images?: readonly { readonly uri?: string; readonly bufferView: number }[]; readonly animations?: readonly Moves[];
 }
-const { max } = Math;
+const { max, sqrt } = Math;
 const readers: Readonly<Record<number, readonly [read: "getInt8" | "getUint8" | "getInt16" | "getUint16" | "getUint32" | "getFloat32", size: number, top: number]>> = {
   5120: ["getInt8", 1, 127], 5121: ["getUint8", 1, 255], 5122: ["getInt16", 2, 32767], 5123: ["getUint16", 2, 65535],
   5125: ["getUint32", 4, 1], 5126: ["getFloat32", 4, 1],
@@ -61,6 +61,34 @@ const flat = { ...standard, source: `fn shade(s: Surface) -> vec3f {
 const damaged = "This file is damaged", names: readonly string[] = Object.keys(paths), widest = Object.values(paths);
 const moved = (matrix: Numbers | Data) => [...matrix.slice(0, 12), ...metres([...matrix.slice(12, 15)]), matrix[15]];
 const standing = ({ translation, matrix, ...node }: Node) => ({ ...node, ...(translation && { translation: metres(translation) }), ...(matrix && { matrix: moved(matrix) }) });
+
+function placeOf({ texCoord = 0, extensions }: Info) {
+  const { offset = [0, 0], scale = [1, 1], rotation = 0, texCoord: set = texCoord } = extensions?.KHR_texture_transform ?? {};
+  return { offset, scale, rotation, set };
+}
+const together = (a: Info, b: Info) => JSON.stringify(placeOf(a)) === JSON.stringify(placeOf(b));
+
+function share({ width, height, data }: Pixels, k: number, factor: number, fits: boolean) {
+  const out = new Uint8Array(width * height);
+  let sum = 0, same = true;
+  for (let i = 0; i < out.length; i++) {
+    const n = data[4 * i + k];
+    sum += n;
+    out[i] = factor * n + 0.5;
+    same &&= out[i] === out[0];
+  }
+  return fits && !same ? createTexture({ width, height, format: "r8" }, out) : factor * sum / out.length / 255;
+}
+
+function leaning({ width, height, data }: Pixels, scale: number) {
+  if (scale !== 1) for (let i = 0; i < data.length; i += 4) {
+    const x = scale * (data[i] - 128), y = scale * (data[i + 1] - 128), z = data[i + 2] - 128, reach = 127 / (sqrt(x * x + y * y + z * z) || 1);
+    data[i] = 128.5 + reach * x;
+    data[i + 1] = 128.5 + reach * y;
+    data[i + 2] = 128.5 + reach * z;
+  }
+  return createTexture({ width, height }, data);
+}
 
 function open(bytes: Uint8Array) {
   const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength), parts: Record<number, Uint8Array> = {};
@@ -126,7 +154,7 @@ function corners(mode: number, index: Data | null, count: number) {
   return out;
 }
 
-export async function readGltf(bytes: Uint8Array, { fetch, picture, average }: Help): Promise<Solid[]> {
+export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixels }: Help): Promise<Solid[]> {
   const { json, rest } = open(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials = [], skins = [], textures = [], images = [], animations = [] } = json;
   const { MeshoptDecoder, module } = await unpacker(json);
   const buffers = await Promise.all((json.buffers ?? []).map(({ uri, extensions }, i) =>
@@ -192,29 +220,34 @@ export async function readGltf(bytes: Uint8Array, { fetch, picture, average }: H
   }
   const looks: Record<number, ReturnType<typeof lookOf>> = {};
   async function lookOf(i?: number): Promise<{ readonly art: Info | undefined; readonly material: Material }> {
-    const { pbrMetallicRoughness: base = {}, extensions = {}, alphaMode = "OPAQUE" } = (i === undefined ? undefined : materials[i]) ?? {}, old = extensions.KHR_materials_pbrSpecularGlossiness;
-    const [r, g, b, a] = (old ? old.diffuseFactor : base.baseColorFactor) ?? [1, 1, 1, 1], art = old ? old.diffuseTexture : base.baseColorTexture;
-    const source = imageOf(art), rough = imageOf(base.metallicRoughnessTexture), solid = alphaMode === "OPAQUE";
-    const [image, shares] = await Promise.all([
+    const { pbrMetallicRoughness: base = {}, normalTexture: bumps, extensions = {}, alphaMode = "OPAQUE" } = (i === undefined ? undefined : materials[i]) ?? {}, old = extensions.KHR_materials_pbrSpecularGlossiness;
+    const [r, g, b, a] = (old ? old.diffuseFactor : base.baseColorFactor) ?? [1, 1, 1, 1], color = old ? old.diffuseTexture : base.baseColorTexture;
+    const dull = old ? undefined : base.metallicRoughnessTexture, plain = !!extensions.KHR_materials_unlit, art = color ?? (plain ? undefined : bumps ?? dull), solid = alphaMode === "OPAQUE";
+    const [source, mixed, purple] = [color, dull, bumps].map(imageOf), roughness = clamp(base.roughnessFactor ?? 1), metal = clamp(base.metallicFactor ?? 1), strength = bumps?.scale ?? 1;
+    const fits = !!art && !!dull && together(art, dull), leans = !!art && !!bumps && together(art, bumps);
+    if (!plain && bumps && !leans) lacks.add("Bumps on UVs of their own are left out");
+    const [image, shares, normalMap] = await Promise.all([
       source === undefined ? null : picture(source + " " + solid, () => fileOf(source), solid),
-      old || rough === undefined ? null : average(rough, () => fileOf(rough)),
+      plain || mixed === undefined ? null : pixels([mixed, roughness, metal, fits].join(), () => fileOf(mixed), pixels => [share(pixels, 1, roughness, fits), share(pixels, 2, metal, fits)] as const),
+      plain || !leans || purple === undefined ? null : pixels([purple, strength].join(), () => fileOf(purple), pixels => leaning(pixels, strength)),
     ]);
     const tint: Vector4 = [...three(k => light.display(clamp([r, g, b][k]))), solid ? 1 : a];
     return {
       art, material: {
-        tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image, repeat: [1, 1] }),
-        ...(extensions.KHR_materials_unlit ? { shader: flat } : {
-          roughness: old ? 1 - (old.glossinessFactor ?? 1) : (base.roughnessFactor ?? 1) * (shares?.[1] ?? 1),
-          metal: old ? 0 : (base.metallicFactor ?? 1) * (shares?.[2] ?? 1),
+        tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image }), ...(art && { repeat: [1, 1] }),
+        ...(plain ? { shader: flat } : {
+          roughness: old ? 1 - (old.glossinessFactor ?? 1) : shares?.[0] ?? roughness,
+          metal: old ? 0 : shares?.[1] ?? metal,
+          ...(normalMap && { normalMap }),
         }),
       },
     };
   }
 
   const shape = ({ columns, index }: Read, art?: Info, point?: Listing) => {
-    const { POSITION, NORMAL, COLOR_0 } = columns, change = art?.extensions?.KHR_texture_transform ?? {}, uv = columns["TEXCOORD_" + (change.texCoord ?? art?.texCoord ?? 0)];
+    const { POSITION, NORMAL, COLOR_0 } = columns, { offset: [ox, oy], scale: [sx, sy], rotation, set } = placeOf(art ?? { index: 0 });
     if (!POSITION) return null;
-    const [ox, oy] = change.offset ?? [0, 0], [sx, sy] = change.scale ?? [1, 1], [c, s] = [Math.cos(change.rotation ?? 0), Math.sin(change.rotation ?? 0)];
+    const [c, s] = [Math.cos(rotation), Math.sin(rotation)], uv = columns["TEXCOORD_" + set] ?? (art && { data: new Float32Array(POSITION.data.length / 3 * 2), width: 2 });
     const turned = Float32Array.from(uv?.data ?? []);
     if (uv) for (let i = 0; i < turned.length; i += 2) {
       const u = sx * uv.data[i], v = sy * uv.data[i + 1];
