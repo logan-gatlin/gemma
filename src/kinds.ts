@@ -1,9 +1,9 @@
 import type { Kind, Shape, Table } from "../libraries/core/index.ts";
-import type { Check, Config, Def, Facts, Fail, Group, Known, Ports, Read, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
+import type { Check, Config, Def, Facts, Fail, Group, Known, Ports, Read, Refused, Registering, Role, Row, Shared, Slot, Values, Verdict } from "./types.ts";
 
 type Form = "setting" | "input" | "output";
 interface Now {
-  readonly ports: Ports; readonly slots: Table<Slot>; readonly order: readonly string[]; readonly groups: Table<Group>; readonly unused: readonly string[]; readonly stray: readonly string[]; readonly refused: Table<string>;
+  readonly ports: Ports; readonly slots: Table<Slot>; readonly order: readonly string[]; readonly groups: Table<Group>; readonly unused: readonly string[]; readonly stray: readonly string[]; readonly refused: Table<Refused>;
   readonly config: Config; readonly values: Config; readonly locals: Config; readonly wants: Table<Kind>; readonly facts: Facts; judge(name: string, value: unknown): Verdict | null;
 }
 type Written = Partial<Omit<Def, "name">> & {
@@ -245,7 +245,7 @@ export default (api: Shared & Values) => {
   }
 
   function settle(def: Def, ports: Ports, saved: Config, names: readonly string[], given: Table<Kind>, asks: (name: string, check: Check, value: unknown) => Verdict): Now {
-    const { known } = def, slots: Record<string, Slot> = {}, groups: Record<string, Group> = {}, unused: string[] = [], stray: string[] = [], refused: Record<string, string> = {};
+    const { known } = def, slots: Record<string, Slot> = {}, groups: Record<string, Group> = {}, unused: string[] = [], stray: string[] = [], refused: Record<string, Refused> = {};
     const config: Record<string, unknown> = {}, values: Record<string, unknown> = {}, locals: Record<string, unknown> = {}, types: Record<string, Kind> = {}, rows: Record<string, readonly string[]> = {};
     function open(name: string, slot: Slot, covered: boolean, called = name) {
       slots[name] = slot;
@@ -259,7 +259,7 @@ export default (api: Shared & Values) => {
         config[name] = value;
       } catch (error) {
         const { place } = troubleOf(error), line = place && typeof wanted === "string" && wanted.split("\n")[place[0] - 1]?.trim();
-        if (!covered) refused[name] = trace(error) + (line ? "\n" + line : "");
+        if (!covered) refused[name] = { message: trace(error) + (line ? "\n" + line : ""), place, value: wanted };
       }
       if (!covered) values[name] = config[name];
     }
@@ -460,7 +460,7 @@ export default (api: Shared & Values) => {
 
   const scalars = ["number", "boolean", "string"], options = {
     number: ["min", "max", "step", "unit", "span"], string: ["rows", "language", "hint", "help"], address: ["address", "save"], boolean: ["names"], vector: ["items", "length", "name", "names", "min", "max", "step", "unit"],
-    array: ["items", "length"], points: ["items", "length"], struct: ["fields", "name"], mesh: ["mesh"], optional: ["optional"], union: ["union"], color: ["union"], choice: ["union"], literal: ["literal"], any: [], texture: [], sound: [],
+    array: ["items", "length"], points: ["items", "length"], struct: ["fields", "name"], transform: ["fields", "name"], path: ["fields", "name"], drawing: ["fields", "name"], mesh: ["mesh"], optional: ["optional"], union: ["union"], color: ["union"], choice: ["union"], literal: ["literal"], any: [], texture: [], sound: [],
   } satisfies Record<Shape["type"], readonly string[]>;
 
   function shape(value: unknown, path: string, free = false, ancestors: ReadonlySet<object> = new Set()): Kind {
@@ -480,7 +480,7 @@ export default (api: Shared & Values) => {
     if (type === "vector" && items?.type !== "number") fail(path, "expected numbers in a vector");
     if (type === "array" || type === "points") Object.assign(made, { items: within(items, ".items") });
     if (type === "points" && !Object.values(made.items?.fields ?? {}).every(column)) fail(path, "expected columns of numbers, vectors, strings or booleans");
-    if (type === "struct") Object.assign(made, { fields: many(record(fields, path + ".fields"), true) });
+    if (options[type].some(key => key === "fields")) Object.assign(made, { type: "struct", ...type !== "struct" && { word: type }, fields: many(record(fields, path + ".fields"), true) });
     if (type === "mesh") {
       Object.assign(made, { mesh: many(record(mesh, path)) });
       if (!Object.keys(made.mesh ?? {}).length) fail(path, "expected mesh attributes");
@@ -525,7 +525,7 @@ export default (api: Shared & Values) => {
       roles[name] = "optional";
     }
     const title = within({ ...facts, read: def.heard.types }, () => titled(def, values));
-    return { config, inputs: { ...wants, ...Object.fromEntries(stray.map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
+    return { config, inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
   }
 
   function titled({ name }: Pick<Def, "name">, config: Config) {

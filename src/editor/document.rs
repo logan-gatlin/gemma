@@ -266,12 +266,12 @@ impl Document {
             return Ok(());
         };
         let refused = next.get(id).into_iter().flat_map(|spec| &spec.refused);
-        for (key, message) in refused {
+        for (key, fault) in refused {
             if old.config.get(key) != new.config.get(key) {
                 return Err(Error::Resolve {
                     id: new.id,
                     kind: new.kind,
-                    message: message.clone(),
+                    message: fault.message.clone(),
                 });
             }
         }

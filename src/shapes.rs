@@ -46,6 +46,8 @@ pub enum Shape {
         fields: Ports,
         #[serde(default, skip_serializing_if = "Option::is_none")]
         name: Option<String>,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        word: Option<String>,
     },
     Optional {
         optional: Box<Shape>,
@@ -265,7 +267,7 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
     pub vacant: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeMap::is_empty")]
-    pub refused: std::collections::BTreeMap<String, String>,
+    pub refused: std::collections::BTreeMap<String, Refused>,
     #[serde(default, skip_serializing)]
     pub asked: std::collections::BTreeSet<String>,
     #[serde(default, skip_serializing_if = "std::collections::BTreeSet::is_empty")]
@@ -280,7 +282,26 @@ pub struct Interface {
     pub outputs: Ports,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Serialize)]
+pub struct Refused {
+    pub message: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub place: Option<(usize, usize)>,
+    pub value: Value,
+}
+
 impl Interface {
+    pub fn written(&self, setting: &str) -> Option<&Value> {
+        let refused = self.refused.get(setting).map(|refused| &refused.value);
+        refused.or_else(|| self.config.get(setting))
+    }
+
+    pub fn write(&mut self, values: Values) {
+        self.refused
+            .retain(|setting, _| !values.contains_key(setting));
+        self.config.extend(values);
+    }
+
     pub fn title<'a>(&'a self, kind: &'a str) -> &'a str {
         self.labels.title.as_deref().unwrap_or(kind)
     }

@@ -40,4 +40,7 @@ export function shaded(code: string, inputs: Inputs, shape: Shape = {}) {
   return room && passes({ ...shape, ...given, width: room[0], height: room[1], code: codeOf(made, shape), also: made.also, numbers: packed(made, given.numbers, [...room, 0, 0]) });
 }
 
-export const pass = <const T extends Inputs>(code: string, inputs: T): Answered<T> => shaded(code, inputs);
+export function pass<const T extends Inputs>(code: string, inputs: T): Answered<T> {
+  const free = program(code).textures.filter(({ name }) => Object.hasOwn(inputs, name) && inputs[name] === undefined);
+  return shaded(code, free.length ? { ...inputs, ...Object.fromEntries(free.map(({ name }) => [name, null])) } : inputs);
+}

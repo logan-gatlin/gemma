@@ -2,7 +2,6 @@ pub(super) use super::widget::{Blank, Language, Page, Piece, Widget, single_line
 use super::{parts::Part, surface::Surface, widget::same_layout};
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
-use serde_json::Value;
 use std::{
     collections::HashMap,
     rc::Rc,
@@ -147,13 +146,6 @@ impl Display {
             });
         }
         lamps
-    }
-
-    pub fn effective<'a>(&'a self, key: &str, config: &'a Values) -> &'a Value {
-        self.driven
-            .get(key)
-            .or_else(|| config.get(key))
-            .unwrap_or(&Value::Null)
     }
 }
 

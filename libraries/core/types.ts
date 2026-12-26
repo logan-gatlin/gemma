@@ -7,7 +7,7 @@ export type Literal = string | number | boolean | null;
 type Flat<T> = { [K in keyof T]: T[K] };
 type If<Flag, T> = Flag extends true ? T : unknown;
 
-export type Word = "any" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "optional" | "union" | "choice" | "literal";
+export type Word = "any" | "number" | "boolean" | "string" | "address" | "sound" | "texture" | "mesh" | "array" | "vector" | "color" | "points" | "struct" | "transform" | "path" | "drawing" | "optional" | "union" | "choice" | "literal";
 export interface Range { readonly min?: number; readonly max?: number; readonly step?: number; readonly unit?: string }
 export interface Writing { readonly rows?: number; readonly language?: "javascript" | "json" | "wgsl"; readonly hint?: string; readonly help?: readonly (readonly [string, string])[] }
 type Digit = 0 | 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9;

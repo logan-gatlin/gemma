@@ -1,5 +1,5 @@
 use super::{
-    layout::PREVIEW_ROWS,
+    layout::{FIELD, PREVIEW_ROWS},
     surface::{Anchor, Primitive, Surface},
 };
 use serde::Deserialize;
@@ -66,6 +66,16 @@ impl Default for Page {
             hint: "Write text…".into(),
             rows: PREVIEW_ROWS,
             shows: Vec::new(),
+        }
+    }
+}
+
+impl Page {
+    pub fn columns(&self) -> usize {
+        let room = self.width.unwrap_or(FIELD) - 18.;
+        match self.monospace && !self.wrap {
+            true => (room / (0.6 * self.size.unwrap_or(13.))) as usize,
+            false => usize::MAX,
         }
     }
 }

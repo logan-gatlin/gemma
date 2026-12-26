@@ -70,7 +70,7 @@ export function points<F extends Table<Kind>>(columns: F, name?: string, length?
 export function transform<N extends 2 | 3>(dimensions: N) {
   if (dimensions !== 2 && dimensions !== 3) throw RangeError("A transform has 2 or 3 dimensions");
   const names = ["x", "y", "z"].slice(0, dimensions);
-  return kindOf<Transform<N>>(struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"));
+  return kindOf<Transform<N>>({ ...struct(Object.fromEntries([...names, "origin"].map(name => [name, vector(dimensions)])), dimensions + "D transform"), type: "transform" });
 }
 export function optional<T>(type: Kind<T>) {
   return { ...kindOf<T | undefined>({ type: "optional" }), optional: type };

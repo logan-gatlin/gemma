@@ -144,7 +144,7 @@ export type Wire = readonly [name: string, from: Source];
 export interface Group { readonly shape: Kind; readonly words?: string; readonly members: readonly string[]; readonly row: number; readonly stays?: boolean; readonly min?: number; readonly role?: Role }
 export interface Spec {
   readonly config: Config; readonly inputs: Table<Kind>; readonly outputs: Table<Kind>; readonly groups: Table<Group>;
-  readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly stray?: readonly string[]; readonly refused?: Table<string>; readonly labels: { readonly title?: string; readonly inputs: Table<string>; readonly outputs?: Table<string> }; readonly words?: object;
+  readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly stray?: readonly string[]; readonly refused?: Table<Refused>; readonly labels: { readonly title?: string; readonly inputs: Table<string>; readonly outputs?: Table<string> }; readonly words?: object;
 }
 export interface Entry {
   readonly signature?: string; readonly id: string; readonly kind: string; readonly sources: Table<Source>; readonly actual: Table<Kind>; readonly held?: readonly string[]; readonly ring?: boolean;
@@ -212,7 +212,9 @@ export interface Timeout {
 export interface Look {
   readonly basis: readonly unknown[]; made: unknown; readonly fault: string | null; readonly at: number; readonly took: number; readonly cost: number; readonly drawn: unknown; late: boolean; readonly waits: boolean;
 }
-export type Verdict = "late" | true | { readonly message: string; readonly place?: readonly number[] };
+export interface Refusal { readonly message: string; readonly place?: readonly number[] }
+export interface Refused extends Refusal { readonly value: unknown }
+export type Verdict = "late" | true | Refusal;
 export interface Step {
   readonly id: string; readonly kind: string; readonly held: readonly string[]; readonly late: ReadonlySet<string>; readonly ring: boolean; readonly spread: readonly (readonly string[])[]; readonly doors: readonly string[]; readonly wants: Table<Kind>; readonly labels: Table<string>; readonly roles: Table<Role>;
   readonly bindings: readonly (readonly [name: string, from: Source | null])[]; readonly wires: readonly Wire[]; readonly fixed: Results; readonly def: Instance; readonly swift: ((clock: Clock | null, draft: Draft) => object) | false; readonly alone?: Run;
@@ -280,7 +282,7 @@ export interface Drawing {
 type Naming = (key: string) => string;
 export interface Toolkit extends Pick<Core, "ui"> {
   readonly gp: unknown; readonly instruments: { addInput(name: string): Widget }; readonly settingActions: Table<(event: object) => unknown>;
-  portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(edit: Act, config: Config): Act;
+  portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(element: Body, config: Config, refused: Table<Refused>): void;
   defaultDisplay(context: object, words: Naming): readonly Widget[]; expand(widget: Widget, context: object, words: Naming): Widget; compose(whole: readonly Widget[], context: object, beside?: readonly Widget[]): Widget[]; lower(widget: Widget, env: object, at: string): Widget;
   line(widgets: readonly Widget[], key: string, context: object, words: Naming): Widget; within(widgets: readonly Widget[], path: readonly number[]): Widget; alone(widget: Widget, room: number, context: object): { readonly widget: Widget; readonly least: number };
   partsOf(widgets: readonly Widget[], facts: object): readonly Titled[];

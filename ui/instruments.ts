@@ -1,13 +1,13 @@
 interface PaneLook extends Pane, Digits {
   readonly key?: string; readonly sign?: readonly Command[]; readonly span?: Vector2; readonly note?: string; readonly fault?: string | null; readonly hint?: string; readonly press?: Press; readonly format?: string;
-  readonly peers?: Numbers; readonly shape?: Kind;
+  readonly peers?: Numbers; readonly shape?: Kind; readonly wrong?: boolean;
 }
 interface Row extends PaneLook {
   readonly width: number; readonly height: number; readonly size: number; readonly left: number; readonly right: number; readonly room: number; readonly color: string; readonly quiet: string;
   readonly live: boolean; readonly field?: Edited | null;
 }
-const { instruments, pane, inkOf, portCap } = (() => {
-  const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00";
+const { instruments, pane, inkOf, portCap, wrongInk } = (() => {
+  const { on, ...prints } = goods(), { waits, ...panels } = pictures(), { sideKey, ...pushes } = pushKeys(), { ink, legend, ivory, glass, mint, amber, red, jack } = host, paper = "#f1ecdb", odd = "#b04e00", wrongInk = "#b92a1a";
   const low = "#b1c4c4", dim = "#597074", grid = "#2c4345";
   type Axes = Instruments["axisInk"];
   const axisInk: Axes = ["#a53527", "#17623a", "#19538e"], axisGlow: Axes = ["#ff7a66", "#5fdc92", "#6fb4ff"];
@@ -282,15 +282,15 @@ const { instruments, pane, inkOf, portCap } = (() => {
   };
   const inkOf = (value: unknown, live?: boolean) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
   const within = (left: number, right: number) => ({ position: "Absolute", inset: edges(0), padding: { left: length(left), right: length(right) } });
-  function line(value: unknown, { width, height, size, left, right, hint, press, color, quiet, field }: Row): Data {
-    const blank = field && !value, text = blank ? hint ?? "" : value == null ? "—" : prints.legible(value as string) || "“”", cut = !press ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
+  function line(value: unknown, { width, height, size, left, right, hint, press, color, quiet, field, wrong }: Row): Data {
+    const blank = field && !value && !wrong, text = blank ? hint ?? "" : value == null ? "—" : prints.legible(value as string) || "“”", cut = !press ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
     return {
       text,
       style: {
         ...within(left, width - right), overflow: { x: "Hidden", y: "Hidden" },
-        text: { color: blank ? quiet : color, font_size: length(0.9 * size), line_height: length(height), white_space: "Nowrap", text_overflow: { [cut]: "…" } },
+        text: { color: blank ? quiet : color, font_size: length(0.9 * size), line_height: length(height), white_space: "Nowrap", text_overflow: { [cut]: "…" }, ...(hint === undefined && { text_align: "Right" }) },
       },
-      ...(field && { edit: { ...field, text: value } }),
+      ...(field && { edit: { ...field, text: value ?? "" } }),
     };
   }
   function figure(value: number | null, { key = "", unit, format, size, room, right, color, quiet, live, field, peers }: Row): Data {
@@ -318,9 +318,9 @@ const { instruments, pane, inkOf, portCap } = (() => {
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   function pane(value: unknown, field: Edited | null | undefined, look: PaneLook): Surface {
-    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, fault, hint, press } = look;
-    const typed = hint !== undefined, shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
-    const ground = grounds[live ? "glass" : "paper"], color = value != null || !shown ? inkOf(value, live) : low;
+    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
+    const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
+    const ground = grounds[live ? "glass" : "paper"], color = wrong ? wrongInk : value != null || !shown ? inkOf(value, live) : low;
     const tag = Math.min(labelWidth(label), labelRoom(width));
     const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - (press && field ? 34 : edge);
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
@@ -385,7 +385,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
   type Ledger = ReturnType<Instruments["ledger"]>;
-  return { pane, inkOf, portCap, instruments: Object.freeze({
+  return { pane, inkOf, portCap, wrongInk, instruments: Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample: sample as Instruments["sample"], samples: samples as Instruments["samples"], travel, glow, colorHex: hexColor,
     face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
   } satisfies Instruments) };

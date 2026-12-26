@@ -20,9 +20,12 @@ use gpui_component::input::{self, InputEvent, InputState};
 use gpui_component::scroll::{Scrollbar, ScrollbarHandle, ScrollbarMode};
 use std::{
     collections::BTreeMap,
+    iter,
     ops::Range,
     path::{Path, PathBuf},
 };
+
+const WRONG: u32 = 0xb92a1a;
 
 const STARTERS: [(&str, &str); 3] = [
     (
@@ -142,21 +145,53 @@ fn filled(pieces: &[Piece]) -> StyledText {
     StyledText::new(text).with_highlights(marks)
 }
 
-fn field_preview(value: &str, language: Language, rows: usize) -> Option<String> {
-    if language.multiline_preview() {
-        let mut lines = value.lines().skip_while(|line| line.trim().is_empty());
-        let mut preview = String::new();
-        for (index, line) in lines.by_ref().take(rows).enumerate() {
-            if index != 0 {
-                preview.push('\n');
+type Place = (usize, usize);
+
+struct Excerpt {
+    text: String,
+    mark: Option<Range<usize>>,
+}
+
+fn excerpt(value: &str, page: &Page, rows: usize, place: Option<Place>) -> Option<Excerpt> {
+    let clean = |text: &str| text.replace('\t', "  ");
+    let blank = value.lines().take_while(|line| line.trim().is_empty());
+    let (line, column) = place.unwrap_or_default();
+    let first = blank.count();
+    let first = match line > first + rows {
+        true => line - rows / 2 - 1,
+        false => first,
+    };
+    let mut lines = value.lines().enumerate().skip(first);
+    let (mut text, mut mark) = (String::new(), None);
+    for (index, own) in lines.by_ref().take(rows) {
+        if index != first {
+            text.push('\n');
+        }
+        let mut rest = own;
+        if index + 1 == line && !own.is_empty() {
+            let at = column.clamp(1, own.len()) - 1;
+            let (before, after) = own.split_at(own.floor_char_boundary(at));
+            let letter = |c: char| c.is_alphanumeric() || c == '_';
+            let one = after.chars().next().map_or(0, char::len_utf8);
+            let word = after.find(|c| !letter(c)).unwrap_or(after.len()).max(one);
+            let before = clean(before);
+            let reach = before.chars().count() + after[..word].chars().count();
+            match reach.saturating_sub(page.columns()) {
+                0 => text.push_str(&before),
+                over => text.extend(iter::once('…').chain(before.chars().skip(over + 1))),
             }
-            preview.extend(line.chars().take(256));
+            mark = Some(text.len()..text.len() + word);
+            rest = after;
         }
-        if lines.next().is_some() {
-            preview.push('…');
-        }
-        return (!preview.is_empty()).then(|| preview.replace('\t', "  "));
+        text.extend(clean(rest).chars().take(256));
     }
+    if lines.next().is_some() {
+        text.push('…');
+    }
+    (!text.is_empty()).then_some(Excerpt { text, mark })
+}
+
+fn field_preview(value: &str, language: Language) -> Option<String> {
     let mut lines = value.lines().map(str::trim).filter(|s| !s.is_empty());
     let first = lines.next()?;
     if language == Language::Json
@@ -411,8 +446,7 @@ impl Editor {
             return;
         };
         let Some(text) = self.worker.snapshot.interfaces[id]
-            .config
-            .get(&field.key)
+            .written(&field.key)
             .and_then(|v| v.as_str())
         else {
             return;
@@ -437,7 +471,7 @@ impl Editor {
         &self,
         (target, scale): (Target, f32),
         name: Option<&str>,
-        value: Option<&str>,
+        (value, fault): (Option<&str>, Option<&gemma::Refused>),
         language: Language,
         page: &Page,
         cx: &mut Context<Self>,
@@ -445,7 +479,6 @@ impl Editor {
         let u = |n| px(n * scale);
         let code = !language.multiline_preview();
         let sheet = page.sheet && !code;
-        let preview = value.and_then(|text| field_preview(text, language, page.rows));
         let lines = value.unwrap_or_default().split('\n').count();
         let strong = |text: String| {
             one_line(div())
@@ -457,13 +490,27 @@ impl Editor {
         } else {
             "JS"
         };
-        let count = (lines > 1).then(|| strong(format!("{lines} lines")).flex_none());
+        let place = fault.and_then(|fault| fault.place);
+        let count = match (fault, place) {
+            (Some(_), place) => place.map(|(line, _)| format!("Line {line}")),
+            (None, _) => (lines > 1).then(|| format!("{lines} lines")),
+        };
+        let count = count.map(|count| strong(count).flex_none());
+        let message = fault.and_then(|fault| fault.message.lines().next());
+        let footer = page.footer || fault.is_some();
+        let ink = match fault {
+            Some(_) => rgb(WRONG),
+            None => rgb(instruments::INK),
+        };
         let info = row()
             .gap(u(5.))
             .text_size(u(11.))
-            .text_color(rgb(instruments::LEGEND))
+            .text_color(match fault {
+                Some(_) => ink,
+                None => rgb(instruments::LEGEND),
+            })
             .child(
-                strong(name.unwrap_or_default().to_owned())
+                strong(message.or(name).unwrap_or_default().to_owned())
                     .flex_1()
                     .text_size(u(12.)),
             )
@@ -488,7 +535,7 @@ impl Editor {
             .min_h_0()
             .px(u(9.))
             .relative()
-            .text_color(rgb(instruments::INK))
+            .text_color(ink)
             .child(
                 div()
                     .absolute()
@@ -505,6 +552,7 @@ impl Editor {
             )
             .group_hover("text-field", |s| s.border_color(rgb(instruments::NEAR)));
         let content = if code {
+            let preview = value.and_then(|text| field_preview(text, language));
             column().gap(u(5.)).child(info).child(
                 field.flex_1().justify_center().child(
                     div()
@@ -515,6 +563,8 @@ impl Editor {
                 ),
             )
         } else {
+            let rows = page.rows - usize::from(footer && !page.footer);
+            let preview = value.and_then(|text| excerpt(text, page, rows, place));
             field
                 .py(u(PREVIEW_PADDING))
                 .children((1..=page.rows).map(|n| {
@@ -537,16 +587,26 @@ impl Editor {
                         .when_some(page.size, |s, size| s.text_size(u(size)))
                         .when(!page.wrap, |s| s.whitespace_nowrap())
                         .map(|s| match (&page.shows[..], preview) {
-                            ([], Some(text)) => s.child(text),
-                            ([], None) => s.children(value.map(|_| page.hint.clone())),
-                            (pieces, _) => s.child(filled(pieces)),
+                            (pieces @ [_, ..], _) if fault.is_none() => s.child(filled(pieces)),
+                            (_, Some(Excerpt { text, mark })) => {
+                                let line = gpui::HighlightStyle {
+                                    underline: Some(gpui::UnderlineStyle {
+                                        thickness: u(2.),
+                                        ..Default::default()
+                                    }),
+                                    ..Default::default()
+                                };
+                                let marks = mark.map(|mark| (mark, line));
+                                s.child(StyledText::new(text).with_highlights(marks))
+                            }
+                            (_, None) => s.children(value.map(|_| page.hint.clone())),
                         }),
                 )
-                .when(page.footer, |s| {
+                .when(footer, |s| {
                     let info = info.h(u(PREVIEW_FOOTER)).flex_none();
                     s.child(info.when(!sheet, |s| s.pr(u(24.))))
                 })
-                .when(!sheet && !page.footer, |s| {
+                .when(!sheet && !footer, |s| {
                     let last = PREVIEW_PADDING + (page.rows as f32 - 1.) * PREVIEW_LINE_HEIGHT;
                     let fade = div().absolute().right(u(8.)).top(u(last + 1.)).w(u(34.));
                     s.child(fade.h(u(PREVIEW_LINE_HEIGHT - 1.)).bg(linear_gradient(
@@ -771,22 +831,49 @@ mod tests {
 
     #[test]
     fn field_previews_show_content_even_after_blank_lines_and_json_braces() {
+        let plain = |value| Some(excerpt(value, &Page::default(), 5, None)?.text);
         assert_eq!(
-            field_preview("\n\nChapter 1\nHeading", Language::Text, 5).as_deref(),
+            plain("\n\nChapter 1\nHeading").as_deref(),
             Some("Chapter 1\nHeading")
         );
         assert_eq!(
-            field_preview("{\n  \"size\": 24,\n  \"color\": 0\n}", Language::Json, 5).as_deref(),
+            field_preview("{\n  \"size\": 24,\n  \"color\": 0\n}", Language::Json).as_deref(),
             Some("{ \"size\": 24…")
         );
-        assert_eq!(field_preview(" \n ", Language::Text, 5), None);
+        assert_eq!(plain(" \n "), None);
         assert_eq!(
-            field_preview("Résumé\r\n\r\n  café\n\tend", Language::Text, 5).as_deref(),
+            plain("Résumé\r\n\r\n  café\n\tend").as_deref(),
             Some("Résumé\n\n  café\n  end")
         );
         assert_eq!(
-            field_preview("one\ntwo\nthree\nfour\nfive\nsix", Language::Text, 5).as_deref(),
+            plain("one\ntwo\nthree\nfour\nfive\nsix").as_deref(),
             Some("one\ntwo\nthree\nfour\nfive…")
         );
+    }
+
+    #[test]
+    fn a_field_marks_the_word_that_a_message_is_about() {
+        let page = Page {
+            width: Some(100.),
+            monospace: true,
+            wrap: false,
+            ..Page::default()
+        };
+        let marked = |value, place| {
+            let Excerpt { text, mark } = excerpt(value, &page, 3, Some(place)).unwrap();
+            (text[mark.unwrap()].to_owned(), text)
+        };
+        let says = |word: &str, text: &str| (word.to_owned(), text.to_owned());
+        assert_eq!(
+            marked("a\n\tb = gain;", (2, 6)),
+            says("gain", "a\n  b = gain;")
+        );
+        assert_eq!(marked("é = ü;", (1, 4)), says("=", "é = ü;"));
+        assert_eq!(marked("fn a(", (1, 6)), says("(", "fn a("));
+        let long = "1\n2\n3\n4\n5\nsix\n7\n8";
+        assert_eq!(marked(long, (6, 1)), says("six", "5\nsix\n7…"));
+        let wide = "return one * two;";
+        assert_eq!(marked(wide, (1, 14)), says("two", "…one * two;"));
+        assert!(excerpt("one", &page, 3, Some((9, 9))).is_none());
     }
 }

@@ -323,11 +323,16 @@ fn lacking<'a>(expected: &'a Shape, actual: &Shape) -> Option<&'a str> {
             Shape::Record {
                 fields,
                 name: Some(name),
+                ..
             },
             Shape::Record {
                 name: Some(given), ..
             },
-        ) if name == given => missing(fields, |fields| Shape::Record { fields, name: None }),
+        ) if name == given => missing(fields, |fields| Shape::Record {
+            fields,
+            name: None,
+            word: None,
+        }),
         _ => match (expected.list(), actual.list()) {
             (Some((_, items)), Some((_, given))) => return lacking(items, given),
             (Some((_, items)), None) => return lacking(items, actual),

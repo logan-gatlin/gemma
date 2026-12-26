@@ -1,5 +1,5 @@
 import { kindsOf, memo, plural } from "../libraries/core/internal.ts";
-import type { Kind, Literal, Shape, Table } from "../libraries/core/index.ts";
+import type { Kind, Literal, Shape, Table, Word } from "../libraries/core/index.ts";
 import type { Buffers, Columnar, Config, Layout, List, Loose, Packed, Results, Shared, Step, Strip, Way } from "./types.ts";
 
 type Extra = "refuse" | "drop" | "keep";
@@ -334,10 +334,10 @@ export default (api: Shared) => {
 
   const tint = (kinds: readonly Kind[]) => ({ type: "color", union: kinds }) as unknown as Kind;
   const named = memo((kind: Kind) => lists.freezeTree(naming(kind)));
-  function naming(kind: Kind): Kind {
+  function naming({ word, ...kind }: Kind & { readonly word?: Word }): Kind {
     const { type, name, items, optional, fields, union } = kind;
     if (type === "vector") return name === "color" ? tint([kind]) : kind;
-    if (!union) return { ...kind, ...items && { items: named(items) }, ...optional && { optional: named(optional) }, ...fields && { fields: mapRecord(fields, "fields", named) } };
+    if (!union) return { ...kind, ...word && { type: word }, ...items && { items: named(items) }, ...optional && { optional: named(optional) }, ...fields && { fields: mapRecord(fields, "fields", named) } };
     const { colors = [], others = [] } = Object.groupBy(union, kind => named(kind).type === "color" ? "colors" : "others"), kinds = [...colors.length ? [tint(colors)] : [], ...others.map(named)];
     return kinds.length === 1 ? kinds[0] : { ...kind, type: kinds.every(({ literal }) => literal != null) ? "choice" : "union", union: kinds };
   }

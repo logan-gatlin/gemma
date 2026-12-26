@@ -9,7 +9,7 @@ export const caps = ["Flat", "Round", "Square"] as const, joins = ["Sharp", "Rou
 const paint = union(vector(4), vector(3), struct({
   gradient: choice("Linear", "Radial"), from: vector(2), to: vector(2), stops: array(union(vector(5), vector(4))),
 }, "gradient"));
-const type = struct({
+const type = { ...struct({
   layers: array(struct({
     path: union(array(struct({ path: path(), at: vector(6) })), path()),
     fill: optional(paint),
@@ -18,7 +18,7 @@ const type = struct({
       cap: optional(choice(...caps)), join: optional(choice(...joins)),
     })),
   })),
-}, "drawing");
+}, "drawing"), type: "drawing" } as const;
 export const drawing = () => type;
 export type Drawing = ValueOf<typeof type>;
 export type Layer = Drawing["layers"][number];

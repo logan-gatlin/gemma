@@ -51,7 +51,7 @@ pub fn wired(nodes: Value, wires: impl IntoIterator<Item = Connection>) -> Graph
 pub fn refused(engine: &mut Engine, kind: &str, config: &Value) -> String {
     let config = serde_json::from_value(config.clone()).unwrap();
     let refused = engine.resolve(kind, &config).unwrap().refused;
-    Vec::from_iter(refused.into_values()).join(" ")
+    Vec::from_iter(refused.into_values().map(|refused| refused.message)).join(" ")
 }
 
 pub fn face(frame: &PreviewFrame, id: &str) -> Value {

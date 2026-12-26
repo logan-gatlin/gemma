@@ -68,7 +68,7 @@ const KINDS: &str = "
             const pair = createTexture({ width: 1, height: 1, format: 'rg32f' }, [3, 4]);
             const inputs = {
                 factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: undefined, white,
-                held: 9, drift: [0, 9], shut: null, pair, gaps: [null, [7, 8]],
+                held: 9, drift: [0, 9], free: undefined, shut: null, pair, gaps: [null, [7, 8]],
             };
             const { image, passed } = pass(code, inputs), seen = [...read(image), read(passed)[0]];
             const faults = [
@@ -494,7 +494,7 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     assert_eq!(
         results["seen"],
         json!([
-            3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 1, 0, 4, 2, 1, 8, 0.5
+            3, 1, 1, 5, 0.5, 7, 6, 0, 0, 1, 3, 2, 3, 0, 0, 4, 2, 1, 8, 0.5
         ])
     );
     let wanted = [

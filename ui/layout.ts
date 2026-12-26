@@ -6,7 +6,7 @@ interface Surface extends Shown, Slot { readonly type: "surface"; readonly width
 interface Stack extends Shown { readonly type: "row" | "column"; readonly children: readonly Widget[]; readonly gap?: number; readonly align?: string; readonly justify?: string }
 interface Ported extends Shown { readonly type: "ports"; readonly ends: readonly Ends[]; readonly widget: Widget }
 interface Source { readonly kind: "input" | "output"; readonly key: string }
-interface Choice { readonly option: Literal; readonly print: string }
+interface Choice { readonly option: Literal; readonly print: string; readonly wrong?: boolean }
 interface Group { readonly label?: string; readonly keys: readonly Choice[] }
 type Faced = Omit<Field, "path" | "sign" | keyof Limits>;
 interface NumberPane extends Shown, Faced {

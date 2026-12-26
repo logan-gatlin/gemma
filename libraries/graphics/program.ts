@@ -271,8 +271,8 @@ export function feed({ settings, textures, arrays }: Program, values: Table<unkn
   });
   const images = textures.map(({ name, type, value }) => {
     const picture = values[name];
-    if (picture === undefined && typeof value === "number") return evenly(value);
     if (picture != null && !isPicture(picture) || !Object.hasOwn(values, name)) throw wrong(name, type);
+    if (picture === undefined && typeof value === "number") return evenly(value);
     return levels.get(type)?.(picture ?? null) ?? picture ?? null;
   });
   const buffers = arrays.map(({ name, type }) => {

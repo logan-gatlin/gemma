@@ -507,7 +507,6 @@ impl Editor {
         }
         let display = card.display.expect("widget has a display");
         let scale = card.scale;
-        let config = &card.spec.config;
         let bounds = Bounds::new(
             layout.bounds.origin * scale,
             layout.bounds.size.map(|n| n * scale),
@@ -555,7 +554,10 @@ impl Editor {
             } => self.text_field(
                 (Target::new(card.id, binding), scale),
                 label.as_deref(),
-                display.effective(binding, config).as_str(),
+                (
+                    card.spec.written(binding).and_then(|value| value.as_str()),
+                    card.spec.refused.get(binding),
+                ),
                 *language,
                 page,
                 cx,

@@ -319,6 +319,7 @@ fn a_record_keeps_what_fits_and_lacks_nothing() {
 
 #[test]
 fn types_have_the_name_of_their_function_and_groups_a_name_of_their_own() {
+    let graphics = concat!(env!("CARGO_MANIFEST_DIR"), "/libraries/graphics");
     let mut engine = engine(&[]);
     for (kind, of) in [
         ("color", "color()"),
@@ -326,9 +327,14 @@ fn types_have_the_name_of_their_function_and_groups_a_name_of_their_own() {
         ("address", "address('.csv')"),
         ("number", "number()"),
         ("vector", "vector(2)"),
+        ("struct", "struct({ transform: transform(2) }, 'path')"),
+        ("transform", "transform(3)"),
+        ("path", "path()"),
+        ("drawing", "drawing()"),
     ] {
         let source = format!(
-            "export default {{ inputs: {{ x: optional({of}) }}, outputs: () => ({{ x: {of}, is: number({{ unit: typeOf('x')?.type ?? 'none' }}) }}), name: () => typeOf('x')?.type ?? 'none' }}"
+            "import {{ drawing }} from '{graphics}/drawing.ts'; import {{ path }} from '{graphics}/knots.ts';
+            export default {{ inputs: {{ x: optional({of}) }}, outputs: () => ({{ x: {of}, is: number({{ unit: typeOf('x')?.type ?? 'none' }}) }}), name: () => typeOf('x')?.type ?? 'none' }}"
         );
         engine.register_at(kind, &source, None).unwrap();
         let nodes = json!({"a": {"kind": kind}, "n": {"kind": kind, "inputs": {"x": "a.x"}}});

@@ -2439,7 +2439,7 @@ impl Worker {
             if let Edit::Set { id, values, .. } = edit
                 && let Some(spec) = self.snapshot.interfaces.get_mut(id)
             {
-                Arc::make_mut(spec).config.extend(values.clone());
+                Arc::make_mut(spec).write(values.clone());
             }
             true
         });
@@ -2518,7 +2518,7 @@ impl Worker {
         }
         if values
             .iter()
-            .all(|(key, value)| same_value(spec.config.get(key), Some(value)))
+            .all(|(key, value)| same_value(spec.written(key), Some(value)))
         {
             return;
         }
@@ -2542,7 +2542,7 @@ impl Worker {
                 })
         {
             stamp.at = Instant::now();
-            Arc::make_mut(spec).config.extend(values.clone());
+            Arc::make_mut(spec).write(values.clone());
             *last = values;
             self.deeds += 1;
             return;
@@ -2553,7 +2553,7 @@ impl Worker {
             }
             return;
         }
-        Arc::make_mut(spec).config.extend(values.clone());
+        Arc::make_mut(spec).write(values.clone());
         self.queue(Edit::Set {
             id: id.into(),
             scrub,
@@ -3467,10 +3467,15 @@ mod tests {
             worker.receive(next(&mut events).await).unwrap();
         }
         let spec = &worker.snapshot.interfaces["n"];
-        assert!(spec.refused["word"].starts_with("Never say bad."));
+        assert!(spec.refused["word"].message.starts_with("Never say bad."));
+        assert_eq!(spec.written("word"), Some(&"bad".into()));
         assert_eq!(worker.snapshot.graph.nodes[0].config["word"], "bad");
         drain(&mut worker, &mut events, &ids).await;
         assert_eq!(reading(&worker, "n"), 4.);
+        worker.set_field("n", "word", "good".into());
+        assert!(worker.snapshot.interfaces["n"].refused.is_empty());
+        drain(&mut worker, &mut events, &ids).await;
+        assert_eq!(worker.snapshot.graph.nodes[0].config["word"], "good");
     }
 
     #[tokio::test]

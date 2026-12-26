@@ -46,7 +46,7 @@ fn half_an_emoji_harms_neither_the_frame_nor_the_engine() {
     );
     graph.nodes[2].config.insert("on".into(), json!(false));
     live.update(&graph).unwrap();
-    let error = &live.interfaces()["h"].refused["on"];
+    let error = &live.interfaces()["h"].refused["on"].message;
     assert!(error.contains('\u{fffd}'), "{error}");
     let progress = live.advance_to(ms(6), 100).unwrap();
     assert_eq!(progress.tick, live.advance_to(ms(6), 100).unwrap().tick);

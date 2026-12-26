@@ -286,6 +286,51 @@ async fn a_card_says_which_value_a_typed_text_stands_for() {
 }
 
 #[tokio::test]
+async fn a_field_shows_the_value_of_the_file_that_its_setting_refuses() {
+    let mut engine = editor();
+    let source = r#"
+        export default {
+          settings: {
+            count: setting(number({ max: 9 }), 3),
+            move: setting(vector(3), [1, 2, 3]),
+            way: setting(choice("In turn", "Together"), "In turn"),
+            word: setting(string(), "good", "", { check(word) { if (word === "bad") throw "Never say bad."; } }),
+          },
+          outputs: { sum: number() },
+          execute: ({ config }) => ({ sum: config.count }),
+          display: ({ config }) => [
+            ui.number("count"), ui.row([0, 1, 2].map(i => ui.number("move", { path: [i] }))), ui.select("way"), ui.textLine("word"),
+            ui.field(gp.text(config.word).edit("word")),
+          ],
+        }"#;
+    engine.register("held", source).await.unwrap();
+    let mut graph = single("held");
+    let held =
+        json!({"count": "seven", "move": [4, "x"], "way": "Back", "word": "bad", "none": null});
+    graph.nodes[0].config = serde_json::from_value(held).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    assert_eq!(live.interfaces()["n"].config["count"], 3);
+    let card = look(&mut live, &["n".into()], None).displays["n"]["widgets"].clone();
+    let text = |part: &Value| json!([part["text"], part["edit"]["text"]]);
+    let moved = |i: usize| text(&card[1]["children"][i]["root"]);
+    assert_eq!(text(&card[0]["root"]), json!(["seven", "seven"]));
+    let parts = [0, 1, 2].map(moved);
+    assert_eq!(json!(parts), json!([["4", "4"], ["x", "x"], ["—", ""]]));
+    assert!(card[2].to_string().contains("\"Back\""));
+    assert_eq!(text(&card[3]["root"]), json!(["bad", "bad"]));
+    assert_eq!(text(&card[4]["root"]), json!(["bad", "bad"]));
+    let mut typed = |setting: &str, path: &str, rules: Value, text: &str| {
+        let event = json!({"gesture":"type","begin":true,"binding":setting,"path":path,"rules":rules,"text":text});
+        json!(live.ui_action("n", "$gemma.edit", &event).unwrap())
+    };
+    let first = typed("word", "", Value::Null, "good");
+    assert_eq!(first, json!({"word": "good"}));
+    assert_eq!(typed("word", "", Value::Null, "bad"), json!({}));
+    let one = typed("move", "/1", json!({}), "9");
+    assert_eq!(one, json!({"move": [4, 9, 3]}));
+}
+
+#[tokio::test]
 async fn a_card_without_a_face_pulls_by_the_step_and_lists_what_an_address_names() {
     let mut engine = editor();
     engine
