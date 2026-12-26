@@ -29,14 +29,18 @@ export function ramp(values: readonly (Color | null)[], names: readonly string[]
   return used.length > 1 ? { used, colors: colors.map(rgba), stops: places(stops, used, options) } : null;
 }
 
-export const inked = (colors: readonly Vector4[]) => colors.map(([r, g, b, a]) => [r * a, g * a, b * a, a]);
-export const ink = "fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }\n";
+export const inked = (colors: readonly Vector4[], stops: Numbers) => ({ colors: colors.map(([r, g, b, a]) => [r * a, g * a, b * a]), stops: colors.map((color, i) => [stops[i], color[3]]) });
+export const ink = `input colors: array<vec3f>;
+input stops: array<vec2f>;
+fn colorOf(i: i32) -> vec4f { return vec4f(colors[i], stops[i].y); }
+fn ink(c: vec4f) -> vec4f { return c.a * vec4f(linearRGB(c.rgb / max(c.a, 1e-5)), 1); }
+`;
 export const ramped = (count: number) => ink + `fn ramp(t: f32, soft: f32) -> vec4f {
-  var color = colors[0];
+  var color = colorOf(0);
   for (var i = 1; i < ${count}; i++) {
-    let ends = vec2f(stops[i - 1], stops[i]);
+    let ends = vec2f(stops[i - 1].x, stops[i].x);
     let gap = max(ends.y - ends.x, soft);
-    color = mix(color, colors[i], select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));
+    color = mix(color, colorOf(i), select(step(ends.y, t), saturate((t - 0.5 * (ends.x + ends.y - gap)) / gap), gap > 0.0));
   }
   return color;
 }

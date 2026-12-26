@@ -1,5 +1,5 @@
 name Album;
-input image: picture;
+input image: texture;
 
 fn turned(p: vec2f, a: f32) -> vec2f { return vec2f(p.x * cos(a) - p.y * sin(a), p.x * sin(a) + p.y * cos(a)); }
 fn draw(at: vec2f) -> vec4f {

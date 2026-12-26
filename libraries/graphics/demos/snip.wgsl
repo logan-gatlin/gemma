@@ -1,6 +1,6 @@
 name Snip;
-input image: picture;
-input shape_: picture;
+input image: texture;
+input shape_: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let p = settle(at);

@@ -23,7 +23,7 @@
           "id": "shader",
           "kind": "@gemma/graphics#shader",
           "config": {
-            "source": "name Focus Band;\ninput image: picture, \"The picture to look at.\";\ninput height: f32 = 0, -1 to 1 %, \"How high the sharp band lies, from -1 to 1.\";\ninput width: f32 = 0.15, 0 to 1 %, \"How wide the sharp band is, where 1 is the height of the picture.\";\ninput fade: f32 = 0.35, 0.01 to 1 %, \"How far it takes to go from sharp to fully blurred.\";\ninput rotation: f32 = 0, -90 to 90 °, \"How far the band is turned, in degrees.\";\noutput original: picture, \"The picture as it came in.\";\n\nfn draw(at: vec2f) -> vec4f {\n  original = look(image, at);\n  let turned = vec2f(-sin(radians(rotation)), cos(radians(rotation)));\n  let away = abs(dot(fromMiddle(at) / size.y, turned) - 0.5 * height);\n  return toLight(vec4f(vec3f(smoothstep(0, 1, (away - 0.5 * width) / fade)), 1));\n}"
+            "source": "name Focus Band;\ninput image: texture, \"The texture to look at.\";\ninput height: f32 = 0, -1 to 1 %, \"How high the sharp band lies, from -1 to 1.\";\ninput width: f32 = 0.15, 0 to 1 %, \"How wide the sharp band is, where 1 is the height of the texture.\";\ninput fade: f32 = 0.35, 0.01 to 1 %, \"How far it takes to go from sharp to fully blurred.\";\ninput rotation: f32 = 0, -90 to 90 °, \"How far the band is turned, in degrees.\";\noutput original: texture, \"The texture as it came in.\";\n\nfn draw(at: vec2f) -> vec4f {\n  original = look(image, at);\n  let turned = vec2f(-sin(radians(rotation)), cos(radians(rotation)));\n  let away = abs(dot(fromMiddle(at) / size.y, turned) - 0.5 * height);\n  return toLight(vec4f(vec3f(smoothstep(0, 1, (away - 0.5 * width) / fade)), 1));\n}"
           }
         }
       ],

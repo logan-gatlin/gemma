@@ -10,7 +10,10 @@ type Name = typeof names[number];
 type Key = Lowercase<Name>;
 type Line = readonly Vector2[];
 const keyOf = (name: Name) => name.toLowerCase() as Key, keys = names.map(keyOf);
-const code = (seen: string, light: string) => `fn bent(value: f32, line: i32) -> f32 {
+const code = (seen: string, light: string) => `input image: texture;
+input lines: array<vec2f>;
+input knots: array<vec3f>;
+fn bent(value: f32, line: i32) -> f32 {
   let part = lines[line];
   let at = saturate(value);
   var a = knots[i32(part.x)];
@@ -118,9 +121,9 @@ export default node({
       lines.push([knots.length, knots.length + points.length]);
       points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
     }
-    const bend = { size: image, inputs: { image, lines, knots } };
-    if (!holdsNumbers(image.texture.format)) return { image: pass({ ...bend, code: colored }) };
-    return { image: shaded({ ...bend, code: code(`vec3f(${toneOf(image)})`, "vec3f"), ...curves.slice(1).every(plain) && { format: "r32f" as const } }).image };
+    const bend = { image, lines, knots };
+    if (!holdsNumbers(image.texture.format)) return pass(colored, bend);
+    return shaded(code(`vec3f(${toneOf(image)})`, "vec3f"), bend, curves.slice(1).every(plain) ? { format: "r32f" } : {});
   },
   actions: {
     pull({ start, data: { i }, ...hand }) {

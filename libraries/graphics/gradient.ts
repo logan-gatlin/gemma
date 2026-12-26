@@ -1,6 +1,6 @@
 import { choice, color, filled, gp, input, instruments, node, number, output, texture, ui, variadic, vector, vectors, type Hand, type Numbers, type Table, type Vector2 } from "@gemma/core";
 import { pin } from "./board.ts";
-import { pass, type Shading } from "./shading.ts";
+import { pass, type Inputs } from "./shading.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 import { drop, fresh, grabbed, ink, inked, ramp, ramped, stopsRule } from "./stops.ts";
 
@@ -17,8 +17,11 @@ const along = {
 };
 const code = (shape: Shape, count: number) => shape === "Corners" ? ink + `fn draw(at: vec2f) -> vec4f {
   let part = at / size;
-  return ink(mix(mix(colors[0], colors[1], part.x), mix(colors[3], colors[2], part.x), part.y));
-}` : ramped(count) + `fn draw(at: vec2f) -> vec4f {
+  return ink(mix(mix(colorOf(0), colorOf(1), part.x), mix(colorOf(3), colorOf(2), part.x), part.y));
+}` : ramped(count) + `input position: vec2f;
+input way: vec2f;
+input long: f32;
+fn draw(at: vec2f) -> vec4f {
   let p = fromMiddle(at) - position;
   let t = ${along[shape]};
 ${shape === "Angular" ? `  let round = 6.2831853 * length(p);
@@ -74,11 +77,11 @@ export default node({
   execute({ inputs, names, config: { shape, stops } }) {
     const shade = ramp(inputs.color, names.color, stops), size = pixels(inputs.size);
     if (!shade || !size) return null;
-    const colors = inked(shade.colors), drawn = (inputs: Shading["inputs"]) => ({ image: pass({ size, inputs, code: code(shape, colors.length) }) });
-    if (shape === "Corners") return drawn({ colors: corners.map((_, i) => colors[i % colors.length]) });
+    const { colors } = shade, drawn = (inputs: Inputs) => pass(code(shape, colors.length), { ...inputs, size });
+    if (shape === "Corners") return drawn(inked(corners.map((_, i) => colors[i % colors.length]), [0, 0, 0, 0]));
     if (!filled(inputs, ...keys)) return null;
     const { position, rotation, scale } = inputs, way = wayOf(rotation);
-    return drawn({ colors, stops: Float32Array.from(shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
+    return drawn({ ...inked(colors, shade.stops), position, way, long: max(1e-6, spanOf(size, shape, way) * scale) });
   },
   actions: {
     move(event) {

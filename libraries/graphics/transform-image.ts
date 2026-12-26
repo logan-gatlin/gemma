@@ -3,7 +3,11 @@ import { clip, pin } from "./board.ts";
 import { edgeKinds, resample, taps, type Edges } from "./resample.ts";
 import { pass } from "./shading.ts";
 
-const code = (edges: Edges) => taps(edges) + `fn draw(at: vec2f) -> vec4f {
+const code = (edges: Edges) => `input image: texture;
+input across: vec3f;
+input down: vec3f;
+input reach: vec2f;
+` + taps(edges) + `fn draw(at: vec2f) -> vec4f {
   let size = vec2i(textureDimensions(image));
   let place = vec2f(dot(across, vec3f(at, 1)), dot(down, vec3f(at, 1)));
   let slope = vec2f(length(across.xy), length(down.xy));
@@ -17,7 +21,7 @@ const { atan2, cos, floor, hypot, log2, max, PI, round, sin } = Math, { minus, p
 
 function place(image: Picture, through: Transform<2>, edges: Edges) {
   const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
-  if (!back || ![back.x, back.y, back.origin].flat().every(Number.isFinite)) return pass({ size: image, code: nothing });
+  if (!back || ![back.x, back.y, back.origin].flat().every(Number.isFinite)) return pass(nothing, { size }).image;
   const halved = [through.x, through.y].map(axis => max(0, -log2(hypot(...axis))));
   const small = size.map((n, i) => max(1, round(n / 2 ** floor(halved[i]))));
   const [across, down] = small.map((length, i) => {
@@ -26,7 +30,7 @@ function place(image: Picture, through: Transform<2>, edges: Edges) {
     return [...line, edges === "Repeated" || edges === "Mirrored" ? start % (2 * length) : start];
   });
   const copy = small.some((length, i) => length < size[i]) ? resample(image, small, { filter: "tent" }) : image;
-  return pass({ size: image, inputs: { image: copy, across, down, reach: halved.map(n => 2 ** (n % 1)) }, code: code(edges) });
+  return pass(code(edges), { size, image: copy, across, down, reach: halved.map(n => 2 ** (n % 1)) }).image;
 }
 
 const face = { width: 266, height: 182, foot: 16 }, ring = 34, near = ring + 13, room = { width: face.width, height: face.height - face.foot };

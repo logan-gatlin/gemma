@@ -56,7 +56,11 @@ fn mixed(cell: vec2i, x: vec4f, y: vec4f) -> vec2f {
   return Corner(vec4f(vec2f(2, -2) * at / settings.size + vec2f(-1, 1), 0, 1), part);
 }`;
 
-const code = (edges: typeof edgeKinds[number], count: number) => scaled(edges, count) + `fn draw(at: vec2f, part: vec2f) -> vec4f {
+const code = (edges: typeof edgeKinds[number], count: number) => scaled(edges, count) + `input cells: vec2f;
+input steps: vec2f;
+input far: f32;
+input knots: array<vec2f>;
+fn draw(at: vec2f, part: vec2f) -> vec4f {
   let slopes = vec2f(length(vec2f(dpdx(part.x), dpdy(part.x))), length(vec2f(dpdx(part.y), dpdy(part.y))));${edges === "Clear" ? `
   let inside = saturate((0.5 - abs(part - 0.5)) / max(slopes, vec2f(1e-9)) + 0.5);
   return inside.x * inside.y * scaled(saturate(part), slopes);` : `
@@ -116,10 +120,8 @@ function warped(image: Picture, points: Points, grid: Vector2, edges: typeof edg
   const { width, height } = image.texture, cells = grid.map(n => n - 1), knots = knotsOf(points, grid);
   const steps = [width, height].map((n, i) => min(64, ceil(n / cells[i] / across))), inner = cells.map((n, i) => n * steps[i]);
   const images = copies(image, steepest(knots, image.texture));
-  return shaded({
-    size: image, net, code: code(edges, images.length), corners: 6 * (inner[0] + 2) * (inner[1] + 2),
-    inputs: { ...layered(images), cells, steps, far: edges === "Clear" ? 2 : 2 * (width + height), knots: knots.flat().map(([x, y]) => [width / 2 + x, height / 2 - y]) },
-  }).image;
+  const inputs = { ...layered(images), cells, steps, far: edges === "Clear" ? 2 : 2 * (width + height), knots: knots.flat().map(([x, y]) => [width / 2 + x, height / 2 - y]) };
+  return shaded(code(edges, images.length), inputs, { net, corners: 6 * (inner[0] + 2) * (inner[1] + 2) }).image;
 }
 
 const face = { width: 266, height: 182 }, frameOf = ({ texture }: Picture) => gp.fit(texture, face, 26);

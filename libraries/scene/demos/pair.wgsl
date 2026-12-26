@@ -1,6 +1,6 @@
 name Pair;
-input one: picture;
-input two: picture;
+input one: texture;
+input two: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let half = 0.5 * size.x;

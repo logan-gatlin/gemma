@@ -2,7 +2,9 @@ import { glance, gp, input, instruments, mediaError, node, output, texture, ui, 
 import { alike, compute, toneOf } from "./pass.ts";
 import { pass } from "./shading.ts";
 
-const shrink = (level: string) => `fn level(at: vec2f) -> f32 {
+const shrink = (level: string) => `input image: texture;
+input far: vec2f;
+fn level(at: vec2f) -> f32 {
   let c = textureSampleLevel(image, smoothly, at / vec2f(textureDimensions(image)), 0.0);
   return ${level};
 }
@@ -20,7 +22,10 @@ fn draw(at: vec2f) -> vec4f {
   return vec4f((a + c + g + i + 2.0 * (b + d + f + h) + 4.0 * e) / 16.0, (c + 2.0 * f + i - a - 2.0 * d - g) / 8.0, (g + 2.0 * h + i - a - 2.0 * b - c) / 8.0, 1);
 }`;
 
-const follow = (first: boolean, last: boolean) => `fn now(at: vec2i) -> vec3f {
+const follow = (first: boolean, last: boolean) => `input newer: texture;
+input older: texture;
+${first ? "" : "input coarse: texture;"}
+fn now(at: vec2i) -> vec3f {
   return textureLoad(newer, clamp(at, vec2i(0), vec2i(size) - 1), 0).rgb;
 }
 fn before(at: vec2f) -> f32 {
@@ -96,7 +101,8 @@ ${last ? `  var means = vec2f(0);
 }`;
 const steps: Table<string> = Object.fromEntries([true, false].flatMap(first => [true, false].map(last => [`${first} ${last}`, follow(first, last)])));
 
-const agree = `fn draw(at: vec2f) -> vec4f {
+const agree = `input found: texture;
+fn draw(at: vec2f) -> vec4f {
   let way = textureLoad(found, vec2i(at), 0).xy;
   let far = length(way);
   let last = vec2i(size) - 1;
@@ -143,7 +149,7 @@ function levelsOf(image: Picture) {
   let from = image, { width, height } = image.texture;
   for (let first = true; first || min(width, height) > least; first = false) {
     const size = first && max(width, height) <= most / 2 ? [width, height] : [ceil(width / 2), ceil(height / 2)];
-    from = pass({ size, inputs: { image: from, far: [width / size[0], height / size[1]] }, code: shrink(first ? toneOf(image) : "c.r") });
+    from = pass(shrink(first ? toneOf(image) : "c.r"), { size, image: from, far: [width / size[0], height / size[1]] }).image;
     [width, height] = size;
     if (max(width, height) <= most) levels.push(from);
   }
@@ -152,11 +158,9 @@ function levelsOf(image: Picture) {
 
 function motionOf(now: readonly Picture[], before: readonly Picture[] | null, { width, height }: Size) {
   const targets = { motionMap: "rg32f" } as const;
-  let found: Picture | null = null;
-  if (before) for (let i = now.length - 1; i >= 0; i--)
-    found = pass({ size: now[i], inputs: { newer: now[i], older: before[i], ...found && { coarse: found } }, code: steps[`${!found} ${!i}`] });
+  const found = before?.reduceRight<Picture | null>((coarse, older, i) => pass(steps[`${!coarse} ${!i}`], { newer: now[i], older, coarse }).image, null);
   if (!found) return compute({ width, height, code: nothing, targets });
-  const calm = pass({ size: found, inputs: { found }, code: agree });
+  const calm = pass(agree, { found }).image;
   return compute({ width, height, code: spread, images: [calm], targets });
 }
 

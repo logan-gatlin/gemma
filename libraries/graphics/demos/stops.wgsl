@@ -1,5 +1,5 @@
 name Stops;
-input image: picture;
+input image: texture;
 input tones: array<color>;
 
 fn draw(at: vec2f) -> vec4f {

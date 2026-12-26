@@ -1,7 +1,7 @@
 name Call;
-input image: picture;
-input two: picture;
-input three: picture;
+input image: texture;
+input two: texture;
+input three: texture;
 
 fn tile(c: vec3f, p: vec2f, low: vec2f, high: vec2f, light: vec4f) -> vec3f { return mix(c, paint(light), edge(box(p, low, high, 18))); }
 fn place(p: vec2f, low: vec2f, high: vec2f) -> vec2f { return ((p - 0.5 * (low + high)) / (high.y - low.y) * size.y) + 0.5 * size; }

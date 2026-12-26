@@ -168,11 +168,11 @@ The window shows the whole picture, as large as it can be, and black around it. 
 ```js
 window: {
   monitor: "monitor",
-  fit: (image, size) => pass({ size, inputs: { image }, code: stretched }),
+  fit: (image, size) => pass(stretched, { image, size }).image,
 },
 ```
 
-`stretched` is a [shader](shaders.md#pass-size-inputs-code) with `return look(image, at);`.
+`stretched` is a [shader](shaders.md#pass-code-inputs) with `return look(image, at);`.
 
 The setting stands in [`view`](settings.md#view), because no value on a cable depends on it.
 

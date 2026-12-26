@@ -1,6 +1,6 @@
 import { node, output, ui, type Tools, type Vector2 } from "@gemma/core";
 import { board, squareRule, view } from "@gemma/graphics/board.ts";
-import { isColumn, pack } from "@gemma/graphics/pass.ts";
+import { isColumn } from "@gemma/graphics/pass.ts";
 import { feed, row } from "@gemma/graphics/program.ts";
 import { judge, page, program, pushed, pushing, reachOf, type Pushing } from "./pushes.ts";
 import { forceShape } from "./shapes.ts";
@@ -59,7 +59,7 @@ export default node({
     const given = feed(made, inputs);
     if (!given) return null;
     return { force: {
-      push: source, numbers: Array.from(pack(given.settings).numbers),
+      push: source, numbers: Array.from(given.numbers),
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },

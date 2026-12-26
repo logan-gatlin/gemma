@@ -17,10 +17,9 @@ const PAINT: &str =
     return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
 } }";
 const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.ts';
-export default { outputs: { image: texture(16, 16) }, execute: () => ({
-    image: pass({ size: [16, 16], code: `fn draw(at: vec2f) -> vec4f {
+export default { outputs: { image: texture(16, 16) }, execute: () => pass(`fn draw(at: vec2f) -> vec4f {
         return select(vec4f(0.5, 0, 0, 0.5), vec4f(0, 0.2159, 1, 1), at.x > 8.0);
-    }` }) }) }";
+    }`, { size: [16, 16] }) }";
 const LAID: &str = "export default { outputs: { image: texture(16, 16) }, execute() {
     const data = new Uint8Array(16 * 16 * 4);
     for (let i = 0; i < 256; i++) data.set(i % 16 < 8 ? [255, 0, 0, 128] : [0, 128, 255, 255], 4 * i);

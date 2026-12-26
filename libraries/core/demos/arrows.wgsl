@@ -1,6 +1,6 @@
 name Arrows;
-input image: picture;
-input motionMap: picture;
+input image: texture;
+input motionMap: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let p = settle(at);

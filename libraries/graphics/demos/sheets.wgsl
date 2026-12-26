@@ -1,8 +1,8 @@
 name Sheets;
-input one: picture;
-input two: picture;
-input three: picture;
-input whole: picture;
+input one: texture;
+input two: texture;
+input three: texture;
+input whole: texture;
 
 fn sheet(c: vec3f, p: vec2f, at: vec2f, scale: f32, image: vec4f, ground: vec3f) -> vec3f {
   let q = p - at;

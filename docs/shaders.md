@@ -69,7 +69,7 @@ These are the types of an input.
 | `vec3f` | three numbers | `= 0, 0, 0` | `offset.x`, `offset.y`, `offset.z` |
 | `vec4f` | four numbers | `= 0, 0, 0, 0` | `.x`, `.y`, `.z`, `.w` |
 | `color` | a color | `= #ff8800` | light, times opacity |
-| `picture` | a picture | | read it with `look` |
+| `texture` | a picture | | read it with `look` |
 | `gray` | a picture | `= 1` | how bright it is, in `look(depth, at).r` |
 | `map` | a picture | `= 1` | its numbers as painted or stored, in `look(depth, at).r` |
 | `array<f32>` | a list of numbers | | `numbers[i]`, `numbersCount` |
@@ -139,8 +139,8 @@ An `output` line makes one more picture. The code puts a value into its name, an
 
 | Type | What the code puts in |
 | --- | --- |
-| `picture` | a color, `vec4f` |
-| `gray` | one number |
+| `texture` | a color, `vec4f` |
+| `f32` | one number |
 | `vec2f` | two numbers |
 
 ## When the code is wrong
@@ -165,7 +165,7 @@ They also take fewer pictures and lists.
 | --- | --- | --- |
 | Shader | 16 | 8 |
 | Deform | 14 | 2 |
-| Surface Shader | 8 | 3 |
+| Surface Shader | 11 | 3 |
 | Force | 12 | 4 |
 
 **Deform** moves the points of a mesh. `place` gets one point and says where it goes.
@@ -216,38 +216,19 @@ A Force can also have a function `meet(p: Particle, other: Particle)`. It gives 
 
 A node of your own can draw with the graphics card too. The function for it is in the package `@gemma/graphics`, which comes with Gemma.
 
-The code is the same as in the node Shader, with a function `draw` for one pixel. Only the `input` lines are missing. The node has its ports already, and it hands their values over in `inputs`. There, `time` and `ink` are names in the shader too.
+The code is the same as in the node Shader, with its `input` and `output` lines.
 
-### pass({ size, inputs, code })
+### pass(code, inputs)
 
-Draws a picture with a shader and gives it back like [`createTexture`](pictures.md#createtexture-size-samples).
+Draws a picture with a shader and gives back `{ image }`, with one more picture for each `output` line.
 
 It is imported from `@gemma/graphics`.
 
-- `size` is `[width, height]`, or a picture. With a picture the new one gets the same size. When it is `null`, the node stops and says "pass needs a size, which is a picture or [width, height]".
-- `inputs` are the values for the shader, each under the name that it has in the code. They can be left out.
 - `code` has a function `fn draw(at: vec2f) -> vec4f`, with `at` from the top left corner.
+- `inputs` has a value for each `input` line, under its name. A color arrives as light.
+- `size` among the inputs is `[width, height]`. Without it the new picture is as large as the first one that comes in.
 
-What a name is in the code follows from the value.
-
-| Value | In the code |
-| --- | --- |
-| a number | `f32` |
-| `true` or `false` | `bool` |
-| a list of 2, 3 or 4 numbers | `vec2f`, `vec3f` or `vec4f` |
-| a picture, or `null` for a clear one | read it with `look` |
-| a list of such short lists | `points[i]`, `pointsCount` |
-| `Float32Array.from(numbers)`, for any other list of numbers | `numbers[i]`, `numbersCount` |
-
-A list can be empty. Then its count is 0.
-
-All [functions of the node Shader](#change-a-picture) are there, and `size` as well. Their names are taken, so an input can't have one of them.
-
-### rgba(color)
-
-Gives a color four numbers, so that a shader can take it.
-
-A color on a cable has three numbers, or four with an opacity. In a shader these would be two different things. `rgba` comes from `@gemma/graphics` as well, and adds an opacity of 1 where there is none. In the code, `toLight(ink)` makes light of such a color.
+A picture can be `null` and is clear then. Any other `null` makes the whole answer `null`.
 
 ## Change a picture in your own node
 

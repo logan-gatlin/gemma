@@ -1,4 +1,4 @@
-import { light, type Fields, type Format, type Kind, type Mesh, type Numbers, type Picture, type Points, type Samples, type Size, type Table } from "@gemma/core";
+import { light, type Fields, type Format, type Kind, type Mesh, type Picture, type Points, type Samples, type Size, type Table } from "@gemma/core";
 import { corner } from "./corner.ts";
 import type { Meshing } from "./mesh-worker.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
@@ -10,7 +10,6 @@ type Raw = Float32Array | Uint32Array;
 export type Data = Raw | Column;
 type Handle = Picture | Inner | Column;
 export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner : Picture };
-export type Settings = Table<number | Numbers>;
 interface Trouble { readonly message: string; readonly passing?: string; readonly come?: () => boolean; by?: string }
 interface Engine {
   readonly card: {
@@ -39,10 +38,10 @@ interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
 const { card, columnOf, lateMesh, createTexture, createPoints }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN] = [0, 1, 2, 3, 4, 5, 6, 7];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 export const most = 32768;
-const signals = new Int32Array(new SharedArrayBuffer(28)), note = new Uint8Array(new SharedArrayBuffer(4096));
+const signals = new Int32Array(new SharedArrayBuffer(32)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
 export { columnOf, createPoints, lateMesh };
@@ -50,7 +49,6 @@ const pictures = new WeakMap<object, Sheet>(), columns = new WeakMap<Raw, Thing>
 let worker: Card | undefined, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle: Slot | undefined, trials: { readonly slot: Slot; readonly work: Work; readonly picture: Sheet }[] = [];
 let batch = empty(), owed = { batch, before: new Set<Sheet>(), now: new Set<Sheet>() };
 
-const kinds: Table<string> = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const isUnseen = (format: string): format is Unseen => format === "depth32f" || format === "rgba8n";
 const isInner = (handle: Picture | Inner): handle is Inner => isUnseen(handle.texture.format);
 export const holdsNumbers = (format: string) => format.endsWith("32f");
@@ -60,36 +58,8 @@ const bytesOf = (handle: Picture) => {
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
 
-export function pack(settings: Settings) {
-  const fields: string[] = [], numbers: number[] = [];
-  for (const [name, value] of Object.entries(settings)) {
-    const slot = typeof value === "number" ? [value] : Array.from(value);
-    if (!kinds[slot.length] || !slot.every(Number.isFinite)) throw TypeError(`Expected one to four finite numbers in ${name}`);
-    numbers.push(...slot, ...Array<number>(4 - slot.length).fill(0));
-    fields.push(`@size(16) ${name}: ${kinds[slot.length]}`);
-  }
-  if (!fields.length) return { fields: "none: vec4f", numbers: new Float32Array(4) };
-  return { fields: fields.join(", "), numbers: Float32Array.from(numbers) };
-}
-
 export const whole = (value: string) => `vec4f(clamp(${value}.rgb, vec3f(-65504), vec3f(65504)), saturate(${value}.a))`;
 
-function program(code: string, fields: string, initialize: string, more: Also, net: string | undefined, format: Stored) {
-  const also = Object.values(more), answers = ["image", ...also.map((_, i) => "also" + i)];
-  return `${code}
-${light.wgsl}
-struct PassSettings { ${fields} }
-@group(0) @binding(0) var<uniform> settings: PassSettings;
-@group(0) @binding(1) var smoothly: sampler;
-${net ?? corner}
-struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
-@fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
-  ${initialize}let passed = draw(at.xy${net ? ", part" : ""});
-  return PassAnswer(${[holdsNumbers(format) ? "passed" : whole("passed"), ...also.map(({ value }) => value)].join(", ")});
-}`;
-}
-
-type Also = Table<{ readonly format: Stored; readonly value: string }>;
 const capacity = () => Math.min(budget.card, (Atomics.load(signals, ROOM) || Infinity) * MB) * 7 / 8;
 const roomy = (bytes: number) => 2 ** Math.ceil(Math.log2(Math.max(256, bytes)));
 
@@ -131,6 +101,7 @@ function opened(signal: number) {
   return Atomics.load(signals, signal);
 }
 export const widest = () => opened(SIDE) || most;
+export const ownTextures = () => opened(OWN) || Infinity;
 
 function resync() {
   const count = Atomics.load(signals, LOST);
@@ -693,21 +664,32 @@ function leveled(colored: string) {
 export const levelsOf = leveled("brightnessOf(c)");
 export const paintedOf = leveled("paintedOf(c)");
 
-interface Shader<A extends string = string> {
-  readonly code: string; readonly settings: Settings; readonly initialize: string; readonly also?: Readonly<Record<A, { readonly format: Stored; readonly value: string }>>;
+export interface PixelShader {
+  readonly code: string; readonly struct: string; readonly initialize: string; readonly also?: Table<{ readonly format: Stored; readonly value: string }>;
   readonly net?: string; readonly format?: Stored;
 }
-export interface Passes<A extends string = string> extends Shader<A>, Size {
-  readonly images: readonly (Picture | null)[]; readonly blocks?: readonly Float32Array[]; readonly lists: readonly Float32Array[]; readonly corners?: number;
-}
-export function shaderOf({ code, settings, initialize, also = {}, net, format = "rgba16f" }: Shader) {
-  const { fields, numbers } = pack(settings);
-  return { code: "diagnostic(off, derivative_uniformity);\n" + program(code, fields, initialize, also, net, format), numbers };
+export function shaderOf({ code, struct, initialize, also = {}, net, format = "rgba16f" }: PixelShader) {
+  const more = Object.values(also), answers = ["image", ...more.map((_, i) => "also" + i)];
+  return `diagnostic(off, derivative_uniformity);
+${code}
+${light.wgsl}
+${struct}
+@group(0) @binding(0) var<uniform> settings: PassSettings;
+@group(0) @binding(1) var smoothly: sampler;
+${net ?? corner}
+struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`).join(", ")} }
+@fragment fn passPixel(@builtin(position) at: vec4f${net ? ", @location(0) part: vec2f" : ""}) -> PassAnswer {
+  ${initialize}let passed = draw(at.xy${net ? ", part" : ""});
+  return PassAnswer(${[holdsNumbers(format) ? "passed" : whole("passed"), ...more.map(({ value }) => value)].join(", ")});
+}`;
 }
 
-export function passes<A extends string = never>({ width, height, images, blocks = [], lists, corners = 3, ...options }: Passes<A>): Readonly<Record<A | "image", Picture>> {
-  const also: Also = options.also ?? {}, formats = Object.fromEntries(Object.entries(also).map(([name, { format }]) => [name, format]));
-  return outputs<Table<Stored>>(width, height, { ...shaderOf(options), corners, blocks, buffers: lists }, images.slice(), [], { image: options.format ?? "rgba16f", ...formats }) as Record<A | "image", Picture>;
+export interface Passes extends Size, Pick<PixelShader, "code" | "also" | "format"> {
+  readonly numbers: Float32Array; readonly images: readonly (Picture | null)[]; readonly lists: readonly Float32Array[]; readonly corners?: number;
+}
+export function passes({ width, height, code, numbers, images, lists, also = {}, format = "rgba16f", corners = 3 }: Passes) {
+  const formats = Object.fromEntries(Object.entries(also).map(([name, { format }]) => [name, format]));
+  return outputs<{ readonly image: Stored; readonly [name: string]: Stored }>(width, height, { code, numbers, corners, buffers: lists }, images.slice(), [], { image: format, ...formats }) as { readonly image: Picture; readonly [name: string]: Picture };
 }
 
 export async function awaited(column: Data) {

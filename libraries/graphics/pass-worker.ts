@@ -1,7 +1,7 @@
 import type { Door, Size, Table } from "@gemma/core";
 import { writeSync } from "node:fs";
 import { corner } from "./corner.ts";
-import { drawMeshes, nearestLevels, type Meshing } from "./mesh-worker.ts";
+import { drawMeshes, nearestLevels, ownTextures, type Meshing } from "./mesh-worker.ts";
 import { put, release, type Place } from "./shared.ts";
 import { spare } from "./spare.ts";
 
@@ -18,7 +18,7 @@ interface Broken { readonly item?: undefined; readonly before?: undefined; reado
 
 export interface Goal { readonly id: number; readonly name: string; readonly format: Stored }
 export interface Row { readonly id: number; readonly name: string; readonly length: number }
-export interface Passing { readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly blocks: readonly Float32Array[]; readonly buffers: readonly Float32Array[] }
+export interface Passing { readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
 export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: ArrayBufferView; readonly tables: readonly number[]; readonly smooth: boolean }
 export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
@@ -26,7 +26,7 @@ export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
 export type Job = Placing & (Painting & (Passing | Working | Meshing) | Filling);
 interface Recipe {
-  readonly code: string; readonly entry?: string; readonly groups?: number; readonly blocks?: readonly unknown[]; readonly buffers?: readonly unknown[]; readonly tables?: readonly unknown[];
+  readonly code: string; readonly entry?: string; readonly groups?: number; readonly buffers?: readonly unknown[]; readonly tables?: readonly unknown[];
   readonly mipmaps?: boolean; readonly smooth?: boolean; readonly inputs: readonly unknown[]; readonly targets: readonly { readonly id: number; readonly format?: Stored }[];
 }
 
@@ -61,14 +61,14 @@ type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
 export type Tools = ReturnType<typeof toolsOf>;
 interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number }
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN] = [0, 1, 2, 3, 4, 5, 6, 7];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
-const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize"] as const;
+const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), clients = new Set<Client>(), free: Item[] = [];
-let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0;
+let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, fits = 0;
 let allocated = 0, passing = 0, until = 0, waits = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
 
 function live() {
@@ -189,6 +189,7 @@ async function open() {
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
     side = opened.limits.maxTextureDimension2D;
+    fits = ownTextures(opened);
     model = adapter.info?.device ?? "";
     opened.lost.then(() => {
       if (device !== opened) return;
@@ -208,7 +209,12 @@ async function open() {
     refusal = "This picture needs WebGPU. " + said(error);
     for (const { note } of clients) write(note, refusal);
   }
+  greet();
+}
+
+function greet() {
   tell(SIDE, side);
+  tell(OWN, fits);
   count();
   tell(KIND, kind);
 }
@@ -382,24 +388,12 @@ const tool = (name: keyof typeof tools, format: GPUTextureFormat) => known(name 
   });
 });
 
-const readings = (code: string): string[] => code.includes("vecNf") ? ["vec2f", "vec3f", "vec4f", "f32"].flatMap(kind => readings(code.replace("vecNf", kind))) : [code];
-
-async function firstGood<T>(codes: readonly string[], make: (code: string) => Promise<T> | T) {
-  let fault;
-  for (const code of codes) try {
-    return await begun(() => make(code));
-  } catch (error) {
-    fault ??= error;
-  }
-  throw fault;
-}
-
 function pipeline(job: Recipe & { readonly entry: string }): Promise<Known<GPUComputePipeline>>;
 function pipeline(job: Recipe): Promise<Known<GPURenderPipeline>>;
-function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [], mipmaps, smooth, inputs, targets }: Recipe) {
+function pipeline({ code, entry, groups, buffers = [], tables = [], mipmaps, smooth, inputs, targets }: Recipe) {
   const key = [entry, buffers.length, groups && tables.length, mipmaps, smooth, inputs.length, ...targets.map(t => t.format ?? "column"), code].join();
   const formats = targets.flatMap(({ format }) => format ? [storage[format]] : []);
-  return known(key, () => firstGood<GPURenderPipeline | GPUComputePipeline>(readings(code), code => {
+  return known<GPURenderPipeline | GPUComputePipeline>(key, () => {
     const device = live(), module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     type Spec = Omit<GPUBindGroupLayoutEntry, "binding" | "visibility">;
@@ -410,7 +404,7 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
       ...lists,
       ...formats.map(format => ({ storageTexture: { format } })),
       ...(mipmaps || smooth ? [{ sampler: {} }] : []), ...pictures,
-    ] : [uniform, { sampler: {} }, ...pictures, ...blocks.map(() => uniform), ...lists];
+    ] : [uniform, { sampler: {} }, ...pictures, ...lists];
     const layout = device.createBindGroupLayout({ entries: bindings.map((spec, binding) => ({
       binding, visibility: entry ? COMPUTE : spec.buffer ? VERTEX | FRAGMENT : FRAGMENT, ...spec,
     })) });
@@ -421,7 +415,7 @@ function pipeline({ code, entry, groups, blocks = [], buffers = [], tables = [],
       vertex: { module, entryPoint: "passCorner" },
       fragment: { module, entryPoint: "passPixel", targets: formats.map(format => ({ format })) },
     });
-  }));
+  });
 }
 
 function bind<P extends GPUPipelineBase>(run: Pick<GPUBindingCommandsMixin, "setBindGroup"> & { setPipeline(program: P): void }, program: P, resources: readonly (GPUBindingResource | null)[]) {
@@ -588,10 +582,9 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
     for (const { thing } of targets) await shrink(batch, thing);
     return targets.map(item => ({ item }));
   }
-  const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists = await laid(false), values = await numbers(batch, job.numbers), blocks = [];
-  for (const data of job.blocks) blocks.push(await numbers(batch, data));
+  const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists = await laid(false), values = await numbers(batch, job.numbers);
   const run = batch.encoder.beginRenderPass({ colorAttachments: targets.flatMap(({ thing }) => painting(face(thing)).colorAttachments) });
-  bind(run, made, [values, smoothly, ...views, ...blocks, ...lists]);
+  bind(run, made, [values, smoothly, ...views, ...lists]);
   run.draw(job.corners);
   run.end();
   for (const { thing } of targets) await shrink(batch, thing);
@@ -913,11 +906,7 @@ function listen(port: Desk) {
     client = { ...data, pictures: new Map(), spills: new Map(), closed: false };
     ({ card } = data);
     clients.add(client);
-    if (kind > 0) {
-      tell(SIDE, side);
-      count();
-      tell(KIND, kind);
-    }
+    if (kind > 0) greet();
     else turn = turn.then(async () => {
       if (!device) await open();
     });

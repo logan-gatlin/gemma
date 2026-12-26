@@ -1,7 +1,7 @@
 name Edges and Light;
-input image: picture, "The picture to look at.";
-output light: gray, "How bright the picture is.";
-output edges: gray, "Where it changes from dark to bright.";
+input image: texture, "The texture to look at.";
+output light: f32, "How bright the texture is.";
+output edges: f32, "Where it changes from dark to bright.";
 
 fn bright(at: vec2f) -> f32 {
   return brightnessOf(look(image, at));

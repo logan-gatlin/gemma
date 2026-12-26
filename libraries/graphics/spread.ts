@@ -1,11 +1,13 @@
 import type { Picture, Vector2 } from "@gemma/core";
 import { widest } from "./pass.ts";
-import { layered } from "./resample.ts";
-import { pass, type Shading } from "./shading.ts";
+import { layered, layers } from "./resample.ts";
+import { pass } from "./shading.ts";
 
 const { abs, atan2, ceil, floor, hypot, max, min, PI, sqrt } = Math;
 const load = "textureLoad(image, clamp(vec2i(at) + vec2i(way), vec2i(0), vec2i(size) - 1), 0)";
-const rim = (best: string) => `fn draw(at: vec2f) -> vec4f {
+const rim = (best: string) => `input image: texture;
+input radius: f32;
+fn draw(at: vec2f) -> vec4f {
   let long = i32(ceil(radius));
   var most = vec4f(0);
   var best = textureLoad(image, vec2i(at), 0);
@@ -22,7 +24,9 @@ const rim = (best: string) => `fn draw(at: vec2f) -> vec4f {
   }
   return best;
 }`;
-const wide = (best: string) => `fn draw(at: vec2f) -> vec4f {
+const wide = (best: string) => `input image: texture;
+input ways: array<vec2f>;
+fn draw(at: vec2f) -> vec4f {
   var best = textureLoad(image, vec2i(at), 0);
   for (var i = 0; i < waysCount; i++) {
     let way = ways[i];
@@ -31,12 +35,18 @@ const wide = (best: string) => `fn draw(at: vec2f) -> vec4f {
   return best;
 }`;
 
-const reach = `fn draw(at: vec2f) -> vec4f {
+const reach = `input image: texture;
+input pad: f32;
+input far: f32;
+fn draw(at: vec2f) -> vec4f {
   let last = vec2i(textureDimensions(image)) - 1;
   let here = vec2i(at) - vec2i(i32(pad), 0);
   return BEST(textureLoad(image, clamp(here, vec2i(0), last), 0), textureLoad(image, clamp(here + vec2i(i32(far), 0), vec2i(0), last), 0));
 }`;
-const rows = (best: string, count: number) => `fn draw(at: vec2f) -> vec4f {
+const rows = (best: string, count: number) => layers(count + 1) + `input ranges: array<vec2f>;
+input square: f32;
+input pad: f32;
+fn draw(at: vec2f) -> vec4f {
   let here = vec2i(at);
   let bottom = i32(textureDimensions(image0).y) - 1;
   let left = i32(pad);
@@ -55,11 +65,11 @@ function disc(image: Picture, radius: number, best: string) {
   const { width, height } = image.texture, square = radius * radius + 2 * plump * radius, pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges: Vector2[] = [];
   const wide = (down: number) => floor(sqrt(square - down * down)), last = floor(Math.log2(2 * wide(0) + 1));
   for (let i = 1; i <= last; i++) {
-    images.push(pass({ size: [width + pad, height], inputs: { image: images[i - 1], pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }, code: reach.replace("BEST", best) }));
+    images.push(pass(reach.replace("BEST", best), { size: [width + pad, height], image: images[i - 1], pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }).image);
     const fits = Array.from({ length: radius + 1 }, (_, down) => down).filter(down => floor(Math.log2(2 * wide(down) + 1)) === i);
     ranges.push(fits.length ? [fits[0], fits[fits.length - 1] + 1] : [0, 0]);
   }
-  return pass({ size: image, inputs: { ...layered(images), ranges, square, pad }, code: rows(best, last) });
+  return pass(rows(best, last), { ...layered(images), ranges, square, pad }).image;
 }
 
 interface Ring { readonly radius: number; readonly ways: readonly Vector2[] }
@@ -95,10 +105,9 @@ export function spread(image: Picture, amount: number) {
     steps.push(ringOf(i).ways);
     radius -= ringOf(i).radius - 0.3 * ringOf(i).slack;
   }
-  const draw = (code: string, inputs: Shading["inputs"]) => { result = pass({ size: image, inputs: { image: result, ...inputs }, code }); };
   const whole = radius < 7 ? 0 : floor(radius - 1);
-  draw(rim(wider ? "max(best, c - past * most)" : "min(best, c + past * most)"), { radius: radius - whole });
+  result = pass(rim(wider ? "max(best, c - past * most)" : "min(best, c + past * most)"), { image, radius: radius - whole }).image;
   if (whole) result = disc(result, whole, best);
-  for (const ways of steps) draw(wide(best), { ways });
+  for (const ways of steps) result = pass(wide(best), { image: result, ways }).image;
   return result;
 }

@@ -1,5 +1,5 @@
 name Cinema;
-input image: picture;
+input image: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let p = settle(at);

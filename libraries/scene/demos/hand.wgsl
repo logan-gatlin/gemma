@@ -1,5 +1,5 @@
 name Hand;
-input image: picture;
+input image: texture;
 input position: vec2f;
 
 fn draw(at: vec2f) -> vec4f {

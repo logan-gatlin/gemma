@@ -5,7 +5,7 @@ import { bumping } from "./bumps.ts";
 import { lining } from "./line-code.ts";
 import { real, row, threeOf } from "./on-card.ts";
 import { finest, marks } from "./things.ts";
-import type { Program } from "@gemma/graphics/program.ts";
+import { structOf, type Program } from "@gemma/graphics/program.ts";
 
 const ranks = [0, 1, 2, 3], tiny = 3, bumpy = marks.fine + marks.relief, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
@@ -224,9 +224,9 @@ struct GemmaPickLine { @location(0) depth: vec4f, @location(1) which: vec4f, @bu
   return GemmaPickLine(told.depth, told.which, z);
 }`;
 
-export const shading = ({ code, initialize }: Pick<Program, "code" | "initialize">, fields: string) => `diagnostic(off, derivative_uniformity);
+export const shading = ({ code, initialize, fields }: Program) => `diagnostic(off, derivative_uniformity);
 ${code}
-struct GemmaSettings { ${fields} }
+${structOf("GemmaSettings", fields)}
 @group(2) @binding(0) var<uniform> settings: GemmaSettings;
 ${light.wgsl}
 ${placing("0.0", finest)}
@@ -290,7 +290,7 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
     for (var k = 0u; k < 4u; k++) { sum += gemmaLit(t, f.core + f.radius * f.ways[k], f.ways[k], f.ways[k], f.toEye, color, f.at, ${stages.again}u); }
     lit = mix(lit, sum / 4.0, f.small);
   }
-  let rgb = shade(Surface(color, lit, f.normal, f.toEye, gemmaFacing(f.normal, f.toEye), f.position + gemmaView.eye, f.depth, f.uv, f.at, f.face, u32(t.id)));
+  let rgb = shade(Surface(lit, color, f.normal, f.toEye, gemmaFacing(f.normal, f.toEye), f.position + gemmaView.eye, f.depth, f.uv, f.at, f.face, u32(t.id)));
   return clamp(rgb, vec3f(-65504), vec3f(65504));
 }
 @fragment fn gemmaPaint(p: GemmaPoint, @builtin(front_facing) front: bool) -> @location(0) vec4f {

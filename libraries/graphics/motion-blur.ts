@@ -6,7 +6,7 @@ import { stream } from "./stream.ts";
 import { pushOf, reachOf } from "./warp.ts";
 
 const { atan2, cos, hypot, sin } = Math, full = 100, { plus, times } = vectors;
-const line = smearer("fn moved(at: vec2f, t: f32) -> vec2f { return at + t * motion; }\n");
+const line = smearer("input motion: vec2f;\nfn moved(at: vec2f, t: f32) -> vec2f { return at + t * motion; }\n");
 const tipOf = ([x, y]: Vector2, image: Picture): Vector2 => {
   const length = hypot(x, y), long = lever.armOf(length, image), way: Vector2 = length ? [x / length, -y / length] : [1, 0];
   return times(way, long);

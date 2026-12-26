@@ -1,14 +1,14 @@
 import { memo, vectors, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
 import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
 import { cornering } from "./corners.ts";
-import { program, shaded } from "./shades.ts";
+import { program } from "./shades.ts";
 import { isAmbient, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { seenIn } from "./seen.ts";
 import { hazeOf } from "./sky.ts";
 import { arrange, lit, paintsOf, type Arranged, type Objects, type Part } from "./things.ts";
 import { depthMatrix, scaleAt, type Camera } from "./view.ts";
-import { gather, measuring } from "./wgsl.ts";
+import { gather, measuring, shading } from "./wgsl.ts";
 import { geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { originOf } from "./moved.ts";
 
@@ -82,7 +82,7 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
     })),
-    codes: codes.map(code => shaded(program(code))),
+    codes: codes.map(code => shading(program(code))),
     own: shaders.map(({ numbers, images, lists }) =>
       ({ numbers: Float32Array.from(numbers), images: images.map(({ picture }) => placed(picture)), lists: lists.map(({ numbers }) => stored(numbers)) })),
   });

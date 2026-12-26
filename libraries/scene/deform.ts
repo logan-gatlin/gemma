@@ -1,6 +1,6 @@
-import { input, light, memo, node, output, plural, ui, type Mesh, type Picture } from "@gemma/core";
-import { columnOf, computeColumns, pack, type Data, type Settings } from "@gemma/graphics/pass.ts";
-import { feed, language, row, startsOf, type Program } from "@gemma/graphics/program.ts";
+import { input, light, memo, node, output, plural, ui, type Mesh } from "@gemma/core";
+import { columnOf, computeColumns } from "@gemma/graphics/pass.ts";
+import { feed, language, row, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
 import { geometry } from "./shapes.ts";
@@ -11,21 +11,20 @@ fn place(v: Vertex) -> vec3f {
   return v.position + push;
 }`;
 const { program, judge, page } = language({
-  taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { pictures: 14, lists: 2 },
+  taken: ["mesh", "smoothly", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
 struct Vertex { position: vec3f, normal: vec3f, out: vec3f, uv: vec2f, face: u32 }`,
   words: [["v.position", "A point of the mesh"], ["v.normal", "The way out of the surface"], ["v.out", "One way for all faces that meet there, so that they stay together"],
-    ["v.uv", "Its place on a picture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a picture there"]],
+    ["v.uv", "Its place on a texture, 0 to 1"], ["v.face", "The number of its face"], ["look(image, v.uv)", "The color of a texture there"]],
 });
-const settingsOf = (settings: Settings, count: number) => pack({ ...settings, gemmaCount: count });
 const wants = memo(({ body }: Program) => ({ grain: /\.\s*(uv|face)\b/.test(body), out: /\.\s*out\b/.test(body) }));
 const moving = memo((made: Program) => {
   const { grain, out } = wants(made), names = ["Position", "Normal", ...grain ? ["Grain"] : [], ...out ? ["Out"] : []];
-  const first = 2 + made.pictures.length + made.arrays.length, triple = (name: string) => threeOf(`gemma${name}`, "a");
+  const first = 2 + made.textures.length + made.arrays.length, triple = (name: string) => threeOf(`gemma${name}`, "a");
   return `${made.code}
 ${light.wgsl}
-struct GemmaSettings { ${settingsOf(startsOf(made).settings, 1).fields} }
+${structOf("GemmaSettings", ["gemmaCount: f32", ...made.fields])}
 @group(0) @binding(0) var<uniform> settings: GemmaSettings;
 @group(0) @binding(1) var smoothly: sampler;
 ${names.map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}
@@ -67,10 +66,10 @@ fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
 }`;
 });
 
-function deform(mesh: Mesh, made: Program, { settings, images, lists }: { readonly settings: Settings; readonly images: readonly (Picture | null)[]; readonly lists: readonly Data[] }) {
+function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullable<ReturnType<typeof feed>>) {
   const count = mesh.vertices, { grain, out } = wants(made);
   return computeColumns({
-    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: settingsOf(settings, count).numbers, images, smooth: true,
+    code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: Float32Array.of(count, 0, 0, 0, ...numbers), images, smooth: true,
     tables: [...lists, columnOf(mesh, "position"), columnOf(mesh, "normal"), ...grain ? [grainOf(originOf(mesh))] : [], ...out ? [outOf(mesh)] : []],
     columns: { position: 3 * count, normal: 3 * count },
   });

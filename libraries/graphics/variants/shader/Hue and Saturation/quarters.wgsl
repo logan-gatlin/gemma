@@ -1,8 +1,8 @@
 name Quarters;
-input one: picture;
-input two: picture;
-input three: picture;
-input four: picture;
+input one: texture;
+input two: texture;
+input three: texture;
+input four: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let part = 2 * at / size;

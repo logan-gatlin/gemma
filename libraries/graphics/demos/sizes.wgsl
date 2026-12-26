@@ -1,7 +1,7 @@
 name Sizes;
-input wide: picture;
-input tall: picture;
-input small: picture;
+input wide: texture;
+input tall: texture;
+input small: texture;
 
 fn put(c: vec3f, p: vec2f, middle: vec2f, own: vec2f, light: vec4f) -> vec3f {
   return mix(over(c, white, box(p, middle - 0.5 * own - 10, middle + 0.5 * own + 10, 6)), paint(light), edge(box(p, middle - 0.5 * own, middle + 0.5 * own, 0)));

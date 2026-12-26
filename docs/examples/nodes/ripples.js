@@ -1,11 +1,13 @@
 import { color, input, instruments, now, number, output, texture, ui } from "@gemma/core";
-import { pass, rgba } from "@gemma/graphics";
+import { pass } from "@gemma/graphics";
 
 const code = `
+input time: f32;
+input ink: color;
 fn draw(at: vec2f) -> vec4f {
   let far = length(fromMiddle(at));
   let wave = 0.5 + 0.5 * cos(far / 20.0 - time * 6.0);
-  return vec4f(toLight(ink).rgb * wave, 1.0);
+  return vec4f(ink.rgb * wave, 1.0);
 }`;
 
 export default {
@@ -18,9 +20,8 @@ export default {
   },
   outputs: { image: output(texture(), "The rings.") },
   execute({ inputs: { speed, ink } }) {
-    if (speed === null || !ink) return null;
-    const time = now() * speed;
-    return { image: pass({ size: [640, 400], inputs: { time, ink: rgba(ink) }, code }) };
+    if (speed === null) return null;
+    return pass(code, { size: [640, 400], time: now() * speed, ink });
   },
   display(context) {
     const panel = instruments.picturePanel(context.outputs.image);

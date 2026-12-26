@@ -4,7 +4,9 @@ import { toneOf } from "./pass.ts";
 import { channels, laid } from "./pixels.ts";
 import { pass } from "./shading.ts";
 
-const code = (level: string, invert: boolean) => `${laid}
+const code = (level: string, invert: boolean) => `input image: texture;
+input mask: texture;
+${laid}
 fn draw(at: vec2f) -> vec4f {
   let c = laid(mask, at);
   let level = saturate(${level});
@@ -31,7 +33,7 @@ export default node({
     if (image === null || !connected.includes("mask")) return { image };
     if (mask === null || invert === null) return null;
     const level = toneOf(mask, channel === "Alpha" ? "c.a" : undefined);
-    return { image: pass({ size: image, inputs: { image, mask }, code: code(level, invert) }) };
+    return pass(code(level, invert), { image, mask });
   },
   display(context) {
     const { image, mask } = context.ports, invert = instruments.sample(context, "invert") ?? false;

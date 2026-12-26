@@ -4,7 +4,10 @@ import { heads, polar } from "./ring.ts";
 import { smearer } from "./smear.ts";
 
 const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
-const swirl = smearer(`fn moved(at: vec2f, t: f32) -> vec2f {
+const swirl = smearer(`input center: vec2f;
+input spin: f32;
+input zoom: f32;
+fn moved(at: vec2f, t: f32) -> vec2f {
   let angle = t * spin;
   let p = (at - center) * exp(t * zoom);
   return center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));

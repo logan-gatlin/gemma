@@ -3,7 +3,11 @@ import { clip, pin } from "./board.ts";
 import { copies, layered, scaled } from "./resample.ts";
 import { pass } from "./shading.ts";
 
-const code = (count: number) => scaled("Clear", count) + `fn draw(at: vec2f) -> vec4f {
+const code = (count: number) => scaled("Clear", count) + `input across: vec3f;
+input down: vec3f;
+input depth: vec3f;
+input edges: array<vec3f>;
+fn draw(at: vec2f) -> vec4f {
   let p = vec3f(at - 0.5 * size, 1);
   var cover = 1.0;
   for (var i = 0; i < 4; i++) { cover *= saturate(dot(edges[i], p) + 0.5); }
@@ -42,7 +46,7 @@ function through([a, b, c, d]: Points): readonly Vector3[] {
 
 function pinned(image: Picture, points: Points) {
   const { width, height } = image.texture, way = sideOf(points);
-  if (!way) return pass({ size: image, code: "fn draw(at: vec2f) -> vec4f { return vec4f(0); }" });
+  if (!way) return pass("fn draw(at: vec2f) -> vec4f { return vec4f(0); }", { size: [width, height] }).image;
   const corners = points.map(([x, y]): Vector2 => [x, -y]), [across, down, depth] = through(corners);
   const edges = corners.map((p, i) => {
     const q = corners[(i + 1) % 4], length = way * hypot(q[0] - p[0], q[1] - p[1]), [x, y] = [(q[1] - p[1]) / length, (p[0] - q[0]) / length];
@@ -53,7 +57,7 @@ function pinned(image: Picture, points: Points) {
     return max(hypot(across[0] - u * depth[0], across[1] - u * depth[1]) * width, hypot(down[0] - v * depth[0], down[1] - v * depth[1]) * height) / w;
   }));
   const images = copies(image, steepest);
-  return pass({ size: image, inputs: { ...layered(images), across, down, depth, edges }, code: code(images.length) });
+  return pass(code(images.length), { ...layered(images), across, down, depth, edges }).image;
 }
 
 const face = { width: 266, height: 182 }, near = 26, frameOf = ({ texture }: Picture) => gp.fit(texture, face, 26);

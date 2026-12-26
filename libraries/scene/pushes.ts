@@ -1,6 +1,6 @@
 import { light, memo, type Bounds, type Numbers } from "@gemma/core";
-import { computeColumns, pack, type Data, type Settings } from "@gemma/graphics/pass.ts";
-import { language, startsOf, type Entry, type Program } from "@gemma/graphics/program.ts";
+import { computeColumns, type Data } from "@gemma/graphics/pass.ts";
+import { language, structOf, type Entry, type Program } from "@gemma/graphics/program.ts";
 import { lookup, sorted, visiting } from "./near.ts";
 import { bindings, each, group, look, real, settings, threeOf } from "./on-card.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -15,30 +15,29 @@ const says = (body: string, name: string) => new RegExp(`^.*\\bfn\\s+${name}\\s*
 function lacks(body: string, inputs: readonly Entry[]) {
   const meeting = says(body, "meet"), lists = inputs.filter(({ type }) => type.startsWith("array")).length;
   const text = !meeting ? null : !inputs.some(({ name, type }) => name === "reach" && type === "f32") ? "meet needs this line at the top: input reach: f32 = 50;"
-    : lists > 3 ? "A program with meet can take at most 3 lists." : null;
+    : lists > 3 ? "A shader with meet can take at most 3 lists." : null;
   return meeting && text ? { text, line: meeting[0], place: [body.slice(0, meeting.index).split("\n").length, 1 + meeting[0].search(/\S/)] as const } : null;
 }
 
 export const { program, judge, page } = language({
-  lacks, taken: ["smoothly", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { pictures: 12, lists: 4 },
+  lacks, taken: ["smoothly", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { textures: 12, lists: 4 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
 struct Particle { position: vec3f, velocity: vec3f, age: f32 }`,
   words: [["p.position", "Where the particle is"], ["p.velocity", "Its way in one second"], ["p.age", "0 at its start, 1 at its end"],
-    ["fn meet(p: Particle, other: Particle)", "The push from each particle nearer than reach. Their average counts"], ["look(image, uv)", "The color of a picture there"]],
+    ["fn meet(p: Particle, other: Particle)", "The push from each particle nearer than reach. Their average counts"], ["look(image, uv)", "The color of a texture there"]],
 });
 
-const settingsOf = (settings: Settings) => pack({ gemmaCount: 1, gemmaStep: 1, gemmaCells: 1, ...settings });
 const meets = memo(({ body }: Program) => !!says(body, "meet"));
 export const reachOf = (made: Program, numbers: Numbers) => meets(made) ? numbers[4 * made.settings.findIndex(({ name }) => name === "reach")] : null;
 const particle = (at: string, i: string) => `Particle(${at}, ${threeOf("gemmaMotion", `${wide}u * ${i}`)}, gemmaMotion[${wide}u * ${i} + 3u])`;
 const meeting = `      let gemmaOne = meet(me, ${particle("row.xyz", "j")});
       if (gemmaReal(gemmaOne)) { gemmaMet += f32(stride) * vec4f(gemmaOne, 1); }`;
 export const pushing = memo((made: Program) => {
-  const first = 2 + made.pictures.length + made.arrays.length, met = meets(made), last = first + (met ? 4 : 3);
+  const first = 2 + made.textures.length + made.arrays.length, met = meets(made), last = first + (met ? 4 : 3);
   return `${made.code}
 ${light.wgsl}
-struct GemmaSettings { ${settingsOf(startsOf(made).settings).fields} }
+${structOf("GemmaSettings", ["gemmaCount: f32", "gemmaStep: f32", "gemmaCells: f32", ...made.fields])}
 @group(0) @binding(0) var<uniform> settings: GemmaSettings;
 @group(0) @binding(1) var smoothly: sampler;
 ${["Motion", "Sum", ...met ? [] : ["Position"]].map((name, i) => `@group(0) @binding(${first + i}) var<storage, read> gemma${name}: array<f32>;`).join("\n")}

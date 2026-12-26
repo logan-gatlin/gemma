@@ -13,7 +13,10 @@ const blends = {
   "Color Burn": painted("burn"), "Color Dodge": painted("dodge"), "Hard Light": painted("hardLight"), Luminosity: painted("luminosity"),
 };
 const modes = keysOf(blends);
-const code = (mode: keyof typeof blends) => `${laid}
+const code = (mode: keyof typeof blends) => `input background: texture;
+input foreground: texture;
+input opacity: f32;
+${laid}
 fn overlay(f: vec3f, b: vec3f) -> vec3f {
   let below = displayRGB(b);
   return linearRGB(below + (2 * displayRGB(f) - 1) * max(min(below, 1 - below), vec3f(0)));
@@ -83,7 +86,7 @@ export default node({
   execute({ inputs: { foreground, background, opacity }, config: { mode } }) {
     if (foreground === null) return { image: background };
     if (opacity === null) return null;
-    return { image: pass({ size: background ?? foreground, inputs: { foreground, background, opacity: clamp(opacity) }, code: code(mode) }) };
+    return pass(code(mode), { foreground, background, opacity: clamp(opacity) });
   },
   display(context) {
     const { foreground, background } = context.ports;

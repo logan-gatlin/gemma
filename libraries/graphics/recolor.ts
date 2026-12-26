@@ -4,7 +4,8 @@ import { toneOf } from "./pass.ts";
 import { pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
 
-const code = (level: string, count: number) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
+const code = (level: string, count: number) => ramped(count) + `input image: texture;
+fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return c.a * ink(ramp(${level}, 0.0));
 }`;
@@ -39,8 +40,7 @@ export default node({
     const { inputs, names, config } = context, { image, place } = inputs, shade = shaded(inputs.color, names.color, config.stops);
     if (!shade) return null;
     const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(context) ? [r, g, b, a] : [r, g, b];
-    return { color: place === null ? null : picked, image: image && pass({ size: image, inputs: { image, colors: inked(shade.colors), stops: Float32Array.from(shade.stops) },
-      code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
+    return { color: place === null ? null : picked, image: image && pass(code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length), { image, ...inked(shade.colors, shade.stops) }).image };
   },
   actions: {
     pick: ({ start, dx, moved }) => ({ place: moved(clamp(start.place ?? 0), dx, 1 / room.w, { min: 0, max: 1 }) }),

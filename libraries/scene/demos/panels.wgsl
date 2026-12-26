@@ -1,7 +1,7 @@
 name Panels;
-input one: picture;
-input two: picture;
-input three: picture;
+input one: texture;
+input two: texture;
+input three: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let third = size.x / 3;

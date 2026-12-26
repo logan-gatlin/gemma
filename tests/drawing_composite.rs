@@ -10,8 +10,9 @@ const CUT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { image: texture(), mask: texture() }, outputs: { image: texture() },
-        execute: ({ inputs: { image, mask } }) => ({ image: pass({ size: image, inputs: { image, mask }, code: `fn draw(at: vec2f) -> vec4f {
-            return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }` }) }),
+        execute: ({ inputs }) => pass(`input image: texture;
+            input mask: texture;
+            fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * select(0, textureLoad(mask, vec2i(0), 0).a, i32(at.x) == 1); }`, inputs),
     };";
 const WAIT: &str = "export default {
     delay: 'delay', inputs: { value: texture(), delay: input(number(), 0.001) }, outputs: { value: texture() },

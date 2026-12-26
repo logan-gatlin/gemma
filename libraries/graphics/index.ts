@@ -3,7 +3,6 @@ export { polyline, through, line, rectangle, ellipse, polygon, together } from "
 export { measure } from "./measure.ts";
 export { dash, outline } from "./stroke.ts";
 export { drawing, layersOf, transformed, bounds, markup } from "./drawing.ts";
-export { rgba } from "./stops.ts";
 export { pass } from "./shading.ts";
 export { picture } from "./picture.ts";
 export { font } from "./font.ts";

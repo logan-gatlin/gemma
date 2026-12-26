@@ -9,7 +9,11 @@ const kernels = `fn cubic(at: f32) -> f32 {
 }
 fn tent(at: f32) -> f32 { return max(0.0, 1.0 - abs(at)); }
 `;
-const code = `fn draw(at: vec2f) -> vec4f {
+const code = `input image: texture;
+input way: vec2f;
+input start: f32;
+input long: f32;
+fn draw(at: vec2f) -> vec4f {
   let away = dot(at, way) - start;
   if (away < 0.0 || away >= long) { return vec4f(0); }
   let whole = i32(dot(vec2f(textureDimensions(image)), way));
@@ -38,8 +42,8 @@ const code = `fn draw(at: vec2f) -> vec4f {
 
 export function resample(image: Picture, [width, height]: Numbers, { start = [0, 0], length = [width, height], filter = "cubic" }: { readonly start?: Numbers; readonly length?: Numbers; readonly filter?: "cubic" | "tent" } = {}): Picture {
   const shader = `${kernels}fn weigh(at: f32) -> f32 { return ${filter}(at); }\n${code}`;
-  const wide = pass({ size: [width, image.texture.height], inputs: { image, way: [1, 0], start: start[0], long: length[0] }, code: shader });
-  return pass({ size: [width, height], inputs: { image: wide, way: [0, 1], start: start[1], long: length[1] }, code: shader });
+  const wide = pass(shader, { size: [width, image.texture.height], image, way: [1, 0], start: start[0], long: length[0] }).image;
+  return pass(shader, { size: [width, height], image: wide, way: [0, 1], start: start[1], long: length[1] }).image;
 }
 
 const held = "return clamp(i, vec2i(0), size - 1);";
@@ -51,6 +55,7 @@ const folds = {
 export type Edges = keyof typeof folds;
 export const edgeKinds = keysOf(folds);
 export const layered = (images: readonly Picture[]) => Object.fromEntries(images.map((image, i) => ["image" + i, image]));
+export const layers = (count: number) => Array.from({ length: count }, (_, i) => `input image${i}: texture;\n`).join("");
 export const taps = (edges: Edges, names: readonly string[] = ["image"]) => `${kernels}fn fold(i: vec2i, size: vec2i) -> vec2i { ${folds[edges]} }
 fn weigh(away: f32, reach: f32) -> f32 { return mix(cubic(away), 0.5 * tent(0.5 * away), reach - 1.0); }
 ${names.map(tapsOf).join("")}`;
@@ -85,7 +90,7 @@ const tapsOf = (name: string, i: number) => `fn taps${i || ""}(place: vec2f, rea
 }
 `;
 
-export const scaled = (edges: Edges, count: number) => taps(edges, Array.from({ length: count }, (_, i) => "image" + i)) + `fn scaled(part: vec2f, slopes: vec2f) -> vec4f {
+export const scaled = (edges: Edges, count: number) => layers(count) + taps(edges, Array.from({ length: count }, (_, i) => "image" + i)) + `fn scaled(part: vec2f, slopes: vec2f) -> vec4f {
   let steps = slopes * vec2f(textureDimensions(image0));
   switch clamp(i32(ceil(log2(max(max(steps.x, steps.y), 1e-9)))) - 1, 0, ${count - 1}) {
 ${Array.from({ length: count }, (_, i) => `    ${i === count - 1 ? "default" : `case ${i}`}: {

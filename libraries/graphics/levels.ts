@@ -3,12 +3,17 @@ import { holdsNumbers, toneOf } from "./pass.ts";
 import { pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.ts";
 
-const code = `fn draw(at: vec2f) -> vec4f {
+const lines = `input image: texture;
+input black: f32;
+input span: f32;
+input gamma: f32;
+`;
+const code = lines + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   let part = clamp((displayRGB(c.rgb / max(c.a, 1e-5)) - black) / span, vec3f(0), vec3f(100));
   return vec4f(linearRGB(pow(part, vec3f(1.0 / gamma))) * c.a, c.a);
 }`;
-const counted = (level: string) => `fn draw(at: vec2f) -> vec4f {
+const counted = (level: string) => lines + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return vec4f(pow(saturate((${level} - black) / span), 1.0 / gamma));
 }`;
@@ -41,8 +46,8 @@ export default node({
   outputs: { image: output(texture(), "The changed picture.") },
   execute({ inputs }) {
     if (!filled(inputs)) return null;
-    const { image, black, gamma, white } = inputs, given = { size: image, inputs: { image, black, span: spanOf(black, white), gamma: curved(gamma) } };
-    return { image: holdsNumbers(image.texture.format) ? shaded({ ...given, code: counted(toneOf(image)), format: "r32f" }).image : pass({ ...given, code }) };
+    const { image, black, gamma, white } = inputs, given = { image, black, span: spanOf(black, white), gamma: curved(gamma) };
+    return holdsNumbers(image.texture.format) ? shaded(counted(toneOf(image)), given, { format: "r32f" }) : pass(code, given);
   },
   actions: {
     slide({ connected, start: values, data: { low, high }, from, dx, moved }) {

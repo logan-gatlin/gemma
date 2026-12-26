@@ -16,41 +16,50 @@ const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         config: { color: [0, 0, 0, 1], size: [4, 2] }, outputs: { image: texture() },
-        execute: ({ config: { color, size } }) => color && ({ image: pass({ size, inputs: { color }, code: 'fn draw(at: vec2f) -> vec4f { return color; }' }) }),
+        execute: ({ config }) => pass(`input color: vec4f;\nfn draw(at: vec2f) -> vec4f { return color; }`, config),
     };";
 const SUM: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         inputs: { a: texture(), b: texture() }, outputs: { image: texture() },
-        execute({ inputs: { a, b } }) {
-            return { image: pass({ size: a ?? b, inputs: { a, b }, code: `fn draw(at: vec2f) -> vec4f {
-                return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }` }) };
-        },
+        execute: ({ inputs }) => pass(`input a: texture;
+            input b: texture;
+            fn draw(at: vec2f) -> vec4f { return textureLoad(a, vec2i(at), 0) + textureLoad(b, vec2i(at), 0); }`, inputs),
     };";
 const SCALE: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         config: { factor: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute({ config: { factor }, inputs: { image } }) {
-            return { image: pass({ size: image, inputs: { image, factor }, code: `fn draw(at: vec2f) -> vec4f {
-                let c = look(image, at);
-                return vec4f(c.rgb * factor, c.a); }` }) };
-        },
+        execute: ({ config, inputs }) => pass(`input image: texture;
+            input factor: f32;
+            fn draw(at: vec2f) -> vec4f { return vec4f(look(image, at).rgb * factor, look(image, at).a); }`, { ...inputs, ...config }),
     };";
 const KINDS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    const code = `fn draw(at: vec2f) -> vec4f {
-        let seen = array(factor, select(0.0, 1.0, on), way.y, row[rowCount - 1], spots[1].z, look(none, at).a, fromMiddle(at).x, look(white, at).a,
-            empty[0].z + f32(emptyCount), dot(bare[0], at) + f32(bareCount));
-        return vec4f(seen[i32(at.x)], 0, 0, 1); }`;
+    const code = `input white: texture;
+        input none: texture;
+        input factor: f32;
+        input turns: i32;
+        input on: bool;
+        input way: vec2f;
+        input ink: color;
+        input row: array<f32>;
+        input spots: array<vec3f>;
+        input empty: array<vec2f>;
+        output more: texture;
+        fn draw(at: vec2f) -> vec4f {
+            let seen = array(factor, f32(turns / 2), select(0.0, 1.0, on), way.y, ink.g, row[rowCount - 1], spots[1].z, f32(emptyCount), look(none, at).a, look(white, at).a);
+            more = vec4f(0.5, 0, 0, 1);
+            return vec4f(seen[i32(at.x)], 0, 0, 1);
+        }`;
     export default {
         outputs: { seen: array(number()), faults: array(string()) },
         execute() {
-            const white = createTexture({ width: 1, height: 1 }, new Uint8Array(4).fill(255));
-            const inputs = { factor: 3, on: true, way: [4, 5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], none: null, white, empty: [], bare: [] };
-            const seen = [...readBuffer(pass({ size: [10, 1], inputs, code }), 'rgba16f')].filter((_, i) => i % 4 === 0);
-            const faults = [{ inputs: { size: 1 } }, { inputs: { row: [1, 2, 3, 4, 5, 6, 7] } }, { width: 8 }, { size: null }].map(odd => {
-                try { pass({ size: [8, 1], code, ...odd }); } catch ({ message }) { return message; }
+            const white = createTexture({ width: 10, height: 1 }, new Uint8Array(40).fill(255)), read = image => [...readBuffer(image, 'rgba16f')].filter((_, i) => i % 4 === 0);
+            const inputs = { factor: 3, turns: 5, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: null, white };
+            const { image, more } = pass(code, inputs), seen = [...read(image), read(more)[0]];
+            const faults = [{ factor: undefined }, { way: [1, 2, 3] }, { spots: [[1, 2]] }, { white: 1 }, { size: 8 }, { on: null }].map(odd => {
+                try { return String(pass(code, { ...inputs, ...odd })); } catch ({ message }) { return message; }
             });
             return { seen, faults };
         },
@@ -87,8 +96,9 @@ const TRAIL: &str = "
     export default {
         remembers: true, everyTick: true, outputs: { image: texture(), taken: number() },
         execute({ previous }) {
-            const image = pass({ size: [256, 256], inputs: { image: previous?.outputs.image ?? null },
-                code: `fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }` });
+            const { image } = pass(`input image: texture;
+                fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) + vec4f(1.0 / 255.0, 0.0, 0.0, 1.0); }`,
+                { size: [256, 256], image: previous?.outputs.image ?? null });
             return { image, taken: Math.max(budget.taken, previous?.outputs.taken ?? 0) };
         },
     };";
@@ -126,7 +136,7 @@ const CROWD: &str = "
     };";
 const VIEW: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
-    const swapped = image => pass({ size: image, inputs: { image }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }' });
+    const swapped = image => pass(`input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).bgra; }`, { image }).image;
     const text = image => image ? glance(image)?.data.slice(0, 4).join() : 'nothing';
     export default {
         config: { swaps: false }, inputs: { image: texture() }, outputs: { image: texture() },
@@ -165,10 +175,10 @@ const TURNS: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     import { budget } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 40 * 1024 * 1024;
-    const code = 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }';
+    const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }`;
     export default {
         config: { times: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
-        execute: ({ config: { times }, inputs }) => ({ image: Array(times).fill().reduce(image => pass({ size: image, inputs: { image }, code }), inputs.image) }),
+        execute: ({ config: { times }, inputs }) => ({ image: Array(times).fill().reduce(image => pass(code, { image }).image, inputs.image) }),
         display: ({ outputs: { image } }) => [ui.field(gp.text(image && (mediaError(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
     };";
 const AGAIN: &str = "
@@ -181,7 +191,7 @@ const AGAIN: &str = "
         execute() {
             const photo = createTexture({ width: 1024, height: 1024 }, new Uint8Array(4 << 20).fill(255)), told = [];
             for (const places of [1, 9]) {
-                const image = pass({ size: [8, 8], inputs: { photo, places }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2i(at), 0) + places * 0.0; }' });
+                const { image } = pass(`input photo: texture;\ninput places: f32;\nfn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2i(at), 0) + places * 0.0; }`, { size: [8, 8], photo, places });
                 const ticket = pictureOf(image).glance(8, 8, true);
                 writeFileSync('DIR/places', String(places));
                 try { told.push(ticket.take(true).data[0]); } catch ({ passing }) { told.push(passing); }
@@ -216,7 +226,7 @@ const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
     export default {
         outputs: { image: texture() },
-        execute: () => ({ image: pass({ size: [4, 2], code: 'fn draw(at: vec2f) -> vec4f { return torn; }' }) }),
+        execute: () => pass('fn draw(at: vec2f) -> vec4f { return torn; }', { size: [4, 2] }),
     };";
 const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
@@ -392,7 +402,7 @@ async fn a_pass_reads_an_empty_picture_as_transparent_and_a_fault_names_its_plac
     drop(plan);
     let nodes = graph(json!([{"id": "shader", "kind": "shader"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
-    let code = "input image: picture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
+    let code = "input image: texture;\ninput gain: f32 = 1;\n\nfn draw(at: vec2f) -> vec4f {\n  let ü = gain; return look(image, at) * ü;\n}";
     let level = code.replace("picture", "map = 0.5");
     for code in [code, &level] {
         assert_eq!(verdict(&mut live, code), Verdict::Sound(true));
@@ -428,12 +438,17 @@ async fn a_pass_takes_every_input_by_its_name_and_says_what_it_cannot_take() {
     let nodes = graph(json!([{"id": "kinds", "kind": "kinds"}]), &[]);
     let values = engine.compile(&nodes).unwrap().run().unwrap();
     let results = &values["kinds"];
-    assert_eq!(results["seen"], json!([3, 1, 5, 7, 6, 0, 1.5, 1, 0, 0]));
+    assert_eq!(
+        results["seen"],
+        json!([3, 2, 1, 5, 0.5, 7, 6, 0, 0, 1, 0.5])
+    );
     let wanted = [
-        "The name size is taken. Choose another one",
-        "row holds 7 numbers. A vector has 2 to 4 of them, and a list goes in as Float32Array.from(row)",
-        "pass takes size, inputs and code, but not width",
-        "pass needs a size, which is a picture or [width, height]",
+        "factor has to be a number",
+        "way has to be a vector with 2 numbers",
+        "spots has to be a list of vectors with 3 numbers",
+        "white has to be a texture",
+        "size has to be [width, height]",
+        "null",
     ];
     assert_eq!(results["faults"], json!(wanted));
 }
@@ -905,7 +920,7 @@ async fn a_project_gets_its_cover_from_a_picture_that_never_rests() {
         import { pass } from 'ROOT/libraries/graphics/index.ts';
         export default {
             everyTick: true, outputs: { image: texture() },
-            execute: ({ tick }) => ({ image: pass({ size: [64, 64], inputs: { tick }, code: 'fn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }' }) }),
+            execute: ({ tick }) => pass(`input tick: f32;\nfn draw(at: vec2f) -> vec4f { return vec4f(fract((at + tick) / 64.0), 0, 1); }`, { size: [64, 64], tick }),
         };";
     let drift = drift.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
     engine.register("drift", drift).await.unwrap();

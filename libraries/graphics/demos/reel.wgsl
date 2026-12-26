@@ -1,5 +1,5 @@
 name Reel;
-input image: picture;
+input image: texture;
 input part: f32;
 
 fn draw(at: vec2f) -> vec4f {

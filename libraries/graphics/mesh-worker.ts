@@ -33,6 +33,7 @@ let serial = 0, room = least;
 export const nearestLevels = 10;
 const thinning: GPUColorTargetState = { format: "r16float", blend: { color: { srcFactor: "zero", dstFactor: "one-minus-src" }, alpha: { srcFactor: "zero", dstFactor: "one" } } };
 const ranks = 4, over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
+export const ownTextures = ({ limits }: GPUDevice) => limits.maxSampledTexturesPerShaderStage - (limits.maxStorageBuffersInFragmentStage === 0 ? 8 + ranks : 8);
 const nearestCode = `${corner}@group(0) @binding(0) var above: texture_depth_2d;
 @fragment fn nearest(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
   let p = 2u * vec2u(at.xy);

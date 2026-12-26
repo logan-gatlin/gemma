@@ -1,5 +1,5 @@
 name Measure;
-input image: picture;
+input image: texture;
 input measured: vec2f;
 
 fn draw(at: vec2f) -> vec4f {

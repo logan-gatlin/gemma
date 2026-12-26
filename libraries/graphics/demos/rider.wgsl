@@ -1,5 +1,5 @@
 name Rider;
-input image: picture;
+input image: texture;
 input position: vec2f;
 input tangent: vec2f;
 

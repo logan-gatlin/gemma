@@ -3,12 +3,16 @@ import { fold } from "./blur.ts";
 import { pass } from "./shading.ts";
 
 const taps = 24, tiles = 64;
-const field = `const far = 16384.0;
+const field = `input map: texture;
+input amount: vec2f;
+const far = 16384.0;
 fn motion(at: vec2f) -> vec2f {
   return clamp(amount * look(map, at).rg, vec2f(-far), vec2f(far));
 }
 `;
-const largest = `const far = 16384.0;
+const largest = `input map: texture;
+input amount: vec2f;
+const far = 16384.0;
 fn draw(at: vec2f) -> vec4f {
   let whole = vec2f(textureDimensions(map));
   let start = vec2i(floor(floor(at) / size * whole));
@@ -22,7 +26,9 @@ fn draw(at: vec2f) -> vec4f {
   }
   return vec4f(most, 0, 1);
 }`;
-const spread = `fn draw(at: vec2f) -> vec4f {
+const spread = `input fastest: texture;
+input frame: vec2f;
+fn draw(at: vec2f) -> vec4f {
   let cell = frame / size;
   let wide = length(cell);
   var most = vec2f(0);
@@ -40,7 +46,7 @@ const spread = `fn draw(at: vec2f) -> vec4f {
   let long = length(most);
   return vec4f(vec2f(most.x * most.x - most.y * most.y, 2.0 * most.x * most.y) / max(long, 1e-6), 0, 1);
 }`;
-const fine = fold + field + `fn draw(at: vec2f) -> vec4f {
+const fine = "input image: texture;\n" + fold + field + `fn draw(at: vec2f) -> vec4f {
   whole = size;
   let own = motion(at);
   let long = length(own);
@@ -56,7 +62,7 @@ const fine = fold + field + `fn draw(at: vec2f) -> vec4f {
   }
   return sum / total;
 }`;
-const gather = fold + field + `fn doubled(v: vec2f) -> vec2f { return vec2f(v.x * v.x - v.y * v.y, 2.0 * v.x * v.y) / max(length(v), 1e-6); }
+const gather = "input image: texture;\ninput flow: texture;\n" + fold + field + `fn doubled(v: vec2f) -> vec2f { return vec2f(v.x * v.x - v.y * v.y, 2.0 * v.x * v.y) / max(length(v), 1e-6); }
 fn halved(v: vec2f) -> vec2f {
   let long = length(v);
   if (long < 1e-4) { return vec2f(0); }
@@ -114,8 +120,8 @@ fn draw(at: vec2f) -> vec4f {
 export function stream(image: Picture, map: Picture, amount: Vector2) {
   const { width, height } = image.texture, frame = [width, height], most = Math.max(width, height);
   const cells = frame.map(n => Math.max(1, Math.round(tiles * n / most)));
-  const fastest = pass({ size: cells, inputs: { map, amount }, code: largest });
-  const flow = pass({ size: cells, inputs: { fastest, frame }, code: spread });
-  const soft = pass({ size: frame, inputs: { image, map, amount }, code: fine });
-  return pass({ size: frame, inputs: { image: soft, map, flow, amount }, code: gather });
+  const fastest = pass(largest, { size: cells, map, amount }).image;
+  const flow = pass(spread, { fastest, frame }).image;
+  const soft = pass(fine, { image, map, amount }).image;
+  return pass(gather, { image: soft, map, flow, amount }).image;
 }

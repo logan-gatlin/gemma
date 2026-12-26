@@ -1,5 +1,5 @@
 name Pawn;
-input under: picture;
+input under: texture;
 
 fn draw(at: vec2f) -> vec4f {
   let p = settle(at);

@@ -1,8 +1,9 @@
 import { clamp, glance, gp, input, instruments, node, number, output, texture, ui, vectors, type Picture, type Table, type Vector2 } from "@gemma/core";
 import { pin } from "./board.ts";
 import { budget, paintedOf } from "./pass.ts";
-import { layered } from "./resample.ts";
+import { layered, layers } from "./resample.ts";
 import { pass } from "./shading.ts";
+import { pixels } from "./size.ts";
 
 interface Kept { readonly image: Picture; readonly from: number; readonly until: number | null }
 interface Sheet { readonly age: number; readonly image: Picture | null }
@@ -20,7 +21,11 @@ function codeOf(count: number, first: boolean, last: boolean) {
     const steps = Array.from({ length: count - 1 }, (_, i) => `
   if (ago <= ages[${i}].y) { return ${seen(i)}; }
   if (ago < ages[${i + 1}].x) { return mix(${seen(i)}, ${seen(i + 1)}, (ago - ages[${i}].y) / (ages[${i + 1}].x - ages[${i}].y)); }`);
-    code = `fn draw(at: vec2f) -> vec4f {
+    code = layers(count) + `input map: texture;
+${first ? "" : "input before: texture;"}
+input span: f32;
+input ages: array<vec2f>;
+fn draw(at: vec2f) -> vec4f {
   let ago = span * saturate(look(map, at).r);
   ${first ? "" : "if (ago <= ages[0].y) { return textureLoad(before, vec2i(at), 0); }"}
   ${last ? "" : `if (ago > ages[${count - 1}].y) { return vec4f(0); }`}${steps.join("")}
@@ -33,12 +38,13 @@ function codeOf(count: number, first: boolean, last: boolean) {
 
 function cut(shelf: readonly Kept[], map: Picture, span: number, tick: number) {
   const ages = shelf.map(({ from, until }) => [tick - (until ?? tick), tick - from]);
-  let image: Picture | null = null;
-  for (let i = 0; i === 0 || i < shelf.length - 1; i += group - 1) {
+  const size = pixels(shelf[0].image), shade = paintedOf(map);
+  function drawn(before: Picture | null, i: number) {
     const part = shelf.slice(i, i + group), last = i + group >= shelf.length;
-    image = pass({ size: shelf[0].image, inputs: { before: image, map: paintedOf(map), ...layered(part.map(({ image }) => image)), span, ages: ages.slice(i, i + group) },
-      code: codeOf(part.length, i === 0, last) });
+    return pass(codeOf(part.length, !before, last), { size, ...layered(part.map(({ image }) => image)), map: shade, before, span, ages: ages.slice(i, i + group) }).image;
   }
+  let image = drawn(null, 0);
+  for (let i = group - 1; i < shelf.length - 1; i += group - 1) image = drawn(image, i);
   return image;
 }
 

@@ -1,8 +1,9 @@
 import { node, output, ui } from "@gemma/core";
-import { pack } from "@gemma/graphics/pass.ts";
+import { ownTextures } from "@gemma/graphics/pass.ts";
 import { feed, row } from "@gemma/graphics/program.ts";
-import { judge, page, program, shaded } from "./shades.ts";
+import { judge, page, program } from "./shades.ts";
 import { shaderShape, standard } from "./shapes.ts";
+import { shading } from "./wgsl.ts";
 
 export default node({
   name: "Surface Shader",
@@ -16,13 +17,14 @@ export default node({
   inputs: ({ config }) => program(config.source).ports,
   outputs: { surfaceShader: output(shaderShape, "The code, for Material or Render.") },
   labels: ({ config }) => ({ title: program(config.source).title }),
-  validate: { source: async (text: string) => judge(text, shaded) },
+  validate: { source: async (text: string) => judge(text, shading) },
   execute({ config, inputs }) {
     const { source } = config, made = program(source);
     if (made.fault) throw made.fault;
-    const given = feed(made, inputs);
+    const given = feed(made, inputs), count = made.textures.length, most = ownTextures();
+    if (count > most) throw `This graphics card takes only ${most} textures in a Surface Shader, and this code has ${count}.`;
     return given && { surfaceShader: {
-      source, numbers: Array.from(pack(given.settings).numbers),
+      source, numbers: Array.from(given.numbers),
       images: given.images.map(picture => picture ? { picture } : {}), lists: given.lists.map(numbers => ({ numbers: Array.from(numbers) })),
     } };
   },

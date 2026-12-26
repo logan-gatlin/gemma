@@ -7,6 +7,8 @@
 ((identifier) @keyword (#match? @keyword "^(const|alias|const_assert|requires|diagnostic)$"))
 (ERROR . (identifier) @keyword (#match? @keyword "^(name|input|output)$"))
 (ERROR . (identifier) @_mark . (identifier) . (identifier) @constructor (#match? @_mark "^(input|output)$"))
+(ERROR ["f32" "i32" "bool" "array"] @constructor)
+(ERROR ["true" "false"] @constant)
 (attribute "@" @keyword . (identifier) @keyword)
 (function_declaration name: (identifier) @function)
 (struct_declaration name: (identifier) @constructor)

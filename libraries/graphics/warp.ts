@@ -3,12 +3,16 @@ import { hub, pin } from "./board.ts";
 import { edgeKinds, taps, type Edges } from "./resample.ts";
 import { pass } from "./shading.ts";
 
-const push = (seen: string) => `fn draw(at: vec2f) -> vec4f {
+const push = (seen: string) => `input map: texture;
+fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(map, vec2i(at), 0);
   let far = 2.0 * ${seen} - 1.0;
   return vec4f(c.a * sign(far) * max(vec2f(0), abs(far) - 0.006) / 0.994, 0, 1);
 }`;
-const place = `fn place(at: vec2f) -> vec2f {
+const place = `input image: texture;
+input push: texture;
+input amount: vec2f;
+fn place(at: vec2f) -> vec2f {
   return at - amount * look(push, at).rg;
 }
 `;
@@ -45,7 +49,7 @@ const pushed = (far: number) => sign(far) * max(0, abs(far) - 0.006) / 0.994;
 type Read = (data: ArrayLike<number>, at: number, axis: number) => number;
 const kinds: Readonly<Record<"rg32f" | "r32f" | "rgba8", { readonly code: string; readonly read: Read }>> = {
   rg32f: {
-    code: "fn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(map, vec2i(at), 0).rg, 0, 1); }",
+    code: "input map: texture;\nfn draw(at: vec2f) -> vec4f { return vec4f(vec2f(-1, 1) * textureLoad(map, vec2i(at), 0).rg, 0, 1); }",
     read: (data, at, axis) => (axis ? 1 : -1) * data[2 * at + axis],
   },
   r32f: { code: push("c.rg"), read: (data, at) => pushed(2 * data[at] - 1) },
@@ -56,7 +60,7 @@ const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, fac
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = (map: Picture) => map.texture.format === "rg32f";
 export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
-export const pushOf = memo((map: Picture) => pass({ size: map, inputs: { map }, code: kinds[kindOf(map)].code }));
+export const pushOf = memo((map: Picture) => pass(kinds[kindOf(map)].code, { map }).image);
 
 type Links = Map<number, number[]>;
 const threads = new WeakMap<Picture, { readonly key: string; readonly path: string }>();
@@ -135,7 +139,7 @@ export default node({
     if (!filled(inputs)) return null;
     const { image, map, amount } = inputs, [across, up] = reachOf(map, image.texture, both(amount));
     if (!across && !up) return { image };
-    return { image: pass({ size: image, inputs: { image, push: pushOf(map), amount: [across, -up] }, code: code(edges) }) };
+    return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] });
   },
   actions: {
     push({ start: { image, amount }, dx, dy, moved }) {

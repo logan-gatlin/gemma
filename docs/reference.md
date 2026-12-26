@@ -100,7 +100,7 @@ A screen is painted with these.
 Some packages of Gemma hand out functions too. `createCamera` comes from `@gemma/scene`, and all others here come from `@gemma/graphics`.
 
 ```exports
-createCamera pass rgba
+createCamera pass
 polyline through rectangle ellipse polygon line together knot
 markup bounds transformed layersOf measure flatten outline dash
 ```

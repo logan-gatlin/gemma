@@ -1,6 +1,6 @@
 name Before and After;
-input before: picture;
-input after: picture;
+input before: texture;
+input after: texture;
 input place: f32 = 0.5, 0 to 1 %;
 
 fn draw(at: vec2f) -> vec4f {

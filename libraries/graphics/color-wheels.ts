@@ -1,7 +1,12 @@
 import { color, filled, gp, input, instruments, keysOf, node, number, output, texture, ui, type Vector3 } from "@gemma/core";
 import { pass } from "./shading.ts";
 
-const code = `const light = vec3f(0.2126, 0.7152, 0.0722);
+const code = `input image: texture;
+input shadows: vec3f;
+input middle: vec3f;
+input highlights: vec3f;
+input levels: vec3f;
+const light = vec3f(0.2126, 0.7152, 0.0722);
 fn tint(color: vec3f) -> vec3f {
   let pure = color / max(max(color.r, max(color.g, color.b)), 1e-5);
   return select(vec3f(0), pure - dot(pure, light), max(color.r, max(color.g, color.b)) > 0.0);
@@ -45,9 +50,7 @@ export default node({
   execute({ inputs }) {
     if (!filled(inputs)) return null;
     const { image, ...given } = inputs;
-    return { image: pass({ size: image, inputs: {
-      image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => bright(given[key])),
-    }, code }) };
+    return pass(code, { image, ...Object.fromEntries(keys.map(key => [key, given[key].slice(0, 3)])), levels: levels.map(key => bright(given[key])) });
   },
   actions: {
     turn(event) {

@@ -1,5 +1,5 @@
-import { input, instruments, node, number, output, texture, ui, union, vector, type Numbers, type Picture, type Vector2 } from "@gemma/core";
-import { pass, type Shading } from "./shading.ts";
+import { input, instruments, node, number, output, texture, ui, union, vector, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { pass } from "./shading.ts";
 import { pull, ring } from "./ring.ts";
 
 export const fold = `var<private> whole: vec2f;
@@ -7,7 +7,9 @@ fn fold(at: vec2f) -> vec2f {
   return 1.0 - abs(1.0 - 2.0 * fract(0.5 * abs(at / whole)));
 }
 `;
-const shrink = fold + `fn draw(at: vec2f) -> vec4f {
+const shrink = fold + `input image: texture;
+input scale: vec2f;
+fn draw(at: vec2f) -> vec4f {
   whole = vec2f(textureDimensions(image));
   let middle = at * scale;
   let first = floor(middle - scale - 0.5) + 1.5;
@@ -25,7 +27,12 @@ const shrink = fold + `fn draw(at: vec2f) -> vec4f {
   }
   return sum / total;
 }`;
-const soften = fold + `fn draw(at: vec2f) -> vec4f {
+const soften = fold + `input image: texture;
+input scale: f32;
+input spread: f32;
+input reach: f32;
+input way: vec2f;
+fn draw(at: vec2f) -> vec4f {
   whole = vec2f(textureDimensions(image));
   let middle = at / mix(vec2f(1), vec2f(scale), way);
   let place = dot(middle, way);
@@ -58,7 +65,7 @@ function reduced(size: number, radius: number) {
 export function blur(image: Picture, radius: Vector2) {
   const { width, height } = image.texture, [x, y] = [width, height].map((size, i) => reduced(size, radius[i]));
   let soft = image;
-  const draw = (size: Numbers, code: string, inputs: Shading["inputs"]) => { soft = pass({ size, inputs: { image: soft, ...inputs }, code }); };
+  const draw = (size: Numbers, code: string, inputs: Table<number | Numbers>) => { soft = pass(code, { ...inputs, image: soft, size }).image; };
   for (let i = 1; i < Math.max(x.sizes.length, y.sizes.length); i++) {
     const [across, down] = [x, y].map(({ sizes, least }) => sizes[i] ?? least), last = soft.texture;
     draw([across, down], shrink, { scale: [last.width / across, last.height / down] });

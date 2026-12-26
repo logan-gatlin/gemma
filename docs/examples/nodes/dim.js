@@ -2,6 +2,8 @@ import { input, instruments, number, output, texture, ui } from "@gemma/core";
 import { pass } from "@gemma/graphics";
 
 const code = `
+input image: texture;
+input light: f32;
 fn draw(at: vec2f) -> vec4f {
   let color = look(image, at);
   return vec4f(color.rgb * light, color.a);
@@ -16,10 +18,7 @@ export default {
     light: input(number(), 0.5, "How much light is left, from 0 to 1."),
   },
   outputs: { image: output(texture(), "The darker picture.") },
-  execute({ inputs: { image, light } }) {
-    if (!image || light === null) return null;
-    return { image: pass({ size: image, inputs: { image, light }, code }) };
-  },
+  execute: ({ inputs }) => pass(code, inputs),
   display({ outputs }) {
     const panel = instruments.picturePanel(outputs.image);
     return [
