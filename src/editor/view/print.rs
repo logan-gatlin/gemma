@@ -612,6 +612,10 @@ impl Print {
         self.cost
     }
 
+    pub(super) fn weight(&self) -> usize {
+        self.sheet.weight()
+    }
+
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
         let print = self.clone();
         canvas(

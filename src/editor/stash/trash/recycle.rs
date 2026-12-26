@@ -1,8 +1,7 @@
 use std::{
-    cell::RefCell,
     fs, io,
     path::{Path, PathBuf, absolute},
-    rc::Rc,
+    sync::{Arc, Mutex},
     thread,
 };
 use windows::Win32::{
@@ -20,7 +19,7 @@ use windows::Win32::{
 use windows_core::{HRESULT, HSTRING, PCWSTR, Ref, Result, implement};
 
 #[implement(IFileOperationProgressSink)]
-struct Witness(Rc<RefCell<Option<PathBuf>>>);
+struct Witness(Arc<Mutex<Option<PathBuf>>>);
 
 impl IFileOperationProgressSink_Impl for Witness_Impl {
     fn PreDeleteItem(&self, flags: u32, _: Ref<IShellItem>) -> Result<()> {
@@ -39,7 +38,7 @@ impl IFileOperationProgressSink_Impl for Witness_Impl {
             && let Ok(name) = unsafe { now.GetDisplayName(SIGDN_FILESYSPATH) }
         {
             unsafe {
-                *self.0.borrow_mut() = name.to_string().ok().map(PathBuf::from);
+                *self.0.lock().unwrap() = name.to_string().ok().map(PathBuf::from);
                 CoTaskMemFree(Some(name.0.cast()));
             }
         }
@@ -149,8 +148,8 @@ impl IFileOperationProgressSink_Impl for Witness_Impl {
 
 unsafe fn recycle(path: &Path) -> Result<Option<PathBuf>> {
     unsafe {
-        let place = Rc::default();
-        let witness: IFileOperationProgressSink = Witness(Rc::clone(&place)).into();
+        let place = Arc::default();
+        let witness: IFileOperationProgressSink = Witness(Arc::clone(&place)).into();
         let work: IFileOperation = CoCreateInstance(&FileOperation, None, CLSCTX_ALL)?;
         let item: IShellItem = SHCreateItemFromParsingName(&HSTRING::from(path), None)?;
         work.SetOperationFlags(
@@ -158,7 +157,7 @@ unsafe fn recycle(path: &Path) -> Result<Option<PathBuf>> {
         )?;
         work.DeleteItem(&item, &witness)?;
         work.PerformOperations()?;
-        Ok(place.take())
+        Ok(place.lock().unwrap().take())
     }
 }
 

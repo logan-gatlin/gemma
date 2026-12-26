@@ -1,11 +1,12 @@
 use super::*;
 use gpui::{
     App, Background, BoxShadow, ContentMask, Corners, CutPath, Edges, FillOptions, FillRule, Hsla,
-    LineCap, LineJoin, LineLayout, PaintQuad, PathBuilder, PathStyle, RenderImage, ShapedLine,
-    Stencil, StrokeOptions, TextAlign, TransformationMatrix, Within, WrapBoundary,
+    LineCap, LineJoin, LineLayout, PaintQuad, PathBuilder, PathCurve, PathStyle, PathTile,
+    RenderImage, ShapedLine, Stencil, StrokeOptions, TextAlign, TransformationMatrix, Within,
+    WrapBoundary,
 };
 use std::{
-    cell::{OnceCell, RefCell},
+    cell::{Cell, OnceCell, RefCell},
     sync::Arc,
 };
 use svgtypes::SimplePathSegment as Segment;
@@ -290,30 +291,54 @@ impl Shape {
 }
 
 pub(in crate::editor) struct Cuts {
-    fits: [f32; 2],
+    phase: f32,
+    fits: Cell<[f32; 2]>,
     last: RefCell<Option<(f32, Option<CutPath>)>>,
 }
 
 impl Cuts {
+    const FITS: [f32; 2] = [CutPath::LEAST, 2.];
+
     fn nth(place: usize) -> Self {
         const GOLDEN: f32 = 0.618_034;
-        let part = (place as f32 * GOLDEN).fract() * 0.5 + 0.5;
+        let phase = (place as f32 * GOLDEN).fract();
+        let part = phase * 0.5 + 0.5;
         Self {
-            fits: [CutPath::LEAST, 2.].map(|growth| growth.powf(part)),
+            phase,
+            fits: Cell::new(Self::FITS.map(|growth| growth.powf(part))),
             last: RefCell::default(),
         }
     }
 
+    fn step(&self, scale: f32) -> f32 {
+        let [least, most] = Self::FITS.map(f32::log2);
+        let step = (most - least) * 0.9;
+        let place = (scale.log2() - (least + most) / 2.) / step;
+        (((place - self.phase).round() + self.phase) * step).exp2()
+    }
+
     fn fit(&self, shape: &Shape, scale: f32, pixels: f32) -> bool {
         let mut last = self.last.borrow_mut();
-        let [least, most] = self.fits;
-        if let Some((made, _)) = &*last
-            && (least..=most).contains(&(scale / made))
-        {
-            return false;
-        }
-        *last = Some((scale, shape.cut(scale, pixels)));
+        let [least, most] = self.fits.get();
+        let made = match &*last {
+            None => scale,
+            Some((made, _)) if (least..=most).contains(&(scale / made)) => return false,
+            Some(_) => {
+                self.fits.set(Self::FITS);
+                self.step(scale)
+            }
+        };
+        *last = Some((made, shape.cut(made, pixels)));
         true
+    }
+
+    fn weight(&self) -> usize {
+        let last = self.last.borrow();
+        let cut = last.as_ref().and_then(|(_, cut)| cut.as_ref());
+        cut.map_or(0, |cut| {
+            let [tiles, curves] = cut.tiles.counts();
+            tiles * size_of::<PathTile>() + curves * size_of::<PathCurve>()
+        })
     }
 }
 
@@ -544,6 +569,15 @@ impl Sheet {
         });
     }
 
+    pub(in crate::editor) fn weight(&self) -> usize {
+        let marks = self.layers.iter().flat_map(|layer| &layer.marks);
+        let weights = marks.map(|mark| match &mark.stamp {
+            Stamp::Shape(_, cuts) => cuts.weight(),
+            _ => 0,
+        });
+        weights.sum()
+    }
+
     pub(in crate::editor) fn reach(&self) -> Bounds<Pixels> {
         let reach = self.layers.iter().map(|layer| layer.reach);
         reach.reduce(|a, b| a.union(&b)).unwrap_or_default()
@@ -742,6 +776,30 @@ impl Pen<'_> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_shape_that_is_zoomed_in_and_out_is_cut_at_most_twice_each_time() {
+        let shape = Shape {
+            outline: Outline::Bars(vec![]),
+            stroke: None,
+            nonzero: true,
+            color: rgb(0).into(),
+        };
+        let cuts: Vec<_> = (0..20).map(Cuts::nth).collect();
+        let zoom = |cuts: &Cuts| {
+            let steps = (0..=40).chain((0..40).rev());
+            let anew = steps.filter(|step| {
+                let scale = 2.3_f32.powf(*step as f32 / 40.);
+                let anew = cuts.fit(&shape, scale, 1.);
+                let made = cuts.last.borrow().as_ref().map(|last| last.0);
+                assert!(made.is_some_and(|made| (0.75..=2.).contains(&(scale / made))));
+                anew
+            });
+            anew.count()
+        };
+        cuts.iter().for_each(|cuts| _ = zoom(cuts));
+        assert!(cuts.iter().all(|cuts| zoom(cuts) <= 2));
+    }
 
     #[test]
     fn a_mark_shares_a_layer_unless_what_lies_under_it_would_come_out_on_top() {

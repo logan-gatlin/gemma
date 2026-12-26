@@ -156,6 +156,12 @@ impl Shown {
         self.faces.iter().skip(first).step_by(2)
     }
 
+    fn weight(&self) -> usize {
+        let proofs = self.faces.iter().chain([&self.case, &self.plugs]);
+        let prints = proofs.filter_map(|proof| proof.print.print());
+        prints.map(|print| print.weight()).sum()
+    }
+
     fn keeps(&mut self, now: Option<Source>, spec: &gemma::Interface) -> bool {
         let old = std::mem::replace(&mut self.source, now);
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
@@ -357,6 +363,44 @@ fn rehearse(
     prints.into_iter().flatten().collect()
 }
 
+struct Left {
+    id: String,
+    shown: Shown,
+    weight: usize,
+}
+
+#[derive(Default)]
+struct Away(Vec<Left>);
+
+impl Away {
+    const MOST: usize = 128 << 20;
+
+    fn ids(&self) -> impl Iterator<Item = &String> {
+        self.0.iter().map(|left| &left.id)
+    }
+
+    fn put(&mut self, left: impl Iterator<Item = (String, Shown)>, worn: impl Fn(&String) -> bool) {
+        self.0.extend(left.map(|(id, mut shown)| {
+            shown.live = None;
+            let weight = shown.weight();
+            Left { id, shown, weight }
+        }));
+        self.0.retain(|left| !worn(&left.id));
+        let mut weight = 0;
+        let kept = self.0.iter().rev().take_while(|left| {
+            weight += left.weight;
+            weight <= Self::MOST
+        });
+        let kept = kept.count();
+        self.0.drain(..self.0.len() - kept);
+    }
+
+    fn take(&mut self, id: &str) -> Option<Shown> {
+        let place = self.0.iter().position(|left| left.id == id)?;
+        Some(self.0.remove(place).shown)
+    }
+}
+
 struct Turn {
     id: String,
     until: Instant,
@@ -375,6 +419,7 @@ pub(in crate::editor) type Sent = HashMap<String, Instant>;
 
 pub(in crate::editor) struct Canvas {
     cards: HashMap<String, Shown>,
+    away: Away,
     owed: HashSet<String>,
     late: HashSet<String>,
     all: bool,
@@ -416,6 +461,7 @@ impl Canvas {
         .detach();
         Self {
             cards: HashMap::new(),
+            away: Away::default(),
             owed: HashSet::new(),
             late: HashSet::new(),
             all: false,
@@ -482,6 +528,7 @@ impl Canvas {
     pub fn owe_all(&mut self) {
         self.all = true;
         self.owed.extend(self.cards.keys().cloned());
+        self.away = Away::default();
     }
 
     pub fn worn(&self, id: &str) -> bool {
@@ -636,7 +683,9 @@ impl Editor {
             return HashSet::new();
         }
         let mounted = self.panel.controls().map(|control| &control.node);
-        let shown = self.canvas.cards.keys().chain(mounted).filter(|id| {
+        let away = self.canvas.away.ids();
+        let shown = self.canvas.cards.keys().chain(away).chain(mounted);
+        let shown = shown.filter(|id| {
             let display = self.worker.previews.displays.get(*id);
             let lamps = display.map(|display| display.lamps(id));
             lamps.is_some_and(|lamps| lamps.iter().any(|lamp| controls.contains(lamp)))
@@ -799,7 +848,8 @@ impl Editor {
                 touched.push(id.clone());
             }
             let new = !old.contains_key(id);
-            let mut shown = old.remove(id).unwrap_or_default();
+            let shown = old.remove(id).or_else(|| self.canvas.away.take(id));
+            let mut shown = shown.unwrap_or_default();
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
             let owed = self.canvas.owed.contains(id);
@@ -862,6 +912,11 @@ impl Editor {
             }
             self.canvas.cards.insert(id.clone(), shown);
         }
+        let left = old
+            .into_iter()
+            .filter(|(id, _)| self.layouts.contains_key(id));
+        let Canvas { away, owed, .. } = &mut self.canvas;
+        away.put(left, |id| owed.contains(id) || stale.contains_key(id));
         self.canvas.owed.clear();
         self.canvas.all = false;
         self.canvas.touched = touched;
@@ -1144,6 +1199,17 @@ mod tests {
             [lasts(true, 300.), lasts(false, 300.), lasts(true, 301.)],
             [true, false, false]
         );
+    }
+
+    #[test]
+    fn a_card_that_comes_back_into_view_has_its_print_unless_it_changed() {
+        let ids = ["same", "leaves changed", "changes away"].map(str::to_owned);
+        let left = ids.iter().map(|id| (id.clone(), Shown::default()));
+        let mut away = Away::default();
+        away.put(left, |id| *id == ids[1]);
+        away.put([].into_iter(), |id| *id == ids[2]);
+        assert_eq!(ids.map(|id| away.take(&id).is_some()), [true, false, false]);
+        assert!(away.0.is_empty());
     }
 
     #[test]

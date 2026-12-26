@@ -166,17 +166,9 @@ pub(crate) fn bin(curves: &[PathCurve], even_odd: bool, scale: f32) -> PathTiles
 /// cost = listings * (LISTING_CPU_COST + area) + empty_cells * EMPTY_CELL_CPU_COST
 /// ```
 fn cell_size(curves: f32, length: f32, size: Point<f32>) -> f32 {
-    // The CPU time of a listing and an empty cell, in shader evaluations,
-    // measured about 634 and 207 on a desktop (RX 6600) and 68 and 21 on an
-    // integrated GPU (HD 4600). Of the values in between, these lost the least
-    // on either machine, measuring CPU and GPU time on realistic paths. Walking
-    // a cell that lists curves has no cost: giving it one made dashed lines use
-    // larger cells, which cost far more GPU time than it saved on the CPU.
-    const LISTING_CPU_COST: f32 = 320.0;
-    const EMPTY_CELL_CPU_COST: f32 = 95.0;
-    // Smaller cells save GPU time, but on realistic paths they measured
-    // costing more CPU time than they saved, on both machines.
-    const MIN_CELL_SIZE: f32 = 16.0;
+    const LISTING_CPU_COST: f32 = 20.0;
+    const EMPTY_CELL_CPU_COST: f32 = 6.0;
+    const MIN_CELL_SIZE: f32 = 4.0;
     // Limits the grid's memory and walking time when the estimate undercounts
     // empty cells, as when most curves crowd into a few cells of a large path.
     const MAX_GRID_CELLS: f32 = 4096.0;
