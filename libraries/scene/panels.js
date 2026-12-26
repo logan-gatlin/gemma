@@ -1,5 +1,6 @@
 import { gp, instruments, plural, ui, vectors } from "@gemma/core";
 import { crop } from "./clipping.js";
+import { program } from "./pushes.js";
 import { projectLine, trim, unproject } from "./view.js";
 
 export const finderSize = { width: 284, height: 158 };
@@ -9,6 +10,12 @@ const ground = "#2b4a47", lines = "#4d7470";
 const told = things => !things ? null : things.points ? plural(things.length, "dot") : plural(things.filter(Boolean).length, "object");
 export const thingRows = rows => ui.column([
   ...rows.map(({ name, value }) => ui.ports(ui.readout(told(value)), { input: name })), instruments.addInput("object"),
+]);
+
+const titled = forces => forces?.filter(Boolean).map(({ push }) => program(push).title ?? "Force").join(" · ") || null;
+export const forceRows = (rows, alone = null) => ui.column([
+  ...rows.map(({ name, value }) => ui.ports(ui.readout(rows.some(({ connected }) => connected) ? titled(value) : alone), { input: name })),
+  instruments.addInput("force"),
 ]);
 
 export const box = (x, y, width, height) =>

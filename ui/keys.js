@@ -22,7 +22,7 @@ function pushKeys() {
 
   function key([press, label, locked, { tone = "white", down, joins } = {}], width, height) {
     const act = typeof press === "string" ? ui.action(press) : press, look = locked ? tones.locked : tones[tone] ?? tone, color = look[4], high = height - sink;
-    const sunk = down === undefined ? 0 : instruments.travel("key:" + (act.binding ?? act.name), down ? sink : 0, down ? 85 : 215);
+    const sunk = down === undefined ? 0 : instruments.travel("key:" + JSON.stringify(act), down ? sink : 0, down ? 85 : 215);
     const sign = typeof label === "string" ? words(label, width, color)
       : instruments.face(width, high, p => label(p, width / 2, high / 2, color)).size(width, high).shrink(0);
     return gp.div().relative().overflowHidden().rounded(corners.control).bg(slot)

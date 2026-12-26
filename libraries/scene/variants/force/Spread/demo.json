@@ -11,7 +11,7 @@
           "config": {"layout": "Scatter", "count": 40, "seed": 2},
           "inputs": {"guide": {"node": "shape", "port": "path", "config": {"shape": "Ellipse", "width": 150, "height": 150}}}
         },
-        "forces": {"node": "list", "inputs": {"in0": {"node": "@Spread", "port": "force", "config": {"reach": 110, "strength": 1500}}}}
+        "force0": {"node": "@Spread", "port": "force", "config": {"reach": 110, "strength": 1500}}
       }
     }
   },

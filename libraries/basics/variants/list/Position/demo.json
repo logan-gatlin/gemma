@@ -2,277 +2,83 @@
   "show": {
     "node": "@over",
     "inputs": {
-      "under": {
-        "node": "@plain",
-        "inputs": {
-          "tint": [
-            0.067,
-            0.161,
-            0.282
-          ]
-        }
-      },
+      "under": {"node": "@plain", "inputs": {"tint": [0.247, 0.447, 0.706]}},
       "image": {
-        "node": "render",
+        "node": "cel",
         "port": "image",
+        "config": {"size": [1020, 680]},
         "inputs": {
-          "camera": {
-            "node": "camera",
-            "port": "camera",
-            "config": {
-              "position": [
-                -460,
-                460,
-                1180
-              ],
-              "target": [
-                20,
-                -30,
-                0
-              ]
-            },
+          "drawing0": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [1, 0.992, 0.957], "thickness": 0},
             "inputs": {
-              "lens": {
-                "node": "lens",
-                "port": "lens",
-                "config": {
-                  "viewAngle": 36,
-                  "size": [
-                    1020,
-                    680
-                  ]
-                }
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 760, "height": 480, "position": [0, 0]}}
+            }
+          },
+          "drawing1": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [0.565, 0.718, 0.878], "thickness": 0},
+            "inputs": {
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 760, "height": 6, "position": [0, 0]}}
+            }
+          },
+          "drawing2": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [0.565, 0.718, 0.878], "thickness": 0},
+            "inputs": {
+              "path": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 6, "height": 480, "position": [0, 0]}}
+            }
+          },
+          "drawing3": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Rectangle", "width": 232, "height": 22, "position": [105.0, 0], "cornerRadius": 11}
               }
             }
           },
-          "object0": {
-            "node": "list",
+          "drawing4": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [1, 0.773, 0.18], "thickness": 0},
             "inputs": {
-              "in0": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {
-                      "shape": "Box",
-                      "width": 620,
-                      "height": 14,
-                      "depth": 620
-                    }
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "config": {
-                      "position": [
-                        0,
-                        -164,
-                        0
-                      ]
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {
-                      "tint": [
-                        0.976,
-                        0.925,
-                        0.851
-                      ]
-                    }
-                  }
-                }
-              },
-              "in1": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {
-                      "shape": "Box",
-                      "width": 380,
-                      "height": 14,
-                      "depth": 14
-                    }
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "config": {
-                      "position": [
-                        -40.0,
-                        -140,
-                        -160
-                      ]
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {
-                      "tint": [
-                        1,
-                        0.337,
-                        0.22
-                      ]
-                    }
-                  }
-                }
-              },
-              "in2": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {
-                      "shape": "Box",
-                      "width": 14,
-                      "height": 14,
-                      "depth": 280
-                    }
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "config": {
-                      "position": [
-                        150,
-                        -140,
-                        -20.0
-                      ]
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {
-                      "tint": [
-                        0.247,
-                        0.447,
-                        0.706
-                      ]
-                    }
-                  }
-                }
-              },
-              "in3": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {
-                      "shape": "Box",
-                      "width": 14,
-                      "height": 320,
-                      "depth": 14
-                    }
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "config": {
-                      "position": [
-                        150,
-                        10.0,
-                        120
-                      ]
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {
-                      "tint": [
-                        1,
-                        0.773,
-                        0.18
-                      ]
-                    }
-                  }
-                }
-              },
-              "in4": {
-                "node": "object",
-                "port": "object",
-                "inputs": {
-                  "geometry": {
-                    "node": "mesh",
-                    "port": "mesh",
-                    "config": {
-                      "shape": "Sphere",
-                      "width": 140,
-                      "height": 140,
-                      "depth": 140
-                    }
-                  },
-                  "transform": {
-                    "node": "transform-3d",
-                    "port": "transform",
-                    "inputs": {
-                      "position": {
-                        "node": "@Position",
-                        "port": "value",
-                        "inputs": {
-                          "in0": 150,
-                          "in1": 170,
-                          "in2": 120
-                        }
-                      }
-                    }
-                  },
-                  "material": {
-                    "node": "material",
-                    "port": "material",
-                    "config": {
-                      "tint": [
-                        1,
-                        0.337,
-                        0.22
-                      ]
-                    }
-                  }
-                }
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Rectangle", "width": 22, "height": 152, "position": [210, 65.0], "cornerRadius": 11}
               }
             }
           },
-          "light0": {
-            "node": "list",
+          "drawing5": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [0.067, 0.161, 0.282], "thickness": 0},
             "inputs": {
-              "in0": {
-                "node": "sun",
-                "port": "light",
-                "config": {
-                  "intensity": 1.1,
-                  "rotation": -40,
-                  "tilt": 50,
-                  "shadows": true,
-                  "color": [
-                    1,
-                    1,
-                    1
-                  ]
-                }
-              },
-              "in1": {
-                "node": "ambient-light",
-                "port": "light",
-                "config": {
-                  "intensity": 0.5,
-                  "color": [
-                    0.8,
-                    0.88,
-                    1
-                  ]
-                }
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 124, "height": 124},
+                "inputs": {"position": {"node": "@Position", "port": "value", "inputs": {"in0": 210, "in1": 130}}}
+              }
+            }
+          },
+          "drawing6": {
+            "node": "paint",
+            "port": "drawing",
+            "config": {"fill0": [1, 0.337, 0.22], "thickness": 0},
+            "inputs": {
+              "path": {
+                "node": "shape",
+                "port": "path",
+                "config": {"shape": "Ellipse", "width": 92, "height": 92},
+                "inputs": {"position": {"node": "@Position", "port": "value", "inputs": {"in0": 210, "in1": 130}}}
               }
             }
           }

@@ -201,6 +201,8 @@ impl Wish<'_> {
                 let set = saved.cards.len() > 1;
                 (Item::key(key, saved), ends, set)
             });
+            let main = &node.interface;
+            let wares = wares.filter(|(_, ends, set)| !set || want.is_met_by(main, ends));
             let plain = (key.to_owned(), &node.interface, false);
             [plain].into_iter().chain(wares)
         });
@@ -777,7 +779,7 @@ mod tests {
                 "Number, Clock, Notes",
             ),
             (
-                "before scene#particles.forces",
+                "before scene#particles.force",
                 "Force, Gravity, Wind, Swirl, Turbulence",
                 "Surface Shader",
             ),

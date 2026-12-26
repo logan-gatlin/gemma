@@ -7,7 +7,7 @@ function places(monitors) {
   const wide = max(...monitors.map(m => m.place[0] + m.place[2])) - left, high = max(...monitors.map(m => m.place[1] + m.place[3])) - top;
   const { scale, box: [x, y] } = gp.fit([wide, high], { width, height }, 10);
   return monitors.map(({ place: [at, up, w, h], ...m }) => ({
-    ...m, x: x + (at - left) * scale + 2, y: y + (up - top) * scale + 2, w: w * scale - 4, h: h * scale - 4,
+    ...m, x: x + (at - left) * scale + 2, y: y + (up - top) * scale + 2, w: w * scale - 4, h: h * scale - 1,
   }));
 }
 
@@ -19,19 +19,23 @@ function dashes(x, y, w, h) {
   return [y, y + h].map(up => side(w, n => `${x + n} ${up}`)).join("") + [x, x + w].map(along => side(h, n => `${along} ${y + n}`)).join("");
 }
 
-function monitor(p, { name, x, y, w, h, width, height, gone }, { open, chosen, image }) {
-  const { draw, text, path } = p, { ivory, low, amber } = instruments, middle = x + w / 2, center = y + h / 2;
-  if (open && !gone) {
-    draw.rect(x, y, w, h, { radius: 3, fill: "#000000" });
-    if (image) p.picture(image, x, y, w, h);
-    draw.rect(x - 1, y - 1, w + 2, h + 2, { radius: 3, stroke: amber, strokeWidth: 2 });
-    return;
-  }
-  if (gone) path(dashes(x, y, w, h), amber, 1.4);
-  else draw.rect(x, y, w, h, { radius: 3, fill: "#ffffff0c", stroke: chosen ? ivory : low, strokeWidth: 1.4 });
-  text(name, middle, center - 2, gone ? amber : chosen ? ivory : low, 12, "middle", w - 8);
-  text(gone ? "Not connected" : `${width} × ${height}`, middle, center + 13, gone ? amber : low, 11, "middle", w - 6);
+function lost(p, { name, x, y, w, h }) {
+  const { amber } = instruments, middle = x + w / 2, center = y + h / 2;
+  p.path(dashes(x, y, w, h), amber, 1.4);
+  p.text(name, middle, center - 2, amber, 12, "middle", w - 8);
+  p.text("Not connected", middle, center + 13, amber, 11, "middle", w - 6);
 }
+const ring = ({ draw, width, height }) => draw.rect(1, 1, width - 2, height - 2, { radius: 5, stroke: instruments.amber, strokeWidth: 2 });
+const shows = image => p => {
+  p.draw.rect(0, 0, p.width, p.height, { radius: 6, fill: "#000000" });
+  if (image) p.picture(image, 2, 2, p.width - 4, p.height - 4);
+  ring(p);
+};
+const tells = ({ name, width, height }, chosen) => (p, x, y, color) => {
+  p.text(name, x, y - 1, color, 12, "middle", p.width - 10);
+  p.text(`${width} × ${height}`, x, y + 13, color, 11, "middle", p.width - 8);
+  if (chosen) ring(p);
+};
 
 export default {
   name: "Screen",
@@ -48,14 +52,18 @@ export default {
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {
     const image = ports.image.value, fault = error ?? (open && image && mediaError(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
-    const face = instruments.face(width, height, p => {
+    const desk = instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (!shown.length) p.note("—");
-      for (const m of shown) monitor(p, m, { open: m.id === open, chosen: m.id === config.monitor, image: fault ? null : image });
-      if (fault) instruments.complain(p, fault);
+      for (const m of shown) if (m.gone) lost(p, m);
     });
-    const presses = shown.map(m => gp.div().absolute().left(m.x).top(m.y).size(m.w, m.h)
-      .onPress(ui.window("monitor", m.id)));
-    return [ui.ports(ui.fixed(width, height, gp.div().relative().size(width, height).children([face, ...presses])), { input: "image" })];
+    const keys = shown.map(m => {
+      const press = ui.window("monitor", m.id), down = m.id === open;
+      const key = m.gone ? gp.div().onPress(press)
+        : instruments.key([press, down ? shows(fault ? null : image) : tells(m, m.id === config.monitor), false, { down }], m.w, m.h);
+      return key.absolute().left(m.x).top(m.y).size(m.w, m.h);
+    });
+    const complaint = fault ? [instruments.face(width, height, p => instruments.complain(p, fault)).absolute().inset(0)] : [];
+    return [ui.ports(ui.fixed(width, height, gp.div().relative().size(width, height).children([desk, ...keys, ...complaint])), { input: "image" })];
   },
 };

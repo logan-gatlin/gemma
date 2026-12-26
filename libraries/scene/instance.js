@@ -1,14 +1,18 @@
 import { array, choice, input, instruments, literal, mesh, output, plural, ui, union, vector } from "@gemma/core";
 import { drawing } from "@gemma/graphics";
-import { copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
+import { boxOf, copied, copiesOf, geometryOf, holds, isMesh } from "./copies.js";
 import { flatScreen, solidScreen } from "./copies-screen.js";
+import { markerFor } from "./marker.js";
 import { angles, home, lookAround } from "./orbit.js";
-import { isFrames, spotsShape, withoutGaps } from "./places.js";
+import { isFrames, placesOf, spotsShape, withoutGaps } from "./places.js";
 import { portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";
 import { linesShape, objectShape, placement } from "./shapes.js";
 
 const sampleGrid = Array.from({ length: 9 }, (_, i) => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
+
+const spotsOf = places => isFrames(places) ? placesOf(places.filter(Boolean).map(({ origin }) => origin)) : withoutGaps(places);
+const marked = places => copied(markerFor(spotsOf(places)), places, "Origin").copies;
 
 const countOf = { triangle: ({ vertices = 0 }) => vertices / 3, dot: ({ length = 0 }) => length };
 function kindOf(value) {
@@ -35,9 +39,9 @@ export default {
   validate: { held: choice(...holds), view: angles },
   outputs: ({ shapes }) => ({ copies: output(copiesOf(shapes.original), "All copies together.") }),
   execute: ({ inputs: { original, places }, config: { held } }) => original && places ? { copies: copied(original, places, held).copies } : null,
-  preview({ outputs, config: { held, view }, connected }) {
-    const { copies } = connected.length ? outputs : copied(previewBox(), sampleGrid, held);
-    return copies && !copies.layers ? portrait([copies].flat().filter(Boolean), view) : null;
+  preview({ inputs: { original, places }, outputs, config: { held, view }, connected }) {
+    const shown = !connected.length ? copied(previewBox(), sampleGrid, held).copies : outputs.copies ?? original ?? (places && marked(places));
+    return shown && !shown.layers ? portrait([shown].flat().filter(Boolean), view) : null;
   },
   actions: { look: lookAround },
   display(context) {
@@ -47,7 +51,7 @@ export default {
     return [ui.column([
       told("original", kindOf),
       told("places", list => isFrames(list) ? plural(list.filter(Boolean).length, "transform") : plural(withoutGaps(list).length, "place")),
-      ui.ports(flat ? flatScreen(original && places ? instruments.attempt(() => copied(original, places, held)) : {})
+      ui.ports(flat ? flatScreen(!original ? {} : places ? instruments.attempt(() => copied(original, places, held)) : { copies: original, extent: boxOf(original) })
         : solidScreen(preview, { veiled, error }), { output: "copies" }),
       ui.select("held", { options: holds, label: "Held at" }),
     ])];

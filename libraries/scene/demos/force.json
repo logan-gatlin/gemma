@@ -10,16 +10,11 @@
           "port": "places",
           "config": {"layout": "Line", "count": 6, "spacing": [110, 110], "position": [-560, 0, 0], "rotation": 90, "turn": "Upright"}
         },
-        "forces": {
-          "node": "list",
-          "inputs": {
-            "in0": {
-              "node": "force",
-              "port": "force",
-              "config": {
-                "source": "name Rails;\n\nfn push(p: Particle) -> vec3f {\n  return vec3f(0, -14 * (p.position.y - 170 * sign(p.position.y)), 0);\n}"
-              }
-            }
+        "force0": {
+          "node": "force",
+          "port": "force",
+          "config": {
+            "source": "name Rails;\n\nfn push(p: Particle) -> vec3f {\n  return vec3f(0, -14 * (p.position.y - 170 * sign(p.position.y)), 0);\n}"
           }
         }
       }

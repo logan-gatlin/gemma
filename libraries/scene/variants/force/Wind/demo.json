@@ -10,10 +10,7 @@
           "port": "places",
           "config": {"layout": "Line", "count": 12, "spacing": [95, 95], "position": [-120, 400, 0], "rotation": 0, "turn": "Upright"}
         },
-        "forces": {
-          "node": "list",
-          "inputs": {"in0": {"node": "@Wind", "port": "force", "config": {"velocity": [560, -40, 0], "grip": 1.3}}}
-        }
+        "force0": {"node": "@Wind", "port": "force", "config": {"velocity": [560, -40, 0], "grip": 1.3}}
       }
     }
   },

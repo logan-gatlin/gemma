@@ -10,16 +10,11 @@
           "port": "places",
           "config": {"layout": "Line", "count": 14, "spacing": [44, 44], "position": [-540, 0, 0], "rotation": 90, "turn": "Upright"}
         },
-        "forces": {
-          "node": "list",
-          "inputs": {
-            "in0": {
-              "node": "@Turbulence",
-              "port": "force",
-              "config": {"strength": 620, "scale": 210},
-              "inputs": {"time": {"node": "clock", "port": "elapsed"}}
-            }
-          }
+        "force0": {
+          "node": "@Turbulence",
+          "port": "force",
+          "config": {"strength": 620, "scale": 210},
+          "inputs": {"time": {"node": "clock", "port": "elapsed"}}
         }
       }
     }

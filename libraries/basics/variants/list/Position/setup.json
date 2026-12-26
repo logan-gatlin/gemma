@@ -1,35 +1,12 @@
 {
   "main": "list",
   "node": "List",
-  "about": "A place in space, from three numbers",
-  "tags": [
-    "place",
-    "vector",
-    "xyz",
-    "point",
-    "coordinates",
-    "combine"
-  ],
+  "about": "A place in a picture, from two numbers",
+  "tags": ["place", "vector", "xy", "x and y", "2d", "point", "coordinates", "combine"],
   "workspace": {
     "graph": {
       "nodes": [
-        {
-          "id": "list",
-          "kind": "@gemma/basics#list",
-          "config": {
-            "kind": "Vector"
-          },
-          "input_groups": {
-            "in": {
-              "members": [
-                0,
-                1,
-                2
-              ],
-              "next": 3
-            }
-          }
-        }
+        {"id": "list", "kind": "@gemma/basics#list", "config": {"kind": "Vector"}, "input_groups": {"in": {"members": [0, 1], "next": 2}}}
       ],
       "connections": []
     }

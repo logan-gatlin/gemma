@@ -1,12 +1,13 @@
-import { array, atMost, clamp, createPoints, input, instruments, literal, number, optional, output, plural, points, transforms, ui, union, vector } from "@gemma/core";
+import { array, atMost, clamp, createPoints, input, instruments, literal, number, optional, output, plural, points, transforms, ui, union, variadic, vector } from "@gemma/core";
 import { columnOf } from "@gemma/graphics/pass.js";
 import { luck } from "./chance.js";
 import { solidScreen } from "./copies-screen.js";
 import { numbersOf } from "./moved.js";
 import { angles, home, lookAround, orbit } from "./orbit.js";
+import { forceRows } from "./panels.js";
 import { placesOf, spotsShape, whole, withoutGaps } from "./places.js";
 import { calmed, frameOf, height, portrait } from "./portrait.js";
-import { boxFrom, moved, program, pushed, reached } from "./pushes.js";
+import { boxFrom, moved, pushed, reached } from "./pushes.js";
 import { forceShape } from "./shapes.js";
 
 const { cos, floor, hypot, max, min, PI, sin, sqrt } = Math;
@@ -118,8 +119,6 @@ function cloud(context, view) {
   return { view, dots, ...frameOf(boxFrom([], rows), orbit(view)) };
 }
 
-const titleOf = ({ push }) => program(push).title ?? "Force";
-
 export default {
   name: "Particles",
   description: "Send out dots that live for a while and are pushed by forces",
@@ -136,7 +135,7 @@ export default {
   validate: { view: angles },
   inputs: {
     places: input(spotsShape, null, "Where the particles start.", { role: "optional" }),
-    forces: input(array(union(forceShape, literal(null))), null, "What pushes the particles, from Force.", { role: "optional" }),
+    force: variadic(array(union(forceShape, literal(null))), null, "What pushes the particles, from Force.", { role: "optional" }),
     rate: input(number(), 100, "How many start in a second."),
     duration: input(number(), 2, "How long each one lives, in seconds."),
     velocity: input(vector(3), [0, 200, 0], "How fast and which way they start."),
@@ -148,9 +147,9 @@ export default {
     places: output(points({ ...types, ...Object.fromEntries(Object.keys(looks).map(name => [name, optional(types[name])])) }, "place"), "Where each particle is now."),
     age: output(array(number()), "How much of its life each one has behind it, from 0 to 1."),
   },
-  execute({ inputs: { places: given, forces, ...inputs }, connected, previous, saveState, delta, report }) {
+  execute({ inputs: { places: given, force, ...inputs }, connected, previous, saveState, delta, report }) {
     const from = given ? placesOf(withoutGaps(given)) : connected.includes("places") ? null : origin;
-    const { state, places, age } = advance(previous?.state ?? start, { places: from, forces: forces?.filter(Boolean) ?? [], ...inputs }, delta);
+    const { state, places, age } = advance(previous?.state ?? start, { places: from, forces: force.flat().filter(Boolean), ...inputs }, delta);
     saveState(state);
     report({ frame: state.frame, begun: state.time > 0 });
     return { places, age };
@@ -158,12 +157,12 @@ export default {
   preview: ({ outputs: { places }, config: { view }, report }) => places?.length ? portrait([places], view, report?.frame && { box: report.frame }) : null,
   actions: { look: lookAround },
   display(context) {
-    const { config: { view }, ports: { places, forces }, preview, report, error } = context, list = forces.value?.filter(Boolean) ?? [];
+    const { config: { view }, ports: { places, force }, preview, report, error } = context;
     const veiled = !places.connected && !report?.begun, made = context.outputs.places;
     return [ui.row([
       ui.column([
         ui.ports(ui.readout(places.value && plural(withoutGaps(places.value).length, "place"), { width: wide }), { input: "places" }),
-        ui.ports(ui.readout(list.map(titleOf).join(" · ") || null), { input: "forces" }),
+        forceRows(force),
         ui.number("rate", { min: 0, unit: "/s", step: 1 }),
         ui.number("duration", { format: "duration", min: 0 }),
         ui.vector("velocity", ["X", "Y", "Z"], { step: 1 }),

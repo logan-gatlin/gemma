@@ -1,0 +1,20 @@
+{
+  "main": "object",
+  "node": "Object",
+  "about": "A flat ground to stand things on, at the height where Rigid Bodies has its floor",
+  "tags": ["ground", "table", "stage", "base", "backdrop", "surface", "shadow", "shadow catcher"],
+  "workspace": {
+    "graph": {
+      "nodes": [
+        {"id": "object", "kind": "@gemma/scene#object", "config": {}},
+        {"id": "mesh", "kind": "@gemma/scene#mesh", "config": {"shape": "Plane", "width": 9000, "height": 9000, "divisions": 1}},
+        {"id": "transform", "kind": "@gemma/scene#transform-3d", "config": {"position": [0, -200, 0], "rotation": [-90, 0, 0]}}
+      ],
+      "connections": [
+        {"from": {"node": "mesh", "port": "mesh"}, "to": {"node": "object", "port": "geometry"}},
+        {"from": {"node": "transform", "port": "transform"}, "to": {"node": "object", "port": "transform"}}
+      ]
+    },
+    "layout": {"positions": {"object": [0, 0], "mesh": [-528, -330], "transform": [-616, 264]}}
+  }
+}

@@ -72,16 +72,11 @@
                           }
                         }
                       },
-                      "forces": {
-                        "node": "list",
-                        "inputs": {
-                          "in0": {
-                            "node": "force",
-                            "port": "force",
-                            "config": {
-                              "source": "name Gravity;\ninput amount: vec3f = 0, -700, 0;\n\nfn push(p: Particle) -> vec3f {\n  return amount;\n}"
-                            }
-                          }
+                      "force0": {
+                        "node": "force",
+                        "port": "force",
+                        "config": {
+                          "source": "name Gravity;\ninput amount: vec3f = 0, -700, 0;\n\nfn push(p: Particle) -> vec3f {\n  return amount;\n}"
                         }
                       }
                     }

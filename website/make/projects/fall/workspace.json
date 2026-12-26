@@ -1233,7 +1233,7 @@
         },
         "to": {
           "node": "rigid-bodies-5",
-          "port": "forces"
+          "port": "force0"
         }
       }
     ]

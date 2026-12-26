@@ -10,7 +10,7 @@
           "port": "places",
           "config": {"layout": "Line", "count": 1, "spacing": [1, 1], "position": [-470, -300, 0], "rotation": 0, "turn": "Upright"}
         },
-        "forces": {"node": "list", "inputs": {"in0": {"node": "@Gravity", "port": "force", "config": {"amount": [0, -900, 0]}}}}
+        "force0": {"node": "@Gravity", "port": "force", "config": {"amount": [0, -900, 0]}}
       }
     }
   },

@@ -4,14 +4,14 @@ import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/bo
 import { boxOf, frozen, mapped } from "@gemma/graphics/drawing.js";
 import { solidScreen } from "./copies-screen.js";
 import { copied, reachOf } from "./copies.js";
-import { marker } from "./marker.js";
+import { markerFor } from "./marker.js";
 import { angles, home, lookAround } from "./orbit.js";
 import { bounded, drawnAt, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps } from "./places.js";
 import { height, portrait, width } from "./portrait.js";
 import { rowsOf, spanOf } from "./recipe.js";
 import { glass } from "./rows.js";
 
-const { ceil, floor, hypot, log2, max, min } = Math;
+const { ceil, floor, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"];
 
@@ -118,20 +118,11 @@ function flat({ from, by, drawing, fault }, strength, { veiled, locked, keep }) 
   }, note ? [] : [instruments.grip(rod[1], !locked && "move")]);
 }
 
-function gapOf(position) {
-  const count = position.length / 3 - 1, step = max(1, ceil(count / 1000)), gaps = [];
-  for (let i = 0; i < count; i += step) {
-    const at = 3 * i, gap = hypot(position[at + 3] - position[at], position[at + 4] - position[at + 1], position[at + 5] - position[at + 2]);
-    if (gap) gaps.push(gap);
-  }
-  return gaps.sort((a, b) => a - b)[gaps.length >> 1] ?? 100;
-}
 function solid(places, { items, strength, ...change }, view) {
-  const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), position = readBuffer(own, "position"), size = 0.75 * gapOf(position);
-  const thing = marker(size);
+  const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), thing = markerFor(own);
   const far = n => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));
-  const ways = createPoints({ position: vector(3), rotation: vector(3) }, { position, rotation: readBuffer(own, "rotation") });
+  const ways = createPoints({ position: vector(3), rotation: vector(3) }, { position: readBuffer(own, "position"), rotation: readBuffer(own, "rotation") });
   const reach = [steps, ways].reduce((box, list) => spanOf(box, rowsOf(placesOf(list), [0, 0, 0])), reachOf([thing]));
   return portrait([copied(thing, places, "Origin").copies], view, { box: reach });
 }

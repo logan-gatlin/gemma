@@ -1,6 +1,6 @@
 import RAPIER from "@dimforge/rapier3d-simd-compat";
 
-const { abs, cbrt, cos, hypot, max, min, PI, sin, sqrt } = Math, { ColliderDesc, HalfSpace, RigidBodyDesc, ShapeType, TriMeshFlags, World } = RAPIER;
+const { abs, cbrt, cos, hypot, max, min, PI, sin, sqrt } = Math, { ColliderDesc, HalfSpace, RigidBodyDesc, RigidBodyType, ShapeType, TriMeshFlags, World } = RAPIER;
 const wide = 14, asleep = 13, unit = 100, density = 1e-6, thin = 0.002, most = 64, near = 1e-6, slight = 1, rolling = 1, [DONE, LOST] = [1, 2];
 const ready = RAPIER.init(), worlds = new Map(), remembered = 1000;
 
@@ -93,6 +93,7 @@ function wallShape(form, d) {
 
 const point = (list, at) => ({ x: list[at], y: list[at + 1], z: list[at + 2] });
 const turnAt = (list, at) => ({ x: list[at], y: list[at + 1], z: list[at + 2], w: list[at + 3] });
+const same = (a, b) => a.every((n, k) => n === b[k]);
 const isReal = d => d.every(Number.isFinite) && max(...sizesOf(d)) > 0;
 
 class Room {
@@ -100,6 +101,7 @@ class Room {
     this.solids = solids;
     this.bodies = [];
     this.walls = [];
+    this.moving = new Set();
     this.world = new World({ x: 0, y: 0, z: 0 });
     this.world.lengthUnit = unit;
     this.floor = this.world.createCollider(new ColliderDesc(new HalfSpace({ x: 0, y: 1, z: 0 })));
@@ -129,18 +131,29 @@ class Room {
     const forms = new Map(known.map(own => [own.form, own]));
     for (const wall of this.walls.splice(form.length)) this.world.removeRigidBody(wall.body);
     form.forEach((name, i) => {
-      const d = stretch.subarray(9 * i, 9 * i + 9), old = this.walls[i], place = point(start, 7 * i), turn = turnAt(start, 7 * i + 3);
-      if (old && old.name === name && old.d.every((n, k) => n === d[k])) {
+      const d = stretch.subarray(9 * i, 9 * i + 9), seat = start.subarray(7 * i, 7 * i + 7), old = this.walls[i], place = point(seat, 0), turn = turnAt(seat, 3);
+      if (old && old.name === name && same(old.d, d)) {
+        if (same(old.seat, seat)) return;
+        old.seat = seat;
+        old.body.setBodyType(RigidBodyType.KinematicPositionBased, true);
         old.body.setNextKinematicTranslation(place);
         old.body.setNextKinematicRotation(turn);
+        this.moving.add(old);
         return;
       }
       if (old) this.world.removeRigidBody(old.body);
-      const real = Number.isFinite(place.x + place.y + place.z), desc = RigidBodyDesc.kinematicPositionBased();
+      const real = Number.isFinite(place.x + place.y + place.z), desc = RigidBodyDesc.fixed();
       const body = this.world.createRigidBody(real ? desc.setTranslation(place.x, place.y, place.z).setRotation(turn) : desc);
       if (real && name >= 0) this.dress(body, wallShape, forms.get(name), d);
-      this.walls[i] = { name, d, body };
+      this.walls[i] = { name, d, seat, body };
     });
+  }
+
+  carry(walls) {
+    const before = this.moving;
+    this.moving = new Set();
+    if (walls) this.build(walls);
+    for (const wall of before) if (!this.moving.has(wall) && wall.body.isValid()) wall.body.setBodyType(RigidBodyType.Fixed, false);
   }
 
   gather({ from, fresh, states, stretch, form, known }) {
@@ -215,7 +228,7 @@ function step({ world, rows, walls, bodies, ways, ...settings }, solids) {
   if (!worlds.has(world)) worlds.set(world, new Room(solids));
   const room = worlds.get(world);
   room.settle(settings);
-  if (walls) room.build(walls);
+  room.carry(walls);
   if (bodies) room.gather(bodies);
   room.push(ways);
   room.world.step();

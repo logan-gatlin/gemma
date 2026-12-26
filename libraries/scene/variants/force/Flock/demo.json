@@ -11,16 +11,7 @@
           "config": {"layout": "Scatter", "count": 60, "seed": 5},
           "inputs": {"guide": {"node": "shape", "port": "path", "config": {"shape": "Rectangle", "width": 700, "height": 420}}}
         },
-        "forces": {
-          "node": "list",
-          "inputs": {
-            "in0": {
-              "node": "@Flock",
-              "port": "force",
-              "config": {"reach": 190, "speed": 330, "together": 1.2, "along": 1.2, "apart": 1.3}
-            }
-          }
-        }
+        "force0": {"node": "@Flock", "port": "force", "config": {"reach": 190, "speed": 330, "together": 1.2, "along": 1.2, "apart": 1.3}}
       }
     }
   },

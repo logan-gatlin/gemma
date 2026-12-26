@@ -439,6 +439,14 @@ impl Want {
         members(wanted).into_iter().any(more) && !spec.outputs.iter().any(rich)
     }
 
+    pub fn is_met_by(&self, main: &Interface, set: &Interface) -> bool {
+        let seats = self.seats(set);
+        !self.input
+            || seats
+                .first()
+                .is_some_and(|(_, port)| main.outputs.contains_key(*port))
+    }
+
     pub fn near(&self, spec: &Interface) -> Option<(Grade, Near)> {
         let ((grade, row, _), port) = *self.seats(spec).first()?;
         let bare = members(&self.shape).into_iter().all(is_bare);

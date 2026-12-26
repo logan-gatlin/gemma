@@ -1,24 +1,32 @@
-import { array, boolean, clamp, input, instruments, literal, number, output, plural, points, ui, union, variadic } from "@gemma/core";
+import { array, boolean, clamp, input, instruments, literal, memo, number, output, plural, points, ui, union, variadic } from "@gemma/core";
 import { asleep, gathered, onCard, placed, places, tally, unmoved, wide } from "./bodies.js";
 import { posesAt, recalled, runOf, worked, write } from "./bodies-run.js";
 import { advance, drop, open, stood, unborn } from "./bodies-steps.js";
 import { copied, reachOf } from "./copies.js";
 import { lifted, solidScreen } from "./copies-screen.js";
 import { angles, home, lookAround } from "./orbit.js";
+import { forceRows } from "./panels.js";
 import { calmed, height, portrait } from "./portrait.js";
 import { previewBox } from "./primitives.js";
-import { program } from "./pushes.js";
 import { forceShape, objectShape, sizesOf, thingsOf, thingsShape } from "./shapes.js";
+import { around } from "./surface.js";
 
 const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, earth = [0, -980, 0], weightless = [0, 0, 0];
 
-const isWired = (names, connected) => names.object.some(name => connected.includes(name)), filled = rows => rows?.some(Boolean) ? rows : null;
+const isWired = (ports, connected) => ports.some(name => connected.includes(name)), filled = rows => rows?.some(Boolean) ? rows : null;
 
-function framed(things, floor, last, seconds) {
+const boxOf = things => {
   const box = reachOf(things.filter(Boolean));
-  if (!box || !(box[0][0] < Infinity)) return last;
-  const size = max(...box.map(([low, high]) => high - low)), [low, high] = box[1];
-  return calmed(box.map(([low, high]) => [low - size / 8, high + size / 8]).with(1, [min(low, max(floor, low - deepest * size)), high]), last, seconds);
+  return box?.[0][0] < Infinity ? box : null;
+};
+const boxesOf = memo(({ things }) => unmoved(things).map(thing => boxOf([thing])).filter(Boolean));
+function framed(things, standing, floor, last, seconds) {
+  const own = boxOf(things);
+  if (!own) return last;
+  const size = max(...own.map(([low, high]) => high - low)), room = own.map(([low, high], k) => [low - size * (k === 1 ? deepest : 1), high + size]);
+  const near = standing.filter(box => box.every(([low, high], k) => low >= room[k][0] && high <= room[k][1]));
+  const box = around([own, ...near]), [low, high] = box[1];
+  return calmed(box.map(([low, high]) => [low - size / 8, high + size / 8]).with(1, [min(low, max(floor, room[1][0])), high]), last, seconds);
 }
 
 const fallen = [[[-70, 50, 10], [0, 20, 0]], [[62, 50, -30], [0, -35, 0]], [[-8, 150, -8], [0, 48, 0]], [[104, 212, 26], [24, 10, -38]], [[-96, 290, -20], [-30, 40, 62]]];
@@ -42,8 +50,8 @@ export default {
   inputs: {
     object: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects that fall and bump."),
     obstacle: variadic(thingsShape, null, "A mesh, dots, lines or a list of objects they bump into, which don't move by themselves.", { role: "optional" }),
-    forces: input(array(union(forceShape, literal(null))), null, "What pushes them, from Force; with nothing connected, they fall as on earth.", { role: "optional" }),
-    floor: input(number(), -200, "How high the floor lies."),
+    force: variadic(array(union(forceShape, literal(null))), null, "What pushes them, from Force; with nothing connected, they fall as on earth.", { role: "optional", min: 1 }),
+    floor: input(number(), -200, "How high the invisible floor lies."),
     bounce: input(number(), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number(), 0.5, "How much they grip when they slide, from 0 to 1."),
     reset: input(boolean(), null, "Puts the objects back to where they started while this is on.", { role: "optional" }),
@@ -55,11 +63,13 @@ export default {
     places: output(points(places, "place"), "Where each object is now; an empty object keeps an empty place."),
   },
   execute({ inputs, names, connected, previous, changed, saveState, simulationHz, report, rest, recorded, record }) {
-    const { object, obstacle, forces, floor, bounce, friction, reset, progress, duration } = inputs, state = previous?.state ?? unborn;
-    if (!isWired(names, connected)) {
+    const { object, obstacle, force, floor, bounce, friction, reset, progress, duration } = inputs, state = previous?.state ?? unborn;
+    if (!isWired(names.object, connected)) {
+      const standing = thingsOf(obstacle), late = onCard(standing);
       saveState(unborn);
       open();
-      rest();
+      if (!late) rest();
+      if (!late && floor !== null && standing.some(Boolean)) report({ obstacles: tally(obstacle, gathered(standing)), frame: framed(unmoved(standing), [], floor) });
       return null;
     }
     const named = names.object;
@@ -70,7 +80,7 @@ export default {
     const list = gathered(thingsOf(given)), walls = gathered(thingsOf(solid)), seconds = 1 / simulationHz;
     const rows = { names: given === object ? named : state.named, sizes: sizesOf(given) };
     const settings = {
-      gravity: connected.includes("forces") ? weightless : earth, forces: forces?.filter(Boolean) ?? [], floor, bounce: max(0, bounce), friction: max(0, friction), seconds,
+      gravity: isWired(names.force, connected) ? weightless : earth, forces: force.flat().filter(Boolean), floor, bounce: max(0, bounce), friction: max(0, friction), seconds,
     };
     if (recorded && !list.count) return null;
     const about = { count: list.count, objects: tally(given, list), obstacles: tally(solid, walls), moving: 0, driven: 0 };
@@ -83,7 +93,7 @@ export default {
       if (recorded && run.count !== list.count) throw `The recorded fall has ${plural(run.count, "object")}, but ${list.count.toLocaleString("en")} came in.`;
       const late = share < 1 && at > run.step - 1 && old?.list.count === list.count, shown = late ? old : run;
       const moved = placed(list, posesAt(shown, list.count, at / shown.every), Float64Array.from({ length: list.count }, (_, i) => i));
-      const frame = framed(moved.objects, floor, state.frame, seconds);
+      const frame = framed(moved.objects, boxesOf(walls), floor, state.frame, seconds);
       if (!recorded) record(() => write(run));
       if (share === 1 && !Object.keys(inputs).some(changed)) rest();
       saveState({ ...unborn, named, frame, turns, shown: shown.id ?? null });
@@ -92,7 +102,7 @@ export default {
     }
     if (reset) drop(state.world);
     const next = reset ? stood(list, state.serial) : advance(state, list, walls, rows, settings), moved = placed(list, next.body, next.id);
-    const frame = framed(moved.objects, floor, state.frame, seconds);
+    const frame = framed(moved.objects, boxesOf(walls), floor, state.frame, seconds);
     let still = 0;
     for (let at = asleep; at < next.body.length; at += wide) still += next.body[at];
     const rests = still === list.count && !Object.keys(inputs).some(changed);
@@ -103,24 +113,23 @@ export default {
     return moved;
   },
   preview({ inputs: { obstacle, floor }, outputs: { objects }, config: { view }, names, connected, report }) {
-    if (!isWired(names, connected)) return floor === null ? null : portrait([sample(floor)], view);
-    return report && portrait([...objects, ...unmoved(thingsOf(obstacle))].filter(Boolean), view, { box: report.frame });
+    if (!isWired([...names.object, ...names.obstacle], connected)) return floor === null ? null : portrait([sample(floor)], view);
+    return report && portrait([...objects ?? [], ...unmoved(thingsOf(obstacle))].filter(Boolean), view, { box: report.frame });
   },
   actions: { look: lookAround, lift: lifted },
   display(context) {
-    const { ports: { object, obstacle, forces, floor, progress }, preview, report, error, keep } = context;
+    const { ports: { object, obstacle, force, floor, progress }, preview, report, error, keep } = context;
     const told = (input, text) => ui.ports(ui.readout(text || null, { width: span }), { input });
     const many = (count, words) => count > 0 && count.toLocaleString("en") + words;
     const rows = (ports, counts, thing) => ports.map(({ name, value }, i) => told(name, value && counts?.[i] >= 0 && plural(counts[i], thing)));
-    const list = forces.connected ? forces.value?.filter(Boolean).map(({ push }) => program(push).title ?? "Force") ?? [] : ["Gravity"];
-    const screen = solidScreen(preview, { veiled: !object.some(({ connected }) => connected), error, keep, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
+    const screen = solidScreen(preview, { veiled: ![...object, ...obstacle].some(({ connected }) => connected), error, keep, floor: { level: instruments.sample(context, "floor"), locked: floor.connected } });
     return [ui.row([
       ui.column([
         ...rows(object, report?.objects, "object"),
         instruments.addInput("object"),
         ...rows(obstacle, report?.obstacles, "obstacle"),
         instruments.addInput("obstacle"),
-        told("forces", list.join(" · ")),
+        forceRows(force, "Gravity"),
         ui.number("floor", { step: 1 }),
         ui.number("bounce", { min: 0, max: 1, span: [0, 1], format: "percentage" }),
         ui.number("friction", { min: 0, max: 1, span: [0, 1], format: "percentage" }),

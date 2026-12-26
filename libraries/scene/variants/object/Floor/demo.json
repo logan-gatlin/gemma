@@ -1,0 +1,54 @@
+{
+  "show": {
+    "node": "@over",
+    "inputs": {
+      "under": {"node": "@plain", "inputs": {"tint": [0.067, 0.161, 0.282]}},
+      "image": {
+        "node": "render",
+        "port": "image",
+        "inputs": {
+          "camera": {
+            "node": "camera",
+            "port": "camera",
+            "config": {"position": [-2100, 2300, 4900], "target": [0, 40, 0]},
+            "inputs": {"lens": {"node": "lens", "port": "lens", "config": {"viewAngle": 34, "size": [1020, 680]}}}
+          },
+          "object0": {
+            "node": "@Floor",
+            "port": "object",
+            "inputs": {
+              "mesh.width": 3000,
+              "mesh.height": 3000,
+              "material": {"node": "material", "port": "material", "config": {"tint": [0.976, 0.925, 0.851]}}
+            }
+          },
+          "object1": {
+            "node": "object",
+            "port": "object",
+            "inputs": {
+              "geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 800, "height": 800, "depth": 800, "divisions": 32}},
+              "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [-620, 200, 240]}},
+              "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.337, 0.22]}}
+            }
+          },
+          "object2": {
+            "node": "object",
+            "port": "object",
+            "inputs": {
+              "geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Box", "width": 700, "height": 1100, "depth": 700, "divisions": 1}},
+              "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [520, 350, -420], "rotation": [0, 24, 0]}},
+              "material": {"node": "material", "port": "material", "config": {"tint": [1, 0.773, 0.18]}}
+            }
+          },
+          "light0": {
+            "node": "list",
+            "inputs": {
+              "in0": {"node": "sun", "port": "light", "config": {"intensity": 1.1, "rotation": -58, "tilt": 38, "shadows": true, "color": [1, 1, 1]}},
+              "in1": {"node": "ambient-light", "port": "light", "config": {"intensity": 0.5, "color": [0.8, 0.88, 1]}}
+            }
+          }
+        }
+      }
+    }
+  }
+}

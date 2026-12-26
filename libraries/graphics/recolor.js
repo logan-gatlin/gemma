@@ -8,7 +8,7 @@ const code = (level, count) => ramped(count) + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return c.a * ink(ramp(${level}, 0.0));
 }`;
-const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 };
+const strip = { width: 266, height: 76 }, room = { x: 14, y: 8, w: strip.width - 28, h: 38 }, bar = { y: 50, h: 15 }, needle = 18;
 
 const shaded = (values, names, stops) => ramp(values, names, stops, { ends: true });
 const stopped = ({ stops, colors }) => stops.map((at, i) => [at, ...colors[i]]);
@@ -42,6 +42,7 @@ export default {
       code: code(toneOf(image, "paintedOf(vec4f(c.rgb / max(c.a, 1e-5), 1))"), shade.colors.length) }) };
   },
   actions: {
+    pick: ({ start, dx, moved }) => ({ place: moved(clamp(start.place), dx, 1 / room.w, { min: 0, max: 1 }) }),
     slide({ start, names, data: { i }, dx, moved }) {
       const shade = shaded(start.color, names.color, start.stops);
       if (!dx || !(i < shade?.used.length)) return {};
@@ -51,7 +52,8 @@ export default {
     },
   },
   display(context) {
-    const { ports, outputs, config } = context, image = ports.image.value, place = ports.place.connected ? ports.place.value : null;
+    const { ports, outputs, config } = context, image = ports.image.value, wired = ports.place.connected, loose = !wired && !ports.image.connected;
+    const place = wired || loose ? instruments.sample(context, "place") : null;
     const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
     const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = level => room.x + room.w * level;
     const beads = shade ? shade.used.map((name, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2], color: shade.colors[i] })) : [];
@@ -76,9 +78,17 @@ export default {
         const [from, ...last] = steps[i];
         if (to > from) draw.rect(x(from), bar.y, x(to) - x(from), bar.h, { fill: gp.linear(gp.hex(last), gp.hex(next), 90) });
       });
-      if (place !== null) p.line(x(clamp(place)), room.y, x(clamp(place)), bar.y + bar.h, "#ffffff", 1.6);
+      if (place !== null) {
+        const at = x(clamp(place));
+        p.line(at, needle, at, bar.y + bar.h, "#ffffff", 1.6);
+        p.bead(at, needle, 6.5, wired, instruments.amber);
+        if (loose) p.ways(at, needle, 6.5, instruments.amber);
+      }
       for (const { at, color } of beads) drop(p, at, color, 8.5);
-    }).children(beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")));
+    }).children([
+      ...loose && place !== null ? [instruments.grip([x(clamp(place)), needle], "pick").cursor("ew-resize")] : [],
+      ...beads.map(({ at }, i) => instruments.grip(at, "slide", { i }).cursor("ew-resize")),
+    ]);
     const lamp = instruments.face(strip.width, 48, p => {
       p.well(0, 0, strip.width, 48);
       const fill = instruments.colorHex(outputs.color);

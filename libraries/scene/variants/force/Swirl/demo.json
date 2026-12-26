@@ -6,10 +6,7 @@
       "config": {"rate": 60, "duration": 2.4, "velocity": [0, 0, 0], "spread": 0, "variation": 0.2, "seed": 1},
       "inputs": {
         "places": {"node": "distribute", "port": "places", "config": {"layout": "Grid", "count": 9, "rows": 6, "spacing": [120, 120]}},
-        "forces": {
-          "node": "list",
-          "inputs": {"in0": {"node": "@Swirl", "port": "force", "config": {"strength": 900, "reach": 330, "center": [0, 0, 0]}}}
-        }
+        "force0": {"node": "@Swirl", "port": "force", "config": {"strength": 900, "reach": 330, "center": [0, 0, 0]}}
       }
     }
   },
