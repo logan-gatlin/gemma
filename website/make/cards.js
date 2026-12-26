@@ -3,12 +3,12 @@ import { dirname } from "node:path";
 import { at, homes, read, store, text } from "./kinds.js";
 
 const [verb, ...given] = process.argv.slice(2);
-const states = read(at("website/make/states.json")), known = `${store}/cards.json`, scanner = new Bun.Transpiler({ loader: "js" });
+const states = read(at("website/make/states.json")), known = `${store}/cards.json`, scanners = Object.fromEntries(["js", "ts"].map(loader => [loader, new Bun.Transpiler({ loader })]));
 const needs = new Map(), toolkit = readdirSync(at("ui")).sort().map(file => text(at("ui", file))).join("");
 
 function needed(path) {
   if (needs.has(path)) return needs.get(path);
-  const found = scanner.scanImports(text(path)).filter(({ path: to }) => /^\.|^@gemma\//.test(to)).map(({ path: to }) => Bun.resolveSync(to, dirname(path)));
+  const found = scanners[path.slice(-2)].scanImports(text(path)).filter(({ path: to }) => /^\.|^@gemma\//.test(to)).map(({ path: to }) => Bun.resolveSync(to, dirname(path)));
   needs.set(path, found);
   return found;
 }

@@ -68,7 +68,7 @@ export default (api) => {
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "config", "inputs", "outputs", "labels",
-    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "ahead", "instead", "view", "preview", "window", "camera",
+    "validate", "display", "actions", "settingsFor", "execute", "connect", "inFilm", "remembers", "everyTick", "delay", "speaker", "drives", "saves", "downloads", "channel", "when", "heavy", "restart", "lasts", "ahead", "instead", "view", "preview", "window", "camera", "types",
   ];
 
   function checkKey(key) {

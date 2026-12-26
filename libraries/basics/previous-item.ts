@@ -1,15 +1,15 @@
-import { any, array, input, instruments, itemOf, mapLength, number, output, ui, withGaps } from "@gemma/core";
-import { cord, cordColors, example } from "./lists.js";
+import { any, array, input, instruments, itemOf, mapLength, node, number, output, ui, withGaps, type Kind } from "@gemma/core";
+import { cord, cordColors, example } from "./lists.ts";
 
 const width = 212, height = 112, edge = 8, few = 6, rows = { list: 21, previous: 91 };
 
-const shifted = list => list.length ? withGaps([null, ...list.slice(0, -1)]) : [];
+const shifted = (list: readonly unknown[]) => list.length ? withGaps([null, ...list.slice(0, -1)]) : [];
 
-function face(list, kind, preview) {
-  const { chipWidth, low, tray } = instruments, count = list?.length ?? 0, whole = count <= few;
+function face(list: readonly unknown[], kind: Kind, preview = false) {
+  const { chipWidth, low, tray } = instruments, count = list.length, whole = count <= few;
   const room = width - 2 * edge - (whole ? 0 : 12), shown = whole ? count : Math.round(room / (chipWidth(list, kind) + 4));
   const pitch = Math.min(66, room / Math.max(shown, 1)), left = whole ? (width - count * pitch) / 2 : edge;
-  const place = i => left + (i + 0.5) * pitch, card = { width: pitch - 4, height: 27 };
+  const place = (i: number) => left + (i + 0.5) * pitch, card = { width: pitch - 4, height: 27 };
   const labels = Array.from({ length: shown }, (_, i) => [
     { value: list[i], x: place(i), y: rows.list, ...card },
     { value: i ? list[i - 1] : null, x: place(i), y: rows.previous, ...card },
@@ -27,7 +27,7 @@ function face(list, kind, preview) {
   });
 }
 
-export default {
+export default node({
   name: "Previous Item", accent: "#8fc7ff",
   description: "Give each item of a list the one before it",
   tags: ["before", "last", "neighbor", "shift", "offset", "pairs", "difference", "delta", "connect points", "array", "list"],
@@ -38,7 +38,7 @@ export default {
   outputs: ({ shapes }) => ({ previous: output(mapLength(shapes.list, n => n), "For each item, the one before it.") }),
   execute: ({ inputs: { list } }) => list && { previous: shifted(list) },
   display({ ports: { list } }) {
-    const panel = list.connected ? face(list.value, itemOf(list.shape)) : face(example, number(), true);
+    const panel = list.connected ? face(list.value ?? [], itemOf(list.shape)) : face(example, number(), true);
     return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list }, { previous: rows.previous })];
   },
-};
+});

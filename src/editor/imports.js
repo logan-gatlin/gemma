@@ -1,7 +1,7 @@
 import { isBuiltin } from "node:module";
-import { dirname, extname, join, relative, isAbsolute } from "node:path";
+import { dirname, extname, join, relative, isAbsolute, sep } from "node:path";
 
-const { entries, recursive, libraries } = await Bun.stdin.json();
+const { entries, recursive, libraries, linked } = await Bun.stdin.json();
 const scanners = new Map();
 function scanned(file, text) {
   const extension = extname(file);
@@ -23,7 +23,9 @@ for (const [entry, source, root] of entries) {
       let path;
       const builtin = isBuiltin(specifier) || specifier.startsWith("bun:");
       if (!builtin) {
-        try { path = Bun.resolveSync(specifier, dirname(file)); } catch {
+        try { path = Bun.resolveSync(specifier, dirname(file)); } catch {}
+        if (linked && specifier.startsWith("@gemma/") && path?.startsWith(linked + sep)) path = undefined;
+        if (!path) {
           const [, name] = specifier.match(/^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)(.+)$/) ?? [];
           if (libraries && name) try { path = Bun.resolveSync(join(libraries, name), libraries); } catch {}
         }

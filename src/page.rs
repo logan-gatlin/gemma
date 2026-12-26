@@ -5,7 +5,7 @@ use crate::{
 };
 use gemma::{
     Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
-    embedded_prelude, libraries, toolkit,
+    embedded_prelude, libraries, project::linked, toolkit,
 };
 use gemma_shared::Real as _;
 use image::{
@@ -84,6 +84,7 @@ struct Still {
 struct Order<'a> {
     sources: PathBuf,
     libraries: &'a Path,
+    linked: Option<PathBuf>,
     out: PathBuf,
     prelude: &'a str,
     files: IndexSet<PathBuf>,
@@ -486,6 +487,7 @@ fn make(
     stop: &Interrupt,
 ) -> Result<(u64, Vec<Scene>), Failure> {
     let mut files = IndexSet::new();
+    let linked = subjects.iter().find_map(|subject| linked(&subject.root));
     let scenes: Result<Vec<_>, _> = subjects
         .into_iter()
         .map(|subject| scene(subject, &mut files, folder, stop))
@@ -494,6 +496,7 @@ fn make(
     let order = Order {
         sources: folder.join("src"),
         libraries: libraries().ok_or("The libraries of Gemma are missing.")?,
+        linked,
         out: folder.join(READY),
         prelude: embedded_prelude(),
         files,

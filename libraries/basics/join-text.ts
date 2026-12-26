@@ -1,11 +1,11 @@
-import { array, boolean, choice, input, instruments, literal, number, output, string, ui, union } from "@gemma/core";
-import { bar, line, slips, tray, width, words } from "./slips.js";
+import { array, boolean, choice, input, instruments, keysOf, literal, node, number, output, string, ui, union } from "@gemma/core";
+import { bar, line, slips, tray, width, words } from "./slips.ts";
 
-const marks = { Lines: "\n", Spaces: " " }, example = ["A", "text", "from", "parts"];
-const partsOf = list => list.filter(part => part !== null).map(words);
-const joined = (list, between) => partsOf(list).join(between);
+const marks = { Lines: "\n", Spaces: " ", Mark: null }, example = ["A", "text", "from", "parts"];
+const partsOf = (list: readonly unknown[]) => list.filter(part => part !== null).map(words);
+const joined = (list: readonly unknown[], between: string) => partsOf(list).join(between);
 
-export default {
+export default node({
   name: "Join Text", accent: "#8fc7ff",
   description: "Put a list of texts together in one text, with a mark in between",
   tags: ["concatenate", "combine", "glue", "comma", "separator", "string", "delimiter", "lines", "words", "implode", "list"],
@@ -17,7 +17,7 @@ export default {
     mark: input(string(), ", ", "What goes between two parts."),
   },
   config: { with: "Mark" },
-  validate: { with: choice(...Object.keys(marks), "Mark") },
+  validate: { with: choice(...keysOf(marks)) },
   when: { mark: ({ config }) => config.with === "Mark" },
   outputs: { text: output(string(), "All parts as one text.") },
   execute({ inputs: { parts, mark }, config }) {
@@ -32,8 +32,8 @@ export default {
       p.text(text === null ? "—" : line(text.slice(0, 80)), 10, tray + 23.5, preview || text === null ? dim : mint, 13, "start", width - 20);
     });
     return [
-      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), ui.select("with", { options: [...Object.keys(marks), "Mark"], label: "With", width })], { gap: "normal" }),
+      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }), ui.select("with", { options: keysOf(marks), label: "With", width })], { gap: "normal" }),
       ui.textLine("mark"),
     ];
   },
-};
+});

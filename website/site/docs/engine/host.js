@@ -18,7 +18,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return packs.get(name);
   }
 
-  const engine = pack("engine"), libraries = engine.libraries;
+  const engine = pack("engine"), libraries = engine.libraries, main = ["ts", "js"].map(ending => ENGINE + "libraries/core/index." + ending).find(file => text(file) != null);
 
   function text(file) {
     if (own.has(file)) return own.get(file);
@@ -28,7 +28,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   function located(name, from) {
-    if (name === "@gemma/core") return ENGINE + "libraries/core/index.js";
+    if (name === "@gemma/core") return main;
     const [, library, inner] = /^@gemma\/([^/#]+)(?:\/(.+))?$/.exec(name) ?? [];
     if (library) {
       const open = libraries[library]?.exports[inner ? "./" + inner : "."];
@@ -53,7 +53,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     }
 
     core(file) {
-      const core = this.modules.get(ENGINE + "libraries/core/index.js");
+      const core = this.modules.get(main);
       if (!this.cores.has(file)) this.cores.set(file, Object.create(core, Object.fromEntries(["ui", "gp", "instruments"].map(name => [name, { value: traces.watched(core[name], file), enumerable: true }]))));
       return this.cores.get(file);
     }

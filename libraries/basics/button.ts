@@ -1,8 +1,8 @@
-import { boolean, gp, instruments, output, ui } from "@gemma/core";
+import { boolean, gp, instruments, node, output, ui } from "@gemma/core";
 
 const size = 124, c = size / 2, collar = c - 7, cap = collar - 9;
 
-function plunger(down) {
+function plunger(down: boolean) {
   const { linear } = gp, lift = instruments.travel("pressed", down ? 1 : 7, down ? 85 : 215), top = c - lift;
   return instruments.face(size, size, ({ draw, path }) => {
     draw.circle(c, c, collar, { fill: linear("#383a39", "#111210"), shadow: { y: 2, blur: 2, color: "#10141780" } });
@@ -20,7 +20,7 @@ function plunger(down) {
   });
 }
 
-export default {
+export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path fill="currentColor" stroke="none" d="M2 5.5Q2 2 6 2h6q4 0 4 3.5V7H2Z"/>
     <path d="M6.5 7v5m5-5v5M2 16v-4h14v4Z"/>
@@ -34,4 +34,4 @@ export default {
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, plunger(config.pressed).onPress(ui.hold("pressed"))), { output: "pressed" })];
   },
-};
+});

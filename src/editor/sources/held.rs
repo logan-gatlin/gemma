@@ -153,7 +153,7 @@ fn scripts(base: &Path, folder: &Path, code: &mut Code, used: &mut BTreeSet<Path
         let file = folder.join(entry.file_name());
         if file
             .extension()
-            .is_some_and(|kind| kind == "js" || kind == "json")
+            .is_some_and(|kind| kind == "js" || kind == "ts" || kind == "json")
         {
             add(base, file, code, used);
         }

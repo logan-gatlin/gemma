@@ -1,5 +1,16 @@
 {
   "compilerOptions": {
+    "strict": true,
+    "noEmit": true,
+    "target": "esnext",
+    "lib": ["esnext"],
+    "module": "preserve",
+    "types": ["bun", "@webgpu/types"],
+    "allowImportingTsExtensions": true,
+    "erasableSyntaxOnly": true,
+    "verbatimModuleSyntax": true,
+    "noFallthroughCasesInSwitch": true,
+    "skipLibCheck": true,
     "paths": { "@gemma/*": ["./*"] }
   }
 }

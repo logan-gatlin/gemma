@@ -468,6 +468,7 @@ impl Bun {
             "timeout":budget.map(|t| t.as_millis().max(1)),
             "file":scripts.program()?,
             "libraries":scripts.libraries,
+            "linked":crate::project::linked(root),
             "apart":scripts.apart,
             "programs":{"film": program("gemma-film"), "live": program("gemma-live"), "save": program("gemma")},
             "defaultHz":crate::DEFAULT_SIMULATION_HZ,

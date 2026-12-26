@@ -1,15 +1,16 @@
-import { boolean, gp, input, instruments, number, output, string, ui, union } from "@gemma/core";
-import { words } from "./slips.js";
+import { boolean, gp, input, instruments, node, number, output, string, ui, union, type Port, type Table } from "@gemma/core";
+import { words } from "./slips.ts";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
 const line = 19, most = 1200;
 
-let recent = [];
+interface Part { readonly whole: string; readonly name?: string; readonly places?: number; readonly width?: number }
+let recent: (readonly [string, readonly Part[]])[] = [];
 
-function partsOf(text) {
+function partsOf(text: string) {
   const known = recent.find(([key]) => key === text);
   if (known) return known[1];
-  const parts = [];
+  const parts: Part[] = [];
   let from = 0;
   for (const { 0: whole, 1: name, 2: digits = "", 3: places = "", index } of text.matchAll(blank)) {
     parts.push({ whole: text.slice(from, index) }, { whole, name, places: places.length, width: digits.length + (places ? places.length + 1 : 0) });
@@ -20,19 +21,19 @@ function partsOf(text) {
   return parts;
 }
 
-const names = text => [...new Set(partsOf(text).map(({ name }) => name).filter(Boolean))];
+const names = (text: string) => [...new Set(partsOf(text).flatMap(({ name }) => name ?? []))];
 
-function written(value, { places, width }) {
+function written(value: unknown, { places, width }: Part) {
   if (typeof value !== "number" || !width) return words(value);
   const size = Math.abs(value).toFixed(places);
   return (value < 0 && Number(size) ? "-" : "") + size.padStart(width, "0");
 }
 
-function pieces(text, ports) {
-  const shown = [];
+function pieces(text: string, ports: Table<Port>) {
+  const shown: { readonly text: string; readonly blank?: "filled" | "open" }[] = [];
   let room = most;
   for (const part of partsOf(text)) {
-    const port = ports[part.name], known = port?.connected && port.value !== null;
+    const port = part.name && ports[part.name], known = port && port.connected && port.value !== null;
     const text = (known ? written(port.value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
     if (text) shown.push({ text, ...part.name && { blank: known ? "filled" : "open" } });
     room -= text.length;
@@ -40,7 +41,7 @@ function pieces(text, ports) {
   return shown;
 }
 
-const help = [
+const help: readonly (readonly [string, string])[] = [
   ["{name}", "Makes a port called name. What arrives there stands in its place"],
   ["{hour:00}", "A number with at least two digits, such as 07"],
   ["{price:0.00}", "A number with two decimals, such as 12.50"],
@@ -51,7 +52,7 @@ const width = 212, height = 30, x = width / 2;
 const clip = () => ui.fixed(width, height, instruments.face(width, height, p => {
   const { draw, line } = p;
   p.wire(`M${x - 17} 14V7q0-5 5-5h24q5 0 5 5v7`, 4.6);
-  const plate = (left, top, w, h, radius) => {
+  const plate = (left: number, top: number, w: number, h: number, radius: number) => {
     draw.rect(left, top, w, h, { radius, fill: "#39454a", shadow: p.cast(1.4) });
     draw.rect(left + 0.8, top + 0.8, w - 1.6, h - 1.6, { radius: radius - 0.7, fill: gp.linear("#ffffff", "#8f9b9f") });
   };
@@ -62,7 +63,7 @@ const clip = () => ui.fixed(width, height, instruments.face(width, height, p => 
   for (const side of [-1, 1]) p.disc(x + side * 35, 17, 3.6, "steel", { shadow: false });
 }));
 
-export default {
+export default node({
   name: "Text",
   description: "A text that you write. A {name} in it gets a port",
   tags: ["string", "template", "insert", "label", "caption", "message", "number to text", "format", "decimals", "concat"],
@@ -87,4 +88,4 @@ export default {
     for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: (line + jack * i) / height });
     return [ui.column([clip(), ui.ports(paper, { output: "text" })], { gap: "joined" })];
   },
-};
+});

@@ -48,7 +48,7 @@ fn sources(folder: &Path, found: &mut Vec<PathBuf>) {
             sources(&path, found);
         } else if path
             .extension()
-            .is_some_and(|kind| kind == "rs" || kind == "js")
+            .is_some_and(|kind| kind == "rs" || kind == "js" || kind == "ts")
         {
             found.push(path);
         }

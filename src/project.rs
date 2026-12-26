@@ -11,6 +11,7 @@ use std::{
 };
 
 pub const SHIPPED: bool = cfg!(feature = "shipped");
+pub const SHARED: &str = "node_modules/@gemma";
 
 pub fn libraries() -> Option<&'static Path> {
     static FOLDER: LazyLock<Option<PathBuf>> = LazyLock::new(|| {
@@ -23,6 +24,13 @@ pub fn libraries() -> Option<&'static Path> {
         folder.real().ok()
     });
     FOLDER.as_deref()
+}
+
+pub fn linked(root: &Path) -> Option<PathBuf> {
+    let around = root.ancestors().skip(1);
+    let mut links = around.map(|dir| dir.join(SHARED));
+    let link = links.find(|link| link.is_symlink())?;
+    link.real().ok()
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Eq)]

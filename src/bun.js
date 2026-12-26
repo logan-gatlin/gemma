@@ -1,4 +1,4 @@
-import * as shipped from "../libraries/core/index.js";
+import * as shipped from "../libraries/core/index.ts";
 import background from "./background.js";
 import cameras from "./cameras.js";
 import cards from "./cards.js";
@@ -83,7 +83,12 @@ function moduleSource(path, source) {
 let sequence = 0;
 
 const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)([^/]+)(\/.+)?$/;
-let libraries, apart = false, resolving = false;
+let libraries, linked, apart = false, resolving = false;
+function near(path, dir) {
+  const found = Bun.resolveSync(path, dir);
+  if (linked && found.startsWith(linked + sep)) throw Error(`Cannot find module "${path}"`);
+  return found;
+}
 function builtIn(path) {
   const [, name, file] = path.match(LIBRARY);
   const dir = join(libraries, name);
@@ -104,7 +109,7 @@ Bun.plugin({
       if (!libraries || resolving) return;
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
       const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : process.cwd();
-      const ways = [() => Bun.resolveSync(path, dir), () => builtIn(path)];
+      const ways = [() => near(path, dir), () => builtIn(path)];
       const [first, second] = apart ? ways.reverse() : ways;
       resolving = true;
       try { return { path: first() }; }
@@ -289,7 +294,7 @@ function run(fn, own) {
 }
 
 function helperAt(url) {
-  const core = ours ? libraries && join(libraries, "core", "index.js") : Bun.resolveSync("@gemma/core", process.cwd());
+  const core = ours ? libraries && join(libraries, "core", "index.ts") : Bun.resolveSync("@gemma/core", process.cwd());
   const plugin = `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core$/ }, () => ({ path: ${JSON.stringify(core)} })); } });`;
   return new Worker(url, { preload: core ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
 }
@@ -345,7 +350,7 @@ async function handle(request) {
       watch.beat(0);
       setup = request;
       budget = watch.budget = arg.timeout;
-      ({ libraries, apart } = arg);
+      ({ libraries, linked, apart } = arg);
       if (arg.overlay) {
         const [file, source] = arg.overlay;
         overlay = { path: resolve(file), module: moduleSource(file, source) };
@@ -354,7 +359,7 @@ async function handle(request) {
       sharing = makeSharing();
       sheet = sharing.makeSheet(path => write("s" + JSON.stringify(path) + "\n"));
       let core;
-      try { core = !apart && Bun.resolveSync("@gemma/core", process.cwd()); } catch {}
+      try { core = !apart && near("@gemma/core", process.cwd()); } catch {}
       if (!core) {
         ours = true;
         core = "gemma:core";

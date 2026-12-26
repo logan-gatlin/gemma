@@ -4,7 +4,9 @@
   "globals": { "Bun": "readonly", "Worker": "readonly", "addEventListener": "readonly", "self": "readonly" },
   "rules": {
     "no-undef": "error",
-    "no-unused-vars": ["error", { "vars": "local", "ignoreRestSiblings": true }]
+    "no-unused-vars": ["error", { "vars": "local", "ignoreRestSiblings": true }],
+    "typescript/no-explicit-any": "error",
+    "typescript/ban-ts-comment": "error"
   },
   "overrides": [
     { "files": ["website/site/**", "website/make/saved.js", "page/**"], "env": { "browser": true } },

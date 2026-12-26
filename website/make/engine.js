@@ -6,7 +6,7 @@ import { partsOf } from "../../page/parts.js";
 
 function reached(from) {
   const found = new Set([from]);
-  for (const file of found) for (const [, to] of text(at(file)).matchAll(/^(?:import|export|\}) .*?"(\.[^"]+\.js)";$/gm)) if (existsSync(at(dirname(file), to))) found.add(join(dirname(file), to));
+  for (const file of found) for (const [, to] of text(at(file)).matchAll(/^(?:import|export|\}) (?!type ).*?"(\.[^"]+\.[jt]s)";$/gm)) if (existsSync(at(dirname(file), to))) found.add(join(dirname(file), to));
   return [...found];
 }
 

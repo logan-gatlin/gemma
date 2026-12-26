@@ -97,6 +97,26 @@ pub fn link(target: impl AsRef<Path>, at: impl AsRef<Path>) -> io::Result<()> {
     }
 }
 
+pub fn share(folder: &Path, at: &Path) -> io::Result<()> {
+    #[cfg(unix)]
+    return symlink(folder, at);
+    #[cfg(windows)]
+    {
+        let mut shell = Command::new("cmd");
+        let shell = unseen(&mut shell).args(["/d", "/c", "mklink", "/j"]);
+        let made = shell.args([at, folder]).output()?.status.success();
+        made.then_some(()).ok_or(io::ErrorKind::Other.into())
+    }
+}
+
+pub fn unshare(at: &Path) -> io::Result<()> {
+    if cfg!(windows) {
+        fs::remove_dir(at)
+    } else {
+        fs::remove_file(at)
+    }
+}
+
 pub fn runs(file: &Metadata) -> bool {
     #[cfg(unix)]
     return file.permissions().mode() & 0o100 != 0;

@@ -1,19 +1,20 @@
-import { any, array, equalValues, input, instruments, itemOf, number, one, output, ui } from "@gemma/core";
-import { along, bed, cover, middle, row, tall, width } from "./belt.js";
-import { example } from "./lists.js";
+import { any, array, equalValues, input, instruments, itemOf, node, number, one, output, ui, type Good, type Kind } from "@gemma/core";
+import { along, bed, cover, middle, row, tall, width } from "./belt.ts";
+import { example } from "./lists.ts";
 
 const height = 116, slot = 90;
 
-function find(list, value) {
+type List = readonly unknown[] | null;
+function find(list: List, value: unknown) {
   if (!list || value === null) return null;
   const at = typeof value === "object" ? list.findIndex(item => equalValues(item, value)) : list.indexOf(value);
   return at < 0 ? null : at;
 }
 
-function face(list, kind, value, position, preview) {
-  const { mint, amber, low, dim, tray } = instruments, count = list?.length ?? 0, found = position !== null;
+function face(list: readonly unknown[], kind: Kind, value: unknown, position: number | null, preview = false) {
+  const { mint, amber, low, dim, tray } = instruments, count = list.length, found = position !== null;
   const wide = instruments.chipWidth(value === null ? list : [value], kind), pitch = Math.max(wide, instruments.chipWidth(list, kind)) + 6, seats = along(count, pitch, position);
-  const chips = seats.map(({ i, x }) => ({ value: list[i], x, y: row, width: pitch - 6, height: 27, opacity: value === null || i === position ? 1 : 0.5 }));
+  const chips: Good[] = seats.map(({ i, x }) => ({ value: list[i], x, y: row, width: pitch - 6, height: 27, opacity: value === null || i === position ? 1 : 0.5 }));
   if (value !== null) chips.push({ value, x: middle, y: slot, width: 72, height: 30, lift: 2, opacity: preview ? 0.4 : 1 });
   return tray(width, height, chips, kind, p => {
     bed(p, 0);
@@ -25,7 +26,7 @@ function face(list, kind, value, position, preview) {
   }, p => cover(p, 0, seats, { count, pitch, place: position, color: mint, preview }));
 }
 
-export default {
+export default node({
   name: "Find", accent: "#8fc7ff",
   description: "Tell at which index a list has a value",
   tags: ["search", "position", "where", "contains", "includes", "lookup", "match", "array", "list", "index"],
@@ -40,7 +41,7 @@ export default {
   execute: ({ inputs: { list, value } }) => ({ index: find(list, value) }),
   display({ ports, outputs }) {
     const { list, value } = ports, preview = !list.connected && !value.connected;
-    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value, itemOf(list.shape), value.value, outputs.index);
+    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value ?? [], itemOf(list.shape), value.value, outputs.index);
     return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { index: slot })];
   },
-};
+});

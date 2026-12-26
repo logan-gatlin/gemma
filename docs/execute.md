@@ -155,6 +155,18 @@ Gives the smallest and the largest number of a list, as `[low, high]`.
 
 Tells whether two values are the same. Lists and objects are compared by what is in them.
 
+### filled(values, ...names)
+
+Tells whether none of the values is `null`. With names it looks only at these. Afterwards TypeScript knows it too.
+
+```js
+if (!filled(inputs, "from", "to")) return null;
+```
+
+### keysOf(table)
+
+Gives the names in an object as a list, like `Object.keys`. TypeScript then knows which names they are.
+
 ### memo(build)
 
 Gives a function that runs `build` once for each object and afterwards gives the same result again.

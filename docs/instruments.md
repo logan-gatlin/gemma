@@ -462,6 +462,10 @@ Gives the value that an input has now: from the cable when there is one, else th
 
 For a setting it gives the setting.
 
+### instruments.samples(context, names)
+
+The same for several names at once. It gives an object with one value for every name.
+
 ### instruments.mount(part, inputs, outputs)
 
 Puts several ports beside one part, each at its own height.

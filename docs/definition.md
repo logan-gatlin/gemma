@@ -87,6 +87,23 @@ The color of the sign, written as `"#ffb45f"`.
 | `display` | the face | [The face of a node](faces.md#display) |
 | `preview` | what only the face needs | [The face of a node](faces.md#preview) |
 | `actions` | what happens when a hand does something | [Hands](hands.md) |
+| `types` | the types of the state, the report and what an action gets; Gemma itself doesn't read it | [In TypeScript](#in-typescript) |
+
+## In TypeScript
+
+### node(definition)
+
+Gives the object back as it is. In a file that ends in `.ts` it tells TypeScript what the object is.
+
+```js
+export default node({
+  inputs: { pace: input(number(), 12) },
+  outputs: { level: output(number()) },
+  execute: ({ inputs }) => ({ level: inputs.pace === null ? null : inputs.pace / 60 }),
+});
+```
+
+TypeScript then knows from `inputs` that `inputs.pace` is a number or `null`, and from `outputs` that `level` has to be one.
 
 ## Which fields don't go together
 

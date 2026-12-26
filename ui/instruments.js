@@ -39,6 +39,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
     const port = portNamed(context, key);
     return port?.connected ? port.value : context.config[key];
   };
+  const samples = (context, keys) => Object.fromEntries(keys.map(key => [key, sample(context, key)]));
 
   function well(draw, x, y, w, h, r = corners.display) {
     draw.rect(x, y, w, h, { radius: r, fill: linear("#676d6e", "#ffffff") });
@@ -375,7 +376,7 @@ const { instruments, pane, inkOf, portCap } = (() => {
       .size(width, height).rounded(3).hover(look => look.bg("#292e3212")).onPress(press);
   }
   return { pane, inkOf, portCap, instruments: Object.freeze({
-    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, travel, glow, colorHex: hexColor,
+    jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample, samples, travel, glow, colorHex: hexColor,
     face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
   }) };
 })();

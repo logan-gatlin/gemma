@@ -6,7 +6,7 @@ import { partsOf } from "./parts.js";
 import { deflateRawSync } from "node:zlib";
 import { hash } from "./shims.js";
 
-const { sources: home, libraries, out, prelude, files, scenes } = JSON.parse(await Bun.stdin.text());
+const { sources: home, libraries, linked: link, out, prelude, files, scenes } = JSON.parse(await Bun.stdin.text());
 const here = import.meta.dirname, words = prelude.slice(prelude.indexOf("{") + 1, prelude.indexOf("}")).match(/\w+/g);
 const given = ["globalThis", "self", "SharedArrayBuffer", "Bun", "process", "Buffer", "Atomics", "require"];
 const names = partsOf(readFileSync(join(home, "bun.js"), "utf8")), helpers = new Map(), blobs = new Map(), links = new Map();
@@ -26,15 +26,21 @@ const found = url => {
   return name && join(folder, url.slice(name.length));
 };
 
+function near(name, from) {
+  const path = Bun.resolveSync(name, from);
+  if (link && link !== libraries && name.startsWith("@gemma/") && path.startsWith(link + sep)) throw new Error(`Cannot find module "${name}"`);
+  return path;
+}
+
 const readied = core => ({
   name: "gemma",
   setup(build) {
     build.onResolve({ filter: /^(node:|bun$|bun:)/ }, ({ path }) => ({ path, external: true }));
     build.onResolve({ filter: /^webgpu$/ }, () => ({ path: "webgpu", namespace: "made" }));
-    build.onResolve({ filter: /^@gemma\/core$/ }, ({ path }) => core ? { path: join(libraries, "core", "index.js") } : { path, external: true });
+    build.onResolve({ filter: /^@gemma\/core$/ }, ({ path }) => core ? { path: join(libraries, "core", "index.ts") } : { path, external: true });
     build.onResolve({ filter: /^@gemma\/(?!core$)/ }, ({ path, importer }) => {
       const [, name, file] = path.split("/"), own = join(libraries, name);
-      for (const from of [dirname(importer), own]) try { return { path: Bun.resolveSync(path, from) }; } catch {}
+      for (const from of [dirname(importer), own]) try { return { path: near(path, from) }; } catch {}
       return { path: join(own, file) };
     });
     build.onLoad({ filter: /./, namespace: "made" }, () => ({ loader: "js", contents: `export { globals, create } from "node:webgpu";` }));
@@ -54,9 +60,9 @@ const readied = core => ({
 
 function linked(path) {
   if (!links.has(path)) {
-    const text = readFileSync(path, "utf8"), near = readers[loaderOf(path)].scanImports(text).map(({ path }) => path).filter(name => !/^(node:|bun\b|webgpu$|@gemma\/core$)/.test(name));
+    const text = readFileSync(path, "utf8"), wanted = readers[loaderOf(path)].scanImports(text).map(({ path }) => path).filter(name => !/^(node:|bun\b|webgpu$|@gemma\/core$)/.test(name));
     links.set(path, {
-      files: near.flatMap(name => { try { return [Bun.resolveSync(name, dirname(path))]; } catch { return []; } }).filter(file => script.test(file)),
+      files: wanted.flatMap(name => { try { return [near(name, dirname(path))]; } catch { return []; } }).filter(file => script.test(file)),
       helpers: text.includes('Symbol.for("gemma.connect")') ? [...text.matchAll(/new URL\("(\.[^"]+\.[cm]?[jt]s)", import\.meta\.url\)/g)].map(([, file]) => join(dirname(path), file)) : [],
     });
   }

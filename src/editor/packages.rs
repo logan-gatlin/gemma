@@ -691,7 +691,7 @@ pub(super) fn imports(
         .map_err(|e| e.to_string())?;
     let payload = serde_json::to_writer(
         process.stdin.take().unwrap(),
-        &json!({"entries":entries,"recursive":recursive,"libraries":libraries}),
+        &json!({"entries":entries,"recursive":recursive,"libraries":libraries,"linked":gemma::project::linked(root)}),
     );
     let output = process.wait_with_output().map_err(|e| e.to_string())?;
     if !output.status.success() {

@@ -18,7 +18,7 @@ Names that a node gets without importing them stand on pages of their own: the [
 ## Ports
 
 ```exports
-input output variadic integer
+node input output variadic integer
 ```
 
 ## Time
@@ -30,7 +30,7 @@ now momentOf wrapped
 ## Numbers and lists
 
 ```exports
-clamp rangeOf atMost equalValues withGaps memo
+clamp rangeOf atMost equalValues withGaps filled keysOf memo
 ```
 
 ## Sentences for faults

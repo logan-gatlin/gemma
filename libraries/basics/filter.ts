@@ -1,13 +1,15 @@
-import { any, array, boolean, gp, input, instruments, itemOf, literal, mustMatch, number, output, ui, union } from "@gemma/core";
+import { any, array, boolean, gp, input, instruments, itemOf, literal, mustMatch, node, number, output, ui, union, type Kind } from "@gemma/core";
 
 const width = 212, height = 132, edge = 8, belt = 42, few = 6, rows = { list: 23, keep: 23 + instruments.jack, pit: 101 };
 
-const kept = (list, keep) => i => list[i] !== null && (!keep || keep[i] === true);
+type List = readonly unknown[] | null;
+type Keep = readonly (boolean | null)[] | null;
+const kept = (list: readonly unknown[], keep: Keep) => (i: number) => list[i] !== null && (!keep || keep[i] === true);
 
-function face(list, kind, keep, wired, preview) {
+function face(list: List, kind: Kind, keep: Keep, wired: boolean, preview: boolean) {
   const { mint, low, tray, travel } = instruments, count = list?.length ?? 0, chips = count <= few;
-  const passes = list && (!wired || keep?.length === count) ? kept(list, keep) : null, flags = passes && chips ? list.map((_, i) => passes(i)) : null;
-  const pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), left = (width - count * pitch) / 2, x = i => left + (i + 0.5) * pitch;
+  const passes = list && (!wired || keep?.length === count) ? kept(list, keep) : null, flags = passes && chips ? Array.from({ length: count }, (_, i) => passes(i)) : null;
+  const pitch = Math.min(66, (width - 2 * edge) / Math.max(1, count)), left = (width - count * pitch) / 2, x = (i: number) => left + (i + 0.5) * pitch;
   const falls = flags ? flags.map((on, i) => travel(`fall:${i}`, on ? 0 : 1)) : [];
   const labels = !chips || !list ? [] : list.map((value, i) => ({ value, x: x(i), width: pitch - 5, height: 27,
     y: rows.list + (rows.pit - rows.list) * (falls[i] ?? 0) ** 2, opacity: 1 - 0.55 * (falls[i] ?? 0) }));
@@ -19,7 +21,7 @@ function face(list, kind, keep, wired, preview) {
     p.rod(4, belt, width - 4, belt, 5);
     p.note(!count && "—", { y: rows.list });
     if (!passes) return;
-    if (chips) flags.forEach((on, i) => {
+    if (flags) flags.forEach((on, i) => {
       const half = pitch / 2 - 2, open = falls[i];
       if (open > 0) {
         draw.rect(x(i) - half, belt - 3.5, 2 * half, 8, { fill: "#161e21" });
@@ -28,7 +30,7 @@ function face(list, kind, keep, wired, preview) {
           p.rod(x(i) + side * half, belt, x(i) + side * (half - reach * Math.cos(turn)), belt + reach * Math.sin(turn), 3.4);
         }
       }
-      if (wired) text(keep[i] === null ? "—" : keep[i] ? "True" : "False", x(i), rows.keep + 4, keep[i] ? mint : low, 11);
+      if (wired && keep) text(keep[i] === null ? "—" : keep[i] ? "True" : "False", x(i), rows.keep + 4, keep[i] ? mint : low, 11);
     });
     else {
       const columns = Math.min(98, count), step = (width - 2 * edge) / columns;
@@ -36,7 +38,7 @@ function face(list, kind, keep, wired, preview) {
       for (let k = 0; k < columns; k++) {
         const first = Math.floor(k * count / columns), last = Math.floor((k + 1) * count / columns);
         let on = 0;
-        for (let i = first; i < last; i++) on += passes(i);
+        for (let i = first; i < last; i++) on += Number(passes(i));
         total += on;
         const share = on / (last - first), at = edge + k * step, w = step - Math.min(1, 0.25 * step);
         if (share) pass += `M${at} ${belt - 4}h${w}v${-28 * share}h${-w}Z`;
@@ -52,7 +54,7 @@ function face(list, kind, keep, wired, preview) {
   });
 }
 
-export default {
+export default node({
   name: "Filter", accent: "#8fc7ff",
   description: "Keep the items of a list that a second list marks true, or all that are not empty",
   tags: ["keep", "remove", "empty", "where", "mask", "cull", "delete", "compact", "drop", "array", "list"],
@@ -67,7 +69,7 @@ export default {
   execute({ inputs: { list, keep }, connected }) {
     const wired = connected.includes("keep");
     if (!list || wired && !keep) return null;
-    if (wired) mustMatch(["List", "Keep"], list, keep);
+    if (keep) mustMatch(["List", "Keep"], list, keep);
     const passes = kept(list, keep);
     return { kept: list.filter((_, i) => passes(i)) };
   },
@@ -76,4 +78,4 @@ export default {
     const panel = face(preview ? [3, null, 2] : list.value, preview ? number() : itemOf(list.shape), keep.value, keep.connected, preview);
     return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list, keep: rows.keep }, { kept: rows.list })];
   },
-};
+});

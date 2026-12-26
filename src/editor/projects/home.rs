@@ -6,13 +6,15 @@ use crate::editor::{
     stash::{self, Refusal, Trashed, discard},
     workspace::{EMPTY, Workspace},
 };
-use gemma_shared::Real as _;
+use gemma::project::{SHARED, libraries};
+use gemma_shared::{Real as _, system};
 use std::{
     collections::HashSet,
     ffi::OsString,
     fs,
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
+    thread,
 };
 
 const MARKS: [&str; 3] = ["package.json", "nodes", USUAL];
@@ -37,6 +39,31 @@ pub fn beside(name: &str) -> Option<PathBuf> {
     let own = folder()?.with_file_name(name);
     fs::create_dir_all(&own).ok()?;
     Some(own)
+}
+
+pub fn share() {
+    if cfg!(test) {
+        return;
+    }
+    thread::spawn(|| {
+        let folder = folder().filter(|folder| folder.is_dir())?;
+        link_at(&folder.with_file_name(SHARED), libraries()?).ok()
+    });
+}
+
+fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
+    let gemmas = |old: &Path| {
+        old.ends_with("libraries") && (!old.exists() || old.join("core/package.json").is_file())
+    };
+    match fs::read_link(link) {
+        Ok(old) if old == libraries || !gemmas(&old) => return Ok(()),
+        Ok(_) => system::unshare(link)?,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {
+            link.parent().map_or(Ok(()), fs::create_dir_all)?;
+        }
+        Err(error) => return Err(error),
+    }
+    system::share(libraries, link)
 }
 
 pub fn root(file: &Path) -> Option<PathBuf> {
@@ -528,6 +555,36 @@ pub(in crate::editor) mod tests {
         assert_eq!(within("/p/night/assets/a b.jpg"), "assets/a b.jpg");
         assert_eq!(within("/p/night-2/a.jpg"), "/p/night-2/a.jpg");
         assert_eq!(within("/p/night"), ".");
+    }
+
+    #[test]
+    fn the_link_for_code_editors_follows_gemma_and_spares_what_is_not_hers() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let top = folder.path().real().unwrap();
+        let [old, new, other] =
+            ["old/libraries", "new/libraries", "other"].map(|dir| top.join(dir));
+        for dir in [&old, &new, &other] {
+            put(dir.join("core/package.json"), "{}");
+        }
+        let link = top.join(SHARED);
+        let leads = || fs::read_link(&link).ok();
+        link_at(&link, &old).unwrap();
+        assert_eq!(leads(), Some(old.clone()));
+        fs::remove_dir_all(old.parent().unwrap()).unwrap();
+        link_at(&link, &new).unwrap();
+        assert_eq!(leads(), Some(new.clone()));
+        assert_eq!(
+            gemma::project::linked(&top.join("Projects/song")),
+            Some(new.clone())
+        );
+
+        system::unshare(&link).unwrap();
+        system::share(&other, &link).unwrap();
+        link_at(&link, &new).unwrap();
+        assert_eq!(leads(), Some(other));
+        system::unshare(&link).unwrap();
+        fs::create_dir(&link).unwrap();
+        assert!(link_at(&link, &new).is_err() && link.is_dir() && leads().is_none());
     }
 
     #[test]

@@ -98,7 +98,7 @@ impl Kit {
             if path == Path::new(ORDER) {
                 let order = serde_json::from_slice(bytes);
                 kit.order = order.map_err(|e| format!("{ORDER}: {}", misread(&e)))?;
-            } else if path == Path::new("libraries/core/index.js") {
+            } else if path == Path::new("libraries/core/index.ts") {
                 kit.engine.insert("core".into(), read()?);
             } else if path == Path::new("src/prelude.js") {
                 kit.prelude = read()?;
@@ -188,7 +188,7 @@ mod shipped {
             for path in entries.flatten().map(|entry| entry.path()) {
                 if path
                     .extension()
-                    .is_some_and(|kind| kind == "js" || kind == "json")
+                    .is_some_and(|kind| kind == "js" || kind == "ts" || kind == "json")
                     && let Ok(bytes) = fs::read(&path)
                 {
                     code.insert(path.strip_prefix(root).unwrap().to_owned(), bytes);
@@ -227,8 +227,8 @@ mod shipped {
         let files =
             files.filter_map(|(file, name)| Some((PathBuf::from(&*name), file?.data.into_owned())));
         let mut code: Code = files.collect();
-        let core = include_bytes!("../libraries/core/index.js");
-        code.insert("libraries/core/index.js".into(), core.into());
+        let core = include_bytes!("../libraries/core/index.ts");
+        code.insert("libraries/core/index.ts".into(), core.into());
         code
     }
 }

@@ -1,19 +1,19 @@
-import { array, choice, input, instruments, output, string, ui } from "@gemma/core";
-import { bar, line, slips, tray, width } from "./slips.js";
+import { array, choice, input, instruments, keysOf, node, output, string, ui } from "@gemma/core";
+import { bar, line, slips, tray, width } from "./slips.ts";
 
 const letters = new Intl.Segmenter("en", { granularity: "grapheme" }), example = "A text in parts";
 const ways = {
-  Lines(text) {
+  Lines(text: string) {
     const lines = text.split(/\r\n|\n|\r/);
     if (!lines.at(-1)) lines.pop();
     return lines;
   },
-  Words: text => text.match(/\S+/g) ?? [],
-  Letters: text => Array.from(letters.segment(text), ({ segment }) => segment),
-  Mark: (text, mark) => !text ? [] : mark ? text.split(mark) : [text],
+  Words: (text: string) => text.match(/\S+/g) ?? [],
+  Letters: (text: string) => Array.from(letters.segment(text), ({ segment }) => segment),
+  Mark: (text: string, mark: string | null) => !text ? [] : mark ? text.split(mark) : [text],
 };
 
-export default {
+export default node({
   name: "Split Text", accent: "#8fc7ff",
   description: "Cut a text into a list of its lines, words or letters, or at each mark",
   tags: ["separate", "cut", "comma", "separator", "delimiter", "lines", "words", "letters", "characters", "tokens", "explode", "string", "list"],
@@ -25,7 +25,7 @@ export default {
     mark: input(string(), ",", "The sign to cut at; it is left out."),
   },
   config: { at: "Words" },
-  validate: { at: choice(...Object.keys(ways)) },
+  validate: { at: choice(...keysOf(ways)) },
   when: { mark: ({ config }) => config.at === "Mark" },
   outputs: { parts: output(array(string()), "The pieces in order.") },
   execute: ({ inputs: { text, mark }, config: { at } }) => text === null || at === "Mark" && mark === null ? null : { parts: ways[at](text, mark) },
@@ -37,8 +37,8 @@ export default {
       slips(p, parts.slice(0, 200), { top: bar + 4, preview, count: parts.length });
     });
     return [
-      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), ui.select("at", { options: Object.keys(ways), label: "At", width })], { gap: "normal" }),
+      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), ui.select("at", { options: keysOf(ways), label: "At", width })], { gap: "normal" }),
       ui.textLine("mark"),
     ];
   },
-};
+});

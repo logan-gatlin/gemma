@@ -1,21 +1,21 @@
-import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, number, output, ui, withGaps } from "@gemma/core";
-import { example } from "./lists.js";
+import { any, array, atMost, clamp, gp, input, instruments, itemOf, mapLength, node, number, output, ui, withGaps, type Good, type Kind } from "@gemma/core";
+import { example } from "./lists.ts";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 0, max: 0xffffffff };
-const countOf = copies => clamp(Math.floor(copies), bounds.min, bounds.max);
+const countOf = (copies: number) => clamp(Math.floor(copies), bounds.min, bounds.max);
 const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, gap = 2, apart = 6, rows = { list: 20, tape: 70 };
 
-function outputLength(size, copies) {
+function outputLength(size: number, copies: number) {
   const total = size * copies;
   return copies === 1 || total <= maxItems ? total : "*";
 }
 
-function printer(list, kind, copies, preview) {
+function printer(list: readonly unknown[] | null, kind: Kind, copies: number, preview: boolean) {
   const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0, places = Math.max(1, copies);
   const fitted = (room - (count - 1) * apart - count * (places - 1) * gap) / (count * places);
   const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (places * (card + gap) - gap) + (count - 1) * apart;
-  const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels = [];
+  const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels: Good[] = [];
   let x = edge + Math.max(0, (room - used) / 2), brackets = "";
   for (const value of list ?? []) {
     const shown = Math.min(places, Math.floor((end - x + gap + 0.01) / (card + gap)));
@@ -40,7 +40,7 @@ function printer(list, kind, copies, preview) {
   }, p => {
     const { draw, line } = p, top = rows.tape - 24, end = top + 48;
     if (preview) p.veil({ height: 2 * rows.list });
-    const blade = (tip, root, back, drop) => {
+    const blade = (tip: number, root: number, back: number, drop: number) => {
       let teeth = `M${back} ${top + drop}H${root}`;
       for (let at = top; at < end; at += 4) teeth += `L${tip} ${at + 2}L${root} ${Math.min(at + 4, end - drop)}`;
       return teeth + `H${back}Z`;
@@ -55,7 +55,7 @@ function printer(list, kind, copies, preview) {
   });
 }
 
-export default {
+export default node({
   name: "Repeat",
   inputs: {
     list: input(array(any()), null, "The list whose items are repeated."),
@@ -77,9 +77,9 @@ export default {
   display(context) {
     const { ports } = context, preview = !ports.list.connected;
     const list = preview ? example : ports.list.value, kind = preview ? number() : itemOf(ports.list.shape);
-    const given = instruments.sample(context, "count"), copies = given === null ? null : countOf(given);
-    const face = context.error ? instruments.screen(height, p => instruments.complain(p, context.error), width)
-      : ui.fixed(width, height, printer(copies === null ? null : list, kind, copies, preview));
+    const given = instruments.sample(context, "count"), copies = given === null ? 0 : countOf(given), { error } = context;
+    const face = error ? instruments.screen(height, p => instruments.complain(p, error), width)
+      : ui.fixed(width, height, printer(given === null ? null : list, kind, copies, preview));
     return [
       instruments.mount(face, { list: rows.list }, { repeated: rows.tape }),
       ui.number("count", { format: "integer", ...bounds }),
@@ -93,4 +93,4 @@ export default {
     <rect x="6.85" y="1.85" width="9.3" height="9.3" rx="1.15"/>
   </svg>`,
   accent: "#55d9c1",
-};
+});

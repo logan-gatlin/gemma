@@ -93,6 +93,7 @@ fn main() {
     let shown = match first.as_deref() {
         None => {
             release::settle_in();
+            editor::share();
             Crash::last().map_or(Shown::Tabs, Shown::Crash)
         }
         Some("remove") if gemma_start::shows() => Shown::Farewell,

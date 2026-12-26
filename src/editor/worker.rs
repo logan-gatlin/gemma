@@ -4701,7 +4701,7 @@ mod tests {
         .await;
         assert!(!worker.snapshot.outdated);
 
-        let filter = root.join("libraries/basics/filter.js");
+        let filter = root.join("libraries/basics/filter.ts");
         fs::write(root.join("src/newer.rs"), "").unwrap();
         fs::write(&filter, "export default ???").unwrap();
         until(&mut worker, &mut events, &[], |worker| {
@@ -4725,7 +4725,7 @@ mod tests {
         );
 
         fs::write(&nodes, format!("{source}\n")).unwrap();
-        fs::copy(here.join("libraries/basics/filter.js"), &filter).unwrap();
+        fs::copy(here.join("libraries/basics/filter.ts"), &filter).unwrap();
         until(&mut worker, &mut events, &[], |worker| {
             !worker.snapshot.outdated
         })

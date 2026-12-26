@@ -1,16 +1,16 @@
-import { boolean, gp, instruments, output, ui } from "@gemma/core";
+import { boolean, gp, instruments, node, output, ui, type Paint } from "@gemma/core";
 
 const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
 const joint = Math.sqrt(ball * ball - radius * radius), opening = Math.sqrt(ball * ball - seat * seat);
 
-function lever(on) {
+function lever(on: boolean) {
   const { linear } = gp, tilt = instruments.travel("on", on ? -1 : 1) * Math.PI / 4;
-  const rise = Math.cos(tilt), run = Math.sin(tilt), axis = s => c + s * run;
+  const rise = Math.cos(tilt), run = Math.sin(tilt), axis = (s: number) => c + s * run;
   const root = axis(joint), end = axis(length), ry = radius * rise;
   const top = Math.min(root, end) - ry, height = Math.abs(end - root) + 2 * ry;
   return instruments.face(size, size, ({ draw, line }) => {
-    const disc = (radius, fill) => draw.circle(c, c, radius, { fill });
-    const octagon = (r, dy, fill) => draw.path(gp.trail(Array.from({ length: 8 }, (_, i) => {
+    const disc = (radius: number, fill: Paint) => draw.circle(c, c, radius, { fill });
+    const octagon = (r: number, dy: number, fill: string) => draw.path(gp.trail(Array.from({ length: 8 }, (_, i) => {
       const angle = (2 * i + 1) * Math.PI / 8;
       return [c + r * Math.cos(angle), c + dy + r * Math.sin(angle)];
     }), true), { fill });
@@ -45,7 +45,7 @@ function lever(on) {
       radius: radius - 1, fill: linear("#14222668", "#14222600", tilt < 0 ? 0 : 180),
     });
 
-    const rim = (r, y, fill) => {
+    const rim = (r: number, y: number, fill: string) => {
       const arc = `a${r} ${r * rise} 0 0 1 `;
       draw.path(`M${c - r} ${y}${arc}${2 * r} 0${arc}${-2 * r} 0Z`, { fill });
     };
@@ -56,7 +56,7 @@ function lever(on) {
   });
 }
 
-export default {
+export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6 3 2 7v6l4 4h6l4-4V7l-4-4"/>
     <path d="M6 8a3.6 3.6 0 1 0 6 0"/>
@@ -71,4 +71,4 @@ export default {
     return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];
   },
   description: "Switch between true and false", tags: ["logic", "toggle", "switch", "on off", "flip", "checkbox", "flip-flop"],
-};
+});

@@ -18,7 +18,7 @@ A project is a folder. The file `workspace.json` in it says which nodes there ar
 ```project projects/first
 ```
 
-One file in `nodes` is one node. The name of the file is how the project remembers the node, so `nodes/breath.js` is the node `breath`.
+One file in `nodes` is one node. The name of the file is how the project remembers the node, so `nodes/breath.ts` is the node `breath`.
 
 ## Open the code window
 
@@ -35,7 +35,7 @@ The code window opens with a small node in it. Delete all of its text. You start
 
 The file gives one object to Gemma with `export default`. This object is the node. `name` is its title.
 
-Click "Create node", or press Ctrl+S. Gemma makes the file `nodes/breath.js` from the name. The library now has a part called "Project", and Breath stands in it.
+Click "Create node", or press Ctrl+S. Gemma makes the file `nodes/breath.ts` from the name. The library now has a part called "Project", and Breath stands in it.
 
 Click "Place" to put the node on the canvas.
 
@@ -125,7 +125,7 @@ You can change this code here on the page. Try another color in `lamp`, or anoth
 
 Click the node with the right mouse button and click "Edit code". The code window opens with the file.
 
-You can also open `nodes/breath.js` in any other editor. Gemma follows the file. When you save it there, the node on the canvas changes a moment later. The values of its inputs and settings stay.
+You can also open `nodes/breath.ts` in any other editor. Gemma follows the file. When you save it there, the node on the canvas changes a moment later. The values of its inputs and settings stay.
 
 When the new code has a fault, the node gets a red edge and a mark with a "!" at its top right corner. Click the mark to read what is wrong. The place in the file stands under the sentence, and a click on it opens the code there.
 

@@ -369,7 +369,7 @@ for (const [source, page] of Object.entries({ "src/shot.rs": "shots", "src/shot/
 const letter = read("docs/examples/letter/latest.json"), minerals = read("src/release/minerals.json");
 const verified = Bun.spawnSync([process.execPath, join(examples, "letter/verify.js")]).stdout.toString();
 if (letter.name !== minerals[letter.version.split(".")[2]]) fault("examples/letter/latest.json", 0, "has another name than its version");
-if (!verified.includes("is real") || !text("src/release/update.rs").includes('"{version} {name} {SYSTEM} {size} {sha256}"')) fault("examples/letter", 0, "is not signed as Gemma wants it");
+if (!verified.includes("is real") || !text("src/release/update.rs").includes('"{version} {name} {} {size} {sha256}", kind()')) fault("examples/letter", 0, "is not signed as Gemma wants it");
 
 const words = join(folder, "words.json");
 if (existsSync(words)) {

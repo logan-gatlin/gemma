@@ -2,8 +2,10 @@ import { existsSync, readdirSync, readFileSync } from "node:fs";
 import { at, text } from "./kinds.js";
 
 export const wasm = at("target/website-engine/gemma_page.wasm");
-export const scripts = folder => readdirSync(at(folder)).filter(file => file.endsWith(".js")).map(file => `${folder}/${file}`);
-export const gathered = files => Object.fromEntries(files.map(file => [file, text(at(file))]));
+export const scripts = folder => readdirSync(at(folder)).filter(file => /\.[jt]s$/.test(file)).map(file => `${folder}/${file}`);
+const bare = new Bun.Transpiler({ loader: "ts" });
+export const gathered = files => Object.fromEntries(files.map(file => [file, file.endsWith(".ts") ? bare.transformSync(text(at(file))) : text(at(file))]));
+export const core = ["ts", "js"].map(ending => `libraries/core/index.${ending}`).find(file => existsSync(at(file)));
 export const toolkit = [...scripts("ui"), "ui/order.json"];
 const sources = at("target/website-engine/sources"), sum = file => new Bun.CryptoHasher("sha256").update(readFileSync(file)).digest("hex");
 
@@ -16,7 +18,7 @@ export function lacking() {
 export function kit() {
   const stand = () => { throw new Error("The engine is not here"); };
   const { exports } = new WebAssembly.Instance(new WebAssembly.Module(readFileSync(wasm)), { page: Object.fromEntries(["open", "close", "exchange", "parts", "size", "take", "width"].map(name => [name, stand])) });
-  const line = new TextEncoder().encode(JSON.stringify(["kit", gathered([...toolkit, "libraries/core/index.js", "src/prelude.js"])])), place = exports.room(line.length);
+  const line = new TextEncoder().encode(JSON.stringify(["kit", gathered([...toolkit, core, "src/prelude.js"])])), place = exports.room(line.length);
   new Uint8Array(exports.memory.buffer, place, line.length).set(line);
   const answer = exports.ask(place, line.length), [good, value] = JSON.parse(new TextDecoder().decode(new Uint8Array(exports.memory.buffer, answer, exports.answered())));
   if (!good) throw new Error(value);

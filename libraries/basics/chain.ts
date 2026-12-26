@@ -1,30 +1,33 @@
-import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, output, ui, variadic, withGaps } from "@gemma/core";
-import { common, jackets } from "./lists.js";
+import { any, array, gp, instruments, inWords, isList, itemOf, lengthOf, node, output, ui, variadic, withGaps, type Align, type Good, type Kind, type Tools } from "@gemma/core";
+import { common, jackets } from "./lists.ts";
 
 const width = 212, pitch = instruments.jack, strip = 46;
-const flat = shape => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
-const reach = shape => isList(itemOf(shape)) ? "*" : lengthOf(shape);
-function laid(list, shape) {
-  if (!list) return reach(shape) === "*" ? null : Array(reach(shape)).fill(null);
+const flat = (shape: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
+const reach = (shape: Kind) => isList(itemOf(shape)) ? "*" : lengthOf(shape);
+function laid(list: readonly unknown[] | null, shape: Kind) {
+  const size = reach(shape);
+  if (!list) return size === "*" ? null : Array<unknown>(size).fill(null);
   return isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
 }
 
-function wagon({ draw }, x, y, w, h, color) {
+function wagon({ draw }: Tools, x: number, y: number, w: number, h: number, color: string) {
   const rim = Math.min(0.7, w / 4);
   draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });
   draw.rect(x + rim, y - h / 2 + 0.7, w - 2 * rim, h - 1.4, { radius: 3.4, fill: gp.linear(instruments.tint(color, 0.2), instruments.tint(color, -0.25)) });
 }
 
-function goodsOn(list, x, y, room, height, wide) {
+function goodsOn(list: readonly unknown[], x: number, y: number, room: number, height: number, wide: number) {
   const fits = Math.floor((room + 4) / (wide + 4)), shown = list.length > fits ? Math.max(0, Math.floor((room - 10) / (wide + 4))) : list.length;
   return { shown, labels: list.slice(0, shown).map((value, i) => ({ value, x: x + wide / 2 + i * (wide + 4), y, width: wide, height })) };
 }
 
-function face(lists, kind) {
+type Wagon = readonly [x: number, y: number, w: number, h: number, color: string, coupled?: number];
+type Note = readonly [x: number, y: number, text: string, color: string, align?: Align];
+function face(lists: readonly (readonly unknown[] | null)[], kind: Kind) {
   const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
   const { tray } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
   const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.some(Boolean);
-  const labels = [], notes = [], wagons = [];
+  const labels: Good[] = [], notes: Note[] = [], wagons: Wagon[] = [];
   lists.forEach((list, i) => {
     const y = (i + 0.5) * pitch, color = jackets[i % jackets.length];
     if (!list) return;
@@ -34,7 +37,7 @@ function face(lists, kind) {
     notes.push([width - 14, y + 4.5, count, "#ffffff", "end"]);
     if (on.shown < list.length) notes.push([14 + on.shown * (chip + 4), y + 3, "…", "#ffffff", "start"]);
   });
-  const cars = lists.map((list, i) => ({ list, color: jackets[i % jackets.length] })).filter(({ list }) => list?.length);
+  const cars = lists.flatMap((list, i) => list?.length ? { list, color: jackets[i % jackets.length] } : []);
   if (ready && cars.length) {
     const gap = Math.min(7, 80 / cars.length), room = width - 12 - (cars.length - 1) * gap, least = Math.min(18, room / cars.length), spare = room - least * cars.length;
     const wide = Math.min(chip, (room - cars.length * 6) / total - 4);
@@ -47,7 +50,7 @@ function face(lists, kind) {
       x += w + gap;
     });
   }
-  return [tray(width, height, labels, kind, p => {
+  const panel = tray(width, height, labels, kind, p => {
     p.opening(0, 0, width, height, { fill: "#232d31" });
     p.draw.rect(1, height - strip, width - 2, strip - 1, { fill: "#141b1e" });
     p.rod(3, end + 17, width - 3, end + 17, 3);
@@ -58,10 +61,11 @@ function face(lists, kind) {
     for (const [x, y, text, color, align = "middle"] of notes) p.text(text, x, y, color, 12, align);
     lists.forEach((list, i) => p.note(!list && "—", { y: (i + 0.5) * pitch }));
     p.note(!total && "—", { y: lists.length ? end : pitch / 2 });
-  }, p => p.lip(0, 0, width, height)), height, end];
+  }, p => p.lip(0, 0, width, height));
+  return { panel, height, end };
 }
 
-export default {
+export default node({
   name: "Chain", accent: "#8fc7ff",
   description: "Put lists end to end in one list",
   tags: ["join", "combine", "concatenate", "append", "merge", "extend", "flatten", "union", "array", "list"],
@@ -72,21 +76,21 @@ export default {
   outputs({ shapes, names, connected }) {
     const wired = shapes.list.map((shape, i) => connected.includes(names.list[i]) ? shape : undefined);
     const type = common(wired.map(shape => shape && flat(shape)), (a, b) =>
-      `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.first} holds ${inWords(a.type, "many")}`);
-    const lengths = wired.filter(Boolean).map(reach);
-    const total = lengths.length && lengths.every(Number.isInteger) ? lengths.reduce((a, b) => a + b) : "*";
+      `List ${b.at} holds ${inWords(b.type, "many")}, but list ${a.at} holds ${inWords(a.type, "many")}`);
+    const lengths = wired.filter(shape => shape !== undefined).map(reach);
+    const total = lengths.length ? lengths.reduce((a, b) => a === "*" || b === "*" ? "*" : a + b) : "*";
     return { chain: output(array(type ?? any(), total), "The items of all lists in one list.") };
   },
   execute({ inputs, shapes }) {
-    const lists = inputs.list.map((list, i) => laid(list, shapes.list[i])).filter(Boolean);
+    const lists = inputs.list.map((list, i) => laid(list, shapes.list[i])).filter(list => list !== null);
     return lists.length ? { chain: withGaps(lists.flat()) } : null;
   },
   display({ ports }) {
     const first = ports.list.find(({ connected }) => connected);
-    const [panel, height, end] = face(ports.list.map(({ value, shape }) => laid(value, shape)), first && flat(first.shape));
+    const { panel, height, end } = face(ports.list.map(({ value, shape }) => laid(value, shape)), first ? flat(first.shape) : any());
     return [ui.column([
       instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(ports.list.map(({ name }, i) => [name, (i + 0.5) * pitch])), { chain: end }),
       instruments.addInput("list"),
     ])];
   },
-};
+});

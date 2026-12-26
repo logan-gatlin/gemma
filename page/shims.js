@@ -317,7 +317,7 @@ export function sources({ asset, webgpu, memory = { totalmem: () => 2 ** 32, fre
     crypto: { createHash: () => new CryptoHasher(), randomUUID: () => crypto.randomUUID() }, util: { inspect: value => String(value), promisify: fn => fn },
     zlib: { inflateSync: inflate }, ...Object.fromEntries(["dgram", "dns", "http", "http2", "https", "net", "tls"].map(name => [name, hollow("network")])), child_process: hollow("programs"), module: hollow("programs"), async_hooks: { AsyncLocalStorage },
   };
-  return name => name === "node:webgpu" ? webgpu() : known[name.replace(/^node:/, "")] ?? hollow("programs");
+  return name => /^(node:)?webgpu$/.test(name) ? webgpu() : known[name.replace(/^node:/, "")] ?? hollow("programs");
 }
 
 export class AsyncLocalStorage {

@@ -20,22 +20,22 @@
       "Text": ["join-text", "split-text"]
     },
     "nodes": {
-      "number": "./number.js",
-      "text": "./text.js",
-      "button": "./button.js",
-      "toggle": "./toggle.js",
-      "list": "./list.js",
-      "repeat": "./repeat.js",
-      "number-series": "./number-series.js",
-      "item": "./item.js",
-      "previous-item": "./previous-item.js",
-      "find": "./find.js",
-      "sort": "./sort.js",
-      "filter": "./filter.js",
-      "total": "./total.js",
-      "chain": "./chain.js",
-      "split-text": "./split-text.js",
-      "join-text": "./join-text.js"
+      "number": "./number.ts",
+      "text": "./text.ts",
+      "button": "./button.ts",
+      "toggle": "./toggle.ts",
+      "list": "./list.ts",
+      "repeat": "./repeat.ts",
+      "number-series": "./number-series.ts",
+      "item": "./item.ts",
+      "previous-item": "./previous-item.ts",
+      "find": "./find.ts",
+      "sort": "./sort.ts",
+      "filter": "./filter.ts",
+      "total": "./total.ts",
+      "chain": "./chain.ts",
+      "split-text": "./split-text.ts",
+      "join-text": "./join-text.ts"
     }
   }
 }

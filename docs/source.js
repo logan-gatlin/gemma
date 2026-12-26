@@ -1,12 +1,12 @@
 import { readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { kit, lacking } from "../website/make/kit.js";
+import { core as main, kit, lacking } from "../website/make/kit.js";
 
 export const root = resolve(import.meta.dir, "..");
 export const text = path => readFileSync(join(root, path), "utf8");
 export const read = path => JSON.parse(text(path));
 
-export const core = await import(join(root, "libraries/core/index.js"));
+export const core = await import(join(root, main));
 
 const wrong = lacking();
 if (wrong) {

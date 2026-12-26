@@ -74,17 +74,19 @@ test:
     set -e
     bun -e '
       const missing = new Set();
-      for (const file of new Bun.Glob("libraries/*/package.json").scanSync()) {
-        const { dependencies, optionalDependencies } = await Bun.file(file).json();
-        for (const name in { ...dependencies, ...optionalDependencies })
+      for (const file of ["package.json", ...new Bun.Glob("libraries/*/package.json").scanSync()]) {
+        const { dependencies, optionalDependencies, devDependencies } = await Bun.file(file).json();
+        for (const name in { ...dependencies, ...optionalDependencies, ...devDependencies })
           if (!await Bun.file(file.replace("package.json", `node_modules/${name}/package.json`)).exists()) missing.add(name);
       }
       if (missing.size) console.error(`Packages are missing here: ${[...missing].join(", ")}. Run "bun install --frozen-lockfile".`), process.exit(1);'
+    if find libraries/core libraries/basics -name node_modules -prune -o -name '*.js' -print | grep .; then echo "These have to be TypeScript" >&2; exit 1; fi
     exec {{burst}} bash -c '
       set -e
       cargo fmt --all --check
       bash ui/join.sh
       bunx --bun oxlint@1.99.0 src page libraries release website docs
+      bunx --bun tsc -p libraries
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --all-targets -- -D warnings
       rustup target add wasm32-unknown-unknown

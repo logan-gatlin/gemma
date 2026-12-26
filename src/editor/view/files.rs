@@ -281,7 +281,11 @@ impl FileBar {
             Next::Close => cx.emit(FileEvent::Close),
             Next::Browse => cx.emit(FileEvent::Browse),
             Next::Make => {
-                let made = cx.background_spawn(async { home::begin() });
+                let made = cx.background_spawn(async {
+                    let made = home::begin();
+                    home::share();
+                    made
+                });
                 self.making = Some(cx.spawn_in(window, async move |this, cx| {
                     let made = made.await.map_err(|error| error.to_string());
                     let _ = this.update_in(cx, |this, window, cx| {

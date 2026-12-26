@@ -1,19 +1,19 @@
-import { any, array, choice, gp, instruments, inWords, number, output, ui, variadic, vector, withGaps } from "@gemma/core";
-import { common, jackets } from "./lists.js";
+import { any, array, choice, gp, instruments, inWords, node, number, output, ui, variadic, vector, withGaps, type Kind, type Part, type Port } from "@gemma/core";
+import { common, jackets } from "./lists.ts";
 
-const kinds = ["List", "Vector"];
+const kinds = ["List", "Vector"] as const;
 
-function itemShape(shapes, names, connected) {
+function itemShape(shapes: readonly Kind[], names: readonly string[], connected: readonly string[]) {
   const wired = shapes.map((shape, i) => connected.includes(names[i]) ? shape : undefined);
-  const type = common(wired, (a, b) => a.first === b.at
+  const type = common(wired, (a, b) => a.at === b.at
     ? `Item ${b.at} can be ${inWords(a.type)} or ${inWords(b.type)}`
-    : `Item ${b.at} is ${inWords(b.type)}, but item ${a.first} is ${inWords(a.type)}`);
+    : `Item ${b.at} is ${inWords(b.type)}, but item ${a.at} is ${inWords(a.type)}`);
   return type ?? (connected.length ? any() : number());
 }
 
 const width = 212, pitch = instruments.jack;
 
-function loom(live) {
+function loom(live: readonly boolean[]) {
   const n = live.length, height = Math.max(1, n) * pitch, y = height / 2;
   return ui.fixed(width, height, instruments.face(width, height, p => {
     const { draw, path } = p, { linear } = gp;
@@ -31,7 +31,7 @@ function loom(live) {
     let shade = "", light = "";
     const runs = live.map((_, i) => {
       const from = (i + 0.5) * pitch, to = y + (i - (n - 1) / 2) * step;
-      const run = drop => `M0 ${from + drop}H14C78 ${from + drop} 62 ${to + drop} 126 ${to + drop}H${width}`;
+      const run = (drop: number) => `M0 ${from + drop}H14C78 ${from + drop} 62 ${to + drop} 126 ${to + drop}H${width}`;
       shade += run(1.6);
       light += run(-0.25 * thick);
       return run(0);
@@ -47,15 +47,15 @@ function loom(live) {
   }));
 }
 
-const axisOf = (i, count) => count > 4 ? "Item " + i : "XYZW"[i];
+const axisOf = (i: number, count: number) => count > 4 ? "Item " + i : "XYZW"[i];
 
-function axes(ports) {
+function axes(ports: readonly Port[]) {
   return ui.column(ports.map(({ name }) => ui.ports(ports.length > 2 ? ui.row([
     ui.number(name, { step: 1 }), ui.fixed(20, 24, instruments.crossKey(ui.remove(name), 20, 24)),
   ]) : ui.number(name, { step: 1 }), { input: name })));
 }
 
-export default {
+export default node({
   name: "List",
   config: { kind: "List" },
   validate: { kind: choice(...kinds) },
@@ -72,7 +72,7 @@ export default {
   },
   display({ ports, config }) {
     const wires = ports.in, add = instruments.addInput("in");
-    const board = config.kind === "Vector" ? axes(wires) : wires.reduce((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
+    const board = config.kind === "Vector" ? axes(wires) : wires.reduce<Part>((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
       loom(wires.map(({ value }) => value !== null)));
     return [ui.column([ui.ports(board, { output: "value" }), ui.select("kind", { options: kinds }), add], { gap: config.kind === "Vector" ? "section" : "normal" })];
   },
@@ -83,4 +83,4 @@ export default {
     <path d="M1.8 3.5h2.6q3.6 0 3.6 5.5q0 5.5-3.6 5.5H1.8M1.8 9h14.4m-3.4-3.2L16.2 9l-3.4 3.2"/>
   </svg>`,
   accent: "#ffc476",
-};
+});

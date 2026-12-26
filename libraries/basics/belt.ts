@@ -1,16 +1,19 @@
-import { instruments } from "@gemma/core";
+import { instruments, type Tools } from "@gemma/core";
 
 export const width = 212, middle = width / 2, tall = 62, row = 25;
 
-export function along(count, pitch, place) {
-  const roll = instruments.travel("roll", place ?? 0), reach = 0.5 * width / pitch + 0.6, seats = [];
+export interface Seat { readonly i: number; readonly x: number; readonly far: number }
+
+export function along(count: number, pitch: number, place: number | null) {
+  const roll = instruments.travel("roll", place ?? 0), reach = 0.5 * width / pitch + 0.6, seats: Seat[] = [];
   for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(count - 1, roll + reach); i++) seats.push({ i, x: middle + (i - roll) * pitch, far: Math.abs(i - roll) });
   return seats;
 }
 
-export const bed = (p, top) => p.opening(0, top, width, tall, { fill: "#222c30" });
+export const bed = (p: Tools, top: number) => p.opening(0, top, width, tall, { fill: "#222c30" });
 
-export function cover(p, top, seats, { count, pitch, place, color, taken = new Set([place]), preview }) {
+interface Cover { readonly count: number; readonly pitch: number; readonly place: number | null; readonly color: string; readonly taken?: ReadonlySet<number | null>; readonly preview: boolean }
+export function cover(p: Tools, top: number, seats: readonly Seat[], { count, pitch, place, color, taken = new Set([place]), preview }: Cover) {
   const y = top + row, side = pitch / 2, long = 2 * side - 14;
   if (preview) p.veil({ y: top, height: tall });
   p.lip(0, top, width, tall, { ends: 16 });
