@@ -1,20 +1,20 @@
-import type { Clock, Io, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
+import type { Clock, Fault, Given, Io, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
 
 export interface Options {
-  readonly requested?: readonly string[]; readonly strict?: boolean; readonly limit?: number; readonly skip?: boolean; readonly leap?: boolean; readonly observe?: boolean; readonly hold?: boolean; readonly awake?: boolean; readonly before?: boolean;
+  readonly requested?: readonly string[]; readonly strict?: boolean; readonly limit?: number; readonly skip?: boolean; readonly leap?: boolean; readonly observe?: boolean; readonly hold?: boolean; readonly awake?: boolean; readonly before?: boolean; readonly exact?: boolean;
   incoming?(samples: Samples): readonly string[]; committed?(samples: Samples, time: number): unknown;
 }
 export interface Progress {
   readonly reached: boolean; readonly held: boolean; readonly tick: number | null; readonly time: number; next: number | null; readonly steps: number;
   listening?: boolean; io_changed?: boolean; running?: number; look?: number;
 }
-interface Surroundings extends Pick<Steps, "evaluate" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake"> {
-  begin(clock: Clock): void; tidy(sim: object, state: object): void;
+interface Surroundings extends Pick<Steps, "evaluate" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake">, Pick<Given, "troubleOf"> {
+  begin(clock: Clock): void; tidy(sim: object, state: object, waits: boolean): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, tidy } = api;
+  const { evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, tidy, troubleOf } = api;
 
   function tickAt(time: number, hz: number) {
     const nearest = Math.round(time * hz);
@@ -45,10 +45,16 @@ export default (api: Surroundings) => {
     return step.wires.map(wire => valueOf(wire[1], samples, past));
   }
 
-  const waits = (sample?: Sample) => sample?.passing?.come?.() === false;
+  function attempt(step: Step, samples: Samples, old: Sample | undefined, tick: number, exact: boolean, visit: () => void) {
+    try {
+      visit();
+    } catch (error) {
+      if (exact || troubleOf(error).passing !== "late") throw error;
+      samples.set(step.id, { ...old ?? { inputs: step.fixed, value: emptyOutputs(step.outputs), previous: null }, passing: { late: true, trouble: error as Fault, until: tick } });
+    }
+  }
 
   function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined) {
-    if (waits(old)) return false;
     const raw = old?.raw;
     if (!raw || step.timeout !== old.timeout || old.passing && old.passing.until <= tick || old.due !== undefined && old.due <= tick) return true;
     if ((old.timed || step.media.timed) && old.tick !== tick) return true;
@@ -59,15 +65,15 @@ export default (api: Surroundings) => {
     if (each(steps, visit)) each(steps.filter(({ id, timeout }) => timeout && timeout !== samples.get(id)?.timeout), visit);
   }
 
-  const isHeld = ({ id, storage, spread }: Step, samples: Samples) => !!samples.get(id)?.passing?.trouble && !(storage && spread.length);
+  const isHeld = ({ id }: Step, samples: Samples) => !!samples.get(id)?.passing?.trouble;
 
-  function runTick(steps: readonly Step[], state: State, clock: Clock, strict: boolean, force: boolean, hold: boolean) {
+  function runTick(steps: readonly Step[], state: State, clock: Clock, strict: boolean, force: boolean, hold: boolean, exact: boolean) {
     const { samples, late, edited, observed: previews = state.previews, held } = state;
     begin(clock);
     state.held = undefined;
     const visit = (step: Step) => {
       const old = samples.get(step.id);
-      const always = !waits(old) && ((step.def.everyTick && !old?.rest) || (force && !step.def.background));
+      const always = (step.def.everyTick && !old?.rest) || (force && !step.def.background);
       if (!always && !changed(step, samples, late, clock.tick, old)) return;
       const preview = !always && !step.storage && !step.def.connect && previews?.get(step.id);
       if (preview && !changed(step, samples, late, clock.tick, preview)) {
@@ -78,7 +84,7 @@ export default (api: Surroundings) => {
     };
     run(steps, samples, step => {
       if (state.held || (step.index ?? 0) < (held?.index ?? 0)) return;
-      visit(step);
+      attempt(step, samples, samples.get(step.id), clock.tick, exact, () => visit(step));
       if (hold && isHeld(step, samples)) state.held = step;
     });
   }
@@ -134,7 +140,7 @@ export default (api: Surroundings) => {
         const goesOn = old.def.execute === step.def.execute && sameValue(old.spread, step.spread) && (both.length || !ports.length) &&
           both.every(name => sameValue(old.outputs[name], step.outputs[name]));
         const carried = (sample: Sample): Sample => ({
-          ...sample, value: portioned(step.outputs, sample.value), raw: undefined, came: undefined, error: step.def.background ? sample.error : undefined,
+          ...sample, value: portioned(step.outputs, sample.value), stood: sample.stood && { ...sample.stood, value: portioned(step.outputs, sample.stood.value) }, raw: undefined, came: undefined, error: step.def.background ? sample.error : undefined,
         });
         if (preview?.inputs && old.def.execute === step.def.execute) {
           const inputs = Object.fromEntries(Object.entries(preview.inputs).map(([name, value]) =>
@@ -168,23 +174,25 @@ export default (api: Surroundings) => {
       begin(clock);
       const { edited } = state;
       let held = false;
-      run(steps, samples, step => {
-        const committed = samples.get(step.id);
+      function visit(step: Step, committed: Sample | undefined, old: Sample | undefined) {
         if (step.storage) {
           if (!strict && (!step.sink || step.def.background)) {
             const inputs = resolveValues(step, read(step, samples, late));
-            const last = committed?.value ?? emptyOutputs(step.outputs);
-            samples.set(step.id, { ...committed, inputs, value: committed && step.def.background ? items.carried(step, last, committed.inputs, inputs) : last });
+            const { value = emptyOutputs(step.outputs), stood } = committed ?? {};
+            samples.set(step.id, { ...committed, inputs, value: stood ? items.carried(step, stood.value, stood.inputs, inputs) : value });
           }
           return;
         }
-        const before = state.before?.get(step.id), taken = committed?.came && !committed.raw && before?.came === committed.came;
-        const old = (state.observed ?? state.previews)?.get(step.id) ?? (taken ? before : committed ?? before);
         if (!held && changed(step, samples, late, clock.tick, old)) {
           samples.set(step.id, evaluate(step, read(step, samples, late), old, clock, strict, { edited }));
         } else if (old && old !== committed) {
           samples.set(step.id, old);
         }
+      }
+      run(steps, samples, step => {
+        const committed = samples.get(step.id), before = state.before?.get(step.id), taken = committed?.came && !committed.raw && before?.came === committed.came;
+        const old = step.storage ? committed : (state.observed ?? state.previews)?.get(step.id) ?? (taken ? before : committed ?? before);
+        attempt(step, samples, old, clock.tick, strict, () => visit(step, committed, old));
         held ||= hold && isHeld(step, samples);
       });
       state.observed = samples;
@@ -213,7 +221,7 @@ export default (api: Surroundings) => {
     }
 
     advance(seconds: number | null | undefined, { requested, strict = false, limit = Infinity, skip = false, leap = false,
-      observe = false, hold = false, awake: shown = false, incoming, committed }: Options = {}) {
+      observe = false, hold = false, exact = strict, awake: shown = false, incoming, committed }: Options = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
       if (seconds == null && !Number.isSafeInteger(nextTick)) throw RangeError("Simulation time range exceeded");
@@ -242,11 +250,11 @@ export default (api: Surroundings) => {
           incoming?.(state.samples);
           state.late = state.next;
         }
-        runTick(running, state, clock, strict, strict && seconds == null, hold);
+        runTick(running, state, clock, strict, strict && seconds == null, hold, exact);
         if (state.held) break;
         state.edited = false;
         state.next = this.heldIn(state.samples);
-        tidy(this, state);
+        tidy(this, state, true);
         steps++;
         if (committed?.(state.samples, state.tick / hz)) break;
       }

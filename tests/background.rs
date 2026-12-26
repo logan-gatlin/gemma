@@ -2,7 +2,7 @@ use crate::{
     patience::{LONG, arrives, pause, until},
     shown::look,
 };
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
+use gemma::{Engine, Error, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
@@ -1666,4 +1666,131 @@ fn a_node_in_the_background_goes_without_ticks_and_sounds() {
         live.read(id);
         assert!(live.error(id).contains(words), "{}", live.error(id));
     }
+}
+
+fn shy(nature: &str, late: &str) -> String {
+    format!(
+        "export default {{ remembers: true, inputs: {{ i: number(), n: number() }}, outputs: {{ runs: number() }},
+        {nature}execute({{ inputs: {{ i }}, previous }}) {{
+            const {{ card }} = globalThis[Symbol.for('gemma.media')];
+            if (i === 1 && {late}) {{
+                log('late');
+                throw card.trouble('late');
+            }}
+            return {{ runs: (previous?.outputs.runs ?? 0) + 1 }};
+        }} }}"
+    )
+}
+const TRIO: (&str, &str) = (
+    "trio",
+    "export default { outputs: { i: array(number()) }, execute: () => ({ i: [0, 1, 2] }) }",
+);
+
+fn trio() -> Value {
+    json!({
+        "ticks": 100,
+        "nodes": {
+            "tick": {"kind":"tick"},
+            "trio": {"kind":"trio"},
+            "shy": {"kind":"shy","inputs":{"i":"trio.i","n":"tick.n"}}
+        }
+    })
+}
+
+#[test]
+fn a_list_with_an_item_that_the_card_keeps_waiting_runs_whole_or_not_at_all() {
+    for nature in ["", "async "] {
+        let lab = Lab::new();
+        let shy = shy(nature, "previous && !existsSync('come')");
+        let mut live = lab.live(&[TICK, TRIO, ("shy", &shy)], trio()).graph;
+        let mut tick = 0;
+        let mut runs = |least: u64, log: &str| {
+            until(|| {
+                let time = Duration::from_millis(10 * tick);
+                live.advance_to(time, 1).unwrap();
+                live.refresh_at(&["shy".into()], time).unwrap();
+                tick += 1;
+                assert!(live.errors().is_empty(), "{:?}", live.errors());
+                let runs = live.results()["shy"]["runs"].clone();
+                let first = runs[0].as_u64().unwrap_or(0);
+                assert!(
+                    runs.is_null() || runs == json!([first, first, first]),
+                    "{runs}"
+                );
+                let there = first >= least && lab.log().starts_with(log);
+                if there { Ok(first) } else { Err(runs) }
+            })
+        };
+        assert_eq!(runs(1, "late"), 1);
+        lab.create("come");
+        runs(3, "");
+    }
+}
+
+#[test]
+fn a_rehearsal_ends_when_the_card_is_still_at_work_for_a_thread() {
+    let lab = Lab::new();
+    let shy = shy("async ", "true");
+    let mut live = lab.live(&[TICK, TRIO, ("shy", &shy)], trio()).graph;
+    let end = live.rehearse_to(Duration::from_millis(100), Duration::ZERO, None);
+    assert!(matches!(end, Err(Error::Late(_))), "{end:?}");
+}
+
+#[test]
+fn a_step_waits_for_a_shader_of_a_node_with_its_own_thread() {
+    let lab = Lab::new();
+    let source = "let tries = 0;
+        export default { inputs: { n: number() }, outputs: { n: number() },
+        async execute({ inputs: { n } }) {
+            const { card } = globalThis[Symbol.for('gemma.media')];
+            if (n !== 1 || ++tries === 3) return { n };
+            throw card.trouble('late');
+        } }";
+    let graph =
+        json!({"nodes":{"tick":{"kind":"tick"},"shy":{"kind":"shy","inputs":{"n":"tick.n"}}}});
+    let mut live = lab.live(&[TICK, ("shy", source)], graph);
+    for _ in 0..2 {
+        live.step();
+        assert!(live.graph.settle(LONG).unwrap());
+    }
+    let late = live.graph.step();
+    assert!(matches!(late, Err(Error::Late(why)) if why.contains("still at work")));
+    assert_eq!(live.look().tick, Some(1));
+    assert!(live.graph.settle(LONG).unwrap());
+    assert_eq!(live.step().tick, Some(2));
+    assert_eq!(live.read("shy")["n"], 1);
+}
+
+#[test]
+fn a_list_that_was_short_for_a_run_that_never_happened_has_all_its_rows_again() {
+    let lab = Lab::new();
+    let list = "export default { config: { n: [] }, outputs: { n: array(number()) },
+        execute: ({ config: { n } }) => ({ n }) }";
+    let slow = "export default { inputs: { n: number() }, outputs: { n: number() },
+        async execute({ inputs: { n } }) {
+            const { card } = globalThis[Symbol.for('gemma.media')];
+            if (existsSync('late')) throw card.trouble('late');
+            return { n: 10 * n };
+        } }";
+    let graph = |n: &[u32]| {
+        json!({"nodes":{
+            "list":{"kind":"list","settings":{"n":n}},
+            "slow":{"kind":"slow","inputs":{"n":"list.n"}}
+        }})
+    };
+    let mut live = lab.live(&[("list", list), ("slow", slow)], graph(&[1, 2, 3]));
+    let mut goes = |n: &[u32], ticks: usize| {
+        live.update(graph(n));
+        for _ in 0..ticks {
+            let tick = live.tick.map_or(0, |tick| tick + 1);
+            live.tick = Some(tick);
+            live.look();
+            assert!(live.graph.settle(LONG).unwrap());
+        }
+        live.read("slow")["n"].clone()
+    };
+    assert_eq!(goes(&[1, 2, 3], 2), json!([10, 20, 30]));
+    lab.create("late");
+    assert_eq!(goes(&[4], 2), json!([10]));
+    assert_eq!(goes(&[1, 2, 3], 1), json!([10, 20, 30]));
 }

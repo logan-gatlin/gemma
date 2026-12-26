@@ -197,7 +197,7 @@ export default (api: Surroundings) => {
   function lookAt(step: Step, { raw, inputs = {}, value }: Seen, report: unknown, { wait, count }: { readonly wait?: boolean; readonly count: number }) {
     const { id, def, settings: config, shapes, media: { look: old } } = step, { preview, connected, names } = def, bundle = bundler(names);
     const basis = [config, shapes, connected, inputs, value, report];
-    if (old && !old.late && sameValue(old.basis, basis) || old?.come?.() === false) return;
+    if (old && !old.late && sameValue(old.basis, basis)) return;
     const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], config) ? count / SHARE : 1) : 0;
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
     const open = (specs: Table<Kind>, values: Results) => lists.view(values, (value, name) => hand(specs[name], value));

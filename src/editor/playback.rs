@@ -461,10 +461,11 @@ impl Playback {
         live: &mut LiveGraph,
         command: Command,
         now: Instant,
-    ) -> Result<(), String> {
+    ) -> Result<Option<String>, String> {
         if self.status.fault.is_some() && !matches!(command, Command::Reset) {
-            return Ok(());
+            return Ok(None);
         }
+        let mut late = None;
         self.held = false;
         if self.asleep() {
             self.advance(live, self.target(now))?;
@@ -484,8 +485,16 @@ impl Playback {
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
                 while !self.progress.reached {
-                    let progress = live.rehearse_to(until, crate::shot::NOW, busy.as_deref());
-                    self.observe(now, progress.map_err(|e| e.to_string())?);
+                    match live.rehearse_to(until, crate::shot::NOW, busy.as_deref()) {
+                        Ok(progress) => self.observe(now, progress),
+                        Err(Error::Late(why)) => {
+                            live.reset().map_err(|e| e.to_string())?;
+                            self.restart(now);
+                            self.status.fell = Some((now, trace::message(&why).to_owned()));
+                            break;
+                        }
+                        Err(error) => return Err(error.to_string()),
+                    }
                 }
             }
             Command::Rate(rate) => self.status.rate = rate,
@@ -493,11 +502,17 @@ impl Playback {
             Command::Pause => self.status.running = false,
             Command::Step => {
                 self.status.running = false;
-                let progress = live.step().map_err(|e| e.to_string())?;
-                self.observe(now, progress);
+                match live.step() {
+                    Ok(progress) => self.observe(now, progress),
+                    Err(Error::Late(why)) => {
+                        late = Some(format!("No step was made. {}", trace::message(&why)));
+                    }
+                    Err(error) => return Err(error.to_string()),
+                }
             }
         }
-        self.start(live, now)
+        self.start(live, now)?;
+        Ok(late)
     }
 
     fn start(&mut self, live: &mut LiveGraph, now: Instant) -> Result<(), String> {
@@ -544,7 +559,7 @@ impl Playback {
             let fell = self.status.fell.take();
             let result = self.command(live, Command::Reset, now);
             self.status.fell = fell;
-            return result.map(|()| true);
+            return result.map(|_| true);
         }
         self.touch(live)?;
         let dispatch = Instant::now();
@@ -562,7 +577,10 @@ impl Playback {
         dispatch: Instant,
         progress: Result<Progress, Error>,
     ) -> Result<bool, String> {
-        let progress = progress.map_err(|e| e.to_string())?;
+        let progress = match progress {
+            Err(Error::Late(_)) => return Ok(false),
+            progress => progress.map_err(|e| e.to_string())?,
+        };
         self.observe(dispatch, progress);
         if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
             let again = live.advance_to(Duration::from_secs_f64(progress.time), 1);
@@ -600,7 +618,7 @@ impl Playback {
         self.touch(live)?;
         let dispatch = Instant::now();
         let progress = if leap {
-            live.leap_to(target)
+            live.catch_up_to(target)
         } else {
             self.speaker.listen(live);
             live.play_to(target, self.slice)

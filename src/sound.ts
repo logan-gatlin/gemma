@@ -6,6 +6,7 @@ type Hear = (rate: number, block: Uint8Array) => unknown;
 interface Rules { readonly fixed?: Table<string | readonly string[]>; readonly numbers: readonly string[] | null; readonly one?: boolean; readonly many?: boolean }
 interface Fixed { readonly kind: string; file?: string; turn?: number; longest?: number; [name: string]: unknown }
 interface Voice { readonly key: string; fixed: Fixed; sources: readonly Voice[]; numbers: readonly Level[]; readonly handle: Sound; loop?: boolean; number: number; fresh: boolean; changed: boolean; sent: readonly Level[] }
+type Shape = Pick<Voice, "fixed" | "sources" | "numbers" | "loop">;
 interface Tap { readonly voice: Voice; readonly ring: Float32Array; at: number; rate: number; until: number; heard?: Heard; users?: Map<object, Hear> }
 interface Clip extends SoundFile { readonly error?: string; readonly whole?: boolean; readonly turn?: number }
 interface Beat {
@@ -13,9 +14,9 @@ interface Beat {
   heard?: Record<string, number[]>; tapped?: number[]; turn?: (readonly [voice: number, i: number, number: Level])[];
 }
 
-export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice">) => {
+export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice"> & { note(act: () => void): void }) => {
   "use strict";
-  const { freezeTree, resolve, wall, useDevice } = api, fail: Fail = api.fail;
+  const { freezeTree, resolve, wall, useDevice, note } = api, fail: Fail = api.fail;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -32,7 +33,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   const HELD = 1 << 13, KEPT = 3000;
   const inside = new WeakMap<object, Voice>(), voices = new Map<string, Voice>(), taps = new Map<Voice, Tap>();
   const files = new Map<string, Clip>(), users = new Map<string, Map<string, number>>(), asked = new Map<string, boolean>();
-  const trail: (string | number)[] = [], turned = new Set<Voice>();
+  const trail: (string | number)[] = [], turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>(), silent: Heard = Object.freeze({ rate: 0, samples: new Float32Array(2 * HELD) });
   let owner: string | undefined, count = 0, serial = 0, afresh = true;
   let playing = new Map<Voice, number>(), heard: (readonly [device: string, voice: Voice])[] = [], tapped: Voice[] = [], loose = false;
 
@@ -41,6 +42,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function enter(id: string) {
     owner = id;
     trail.length = 0;
+    taking();
   }
   function spot(depth: number, place: string | number) {
     trail[depth] = place;
@@ -48,6 +50,10 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return trail;
   }
   function begin() { count = 0; }
+  function taking() {
+    drafts.clear();
+    shapes.clear();
+  }
   const place = (): Spot | undefined => owner === undefined ? undefined : [owner, ...trail];
 
   function listOf(value: unknown, path: string): (Voice | null)[] {
@@ -145,16 +151,24 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
       if (!(name in fixed) && !rules.numbers?.includes(name)) fail(path, "unexpected " + name);
 
     const key = JSON.stringify([owner, trail, name ?? count++]);
-    let voice = voices.get(key);
-    if (voice?.fixed.kind !== kind) {
+    let voice = drafts.get(key) ?? voices.get(key);
+    if (voice?.handle.sound !== kind) {
       voice = { key, fixed: { kind: "" }, sources: [], numbers: [], number: 0, fresh: true, changed: false, sent: [], handle: Object.freeze({ sound: kind, voice: key }) };
       inside.set(voice.handle, voice);
-      voices.set(key, voice);
     }
     if (kind === "echo") {
       const longest = 2 ** Math.ceil(Math.log2(Math.max(1, numbers[0] ?? 0)));
-      fixed.longest = Math.max(longest, voice.fixed.longest ?? 0);
+      fixed.longest = Math.max(longest, (shapes.get(voice) ?? voice).fixed.longest ?? 0);
     }
+    const shape = { fixed, sources, numbers, loop };
+    drafts.set(key, voice);
+    shapes.set(voice, shape);
+    note(() => become(voice, shape));
+    return voice.handle;
+  }
+
+  function become(voice: Voice, { fixed, sources, numbers, loop }: Shape) {
+    voices.set(voice.key, voice);
     voice.fresh = true;
     const same = Object.keys(fixed).every(name => fixed[name] === voice.fixed[name]) &&
       sources.length === voice.sources.length && sources.every((source, i) => source === voice.sources[i]);
@@ -164,11 +178,10 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     }
     Object.assign(voice, { numbers, loop });
     if (voice.number) turned.add(voice);
-    return voice.handle;
   }
 
   function describe(sound: Sound): object {
-    const { fixed: { kind, turn: _, longest: __, ...about }, sources, numbers, loop } = inside.get(sound) ?? fail("describeSound", "expected a sound");
+    const voice = inside.get(sound) ?? fail("describeSound", "expected a sound"), { fixed: { kind, turn: _, longest: __, ...about }, sources, numbers, loop } = shapes.get(voice) ?? voice;
     const rules = rulesOf[kind];
     return {
       kind, ...about,
@@ -251,8 +264,10 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return beat;
   }
 
+  const voiceOf = (sound: Sound) => inside.get(sound) ?? fail("listen", "expected a sound");
+
   function tapOf(sound: Sound, tick: number) {
-    const voice = inside.get(sound) ?? fail("listen", "expected a sound");
+    const voice = voiceOf(sound);
     let tap = taps.get(voice);
     if (!tap) taps.set(voice, tap = { voice, ring: new Float32Array(4 * HELD), at: 0, rate: 0, until: 0 });
     tap.until = tick + 1;
@@ -260,6 +275,10 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   }
 
   function listen(sound: Sound, tick: number) {
+    if (!taps.has(voiceOf(sound))) {
+      note(() => tapOf(sound, tick));
+      return silent;
+    }
     const tap = tapOf(sound, tick);
     return tap.heard ??= Object.freeze({ rate: tap.rate, samples: tap.ring.subarray(tap.at, tap.at + 2 * HELD) });
   }
@@ -288,8 +307,12 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function reset() {
     voices.clear();
     taps.clear();
+    taking();
     loose = true;
   }
 
-  return { isSound, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() { owner = undefined; } };
+  return { isSound, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() {
+    owner = undefined;
+    taking();
+  } };
 };

@@ -41,6 +41,8 @@ pub enum Error {
     Graph(#[from] GraphError),
     #[error("{0}")]
     Execution(String),
+    #[error("{0}")]
+    Late(String),
     #[error("invalid data from JavaScript: {0}")]
     Data(#[from] serde_json::Error),
 }
@@ -1222,16 +1224,24 @@ impl LiveGraph {
     }
 
     pub fn picture(&mut self, ids: &[String]) -> Result<Poll<Option<Picture>>, Error> {
-        let found = self.engine.request(json!(["picture", ids]));
+        self.developed(&json!(["picture", ids]))
+    }
+
+    fn developed(&mut self, order: &serde_json::Value) -> Result<Poll<Option<Picture>>, Error> {
+        let found = self.engine.runtime.request(order);
         match found.map_err(Error::Execution)? {
             Response::Json(json) if json == b"\"late\"" => Ok(Poll::Pending),
             found => taken(found).map(Poll::Ready),
         }
     }
 
-    pub fn photo(&mut self, from: &Endpoint) -> Result<Option<Picture>, Error> {
-        let found = self.engine.request(json!(["photo", from.node, from.port]));
-        taken(found.map_err(Error::Execution)?)
+    pub fn pose(&mut self, from: &Endpoint) -> Result<(Option<u32>, bool), Error> {
+        let found = self.engine.request(json!(["pose", from.node, from.port]));
+        decode(found.map_err(Error::Execution)?)
+    }
+
+    pub fn photo(&mut self, pose: u32) -> Result<Poll<Option<Picture>>, Error> {
+        self.developed(&json!(["photo", pose]))
     }
 
     pub fn feeds(&mut self, from: &Endpoint) -> Result<Feeds, Error> {
@@ -1274,8 +1284,11 @@ impl LiveGraph {
         Ok((interface, display))
     }
 
-    pub fn rehearse(&mut self, graph: &Graph) -> Result<Rehearsal, Error> {
+    pub fn rehearse(&mut self, graph: &Graph, shown: bool) -> Result<Rehearsal, Error> {
         let (resolved, plan) = self.engine.resolve_graph(graph, None)?;
+        if !shown {
+            return Ok((resolved.interfaces, BTreeMap::new()));
+        }
         let steps = plan.iter().map(|step| {
             let mut bytes = vec![];
             step.write(true, &mut bytes);
@@ -1426,7 +1439,20 @@ impl LiveGraph {
     }
 
     pub fn step(&mut self) -> Result<Progress, Error> {
-        self.advance_inner(None, 1, json!({}))
+        self.stand()?;
+        self.advance_inner(None, 1, json!({"exact": true}))
+    }
+
+    fn stand(&mut self) -> Result<(), Error> {
+        let mut first = true;
+        loop {
+            let ms = GLANCE.as_millis() as u64;
+            let stood = self.engine.request(json!(["stand", ms, first]));
+            if whole(stood.map_err(Error::Execution)?).and_then(decode)? {
+                return Ok(());
+            }
+            first = false;
+        }
     }
 
     pub fn advance_to(&mut self, target: Duration, limit: usize) -> Result<Progress, Error> {
@@ -1438,6 +1464,11 @@ impl LiveGraph {
     }
 
     pub fn leap_to(&mut self, target: Duration) -> Result<Progress, Error> {
+        self.stand()?;
+        self.advance_inner(Some(target), 1, json!({"leap": true, "exact": true}))
+    }
+
+    pub fn catch_up_to(&mut self, target: Duration) -> Result<Progress, Error> {
         self.advance_inner(Some(target), 1, json!({"leap": true}))
     }
 
@@ -1486,7 +1517,8 @@ impl LiveGraph {
             if self.settle(GLANCE)? {
                 std::thread::sleep(BLINK);
             }
-            let now = self.advance_to(Duration::from_secs_f64(progress.time), 1)?;
+            let time = Duration::from_secs_f64(progress.time);
+            let now = self.advance_inner(Some(time), 1, json!({"exact": true}))?;
             progress = Progress {
                 reached: progress.reached,
                 steps: progress.steps,
@@ -1577,7 +1609,7 @@ impl LiveGraph {
             watched,
             sent,
             taken,
-        } = decode(result)?;
+        } = decode(whole(result)?)?;
         self.beats.extend(beats);
         self.driven.extend(driven);
         self.sent.extend(sent);
@@ -1904,6 +1936,15 @@ fn ask<T: DeserializeOwned>(
         message,
     })?;
     decode(result)
+}
+
+fn whole(response: Response) -> Result<Response, Error> {
+    match &response {
+        Response::Json(json) if json.starts_with(b"\"") => {
+            Err(Error::Late(serde_json::from_slice(json)?))
+        }
+        _ => Ok(response),
+    }
 }
 
 fn decode<T: DeserializeOwned>(response: Response) -> Result<T, Error> {

@@ -48,7 +48,7 @@ type Init = Call<"init", [setup: Setup]>;
 type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
-interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly requests: readonly (Init | Registering)[] }
+interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly rests: Int32Array; readonly requests: readonly (Init | Registering)[] }
 
 const wall = performance.now.bind(performance);
 const write = responses();
@@ -204,7 +204,7 @@ const disk: Disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), waits: null, hear() {}, again: () => {} };
+const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), waits: null, rests() {}, hear() {}, again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback?.() });
 
@@ -351,12 +351,13 @@ function spawn(requests: readonly Registering[], closed: () => void): Spawned {
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
   const flag = new Int32Array(new SharedArrayBuffer(4));
-  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4));
+  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4)), rests = new Int32Array(new SharedArrayBuffer(4));
   worker.addEventListener("close", closed);
-  worker.postMessage({ port: port2, flag, code, id, requests: [setup, ...requests] }, [port2]);
+  worker.postMessage({ port: port2, flag, code, id, rests, requests: [setup, ...requests] }, [port2]);
   return {
     port, flag, connect,
     native: () => Atomics.load(code, 0) === NATIVE,
+    waits: () => Atomics.load(rests, 0) > 0,
     starved: () => starving(() => [Atomics.load(id, 0)]),
     take() {
       for (let next; (next = receiveMessageOnPort(port));) {
@@ -404,7 +405,7 @@ async function handle(request: Request): Promise<Result> {
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver, (value: number) => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -552,7 +553,7 @@ function watchNative(code: Int32Array) {
 
 async function serveThread() {
   const { data } = await new Promise<MessageEvent<Started>>(resolve => addEventListener("message", resolve, { once: true }));
-  const { port, flag, code, id, requests } = data;
+  const { port, flag, code, id, rests, requests } = data;
   watchNative(code);
   const reply = (message: Reply, transfer: readonly object[] = []) => {
     port.postMessage(message, transfer as ArrayBuffer[]);
@@ -560,6 +561,7 @@ async function serveThread() {
     Atomics.notify(flag, 0);
   };
   const waits = (waits: boolean) => reply({ waits });
+  watch.rests = on => { Atomics.add(rests, 0, on ? 1 : -1); };
   watch.hear = heard => { watch.waits = heard ? waits : null; };
   process.on("exit", code => reply({ error: "The thread of the node ended with code " + code, fatal: true }));
   Reflect.set(globalThis, Symbol.for("gemma.connect"), (url: string | URL) => {

@@ -1,9 +1,12 @@
 use crate::common::{library_node, wire, wired};
 use crate::shown::look;
-use gemma::{ArrayLength, Connection, Engine, Error, Graph, GraphError, Node, Shape, Values};
+use gemma::{
+    ArrayLength, Connection, Engine, Error, Graph, GraphError, LiveGraph, Node, Shape, Values,
+};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
+use std::time::Duration;
 
 fn graph(data: Value) -> Graph {
     serde_json::from_value(data).unwrap()
@@ -793,11 +796,11 @@ async fn input_shapes_propagate_through_a_graph_before_execution() {
 #[tokio::test]
 async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
     let mut engine = Engine::new().unwrap();
-    let source = "let tries = 0, looks = 0;
+    let source = "let tries = 0;
         export default { outputs: { tries: number() },
             execute() {
                 const { card } = globalThis[Symbol.for('gemma.media')];
-                if (tries++ < 2) throw card.trouble('late', () => ++looks > 9);
+                if (tries++ < 9) throw card.trouble('late');
                 return { tries };
             },
             display: ({ outputs }) => [instruments.screen(100, p => p.note(outputs.tries === null ? '—' : 'here'), 480)],
@@ -812,7 +815,7 @@ async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
         let mut frame = look(&mut live, &ids, None);
         cards.push(frame.displays.remove("n").unwrap());
     }
-    assert_eq!(live.results()["n"]["tries"], 3);
+    assert_eq!(live.results()["n"]["tries"], 10);
     let last = cards.pop().unwrap()["widgets"].to_string();
     assert!(cards.len() > 4 && last.contains("here"), "{last}");
     for card in cards {
@@ -822,6 +825,117 @@ async fn a_late_picture_is_no_fault_and_its_node_runs_again_when_it_has_come() {
             "{card}"
         );
     }
+}
+
+const CLOCK: &str = "export default { everyTick: true, outputs: { n: number(), on: boolean() },
+    execute({ tick }) { globalThis.now = tick; return { n: tick, on: tick === 3 }; } }";
+const COUNT: &str = "export default { remembers: true, inputs: { a: number(), b: number() },
+    outputs: { a: number(), b: number(), runs: number() },
+    execute: ({ inputs: { a, b }, previous }) => ({ a, b, runs: (previous?.outputs.runs ?? 0) + 1 }) }";
+
+async fn late_node(execute: &str) -> LiveGraph {
+    let shy = format!(
+        "let tries = 0;
+        export default {{ remembers: true, inputs: {{ n: number(), on: boolean() }},
+        outputs: {{ n: number(), hits: number(), runs: number() }},
+        execute({{ inputs: {{ n, on }}, previous }}) {{
+            const {{ card }} = globalThis[Symbol.for('gemma.media')], {{ hits = 0, runs = 0 }} = previous?.outputs ?? {{}};
+            {execute}
+            return {{ n, hits: hits + Number(on), runs: runs + 1 }};
+        }} }}"
+    );
+    let mut engine = Engine::new().unwrap();
+    for (kind, source) in [("clock", CLOCK), ("shy", &shy), ("count", COUNT)] {
+        engine.register(kind, source).await.unwrap();
+    }
+    let graph = graph(json!({
+        "ticks": 10,
+        "nodes": {
+            "clock": {"kind":"clock"},
+            "shy": {"kind":"shy","inputs":{"n":"clock.n","on":"clock.on"}},
+            "count": {"kind":"count","inputs":{"a":"shy.n","b":"clock.n"}}
+        }
+    }));
+    engine.live(&graph).unwrap()
+}
+
+#[tokio::test]
+async fn a_run_that_the_card_keeps_waiting_never_happened_and_all_others_go_on() {
+    let mut live = late_node("if (n > 1 && globalThis.now < 5) throw card.trouble('late');").await;
+    let ids = ["shy", "count"].map(String::from);
+    let shown = [[0, 0], [1, 0], [1, 0], [1, 0], [1, 0], [5, 0], [6, 0]];
+    for (tick, [n, hits]) in shown.into_iter().enumerate() {
+        let time = Duration::from_millis(100 * tick as u64);
+        live.advance_to(time, 1).unwrap();
+        live.refresh_at(&ids, time).unwrap();
+        assert!(live.errors().is_empty(), "{:?}", live.errors());
+        let runs = if tick < 2 { tick + 1 } else { 2.max(tick - 2) };
+        let results = json!(live.results());
+        assert_eq!(
+            results["shy"],
+            json!({"n": n, "hits": hits, "runs": runs}),
+            "{tick}"
+        );
+        assert_eq!(
+            results["count"],
+            json!({"a": n, "b": tick, "runs": tick + 1})
+        );
+    }
+}
+
+#[tokio::test]
+async fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_before() {
+    let source = "const proofs = new Map();
+        export default { inputs: { from: number(), count: number() }, outputs: { count: number() }, execute({ inputs: { from, count } }) {
+            const { card } = globalThis[Symbol.for('gemma.media')];
+            setImmediate(() => Bun.gc(true));
+            for (let i = from; i < from + count; i++) {
+                const known = proofs.get(i)?.deref(), proof = known ?? { i };
+                card.needs(proof);
+                proofs.set(i, new WeakRef(proof));
+                if (!known) throw card.trouble('late');
+            }
+            return { count };
+        } }";
+    let mut engine = Engine::new().unwrap();
+    engine.register("list", source).await.unwrap();
+    let pair = "export default { config: { from: 0, count: 0 }, outputs: { from: number(), count: number() },
+        execute: ({ config }) => config }";
+    engine.register("pair", pair).await.unwrap();
+    let list = |from: u32, count: u32| {
+        let settings = json!({"from": from, "count": count});
+        graph(json!({
+            "nodes": {
+                "pair": {"kind": "pair", "settings": settings},
+                "n": {"kind": "list", "inputs": {"from": "pair.from", "count": "pair.count"}}
+            }
+        }))
+    };
+    let mut live = engine.live(&list(0, 0)).unwrap();
+    let ids = ["n".to_owned()];
+    for (from, count) in [(0, 40), (100, 20)] {
+        live.update(&list(from, count)).unwrap();
+        for _ in 0..=count {
+            live.refresh(&ids).unwrap();
+        }
+        assert_eq!(live.results()["n"]["count"], count);
+    }
+}
+
+#[tokio::test]
+async fn a_step_with_a_late_node_leaves_no_trace_until_it_is_whole() {
+    let mut live = late_node("if (n === 1 && ++tries < 3) throw card.trouble('late');").await;
+    assert_eq!(live.step().unwrap().tick, Some(0));
+    for _ in 0..2 {
+        assert!(matches!(live.step(), Err(Error::Late(why)) if why.contains("still at work")));
+    }
+    assert_eq!(live.step().unwrap().tick, Some(1));
+    let ids = ["shy", "count"].map(String::from);
+    live.refresh_at(&ids, Duration::from_millis(100)).unwrap();
+    assert_eq!(
+        json!(live.results()),
+        json!({"shy": {"n": 1, "hits": 0, "runs": 2}, "count": {"a": 1, "b": 1, "runs": 2}})
+    );
 }
 
 #[tokio::test]

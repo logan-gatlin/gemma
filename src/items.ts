@@ -264,7 +264,7 @@ export default (api: Surroundings) => {
       const looks = draft.drawn as readonly unknown[] | undefined;
       draft.drawn = undefined;
       const blank = (): Draft => ({ inputs: undefined, last: null, state: null, drawn: undefined, point: undefined, fault: undefined, told: undefined, played: undefined, passing: undefined, files: undefined, due: undefined,
-        rest: false, quiet: false, mould: undefined, clock, loose, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, film: draft.film, signal: draft.signal, report: draft.report });
+        rest: false, quiet: false, mould: undefined, clock, loose, notes: draft.notes, ticking: draft.ticking, fresh: draft.fresh, again: draft.again, film: draft.film, signal: draft.signal, report: draft.report });
       const only = blank();
 
       function reuse(i: number, place: number) {
@@ -328,13 +328,12 @@ export default (api: Surroundings) => {
       }
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
-        const passes = troubleOf(error).passing, late = passes === "late", place = late ? placeOf(i) : -1;
-        for (let k = 0; k < names.length; k++) columns[k][i] = place < 0 ? null : at(past[k], place);
+        const { passing: passes } = troubleOf(error);
+        if (passes === "late") throw error;
+        for (let k = 0; k < names.length; k++) columns[k][i] = null;
         if (kept) kept[i] = passes === "gone" ? null : one.last ?? null;
         if (rests) rests[i] = false;
-        const text = faults.size && !passes ? "" : excuse(one, error, clock);
-        if (late) linger(i, one);
-        else blame(i, one, text ?? "");
+        blame(i, one, (faults.size && !passes ? "" : excuse(one, error, clock)) ?? "");
       }
       const placeOf = (i: number) => places ? places[i] : i < known ? i : -1;
       function sweep(from: number) {
@@ -379,8 +378,11 @@ export default (api: Surroundings) => {
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
         sweeper ??= sweeperFor() as Sweeper;
-        const to = sweeper(def.execute, plain(clock, only), only, packed, given, outs, from, count, alike, placeOf, again, spot(depth, 0), depth, ids, fault, tell, recall, keep, chosen, easy ? past as readonly Packed[] : null, carry, old?.rests);
-        if (!settle(def)) spoiled();
+        let to = from, sound = true;
+        try {
+          to = sweeper(def.execute, plain(clock, only), only, packed, given, outs, from, count, alike, placeOf, again, spot(depth, 0), depth, ids, fault, tell, recall, keep, chosen, easy ? past as readonly Packed[] : null, carry, old?.rests);
+        } finally { sound = settle(def); }
+        if (!sound) spoiled();
         if (only.point) draft.point = only.point;
         if (to === count) {
           made = outs.map(out => out.done());
@@ -417,14 +419,12 @@ export default (api: Surroundings) => {
         return same && previous ? previous.outputs : value;
       }
 
-      const urge = () => { if (draft.passing?.come?.() === false) throw draft.passing.trouble; };
       if (def.background) return (async () => {
         for (let i = 0; i < count && !draft.signal?.aborted; i++) {
           const place = placeOf(i);
           if (reuse(i, place)) continue;
           const one = begin(i, place);
           try {
-            urge();
             finish(i, one, await run(one.inputs ?? base, clock, one.last ?? null, one));
           } catch (error) { fail(i, one, error); }
         }
@@ -436,7 +436,6 @@ export default (api: Surroundings) => {
         if (reusable && reuse(i, place)) continue;
         const one = begin(i, place);
         try {
-          urge();
           finish(i, one, run(one.inputs ?? base, clock, one.last ?? null, one) as Results);
         } catch (error) { fail(i, one, error); }
       }

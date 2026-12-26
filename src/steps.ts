@@ -114,7 +114,13 @@ export default (api: Shared & Values & Kinds & Media) => {
   function keepLook(step: Step, { start, look, draft }: Pick<Frame, "start" | "look" | "draft">, fault: string | null = null) {
     const at = clocks.wall(), took = at - start, cost = Math.min(took, step.media.look?.took ?? 0);
     const passing = draft?.passing;
-    step.media.look = { basis: [], made: null, ...look, fault, at, took, cost, drawn: draft?.drawn, late: !!passing, waits: !!passing?.trouble, come: passing?.come };
+    step.media.look = { basis: [], made: null, ...look, fault, at, took, cost, drawn: draft?.drawn, late: !!passing, waits: !!passing?.trouble };
+  }
+
+  function note(act: () => void) {
+    const notes = watch.node?.draft?.notes;
+    if (notes) notes.push(act);
+    else act();
   }
 
   const LIVE = "Live input cannot be saved. Connect a ";
@@ -125,7 +131,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     devices.listens = true;
   }
 
-  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice });
+  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note });
   const { makeReaders, channel } = make.helper({ sharing, office, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
@@ -137,7 +143,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film }), eyes = make.live({ ...reels, viewer });
-  const savers = make.saver({ ...reels, channel, note: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
+  const savers = make.saver({ ...reels, channel, note, passes: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
 
   function ticksFor(seconds: number, hz: number) {
     const ticks = Math.min(Math.max(0, seconds) * hz, 2 ** 52), nearest = Math.round(ticks);
@@ -489,10 +495,11 @@ export default (api: Shared & Values & Kinds & Media) => {
     return plan;
   }
 
+  const isLate = (error: unknown) => troubleOf(error).passing === "late";
   function excuse(draft: { passing?: Passing }, error: unknown, clock: Clock | null | undefined) {
-    const { passing: passes, come } = troubleOf(error);
+    const { passing: passes } = troubleOf(error);
     if (passes === "late") {
-      draft.passing = { late: true, trouble: error as Fault, come, until: clock?.tick ?? 0 };
+      draft.passing = { late: true, trouble: error as Fault, until: clock?.tick ?? 0 };
       return;
     }
     const text = trace(error);
@@ -514,20 +521,25 @@ export default (api: Shared & Values & Kinds & Media) => {
         sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
       } catch (error) {
         if (strict) throw strictly(step, error);
+        if (isLate(error)) throw error;
         sample.error = excuse(sample, error, clock);
       }
       return sample;
     }
     if (step.def.background && !strict && refused.length)
       return { raw, inputs, value: emptyOutputs(step.outputs), error: trace(refused[0]), refused: true };
-    const last = () => old ? items.carried(step, old.value, old.inputs, inputs) : emptyOutputs(step.outputs);
+    const last = () => {
+      const stood = old?.stood ?? (old && { inputs: old.inputs, value: old.value });
+      return { stood, value: stood ? items.carried(step, stood.value, stood.inputs, inputs) : emptyOutputs(step.outputs) };
+    };
     if (step.def.background && !strict)
-      return { raw, inputs, value: last(), error: old?.error, job: old?.job ?? { id: step.id } };
+      return { raw, inputs, ...last(), error: old?.error, job: old?.job ?? { id: step.id } };
     if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
-      return { raw, inputs, value: last(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous ?? null };
+      return { raw, inputs, ...last(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0;
-    const draft: Draft = { state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
+    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
+    const act = () => notes.splice(0).forEach(act => act());
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force && !step.def.background);
     const { tick } = clock;
     let timeout: Timeout | undefined;
@@ -535,7 +547,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
     }
-    const frame = step.media.last = enter(step, raw, { clock });
+    const { media } = step, before = media.last, frame = media.last = enter(step, raw, { clock, draft });
     if (!step.def.background) sound.enter(step.id);
     clocks.enter(tick, clock.simulationHz);
     try {
@@ -543,8 +555,8 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (timeout) throw new Retold(timeout.error);
       const value = step.def.background ? wait(step, inputs, clock, draft, previous)
         : Object.freeze(kept(step.run(inputs, clock, previous, draft) as Results, old?.value));
-      if (strict && draft.passing?.trouble) throw draft.passing.trouble;
       if (strict && draft.fault) throw new Retold(draft.fault);
+      act();
       if (step.def.saves && !draft.idle) savers.ran(step.id, frame.start);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
@@ -554,6 +566,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         while (first + 1 < points.length && points[first + 1][0] <= left) first++;
         tracePoints = [...points.slice(first), draft.point];
       }
+      media.proofs = frame.proofs;
       const passing = draft.passing ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
       const taken = spread && draft.inputs || inputs;
       return {
@@ -565,9 +578,16 @@ export default (api: Shared & Values & Kinds & Media) => {
       };
     } catch (error) {
       if (strict) throw strictly(step, error);
-      const timed = clocks.leave(), text = excuse(draft, error, clock), passes = troubleOf(error).passing, late = passes === "late";
-      return { raw, inputs, previous: passes === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: late && old ? old.value : emptyOutputs(step.outputs),
-        tracePoints: old?.tracePoints, traced: old?.traced, told: late ? old?.told : undefined, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
+      const timed = clocks.leave();
+      if (isLate(error)) {
+        media.last = before;
+        if (frame.proofs && !(media.proofs && frame.proofs.isSubsetOf(media.proofs))) media.proofs = frame.proofs;
+        throw error;
+      }
+      act();
+      const text = excuse(draft, error, clock);
+      return { raw, inputs, previous: troubleOf(error).passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: emptyOutputs(step.outputs),
+        tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
       sound.leave();

@@ -41,7 +41,7 @@ export interface Spill { readonly id: number; readonly slot: Slot }
 export type Ask = Spill & Shape & { readonly onto?: Canvas; readonly once?: boolean };
 export interface Order {
   readonly drop: readonly number[]; readonly spills: readonly Spill[]; readonly uploads: readonly Upload[]; readonly jobs: readonly Job[]; readonly reads: readonly Ask[];
-  readonly mipmaps: ReadonlySet<number>; readonly last: readonly number[]; readonly patient: boolean;
+  readonly mipmaps: ReadonlySet<number>; readonly last: readonly number[]; readonly ended: readonly number[]; readonly patient: boolean;
 }
 interface Greeting { readonly signals: Int32Array; readonly note: Uint8Array; readonly card: number }
 interface Trial { readonly check: string; readonly slot: Slot }
@@ -50,7 +50,7 @@ export type Card = Door<Message, never> & { unref(): void };
 type Desk = Door<never, Message | { readonly port: Desk }>;
 declare const self: Desk;
 
-export interface Client extends Greeting { readonly pictures: Map<number, Kept>; readonly spills: Map<number, Promise<unknown>>; closed: boolean }
+export interface Client extends Greeting { readonly pictures: Map<number, Kept>; readonly spills: Map<number, Promise<unknown>>; readonly kept: Map<number, Set<string>>; closed: boolean }
 interface Page { readonly item: Item<GPUBuffer>; readonly data: Uint8Array; length: number }
 type Finish = () => unknown;
 export interface Batch {
@@ -61,15 +61,15 @@ type Kept = Sheet | List | Broken;
 type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } | { readonly made?: undefined; readonly fault: string };
 export type Tools = ReturnType<typeof toolsOf>;
 interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number }
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN] = [0, 1, 2, 3, 4, 5, 6, 7];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN, BUILDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize", "maxSampledTexturesPerShaderStage"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
-const programs = new Map<string, Promise<Known<Works>>>(), clients = new Set<Client>(), free: Item[] = [];
+const programs = new Map<string, Promise<Known<Works>>>(), users = new Map<string, number>(), loose = new Set<string>(), always = new Set<string>(), clients = new Set<Client>(), free: Item[] = [];
 let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0, fits = 0;
-let allocated = 0, passing = 0, until = 0, waits = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
+let keys = always, allocated = 0, passing = 0, until = 0, waits = 0, builds = 0, over = false, round = 0, resting: Timer | undefined, taken: Item[] = [], turn: Promise<unknown> = Promise.resolve();
 
 function live() {
   if (!device) throw Error("The graphics card was reset.");
@@ -195,6 +195,7 @@ async function open() {
       if (device !== opened) return;
       device = undefined;
       programs.clear();
+      loose.clear();
       groups.clear();
       free.length = allocated = 0;
       for (const { pictures, signals } of clients) {
@@ -215,6 +216,7 @@ async function open() {
 function greet() {
   tell(SIDE, side);
   tell(OWN, fits);
+  tell(BUILDS, builds);
   count();
   tell(KIND, kind);
 }
@@ -351,6 +353,15 @@ async function checked<T>(run: () => Promise<T> | T) {
   return judged(work, live().popErrorScope());
 }
 
+async function building<T>(work: () => Promise<T>) {
+  tell(BUILDS, ++builds);
+  try {
+    return await work();
+  } finally {
+    tell(BUILDS, --builds);
+  }
+}
+
 async function begun<T>(make: () => Promise<T> | T) {
   live().pushErrorScope("validation");
   const work = (async () => make())();
@@ -358,16 +369,40 @@ async function begun<T>(make: () => Promise<T> | T) {
 }
 
 function known<T extends Works>(key: string, make: () => Promise<T> | T): Promise<Known<T>> {
-  const program = programs.get(key) as Promise<Known<T>> | undefined ?? begun(make).then((made): Known<T> => ({ made }), error => {
-    if (device) return { fault: "WGSL: " + said(error) };
-    programs.delete(key);
+  const own = live(), program: Promise<Known<T>> = programs.get(key) as Promise<Known<T>> | undefined ?? building(() => begun(make)).then((made): Known<T> => ({ made }), error => {
+    if (device === own) return { fault: "WGSL: " + said(error) };
+    if (programs.get(key) === program) programs.delete(key);
     throw error;
   });
-  programs.delete(key);
-  const [oldest] = programs.keys();
-  if (programs.size === 128) programs.delete(oldest);
   programs.set(key, program);
+  if (!keys.has(key)) {
+    keys.add(key);
+    users.set(key, (users.get(key) ?? 0) + 1);
+    loose.delete(key);
+    trim();
+  }
   return program;
+}
+
+function trim() {
+  for (const key of loose) {
+    if (programs.size <= 128) return;
+    loose.delete(key);
+    programs.delete(key);
+  }
+}
+
+function leave({ kept }: Client, id: number) {
+  for (const key of kept.get(id) ?? []) {
+    const left = (users.get(key) ?? 1) - 1;
+    if (left) users.set(key, left);
+    else {
+      users.delete(key);
+      loose.add(key);
+    }
+  }
+  kept.delete(id);
+  trim();
 }
 
 async function ready<T extends Works>(work: Promise<Known<T>>, program?: number) {
@@ -805,6 +840,7 @@ async function step<T>(batch: Batch, client: Client, id: number, run: () => Prom
 }
 
 async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Order) {
+  keys = always;
   const { pictures } = client, later = new Map(uploads.map(item => [item.id, item]));
   async function bring(ids: Iterable<number | null>) {
     for (const id of ids) {
@@ -818,6 +854,7 @@ async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Orde
   for (const job of jobs) {
     await bring(job.inputs);
     let fault = [...job.inputs, ...job.needs].map(id => id === null ? undefined : pictures.get(id)?.fault).find(Boolean);
+    keys = once(client.kept, job.program, () => new Set());
     const made = fault ? null : await step(batch, client, job.targets[0].id, () => draw(batch, client, job), error => { fault = error; });
     job.targets.forEach(({ id }, i) => {
       forget(client, id);
@@ -827,6 +864,7 @@ async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Orde
     cut(batch);
     for (const id of job.drop) forget(client, id);
   }
+  keys = always;
   await bring(later.keys());
   await copies(batch, client, reads, read);
 }
@@ -842,7 +880,7 @@ async function perform(client: Client, message: Order) {
   round++;
   until = !message.patient ? 0 : over ? 1 : performance.now() + patience;
   for (const id of message.drop) forget(client, id);
-  if (!device && kind >= 0) await open();
+  if (!device && kind >= 0) await building(open);
   if (kind < 0) {
     for (const { slot } of [...message.spills, ...message.reads]) settle(slot, -1, refusal);
     return;
@@ -869,7 +907,7 @@ async function perform(client: Client, message: Order) {
 }
 
 async function judge({ check: code, slot }: Trial) {
-  if (!device && kind >= 0) await open();
+  if (!device && kind >= 0) await building(open);
   if (!device) return settle(slot, -4);
   try {
     await checked(() => live().createShaderModule({ code }));
@@ -894,6 +932,7 @@ async function answer(client: Client, message: Order) {
     for (const { slot } of [...message.spills, ...message.reads])
       if (!Atomics.load(slot.cells, 0)) settle(slot, device ? -1 : -4, error);
   }
+  for (const id of message.ended) leave(client, id);
   const done = () => {
     Atomics.add(client.signals, DONE, 1);
     Atomics.notify(client.signals, DONE);
@@ -929,12 +968,12 @@ function listen(port: Desk) {
         if (reads) await Promise.all(reads);
       });
     }
-    client = { ...data, pictures: new Map(), spills: new Map(), closed: false };
+    client = { ...data, pictures: new Map(), spills: new Map(), kept: new Map(), closed: false };
     ({ card } = data);
     clients.add(client);
     if (kind > 0) greet();
     else turn = turn.then(async () => {
-      if (!device) await open();
+      if (!device) await building(open);
     });
   };
   port.addEventListener("close", () => {
@@ -943,6 +982,7 @@ function listen(port: Desk) {
     own.closed = true;
     turn = turn.then(() => {
       for (const id of [...own.pictures.keys()]) forget(own, id);
+      for (const id of [...own.kept.keys()]) leave(own, id);
       clients.delete(own);
     });
   });

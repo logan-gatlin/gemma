@@ -10,15 +10,17 @@ type Raw = Float32Array | Uint32Array;
 export type Data = Raw | Column;
 type Handle = Picture | Inner | Column;
 export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner : Picture };
-interface Trouble { readonly message: string; readonly passing?: string; readonly come?: () => boolean; by?: string }
+interface Trouble { readonly message: string; readonly passing?: string; by?: string }
 interface Engine {
   readonly card: {
-    readonly patient: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
-    wait(cells: Int32Array, cell: number, old: number): number;
-    answer(slot: Slot): boolean;
+    readonly patient: boolean; readonly hurried: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
+    wait(cells: Int32Array, cell: number, old: number, builds?: () => boolean): number;
+    stand(cells: Int32Array, cell: number, old: number): Promise<void>;
+    answer(slot: Slot, builds?: () => boolean): boolean;
     trouble(kind: "late" | "full" | "crowded" | "gone"): Trouble;
     words(note: Uint8Array): string;
     goOn(quietly?: boolean): boolean;
+    needs(proof: object): void;
     wall(): number;
   };
   columnOf(mesh: Mesh, name: string): Float32Array | Column;
@@ -28,24 +30,24 @@ interface Engine {
   createPoints<F extends Table<Kind>>(attributes: F, columns: { readonly [K in keyof F]: object }, length?: number, options?: { readonly box?: Mesh["box"] }): Points<Fields<F>>;
   createTexture(texture: Size & { readonly format: Stored; readonly layers?: number }, picture: Sheet): Picture;
 }
-interface Program { readonly id: number; good: boolean; error: string | null }
+interface Program { readonly id: number; proven: number; error: string | null }
 type Task = { readonly program: number; readonly once?: boolean } & (Painting & (Passing | Working | Meshing) | Filling);
 interface Recipe { readonly images: readonly (Handle | null)[]; readonly tables: readonly Data[]; readonly program: Program; readonly made: Sheet[]; readonly by: string | undefined; readonly job: Task; past?: Handle | null }
 interface Thing { readonly id: number; readonly size: number; readonly recipe?: Recipe }
 interface Held { readonly handle: object; readonly picture?: Sheet; size: number; readonly program?: Program; sure: boolean }
-interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: readonly Upload[]; readonly uses: Map<number, Held>; readonly over: readonly number[]; readonly smoothed: ReadonlySet<Sheet> }
+interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: readonly Upload[]; readonly uses: Map<number, Held>; readonly over: readonly number[]; readonly smoothed: ReadonlySet<Sheet>; readonly opening: number }
 interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
 const { card, columnOf, lateMesh, createTexture, createPoints }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
-const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN] = [0, 1, 2, 3, 4, 5, 6, 7];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE, OWN, BUILDS] = [0, 1, 2, 3, 4, 5, 6, 7, 8];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 export const most = 32768;
-const signals = new Int32Array(new SharedArrayBuffer(32)), note = new Uint8Array(new SharedArrayBuffer(4096));
+const signals = new Int32Array(new SharedArrayBuffer(36)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
 export { columnOf, createPoints, lateMesh };
-const pictures = new WeakMap<object, Sheet>(), columns = new WeakMap<Raw, Thing>(), programs = new Map<string, Program>(), held = new Map<number, Held>();
+const pictures = new WeakMap<object, Sheet>(), columns = new WeakMap<Raw, Thing>(), programs = new Map<string, WeakRef<Program>>(), recent = new Set<Program>(), ended: number[] = [], held = new Map<number, Held>();
 let worker: Card | undefined, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle: Slot | undefined, trials: { readonly slot: Slot; readonly work: Work; readonly picture: Sheet }[] = [];
 let batch = empty(), owed = { batch, before: new Set<Sheet>(), now: new Set<Sheet>() };
 
@@ -80,11 +82,14 @@ const needsOf = ({ images, tables }: Recipe) => [...images.filter(image => image
 const again = (picture?: Sheet) => !picture || !!(picture.recipe || picture.sampled || picture.stored);
 const weightOf = ({ picture, size }: Held) => picture?.weight ?? size;
 
+const builds = () => Atomics.load(signals, KIND) >= 0 && (Atomics.load(signals, BUILDS) > 0 || trials.some(({ slot }) => !isDone(slot)));
+
 function start() {
   if (worker || Atomics.load(signals, KIND) < 0) return;
   try {
     const url = new URL("./pass-worker.ts", import.meta.url);
     worker = connect(url);
+    Atomics.store(signals, BUILDS, 1);
     worker.postMessage({ signals, note, card: budget.card });
     worker.unref();
   } catch (error) {
@@ -96,7 +101,7 @@ function start() {
 function opened(signal: number) {
   start();
   try {
-    if (!Atomics.load(signals, KIND)) card.wait(signals, KIND, 0);
+    if (!Atomics.load(signals, KIND)) card.wait(signals, KIND, 0, builds);
   } catch {}
   return Atomics.load(signals, signal);
 }
@@ -107,6 +112,7 @@ function resync() {
   const count = Atomics.load(signals, LOST);
   if (count === losses) return;
   losses = count;
+  trials = [];
   for (const { picture } of held.values()) if (picture && !again(picture)) picture.lost = true;
   for (const { slot } of [...batch.spills, ...batch.reads]) Atomics.store(slot.cells, 0, -4);
   held.clear();
@@ -129,26 +135,31 @@ const isDone = ({ cells }: Slot) => Atomics.load(cells, 0) !== 0;
 
 function finish(slot: Slot, picture: Sheet) {
   try {
-    return card.answer(slot);
+    return card.answer(slot, builds);
   } catch (error) {
-    if (!isDone(slot)) throw error;
-    const [, wrong, id] = slot.cells;
-    const trouble = error as Trouble;
-    for (const program of programs.values()) if (program.id === wrong) program.error = trouble.message;
+    const trouble = error as Trouble, [, wrong, id] = slot.cells;
+    if (trouble.passing === "late") throw error;
+    for (const program of programs.values().map(known => known.deref())) if (program?.id === wrong) program.error = trouble.message;
     trouble.by = forget(picture, id);
     throw trouble;
   }
 }
 
-function flush(uses?: ReadonlyMap<number, Held>) {
+const stuck = () => builds() && sent - Atomics.load(signals, DONE) > ahead;
+
+function calm() {
+  if (card.hurried && stuck()) throw card.trouble("late");
+}
+
+function flush(uses?: ReadonlyMap<number, Held>, waits = true) {
   const { drop, spills, uploads, jobs, reads, mipmaps } = batch;
-  if (!drop.size && ![spills, uploads, jobs, reads].some(list => list.length)) return false;
+  if (![spills, uploads, jobs, reads].some(list => list.length) && (!drop.size && !ended.length || stuck())) return false;
   start();
-  try {
-    for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done);
+  if (waits) try {
+    for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done, builds);
   } catch {}
   batch = empty();
-  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, mipmaps, last: endings(jobs, reads, uses), patient: card.patient });
+  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, mipmaps, last: endings(jobs, reads, uses), ended: ended.splice(0), patient: card.patient });
   sent++;
   return true;
 }
@@ -232,7 +243,7 @@ function plan(picture: Sheet): Work {
         if (id === null) throw card.trouble("gone");
         return id;
       });
-      const sure = program.good && [...inputs, ...needs].every(id => id === null || uses.get(id)?.sure);
+      const sure = program.proven === losses && [...inputs, ...needs].every(id => id === null || uses.get(id)?.sure);
       for (const data of tables) if (!(data instanceof Column)) {
         const { id, size } = columnFor(data), known = uses.get(id) ?? find(id);
         if (known) uses.set(id, known);
@@ -249,7 +260,7 @@ function plan(picture: Sheet): Work {
   }
   const id = visit(picture);
   if (id === null) throw card.trouble("gone");
-  return { id, jobs, uploads, uses, over, smoothed };
+  return { id, jobs, uploads, uses, over, smoothed, opening: losses };
 }
 
 function lighten({ id, jobs, uploads, uses }: Work, all: boolean) {
@@ -287,13 +298,14 @@ function commit(work: Work) {
   if (gone.size) flush();
 }
 
-function trust({ uses }: Work) {
+function trust({ uses, opening }: Work) {
+  if (opening !== losses) return;
   const proven = new Set(uses.values().flatMap(({ sure, picture }) => sure || !picture ? [] : [picture]));
   for (const { id, recipe } of proven) {
     const item = uses.get(id) ?? held.get(id), program = item?.program ?? recipe?.program;
     if (item?.sure) continue;
     if (item) item.sure = true;
-    if (program) program.good = true;
+    if (program) program.proven = losses;
     if (recipe) needsOf(recipe).forEach(need => proven.add(need));
   }
 }
@@ -331,21 +343,24 @@ function forget(picture: Sheet, id: number) {
 }
 
 const desk = Object.freeze({
-  flush: () => flush(),
+  flush() {
+    learn();
+    flush(undefined, false);
+  },
   renew() { worker?.postMessage({ renew: true }); },
   get restless() { return restless; },
   get waiting() { return Atomics.load(signals, WAITS) > 0; },
   get leaving() { return [batch.uploads, batch.jobs, batch.reads].some(list => list.length > 0); },
-  tend(alive: ReadonlySet<object>, free: number) {
+  tend(alive: ReadonlySet<object>, free: number, waits: boolean) {
     resync();
-    const posted = flush();
+    const posted = flush(undefined, waits);
     room = free;
     restless = false;
     for (const [id, item] of held) {
       const { job, images } = item.picture?.recipe ?? {}, lives = alive.has(item.handle) || job?.once && images?.every(image => !image || alive.has(image));
       if (!lives) release(id, item);
     }
-    if (!posted) flush();
+    if (!posted) flush(undefined, waits);
   },
 });
 
@@ -381,6 +396,15 @@ class Sheet {
     const { images = [], tables = [] } = this.recipe ?? {};
     return [...images.flatMap(image => image ? [image, pictures.get(image)?.recipe?.past] : []).filter(image => !!image), ...tables.filter(data => !(isColumn(data) && data.brief))];
   }
+  get stands() {
+    const all = new Set<Sheet>([this]);
+    for (const { id, recipe } of all) {
+      if (!recipe || held.get(id)?.sure) continue;
+      if (recipe.program.proven !== losses) return false;
+      for (const need of needsOf(recipe)) all.add(need);
+    }
+    return true;
+  }
   get films() {
     const { width = 0, height = 0 } = this.shape;
     return Math.min(width, height) > 1 && 1.5 * height <= widest();
@@ -398,6 +422,7 @@ class Sheet {
   }
   fetch(format?: Stored) {
     if (this.slot && this.slot.format === format) return this.slot;
+    calm();
     const work = plan(this), view = this.viewAs(format);
     commit(work);
     return this.slot = Object.assign(this.ask(work, view, weigh(view)), { format, sent: false });
@@ -432,6 +457,7 @@ class Sheet {
   keep() {
     if (!this.recipe) return;
     learn();
+    calm();
     const work = plan(this);
     commit(work);
     if (work.uses.values().some(item => !item.sure)) {
@@ -440,7 +466,7 @@ class Sheet {
       try {
         if (!finish(slot, this)) throw card.trouble("gone");
       } catch (error) {
-        if (!isDone(slot)) trials.push({ slot, work, picture: this });
+        if ((error as Trouble).passing === "late") trials.push({ slot, work, picture: this });
         throw error;
       }
       trust(work);
@@ -515,6 +541,7 @@ export function hang(handle: Picture, onto: Canvas) {
 
 export function rest() {
   resync();
+  trials = [];
   flush();
   for (const [id, item] of held) if (again(item.picture)) release(id, item); else if (item.size <= room) spill(id, item);
   flush();
@@ -557,16 +584,22 @@ interface Described {
   readonly code?: string; readonly codes?: readonly (string | undefined)[]; readonly entry?: string; readonly buffers?: readonly unknown[]; readonly groups?: number; readonly tables?: readonly unknown[];
   readonly mipmaps?: boolean; readonly smooth?: boolean;
 }
+const gone = new FinalizationRegistry<{ readonly key: string; readonly id: number }>(({ key, id }) => {
+  ended.push(id);
+  if (!programs.get(key)?.deref()) programs.delete(key);
+});
 function programOf({ code, codes = [code], entry, buffers, groups, tables, mipmaps, smooth }: Described, targets: readonly { readonly id: number; readonly format?: Stored }[]) {
   const key = [entry, buffers?.length, groups && tables?.length, mipmaps, smooth, targets.map(({ format }) => format), ...codes].join("\n");
-  let program = programs.get(key);
-  if (program) programs.delete(key);
-  else {
-    const [oldest] = programs.keys();
-    if (programs.size === 256) programs.delete(oldest);
-    program = { id: ++serial, good: false, error: null };
+  let program = programs.get(key)?.deref();
+  if (!program) {
+    programs.set(key, new WeakRef(program = { id: ++serial, proven: -1, error: null }));
+    gone.register(program, { key, id: program.id });
   }
-  programs.set(key, program);
+  recent.delete(program);
+  const [oldest] = recent;
+  if (recent.size === 128) recent.delete(oldest);
+  recent.add(program);
+  card.needs(program);
   return program;
 }
 
@@ -695,7 +728,7 @@ export function passes({ width, height, code, numbers, images, lists, also = {},
 export async function awaited(column: Data) {
   if (!isColumn(column) || column.isRead || !column.slot) return;
   flush();
-  await Atomics.waitAsync(column.slot.cells, 0, 0).value;
+  await card.stand(column.slot.cells, 0, 0);
 }
 
 export async function check(code: string) {

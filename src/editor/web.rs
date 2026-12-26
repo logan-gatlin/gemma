@@ -45,7 +45,7 @@ impl Weave {
         let photo = self.photo.take();
         let photo = photo
             .as_ref()
-            .and_then(|photo| photo.as_ref().as_ref())
+            .and_then(|photo| photo.picture.as_ref())
             .and_then(|photo| develop(photo, &file, Taken::Refuse).ok());
         let room = (self.room, self.room);
         let likeness = photo.and_then(|file| picture(std::fs::read(file).ok()?, room));

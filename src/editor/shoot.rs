@@ -21,9 +21,16 @@ use std::{
 };
 
 const FPS: u32 = 60;
+const LATE: &str = "A node was still at work, so it shows the last picture before.";
 
-type Develop = Box<dyn FnOnce() -> Option<Picture> + Send>;
-pub(super) type Photo = Arc<LazyLock<Option<Picture>, Develop>>;
+type Develop = Box<dyn FnOnce() -> Still + Send>;
+pub(super) type Photo = Arc<LazyLock<Still, Develop>>;
+
+#[derive(Default)]
+pub(super) struct Still {
+    pub picture: Option<Picture>,
+    pub late: bool,
+}
 
 pub(super) struct Order {
     pub from: Endpoint,
@@ -106,6 +113,7 @@ impl Editor {
     ) {
         let Some(order) = &self.wanted else { return };
         let (from, photo) = (order.from.clone(), order.photo.clone());
+        let taken = photo.clone();
         let feeds = photo.is_none().then(|| {
             let from = from.clone();
             let feeds = self.worker.ask(move |live| live.feeds(&from));
@@ -122,7 +130,7 @@ impl Editor {
                 return Err(Failure::Exists(path));
             }
             let Some((feeds, graph)) = feeds else {
-                let photo = photo.as_ref().and_then(|photo| photo.as_ref().as_ref());
+                let photo = photo.as_ref().and_then(|photo| photo.picture.as_ref());
                 let photo = photo.ok_or_else(|| failed("The node shows no picture now."))?;
                 let made = develop(photo, &path, Taken::replaced(replace));
                 return made.map(|_| None).map_err(|error| match error.kind() {
@@ -159,7 +167,12 @@ impl Editor {
                         Ok(())
                     }
                     None => {
+                        let late = taken.is_some_and(|photo| photo.late);
+                        let note = late.then(|| format!("{} {LATE}", saved(&picture.file)));
                         this.made(picture, false, cx);
+                        if let Some(note) = note {
+                            this.say(None, note, cx);
+                        }
                         Ok(())
                     }
                 });

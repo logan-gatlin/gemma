@@ -876,11 +876,11 @@ impl Editor {
                 | Reply::ReloadAgain
                 | Reply::SimulationDue
                 | Reply::Nudge
-                | Reply::Transport(_)
+                | Reply::Transport(..)
         ) {
             let change = match reply {
                 Reply::SimulationDue | Reply::SourcesChanged(_) | Reply::Nudge => Change::Nothing,
-                Reply::Transport(_) => Change::Bars,
+                Reply::Transport(..) => Change::Bars,
                 _ => Change::All,
             };
             let disk = matches!(reply, Reply::Disk(..));
@@ -1044,6 +1044,7 @@ impl Editor {
                 e.fault.take(),
             ),
             Reply::Ready { note, .. } if !self.alone => (None, None, note.take(), None),
+            Reply::Transport(_, note) => (None, None, note.take(), None),
             _ => (None, None, None, None),
         };
         if let Reply::Edited(Edited { moved, .. }) = &mut reply

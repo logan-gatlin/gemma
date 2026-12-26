@@ -463,3 +463,37 @@ fn a_file_ends_with_the_item_that_writes_it() {
         });
     }
 }
+
+#[test]
+fn a_run_that_the_card_keeps_waiting_records_nothing() {
+    const WRITER: &str = "export default { saves: true, everyTick: true, execute({ tick, saver }) {
+        const { card } = globalThis[Symbol.for('gemma.media')];
+        if (tick === 0) saver.start('a.txt');
+        else if (tick < 4) {
+            saver.start('b.txt');
+            saver.finish();
+            throw card.trouble('late');
+        }
+        if (tick < 5) saver.text(String(tick));
+        if (tick === 4) saver.finish();
+    } }";
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let prelude = include_str!("../src/prelude.ts");
+    let budget = Some(Duration::from_secs(5));
+    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
+    engine.register_at("writer", WRITER, None).unwrap();
+    let graph = json!({"ticks": 10, "nodes": {"writer": {"kind": "writer"}}});
+    let graph = serde_json::from_value(graph).unwrap();
+    let mut live = engine.live(&graph).unwrap();
+    let mut tick = 0;
+    until(|| {
+        let time = Duration::from_millis(100 * tick);
+        live.advance_to(time, 1).unwrap();
+        tick += 1;
+        let mut files = files(folder.path());
+        files.retain(|file| file.ends_with(".txt"));
+        (files == ["a.txt"]).then_some(()).ok_or(files)
+    });
+    let text = fs::read_to_string(folder.path().join("a.txt")).unwrap();
+    assert_eq!(text, "04");
+}

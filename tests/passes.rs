@@ -900,7 +900,7 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
     let export = engine.compile(&nodes).unwrap().run().unwrap();
     assert_eq!(export["heap"]["waiting"], json!([0]));
     let mut live = engine.live(&nodes).unwrap();
-    live.step().unwrap();
+    live.advance_to(Duration::ZERO, 1).unwrap();
     until(|| {
         live.refresh(&["heap".into()]).unwrap();
         let waiting = live.results()["heap"]["waiting"].clone();

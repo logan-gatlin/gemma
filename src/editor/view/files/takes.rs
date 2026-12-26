@@ -158,11 +158,8 @@ impl Editor {
             None => title,
         };
         let photo = (errand != Errand::Film).then(|| {
-            let from = from.clone();
-            let photo = self
-                .worker
-                .ask(move |live| live.photo(&from).ok().flatten());
-            let photo = Box::new(move || photo.recv().ok().flatten());
+            let photo = self.worker.photo(from.clone());
+            let photo = Box::new(move || photo.recv().unwrap_or_default());
             Arc::new(LazyLock::new(photo as _))
         });
         self.wanted = Some(Order {

@@ -5,7 +5,7 @@ import type { Buffers, Core, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, 
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
-type Order = "tick" | "thread" | "still" | "export";
+type Order = "tick" | "calm" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
 type Shrunk = Omit<Sight, "handle" | "room">;
 interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
@@ -20,7 +20,7 @@ interface Surroundings {
 export default (memory: number) => (api: Surroundings) => {
   "use strict";
   const { lists, light, buffers, sheet, watch, wall, isLate, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
-  const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3;
+  const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
@@ -39,49 +39,84 @@ export default (memory: number) => (api: Surroundings) => {
   const holdsNumbers = (format: Format) => Object.is(formats[format].Type, Float32Array);
   const steps = 65535;
   const part = (n: number) => n > 0 ? n < 1 ? n : 1 : 0;
-  const patiences = { tick: watch.budget ? 1500 : 90_000, thread: 10_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500;
+  const patiences = { tick: 1500, calm: 90_000, still: 90_000, export: 90_000 }, SOON = 100, TRIFLE = 10, LOOK = 500, GRACE = 2;
   const missing: (number | undefined)[] = [], asked = new Map<object, boolean>(), wishes = new Map<string | object, () => unknown>();
   const held = new WeakMap<object, number>(), full = new Set<string>(), shared = memory / 2;
-  let taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
+  let stuck = false, taken = 0, fresh = 0, grown = 0, round = 0, patience: Order = "tick", shades: Uint8Array | undefined;
 
   function shade(n: number) {
     shades ??= Uint8Array.from({ length: steps + 1 }, (_, n) => 255 * light.display(n / steps) + 0.5);
     return shades[part(n) * steps + 0.5 | 0];
   }
 
-  const trouble = (passing: Exclude<Passes, true>, come?: (() => boolean)) => ({ message: troubles[passing], passing, come });
+  const trouble = (passing: Exclude<Passes, true>) => ({ message: troubles[passing], passing });
   const words = (bytes: Uint8Array) => new TextDecoder().decode(bytes.slice()).replace(/\0+$/, "").trim();
 
-  function wait(cells: Int32Array, cell: number, old: number) {
+  const hurries = () => patience === "tick", crowds = () => desks.values().some(desk => desk.waiting);
+  function wait(cells: Int32Array, cell: number, old: number, builds = () => false) {
+    const hurried = hurries();
+    const building = () => stuck &&= hurried && builds();
     const start = wall(), rested = patience === "tick" && watch.node ? watch.rested - watch.node.rested : 0;
     let waits = false;
+    const stands = (ms: number) => {
+      for (const end = wall() + ms; ;) {
+        const ended = Atomics.wait(cells, cell, old, Math.max(0, end - wall())) === "timed-out";
+        if (Atomics.load(cells, cell) !== old) return false;
+        if (ended) return true;
+      }
+    };
     const late = (ms: number) => {
       watch.beat();
-      if (patience !== "export" || !watch.waits) return Atomics.wait(cells, cell, old, ms) === "timed-out";
+      if (hurried) {
+        for (let left = ms; left > 0; left -= GRACE) {
+          if (!stands(building() ? 0 : Math.min(left, GRACE))) return false;
+          stuck = true;
+          if (building()) throw trouble("late");
+        }
+        return true;
+      }
+      if (patience !== "export" || !watch.waits) return stands(ms);
       for (let left = ms; left > 0; left -= waits ? 0 : LOOK) {
-        if (Atomics.wait(cells, cell, old, Math.min(left, LOOK)) !== "timed-out") return false;
-        const now = desks.values().some(desk => desk.waiting);
+        if (!stands(Math.min(left, LOOK))) return false;
+        const now = crowds();
         if (now !== waits) watch.waits?.(waits = now);
       }
       return true;
     };
     const awaited = watch.awaited = () => wall() - start;
+    watch.rests(true);
     try {
       if (late(SOON)) {
         const starved = watch.starving();
         for (let ms = Math.max(0, patiences[patience] - SOON - rested); late(ms);)
-          if ((ms = starved()) < TRIFLE) throw trouble("late", () => Atomics.load(cells, cell) !== old);
+          if ((ms = starved()) < TRIFLE) throw trouble("late");
       }
     } finally {
       watch.rested += awaited();
       watch.awaited = null;
+      watch.rests(false);
       if (waits) watch.waits?.(false);
     }
     return Atomics.load(cells, cell);
   }
 
-  function answer({ cells, note }: Slot) {
-    const status = wait(cells, 0, 0);
+  async function stand(cells: Int32Array, cell: number, old: number) {
+    const starved = watch.starving();
+    let left = patiences[patience];
+    watch.rests(true);
+    try {
+      while (Atomics.load(cells, cell) === old) {
+        const wait = Atomics.waitAsync(cells, cell, old, LOOK);
+        if (!wait.async || await wait.value !== "timed-out" || crowds()) continue;
+        if ((left -= LOOK) <= 0 && (left = starved()) < TRIFLE) throw trouble("late");
+      }
+    } finally {
+      watch.rests(false);
+    }
+  }
+
+  function answer({ cells, note }: Slot, builds?: () => boolean) {
+    const status = wait(cells, 0, 0, builds);
     if (status === DONE) return true;
     if (status === LOST) return false;
     throw status === CROWDED ? trouble("crowded") : { message: words(note) };
@@ -235,7 +270,7 @@ export default (memory: number) => (api: Surroundings) => {
     let known = scans.get(sample);
     if (!known) {
       const found: Handle[] = [];
-      for (const part of ["raw", "inputs", "value", "previous"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
+      for (const part of ["raw", "inputs", "value", "stood", "previous"] as const) weigh(sample[part] ?? null, handle => found.push(handle));
       scans.set(sample, known = found);
     }
     return known;
@@ -273,13 +308,13 @@ export default (memory: number) => (api: Surroundings) => {
     for (const wish of now) wish();
   }
 
-  function tidy(sims: readonly Sim[], extra: unknown) {
+  function tidy(sims: readonly Sim[], extra: unknown, waits: boolean) {
     join();
     if (fresh < SLACK && taken <= memory && !desks.values().some(desk => desk.restless)) return;
     const alive = living(sims, extra);
     taken = fresh = 0;
     for (const handle of alive) taken += buffers.has(handle) ? "texture" in handle ? bytesOf(handle) : 0 : far(handle) ? handle.bytes : 0;
-    for (const desk of desks) desk.tend(alive, memory - taken);
+    for (const desk of desks) desk.tend(alive, memory - taken, waits);
   }
 
   function flush() {
@@ -289,7 +324,7 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   function rest() {
-    for (const desk of desks) desk.tend(new Set(), Infinity);
+    for (const desk of desks) desk.tend(new Set(), Infinity, true);
   }
 
   function samplesOf(format: string, data: Uint8Array | Float32Array) {
@@ -375,14 +410,14 @@ export default (memory: number) => (api: Surroundings) => {
     return samplesOf(format, slot.data);
   }
 
-  function shrink({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Shrunk {
+  function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Generator<void, Shrunk> {
     const size = { width: columns, height: rows };
     if (columns === width && rows === height && format !== "rgba16f") return { ...size, format, data };
     const spots = (count: number, size: number, taps: number) => Int32Array.from({ length: count * taps }, (_, i) => Math.floor((i + 0.5) * size / (count * taps)));
     if (holdsNumbers(format)) {
       const { channels } = formats[format], across = spots(columns, width, 1), down = spots(rows, height, 1);
       const out = new Float32Array(channels * columns * rows);
-      for (let y = 0, i = 0; y < rows; y++) for (const x of across)
+      for (let y = 0, i = 0; y < rows; y++, yield) for (const x of across)
         for (let k = 0; k < channels; k++) out[i++] = data[channels * (down[y] * width + x) + k];
       return { ...size, format, data: out };
     }
@@ -390,7 +425,7 @@ export default (memory: number) => (api: Surroundings) => {
     const across = spots(columns, width, tapsX), down = spots(rows, height, tapsY);
     if (format === "r8") {
       const out = new Uint8Array(columns * rows);
-      for (let row = 0, i = 0; row < rows; row++) for (let x = 0; x < across.length; x += tapsX) {
+      for (let row = 0, i = 0; row < rows; row++, yield) for (let x = 0; x < across.length; x += tapsX) {
         let sum = 0;
         for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) sum += data[down[y] * width + across[k]];
         out[i++] = sum / taps + 0.5;
@@ -399,7 +434,7 @@ export default (memory: number) => (api: Surroundings) => {
     }
     const out = new Uint8ClampedArray(4 * columns * rows), { most } = formats[format];
     const enter = entry(format);
-    for (let row = 0, i = 0; row < rows; row++) for (let x = 0; x < across.length; x += tapsX, i += 4) {
+    for (let row = 0, i = 0; row < rows; row++, yield) for (let x = 0; x < across.length; x += tapsX, i += 4) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) {
         const at = 4 * (down[y] * width + across[k]), alpha = data[at + 3];
@@ -417,6 +452,16 @@ export default (memory: number) => (api: Surroundings) => {
     return { ...size, format: "rgba8", data: new Uint8Array(out.buffer) };
   }
 
+  function worked<T>(work: Generator<void, T>, until = Infinity): T | undefined {
+    for (;;) {
+      const { done, value } = work.next();
+      if (done) return value;
+      if (until < Infinity && wall() >= until) return undefined;
+    }
+  }
+
+  const shrink = (...given: Parameters<typeof shrinking>) => worked(shrinking(...given)) as Shrunk;
+
   function fit({ width, height }: Size, [w, h]: Vector2): Vector2 {
     const scale = Math.min(1, w / width, h / height), side = (n: number) => Math.max(1, Math.round(n * scale));
     return [side(width), side(height)];
@@ -429,8 +474,12 @@ export default (memory: number) => (api: Surroundings) => {
       const ticket = data.glance(...size, wait, carded ? to : undefined);
       return ticket && { ticket, place: ticket.place };
     }
-    const view = shrink(handle.texture, ownOf(handle), ...size), shot = { handle, room: room.join() };
-    return { view: carded && view.format === "rgba8" ? { ...view, ...shot, format: "bgra8", data: swapped(view.data as Uint8Array) } : { ...view, ...shot } };
+    const work = shrinking(handle.texture, ownOf(handle), ...size);
+    const ticket = { place: undefined, done: () => true, take(wait: boolean) {
+      const view = worked(work, wait ? Infinity : wall() + SLICE);
+      return view && carded && view.format === "rgba8" ? { ...view, format: "bgra8", data: swapped(view.data as Uint8Array) } : view;
+    } };
+    return { ticket: ticket as Ticket };
   }
 
   function look(handle: Picture, room = ROOM, wait = false, carded = false): View | undefined {
@@ -549,7 +598,7 @@ export default (memory: number) => (api: Surroundings) => {
       return null;
     }
     const view = seen ? seen.view : look(handle, ROOM, true);
-    if (view === undefined) throw trouble("late", () => !!look(handle));
+    if (view === undefined) throw trouble("late");
     const error = seen ? seen.error : view?.error;
     if (error) throw new Retold(error);
     return view as Sight | null;
@@ -581,6 +630,21 @@ export default (memory: number) => (api: Surroundings) => {
     return seen.error ?? null;
   }
 
+  function pose(id: string, wanted: Picture) {
+    const stands = (handle: Picture) => lateOf(handle)?.remote?.stands ?? true;
+    const last = stands(wanted) ? undefined : rows.get(id)?.values().find(({ handle, shown }) => handle === wanted && !!shown && !shown.error && buffers.has(shown.handle))?.shown;
+    const handle = last?.handle ?? wanted, { width, height } = handle.texture;
+    let ticket: Ticket | undefined;
+    return { handle, late: !stands(handle) || !!last, take() {
+      const data = buffers.get(handle);
+      if (!isLate(data) || data.samples || !data.remote) return read(handle, "rgba8");
+      ticket ??= data.glance(width, height, false);
+      const view = ticket?.take(false);
+      if (view === null) ticket = undefined;
+      return view ? turn(view.data as Pixels, view.format as Format, "rgba8") : undefined;
+    } };
+  }
+
   let sitting: { readonly who?: string; at: number; handle?: Picture } = { at: 0 };
   function portrait(who: string, handles: readonly Picture[], wait: boolean, telling: (pixels: Pixels) => boolean): Sight | null | undefined {
     const room: Vector2 = [960, 600];
@@ -602,7 +666,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: (quietly?: boolean) => patience === "tick" && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get maker() { return watch.node?.id; }, drawn, wall }), patient(kind: Order) { patience = kind; }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { if (watch.node) (watch.node.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+      const before = patience;
+      patience = kind;
+      return before;
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       rows.delete(id);
       wishes.delete(id);

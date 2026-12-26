@@ -17,16 +17,16 @@ interface Keeper {
 }
 interface News { readonly free?: number; readonly stage?: string; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels {
-  readonly program: string; readonly channel: Helper["channel"]; readonly note: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
+  readonly program: string; readonly channel: Helper["channel"]; readonly note: (act: () => void) => void; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
   record(value: Sound, key: object, hear: Parameters<Sounds["record"]>[3]): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { wall, note, place, resolve, program, channel, copy, record, trace } = api;
+  const { wall, note, passes, place, resolve, program, channel, copy, record, trace } = api;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
-  const savers = new Map<string | Keeper, Keeper & { readonly face: Saver }>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
+  const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false;
 
   const idle: Saver = Object.freeze({
@@ -203,55 +203,74 @@ export default (api: Surroundings) => {
     } catch (error) {
       const { alone, message } = error as Error & { readonly alone?: boolean };
       saver.trouble = alone ? "Gemma's program that saves files is missing" : message;
+      touched.add(saver.id);
     }
   }
 
   function face(saver: Keeper): Saver {
+    const seen = Object.create(saver.seen) as Keeper["seen"];
+    let on: boolean | undefined, begun = false, refused: boolean | undefined, name: string | undefined;
     return Object.freeze({
       get playing() { return performing; },
       get seconds() {
         const take = now(saver);
-        if (!take) return null;
-        note();
-        return passed(take) / 1000;
+        if (!(on ?? take)) return null;
+        passes();
+        return on || !take ? 0 : passed(take) / 1000;
       },
-      get busy() { return saver.takes.size > 0; },
-      get refused() { return saver.refused; },
-      get name() { return saver.name; },
+      get busy() { return begun || saver.takes.size > 0; },
+      get refused() { return refused ?? saver.refused; },
+      get name() { return name ?? saver.name; },
       get saved() { return saver.film?.at ?? null; },
       turned<T>(name: string, value: T) {
-        const old = saver.seen[name];
-        saver.seen[name] = value;
+        const old = seen[name];
+        seen[name] = value;
+        note(() => { saver.seen[name] = value; });
         return old === undefined || old === value ? null : value;
       },
       start(path: string, setting?: string) {
-        finish(now(saver));
-        saver.complain(null);
-        if (open(saver, resolve(path), ++saver.turn, setting)) saver.name = basename(path);
+        const file = resolve(path);
+        [on, begun, refused, name] = [true, true, false, basename(path)];
+        note(() => {
+          finish(now(saver));
+          saver.complain(null);
+          if (open(saver, file, ++saver.turn, setting)) saver.name = basename(path);
+        });
       },
       picture(handle: Picture | null) {
-        const take = now(saver);
-        if (!take || take.given === handle) return;
-        take.given = handle;
-        take.wanted = { handle, time: passed(take) };
+        note(() => {
+          const take = now(saver);
+          if (!take || take.given === handle) return;
+          take.given = handle;
+          take.wanted = { handle, time: passed(take) };
+        });
       },
       sound(value: Sound | null) {
-        const take = now(saver);
-        if (!take) return;
-        take.ear = value;
-        if (value) record(value, take, (rate, bytes) => {
-          const hears = take.ended === null && take.ear === value;
-          if (hears) tell(take, { sound: { size: bytes.byteLength, rate, time: passed(take) / 1000 } }, bytes);
-          return hears;
+        note(() => {
+          const take = now(saver);
+          if (!take) return;
+          take.ear = value;
+          if (value) record(value, take, (rate, bytes) => {
+            const hears = take.ended === null && take.ear === value;
+            if (hears) tell(take, { sound: { size: bytes.byteLength, rate, time: passed(take) / 1000 } }, bytes);
+            return hears;
+          });
         });
       },
       text(words: string, last = "") {
-        const take = now(saver);
-        if (!take) return;
-        write(take, words, last);
+        note(() => {
+          const take = now(saver);
+          if (take) write(take, words, last);
+        });
       },
-      finish() { finish(now(saver)); },
-      complain(words: string | null) { saver.complain(words); },
+      finish() {
+        on = false;
+        note(() => finish(now(saver)));
+      },
+      complain(words: string | null) {
+        refused = words !== null;
+        note(() => saver.complain(words));
+      },
     });
   }
 
@@ -261,10 +280,10 @@ export default (api: Surroundings) => {
     const key = JSON.stringify(spot);
     let known = savers.get(key);
     if (!known) {
-      const saver: Keeper = { id: spot[0], takes: new Set(), turn: 0, seen: Object.create(null), film: null, name: null, trouble: null, refused: false, asked: 0, gone: false, complain };
-      savers.set(key, known = Object.assign(saver, { face: face(saver) }));
+      known = { id: spot[0], takes: new Set(), turn: 0, seen: Object.create(null), film: null, name: null, trouble: null, refused: false, asked: 0, gone: false, complain };
+      savers.set(key, known);
     }
-    return Object.assign(known, { asked: wall(), gone: false }).face;
+    return face(Object.assign(known, { asked: wall(), gone: false }));
   }
 
   function ran(id: string, start: number) {

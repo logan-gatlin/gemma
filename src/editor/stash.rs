@@ -11,7 +11,7 @@ use super::{
     workspace::{Layout, Workspace},
     *,
 };
-pub use cast::{Cast, ends};
+pub use cast::{Cast, Cue};
 use gemma::{Channel, Config, Graph, Node, RECEIVES, Sheet};
 use nodes::{Own, Twins};
 use serde_json::json;

@@ -48,8 +48,9 @@ use super::{
     plan::Tracked,
     playback::{Command, Playback, Status},
     project_preview::{Cards, last},
+    shoot::Still,
     sources::{Code, Paths, Sources},
-    stash::{Cast, Fit, Fitted, Goal, Note, Saved, ends},
+    stash::{Cast, Cue, Fit, Fitted, Goal, Note, Saved},
     surface::Drawing,
     trace,
     windows::Windows,
@@ -156,6 +157,7 @@ impl Snapshot {
 pub(super) const EDIT_ACTION: &str = "$gemma.edit";
 const FACE_PATIENCE: Duration = Duration::from_millis(if cfg!(test) { 2_000 } else { 100 });
 const DEVELOPING: Duration = Duration::from_millis(4);
+const ROOM: Duration = Duration::from_millis(8);
 
 enum Submission {
     Discrete,
@@ -343,6 +345,7 @@ enum Job {
     Layout(Option<Vec<String>>),
     Frame(FrameRequest),
     Picture(Vec<String>, mpsc::Sender<Option<gemma::Picture>>),
+    Photo(Endpoint, mpsc::Sender<Still>),
     Cards(mpsc::Sender<gemma::PreviewFrame>),
     Ask(Box<dyn FnOnce(&mut LiveGraph) + Send>),
     Cast(Arc<Saved>, mpsc::Sender<Box<Cast>>),
@@ -434,7 +437,7 @@ pub enum Reply {
     },
     Sent(Vec<String>),
     Nudge,
-    Transport(Status),
+    Transport(Status, Option<Note>),
     Ready {
         controls: Option<Box<Previews>>,
         workspace: Result<Layout, String>,
@@ -1134,8 +1137,11 @@ fn serve(
     let mut notified = false;
     let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
+    let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
     let mut foreseen: Option<(std::vec::IntoIter<Arc<Saved>>, mpsc::Sender<Ends>)> = None;
+    let mut casts: VecDeque<(Arc<Saved>, mpsc::Sender<Box<Cast>>)> = VecDeque::new();
+    let (mut seen, mut staged) = (None, None);
     let mut ticked = false;
     let mut drawn = Instant::now();
     let mut put_off = None;
@@ -1166,6 +1172,15 @@ fn serve(
                 break;
             }
         }
+        poses.retain(|(pose, late, still)| {
+            let taken = doc.live.photo(*pose);
+            let Poll::Ready(picture) = taken.unwrap_or(Poll::Ready(None)) else {
+                return true;
+            };
+            let late = *late;
+            let _ = still.send(Still { picture, late });
+            false
+        });
         if let Some((Target { node, key }, text, verdict)) = &checking {
             let found = doc.live.check(node, key, text);
             if let Poll::Ready(found) = found.unwrap_or(Poll::Ready(Verdict::Unknown)) {
@@ -1176,8 +1191,10 @@ fn serve(
         if tired
             && !doc.windows.play()
             && portraits.is_empty()
+            && poses.is_empty()
             && checking.is_none()
             && foreseen.is_none()
+            && casts.is_empty()
             && put_off.is_none()
         {
             tired = false;
@@ -1221,25 +1238,44 @@ fn serve(
             clock.sleep_until_next(now)
         };
         let look = clock.sleep_until_look(now);
-        let developing = (checking.is_some() || !portraits.is_empty()).then_some(DEVELOPING);
         let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
-        let waits = [wait.or(look), developing, shows];
-        let wait = waits.into_iter().flatten().min();
+        let room = wait.or(look).into_iter().chain(shows).min();
+        let developing = (checking.is_some() || !portraits.is_empty() || !poses.is_empty())
+            .then_some(DEVELOPING);
+        let wait = room.into_iter().chain(developing).min();
+        let roomy = std::mem::take(&mut ticked) || room.is_none_or(|room| room > ROOM);
         let job = if put_off.is_some() && !clock.hides(now, drawn) {
             put_off.take().unwrap()
         } else if let Some(job) = later.pop_front() {
             job
-        } else if foreseen.is_some() && (ticked || wait != Some(Duration::ZERO)) {
+        } else if (foreseen.is_some() || !casts.is_empty()) && roomy {
             match jobs.try_recv() {
                 Ok(job) => job,
                 Err(mpsc::TryRecvError::Disconnected) => break,
                 Err(mpsc::TryRecvError::Empty) => {
-                    ticked = false;
-                    foreseen = foreseen.and_then(|(mut all, told)| {
-                        let saved = all.next()?;
-                        let ends = ends(&saved, &mut doc, &catalog);
-                        told.send(ends).ok().map(|()| (all, told))
-                    });
+                    if let Some((saved, _)) = casts.front() {
+                        let cue = Cue::next(&mut staged, saved, &mut doc, &catalog);
+                        if let Some(cue) = cue.transpose() {
+                            let cast = cue.and_then(|cue| cue.cast(&mut doc, &catalog));
+                            if let (Some((_, told)), Ok(cast)) = (casts.pop_front(), cast) {
+                                let _ = told.send(Box::new(cast));
+                            }
+                        }
+                    } else if let Some((all, told)) = &mut foreseen {
+                        let cue = all.as_slice().first().map(|saved| {
+                            Cue::next(&mut seen, saved, &mut doc, &catalog).transpose()
+                        });
+                        let over = cue.is_none_or(|cue| {
+                            cue.is_some_and(|cue| {
+                                let ends = cue.and_then(|cue| cue.ends(&mut doc, &catalog));
+                                all.next();
+                                told.send(ends.ok()).is_err()
+                            })
+                        });
+                        if over {
+                            foreseen = None;
+                        }
+                    }
                     continue;
                 }
             }
@@ -1248,8 +1284,8 @@ fn serve(
                 Ok(job) => job,
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
-                    ticked = true;
                     let now = Instant::now();
+                    let due = look.is_some() || clock.window_due(now);
                     let result = if look.is_some() {
                         let at = clock.target(now);
                         clock.advance(&mut doc.live, at)
@@ -1258,6 +1294,7 @@ fn serve(
                     } else {
                         Ok(clock.due(now))
                     };
+                    ticked = due && clock.progress.steps > 0;
                     let changed = result.unwrap_or_else(|e| {
                         clock.fault(e);
                         true
@@ -1285,6 +1322,7 @@ fn serve(
             Job::Take(_)
             | Job::StartAhead(_)
             | Job::Picture(..)
+            | Job::Photo(..)
             | Job::Cards(_)
             | Job::Ask(_)
             | Job::Cast(..)
@@ -1325,6 +1363,17 @@ fn serve(
         } else if let Job::Picture(nodes, picture) = job {
             portraits.push_back((nodes, picture));
             continue;
+        } else if let Job::Photo(from, still) = job {
+            match doc.live.pose(&from).unwrap_or_default() {
+                (Some(pose), late) => poses.push((pose, late, still)),
+                (None, late) => {
+                    let _ = still.send(Still {
+                        picture: None,
+                        late,
+                    });
+                }
+            }
+            continue;
         } else if let Job::Cards(cards) = job {
             let ids: Vec<_> = doc.live.interfaces().keys().cloned().collect();
             let playhead = clock.presentation_time(Instant::now());
@@ -1344,12 +1393,11 @@ fn serve(
             checking = Some((target, text, verdict));
             continue;
         } else if let Job::Cast(saved, cast) = job {
-            if let Ok(found) = Cast::of(&saved, &mut doc, &catalog) {
-                let _ = cast.send(Box::new(found));
-            }
+            casts.push_back((saved, cast));
             continue;
         } else if let Job::Ends(all, told) = job {
             foreseen = Some((all.into_iter(), told));
+            seen = None;
             continue;
         } else if let Job::Hold(nodes) = job {
             if nodes.is_empty() {
@@ -1393,11 +1441,13 @@ fn serve(
             notified = true;
             continue;
         } else if let Job::Edit(at, Edit::Transport(command)) = job {
-            if let Err(error) = clock.command(&mut doc.live, command, at) {
+            let late = clock.command(&mut doc.live, command, at);
+            let late = late.unwrap_or_else(|error| {
                 clock.fault(error);
-            }
+                None
+            });
             evaluate_plan = false;
-            Reply::Transport(clock.status.clone())
+            Reply::Transport(clock.status.clone(), late.map(Note::from))
         } else if let Job::Frame(request) = job {
             notified = false;
             structural_layout = false;
@@ -2768,6 +2818,12 @@ impl Worker {
         answer
     }
 
+    pub fn photo(&self, from: Endpoint) -> mpsc::Receiver<Still> {
+        let (still, answer) = mpsc::channel();
+        let _ = self.jobs.send(Job::Photo(from, still));
+        answer
+    }
+
     pub fn cards(&self) -> mpsc::Receiver<gemma::PreviewFrame> {
         let (cards, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Cards(cards));
@@ -2901,7 +2957,7 @@ impl Worker {
                 self.previews.displays = displays;
                 self.idle_frame = None;
             }
-            Reply::Transport(status) => self.status = status,
+            Reply::Transport(status, _) => self.status = status,
             Reply::Ahead(_)
             | Reply::Disk(..)
             | Reply::Opened(..)
@@ -4398,7 +4454,7 @@ mod tests {
         let reply = soon(async {
             loop {
                 let reply = next(&mut events).await;
-                if matches!(reply, Reply::Transport(_)) {
+                if matches!(reply, Reply::Transport(..)) {
                     break reply;
                 }
                 assert!(!matches!(reply, Reply::Layout { .. }));

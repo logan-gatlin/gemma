@@ -484,7 +484,7 @@ pub fn bring_files(
     if !saved.join(FILES).is_dir() {
         return Ok(());
     }
-    let faces = doc.rehearse(&mut clip.graph.clone());
+    let faces = doc.rehearse(&mut clip.graph.clone(), true);
     let faces = faces.map(|(_, faces)| faces).unwrap_or_default();
     let faces = faces.into_iter().filter_map(|(id, face)| {
         let face = Display::deserialize(face).ok()?;
@@ -555,7 +555,7 @@ pub(in crate::editor) mod tests {
         document::Document,
         packages,
         sources::Paths,
-        stash::{Cast, Fit, Goal, Kinds, nodes},
+        stash::{Cue, Fit, Goal, Kinds, nodes},
         workspace::Layout,
     };
     use serde_json::json;
@@ -1039,7 +1039,10 @@ pub(in crate::editor) mod tests {
         let files = || fs::read_dir(&assets).map_or(0, Iterator::count);
         for saved in desk.list() {
             let known = (desk.doc.graph.clone(), files());
-            let cast = Cast::of(&saved, &mut desk.doc, &desk.catalog).unwrap();
+            let mut cue = None;
+            let mut next = || Cue::next(&mut cue, &saved, &mut desk.doc, &desk.catalog).unwrap();
+            let ready = std::iter::repeat_with(&mut next).find_map(|cue| cue);
+            let cast = ready.unwrap().cast(&mut desk.doc, &desk.catalog).unwrap();
             assert_eq!((desk.doc.graph.clone(), files()), known);
             let goal = Goal::Add {
                 canvas: None,

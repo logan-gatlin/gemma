@@ -94,11 +94,11 @@ pub(super) fn trim(live: &mut LiveGraph, node: &mut Node) -> Result<(), Error> {
 }
 
 impl Document {
-    pub fn rehearse(&mut self, graph: &mut Graph) -> Result<Rehearsal, Error> {
+    pub fn rehearse(&mut self, graph: &mut Graph, shown: bool) -> Result<Rehearsal, Error> {
         for node in &mut graph.nodes {
             trim(&mut self.live, node)?;
         }
-        self.live.rehearse(graph)
+        self.live.rehearse(graph, shown)
     }
 
     pub fn foresee(&mut self, node: &mut Node) -> Result<gemma::Interface, Error> {

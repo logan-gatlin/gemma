@@ -33,37 +33,71 @@ fn set_apart(graph: &mut Graph) {
     }
 }
 
-pub fn ends(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Option<gemma::Interface> {
-    if saved.is_group() || saved.cards.len() > 1 {
-        return Some(Cast::of(saved, doc, catalog).ok()?.whole().ends);
-    }
-    let (clip, main) = saved.open().ok()?;
-    let mut nodes = clip.graph.nodes.into_iter();
-    let mut node = nodes.find(|node| node.id == main)?;
-    let kinds = Kinds::of(&catalog.entries);
-    node.kind = kinds.key(&node.kind)?.to_owned();
-    catalog.ensure(doc, &node.kind).ok()?;
-    doc.foresee(&mut node).ok()
+pub struct Cue {
+    clip: Workspace,
+    main: String,
+    alone: bool,
 }
 
-impl Cast {
-    pub fn of(saved: &Saved, doc: &mut Document, catalog: &Catalog) -> Result<Self, String> {
+impl Cue {
+    pub fn next(
+        cue: &mut Option<Self>,
+        saved: &Saved,
+        doc: &mut Document,
+        catalog: &Catalog,
+    ) -> Result<Option<Self>, String> {
+        let Some(open) = cue.take() else {
+            *cue = Some(Self::open(saved, catalog)?);
+            return Ok(None);
+        };
+        let mut kinds = open.clip.graph.nodes.iter().map(|node| &node.kind);
+        let Some(missing) = kinds.find(|kind| doc.live.metadata(kind).is_none()) else {
+            return Ok(Some(open));
+        };
+        catalog.ensure(doc, missing)?;
+        *cue = Some(open);
+        Ok(None)
+    }
+
+    fn open(saved: &Saved, catalog: &Catalog) -> Result<Self, String> {
         let (mut clip, main) = saved.open()?;
         let kinds = Kinds::of(&catalog.entries);
         if let Some(trouble) = kinds.trouble(saved) {
             return Err(trouble);
         }
         for node in &mut clip.graph.nodes {
-            let kind = kinds.key(&node.kind).unwrap_or(&node.kind).to_owned();
-            catalog.ensure(doc, &kind)?;
-            node.kind = kind;
+            if let Some(kind) = kinds.key(&node.kind) {
+                node.kind = kind.to_owned();
+            }
         }
+        let alone = !saved.is_group() && saved.cards.len() <= 1;
+        Ok(Self { clip, main, alone })
+    }
+
+    pub fn ends(self, doc: &mut Document, catalog: &Catalog) -> Result<gemma::Interface, String> {
+        if !self.alone {
+            return Ok(self.make(doc, catalog, false)?.whole().ends);
+        }
+        let mut nodes = self.clip.graph.nodes.into_iter();
+        let node = nodes.find(|node| node.id == self.main);
+        let mut node = node.ok_or("This setup has no node.")?;
+        doc.foresee(&mut node).map_err(|e| e.to_string())
+    }
+
+    pub fn cast(self, doc: &mut Document, catalog: &Catalog) -> Result<Cast, String> {
+        self.make(doc, catalog, true)
+    }
+
+    fn make(self, doc: &mut Document, catalog: &Catalog, shown: bool) -> Result<Cast, String> {
+        let Self { mut clip, main, .. } = self;
         clip.layout.complete(&clip.graph);
         let places = clip.layout.places();
         let mut positions = Tracked::<HashMap<_, _>>::default();
         positions.extend(places.into_iter().map(|(id, at)| (held(&id), at)));
         set_apart(&mut clip.graph);
-        let (nodes, displays) = doc.rehearse(&mut clip.graph).map_err(|e| e.to_string())?;
+        let (nodes, displays) = doc
+            .rehearse(&mut clip.graph, shown)
+            .map_err(|e| e.to_string())?;
         let displays = displays.into_iter().map(|(id, display)| {
             let display = Display::deserialize(display).map_err(|e| e.to_string())?;
             Ok((id, Arc::new(display)))
@@ -75,7 +109,7 @@ impl Cast {
         let node = held(&main);
         let around = std::iter::successors(Some(&*node), |id| snapshot.routes.home(id));
         let card = around.last().unwrap_or(&node).to_owned();
-        Ok(Self {
+        Ok(Cast {
             snapshot,
             previews,
             positions,
@@ -84,7 +118,9 @@ impl Cast {
             card,
         })
     }
+}
 
+impl Cast {
     fn id(&self, alone: bool) -> &str {
         if alone { &self.node } else { &self.card }
     }

@@ -14,7 +14,7 @@ interface Surroundings extends Pick<Given, "core" | "clocks" | "toolkit" | "tool
 
 export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolkitText, graphics, programs, office, resolve = path => path, denied, defaultHz, another, recording, weaver = { weave: <F extends Function>(names: readonly string[], text: string) => new Function(...names, text) as F } }: Surroundings) {
   const threads: Bench[] = [], leaves: Uint8Array[] = [], limited = !!toolkitText;
-  const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, rested: 0, awaited: null, waits: null, hear() {}, starving: () => () => 0, beat() {}, again() {} };
+  const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit: run => run(), starved: 0, rested: 0, awaited: null, waits: null, rests() {}, hear() {}, starving: () => () => 0, beat() {}, again() {} };
   const probe: Probe = { on: false, nodes: new Map(), counted: 0, now: wall, add() {}, count() {} };
   const sheet = { put: (block: ArrayBufferView) => block, take: placed, give() {} } as object as Sheet;
   const sharing = {
@@ -38,7 +38,7 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
       own.onmessage = () => said({ error: telling.explain(error), fatal: true });
     }
     return {
-      port: port as object as MessagePort, flag, native: () => false, starved: () => () => 0, take: () => undefined,
+      port: port as object as MessagePort, flag, native: () => false, waits: () => false, starved: () => () => 0, take: () => undefined,
       stop() {
         port.close();
         if (!thread) return;
