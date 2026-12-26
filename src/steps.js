@@ -168,6 +168,7 @@ export default (api) => {
       get openSound() { return sound.open; },
       get openFilm() { return film.open; },
       get openLive() { return eyes.open; },
+      get exporting() { return !!(graph.compiled || this[DRAFT].film); },
       get report() {
         return value => {
           const draft = this[DRAFT];
@@ -200,7 +201,6 @@ export default (api) => {
     background: {
       get signal() { return this[DRAFT].signal; },
       get again() { return !!this[DRAFT].again; },
-      get exporting() { return !!this[DRAFT].film; },
       get watchFile() {
         return path => {
           if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");

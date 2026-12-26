@@ -263,12 +263,8 @@ struct Scene {
 
 impl Scene {
     fn new(camera: Value, light: Value, things: &[Thing]) -> Self {
-        Self::sized("Full", camera, light, things)
-    }
-
-    fn sized(resolution: &str, camera: Value, light: Value, things: &[Thing]) -> Self {
         Self::staged(things)
-            .node("render", "render", json!({"resolution":resolution}))
+            .node("render", "render", json!({}))
             .seen_from(camera)
             .lit(light)
             .cable("stage:objects", "render:object0")
@@ -1305,36 +1301,56 @@ async fn every_size_fits_the_frame_of_its_camera() {
         json!({}),
         [1., 0.5, 0.2],
     )];
-    for (frame, sizes) in [
-        ([1.5, 1.], [[2, 1], [2, 1], [2, 1]]),
-        ([333., 1000.], [[333, 1000], [167, 502], [83, 249]]),
-        ([192., 108.], [[192, 108], [96, 54], [48, 27]]),
-        ([162., 89.], [[162, 89], [82, 45], [40, 22]]),
-        ([1., 1.], [[1, 1], [1, 1], [1, 1]]),
-        ([0.1, 0.4], [[1, 4], [1, 4], [1, 4]]),
-        ([4096., 3.], [[4096, 3], [2731, 2], [1365, 1]]),
+    for (frame, [width, height]) in [
+        ([1.5, 1.], [2, 1]),
+        ([333., 1000.], [333, 1000]),
+        ([192., 108.], [192, 108]),
+        ([81.4, 44.6], [82, 45]),
+        ([1., 1.], [1, 1]),
+        ([0.1, 0.4], [1, 4]),
+        ([4096., 3.], [4096, 3]),
     ] {
-        for (size, [width, height]) in ["Full", "Half", "Quarter"].into_iter().zip(sizes) {
-            let scene = Scene::sized(size, json!({"frame":frame}), json!({}), &things)
-                .node(
-                    "pins",
-                    "stands",
-                    json!({"stands":[[[0, 0, 100], 0], [[0, 0, -100], 0]]}),
-                )
-                .node("project", "project", json!({}))
-                .cable("camera:camera", "project:camera")
-                .cable("pins:positions", "project:points")
-                .cable("render:depthMap", "project:depthMap");
-            let shot = shoot(&mut engine, &scene);
-            let at = format!("{frame:?} {size}");
-            assert_eq!([shot.width, shot.height], [width, height], "{at}");
-            if width * height < 6000 {
-                compare(&shot, &[things[0].color], &at);
-            }
-            let visible = &shot.results["project"]["visible"];
-            assert_eq!(visible[0], true, "{at}");
-            assert!(visible[1].is_boolean(), "{at}");
-            assert!(height < 100 || visible[1] == false, "{at}");
+        let scene = Scene::new(json!({"frame":frame}), json!({}), &things)
+            .node(
+                "pins",
+                "stands",
+                json!({"stands":[[[0, 0, 100], 0], [[0, 0, -100], 0]]}),
+            )
+            .node("project", "project", json!({}))
+            .cable("camera:camera", "project:camera")
+            .cable("pins:positions", "project:points")
+            .cable("render:depthMap", "project:depthMap");
+        let shot = shoot(&mut engine, &scene);
+        assert_eq!([shot.width, shot.height], [width, height], "{frame:?}");
+        if width * height < 6000 {
+            compare(&shot, &[things[0].color], &format!("{frame:?}"));
+        }
+        let visible = &shot.results["project"]["visible"];
+        assert_eq!(visible[0], true, "{frame:?}");
+        assert!(visible[1].is_boolean(), "{frame:?}");
+        assert!(height < 45 || visible[1] == false, "{frame:?}");
+    }
+}
+
+#[tokio::test]
+async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
+    let scene = Scene::new(json!({"frame":[64, 36]}), json!({}), &things());
+    let Some(mut desk) = Desk::new(&scene).await else {
+        return;
+    };
+    for resolution in ["Half", "Quarter"] {
+        let mut scene = scene.clone();
+        for node in scene.nodes.iter_mut().filter(|node| node["id"] == "render") {
+            node["config"] = json!({"resolution":resolution});
+        }
+        let (results, _) = desk.show(&scene, "render");
+        for port in ["image", "depthMap", "objectMap"] {
+            let made = &results["render"][port]["texture"];
+            assert_eq!(
+                [&made["width"], &made["height"]],
+                [64, 36],
+                "{resolution} {port}"
+            );
         }
     }
 }

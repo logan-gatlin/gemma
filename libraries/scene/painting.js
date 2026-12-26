@@ -52,15 +52,15 @@ export function paint(camera, size, things, lamps, shader, called) {
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
   looks.last = objects;
-  const views = [{ values: sceneView(matrixOf(camera, scene), camera, lamps.length, size, far) }];
-  const shared = { width: size.width, height: size.height, tables: [scene.things, lampsOf(lamps, firsts, eye), sights], views };
+  const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights];
+  const across = size => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }] });
   const images = [sheet], codes = [], shaders = [], at = (list, item) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
   const placed = pictures => pictures.map(picture => picture && at(images, picture));
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(Boolean);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
   const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners !== false && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
   const { image } = draw({
-    ...shared, images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
+    ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: placed(sky ? [sky, hazeOf(sky)] : [null, null]), samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
       ...drawn(part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: placed([part.art]),
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
@@ -71,8 +71,8 @@ export function paint(camera, size, things, lamps, shader, called) {
       ({ numbers: Float32Array.from(numbers), images: placed(images.map(({ picture }) => picture ?? null)), lists: lists.map(({ numbers }) => stored(numbers)) })),
   });
   const solids = scene.parts.filter(part => !part.clear);
-  const maps = () => draw({
-    ...shared, images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
+  const maps = size => draw({
+    ...across(size), images: solids.map(({ art }) => art), targets: { depthMap: "r32f", objectMap: "r32f" }, codes: [measuring], sheet: null, samples: 1,
     clear: [far, 0], previews: previews(far),
     parts: solids.map((part, i) => ({ ...drawn(part), code: 0, images: [i], solid: stageOf(part, "gemmaMeasure") })),
   });

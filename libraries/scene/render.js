@@ -1,4 +1,5 @@
 import { array, choice, glance, gp, input, instruments, literal, mediaError, output, plural, texture, ui, union, variadic } from "@gemma/core";
+import { resample } from "@gemma/graphics/resample.js";
 import { thingRows } from "./panels.js";
 import { paint } from "./painting.js";
 import { calledIn, isAmbient, lightFrom, lightShape, sceneShape, shaderShape, standard, thingsOf, thingsShape } from "./shapes.js";
@@ -32,13 +33,15 @@ function rangeOf(depth, far) {
   return ranges.get(depth);
 }
 
-function gauge(p, depth, camera) {
+const emptiness = colors => colors.some((n, i) => i % 4 === 3 && n > 0) ? "Only see-through things in view" : "Nothing in view";
+
+function gauge(p, depth, camera, image) {
   p.well(0, 0, pane, line);
   const { mint, low, dim } = instruments, y = line / 2, word = (text, color) => p.text(text, pane - 12, y + 5, color, 14, "end", pane - 24);
-  if (!depth || !camera) return word("—", dim);
-  const range = rangeOf(depth, camera.far);
-  if (!range) return;
-  if (range[0] > range[1]) return word("Nothing solid in view", low);
+  if (!depth || !image || !camera) return word("—", dim);
+  const range = rangeOf(depth, camera.far), empty = range?.[0] > range?.[1], colors = empty && glance(image)?.data;
+  if (colors) return word(emptiness(colors), low);
+  if (!range || empty) return;
   const from = 100, to = 206, look = { y, width: 56, size: 14, digits: 4 };
   const walls = (...parts) => parts.map(t => `M${from + (to - from) * t} ${y - 3.5 - 6.5 * t}v${7 + 13 * t}`).join("");
   p.path(`M11 ${y - 4.5}h9.5v9h-9.5zM20.5 ${y - 1.5}l5.5-3v9l-5.5-3`, low, 1.4);
@@ -74,23 +77,23 @@ export default {
     objectMap: output(texture(), "Which object each pixel shows."),
     scene: output(sceneShape, "The camera, the objects and both maps together, for Motion Map."),
   },
-  execute({ inputs, names, config, connected }) {
+  execute({ inputs, names, config, connected, exporting }) {
     const { object } = inputs, light = inputs.light.filter((_, i) => connected.includes(names.light[i])), camera = connected.includes("camera") ? inputs.camera : plain;
     if (!camera || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
-    const size = mapSize(camera, resolutions[config.resolution]);
+    const size = mapSize(camera), rough = exporting ? size : mapSize(camera, resolutions[config.resolution]);
     if (size.width * size.height > mostPixels) throw "The picture is too large";
     const lamps = light.length ? lit(light.flat().filter(Boolean)) : [sun, sky(0.35)];
-    const objects = thingsOf(object), { image, maps } = paint(camera, size, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps();
-    return { image, ...made, scene: { camera, objects, ...made } };
+    const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps(size);
+    return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made } };
   },
   display(context) {
     const { ports } = context, camera = ports.camera.connected ? ports.camera.value : plain;
-    const depth = context.outputs.depthMap, measured = depth && !mediaError(depth) ? depth : null;
+    const [image, depth] = ["image", "depthMap"].map(name => context.outputs[name]).map(made => made && !mediaError(made) ? made : null);
     const screen = instruments.picturePanel(context.outputs.image, { width: pane, height: glass, sized: true });
     const level = i => glass / 2 + (i - (jacks.length - 1) / 2) * instruments.jack;
     return [
       instruments.mount(screen, Object.fromEntries(jacks.map((input, i) => [input, level(i)])), { image: level(0), scene: level(1) }),
-      ui.ports(panel(line, p => gauge(p, measured, camera)), { output: "depthMap" }),
+      ui.ports(panel(line, p => gauge(p, depth, camera, image)), { output: "depthMap" }),
       ui.ports(thingRows(ports.object), { output: "objectMap" }),
       ui.column([
         ...ports.light.map(({ name, value }) => ui.ports(ui.readout(value && plural(value.filter(Boolean).length, "light")), { input: name })),
