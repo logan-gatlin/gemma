@@ -1,5 +1,5 @@
 import { vectors, type Numbers, type Size, type Transform, type Vector3, type Vector4 } from "@gemma/core";
-import { draw, type Depth } from "@gemma/graphics/pass.ts";
+import { draw, type Inner } from "@gemma/graphics/pass.ts";
 import { fitShadows, type Room } from "./shadow-fit.ts";
 import { seenIn, type Seen } from "./seen.ts";
 import { sameList, type Arranged, type Objects, type Part } from "./things.ts";
@@ -12,7 +12,7 @@ interface Caster extends Light { readonly toward: Vector3 }
 interface Lamp extends Caster { readonly position: Vector3 }
 interface Sight extends Pick<Setting, "lens" | "position" | "target"> { readonly angle?: number; readonly height?: number; readonly far: number; readonly margin: number; readonly soft: number; readonly spread: number }
 interface Laid extends ReturnType<typeof viewOf> { readonly layer: number; readonly area: Vector4; readonly told: string }
-interface Entry { readonly told: readonly string[]; readonly objects: Objects; readonly sheet: Depth }
+interface Entry { readonly told: readonly string[]; readonly objects: Objects; readonly sheet: Inner }
 const { abs, atan, ceil, floor, hypot, log2, max, min, PI, round, tan } = Math, { dot, minus, mix, plus, times } = vectors;
 const sides: readonly Vector3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], room = 2048, sheets = 32, fewest = 64, row = 32, usual = 0.05, widest = 0.15, grid = 32, crowd = 128, start = 1e-5;
 export const none = new Float32Array(new SharedArrayBuffer(4 * row));

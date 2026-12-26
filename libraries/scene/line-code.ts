@@ -186,6 +186,7 @@ fn gemmaTube(l: GemmaLine, whole: bool) -> GemmaForm {
   form.small = 1.0 - smoothstep(2.0, 4.0, 2.0 * mix(l.radii.x, l.radii.y, part));
   form.position = position;
   form.normal = normalize(mix(normal, top, form.small));
+  form.plain = form.normal;
   form.toEye = toEye;
   form.core = core.xyz;
   form.radius = core.w;

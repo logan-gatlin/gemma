@@ -46,7 +46,7 @@ function makeKit({ device, flags }: Tools) {
   const kit = {
     view: layout({ visibility, buffer: { type: "uniform" } }, { visibility, ...read }, read, read,
       { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth", viewDimension: "2d-array" } }, { sampler: {} }, { texture: {} }, { texture: {} }, { texture: { sampleType: "unfilterable-float" } }),
-    skin: layout({ texture: {} }, ...Array.from({ length: 1 + wires }, () => ({ visibility: VERTEX, ...read }))),
+    skin: layout({ texture: {} }, ...Array.from({ length: 1 + wires }, () => ({ visibility: VERTEX, ...read })), { texture: {} }, { texture: {} }),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
     level: layout({ texture: { sampleType: "depth" } }),
     gather: layout({ buffer: { type: "uniform" } }, read, read, { texture: { sampleType: "depth", multisampled: true } }),
@@ -161,11 +161,13 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     }
     return views;
   }
-  const skinOf = async ({ images, spots, wires: given }: Part) =>
-    group(kit.skin, [...await viewsOf(images), { buffer: spots ? stored(spots) : kit.still }, ...Array.from({ length: wires }, (_, i) => {
+  async function skinOf({ images: [art, fine = null, relief = null], spots, wires: given }: Part) {
+    const [first, ...more] = await viewsOf([art, fine, relief]);
+    return group(kit.skin, [first, { buffer: spots ? stored(spots) : kit.still }, ...Array.from({ length: wires }, (_, i) => {
       const wire = given?.[i];
       return { buffer: wire ? stored(wire) : kit.ones };
-    })]);
+    }), ...more]);
+  }
   const owns: GPUBindGroup[] = [];
   for (const own of job.own)
     owns.push(group(kit.ownOf(own), [await numbers(batch, own.numbers), ...await viewsOf(own.images), ...own.lists.map(id => ({ buffer: stored(id) }))]));

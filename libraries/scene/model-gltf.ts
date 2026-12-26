@@ -202,7 +202,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, picture, average }: H
     const tint: Vector4 = [...three(k => light.display(clamp([r, g, b][k]))), solid ? 1 : a];
     return {
       art, material: {
-        tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image, repeat: true }),
+        tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image, repeat: [1, 1] }),
         ...(extensions.KHR_materials_unlit ? { shader: flat } : {
           roughness: old ? 1 - (old.glossinessFactor ?? 1) : (base.roughnessFactor ?? 1) * (shares?.[1] ?? 1),
           metal: old ? 0 : (base.metallicFactor ?? 1) * (shares?.[2] ?? 1),

@@ -155,6 +155,26 @@ const ROOM: &str = "
             })) };
         },
     };";
+const WRAPPED: &str = "
+    import { transforms } from '@gemma/core';
+    import { surfaceOf } from 'ROOT/libraries/scene/primitives.ts';
+    import { lightShape, objectShape } from 'ROOT/libraries/scene/shapes.ts';
+    export default {
+        outputs: { objects: array(objectShape), lights: array(lightShape) },
+        execute() {
+            const picture = (...color) => createTexture({ width: 1, height: 1, format: 'rgba8' }, Uint8Array.of(...color, 255)), tilt = Math.asin(64 / 127);
+            const ramp = createTexture({ width: 32, height: 1, format: 'r32f' }, Float32Array.from({ length: 32 }, (_, i) => i / 32));
+            const looks = [
+                [0, { roughness: 128 / 255 }], [0, { roughness: picture(128, 128, 128) }], [0, { roughness: 128 / 255, normalMap: picture(128, 128, 255) }],
+                [tilt, {}], [0, { normalMap: picture(192, 128, 238) }], [0, { heightMap: ramp, height: -100 * Math.tan(tilt) }],
+                [0, { heightMap: ramp, height: -50 * Math.tan(tilt), repeat: [2, 1] }], [0, { roughness: 1, metal: 1 }], [0, { metal: picture(255, 255, 255) }],
+            ];
+            return { lights: [{ color: [1, 1, 1], intensity: 1, toward: [0.36, 0.48, 0.8] }], objects: looks.map(([turn, look], i) => ({
+                geometry: surfaceOf('Plane', [100, 100, 0], 1), material: { tint: [1, 0.5, 0.25, 1], ...look },
+                placement: transforms.from({ position: [100 * i - 400, 0, 0], rotation: [0, turn * 180 / Math.PI, 0], scale: [1, 1, 1], pivot: [0, 0, 0] }),
+            })) };
+        },
+    };";
 const AIMS: &str = "export default {
     config: { spots: [] },
     outputs: { spots: array(vector(2)) }, execute: ({ config: { spots } }) => ({ spots }),
@@ -200,6 +220,7 @@ async fn prepare(mut engine: Engine, kind: &str) -> Engine {
         ("strings", STRINGS),
         ("aims", AIMS),
         ("room", ROOM),
+        ("wrapped", WRAPPED),
         ("squares", SQUARES),
         ("objects", OBJECTS),
         ("pictured", PICTURED),
@@ -536,6 +557,34 @@ async fn a_picture_all_around_lights_what_is_dull_and_shows_in_a_mirror() {
         let close = pairs.all(|(&n, m)| (n - m).abs() < 0.03 * m + 1e-4);
         assert!(close, "{x}: {shown:?}");
     }
+}
+
+#[tokio::test]
+async fn pictures_of_a_material_act_like_the_numbers_and_slopes_they_show() {
+    let Some(mut engine) = library().await else {
+        return;
+    };
+    let camera = json!({"position":[0,0,500],"target":[0,0,0],"projection":"Orthographic","orthoHeight":100,"frame":[288,32]});
+    let scene = Scene::default()
+        .node("render", "render", json!({}))
+        .node("wrapped", "wrapped", json!({}))
+        .seen_from(camera)
+        .cable("wrapped:objects", "render:object0")
+        .cable("wrapped:lights", "render:light0");
+    let mut plan = engine.compile(&scene.graph()).unwrap();
+    plan.run().unwrap();
+    let image = floats(
+        plan.read_buffer("render", "image", Some("rgba16f"))
+            .unwrap(),
+    );
+    let shown = |i: usize| &image[4 * (288 * 16 + 32 * i + 12)..][..3];
+    for (known, like) in [(0, 1), (0, 2), (3, 4), (3, 5), (3, 6), (7, 8)] {
+        let (known, like) = (shown(known), shown(like));
+        let mut pairs = known.iter().zip(like);
+        let close = pairs.all(|(a, b)| (a - b).abs() < 0.01 * a);
+        assert!(close, "{known:?} {like:?}");
+    }
+    assert!(shown(3)[0] > 1.05 * shown(0)[0], "{image:?}");
 }
 
 #[tokio::test]

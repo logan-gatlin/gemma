@@ -4,11 +4,12 @@ import type { Meshing } from "./mesh-worker.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
 import type { Place } from "./shared.ts";
 
-export interface Depth { readonly texture: Size & { readonly format: "depth32f"; readonly layers?: number } }
+type Unseen = "depth32f" | "rgba8n";
+export interface Inner { readonly texture: Size & { readonly format: Unseen; readonly layers?: number } }
 type Raw = Float32Array | Uint32Array;
 export type Data = Raw | Column;
-type Handle = Picture | Depth | Column;
-export type Outputs<T> = { readonly [K in keyof T]: T[K] extends "depth32f" ? Depth : Picture };
+type Handle = Picture | Inner | Column;
+export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner : Picture };
 export type Settings = Table<number | Numbers>;
 interface Trouble { readonly message: string; readonly passing?: string; readonly come?: () => boolean; by?: string }
 interface Engine {
@@ -50,7 +51,8 @@ let worker: Card | undefined, serial = 0, used = 0, sent = 0, losses = 0, room =
 let batch = empty(), owed = { batch, before: new Set<Handle>(), now: new Set<Handle>() };
 
 const kinds: Table<string> = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
-const isDepth = (handle: Picture | Depth): handle is Depth => handle.texture.format === "depth32f";
+const isUnseen = (format: string): format is Unseen => format === "depth32f" || format === "rgba8n";
+const isInner = (handle: Picture | Inner): handle is Inner => isUnseen(handle.texture.format);
 export const holdsNumbers = (format: string) => format.endsWith("32f");
 const gray = (format: string) => format === "r8" || format === "r32f";
 const bytesOf = (handle: Picture) => {
@@ -374,7 +376,7 @@ class Sheet {
   }
   content(): Uint8Array | Raw {
     const { handle } = this;
-    if (handle instanceof Column || isDepth(handle)) throw card.trouble("gone");
+    if (handle instanceof Column || isInner(handle)) throw card.trouble("gone");
     return bytesOf(handle);
   }
   get desk() { return desk; }
@@ -583,13 +585,13 @@ function outputs<T extends Table<Stored>>(width: number, height: number, job: Pa
   const limit = Atomics.load(signals, SIDE) || most;
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= limit)) throw `A picture can have 1 to ${limit} pixels a side, not ${width} × ${height}`;
   const targets = Object.entries(formats).map(([name, format]) => {
-    if (!["rgba16f", "r32f", "rg32f", "depth32f"].includes(format)) throw TypeError("Unexpected target format " + format);
+    if (!["rgba16f", "r32f", "rg32f"].includes(format) && !isUnseen(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
   });
   const recipe = recipeOf({ ...job, width, height, targets }, images, tables), layers = "layers" in job ? job.layers : undefined;
   return Object.fromEntries(targets.map(({ id, name, format }) => {
     const texture = { width, height, format, ...(layers && { layers }) }, picture = Object.assign(new Sheet(texture, id), { recipe });
-    picture.handle = format === "depth32f" ? Object.freeze({ texture: { ...texture, format } }) : createTexture(texture, picture);
+    picture.handle = isUnseen(format) ? Object.freeze({ texture: { ...texture, format } }) : createTexture(texture, picture);
     pictures.set(picture.handle, picture);
     recipe.made.push(picture);
     return [name, picture.handle];
@@ -614,7 +616,7 @@ export function computeColumns<C extends string = never, B extends string = neve
 }
 
 interface Computing<T> extends Size {
-  readonly code: string; readonly buffers?: readonly Float32Array[]; readonly targets: T; readonly images?: readonly (Picture | Depth | null)[]; readonly entry?: string;
+  readonly code: string; readonly buffers?: readonly Float32Array[]; readonly targets: T; readonly images?: readonly (Picture | Inner | null)[]; readonly entry?: string;
   readonly mipmaps?: boolean; readonly smooth?: boolean;
 }
 export function compute<const T extends Table<Stored>>({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, smooth = false }: Computing<T>) {
@@ -623,7 +625,7 @@ export function compute<const T extends Table<Stored>>({ width, height, code, bu
 }
 
 interface Drawing<T> extends Size, Omit<Meshing<Data>, "own"> {
-  readonly targets: T; readonly images?: readonly (Picture | Depth | null)[]; readonly own?: Meshing<Data>["own"]; readonly past?: Depth;
+  readonly targets: T; readonly images?: readonly (Picture | Inner | null)[]; readonly own?: Meshing<Data>["own"]; readonly past?: Inner;
 }
 export function draw<const T extends Table<Stored>>({ width, height, targets, images = [], tables, parts, own = [], past, ...job }: Drawing<T>) {
   const columns = [...parts.flatMap(part => [...part.columns, ...part.levels?.map(({ index }) => index) ?? [], part.spots, part.args, ...part.wires ?? []]).filter(data => !!data), ...own.flatMap(({ lists }) => lists)];
@@ -631,7 +633,7 @@ export function draw<const T extends Table<Stored>>({ width, height, targets, im
     ...job, tables: tables.map(idOf), parts: parts.map(part => ({ ...part, columns: part.columns.map(idFor), levels: part.levels?.map(({ index, count }) => ({ index: idOf(index), count })), spots: idFor(part.spots), args: idFor(part.args), wires: part.wires?.map(idFor) })),
     own: own.map(item => ({ ...item, lists: item.lists.map(idOf) })),
   }, images, [...new Set([...tables, ...columns])], targets);
-  const old = past && pictureOf(past).recipe, [now] = Object.values<Picture | Depth>(made).map(handle => pictureOf(handle).recipe);
+  const old = past && pictureOf(past).recipe, [now] = Object.values<Picture | Inner>(made).map(handle => pictureOf(handle).recipe);
   if (old) old.past = null;
   if (past && now) now.past = past;
   return made;

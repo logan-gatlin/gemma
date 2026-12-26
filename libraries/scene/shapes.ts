@@ -33,8 +33,9 @@ export const geometry = mesh({ position: vector(3), normal: vector(3) });
 export const placement = union(transform(3), transform(2));
 export const alphas = ["Cutout", "Blend", "Shadow"] as const;
 export const materialShape = struct({
-  tint: vector(4), image: optional(texture()), shader: optional(shaderShape),
-  roughness: optional(number()), metal: optional(number()), alpha: optional(choice(...alphas)), repeat: optional(boolean()),
+  tint: vector(4), image: optional(texture()), shader: optional(shaderShape), alpha: optional(choice(...alphas)),
+  roughness: optional(union(number(), texture())), metal: optional(union(number(), texture())),
+  normalMap: optional(texture()), heightMap: optional(texture()), height: optional(number()), repeat: optional(vector(2)),
 }, "material");
 export const objectShape = struct({
   geometry: union(geometry, points(named, "place"), linesShape), placement: optional(placement), material: optional(materialShape),

@@ -165,7 +165,7 @@ They also take fewer pictures and lists.
 | --- | --- | --- |
 | Shader | 16 | 8 |
 | Deform | 14 | 2 |
-| Surface Shader | 11 | 3 |
+| Surface Shader | 8 | 3 |
 | Force | 12 | 4 |
 
 **Deform** moves the points of a mesh. `place` gets one point and says where it goes.

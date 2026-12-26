@@ -184,7 +184,14 @@ fn gemmaSheen(t: GemmaThing, n: vec3f, l: vec3f, v: vec3f, color: vec3f, soft: f
   return diffuse * nl + distribution * geometry * f / (4.0 * nv);
 }
 var<private> gemmaFull = vec3f(0);
-fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: vec3f, at: vec2f, stage: u32) -> vec3f {
+fn gemmaHeld(plain: vec3f, normal: vec3f, toward: vec3f) -> f32 {
+  if (all(plain == normal)) { return 1.0; }
+  let over = dot(plain, toward);
+  if (over <= 0.0) { return 0.0; }
+  let bend = min(1.0, dot(plain, normal));
+  return 2.0 / (1.0 + sqrt(1.0 + min(1.0, 0.125 * (1.0 / (bend * bend) - 1.0)) * max(0.0, 1.0 / (over * over) - 1.0)));
+}
+fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, plain: vec3f, toEye: vec3f, color: vec3f, at: vec2f, stage: u32) -> vec3f {
   var sum = vec3f(0);
   if (stage == ${stages.whole}u) {
     gemmaAcross = dpdxFine(position);
@@ -214,12 +221,13 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
       power /= d2;
       if (lamp.cone > -1.0) { power *= smoothstep(lamp.cone, mix(lamp.cone, 1.0, 0.15), dot(toward, lamp.toward)); }
     }
+    power *= gemmaHeld(plain, normal, toward);
     let faces = dot(normal, toward) > 0.0;
     var open = 1.0;
     gemmaEven = 0.0;
     gemmaRamp = vec2f(0);
     if (stage == ${stages.again}u && i < 4u) { open = gemmaKept[i]; }
-    else if (power > 0.0 && (faces || stage == ${stages.dots}u)) { open = gemmaVisible(u32(lamp.first), u32(lamp.count), position, normal, toward); }
+    else if (power > 0.0 && (faces || stage == ${stages.dots}u)) { open = gemmaVisible(u32(lamp.first), u32(lamp.count), position, plain, toward); }
     if (stage == ${stages.whole}u) { open = mix(open, gemmaSmoothed(open, at), gemmaEven); }
     if (i < 4u) { gemmaKept[i] = open; }
     if (!faces) { continue; }

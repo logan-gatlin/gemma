@@ -1,12 +1,13 @@
 import { light } from "@gemma/core";
 import { lighting, shadowing, stages } from "./lighting.ts";
 import { breadth } from "./dots.ts";
+import { bumping } from "./bumps.ts";
 import { lining } from "./line-code.ts";
 import { real, row, threeOf } from "./on-card.ts";
 import { finest, marks } from "./things.ts";
 import type { Program } from "@gemma/graphics/program.ts";
 
-const tiny = 3, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
+const tiny = 3, bumpy = marks.fine + marks.relief, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
 const past = `@group(1) @binding(2) var<storage, read> gemmaPast: array<f32>;
 @group(1) @binding(3) var<storage, read> gemmaFrom: array<f32>;
@@ -29,7 +30,8 @@ struct GemmaView {
   matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f,
 }
 struct GemmaThing {
-  x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f, middle: vec3f, reach: vec3f, line: vec3f,
+  x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f,
+  middle: vec3f, across: f32, reach: vec3f, down: f32, line: vec3f, rise: f32,
 }
 struct GemmaSpot { x: vec3f, opacity: f32, y: vec3f, z: vec3f, origin: vec3f, color: vec4f }
 @group(0) @binding(0) var<uniform> gemmaView: GemmaView;
@@ -52,7 +54,7 @@ struct GemmaPoint {
   @location(9) @interpolate(flat) copy: u32,${shifts ? "\n  @location(10) shift: vec4f," : ""}
 }
 struct GemmaForm {
-  position: vec3f, normal: vec3f, toEye: vec3f, core: vec3f, radius: f32, small: f32, depth: f32, flat: f32, ways: mat4x3f, color: vec4f, uv: vec2f, at: vec2f, face: u32, thing: u32,
+  position: vec3f, normal: vec3f, plain: vec3f, toEye: vec3f, core: vec3f, radius: f32, small: f32, rough: f32, metal: f32, loose: f32, depth: f32, flat: f32, ways: mat4x3f, color: vec4f, uv: vec2f, at: vec2f, face: u32, thing: u32,
 }
 ${shifts ? past : ""}
 fn gemmaMarked(t: GemmaThing, mark: u32) -> bool { return (u32(t.marks) & mark) != 0u; }
@@ -106,15 +108,17 @@ fn gemmaBulge(p: GemmaPoint) -> f32 { return select(0.0, sqrt(max(0.0, 1.0 - dot
 fn gemmaDepth(p: GemmaPoint) -> f32 {
   return clamp(dot(p.position, gemmaView.forward) - gemmaBulge(p) * p.radius, gemmaView.near, gemmaView.far);
 }
-fn gemmaPainted(p: GemmaPoint, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
-  let at = vec2f(uv.x, 1.0 - uv.y);
-  if (gemmaIs(p, ${marks.repeat}u)) { return textureSampleGrad(gemmaArt, gemmaTiled, at, dx, dy); }
-  return textureSampleGrad(gemmaArt, gemmaSmooth, at, dx, dy);
+fn gemmaPainted(picture: texture_2d<f32>, p: GemmaPoint, uv: vec2f, dx: vec2f, dy: vec2f) -> vec4f {
+  let t = gemmaThings[p.thing];
+  let many = vec2f(t.across, t.down);
+  let at = vec2f(uv.x * many.x, 1.0 - uv.y * many.y);
+  if (gemmaMarked(t, ${marks.repeat}u)) { return textureSampleGrad(picture, gemmaTiled, at, many * dx, many * dy); }
+  return textureSampleGrad(picture, gemmaSmooth, at, many * dx, many * dy);
 }
 fn gemmaLook(p: GemmaPoint) -> vec4f {
   let dx = dpdx(p.middle) * vec2f(1, -1);
   let dy = dpdy(p.middle) * vec2f(1, -1);
-  return select(vec4f(1), gemmaPainted(p, p.uv, dx, dy), gemmaIs(p, ${marks.art}u));
+  return select(vec4f(1), gemmaPainted(gemmaArt, p, p.uv, dx, dy), gemmaIs(p, ${marks.art}u));
 }
 fn gemmaHoles(p: GemmaPoint) -> u32 {
   let ball = gemmaBall(p);
@@ -126,7 +130,7 @@ fn gemmaHoles(p: GemmaPoint) -> u32 {
   for (var k = 0u; k < 4u; k++) {
     let at = p.middle + taps[k].x * dx + taps[k].y * dy;
     if (ball) { mask |= select(0u, 1u << k, distance(at, vec2f(0.5)) <= 0.5); }
-    else { mask |= select(0u, 1u << k, gemmaPainted(p, at, dx * vec2f(1, -1), dy * vec2f(1, -1)).a >= 0.5); }
+    else { mask |= select(0u, 1u << k, gemmaPainted(gemmaArt, p, at, dx * vec2f(1, -1), dy * vec2f(1, -1)).a >= 0.5); }
   }
   return mask;
 }
@@ -208,6 +212,7 @@ ${placing("0.0", finest)}
 ${lining("0.0", finest)}
 ${shadowing}
 ${lighting}
+${bumping(marks.fine, marks.relief)}
 fn gemmaFacing(normal: vec3f, toEye: vec3f) -> vec2f {
   let m = gemmaView.matrix;
   let right = normalize(cross(vec3f(m[0].y, m[1].y, m[2].y), toEye));
@@ -223,7 +228,16 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
     for (var k = 0u; k < 4u; k++) { form.ways[k] = gemmaTurned(vec2f(f32(k & 1u), f32(k >> 1u)) - 0.5) + 0.7071 * toEye; }
   }
   let out = mix(p.normal + bulge * toEye, toEye, form.small);
-  form.normal = out / max(length(out), 1e-30) * select(-1.0, 1.0, front);
+  let side = select(-1.0, 1.0, front);
+  form.plain = out / max(length(out), 1e-30) * side;
+  form.normal = form.plain;
+  if (gemmaIs(p, ${bumpy}u)) {
+    let bump = gemmaBumped(p, side * form.plain, toEye, side);
+    form.normal = bump.normal;
+    form.rough = bump.rough;
+    form.metal = bump.metal;
+    form.loose = bump.loose;
+  }
   form.position = p.position + bulge * p.radius * toEye;
   form.core = p.position - p.radius * p.normal;
   form.toEye = toEye;
@@ -242,13 +256,17 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   gemmaScatter(f.at);
   gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
   ${initialize}
-  let t = gemmaThings[f.thing];
+  var t = gemmaThings[f.thing];
+  if (gemmaMarked(t, ${bumpy}u)) {
+    t.roughness = sqrt(sqrt(min(1.0, pow(max(0.045, t.roughness * f.rough), 4.0) + f.loose)));
+    t.metal *= f.metal;
+  }
   let color = f.color.rgb * art.rgb / max(art.a, 1e-5);
   let small = gemmaCurved && f.small > 0.0;
-  var lit = gemmaLit(t, f.position, f.normal, f.toEye, color, f.at, select(stage, ${stages.dots}u, small));
+  var lit = gemmaLit(t, f.position, f.normal, f.plain, f.toEye, color, f.at, select(stage, ${stages.dots}u, small));
   if (small) {
     var sum = vec3f(0);
-    for (var k = 0u; k < 4u; k++) { sum += gemmaLit(t, f.core + f.radius * f.ways[k], f.ways[k], f.toEye, color, f.at, ${stages.again}u); }
+    for (var k = 0u; k < 4u; k++) { sum += gemmaLit(t, f.core + f.radius * f.ways[k], f.ways[k], f.ways[k], f.toEye, color, f.at, ${stages.again}u); }
     lit = mix(lit, sum / 4.0, f.small);
   }
   let rgb = shade(Surface(color, lit, f.normal, f.toEye, gemmaFacing(f.normal, f.toEye), f.position + gemmaView.eye, f.depth, f.uv, f.at, f.face, u32(t.id)));
@@ -261,7 +279,7 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   let f = gemmaFormOf(p, front);
   gemmaScatter(f.at);
   gemmaOpen = gemmaOpened(f.at, f.flat, gemmaPixel(f.position));
-  let lit = gemmaLit(gemmaThings[f.thing], f.position, f.normal, f.toEye, vec3f(0.18), f.at, ${stages.whole}u);
+  let lit = gemmaLit(gemmaThings[f.thing], f.position, f.normal, f.plain, f.toEye, vec3f(0.18), f.at, ${stages.whole}u);
   let open = select(vec3f(1), lit / max(gemmaFull, vec3f(1e-6)), gemmaFull > vec3f(0));
   let least = min(open.r, min(open.g, open.b));
   return vec4f(open - least, 1.0 - least) * p.color.a;

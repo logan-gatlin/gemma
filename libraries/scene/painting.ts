@@ -1,5 +1,5 @@
 import { memo, vectors, type Numbers, type Picture, type Size, type Vector3 } from "@gemma/core";
-import { draw, drawn as past, isThere, onTheirWay, type Depth } from "@gemma/graphics/pass.ts";
+import { draw, drawn as past, isThere, onTheirWay, type Inner } from "@gemma/graphics/pass.ts";
 import { cornering } from "./corners.ts";
 import { program, shaded } from "./shades.ts";
 import { isAmbient, type Light, type Shader } from "./shapes.ts";
@@ -38,8 +38,8 @@ const stored = memo((numbers: Numbers) => Float32Array.from(numbers));
 
 const lookOf = (thing: Solid | null | undefined) => thing ? placedOf(thing).material : undefined;
 function picturesOf(thing: Solid | null | undefined) {
-  const { image, shader } = lookOf(thing) ?? {};
-  return [image, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => !!picture);
+  const { image, normalMap, heightMap, roughness, metal, shader } = lookOf(thing) ?? {};
+  return [image, normalMap, heightMap, roughness, metal, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => typeof picture === "object");
 }
 export function arrived(objects: Objects): Objects {
   const waits = onTheirWay(objects.flatMap(picturesOf));
@@ -59,15 +59,15 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
   looks.last = objects;
   const matrix = matrixOf(camera, scene), tables = [scene.things, lampsOf(lamps, firsts, eye), sights], seen = seenIn(scene, [{ values: matrix, points: max(size.width, camera.frame[0]) }]);
   const across = (size: Size & { readonly least?: number }) => ({ width: size.width, height: size.height, tables, views: [{ values: sceneView(matrix, camera, lamps.length, size, far) }], picks: seen.picks });
-  const images: (Picture | Depth | null)[] = [sheet], codes: string[] = [], shaders: Shader[] = [], at = <T>(list: T[], item: T) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
-  const placed = (picture: Picture | null | undefined) => picture ? at(images, picture) : null;
+  const images: (Picture | Inner | null)[] = [sheet], codes: string[] = [], shaders: Shader[] = [], at = <T>(list: T[], item: T) => list.includes(item) ? list.indexOf(item) : list.push(item) - 1;
+  const placed = (picture: Picture | Inner | null | undefined) => picture ? at(images, picture) : null;
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(image => !!image);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
   const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners !== false && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
   const { image } = draw({
     ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
     parts: scene.parts.map(part => ({
-      ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: [placed(part.art)],
+      ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: [part.art, part.fine, part.relief].map(placed),
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
       ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
     })),

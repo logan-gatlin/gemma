@@ -10,6 +10,9 @@
     "lamps": {"node": "list", "inputs": {"in0": {"node": "object", "port": "object", "inputs": {"geometry": {"node": "mesh", "port": "mesh", "config": {"width": 30, "height": 160, "depth": 30, "divisions": 1}}, "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 80, 0]}}, "material": {"node": "material", "port": "material", "inputs": {"tint": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0.45, "in1": 0.5, "in2": 0.55}}}}}}, "in1": {"node": "object", "port": "object", "inputs": {"geometry": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 90, "height": 90, "depth": 90}}, "transform": {"node": "transform-3d", "port": "transform", "config": {"position": [0, 200, 0]}}, "material": {"node": "material", "port": "material", "inputs": {"tint": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 1, "in1": 0.7, "in2": 0.25}}}}}}}},
     "floor": {"node": "distribute", "port": "places", "config": {"plane": "Floor", "count": 9, "rows": 9, "spacing": [120, 120]}},
     "web": {"node": "connect", "port": "lines", "config": {"distance": 40, "thickness": 2}, "inputs": {"points": {"node": "distribute", "port": "places", "config": {"layout": "Scatter", "count": 300}, "inputs": {"guide": {"node": "mesh", "port": "mesh", "config": {"shape": "Sphere", "width": 200, "height": 200, "depth": 200}}}}}},
+    "bumps": {"node": "shader", "port": "image", "config": {"source": "fn high(q: vec2f) -> f32 {\n  let c = 2 * fract(q * 4) - 1;\n  return sqrt(max(0, 1 - 1.3 * dot(c, c)));\n}\nfn draw(at: vec2f) -> vec4f {\n  return vec4f(linearRGB(vec3f(high(at / size))), 1);\n}", "size": [256, 256]}},
+    "purple": {"node": "shader", "port": "image", "config": {"source": "fn high(q: vec2f) -> f32 {\n  let c = 2 * fract(q * 4) - 1;\n  return sqrt(max(0, 1 - 1.3 * dot(c, c)));\n}\nfn draw(at: vec2f) -> vec4f {\n  let q = at / size;\n  let e = vec2f(0.004, 0);\n  let way = vec2f(high(q - e.xy) - high(q + e.xy), high(q + e.yx) - high(q - e.yx));\n  return vec4f(linearRGB(0.5 + 0.5 * normalize(vec3f(6 * way, 1))), 1);\n}", "size": [256, 256]}},
+    "checks": {"node": "shader", "port": "image", "config": {"source": "fn draw(at: vec2f) -> vec4f {\n  let c = floor(at / 64);\n  return vec4f(linearRGB(vec3f(mix(0.15, 0.85, (c.x + c.y) % 2))), 1);\n}", "size": [512, 256]}},
     "orange": {"node": "material", "port": "material", "inputs": {"tint": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0.95, "in1": 0.62, "in2": 0.25}}}},
     "gap": {"node": "list", "inputs": {"in0": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -220, "in1": -60, "in2": 0}}, "in1": {"node": "previous", "port": "previous", "inputs": {"value": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 0, "in1": 0, "in2": 0}}}}, "in2": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": -50, "in1": 90, "in2": 0}}, "in3": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 80, "in1": -50, "in2": 0}}, "in4": {"node": "list", "config": {"kind": "Vector"}, "inputs": {"in0": 210, "in1": 80, "in2": 0}}}}
   },
@@ -142,7 +145,10 @@
   "material": {
     "steel": {"config": {"roughness": 0.24, "metalness": 0.92}, "inputs": {"tint": [0.88, 0.91, 0.94]}},
     "tinted": {"inputs": {"tint": [0.8, 0.35, 0.12], "surfaceShader": {"node": "surface-shader", "port": "surfaceShader"}}},
-    "shadow": {"config": {"alpha": "Shadow"}}
+    "shadow": {"config": {"alpha": "Shadow"}},
+    "bumpy": {"config": {"roughness": 0.4, "height": 24}, "inputs": {"heightMap": {"node": "@bumps"}, "repeat": 4}},
+    "wrapped": {"config": {"repeat": [3, 3]}, "inputs": {"image": {"node": "image", "port": "image", "config": {"file": "tests/images/cutout.png"}}, "normalMap": {"node": "@purple"}, "roughness": {"node": "@checks"}, "metalness": {"node": "@bumps"}}},
+    "missing": {"inputs": {"normalMap": {"node": "previous", "port": "previous"}, "roughness": {"node": "previous", "port": "previous"}}}
   },
   "object": {
     "wired": {"inputs": {"geometry": {"node": "mesh", "port": "mesh"}, "material": {"node": "material", "port": "material"}}},

@@ -61,7 +61,7 @@ interface Conversion { readonly level?: number; readonly height?: number; readon
 const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
-const depths: Table<number> = { "rgba8unorm-srgb": 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
+const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), clients = new Set<Client>(), free: Item[] = [];
@@ -121,7 +121,7 @@ const tools = {
 };
 
 const full = { message: "There is too little free memory." };
-const storage = { rgba8: "rgba8unorm-srgb", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" } as const;
+const storage = { rgba8: "rgba8unorm-srgb", rgba8n: "rgba8unorm", bgra8: "bgra8unorm-srgb", rgbx8: "rgba8unorm-srgb", rgba16f: "rgba16float", r8: "r8unorm", nv12: "r8unorm", r32f: "r32float", rg32f: "rg32float", depth32f: "depth32float" } as const;
 type Views = WeakMap<GPUTexture, Map<string, GPUTextureView>>;
 const looks: Views = new WeakMap(), faces: Views = new WeakMap(), marks = new WeakMap<object, number>(), layouts = new WeakMap<GPUPipelineBase, GPUBindGroupLayout>(), groups = new Map<string, GPUBindGroup>();
 let marked = 0;

@@ -179,10 +179,13 @@ A light is an ordinary object. Records [fit by their fields](types.md#struct-fie
 | | `material` | a material |
 | material | `tint` | the color, with opacity |
 | | `image` | the picture that is wrapped around |
-| | `roughness` | from 0 for a mirror to 1 for dull |
-| | `metal` | from 0 to 1 |
+| | `roughness` | from 0 for a mirror to 1 for dull, or a picture where white is dull |
+| | `metal` | from 0 to 1, or a picture where white is metal |
+| | `normalMap` | a picture that says which way each spot faces, for fine bumps in the light. Green points up |
+| | `heightMap` | a gray picture of bumps in the light, where white stands out |
+| | `height` | how far white stands out, in scene units. Below 0 it goes inward |
 | | `alpha` | `"Cutout"` or `"Blend"` |
-| | `repeat` | whether the picture repeats |
+| | `repeat` | how often the pictures repeat, across and up |
 | | `shader` | the code of a [Surface Shader](shaders.md#shaders-for-shapes) |
 | lines | `points` | the ends of the lines, a list of places |
 | | `links` | which ends belong together, as points with `from` and `to` |

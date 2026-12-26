@@ -2,7 +2,7 @@ import { fieldsOf, language, type Program } from "@gemma/graphics/program.ts";
 import { shading } from "./wgsl.ts";
 
 export const { program, judge, page } = language({
-  taken: ["shade", "size"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { pictures: 11, lists: 3 },
+  taken: ["shade", "size"], hint: "Expected fn shade(s: Surface) -> vec3f", most: { pictures: 8, lists: 3 },
   place: (i: number) => `@group(2) @binding(${i + 1})`,
   tools: `fn look(picture: texture_2d<f32>, uv: vec2f) -> vec4f { return textureSample(picture, gemmaSmooth, vec2f(uv.x, 1 - uv.y)); }
 var<private> size: vec2f;
