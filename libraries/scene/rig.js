@@ -1,5 +1,5 @@
 import { array, atMost, createMesh, memo, mesh, number, optional, string, struct, vector } from "@gemma/core";
-import { columnOf, computeColumns } from "@gemma/graphics/pass.js";
+import { awaited, columnOf, computeColumns } from "@gemma/graphics/pass.js";
 import { moved, numbersOf as readOf } from "./moved.js";
 import { around, boundsOf, meshBox } from "./surface.js";
 import { rowOf, spanOf } from "./recipe.js";
@@ -211,9 +211,10 @@ export function posed({ geometry, rig }, { placement, weights, bones: bend }) {
   };
 }
 
-export function stood(still, pose) {
+export async function stood(still, pose) {
   const { geometry, ...rest } = posed(still, pose);
   if (geometry === still.geometry) return { geometry, ...rest };
+  await Promise.all(Object.keys(geometry.mesh).map(name => awaited(columnOf(geometry, name))));
   const columns = Object.fromEntries(Object.keys(geometry.mesh).map(name => [name, readOf(geometry, name)]));
   return { geometry: createMesh(geometry.mesh, columns, geometry.vertices, { faces: geometry.faces, box: boundsOf(columns.position), closed: geometry.closed }), ...rest };
 }

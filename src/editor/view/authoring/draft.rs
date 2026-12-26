@@ -225,7 +225,7 @@ impl Draft {
     }
 
     fn starter(text: &str) -> Buffer {
-        let mut buffer = Buffer::new(text, Language::JavaScript);
+        let mut buffer = Buffer::new(text, Language::TypeScript);
         let start = text.find("New node").expect("starter needs a name");
         buffer.select(start..start + "New node".len());
         buffer
@@ -759,13 +759,13 @@ mod tests {
             .unwrap_err()
             .to_string();
         let b = Buffer::new(source, Language::JavaScript);
-        let own = Path::new("/node-1.js");
+        let own = Path::new("/node-1.ts");
         let error = Diagnostic::new(message.clone(), Some(own), &b);
         assert_eq!(error.offset, source.find('='), "{message}");
         assert_eq!(error.summary, trace::message(&message));
         let elsewhere = Diagnostic::new(message.clone(), Some(Path::new("/x/b.js")), &b);
         assert_eq!(elsewhere.offset, None);
-        assert!(elsewhere.summary.ends_with("(node-1.js, line 2)"));
+        assert!(elsewhere.summary.ends_with("(node-1.ts, line 2)"));
         assert_eq!(Diagnostic::new(message, None, &b).offset, None);
     }
 }

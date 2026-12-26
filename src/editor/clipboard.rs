@@ -359,7 +359,7 @@ mod tests {
         let code = |factor: u8| {
             format!(
                 "import {{ number }} from \"@gemma/core\";
-                import {{ add }} from \"./sums/add.js\";
+                import {{ add }} from \"./sums/add.ts\";
                 export default {{name: \"Own\", inputs: {{}},
                     outputs: {{ sum: number() }}, execute: () => ({{ sum: add({factor}) }})}}"
             )
@@ -369,15 +369,21 @@ mod tests {
             std::fs::create_dir_all(path.parent().unwrap()).unwrap();
             std::fs::write(path, text).unwrap();
         };
-        put(&theirs, "nodes/own.js", &code(2));
+        put(&theirs, "nodes/own.ts", &code(2));
         put(
             &theirs,
-            "nodes/sums/add.js",
-            "export const add = (n) => n + 1",
+            "nodes/sums/add.ts",
+            "import type { Add } from \"./add-type.ts\";
+            export const add: Add = (n) => n + 1",
+        );
+        put(
+            &theirs,
+            "nodes/sums/add-type.ts",
+            "export type Add = (n: number) => number",
         );
         put(&theirs, "pictures/a.png", "a picture");
-        put(&ours, "nodes/own.js", &code(3).replace("/sums", ""));
-        put(&ours, "nodes/add.js", "export const add = (n) => n");
+        put(&ours, "nodes/own.ts", &code(3).replace("/sums", ""));
+        put(&ours, "nodes/add.ts", "export const add = (n: number) => n");
         let (mut doc, mut catalog) = Catalog::open(ours.read().unwrap()).unwrap();
         Workspace::bare().apply(&mut doc, &mut catalog).unwrap();
         let clip = json!({"project": theirs.root, "graph":{"nodes":[
@@ -407,8 +413,8 @@ mod tests {
         assert_eq!(again, first);
         catalog.give_back(&mut doc, nothing).unwrap();
         let [picture, own, sums] =
-            ["assets", "nodes/own-2.js", "nodes/sums"].map(|name| ours.root.join(name));
-        assert!(picture.exists() && own.exists() && sums.exists());
+            ["assets", "nodes/own-2.ts", "nodes/sums"].map(|name| ours.root.join(name));
+        assert!(picture.exists() && own.exists() && sums.join("add-type.ts").exists());
         Workspace::bare().apply(&mut doc, &mut catalog).unwrap();
         catalog.give_back(&mut doc, brought).unwrap();
         assert!(!picture.exists() && !own.exists() && !sums.exists());

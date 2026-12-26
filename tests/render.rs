@@ -1382,7 +1382,7 @@ async fn a_roughly_drawn_picture_keeps_the_size_of_its_camera() {
 }
 
 #[tokio::test]
-async fn a_picture_with_too_many_pixels_is_refused_in_words() {
+async fn a_picture_with_too_long_a_side_is_refused_in_words() {
     let scene = |frame: [usize; 2]| Scene::new(json!({"frame":frame}), json!({}), &things());
     let Some(mut desk) = Desk::new(&scene([64, 36])).await else {
         return;
@@ -1394,8 +1394,8 @@ async fn a_picture_with_too_many_pixels_is_refused_in_words() {
         desk.0.errors().get("render").cloned().unwrap_or_default()
     };
     assert_eq!(error([64, 36]), "");
-    let found = error([7681, 4320]);
-    assert!(found.contains("The picture is too large"), "{found}");
+    let found = error([32769, 4]);
+    assert!(found.contains("pixels a side, not 32769 × 4"), "{found}");
     assert_eq!(error([64, 36]), "");
 }
 

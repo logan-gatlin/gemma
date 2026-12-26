@@ -27,7 +27,7 @@ use tempfile::{NamedTempFile, TempPath};
 
 pub type Failure = Box<dyn Error>;
 
-const LARGEST: u32 = 16384;
+const LARGEST: u32 = 32768;
 const HEAVIEST: usize = (1 << 28) - 4;
 const SAMPLE: usize = size_of::<Sample>();
 const SPARE: u64 = 16;

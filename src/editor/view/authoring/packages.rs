@@ -288,8 +288,8 @@ impl Editor {
         let root = project.root.clone();
         let mut known = true;
         let (path, owner) = match dest {
-            Destination::New => (root.join("nodes/draft.js"), ""),
-            Destination::NewIn(name) => (project.packages.get(name)?.dir.join("draft.js"), &**name),
+            Destination::New => (root.join("nodes/draft.ts"), ""),
+            Destination::NewIn(name) => (project.packages.get(name)?.dir.join("draft.ts"), &**name),
             Destination::File { path, expected } => {
                 let node = node_at(&self.worker.library, project, path);
                 let mut packages = project.packages.iter();

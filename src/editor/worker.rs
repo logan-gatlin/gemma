@@ -4623,7 +4623,7 @@ mod tests {
         .await;
         assert_eq!(worker.library[&kind].metadata.name, "Inside");
         assert_eq!(
-            fs::read_to_string(library.join("inside.js")).unwrap(),
+            fs::read_to_string(library.join("inside.ts")).unwrap(),
             "export default {name:'Inside'}"
         );
     }

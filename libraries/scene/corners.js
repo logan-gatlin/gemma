@@ -1,7 +1,7 @@
 const reach = 0.12, slices = 2, steps = 8, halvings = 3;
 
 export const cornering = `
-struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32 }
+struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f }
 @group(0) @binding(0) var<uniform> view: View;
 @group(0) @binding(1) var drawn: texture_depth_multisampled_2d;
 @group(0) @binding(2) var given: texture_2d<f32>;
@@ -10,12 +10,13 @@ struct View { matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, cou
 fn scaleOf() -> f32 { return 0.5 * view.size.x * length(vec3f(view.matrix[0].x, view.matrix[1].x, view.matrix[2].x)); }
 fn reachAt(depth: f32) -> f32 { return ${reach} * view.size.y / scaleOf() * select(1.0, depth, view.perspective > 0.0); }
 @compute @workgroup_size(8, 8) fn deepen(@builtin(global_invocation_id) id: vec3u) {
-  if (any(id.xy >= textureDimensions(deep))) { return; }
-  let z = textureLoad(drawn, min(2u * id.xy, textureDimensions(drawn) - 1u), 0);
+  let to = id.xy + vec2u(view.corner) / 2u;
+  if (any(2u * id.xy >= textureDimensions(drawn)) || any(to >= textureDimensions(deep))) { return; }
+  let z = textureLoad(drawn, 2u * id.xy, 0);
   let fall = -dot(vec3f(view.matrix[0].z, view.matrix[1].z, view.matrix[2].z), view.forward);
   let start = view.matrix[3].z;
   let depth = select((start - z) / fall, start / (z + fall), view.perspective > 0.0);
-  textureStore(deep, id.xy, vec4f(select(depth, 0.0, z <= 0.0)));
+  textureStore(deep, to, vec4f(select(depth, 0.0, z <= 0.0)));
 }
 fn placed(p: vec2f, depth: f32) -> vec3f {
   let at = 2.0 * p + vec2f(0.375, 0.125) - 0.5 * view.size;

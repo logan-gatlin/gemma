@@ -9,7 +9,6 @@ import { cameraShape, mapSize, plain } from "./view.js";
 const pane = 284, glass = 222, line = 30;
 const jacks = ["camera", "surfaceShader"];
 const resolutions = { Full: 1, Half: 1 / 2, Quarter: 1 / 4 };
-const mostPixels = 7680 * 4320;
 const white = [1, 1, 1];
 const sun = { toward: lightFrom(-20, 50), color: white, intensity: 0.85, size: 3, shadows: true };
 
@@ -81,7 +80,6 @@ export default {
     const { object } = inputs, light = inputs.light.filter((_, i) => connected.includes(names.light[i])), camera = connected.includes("camera") ? inputs.camera : plain;
     if (!camera || !object.some(Boolean) || light.length && !light.some(Boolean) || connected.includes("surfaceShader") && !inputs.surfaceShader) return null;
     const size = mapSize(camera), rough = exporting ? size : mapSize(camera, resolutions[config.resolution]);
-    if (size.width * size.height > mostPixels) throw "The picture is too large";
     const lamps = light.length ? lit(light.flat().filter(Boolean)) : [sun, sky(0.35)];
     const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, inputs.surfaceShader ?? standard, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made } };

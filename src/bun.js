@@ -138,7 +138,7 @@ Bun.plugin({
 
 async function load(source, origin) {
   const suffix = ++sequence;
-  const path = origin ? resolve(origin) + "?gemma=" + suffix : "///node-" + suffix + ".js";
+  const path = origin ? resolve(origin) + "?gemma=" + suffix : "///node-" + suffix + ".ts";
   entry = { path, module: moduleSource(origin ?? path, source) };
   try {
     return await import(origin && existsSync(origin) ? path : "gemma:" + path);

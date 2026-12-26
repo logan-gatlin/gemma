@@ -190,7 +190,7 @@ impl Editor {
                 let last = owner.rsplit('/').next().unwrap_or(&owner);
                 free(&format!("my-{last}"), "", known)
             }
-            Want::File => free("helpers", ".js", made),
+            Want::File => free("helpers", ".ts", made),
             Want::Version => project.packages.get(&owner).and_then(|package| {
                 let (rest, last) = package.version.rsplit_once('.')?;
                 Some(format!("{rest}.{}", last.parse::<u64>().ok()? + 1))

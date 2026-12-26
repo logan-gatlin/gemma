@@ -1,6 +1,10 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
 
+export function node(definition) {
+  return definition;
+}
+
 export function number() {
   return "number";
 }

@@ -276,7 +276,7 @@ mod tests {
         let sources = Paths { root }.read().unwrap();
         let workspace = Workspace::read(&file).unwrap();
         let plan = Parcel::plan(&file, &sources, &Library::new(), workspace, &[]);
-        let said = "The file of lamp is missing. Put nodes/lamp.js back to export this project.";
+        let said = "The file of lamp is missing. Put nodes/lamp back to export this project.";
         assert_eq!(plan.err().as_deref(), Some(said));
     }
 

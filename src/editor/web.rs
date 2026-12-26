@@ -46,10 +46,8 @@ impl Weave {
             .as_ref()
             .and_then(|photo| photo.as_ref().as_ref())
             .and_then(|photo| develop(photo, &file, Taken::Refuse).ok());
-        self.job.still = photo;
-        let shown = self.job.still.as_ref();
         let room = (self.room, self.room);
-        let likeness = shown.and_then(|file| picture(std::fs::read(file).ok()?, room));
+        let likeness = photo.and_then(|file| picture(std::fs::read(file).ok()?, room));
         let news = self.ask(going);
         match news.map_err(|error| plain(error).to_string())? {
             News::Ready { size, notes } => Ok(Web {
@@ -93,8 +91,6 @@ impl Editor {
             root: self.worker.snapshot.project.root.clone(),
             graph: self.capture(&self.worker.snapshot.graph).graph,
             from: order.from.clone(),
-            at: 0.,
-            still: None,
             to: made.path().to_owned(),
         };
         let photo = order.photo.clone();

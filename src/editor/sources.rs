@@ -208,7 +208,8 @@ impl Sources {
         if stem.contains('#') {
             return format!("Restore {stem} in Packages");
         }
-        let path = self.path(stem);
+        let known = self.project.gone.get(stem).cloned();
+        let path = known.unwrap_or_else(|| self.path(stem).with_extension(""));
         let file = path.strip_prefix(&self.project.root).unwrap_or(&path);
         format!("Put {} back", file.display())
     }
@@ -274,15 +275,16 @@ pub(super) fn editable(project: &Project, owner: &str) -> bool {
 }
 
 pub(super) fn path_of(project: &Project, stem: &str) -> PathBuf {
-    if let Some(path) = project.nodes.get(stem) {
+    let known = project.nodes.get(stem).or_else(|| project.gone.get(stem));
+    if let Some(path) = known {
         return path.clone();
     }
     if let Some((name, id)) = stem.split_once('#')
         && let Some(package) = project.packages.get(name)
     {
-        return package.dir.join(format!("{id}.js"));
+        return package.dir.join(format!("{id}.ts"));
     }
-    project.root.join(format!("nodes/{stem}.js"))
+    project.root.join(format!("nodes/{stem}.ts"))
 }
 
 pub(super) fn home_of(project: &Project, stem: &str) -> PathBuf {
@@ -473,6 +475,12 @@ impl Paths {
             used.insert(folder.join(stash::NODES));
             project.nodes.extend(nodes::files(&folder));
         }
+        let before = last.map(|last| last.gone.iter().chain(&last.nodes));
+        let gone = before.into_iter().flatten();
+        let gone = gone.filter(|(stem, _)| !project.nodes.contains_key(*stem));
+        project.gone = gone
+            .map(|(stem, path)| (stem.clone(), path.clone()))
+            .collect();
         let root = &project.root;
         used.extend(project.nodes.values().cloned());
         let own = [root].into_iter().chain(project.workspaces.values());

@@ -28,21 +28,21 @@ use std::{
 const STARTERS: [(&str, &str); 3] = [
     (
         "Source",
-        r#"import { input, number } from "@gemma/core";
+        r#"import { input, node, number } from "@gemma/core";
 
-export default {
+export default node({
   name: "New node",
   inputs: { value: input(number(), 1) },
   outputs: { value: number() },
   execute: ({ inputs }) => ({ value: inputs.value }),
-};
+});
 "#,
     ),
     (
         "Transform",
-        r#"import { input, number } from "@gemma/core";
+        r#"import { input, node, number } from "@gemma/core";
 
-export default {
+export default node({
   name: "New node",
   inputs: { value: number(), factor: input(number(), 2) },
   outputs: { result: number() },
@@ -50,21 +50,21 @@ export default {
     if (inputs.value === null || inputs.factor === null) return null;
     return { result: inputs.value * inputs.factor };
   },
-};
+});
 "#,
     ),
     (
         "Animated",
-        r#"import { number, ui } from "@gemma/core";
+        r#"import { node, number, ui } from "@gemma/core";
 
-export default {
+export default node({
   name: "New node",
   outputs: { value: number() },
   execute() {
     return { value: Math.sin(performance.now() / 1000) };
   },
   display: [ui.readout({ output: "value" })],
-};
+});
 "#,
     ),
 ];
@@ -299,7 +299,7 @@ impl Editor {
             field: None,
         };
         let text = STARTERS[0].1;
-        let draft = cx.new(|cx| Draft::new(dest, title, Language::JavaScript, text, window, cx));
+        let draft = cx.new(|cx| Draft::new(dest, title, Language::TypeScript, text, window, cx));
         self.begin_edit(draft, window, cx);
     }
 

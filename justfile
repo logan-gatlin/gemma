@@ -15,7 +15,7 @@ editor:
     stamp=$(
       printf '%s\n' "$PWD" "$(uname -sm)"
       find Cargo.toml Cargo.lock build.rs forks src assets bundle film/Cargo.toml film/src film/length live/Cargo.toml live/src shared sound start -type f \
-        \( ! -name '*.js' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
+        \( ! -name '*.[jt]s' -o -name imports.js \) -exec cksum {} + | LC_ALL=C sort
     )
     if [[ -x "$dir/gemma" && -f "$dir/stamp" && "$(<"$dir/stamp")" == "$stamp" ]]; then exit 0; fi
     build='export CARGO_PROFILE_DEV_OPT_LEVEL=1

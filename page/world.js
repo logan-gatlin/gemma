@@ -12,12 +12,12 @@ const refusal = control => / on port \d+$/.test(control) ? "A web page can't ope
 
 class Memory extends ArrayBuffer {}
 
-export function worlds(shared, decode) {
+export function worlds(shared, decode, webgpu) {
   const homes = new Map(), asset = (path, whole) => {
     const [all, home] = /^\/at\/(\d+)\//.exec(path) ?? [];
     return all ? homes.get(Number(home))?.(path.slice(all.length), whole) : shared(path);
   };
-  const realm = globalThis, wall = performance.now.bind(performance), builtin = sources({ asset }), process = makeProcess(builtin), far = new Map();
+  const realm = globalThis, wall = performance.now.bind(performance), builtin = sources({ asset, webgpu }), process = makeProcess(builtin), far = new Map();
   const given = (outer, self, require = builtin) => [outer, self, Memory, Bun, process, Buffer, Atoms, require];
   const { clock, telling } = base(...given(realm, realm)), clocks = clock(AsyncLocalStorage), told = telling({ budget: () => 2000, here: () => "/gemma/" });
 

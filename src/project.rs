@@ -33,6 +33,7 @@ pub struct Project {
     pub labels: BTreeMap<String, Label>,
     pub workspaces: BTreeMap<String, PathBuf>,
     pub nodes: BTreeMap<String, PathBuf>,
+    pub gone: BTreeMap<String, PathBuf>,
     pub dependencies: BTreeMap<String, String>,
     pub missing: BTreeSet<String>,
     pub modules: BTreeSet<PathBuf>,
@@ -114,6 +115,7 @@ impl Project {
             packages: packages.collect(),
             workspaces: named(&self.workspaces),
             nodes: named(&self.nodes),
+            gone: named(&self.gone),
             modules: self.modules.iter().map(place).collect(),
             manifests: manifests
                 .map(|(path, text)| (place(path), text.clone()))

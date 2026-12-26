@@ -331,7 +331,7 @@ pub(super) fn node_file(
 pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<PathBuf, String> {
     let dir = owner_dir(project, owner)?;
     let name = if Path::new(name).extension().is_none() {
-        format!("{name}.js")
+        format!("{name}.ts")
     } else {
         name.to_owned()
     };
@@ -806,7 +806,7 @@ mod tests {
             )
             .unwrap();
         let library = catalog(&paths);
-        assert!(library.entries["@me/filters#triple"].rejected.is_none());
+        assert!(library.entries["@me/filters#triple-2"].rejected.is_none());
     }
 
     #[test]
@@ -1234,7 +1234,7 @@ mod tests {
         let mut lib = catalog(&paths);
         assert_eq!(lib.sources.project.packages["numbers"].version, "1.2.3");
         let review = lib.manage(&Action::Review("numbers".into())).unwrap();
-        assert!(review.contains("start.js"));
+        assert!(review.contains("start.ts"));
         assert!(!paths.root.join("exports").exists());
         lib.manage(&Action::Remove {
             owner: String::new(),

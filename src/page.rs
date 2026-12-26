@@ -13,10 +13,11 @@ use image::{
 };
 use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, Serialize, de::IgnoredAny};
-use serde_json::value::RawValue;
+use serde_json::{json, value::RawValue};
 use std::{
     collections::{BTreeMap, BTreeSet},
     fs, io,
+    ops::Range,
     path::{Path, PathBuf},
     process::Stdio,
     thread,
@@ -26,6 +27,9 @@ const USAGE: &str = "Usage: gemma page PROJECT[#NODE.PORT]... FOLDER [--set NODE
 const WIDEST: u32 = 1920;
 const BLOCK: usize = 16;
 const FPS: u32 = 60;
+const SETTLED: u32 = 10;
+const SCROLL: &str = "@gemma/devices#scroll";
+const SCROLLED: [f64; 4] = [0.75, 0.625, 0.5, 0.375];
 const BARE: &str = "There is no picture in this project.";
 pub const GUIDE: &str = "gemma.js";
 const ELEMENT: &str = "gemma-scene";
@@ -37,8 +41,7 @@ pub struct Subject {
     pub root: PathBuf,
     pub graph: Graph,
     pub from: Option<Endpoint>,
-    pub at: f64,
-    pub still: Option<PathBuf>,
+    pub at: Option<f64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -46,8 +49,6 @@ pub struct Job {
     pub root: PathBuf,
     pub graph: Graph,
     pub from: Endpoint,
-    pub at: f64,
-    pub still: Option<PathBuf>,
     pub to: PathBuf,
 }
 
@@ -251,24 +252,60 @@ fn shoot(
     root: &Path,
     graph: &Graph,
     from: &Endpoint,
-    at: f64,
+    frames: Range<u32>,
+    fps: u32,
     file: PathBuf,
     stop: &Interrupt,
-) -> Result<PathBuf, Failure> {
-    let frame = (at * f64::from(FPS)).round() as u32;
+) -> Result<Vec<PathBuf>, Failure> {
+    let named = |frame: u32| file.with_extension(format!("{frame:04}.png"));
+    let files = frames.clone().map(named).collect();
     let job = Export {
         root: root.to_owned(),
         graph: graph.clone(),
         shown: BTreeMap::new(),
         from: from.clone(),
-        file: file.clone(),
-        frames: frame..frame.saturating_add(1),
-        fps: FPS,
+        file: file.with_extension("%04d.png"),
+        frames,
+        fps,
         size: None,
         replace: false,
     };
     job.write(stop, None)?;
-    Ok(file)
+    Ok(files)
+}
+
+fn finished(
+    root: &Path,
+    graph: &Graph,
+    from: &Endpoint,
+    own: &Path,
+    stop: &Interrupt,
+) -> Result<PathBuf, Failure> {
+    let mut graph = graph.clone();
+    let mut shots = vec![];
+    for (i, page) in SCROLLED.iter().enumerate() {
+        let scrolls = graph.nodes.iter_mut().filter(|node| node.kind == SCROLL);
+        let scrolls = scrolls.map(|node| node.config.insert("page".into(), json!(page)));
+        if scrolls.count() == 0 && i > 0 {
+            break;
+        }
+        let first = if i == 0 { 0 } else { SETTLED };
+        let file = own.join(format!("still-{i}"));
+        shots.extend(shoot(
+            root,
+            &graph,
+            from,
+            first..SETTLED + 1,
+            1,
+            file,
+            stop,
+        )?);
+    }
+    let much = |file: &PathBuf| fs::metadata(file).map_or(0, |file| file.len());
+    let fullest = shots.iter().max_by_key(|file| much(file));
+    let (last, fullest) = (&shots[SETTLED as usize], fullest.ok_or(BARE)?);
+    let last = Some(last).filter(|last| 2 * much(last) >= much(fullest));
+    Ok(last.unwrap_or(fullest).clone())
 }
 
 fn still_of(file: &Path, own: &Path) -> Result<Still, Failure> {
@@ -310,7 +347,6 @@ fn scene(
         mut graph,
         from,
         at,
-        still: taken,
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
@@ -374,8 +410,15 @@ fn scene(
     let (recorded, more) = record(&mut engine, &graph, folder)?;
     notes.extend(more);
     let own = tempfile::tempdir_in(folder)?.keep();
-    let shot = |()| shoot(&root, &graph, &from, at, own.join("still.png"), stop);
-    let still = taken.map_or_else(|| shot(()), Ok);
+    let still = match at {
+        None => finished(&root, &graph, &from, &own, stop),
+        Some(at) => {
+            let frame = (at * f64::from(FPS)).round() as u32;
+            let frames = frame..frame.saturating_add(1);
+            let shot = shoot(&root, &graph, &from, frames, FPS, own.join("still"), stop);
+            shot.map(|mut files| files.remove(0))
+        }
+    };
     let still = still.and_then(|file| still_of(&file, &own));
     let still = still.inspect_err(|error| {
         notes.push(Trouble {
@@ -568,7 +611,7 @@ pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
     lines
 }
 
-fn subject(word: &str, at: f64) -> Result<Subject, Failure> {
+fn subject(word: &str, at: Option<f64>) -> Result<Subject, Failure> {
     let (path, asked) = match word.rsplit_once('#') {
         Some((path, asked)) if !Path::new(word).exists() => (path, Some(asked)),
         _ => (word, None),
@@ -606,14 +649,13 @@ fn subject(word: &str, at: f64) -> Result<Subject, Failure> {
         graph,
         from,
         at,
-        still: None,
     })
 }
 
 #[derive(Default)]
 struct Wish {
     settings: Vec<Setting>,
-    at: f64,
+    at: Option<f64>,
 }
 
 fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result<(), Failure> {
@@ -680,8 +722,7 @@ fn serve() {
             root: job.root,
             graph: job.graph,
             from: Some(job.from),
-            at: job.at,
-            still: job.still,
+            at: None,
         };
         make(vec![subject], &job.to, &stop)
     });
@@ -703,7 +744,7 @@ fn run(mut words: impl Iterator<Item = String>) -> Result<(), Failure> {
         match &*word {
             "--force" => force = true,
             "--set" => wish.settings.push(value()?.parse()?),
-            "--at" => wish.at = value()?.parse()?,
+            "--at" => wish.at = Some(value()?.parse()?),
             _ if word.starts_with("--") => return Err(USAGE.into()),
             _ => places.push(word),
         }
@@ -736,9 +777,11 @@ mod tests {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join("Dot");
         fs::create_dir_all(project.join("nodes")).unwrap();
-        let dot = "export default { name: 'Dot', outputs: { image: texture(1, 1) }, execute() {
-            return { image: createTexture({ width: 1, height: 1 }, new Uint8Array(4)) }; } }";
-        fs::write(project.join("nodes/dot.js"), dot).unwrap();
+        let dot = "interface Size { width: number; height: number }
+            const size: Size = { width: 1, height: 1 };
+            export default { name: 'Dot', outputs: { image: texture(size) }, execute() {
+            return { image: createTexture(size, new Uint8Array(4)) }; } }";
+        fs::write(project.join("nodes/dot.ts"), dot).unwrap();
         fs::write(
             project.join("nodes/broken.js"),
             "export default { outputs: 5 ",

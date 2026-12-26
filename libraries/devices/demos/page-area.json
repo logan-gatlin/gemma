@@ -1,0 +1,11 @@
+{
+  "show": {
+    "node": "@area",
+    "inputs": {
+      "scene": {"node": "@place", "port": "size"},
+      "position": {"node": "@place", "port": "position"},
+      "window": {"node": "@place", "port": "window"}
+    }
+  },
+  "parts": {"place": {"node": "page-area", "config": {"size": [900, 520], "position": [120, -50], "window": [1440, 840]}}}
+}

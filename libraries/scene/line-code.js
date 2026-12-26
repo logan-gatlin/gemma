@@ -195,7 +195,7 @@ fn gemmaTube(l: GemmaLine, whole: bool) -> GemmaForm {
   form.color = mix(l.first, l.last, real);
   form.uv = vec2f(mix(l.span.x, l.span.y, real), 0.5 + 0.5 * across);
   form.thing = l.thing;
-  form.at = l.at.xy;
+  form.at = l.at.xy + gemmaView.corner;
   return form;
 }
 `;

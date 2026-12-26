@@ -845,7 +845,7 @@ pub(in crate::editor) mod tests {
     #[test]
     fn a_project_takes_its_own_copy_of_a_node_from_the_library() {
         let mut desk = Desk::new();
-        let own = desk.shelf.join("Nodes/dial.js");
+        let own = desk.shelf.join("Nodes/dial.ts");
         let copy = desk.catalog.sources.path("dial");
         put(&own, &dial(1));
         desk.reload();
@@ -876,7 +876,7 @@ pub(in crate::editor) mod tests {
     #[test]
     fn a_node_from_the_library_takes_over_from_its_missing_file() {
         let mut desk = Desk::new();
-        let own = desk.shelf.join("Nodes/dial.js");
+        let own = desk.shelf.join("Nodes/dial.ts");
         let text = r#"{"graph":{"nodes":[
             {"id":"a", "kind":"dial", "config":{"value":5}}]}}"#;
         let open = |desk: &mut Desk| {
@@ -923,7 +923,7 @@ pub(in crate::editor) mod tests {
         let mut other = own();
         other.source = dial(2).into();
         other.keep(&desk.shelf).unwrap();
-        let kept = desk.shelf.join("Nodes/dial.js");
+        let kept = desk.shelf.join("Nodes/dial.ts");
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(1));
         let replaced = other.put(&desk.shelf).unwrap().unwrap();
         assert_eq!(fs::read_to_string(&kept).unwrap(), dial(2));

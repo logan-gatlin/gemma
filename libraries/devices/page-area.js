@@ -1,8 +1,8 @@
 import { clamp, gp, instruments, output, ui, vector } from "@gemma/core";
 
-const { amber, dim, low, mint } = instruments, width = 236, height = 148, edge = 12, most = 8192;
+const { amber, low, mint } = instruments, width = 236, height = 164, edge = 12, bar = 18, most = 8192, center = [width / 2, (height + bar) / 2];
 const sides = key => ui.ports(ui.row(["Width", "Height"].map((label, i) => ui.number(key, { path: [i], label, min: 1, max: most, step: 1 })), { gap: "joined" }), { output: key });
-const scaleOf = ({ window: [wide, high] }) => Math.min((width - 2 * edge) / wide, (height - 2 * edge) / high);
+const scaleOf = ({ window: [wide, high] }) => Math.min((width - 2 * edge) / wide, (height - bar - 2 * edge) / high);
 
 export default {
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
@@ -34,16 +34,25 @@ export default {
     },
   },
   display({ config, outputs }) {
-    const { size, position, window } = { ...config, ...outputs.size && outputs }, scale = scaleOf({ window }), [w, h] = window.map(n => n * scale), [x, y] = [width / 2 + position[0] * scale, height / 2 - position[1] * scale];
-    const spans = [[x, size[0], width], [y, size[1], height]].map(([at, long, room]) => [at - long * scale / 2, at + long * scale / 2].map(n => clamp(n, 4, room - 4)));
+    const { size, position, window } = { ...config, ...outputs.size && outputs }, scale = scaleOf({ window }), [w, h] = window.map(n => n * scale), left = center[0] - w / 2, top = center[1] - h / 2;
+    const at = [center[0] + position[0] * scale, center[1] - position[1] * scale], [[from, to], [over, under]] = at.map((n, i) => [-1, 1].map(side => clamp(n + side * size[i] * scale / 2, 4, [width, height][i] - 4)));
     const face = instruments.face(width, height, p => {
+      const [x, y] = at.map((n, i) => clamp(n, 8, [width, height][i] - 8)), slim = w < 90, side = to - x > 62 ? [x + 8, "start"] : width - to > 72 ? [to + 12, "start"] : [x - 8, "end"];
       p.well(0, 0, width, height);
-      p.draw.rect((width - w) / 2, (height - h) / 2, w, h, { radius: 3, fill: "#2c4345", stroke: dim });
-      p.draw.rect(spans[0][0], spans[1][0], spans[0][1] - spans[0][0], spans[1][1] - spans[1][0], { radius: 2, fill: mint + "30", stroke: mint, strokeWidth: 1.5 });
-      p.text(position.map(Math.round).join(", "), clamp((spans[0][0] + spans[0][1]) / 2, 44, width - 44), clamp((spans[1][0] + spans[1][1]) / 2 + 5, 20, height - 10), low, 12);
-      p.bead(spans[0][1], spans[1][1], 6, false, amber);
+      p.draw.rect(left, top, w, h, { fill: "#2c4345" });
+      p.draw.rect(from, over, to - from, under - over, { radius: 2, fill: mint + "30", stroke: mint, strokeWidth: 1.5 });
+      p.line(center[0], center[1] - 9, center[0], center[1] + 9, low, 1.5);
+      p.line(center[0] - 9, center[1], center[0] + 9, center[1], low, 1.5);
+      p.draw.rect(left, top - bar, w, h + bar, { radius: 4, stroke: low });
+      p.draw.rect(left, top - bar, w, bar, { radius: 4, fill: "#45595b" });
+      for (const i of [0, 1, 2]) p.draw.circle(left + 9 + 8 * i, top - bar / 2, 2.4, { fill: low });
+      p.text("Window", slim ? left - 8 : left + 32, top - bar / 2 + 4, low, 12, slim ? "end" : "start");
+      p.text("Scene", from + 7, Math.max(over, top) + 15, mint, 12, "start", to - from - 10);
+      p.draw.circle(x, y, 3.5, { fill: mint });
+      p.text(position.map(Math.round).join(", "), side[0], Math.min(y + 17, height - 8), mint, 12, side[1]);
+      p.bead(to, under, 6, false, amber);
     });
-    const [[from, to], [over, under]] = spans, parts = [
+    const parts = [
       face, gp.div().absolute().left(from).top(over).size(to - from, under - over).cursor("grab").onDrag(ui.action("move")),
       instruments.grip([to, under], "stretch").cursor("ResizeUpLeftDownRight"),
     ];

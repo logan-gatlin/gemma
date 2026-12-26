@@ -1,8 +1,9 @@
+import { warm, webgpu } from "./gpu.js";
 import { hash } from "./shims.js";
 import { worlds } from "./world.js";
 
 const files = new Map(), loads = new Map(), scenes = new Map(), longest = 1 / 15, patience = 12, away = 3000, often = 1000, [FAR, NEAR, SEEN] = [0, 1, 2];
-const wall = performance.now.bind(performance), open = worlds(path => files.get(path) ?? null, decode), own = location.pathname.split("/").at(-1);
+const wall = performance.now.bind(performance), open = worlds(path => files.get(path) ?? null, decode, webgpu), own = location.pathname.split("/").at(-1);
 const spread = async bytes => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 let looping = false;
 
@@ -30,8 +31,9 @@ class Scene {
   }
 
   async open(url) {
-    const { engine, nodes: kinds, assets, folders, recorded, ...plan } = structuredClone(await load(url, "json")), inside = new Map(Object.entries(folders)), at = file => new URL(file, url).href, get = file => load(at(file), "arrayBuffer");
+    const { engine, nodes: kinds, assets, folders, recorded, shaders, ...plan } = structuredClone(await load(url, "json")), inside = new Map(Object.entries(folders)), at = file => new URL(file, url).href, get = file => load(at(file), "arrayBuffer");
     if (engine !== own) throw "This scene and gemma.js come from different versions of Gemma, so this scene is a still picture.";
+    warm(shaders);
     const [{ nodes, helpers, woven }] = await Promise.all([
       import(at(kinds)),
       ...Object.entries(assets).map(async ([path, file]) => (path.startsWith("/made/") ? files : inside).set(path, await get(file))),

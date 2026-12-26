@@ -170,8 +170,9 @@ fn renamed(source: &str, old: &str, new: &str) -> Option<String> {
     });
     static ANY: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"\bname\s*[:,(}]").expect("a pattern"));
-    static START: LazyLock<Regex> =
-        LazyLock::new(|| Regex::new(r"\bexport\s+default\s*\{").expect("a pattern"));
+    static START: LazyLock<Regex> = LazyLock::new(|| {
+        Regex::new(r"\bexport\s+default\s*(?:node\s*\(\s*)?\{").expect("a pattern")
+    });
     let name = serde_json::to_string(new).ok()?;
     let start = START.find(source).map_or(0, |found| found.end());
     let mut places = NAME
@@ -210,6 +211,10 @@ mod tests {
         assert_eq!(
             new("export default {};").unwrap(),
             "export default {\n  name: \"My \\\"dial\\\"\",};"
+        );
+        assert_eq!(
+            new("export default node({});").unwrap(),
+            "export default node({\n  name: \"My \\\"dial\\\"\",});"
         );
         assert_eq!(new("export default { name: title() };"), None);
         assert_eq!(new("const node = {}; export default node;"), None);

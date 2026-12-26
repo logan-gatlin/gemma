@@ -22,8 +22,10 @@ fn gemmaDrifted(way: mat3x3f, now: vec3f, copy: u32) -> vec4f {
 }`;
 
 const placing = (least, fine, shifts = false) => `
+override gemmaCurved: bool = false;
+override gemmaBare: bool = false;
 struct GemmaView {
-  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32,
+  matrix: mat4x4f, eye: vec3f, perspective: f32, forward: vec3f, count: f32, size: vec2f, near: f32, far: f32, least: f32, across: f32, corner: vec2f,
 }
 struct GemmaThing {
   x: vec3f, id: f32, y: vec3f, roughness: f32, z: vec3f, metal: f32, origin: vec3f, marks: f32, tint: vec4f, middle: vec3f, reach: vec3f, line: vec3f,
@@ -98,7 +100,7 @@ ${real}
     uv, thing, 0u, select(0u, ${tiny}u, fine), 0.5 * own, copy${shifts ? ", gemmaDrifted(mat3x3f(t.x, t.y, t.z), spot, copy)" : ""});
 }
 fn gemmaIs(p: GemmaPoint, mark: u32) -> bool { return gemmaMarked(gemmaThings[p.thing], mark); }
-fn gemmaBall(p: GemmaPoint) -> bool { return p.radius > 0.0 && !gemmaIs(p, ${marks.art}u); }
+fn gemmaBall(p: GemmaPoint) -> bool { return gemmaCurved && p.radius > 0.0 && !gemmaIs(p, ${marks.art}u); }
 fn gemmaBulge(p: GemmaPoint) -> f32 { return select(0.0, sqrt(max(0.0, 1.0 - dot(p.normal, p.normal))), gemmaBall(p)); }
 fn gemmaDepth(p: GemmaPoint) -> f32 {
   return clamp(dot(p.position, gemmaView.forward) - gemmaBulge(p) * p.radius, gemmaView.near, gemmaView.far);
@@ -216,7 +218,7 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
   let bulge = gemmaBulge(p);
   var form: GemmaForm;
   form.small = select(0.0, 1.0 - smoothstep(2.0, 4.0, 2.0 * p.radius / gemmaPixel(p.position)), ball);
-  if (form.small > 0.0) {
+  if (gemmaCurved && form.small > 0.0) {
     for (var k = 0u; k < 4u; k++) { form.ways[k] = gemmaTurned(vec2f(f32(k & 1u), f32(k >> 1u)) - 0.5) + 0.7071 * toEye; }
   }
   let out = mix(p.normal + bulge * toEye, toEye, form.small);
@@ -229,7 +231,7 @@ fn gemmaFormOf(p: GemmaPoint, front: bool) -> GemmaForm {
   form.flat = dot(p.position, gemmaView.forward);
   form.color = p.color;
   form.uv = p.uv;
-  form.at = p.at.xy;
+  form.at = p.at.xy + gemmaView.corner;
   form.face = p.face;
   form.thing = p.thing;
   return form;
@@ -241,8 +243,9 @@ fn gemmaShade(f: GemmaForm, art: vec4f, stage: u32) -> vec3f {
   ${initialize}
   let t = gemmaThings[f.thing];
   let color = f.color.rgb * art.rgb / max(art.a, 1e-5);
-  var lit = gemmaLit(t, f.position, f.normal, f.toEye, color, f.at, select(stage, ${stages.dots}u, f.small > 0.0));
-  if (f.small > 0.0) {
+  let small = gemmaCurved && f.small > 0.0;
+  var lit = gemmaLit(t, f.position, f.normal, f.toEye, color, f.at, select(stage, ${stages.dots}u, small));
+  if (small) {
     var sum = vec3f(0);
     for (var k = 0u; k < 4u; k++) { sum += gemmaLit(t, f.core + f.radius * f.ways[k], f.ways[k], f.toEye, color, f.at, ${stages.again}u); }
     lit = mix(lit, sum / 4.0, f.small);
@@ -307,7 +310,7 @@ fn gemmaAbove(at: vec4f, slope: vec2f, covered: u32) -> u32 {
 fn gemmaStack(at: vec4f, color: vec4f, seen: u32) {
   let i = atomicAdd(&gemmaHeads[0], 1u);
   if (i >= arrayLength(&gemmaVeils)) { return; }
-  let next = atomicExchange(&gemmaHeads[1u + u32(at.y) * u32(gemmaView.size.x) + u32(at.x)], i + 1u);
+  let next = atomicExchange(&gemmaHeads[1u + u32(at.y) * u32(gemmaView.across) + u32(at.x)], i + 1u);
   gemmaVeils[i] = GemmaVeil(vec2u(pack2x16float(color.rg), pack2x16float(color.ba)), at.z, next | (seen << 28u));
 }
 @fragment fn gemmaLay(p: GemmaPoint, @builtin(front_facing) front: bool, @builtin(sample_mask) covered: u32) {

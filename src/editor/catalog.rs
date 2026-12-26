@@ -13,7 +13,10 @@ use super::{
     },
     surface::Drawing,
 };
-use gemma::{Interface, Metadata, Project, Values, project::moved};
+use gemma::{
+    Interface, Metadata, Project, Values,
+    project::{SCRIPTS, moved},
+};
 use std::{
     collections::BTreeMap,
     path::{Path, PathBuf},
@@ -843,13 +846,18 @@ impl Catalog {
             .join("-")
             .to_lowercase();
         let slug = if slug.is_empty() { "node" } else { &slug };
+        let there = |stem: &str| {
+            let path = self.sources.path(stem);
+            let mut scripts = SCRIPTS.iter();
+            scripts.any(|ending| path.with_extension(ending).exists())
+        };
         let mut stem = format!("{prefix}{slug}");
         let mut suffix = 2;
         while self
             .entries
             .values()
             .any(|t| nodes::id(&t.stem).unwrap_or(&t.stem) == stem)
-            || self.sources.shared.contains_key(&self.sources.path(&stem))
+            || there(&stem)
         {
             stem = format!("{prefix}{slug}-{suffix}");
             suffix += 1;
@@ -1316,7 +1324,8 @@ mod tests {
         let path = catalog.sources.path("color");
         let source = catalog.sources.nodes["color"].replace(r#""Color""#, r#""Paint""#);
         fs::remove_file(&path).unwrap();
-        catalog.reload(&mut doc, paths.read().unwrap()).unwrap();
+        let without = paths.read_again(&catalog.sources).unwrap();
+        catalog.reload(&mut doc, without).unwrap();
         assert!(!catalog.entries["color"].listed);
         let expected = None;
         let dest = Destination::File { path, expected };
@@ -1382,19 +1391,15 @@ mod tests {
         assert_eq!(catalog.sources.nodes["gain-control-2"], source);
         let file = catalog.sources.path("outside");
         fs::write(&file, "export default {}").unwrap();
-        assert!(
-            catalog
-                .apply(
-                    &mut doc,
-                    Destination::New,
-                    "export default { name:'Outside' }".into()
-                )
-                .is_err()
-        );
+        let source = "export default { name:'Outside' }";
+        catalog
+            .apply(&mut doc, Destination::New, source.into())
+            .unwrap();
+        assert_eq!(catalog.sources.nodes["outside-2"], source);
         assert_eq!(fs::read_to_string(file).unwrap(), "export default {}");
         let (doc, catalog) = Catalog::open(paths.read().unwrap()).unwrap();
         assert!(doc.graph.nodes.is_empty());
-        assert_eq!(own(&catalog), 3);
+        assert_eq!(own(&catalog), 4);
     }
 
     #[test]

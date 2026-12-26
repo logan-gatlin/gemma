@@ -4,7 +4,7 @@ import { fileFault } from "@gemma/core";
 import { toSrgb } from "./color-profile.js";
 import { isDeep } from "./deep-png.js";
 
-const megapixels = 100;
+const megapixels = 270, deep = 100;
 
 const reasons = {
   ERR_IMAGE_UNKNOWN_FORMAT: "This is not a picture that Gemma can read, such as a JPEG or PNG",
@@ -70,7 +70,7 @@ async function readLight(kind, bytes) {
   if (!port) open();
   const { fault, data, ...rest } = await new Promise(answer => {
     waiting.set(++serial, answer);
-    port.postMessage({ id: serial, kind, bytes, megapixels });
+    port.postMessage({ id: serial, kind, bytes, megapixels: deep });
   });
   if (fault) throw fault;
   return { width: rest.width, height: rest.height, format: "rgba16f", brightest: rest.brightest, data: new Float16Array(data.buffer) };

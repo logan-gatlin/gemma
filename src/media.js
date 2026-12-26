@@ -85,18 +85,16 @@ export default (api) => {
     }
   }
 
-  const filmable = ({ width, height }) => Math.min(width, height) > 1 && 1.5 * height <= 8192;
-
   function filmed(handle) {
     const data = buffers.get(handle), { width, height } = handle.texture;
-    const film = filmable(handle.texture) && data instanceof Undrawn && data.turned("nv12");
+    const film = data instanceof Undrawn && data.remote?.films && data.turned("nv12");
     return film ? { size: [width & ~1, height & ~1], data: film } : { size: [width, height], data: pictures.read(handle, "rgba8") };
   }
 
   function copy(handle, format, place) {
     const data = buffers.get(handle), { width, height } = handle.texture, plain = format === "nv12" ? "rgba8" : format;
     if (data instanceof Undrawn && !data.samples && data.remote) {
-      const film = plain !== format && filmable(handle.texture), [w, h] = [width, height].map(side => film ? side & ~1 : side);
+      const film = plain !== format && data.remote.films, [w, h] = [width, height].map(side => film ? side & ~1 : side);
       return data.glance(w, h, false, { format: film ? format : plain, place: size => ({ ...place, size }) });
     }
     sharing.write(place, pictures.read(handle, plain));

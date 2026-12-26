@@ -1,3 +1,4 @@
+import { widest } from "./pass.js";
 import { layered } from "./resample.js";
 import { pass } from "./shading.js";
 
@@ -50,7 +51,7 @@ ${Array.from({ length: count }, (_, i) => `  for (var down = i32(ranges[${i}].x)
 }`;
 
 function disc(image, radius, best) {
-  const { width, height } = image.texture, square = radius * radius + 2 * plump * radius, pad = min(radius + 1, 8192 - width), images = [image], ranges = [];
+  const { width, height } = image.texture, square = radius * radius + 2 * plump * radius, pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges = [];
   const wide = down => floor(sqrt(square - down * down)), last = floor(Math.log2(2 * wide(0) + 1));
   for (let i = 1; i <= last; i++) {
     images.push(pass({ size: [width + pad, height], inputs: { image: images.at(-1), pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }, code: reach.replace("BEST", best) }));

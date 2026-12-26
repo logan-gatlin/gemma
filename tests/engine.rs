@@ -2554,7 +2554,8 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
         .register(
             "bad",
             r#"
-        function broken() { throw new RangeError("outside bounds"); }
+        interface Both { a: number; b: string }
+        function broken(): Both { throw new RangeError("outside bounds"); }
         export default {
             outputs: () => ({ a: number(), b: string() }),
             execute: () => broken(),
@@ -2594,7 +2595,7 @@ async fn live_exceptions_publish_null_on_every_port_and_keep_the_original_stack(
     assert!(!frame.flowing.contains(&g.connections[0].from));
     assert_eq!(frame.errors.len(), 1);
     let trace = &frame.errors["bad"];
-    let place = "outside bounds\n    at broken (/node-1.js:2:";
+    let place = "outside bounds\n    at broken (/node-1.ts:3:";
     assert!(trace.starts_with(place), "{trace}");
     assert!(
         frame.displays["bad"]["error"]

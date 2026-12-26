@@ -1,7 +1,7 @@
 import { clamp, instruments, number, output, ui } from "@gemma/core";
 
-const { amber, dim, jack, mint } = instruments;
-const width = 192, height = 4 * jack, left = 14, top = 13, tall = height - 2 * top, wide = 66, right = left + wide + 14, screen = 1080, pages = 5, band = [1, 3], percent = { format: "percentage", digits: 3 };
+const { amber, dim, glass, jack, low, mint } = instruments;
+const width = 236, height = 4 * jack, left = 16, top = 13, tall = height - 2 * top, wide = 76, right = left + wide + 5, tag = 52, screen = 1080, pages = 5, band = [1, 3], percent = { format: "percentage", digits: 3 };
 
 const share = (at, from, to) => to > from ? clamp((at - from) / (to - from)) : 0;
 function scrolled([at, most, window, section, long, scene, high, inset, stuck]) {
@@ -40,7 +40,7 @@ export default {
     move: ({ y }) => ({ page: Math.round(1000 * clamp((y - top - tall / pages / 2) / (tall - tall / pages))) / 1000 }),
   },
   display({ config, outputs }) {
-    const { section, window, page = config.page, position } = outputs, step = tall / pages, [start, long] = band.map(n => n * step), frame = top + page * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
+    const { section, window, page = config.page, position } = outputs, step = tall / pages, middle = left + wide / 2, [start, long] = band.map(n => n * step), frame = top + page * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
     const rows = [["section", section, percent], ["window", window, percent], ["page", page, percent], ["position", position, { unit: "px", digits: 4 }]], line = i => (i + 0.5) * jack;
     const face = instruments.face(width, height, p => {
       p.well(0, 0, width, height);
@@ -48,9 +48,13 @@ export default {
       for (let y = top + 7, i = 0; y < top + tall - 4; y += 7.4, i++)
         if (y < top + start || y > top + start + long) p.line(left + 7, y, left + wide - 7 - 11 * (i % 4 === 3), y, dim, 2);
       p.draw.rect(left, top + start, wide, long, { fill: "#1b3031", stroke: dim });
-      p.draw.rect(left + 5, scene + 4, wide - 10, step - 8, { radius: 2, fill: mint + "38", stroke: mint });
-      p.draw.rect(left - 5, frame, wide + 10, step, { radius: 4, fill: amber + "12", stroke: amber, strokeWidth: 2 });
-      rows.forEach(([, value, look], i) => p.number(value, { x: right, y: line(i), width: width - 12 - right, ...look }));
+      p.text("Section", middle, (scene - top - start > step / 2 ? top + start : top + start + long - step) + step / 2 + 4, low, 12);
+      p.draw.rect(left + 5, scene + 4, wide - 10, step - 8, { radius: 2, fill: "#25514b", stroke: mint });
+      p.text("Scene", middle, scene + step / 2 + 4, mint, 12);
+      p.draw.rect(left - 5, frame, wide + 10, step, { radius: 4, stroke: amber, strokeWidth: 2 });
+      p.draw.rect(right, frame + step / 2 - 9, tag, 18, { radius: 4, fill: amber });
+      p.text("Window", right + tag / 2, frame + step / 2 + 4, glass, 12);
+      rows.forEach(([, value, look], i) => p.number(value, { x: right + tag, y: line(i), width: width - 12 - right - tag, ...look }));
     });
     return [instruments.mount(ui.fixed(width, height, face.cursor("ns-resize").onDrag(ui.action("move"), { follows: true })), {}, Object.fromEntries(rows.map(([port], i) => [port, line(i)])))];
   },

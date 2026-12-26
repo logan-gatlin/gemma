@@ -1,0 +1,7 @@
+{
+  "show": {
+    "node": "@browser",
+    "inputs": {"page": {"node": "@scroll", "port": "page"}, "section": {"node": "@scroll", "port": "section"}}
+  },
+  "parts": {"scroll": {"node": "scroll", "config": {"page": 0.44}}}
+}

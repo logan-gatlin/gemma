@@ -278,7 +278,7 @@ export async function readGltf(bytes, { fetch, picture, average }) {
       const moves = swells && targets || (bones ? bones.joints.some(joint => moving.has(spotOf(joint))) : moving.has(node));
       parts.push({
         name: (name ?? own ?? "Part " + (parts.length + 1)) + (solids.length > 1 ? ", " + (materials[primitive.material]?.name ?? k + 1) : ""),
-        ...stood(still, stance), material,
+        ...await stood(still, stance), material,
         ...(moves && { rig: { ...still.rig, animations: clips.map((clip, i) => ({ ...clip, box: roomOf(still, poses[i]) })) } }),
       });
     }

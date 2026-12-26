@@ -67,11 +67,13 @@ function viewOf({ soft, spread, far, ...settings }, points) {
 }
 
 export const sceneView = (matrix, camera, count, { width, height, least = 0 }, far = camera.far) => Float32Array.of(
-  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, 0, 0, 0);
+  ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, width, 0, 0);
 
 export const drawn = ({ runs }, part) => {
-  const { vertex, columns, width, count, index, instances, spots, each, wires, args } = part;
-  return { vertex, columns: Object.values(columns), wide: width === 4, count, index, instances, spots, each, wires, args, copied: !!(spots || each), runs: runs.get(part) };
+  const { vertex, columns, width, count, index, instances, spots, each, wires, args, bare } = part;
+  return {
+    vertex, constants: { gemmaCurved: Number(!!each), gemmaBare: Number(!!bare) }, columns: Object.values(columns), wide: width === 4, count, index, instances, spots, each, wires, args, copied: !!(spots || each), runs: runs.get(part),
+  };
 };
 
 const castersOf = ({ parts }) => parts.filter(({ bare }) => !bare);

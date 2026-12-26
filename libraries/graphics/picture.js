@@ -7,7 +7,7 @@ import { dash, rings } from "./stroke.js";
 
 const { sqrt } = Math;
 const tolerance = 0.05;
-const maxSide = 16384, maxPixels = 8192 ** 2;
+const maxSide = 32768, maxPixels = 2 ** 29;
 const tones = 1024, last = tones - 1;
 
 function wash(out, o, end, r, g, b, alpha) {

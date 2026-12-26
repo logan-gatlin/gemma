@@ -1,7 +1,8 @@
 const engine = new URL("$engine", import.meta.url), scenes = new Map(), idle = 5000;
 const look = new CSSStyleSheet();
 look.replaceSync(`:host { display: block; position: relative; object-fit: cover; }
-canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; object-fit: inherit; object-position: inherit; }
+canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; }
+slot, canvas, img, ::slotted(img) { object-fit: inherit; object-position: inherit; }
 canvas { position: absolute; inset: 0; }
 canvas:not(.live), canvas.live ~ slot { visibility: hidden; }`);
 const night = matchMedia("(prefers-color-scheme: dark)"), calm = matchMedia("(prefers-reduced-motion: reduce)"), none = "This browser has no WebGPU, so this scene is a still picture.";

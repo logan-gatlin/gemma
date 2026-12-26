@@ -67,7 +67,7 @@ function screen(values, locked, state) {
 export default {
   name: "Envelope", accent: "#7bbcff",
   description: "Rise when Start goes on, stay while it is on, and fall when it goes off",
-  tags: ["adsr", "attack", "decay", "sustain", "release", "gate", "note", "fade in", "fade out", "synth", "trigger", "shape", "volume"],
+  tags: ["trigger", "play once", "animate in", "transition", "start", "adsr", "attack", "decay", "sustain", "release", "gate", "note", "fade in", "fade out", "synth", "shape", "volume"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 15 5.4 3l3 5.4h4L16.2 15"/>
   </svg>`,

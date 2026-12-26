@@ -192,8 +192,10 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
       var around = color * gemmaBounced(open, color);
       if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, open); }
       sum += lamp.color * lamp.power * around;
-      if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, 1.0); } else { around = color; }
-      gemmaFull += lamp.color * lamp.power * around;
+      if (gemmaBare) {
+        if (lamp.ambient > 1.0) { around = gemmaSurrounded(t, normal, toEye, color, 1.0); } else { around = color; }
+        gemmaFull += lamp.color * lamp.power * around;
+      }
       continue;
     }
     var toward = lamp.toward;
@@ -218,7 +220,7 @@ fn gemmaLit(t: GemmaThing, position: vec3f, normal: vec3f, toEye: vec3f, color: 
     if (!faces) { continue; }
     let own = lamp.color * power * gemmaSheen(t, normal, toward, toEye, color, soft);
     sum += open * own;
-    gemmaFull += own;
+    if (gemmaBare) { gemmaFull += own; }
   }
   return sum;
 }`;

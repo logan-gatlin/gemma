@@ -2,9 +2,10 @@ import { createTexture, light } from "@gemma/core";
 import { corner } from "./corner.js";
 
 const { card, columnOf, lateMesh } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
-const [DONE, LOST, KIND, HELD, WAITS, ROOM] = [0, 1, 2, 3, 4, 5];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
-const signals = new Int32Array(new SharedArrayBuffer(24)), note = new Uint8Array(new SharedArrayBuffer(4096));
+export const most = 32768;
+const signals = new Int32Array(new SharedArrayBuffer(28)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
 export { columnOf, lateMesh };
@@ -78,6 +79,15 @@ function start() {
     Atomics.store(signals, KIND, -1);
   }
 }
+
+function opened(signal) {
+  start();
+  try {
+    if (!Atomics.load(signals, KIND)) card.wait(signals, KIND, 0);
+  } catch {}
+  return Atomics.load(signals, signal);
+}
+export const widest = () => opened(SIDE) || most;
 
 function resync() {
   const count = Atomics.load(signals, LOST);
@@ -212,14 +222,28 @@ function plan(picture) {
   return { id, jobs, uploads, uses, over, fresh };
 }
 
-function commit({ jobs, uploads, uses, over, fresh }) {
+function lighten({ id, jobs, uploads, uses }) {
+  const seen = new Set([id]), gone = new Set(), own = new Set([...uploads, ...jobs.flatMap(({ targets }) => targets)].map(({ id }) => id));
+  for (const job of jobs.toReversed()) {
+    const last = new Set([...job.targets.map(({ id }) => id), ...job.inputs, ...job.needs]).difference(seen);
+    job.drop = [...last].filter(id => own.has(id) && again(uses.get(id).picture));
+    last.forEach(id => seen.add(id));
+    job.drop.forEach(id => gone.add(id));
+  }
+  return gone;
+}
+
+function commit(work) {
+  const { jobs, uploads, uses, over, fresh } = work;
   for (const id of over) {
     used -= held.get(id).size;
     held.delete(id);
   }
   const limit = capacity() - fresh;
   if (used > limit) clear(limit, uses);
+  const gone = used > limit && used + fresh > (opened(ROOM) * MB / 2 || budget.card) ? lighten(work) : null;
   for (const [id, item] of uses) {
+    if (gone?.has(id)) continue;
     if (!held.delete(id)) used += item.size;
     held.set(id, item);
   }
@@ -278,6 +302,10 @@ class Picture {
   get sources() {
     const { images = [], tables = [] } = this.recipe ?? {};
     return [...images.flatMap(image => [image, pictures.get(image)?.recipe?.past]).filter(Boolean), ...tables.filter(data => !data.brief)];
+  }
+  get films() {
+    const { width, height } = this.shape;
+    return Math.min(width, height) > 1 && 1.5 * height <= widest();
   }
   ask(work, view, bytes, to) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
@@ -466,8 +494,8 @@ function recipeOf(job, images, tables, targets) {
 }
 
 function outputs(width, height, job, images, tables, formats, previews = {}) {
-  if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= 8192))
-    throw `A picture can have 1 to 8192 pixels a side, not ${width} × ${height}`;
+  const limit = Atomics.load(signals, SIDE) || most;
+  if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= limit)) throw `A picture can have 1 to ${limit} pixels a side, not ${width} × ${height}`;
   const targets = Object.entries(formats).map(([name, format]) => {
     if (!["rgba16f", "r32f", "rg32f", "depth32f"].includes(format)) throw TypeError("Unexpected target format " + format);
     return { id: ++serial, name, format };
@@ -542,6 +570,12 @@ export function shaderOf({ code, settings, initialize, also = {}, net, format = 
 export function passes({ width, height, images, blocks = [], lists, corners = 3, ...options }) {
   const { also = {}, format = "rgba16f" } = options, formats = Object.entries(also).map(([name, { format }]) => [name, format]);
   return outputs(width, height, { ...shaderOf(options), corners, blocks, buffers: lists }, images.slice(), [], { image: format, ...Object.fromEntries(formats) });
+}
+
+export async function awaited(column) {
+  if (!column.desk || column.isRead) return;
+  flush();
+  await Atomics.waitAsync(column.slot.cells, 0, 0).value;
 }
 
 export async function check(code, text, hint) {

@@ -8,6 +8,8 @@ const [own, others] = [true, false].map(inside => taps.filter(({ x, y }) => (x =
 
 export const smoothing = `${corner}@group(0) @binding(0) var drawn: texture_multisampled_2d<f32>;
 @group(0) @binding(1) var depths: texture_depth_multisampled_2d;
+@group(0) @binding(2) var<uniform> part: Part;
+struct Part { corner: vec2i, last: vec2i }
 struct Sum { light: vec3f, weight: f32, cover: f32 }
 struct Face { color: vec4f, depth: f32, slope: vec2f, slack: f32, level: bool }
 fn add(sum: ptr<function, Sum>, color: vec4f, near: f32) {
@@ -17,7 +19,7 @@ fn add(sum: ptr<function, Sum>, color: vec4f, near: f32) {
   (*sum).weight += share;
   (*sum).cover += near * color.a;
 }
-fn spot(at: vec2i) -> vec2i { return clamp(at, vec2i(0), vec2i(textureDimensions(drawn)) - 1); }
+fn spot(at: vec2i) -> vec2i { return clamp(at, vec2i(0), part.last); }
 fn look(face: Face, at: vec2i, step: vec2i, k: i32, away: vec2f) -> vec4f {
   let there = textureLoad(depths, spot(at + step), k);
   if (abs(there - face.depth - dot(face.slope, away)) <= face.slack) { return face.color; }
@@ -28,7 +30,7 @@ fn look(face: Face, at: vec2i, step: vec2i, k: i32, away: vec2f) -> vec4f {
   return textureLoad(drawn, spot(at + step), k);
 }
 @fragment fn soften(@builtin(position) at: vec4f) -> @location(0) vec4f {
-  let p = vec2i(at.xy);
+  let p = vec2i(at.xy) - part.corner;
 ${spots.map((_, k) => `  let c${k} = textureLoad(drawn, p, ${k});
   let d${k} = textureLoad(depths, p, ${k});`).join("\n")}
   let turn = vec2f(d1 - d2, d3 - d0);

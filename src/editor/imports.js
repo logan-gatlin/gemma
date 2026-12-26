@@ -3,11 +3,11 @@ import { dirname, extname, join, relative, isAbsolute } from "node:path";
 
 const { entries, recursive, libraries } = await Bun.stdin.json();
 const scanners = new Map();
-function scanner(file) {
+function scanned(file, text) {
   const extension = extname(file);
   const loader = extension === ".tsx" ? "tsx" : /ts$/.test(extension) ? "ts" : "jsx";
   if (!scanners.has(loader)) scanners.set(loader, new Bun.Transpiler({ loader }));
-  return scanners.get(loader);
+  return scanners.get(loader).scanImports(loader === "jsx" ? text : text.replace(/\b(?:(import)\s+type(?!\s+from\s*["'])|(export)\s+type(?=\s*[*{]))\b/g, "$1$2"));
 }
 
 const result = [];
@@ -18,7 +18,7 @@ for (const [entry, source, root] of entries) {
     const [file, text] = pending.pop();
     if (visited.has(file)) continue;
     visited.add(file);
-    const imports = scanner(file).scanImports(text ?? await Bun.file(file).text());
+    const imports = scanned(file, text ?? await Bun.file(file).text());
     for (const specifier of new Set(imports.map(i => i.path))) {
       let path;
       const builtin = isBuiltin(specifier) || specifier.startsWith("bun:");
