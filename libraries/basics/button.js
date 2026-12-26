@@ -27,7 +27,7 @@ export default {
   </svg>`,
   accent: "#82bfff",
   name: "Button", description: "True while the button is pressed",
-  tags: ["gate", "trigger", "manual"],
+  tags: ["gate", "trigger", "manual", "press", "click", "push"],
   config: { pressed: false },
   outputs: { pressed: output(boolean(), "On while the button is held down.") },
   execute: ({ config }) => ({ pressed: config.pressed }),

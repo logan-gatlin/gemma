@@ -20,7 +20,7 @@ export default {
   </svg>`,
   accent: "#61e3c2",
   name: "Previous", description: "The value from before the last change",
-  tags: ["last", "before", "earlier", "old", "past", "history", "delta", "memory", "change", "difference"],
+  tags: ["last", "before", "earlier", "old", "past", "history", "delta", "memory", "change", "difference", "moment ago"],
   remembers: true,
   inputs: { value: input(any(), null, "The value to watch.") },
   outputs: ({ shapes }) => ({ previous: output(shapes.value, "What the value was before its last change.") }),

@@ -7,7 +7,7 @@ export default {
   </svg>`,
   accent: "#61e3c2",
   name: "Transmitter", description: "Send a value on a channel, to every receiver tuned to it",
-  tags: ["wireless", "send", "radio", "broadcast", "channel", "global", "variable", "share", "remote", "named"],
+  tags: ["wireless", "send", "radio", "broadcast", "channel", "global", "variable", "share", "remote", "named", "cable", "wire", "reroute", "tunnel"],
   channel: "transmits",
   inputs: { value: input(any(), null, "The value to send.") },
   outputs: {},

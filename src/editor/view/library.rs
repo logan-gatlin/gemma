@@ -3,6 +3,7 @@ mod films;
 mod flight;
 mod packages;
 mod plan;
+mod search;
 mod sheet;
 mod stock;
 
@@ -29,7 +30,7 @@ use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
 pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, sync::Arc};
-use stock::{Item, Rack, Row, Shelf, Sign, Wish};
+use stock::{Found, Item, Rack, Row, Shelf, Sign, Wish};
 pub(super) use stock::{OWN, Ware, shelved};
 use wall::{Escape, Scroll, Way};
 
@@ -494,8 +495,8 @@ impl Editor {
             Some(want) => Wish::Seat(want),
             None => Wish::Any,
         };
-        let mut shelves = stock::stock(library, labels, &rack, wish, &order.query);
-        let lost = !order.blank() && shelves.is_empty();
+        let Found { mut shelves, sure } = stock::stock(library, labels, &rack, wish, &order.query);
+        let lost = !sure;
         let more = |name: String, items: Vec<Item>| Shelf {
             sign: None,
             rows: vec![Row {
@@ -506,19 +507,19 @@ impl Editor {
         let columns = order.space.wall_grid().columns;
         let mut misfits = false;
         if lost {
-            let elsewhere = stock::stock(library, labels, &rack, Wish::Any, &order.query);
-            let rows = elsewhere.into_iter().flat_map(|shelf| shelf.rows);
-            let others: Vec<_> = rows.flat_map(|row| row.items).take(2 * columns).collect();
-            misfits = !others.is_empty();
-            if misfits {
-                shelves.push(more("Without this cable".into(), others));
+            let any = || stock::stock(library, labels, &rack, Wish::Any, &order.query);
+            let others = order.want.is_some().then(any).filter(|found| found.sure);
+            misfits = others.is_some();
+            let near = others.map_or(shelves, |found| found.shelves);
+            let near = near.into_iter().flat_map(|shelf| shelf.rows);
+            let near: Vec<_> = near.flat_map(|row| row.items).take(2 * columns).collect();
+            let name = if misfits {
+                "Without this cable"
             } else {
-                let mut near = stock::near(library, wish, &order.query);
-                near.truncate(2 * columns);
-                if !near.is_empty() {
-                    shelves.push(more("Closest".into(), near));
-                }
-            }
+                "Closest"
+            };
+            shelves = vec![more(name.into(), near)];
+            shelves.retain(|shelf| !shelf.rows[0].items.is_empty());
         } else if !order.blank() {
             let hits = || shelves.iter().flat_map(|shelf| &shelf.rows);
             let hits = || hits().flat_map(|row| &row.items);
@@ -536,8 +537,8 @@ impl Editor {
             }
         }
         if stale || self.showroom.signs.is_empty() {
-            let blank = stock::stock(library, labels, &rack, Wish::Any, "").into_iter();
-            self.showroom.signs = blank.filter_map(|shelf| shelf.sign).collect();
+            let blank = stock::stock(library, labels, &rack, Wish::Any, "").shelves;
+            self.showroom.signs = blank.into_iter().filter_map(|shelf| shelf.sign).collect();
         }
         let kinds = self.kinds();
         let tile = |key: &String| kinds.tile(key).to_owned();

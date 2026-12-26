@@ -302,9 +302,9 @@ mod tests {
             pull(worker, "n", name, begin, dx);
         };
         worker.receive(events.next().await.unwrap()).unwrap();
-        while !worker.settled() {
+        while !worker.drawn() {
             worker.request(ids.to_vec(), None);
-            if !worker.settled() {
+            if !worker.drawn() {
                 worker.receive(events.next().await.unwrap()).unwrap();
             }
         }
@@ -315,7 +315,7 @@ mod tests {
         drag(&mut worker, "turn", true, 0.);
         assert!(worker.lead.node.is_none());
         worker.lag = Duration::from_secs(1);
-        while !worker.settled() {
+        while !worker.drawn() {
             worker.receive(events.next().await.unwrap()).unwrap();
             worker.request(ids.to_vec(), None);
         }
@@ -342,7 +342,7 @@ mod tests {
         pull(&mut worker, "other", "turn", true, 0.);
         assert_eq!(worker.lead.node.as_deref(), Some("other"));
         let mut late = late.into_iter();
-        while !worker.settled() {
+        while !worker.drawn() {
             let reply = match late.next() {
                 Some(reply) => reply,
                 None => events.next().await.unwrap(),
@@ -358,7 +358,7 @@ mod tests {
         worker.lag = Duration::from_secs(1);
         drag(&mut worker, "open", true, 0.);
         assert!(worker.lead.node.is_some());
-        while !worker.settled() || worker.lead.in_flight.is_some() {
+        while !worker.drawn() || worker.lead.in_flight.is_some() {
             worker.receive(events.next().await.unwrap()).unwrap();
             worker.request(ids.to_vec(), None);
         }

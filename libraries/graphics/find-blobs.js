@@ -109,7 +109,7 @@ const face = { width: 266, height: 154 }, rim = 5;
 export default {
   name: "Find Blobs",
   description: "Find the bright areas of a picture and follow each one under its own number",
-  tags: ["track", "blob track", "blob tracking", "people counting", "count", "contour", "detect", "centroid", "camera", "tracking", "interactive", "areas", "spots"],
+  tags: ["track", "blob track", "blob tracking", "people counting", "count", "contour", "detect", "centroid", "camera", "tracking", "interactive", "areas", "spots", "object detection", "people"],
   accent: "#ffd166",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="6" cy="6.5" r="4.2"/><circle cx="6" cy="6.5" r="1.7" fill="currentColor" stroke="none"/><circle cx="13" cy="13" r="2.9"/><circle cx="13" cy="13" r="1.1" fill="currentColor" stroke="none"/>

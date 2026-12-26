@@ -242,7 +242,7 @@ fn dial(scale: f32, draw: impl Fn(Pos, f32, &mut Pen) + 'static) -> Div {
         .child(dial.size_full())
 }
 
-pub(super) fn ring(share: f32, scale: f32) -> Div {
+pub(super) fn ring(share: f32, waits: bool, scale: f32) -> Div {
     dial(scale, move |middle, scale, pen| {
         let steps = (share * 60.).ceil() as usize;
         let edge = |radius: f32| {
@@ -253,7 +253,10 @@ pub(super) fn ring(share: f32, scale: f32) -> Div {
             (0..=steps).map(at).collect()
         };
         if steps > 0 {
-            pen.ribbon([edge(7.8), edge(5.2)], rgb(AMBER));
+            pen.ribbon(
+                [edge(7.8), edge(5.2)],
+                rgb(if waits { IDLE } else { AMBER }),
+            );
         }
         let half = 2.2 * scale;
         let corner = middle - pos(half, half);

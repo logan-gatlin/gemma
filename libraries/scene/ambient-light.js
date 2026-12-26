@@ -19,7 +19,7 @@ function surroundings(picture) {
 export default {
   name: "Ambient Light",
   description: "Light a scene from all around, evenly or with a picture",
-  tags: ["light", "3d", "lighting", "fill light", "sky", "base light", "hdri", "environment map", "reflection", "surroundings"],
+  tags: ["light", "3d", "lighting", "fill light", "sky", "base light", "hdri", "environment map", "reflection", "surroundings", "shadows", "brighten"],
   accent: "#ffcc77",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="9" cy="9" r="3.2" fill="currentColor"/><path d="M13 3.6a6.8 6.8 0 0 1 0 10.8M5 14.4A6.8 6.8 0 0 1 5 3.6"/>

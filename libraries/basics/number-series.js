@@ -62,7 +62,7 @@ function ruler(from, to, count, { locked, keep, fault }) {
 export default {
   name: "Number Series", accent: "#8fc7ff",
   description: "Evenly spaced numbers from one end to the other, both ends included",
-  tags: ["linspace", "sequence", "steps", "count up", "counting", "index", "indices", "arange", "for loop", "1 2 3", "array", "list", "iterate"],
+  tags: ["linspace", "sequence", "steps", "count up", "counting", "index", "indices", "arange", "for loop", "1 2 3", "array", "list", "iterate", "range"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M2.5 13.5h13M2.5 13.5v-3M6.8 13.5v-5M11.2 13.5v-7M15.5 13.5v-9"/>
   </svg>`,

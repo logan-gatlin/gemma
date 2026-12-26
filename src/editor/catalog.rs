@@ -8,7 +8,7 @@ use super::{
     document::{Document, NODE_GONE},
     sources::{Sources, path_of, split},
     stash::{
-        Note, Saved,
+        Note,
         nodes::{self, Own},
     },
     surface::Drawing,
@@ -263,163 +263,6 @@ impl NodeKind {
 
     fn resolve(live: &mut gemma::LiveGraph, kind: &str, source: &str) -> Result<Self, String> {
         Page::ask(live, kind)?.node(source)
-    }
-}
-
-pub(super) type SearchRank = ([bool; 9], (bool, usize), usize, bool);
-
-pub(super) struct Search {
-    words: Vec<String>,
-    joined: String,
-    phrase: String,
-}
-
-fn search_key(text: &str, joined: bool) -> String {
-    let key: String = text
-        .chars()
-        .filter(|c| !matches!(c, '-' | '_') && !(joined && c.is_whitespace()))
-        .flat_map(char::to_lowercase)
-        .collect();
-    if key.trim().is_empty() {
-        text.to_lowercase()
-    } else {
-        key
-    }
-}
-
-fn begins(text: &str, word: &str) -> bool {
-    let mut last = ' ';
-    text.char_indices().any(|(at, c)| {
-        let first = !last.is_alphanumeric() || last.is_lowercase() && c.is_uppercase();
-        last = c;
-        first && search_key(&text[at..], true).starts_with(word)
-    })
-}
-
-fn holds(text: &str, word: &str) -> bool {
-    search_key(text, true).contains(word)
-}
-
-impl Search {
-    pub fn new(text: &str) -> Self {
-        let text = text.trim();
-        let words: Vec<_> = text.split_whitespace().collect();
-        let blank = |word: &&&str| word.trim_matches(['-', '_']).is_empty();
-        let some = !words.iter().all(|word| blank(&word));
-        let words = words.iter().filter(|word| !(some && blank(word)));
-        Self {
-            words: words.map(|word| search_key(word, true)).collect(),
-            joined: search_key(text, true),
-            phrase: search_key(text, false),
-        }
-    }
-
-    pub fn blank(&self) -> bool {
-        self.words.is_empty()
-    }
-
-    pub fn names(&self, name: &str) -> bool {
-        search_key(name, true) == self.joined
-    }
-
-    pub fn opens(&self, name: &str) -> bool {
-        let rest = search_key(name, false);
-        let rest = rest.strip_prefix(&self.phrase);
-        rest.is_some_and(|rest| rest.starts_with(' '))
-    }
-
-    pub fn rank_saved(&self, saved: &Saved, node: &str, by_node: bool) -> Option<SearchRank> {
-        let name = search_key(&saved.name, true);
-        let inside = self.inside(|word, has| {
-            let mut fields = [&*saved.name, &saved.about].into_iter();
-            let mut tags = saved.tags.iter();
-            let own = fields.any(|text| has(text, word)) || tags.any(|tag| has(tag, word));
-            (own || has(node, word)).then_some(own)
-        });
-        let inside = inside.filter(|(_, own)| by_node || *own);
-        inside.map(|(inside, _)| {
-            let (tagged, missing) = (self.tagged(&saved.tags), self.missing(&name));
-            let named = [
-                false,
-                inside,
-                name != self.joined,
-                true,
-                true,
-                tagged != (false, 0),
-                missing > 0,
-                !name.starts_with(&self.joined),
-                !name.contains(&self.joined),
-            ];
-            (named, tagged, missing, true)
-        })
-    }
-
-    fn missing(&self, name: &str) -> usize {
-        let words = self.words.iter();
-        words.filter(|word| !name.contains(&***word)).count()
-    }
-
-    fn tagged(&self, tags: &[String]) -> (bool, usize) {
-        let keys = || tags.iter().map(|tag| search_key(tag, true));
-        let whole = keys().position(|tag| tag == self.joined);
-        let start = || keys().position(|tag| tag.starts_with(&self.joined));
-        let place = whole.or_else(start).unwrap_or(usize::MAX);
-        (whole.is_none(), place)
-    }
-
-    fn inside(
-        &self,
-        hit: impl Fn(&str, fn(&str, &str) -> bool) -> Option<bool>,
-    ) -> Option<(bool, bool)> {
-        [begins, holds]
-            .into_iter()
-            .enumerate()
-            .find_map(|(at, has)| {
-                let mut hits = self.words.iter().map(|word| hit(word, has));
-                let own = hits.try_fold(false, |own, hit| Some(own | hit?));
-                own.map(|own| (at > 0, own))
-            })
-    }
-
-    pub fn rank(&self, kind: &NodeKind, shelf: &str) -> Option<SearchRank> {
-        if self.words.is_empty() {
-            return Some(SearchRank::default());
-        }
-        let meta = &kind.metadata;
-        let name = search_key(&meta.name, true);
-        let origin = search_key(&kind.stem, true);
-        let found = |word: &str, has: fn(&str, &str) -> bool| {
-            let fields = [&*meta.name, &kind.stem, shelf, &meta.description];
-            let mut fields = fields.into_iter().chain(meta.tags.iter().map(|tag| &**tag));
-            fields.any(|field| has(field, word))
-        };
-        let inside = self.inside(|word, has| found(word, has).then_some(true));
-        let ports = || {
-            let mut words = self.words.iter();
-            words.all(|word| found(word, begins) || kind.interface.tells(|text| begins(text, word)))
-        };
-        let (far, inside) = match inside {
-            Some((inside, _)) => (false, inside),
-            None if ports() => (true, true),
-            None => return None,
-        };
-        let shelf = search_key(shelf, true);
-        let description = search_key(&meta.description, false);
-        let (package, id) = split(&origin);
-        let (tagged, missing) = (self.tagged(&meta.tags), self.missing(&name));
-        let named = [
-            far,
-            inside,
-            name != self.joined,
-            shelf != self.joined && package != self.joined,
-            id != self.joined,
-            tagged != (false, 0),
-            missing > 0,
-            !name.starts_with(&self.joined),
-            !name.contains(&self.joined),
-        ];
-        let told = description.contains(&self.phrase);
-        Some((named, tagged, missing, !told))
     }
 }
 
@@ -1708,24 +1551,8 @@ mod tests {
         assert!(!entries.contains_key("list"));
         assert_eq!(entries["mix"].metadata.name, "Local");
         assert!(entries.values().any(|t| t.metadata.name == "Compass"));
-        let search = Search::new("caption lab");
-        let custom = entries
-            .values()
-            .find(|t| search.rank(t, "Project").is_some())
-            .unwrap();
-        assert!(
-            Search::new("message titles")
-                .rank(custom, "Titles")
-                .is_some()
-        );
-        assert!(
-            Search::new("message typography")
-                .rank(custom, "Project")
-                .is_none()
-        );
-        let words = ["caption", "sign"].map(Search::new);
-        let [first, later] = words.map(|word| word.rank(custom, "Project"));
-        assert!(first < later);
+        let mut named = entries.values().filter(|t| t.metadata.name == "Message");
+        let custom = named.next().unwrap();
         assert_eq!(custom.metadata.accent, 0xabcdef);
         assert!(custom.source.contains(&custom.metadata.icon));
         assert!(custom.metadata.icon.contains("M0 0H8V8Z"));

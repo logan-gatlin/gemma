@@ -84,7 +84,7 @@ export default (api) => {
 
   function post(thread, run, patience = "thread") {
     const { step, tick, hz, fresh, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, fresh, again: run.again });
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, heard: !!watch.waits, fresh, again: run.again });
     clearTimeout(thread.timer);
     thread.run = run;
     Object.assign(run, { thread, posted: clocks.wall() });
@@ -414,6 +414,7 @@ export default (api) => {
       const current = run = { controller: new AbortController() };
       let message, draft;
       pictures.patient(task.patience);
+      watch.hear(task.heard);
       try {
         const { value: [inputs, previous], handles } = unpack(task);
         draft = {

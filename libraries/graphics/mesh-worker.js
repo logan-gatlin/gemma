@@ -230,7 +230,7 @@ export async function drawMeshes(card, batch, { pictures }, job, targets) {
   let heap;
   async function widen(size) {
     for (; ; size /= 2) try {
-      heap = await shared("heap" + size, () => memory(node * size, STORAGE));
+      heap = await shared("heap" + size, () => memory(node * size, STORAGE, size > least));
       return room = size;
     } catch (error) {
       if (error !== full || size <= least) throw error;

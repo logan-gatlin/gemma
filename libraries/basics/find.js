@@ -28,7 +28,7 @@ function face(list, kind, value, position, preview) {
 export default {
   name: "Find", accent: "#8fc7ff",
   description: "Tell at which index a list has a value",
-  tags: ["search", "position", "where", "contains", "includes", "lookup", "match", "array", "list"],
+  tags: ["search", "position", "where", "contains", "includes", "lookup", "match", "array", "list", "index"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="7.6" cy="7.6" r="5.2"/><path d="M11.6 11.6l4.4 4.4M7.6 5.4v4.4M6.4 6.2l1.2-.8"/>
   </svg>`,

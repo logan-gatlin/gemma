@@ -70,5 +70,5 @@ export default {
   display({ config }) {
     return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];
   },
-  description: "Switch between true and false", tags: ["logic", "toggle", "switch"],
+  description: "Switch between true and false", tags: ["logic", "toggle", "switch", "on off", "flip", "checkbox", "flip-flop"],
 };

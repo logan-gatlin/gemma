@@ -16,6 +16,7 @@ pub(super) struct Pipes {
     ours: Option<NamedTempFile>,
     theirs: Option<File>,
     recording: Option<u64>,
+    pub waits: Option<Box<dyn Fn(bool) + Send>>,
 }
 
 impl Pipes {
@@ -49,6 +50,7 @@ impl Pipes {
             ours: None,
             theirs: None,
             recording: None,
+            waits: None,
         };
         Ok((Some(child), pipes))
     }
@@ -90,6 +92,11 @@ impl Pipes {
                     self.theirs = Some(gemma_shared::open(&path)?);
                 }
                 b'm' => blocks.push(self.block(&line)?),
+                b'w' => {
+                    if let Some(waits) = &self.waits {
+                        waits(line == b"true");
+                    }
+                }
                 kind => break (kind, words::spell(line)),
             }
         };

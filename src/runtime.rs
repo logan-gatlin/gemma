@@ -336,6 +336,11 @@ impl Engine {
         Self::in_project_with_scripts(root, prelude, None, ui, scripts, Some(stop))
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) -> Result<(), Error> {
+        self.runtime.on_wait(waits).map_err(Error::Runtime)
+    }
+
     pub fn in_project_with_scripts(
         root: &Path,
         prelude: &str,

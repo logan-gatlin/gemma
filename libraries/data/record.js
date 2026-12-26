@@ -86,7 +86,7 @@ export default {
   },
 
   description: "Named values, typed or wired, as one record",
-  tags: ["names", "object", "values", "fields", "combine", "keys", "dictionary", "constant", "json", "join", "columns", "data"],
+  tags: ["names", "object", "values", "fields", "combine", "keys", "dictionary", "constant", "json", "join", "columns", "data", "bundle", "group", "together", "struct"],
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M6.4 2.4C3.6 2.4 5.4 9 2.4 9c3 0 1.2 6.6 4 6.6M11.6 2.4c2.8 0 1 6.6 4 6.6-3 0-1.2 6.6-4 6.6M7.2 9h3.6"/>
   </svg>`,

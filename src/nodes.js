@@ -55,7 +55,7 @@ export default (given) => {
   }
 
   function patiently(work) {
-    pictures.patient("export");
+    if (!graph.compiled) pictures.patient("still");
     try {
       return work();
     } finally {

@@ -27,6 +27,7 @@ const USAGE: &str = "gemma export WORKSPACE NODE PORT FILE.png|FILE.mp4 [--start
 const FRAME: &str = "\n    at ";
 const STEPS: f32 = 120.;
 const TOLD: usize = 3;
+pub const WAITS: &str = "Waiting until the graphics card has free memory.";
 
 #[derive(Serialize, Deserialize)]
 pub struct Export {
@@ -44,9 +45,12 @@ pub struct Export {
 #[derive(Serialize, Deserialize)]
 pub enum News {
     Share(f32),
+    Waits(bool),
     Done(Done),
     Failed(Trouble),
 }
+
+pub type Tell = fn(News);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Done {
@@ -126,16 +130,16 @@ fn serve() {
     unsafe {
         libc::nice(10);
     }
-    let tell = |news: &News| {
+    let tell: Tell = |news| {
         let mut out = io::stdout().lock();
-        let _ = serde_json::to_writer(&mut out, news);
+        let _ = serde_json::to_writer(&mut out, &news);
         let _ = out.write_all(b"\n");
     };
     let made = asked.map_err(Failure::from).and_then(|_| {
         let job: Export = serde_json::from_str(&job)?;
-        job.write(&stop, |share| tell(&News::Share(share)))
+        job.write(&stop, Some(tell))
     });
-    tell(&match made {
+    tell(match made {
         Ok(done) => News::Done(done),
         Err(error) => News::Failed(plainly(error)),
     });
@@ -227,7 +231,12 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     }
     job.frames = start..start.checked_add(count).ok_or("Frame range too large")?;
     let file = job.file.clone();
-    let done = job.write(&Interrupt::default(), |_| {})?;
+    let tell: Tell = |news| {
+        if let News::Waits(true) = news {
+            eprintln!("{WAITS}");
+        }
+    };
+    let done = job.write(&Interrupt::default(), Some(tell))?;
     Ok(done.said(&file))
 }
 
@@ -265,7 +274,7 @@ impl Setting {
 }
 
 impl Export {
-    pub fn write(mut self, stop: &Interrupt, mut tell: impl FnMut(f32)) -> Result<Done, Failure> {
+    pub fn write(mut self, stop: &Interrupt, tell: Option<Tell>) -> Result<Done, Failure> {
         let ending = self.file.extension().unwrap_or_default();
         let film = ending.eq_ignore_ascii_case("mp4");
         if !film && !ending.eq_ignore_ascii_case("png") {
@@ -295,8 +304,11 @@ impl Export {
         let stage = film.then(|| editor::stage(folder)).transpose()?;
         let project = Project::open(&self.root)?;
         let mut engine = Engine::under(stop, &self.root)?;
+        if let Some(tell) = tell {
+            engine.on_wait(move |waits| tell(News::Waits(waits)))?;
+        }
         self.graph = self.needed(&project, &mut engine, film)?;
-        let made = self.make(&mut engine, stop, stage.as_ref(), &mut tell);
+        let made = self.make(&mut engine, stop, stage.as_ref(), tell);
         let (sound, warned) = made.map_err(|error| self.blame(&engine, error))?;
         let warnings = warned.iter().filter_map(|(id, said)| {
             let mut warning = self.said_by(&engine, id, said)?;
@@ -361,7 +373,7 @@ impl Export {
         engine: &mut Engine,
         stop: &Interrupt,
         stage: Option<&TempDir>,
-        tell: &mut impl FnMut(f32),
+        tell: Option<Tell>,
     ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, stage.is_some(), &self.shown)?;
@@ -393,14 +405,16 @@ impl Export {
         &self,
         plan: &mut CompiledGraph<'_>,
         mut recorder: Option<&mut Recorder>,
-        tell: &mut impl FnMut(f32),
+        tell: Option<Tell>,
         done: &mut u32,
     ) -> Result<(bool, IndexSet<(String, String)>), Failure> {
         let mut told = -1.;
         for frame in self.frames.clone() {
             let share = (*done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
             if share > told {
-                tell(share);
+                if let Some(tell) = tell {
+                    tell(News::Share(share));
+                }
                 told = share;
             }
             self.take(plan, recorder.as_deref_mut(), frame)?;
@@ -409,7 +423,9 @@ impl Export {
         let Some(recorder) = recorder else {
             return Ok((false, plan.warned()));
         };
-        tell(1.);
+        if let Some(tell) = tell {
+            tell(News::Share(1.));
+        }
         recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
         let warned = plan.warned();
         let (_, sound) = recorder.develop(&self.file, Taken::replaced(self.replace))?;
@@ -534,7 +550,7 @@ mod tests {
             return { image: createTexture({ width: 1, height: 1 }, new Uint8Array([1, 2, 3, 4])) }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
         let file = job.file.clone();
-        let done = job.write(&Interrupt::default(), |_| {}).unwrap();
+        let done = job.write(&Interrupt::default(), None).unwrap();
         let pixels = image::open(file).unwrap().into_rgba8().into_raw();
         assert_eq!(pixels, [1, 2, 3, 4]);
         assert_eq!(done.warnings[4].card.as_deref(), Some("paint"));
@@ -551,7 +567,7 @@ mod tests {
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
         fs::write(&job.file, "older").unwrap();
         job.replace = true;
-        let said = job.write(&Interrupt::default(), |_| {}).unwrap_err();
+        let said = job.write(&Interrupt::default(), None).unwrap_err();
         let said = said.to_string();
         assert!(
             said.contains("No paint left (at 0.30 s). The film up to there is saved as a 2.mp4."),
@@ -572,7 +588,7 @@ mod tests {
         let (folder, job) = job(&[("stuck", &stuck)]);
         let stop = Interrupt::default();
         let ends = stop.clone();
-        let made = thread::spawn(move || job.write(&stop, |_| {}).unwrap_err().to_string());
+        let made = thread::spawn(move || job.write(&stop, None).unwrap_err().to_string());
         let (mut engine, _) = server.accept().unwrap();
         ends.end();
         engine.set_nonblocking(true).unwrap();

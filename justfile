@@ -87,6 +87,8 @@ test:
       bunx --bun oxlint@1.99.0 src page libraries release website docs
       bunx --bun oxlint@1.99.0 --no-ignore target/ui.js
       cargo clippy --locked --all-targets -- -D warnings
+      rustup target add wasm32-unknown-unknown
+      cargo check --locked -p gemma-page --features shipped --target wasm32-unknown-unknown
       cargo test --locked --all-targets'
 
 docs: website-engine

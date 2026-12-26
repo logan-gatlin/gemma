@@ -6,7 +6,7 @@ use super::{
     helper, trace,
 };
 use crate::{
-    export::{Export, News, Trouble, name, saved},
+    export::{Export, News, Trouble, WAITS, name, saved},
     saving::{Taken, develop},
 };
 use futures::{StreamExt as _, channel::mpsc};
@@ -35,6 +35,7 @@ pub(super) struct Shoot {
     node: String,
     file: PathBuf,
     share: f32,
+    pub waits: bool,
     _going: PipeWriter,
     _task: Task<()>,
 }
@@ -99,6 +100,7 @@ impl Shoot {
             node,
             file,
             share: 0.,
+            waits: false,
             _going: held,
             _task: task,
         })
@@ -201,6 +203,13 @@ impl Editor {
                 shoot.share = share;
                 self.show_film(cx);
             }
+            News::Waits(waits) => {
+                shoot.waits = waits;
+                self.show_film(cx);
+                if waits {
+                    self.say(None, WAITS.to_owned(), cx);
+                }
+            }
             News::Done(done) => {
                 let here = shoot.root == self.worker.snapshot.project.root;
                 let text = done.said(&shoot.file);
@@ -272,10 +281,15 @@ impl Editor {
         shoot.flat_map(|shoot| self.cards_of(&shoot.root, &shoot.node))
     }
 
-    pub(super) fn film_share(&self, id: &str) -> Option<f32> {
+    pub(super) fn film_share(&self, id: &str) -> Option<(f32, bool)> {
         let mut filmed = self.filmed();
         filmed.find(|at| *at == id)?;
-        self.shoot.as_ref().map(|shoot| shoot.share)
+        self.shoot.as_ref().map(|shoot| (shoot.share, shoot.waits))
+    }
+
+    pub(super) fn film_waits(&self, id: &str) -> Option<&'static str> {
+        let (_, waits) = self.film_share(id)?;
+        waits.then_some("Waits for memory")
     }
 
     fn show_film(&mut self, cx: &mut Context<Self>) {

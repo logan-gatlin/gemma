@@ -219,7 +219,10 @@ impl Editor {
         };
         let header = instruments::header(
             image(&definition.icon).size(unit(16.)),
-            field.unwrap_or_else(|| instruments::title(title.unwrap_or(name), scale)),
+            field.unwrap_or_else(|| {
+                let waits = self.film_waits(id).filter(|_| !preview);
+                instruments::title(waits.or(title).unwrap_or(name), scale)
+            }),
             data.layout,
             scale,
         )
@@ -336,8 +339,8 @@ impl Editor {
     }
 
     fn film_lamp(&self, id: &str, cx: &mut Context<Self>) -> Option<Div> {
-        if let Some(share) = self.film_share(id) {
-            return Some(self.film_ring(id, share, cx));
+        if let Some((share, waits)) = self.film_share(id) {
+            return Some(self.film_ring(id, share, waits, cx));
         }
         let file = self.made_by(id)?.to_owned();
         let area = div().absolute().inset_0();
@@ -355,14 +358,19 @@ impl Editor {
         Some(tick.on_mouse_down(MouseButton::Left, show))
     }
 
-    fn film_ring(&self, id: &str, share: f32, cx: &mut Context<Self>) -> Div {
+    fn film_ring(&self, id: &str, share: f32, waits: bool, cx: &mut Context<Self>) -> Div {
         let stop = cx.listener(|this, _: &MouseDownEvent, _, cx| {
             cx.stop_propagation();
             this.stop_film(cx);
         });
         let area = div().absolute().inset_0();
-        let hint = tipped(area, format!("film:{}", self.spot(id)), "Stop the film");
-        instruments::ring(share, self.camera.scale())
+        let hint = if waits {
+            "Waits for free graphics memory. Click to stop the film"
+        } else {
+            "Stop the film"
+        };
+        let hint = tipped(area, format!("film:{}", self.spot(id)), hint);
+        instruments::ring(share, waits, self.camera.scale())
             .relative()
             .cursor_pointer()
             .child(hint)

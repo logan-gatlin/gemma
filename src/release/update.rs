@@ -269,7 +269,7 @@ fn prepare(
     };
     let _lock = home.lock().map_err(local)?;
     if !tried {
-        drop(held);
+        let _ = held.unlock();
         home.refuse(version).map_err(local)?;
         home.tidy(None);
         return Err(unfit(name));
@@ -436,22 +436,22 @@ mod tests {
             version: Version::new(9, 0, 0),
             name: "Dacite".into(),
         };
-        let look = |asked, program: &str| {
+        let look = |asked, works| {
             let load = || {
+                let program = home.program(&next.version);
                 fs::create_dir(home.place(&next.version)).unwrap();
-                symlink(program, home.program(&next.version)).unwrap();
+                if works {
+                    symlink("/bin/true", program).unwrap();
+                } else {
+                    File::create(program).unwrap();
+                }
                 Ok(())
             };
             prepare(&home, &next, asked, &|| (), load).is_ok()
         };
-        let looks = [
-            (false, "/bin/false"),
-            (false, "/bin/true"),
-            (true, "/bin/true"),
-            (false, "/bin/false"),
-        ];
-        let offered = looks.map(|(asked, program)| {
-            let offered = look(asked, program);
+        let looks = [(false, false), (false, true), (true, true), (false, false)];
+        let offered = looks.map(|(asked, works)| {
+            let offered = look(asked, works);
             assert_eq!(home.program(&next.version).exists(), offered);
             offered
         });

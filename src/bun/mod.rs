@@ -510,6 +510,15 @@ impl Bun {
         self.request(&json!(["move", from, to])).map(drop)
     }
 
+    #[cfg(not(target_family = "wasm"))]
+    pub fn on_wait(&mut self, waits: impl Fn(bool) + Send + 'static) -> Result<(), String> {
+        self.request(&json!(["waits"]))?;
+        if let Some(pipes) = &mut self.pipes {
+            pipes.waits = Some(Box::new(waits));
+        }
+        Ok(())
+    }
+
     fn spawn(&mut self) -> Result<(), String> {
         let beat = {
             let state = self.interrupt.0.0.lock().unwrap();

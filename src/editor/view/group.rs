@@ -200,7 +200,10 @@ impl Editor {
         let name = named.map(|field| field.flex_1().h(u(23.)));
         let header = instruments::header(
             symbol("group.svg", u(16.), IVORY),
-            name.unwrap_or_else(|| instruments::title(title.unwrap_or(&group.name), scale)),
+            name.unwrap_or_else(|| {
+                let title = title.map_or(&*group.name, |title| title);
+                instruments::title(self.film_waits(&group.id).unwrap_or(title), scale)
+            }),
             data.layout,
             scale,
         )

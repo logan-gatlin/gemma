@@ -74,7 +74,7 @@ const share = length => min(1, log(1 + 20 * max(0, length)) / log(201));
 export default {
   name: "Time Map",
   description: "Show every pixel of a picture as it was a while ago. The brighter the map, the longer ago",
-  tags: ["time machine", "time displacement", "slit scan", "time warp", "echo", "history", "temporal", "delay", "rolling shutter", "time slice"],
+  tags: ["time machine", "time displacement", "slit scan", "time warp", "echo", "history", "temporal", "delay", "rolling shutter", "time slice", "lag", "offset"],
   accent: "#ffbc73",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
     <path d="M7.5 5V2H16V10.5H13M4.7 8V5H13V13.3H10.5" stroke-opacity=".55"/><path d="M2 8H10.3V16H2Z" fill="currentColor" fill-opacity=".35"/><path d="M2 14C6 14 7 9.5 10.3 9.5"/>

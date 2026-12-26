@@ -139,7 +139,7 @@ impl Editor {
                 cx.notify();
             }
             Phase::Settling
-                if self.worker.settled()
+                if self.worker.drawn()
                     && self.canvas.still()
                     && self.worker.busy(&scene.subject) == scene.busy =>
             {

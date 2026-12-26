@@ -37,7 +37,7 @@ export default {
   name: "Curve", accent: "#ffb45c",
   description: "Drag points to shape a curve that maps progress to value",
   tags: ["keyframes", "easing", "ease", "envelope", "bezier", "spline", "interpolate", "tween", "animate", "ramp", "graph", "animation",
-    "automation", "overshoot", "settle", "hold", "step", "linear", "key", "point"],
+    "automation", "overshoot", "settle", "hold", "step", "linear", "key", "point", "speed up", "slow down"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M4.4 13.4C9.6 13.4 8.4 4.6 13.6 4.6"/>
     <path d="M2.7 11.7h3.4v3.4H2.7ZM11.9 2.9h3.4v3.4h-3.4Z" fill="currentColor" stroke="none"/>

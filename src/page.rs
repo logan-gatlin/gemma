@@ -266,7 +266,7 @@ fn shoot(
         size: None,
         replace: false,
     };
-    job.write(stop, |_| {})?;
+    job.write(stop, None)?;
     Ok(file)
 }
 

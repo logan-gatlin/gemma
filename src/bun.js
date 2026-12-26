@@ -178,7 +178,7 @@ const disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), again: () => {} };
+const watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), waits: null, again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback() });
 
@@ -316,8 +316,10 @@ function spawn(requests, closed) {
     starved: () => starving(() => [Atomics.load(id, 0)]),
     take() {
       for (let next; (next = receiveMessageOnPort(port));) {
-        if (!next.message.connect) return next.message;
-        connect(next.message);
+        const { message } = next;
+        if (message.connect) connect(message);
+        else if ("waits" in message) watch.waits(message.waits);
+        else return message;
       }
     },
     stop() {
@@ -367,6 +369,9 @@ async function handle(request) {
       }
       return JSON.stringify(core);
     }
+    case "waits":
+      watch.waits = waits => write("w" + waits + "\n");
+      return;
     case "move":
       moves.push([arg, value]);
       process.chdir(moved(process.cwd(), arg, value));
@@ -482,6 +487,8 @@ async function serveThread() {
     Atomics.store(flag, 0, 1);
     Atomics.notify(flag, 0);
   };
+  const waits = waits => reply({ waits });
+  watch.hear = heard => { watch.waits = heard ? waits : null; };
   process.on("exit", code => reply({ error: "The thread of the node ended with code " + code, fatal: true }));
   globalThis[Symbol.for("gemma.connect")] = url => {
     const { port1, port2 } = new MessageChannel();

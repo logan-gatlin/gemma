@@ -9,5 +9,5 @@ export default {
   outputs: { value: output(number(), "The number on the node.") },
   execute: ({ config: { value } }) => ({ value }),
   display: context => [ui.ports(instruments.encoder(context, "value"), { output: "value" })],
-  description: "A number that you set", tags: ["scalar", "constant", "value"],
+  description: "A number that you set", tags: ["scalar", "constant", "value", "type", "parameter", "fixed", "knob", "slider", "input"],
 };

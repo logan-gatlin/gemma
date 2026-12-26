@@ -16,7 +16,8 @@ const stopped = ({ stops, colors }) => stops.map((at, i) => [at, ...colors[i]]);
 export default {
   name: "Recolor",
   description: "Give a picture new colors from dark to bright, or a number its color between them",
-  tags: ["gradient map", "tritone", "duotone", "colorama", "false color", "heat map", "lookup", "tint", "palette", "ramp", "black and white", "grayscale", "monochrome", "desaturate", "lut", "color lookup", "colour"],
+  tags: ["gradient map", "tritone", "duotone", "colorama", "false color", "heat map", "lookup", "tint", "palette", "ramp", "black and white", "grayscale", "monochrome", "desaturate", "lut", "color lookup", "colour",
+    "two colors", "posterize"],
   accent: "#ff8fa8",
   icon: `<svg viewBox="0 0 18 18" fill="none">
     <path d="M3.5 15.5V11" stroke="#9d7bff" stroke-width="3.4"/><path d="M9 15.5V7" stroke="#ff8fa8" stroke-width="3.4"/><path d="M14.5 15.5V2.5" stroke="#ffd27a" stroke-width="3.4"/>

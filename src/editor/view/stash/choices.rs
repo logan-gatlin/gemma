@@ -114,8 +114,12 @@ impl Editor {
             None => order(Errand::Film, "Save film"),
             Some(shoot) => {
                 let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
-                let stop =
-                    Choice::new(Item::StopFilm, "Stop saving").under(shoot.name().to_string());
+                let state = if shoot.waits {
+                    "Waits for free graphics memory".to_owned()
+                } else {
+                    shoot.name()
+                };
+                let stop = Choice::new(Item::StopFilm, "Stop saving").under(state);
                 let wait = || {
                     order(Errand::Film, "Save film")
                         .map(|film| film.unless(Some("One at a time".into())))

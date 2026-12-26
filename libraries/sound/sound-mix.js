@@ -25,7 +25,7 @@ function strip(level, lit, drag) {
 export default {
   name: "Sound Mix", accent: "#f0a35e",
   description: "Mix sounds, each with a fader of its own",
-  tags: ["volume", "audio", "mixer", "fader", "gain", "level", "blend", "combine", "add", "sum", "channel", "desk", "track"],
+  tags: ["volume", "audio", "mixer", "fader", "gain", "level", "blend", "combine", "add", "sum", "channel", "desk", "track", "quieter", "louder", "together"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M4 2v14M9 2v14M14 2v14"/><path d="M2.4 11h3.2M7.4 5.5h3.2M12.4 9h3.2" stroke-width="3"/>
   </svg>`,

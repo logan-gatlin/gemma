@@ -125,7 +125,7 @@ fn only_what_ended_without_a_word_has_crashed() {
     let [first, second, third] = [1, 2, 3].map(open);
     first.end();
     assert_eq!(crashed(), 0);
-    drop(second);
+    second._held.unlock().unwrap();
     assert_eq!(crashed(), 1);
     third.end();
     assert_eq!(crashed(), 1);

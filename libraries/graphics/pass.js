@@ -2,9 +2,9 @@ import { createTexture, light } from "@gemma/core";
 import { corner } from "./corner.js";
 
 const { card, columnOf, lateMesh } = globalThis[Symbol.for("gemma.media")], connect = globalThis[Symbol.for("gemma.connect")];
-const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM] = [0, 1, 2, 3, 4, 5];
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
-const signals = new Int32Array(new SharedArrayBuffer(16)), note = new Uint8Array(new SharedArrayBuffer(4096));
+const signals = new Int32Array(new SharedArrayBuffer(24)), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
 export { columnOf, lateMesh };
@@ -48,6 +48,7 @@ struct PassAnswer { ${answers.map((name, i) => `@location(${i}) ${name}: vec4f`)
 }`;
 }
 
+const capacity = () => Math.min(budget.card, (Atomics.load(signals, ROOM) || Infinity) * MB) * 7 / 8;
 const roomy = bytes => 2 ** Math.ceil(Math.log2(Math.max(256, bytes)));
 
 function columnFor(data) {
@@ -119,7 +120,7 @@ function flush() {
     for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done);
   } catch {}
   batch = empty();
-  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads });
+  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, patient: card.patient });
   sent++;
   return true;
 }
@@ -211,7 +212,7 @@ function plan(picture) {
 }
 
 function commit({ jobs, uploads, uses, fresh }) {
-  const limit = budget.card * 7 / 8 - fresh;
+  const limit = capacity() - fresh;
   if (used > limit) clear(limit, uses);
   for (const [id, item] of uses) {
     if (!held.delete(id)) used += item.size;
@@ -249,6 +250,7 @@ function forget({ recipe }) {
 const desk = Object.freeze({
   flush,
   get restless() { return restless; },
+  get waiting() { return Atomics.load(signals, WAITS) > 0; },
   get leaving() { return [batch.uploads, batch.jobs, batch.reads].some(list => list.length > 0); },
   tend(alive, free) {
     resync();
@@ -415,7 +417,7 @@ export function onTheirWay(handles) {
     return !recipe && !stored && !lost && !find(id);
   });
   const whole = apart.reduce((sum, { texture }) => sum + weigh(texture), 0);
-  if (apart.length < 2 || whole <= portion || used + whole > budget.card * 7 / 8) return waits;
+  if (apart.length < 2 || whole <= portion || used + whole > capacity()) return waits;
   if (owed.before.size && !apart.some(handle => owed.before.has(handle))) {
     owed.before.forEach(handle => owed.now.add(handle));
     return waits;

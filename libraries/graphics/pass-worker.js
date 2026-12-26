@@ -2,14 +2,16 @@ import { writeSync } from "node:fs";
 import { corner } from "./corner.js";
 import { drawMeshes, nearestLevels } from "./mesh-worker.js";
 import { put, release } from "./shared.js";
+import { spare } from "./spare.js";
 
-const [DONE, LOST, KIND, HELD] = [0, 1, 2, 3];
+const [DONE, LOST, KIND, HELD, WAITS, ROOM] = [0, 1, 2, 3, 4, 5];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024;
+const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths = { "rgba8unorm-srgb": 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const features = ["float32-filterable", "texture-component-swizzle"];
 const programs = new Map(), clients = new Set(), free = [];
-let gpu, device, flags, refusal, smoothly, blank, kind = 0, card = 0;
-let allocated = 0, round = 0, resting, taken = [], turn = Promise.resolve();
+let gpu, device, flags, refusal, smoothly, blank, driver, model = "", kind = 0, card = 0;
+let allocated = 0, passing = 0, until = 0, waits = 0, over = false, round = 0, resting, taken = [], turn = Promise.resolve();
 
 const opening = `${corner}@group(0) @binding(0) var source: texture_2d<f32>;
 @group(0) @binding(1) var<uniform> room: vec2f;
@@ -94,7 +96,7 @@ function write(to, text) {
   new TextEncoder().encodeInto(text, to);
 }
 
-function nap() {
+function doze() {
   const soon = globalThis.setImmediate, cell = new Int32Array(new SharedArrayBuffer(4));
   let turns = 0, more;
   globalThis.setImmediate = (work, ...args) => {
@@ -107,7 +109,7 @@ function nap() {
     });
   };
 }
-nap();
+doze();
 
 async function open() {
   try {
@@ -119,6 +121,7 @@ async function open() {
     const opened = await adapter.requestDevice({ requiredFeatures: features });
     device = opened;
     kind = adapter.info?.isFallbackAdapter ? 2 : 1;
+    model = adapter.info?.device ?? "";
     opened.lost.then(() => {
       if (device !== opened) return;
       device = undefined;
@@ -149,25 +152,60 @@ function shed(bytes) {
   }
 }
 
-async function take(key, bytes, create) {
+function room() {
+  driver ??= spare(model) ?? (() => unknown);
+  return driver();
+}
+
+const share = total => Math.min(total / 8, lent);
+const least = total => until ? share(total) : share(total) / 4;
+
+function lacking(bytes, left = least) {
+  if (allocated + bytes <= few) return 0;
+  const { free, total } = room();
+  return bytes + left(total) - free;
+}
+
+async function calms(bytes) {
+  const { total } = room();
+  if (performance.now() > until || allocated + bytes + least(total) > total) {
+    over = until > 0;
+    return false;
+  }
+  tell(WAITS, waits = 1);
+  await new Promise(go => setTimeout(go, nap));
+  return true;
+}
+
+async function take(key, bytes, create, { afar = false, once = false } = {}) {
   const at = free.findLastIndex(item => item.key === key);
-  const item = at >= 0 ? free.splice(at, 1)[0] : await fetch(key, bytes, create);
+  const item = at >= 0 ? free.splice(at, 1)[0] : await fetch(key, bytes, create, afar, once);
   taken.push(item);
   return item;
 }
 
-async function fetch(key, bytes, create) {
-  for (let again = false; ; again = true) {
-    shed(allocated + bytes - card);
-    device.pushErrorScope("out-of-memory");
-    const thing = create();
-    if (!await device.popErrorScope()) {
-      allocated += bytes;
-      return { key, bytes, thing, fresh: true };
+async function fetch(key, bytes, create, afar, once) {
+  shed(allocated + bytes - card);
+  try {
+    for (;;) {
+      const lack = afar ? 0 : lacking(bytes);
+      if (lack <= 0) {
+        device.pushErrorScope("out-of-memory");
+        const thing = create();
+        if (!await device.popErrorScope()) {
+          allocated += bytes;
+          return { key, bytes, thing, fresh: true };
+        }
+        thing.destroy();
+      }
+      if (free.length) {
+        shed(lack > 0 ? lack : Infinity);
+        device.queue.submit([]);
+        await device.queue.onSubmittedWorkDone();
+      } else if (once || !await calms(bytes)) throw full;
     }
-    thing.destroy();
-    if (again || !free.length) throw full;
-    shed(Infinity);
+  } finally {
+    if (waits) tell(WAITS, waits = 0);
   }
 }
 
@@ -184,9 +222,9 @@ function surface(width, height, format, { mips = 1, sampleCount = 1, computed = 
     device.createTexture({ size: [width, height], format, mipLevelCount: mips, sampleCount, usage: use }));
 }
 
-function memory(length, usage) {
-  const size = 2 ** Math.ceil(Math.log2(Math.max(256, length)));
-  return take(usage + " " + size, size, () => device.createBuffer({ size, usage }));
+function memory(length, usage, once) {
+  const size = 2 ** Math.ceil(Math.log2(Math.max(256, length))), afar = (usage & flags.GPUBufferUsage.MAP_READ) > 0;
+  return take(usage + " " + size, size, () => device.createBuffer({ size, usage }), { afar, once });
 }
 
 async function numbers(batch, values) {
@@ -469,6 +507,7 @@ async function hang(batch, { thing }, onto, slot) {
 }
 
 async function read(batch, { pictures }, { id, slot, width, height, format, onto }) {
+  if (over) throw full;
   const picture = pictures.get(id);
   if (!picture) return () => settle(slot, -4);
   if (picture.fault) return () => settle(slot, -1, picture.fault);
@@ -506,6 +545,7 @@ function submit({ commands, pages }) {
 
 function send(batch) {
   submit(batch);
+  passing = Math.max(0.9 * passing, batch.spent.reduce((sum, item) => sum + (item?.bytes ?? 0), 0));
   give(...batch.spent);
   return batch.after.map(finish => finish());
 }
@@ -564,6 +604,7 @@ async function copies(batch, client, list, copy) {
 
 async function perform(client, message) {
   round++;
+  until = !message.patient ? 0 : over ? 1 : performance.now() + patience;
   for (const id of message.drop) forget(client, id);
   if (!device && kind >= 0) await open();
   if (kind < 0) {
@@ -600,7 +641,12 @@ async function judge({ check: code, slot }) {
   }
 }
 
-const count = () => tell(HELD, Math.round(allocated / MB));
+function count() {
+  tell(HELD, Math.round(allocated / MB));
+  if (allocated <= few) return tell(ROOM, 0);
+  const pyramids = [...clients].flatMap(({ pictures }) => [...pictures.values()]).reduce((sum, { pyramid }) => sum + (pyramid?.bytes ?? 0), 0);
+  tell(ROOM, Math.max(few, allocated - lacking(margin, share) - passing - pyramids) / MB);
+}
 
 async function answer(client, message) {
   if (client.closed) return;
@@ -617,7 +663,8 @@ async function answer(client, message) {
   };
   if (device) device.queue.onSubmittedWorkDone().then(done, done);
   else done();
-  while (free.length && round - free[0].round > rounds) shed(1);
+  const lasts = lacking(0, share) > 0 ? short : rounds;
+  while (free.length && round - free[0].round > lasts) shed(1);
   release(round - rounds);
   count();
   clearTimeout(resting);

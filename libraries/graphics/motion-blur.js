@@ -15,7 +15,7 @@ const tipOf = ([x, y], image) => {
 export default {
   name: "Motion Blur",
   description: "Smear a picture along a line, or every pixel along its own motion",
-  tags: ["directional blur", "linear blur", "speed", "streaks", "shutter", "vector blur", "movement", "smear", "angle"],
+  tags: ["directional blur", "linear blur", "speed", "streaks", "shutter", "vector blur", "movement", "smear", "angle", "fast"],
   accent: "#8ec5ff",
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <circle cx="12.4" cy="9" r="3.6" fill="currentColor" stroke="none"/><path d="M1.6 9H6.6" stroke-opacity=".7"/><path d="M4 5.6H8.6M4 12.4H8.6" stroke-opacity=".45"/>

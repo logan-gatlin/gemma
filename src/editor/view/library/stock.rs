@@ -1,12 +1,13 @@
+use super::search::{Rank, Search, Told, words};
 use crate::editor::{
-    catalog::{Library, NodeKind, Search, SearchRank},
+    catalog::{Library, NodeKind},
     plugs::{Grade, Seat, Want},
     sources::split,
     stash::{Kinds, Saved, nodes::SHELF},
 };
-use gemma::{Interface, Metadata, project::Label};
+use gemma::{Interface, project::Label};
 use std::{
-    collections::{BTreeMap, HashMap, HashSet},
+    collections::{BTreeMap, HashMap},
     sync::Arc,
 };
 
@@ -25,7 +26,6 @@ const ORDER: [&str; 9] = [
 pub const LOST: &str = "?";
 pub const LIKELY: &str = "!";
 const FEW: usize = 9;
-const ALIKE: f32 = 0.5;
 pub const OWN: &str = "Own";
 pub const PROJECT: &str = "Project";
 
@@ -70,6 +70,11 @@ pub struct Row {
 pub struct Shelf {
     pub sign: Option<Sign>,
     pub rows: Vec<Row>,
+}
+
+pub struct Found {
+    pub shelves: Vec<Shelf>,
+    pub sure: bool,
 }
 
 impl Sign {
@@ -287,12 +292,11 @@ pub fn fitting(library: &Library, wish: Wish) -> usize {
         .count()
 }
 
-type Place = (SearchRank, usize, usize, String, String, usize);
-type Pairs = HashSet<(char, char)>;
+type Place = (usize, usize, String, String, usize);
 
 struct Heap {
     sign: Sign,
-    items: Vec<(Place, Item)>,
+    items: Vec<((Rank, Place), Item)>,
 }
 
 fn seat_in(groups: &[(String, Vec<String>)], id: &str) -> (usize, usize) {
@@ -313,13 +317,41 @@ pub fn shelved<'a>(library: &'a Library, labels: &Labels) -> Vec<(&'a str, &'a N
     nodes
 }
 
-pub fn stock(
-    library: &Library,
-    labels: &Labels,
-    rack: &Rack,
-    wish: Wish,
-    query: &str,
-) -> Vec<Shelf> {
+fn told<'a>(node: &'a NodeKind, labels: &Labels) -> Told<'a> {
+    let (meta, ends) = (&node.metadata, &node.interface);
+    let names = ends
+        .labels
+        .inputs
+        .values()
+        .chain(ends.labels.outputs.values());
+    let words = ends
+        .words
+        .inputs
+        .values()
+        .chain(ends.words.outputs.values());
+    Told {
+        name: &meta.name,
+        tags: &meta.tags,
+        about: &meta.description,
+        shelf: Sign::new(split(&node.stem).0, labels).name,
+        stem: &node.stem,
+        aside: names.chain(words).map(String::as_str).collect(),
+        ..Told::default()
+    }
+}
+
+fn told_by<'a>(saved: &'a Saved, by: &'a str) -> Told<'a> {
+    Told {
+        name: &saved.name,
+        tags: &saved.tags,
+        about: &saved.about,
+        aside: vec![by],
+        made: true,
+        ..Told::default()
+    }
+}
+
+pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query: &str) -> Found {
     let query = Search::new(query);
     let kinds = Kinds::of(library);
     let listed = |key: &str| listed(library, &kinds, key);
@@ -329,22 +361,18 @@ pub fn stock(
     };
     let better = !query.blank()
         && library.iter().any(|(key, node)| {
-            query.opens(&node.metadata.name)
+            query.within(&node.metadata.name)
                 && listed(key)
-                && wish.seat(&node.interface).is_some()
                 && wish.is_met(&node.interface) == Some(true)
         });
     let plain = query.blank() && matches!(wish, Wish::Any);
-    let heap = |package: &str| Heap {
-        sign: Sign::new(package, labels),
-        items: vec![],
-    };
-    let mut heaps: BTreeMap<&str, Heap> = BTreeMap::new();
+    let mut offers: Vec<(&str, Place, Item, Told)> = vec![];
     for (key, node) in library {
         if kinds.tile(key) != key {
             continue;
         }
         let name = node.metadata.name.to_lowercase();
+        let place = |row, at, i| (row, at, name.clone(), node.stem.clone(), i);
         let fits = wish.seat(&node.interface).is_some();
         let kept = rack.kinds.get(key).into_iter().flatten();
         let kept = kept.filter(|ware| match &ware.ends {
@@ -354,98 +382,82 @@ pub fn stock(
         for ware in kept.clone() {
             let item = Item::saved(ware, key);
             if let Some(at) = likely.iter().position(|likely| *likely == item.key) {
-                let place = (
-                    SearchRank::default(),
-                    0,
-                    at,
-                    name.clone(),
-                    node.stem.clone(),
-                    0,
-                );
-                let heap = heaps.entry(LIKELY).or_insert_with(|| heap(LIKELY));
-                heap.items.push((place, item));
+                offers.push((LIKELY, place(0, at, 0), item, Told::default()));
             }
         }
         let (home, id) = split(&node.stem);
         let first = likely.iter().position(|likely| likely == key);
         let package = first.map_or(home, |_| LIKELY);
-        let heap = heaps.entry(package).or_insert_with(|| heap(package));
         let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
         let (row, at) = first.map_or_else(|| seat_in(groups, id), |at| (0, at));
-        let place = |rank, i| (rank, row, at, name.clone(), node.stem.clone(), i);
-        let mut rank = query.rank(node, &heap.sign.name).filter(|_| listed(key));
-        let yields =
-            || query.names(&node.metadata.name) && wish.is_met(&node.interface) == Some(false);
-        if let Some(rank) = rank.as_mut().filter(|_| better && yields()) {
-            [rank.0[2], rank.0[4]] = [true, true];
-        }
-        if let Some(rank) = rank.filter(|_| fits) {
-            heap.items.push((place(rank, 0), Item::node(key, node)));
-        }
-        let kept = kept.enumerate().filter_map(|(i, ware)| {
-            let rank = if query.blank() {
-                let tuned = ware.saved.channel.is_some() && matches!(wish, Wish::Seat(_));
-                rank.filter(|_| tuned)?
-            } else {
-                query.rank_saved(&ware.saved, &node.metadata.name, false)?
+        if fits && listed(key) {
+            let yields = better
+                && query.names(&node.metadata.name)
+                && wish.is_met(&node.interface) != Some(true);
+            let told = Told {
+                yields,
+                ..told(node, labels)
             };
-            let item = Item::saved(ware, key);
-            Some((place(rank, i + 1), item))
-        });
-        heap.items.extend(kept);
+            offers.push((package, place(row, at, 0), Item::node(key, node), told));
+        }
+        let tuned = matches!(wish, Wish::Seat(_)) && listed(key);
+        let kept = kept
+            .filter(|ware| !query.blank() || tuned && ware.saved.channel.is_some())
+            .enumerate();
+        offers.extend(kept.map(|(i, ware)| {
+            let told = told_by(&ware.saved, &node.metadata.name);
+            (package, place(row, at, i + 1), Item::saved(ware, key), told)
+        }));
     }
-    let loose = |ware: &Ware, by: &str| {
-        let saved = &ware.saved;
-        let rank = query.rank_saved(saved, by, true)?;
-        let place = (rank, 1, 0, saved.name.to_lowercase(), String::new(), 0);
-        Some((place, Item::saved(ware, "")))
-    };
+    let place = |ware: &Ware| (1, 0, ware.saved.name.to_lowercase(), String::new(), 0);
     let by = format!("{OWN} group");
     for ware in &rack.groups {
         let seat = |ends: &Arc<Interface>| wish.seat(ends).is_some();
         if !matches!(wish, Wish::Any) && !ware.ends.as_ref().is_some_and(seat) {
             continue;
         }
-        let Some((mut place, item)) = loose(ware, &by) else {
-            continue;
-        };
+        let item = Item::saved(ware, "");
         let first = likely.iter().position(|likely| *likely == item.key);
-        if let Some(at) = first {
-            place = (SearchRank::default(), 0, at, place.3, place.4, 0);
-        }
-        let package = first.map_or(SHELF, |_| LIKELY);
-        let heap = heaps.entry(package).or_insert_with(|| heap(package));
-        heap.items.push((place, item));
+        let (package, place) = match first {
+            Some(at) => (LIKELY, (0, at, String::new(), String::new(), 0)),
+            None => (SHELF, place(ware)),
+        };
+        offers.push((package, place, item, told_by(&ware.saved, &by)));
     }
     if !query.blank() && matches!(wish, Wish::Any) {
-        let lost = rack.lost.iter().filter_map(|ware| {
-            let node = ware.saved.node.as_deref();
-            loose(ware, node.unwrap_or_default())
-        });
-        let lost = lost.collect();
-        heaps.insert(
-            LOST,
-            Heap {
-                items: lost,
-                ..heap(LOST)
-            },
-        );
+        offers.extend(rack.lost.iter().map(|ware| {
+            let node = ware.saved.node.as_deref().unwrap_or_default();
+            let told = told_by(&ware.saved, node);
+            (LOST, place(ware), Item::saved(ware, ""), told)
+        }));
     }
-    let near = |(place, _): &(Place, Item)| [place.0.0[0], place.0.0[1]];
-    let found = heaps.values().flat_map(|heap| &heap.items);
-    if let Some(nearest) = found.map(near).min() {
-        for heap in heaps.values_mut() {
-            heap.items.retain(|item| near(item) == nearest);
-        }
+    let (goods, told): (Vec<_>, Vec<_>) = offers
+        .into_iter()
+        .map(|(package, place, item, told)| ((package, place, item), told))
+        .unzip();
+    let (ranks, sure) = match query.blank() {
+        true => (vec![Some(Rank::default()); told.len()], true),
+        false => query.rank(&told),
+    };
+    let mut heaps: BTreeMap<&str, Heap> = BTreeMap::new();
+    for ((package, place, item), rank) in goods.into_iter().zip(ranks) {
+        let Some(rank) = rank else {
+            continue;
+        };
+        let package = if sure { package } else { "" };
+        let heap = heaps.entry(package).or_insert_with(|| Heap {
+            sign: Sign::new(package, labels),
+            items: vec![],
+        });
+        heap.items.push(((rank, place), item));
     }
     let mut heaps: Vec<_> = heaps.into_values().collect();
-    heaps.retain(|heap| !heap.items.is_empty());
     for heap in &mut heaps {
         heap.items.sort_by(|(a, _), (b, _)| a.cmp(b));
     }
     heaps.sort_by_cached_key(|heap| {
-        let best = heap.items.first().map(|(place, _)| place.0);
-        (best.filter(|_| !query.blank()), heap.sign.place())
+        let best = heap.items.first().map(|((rank, _), _)| *rank);
+        (best, heap.sign.place())
     });
     mark_twins(heaps.iter_mut().map(|heap| &mut heap.sign));
     let shelf = |Heap { sign, mut items }: Heap| {
@@ -454,7 +466,7 @@ pub fn stock(
         let groups = groups.map_or(&[][..], |label| &label.groups);
         let mut rows: Vec<Row> = vec![];
         let mut last = None;
-        for ((_, row, ..), item) in items {
+        for ((_, (row, ..)), item) in items {
             if rows.is_empty() || plain && last != Some(row) {
                 let name = match groups.get(row) {
                     Some((name, _)) => Some(name.clone()),
@@ -471,11 +483,12 @@ pub fn stock(
             rows.last_mut().expect("a row").items.push(item);
         }
         Shelf {
-            sign: Some(sign),
+            sign: sure.then_some(sign),
             rows,
         }
     };
-    heaps.into_iter().map(shelf).collect()
+    let shelves = heaps.into_iter().map(shelf).collect();
+    Found { shelves, sure }
 }
 
 fn mark_twins<'a>(signs: impl Iterator<Item = &'a mut Sign>) {
@@ -499,72 +512,15 @@ fn tell_apart<'a>(items: impl Iterator<Item = &'a mut Item>) {
     }
 }
 
-fn words(text: &str) -> impl Iterator<Item = String> + '_ {
-    let words = text.split(|c: char| !c.is_alphanumeric());
-    words.filter(|word| !word.is_empty()).map(str::to_lowercase)
-}
-
-fn pairs(word: &str) -> Pairs {
-    let letters: Vec<_> = [' '].into_iter().chain(word.chars()).collect();
-    let apart = |by: usize| letters.iter().zip(letters.iter().skip(by));
-    apart(1).chain(apart(2)).map(|(a, b)| (*a, *b)).collect()
-}
-
-fn alike(a: &Pairs, b: &Pairs) -> f32 {
-    let alike = a.intersection(b).count() as f32 / a.len().max(b.len()) as f32;
-    if alike < ALIKE { 0. } else { alike }
-}
-
-fn told(node: &NodeKind) -> Vec<(Pairs, f32)> {
-    let Metadata {
-        name,
-        tags,
-        description,
-        ..
-    } = &node.metadata;
-    let texts = [(name, 1.), (&tags.join(" "), 0.7), (description, 0.4)];
-    let mut told = vec![];
-    for (text, weight) in texts {
-        told.extend(words(text).map(|word| (pairs(&word), weight)));
-    }
-    told
-}
-
-pub fn near(library: &Library, wish: Wish, query: &str) -> Vec<Item> {
-    let kinds = Kinds::of(library);
-    let nodes = library
-        .iter()
-        .filter(|(key, node)| listed(library, &kinds, key) && wish.seat(&node.interface).is_some());
-    let nodes = nodes.map(|(key, node)| (0_f32, told(node), Item::node(key, node)));
-    let mut nodes: Vec<_> = nodes.collect();
-    for asked in words(query).map(|word| pairs(&word)) {
-        let hit = |told: &[(Pairs, f32)]| {
-            let hits = told
-                .iter()
-                .map(|(word, weight)| alike(&asked, word) * weight);
-            hits.fold(0., f32::max)
-        };
-        let hits: Vec<_> = nodes.iter().map(|(_, told, _)| hit(told)).collect();
-        let few = hits.iter().filter(|hit| **hit > 0.).count().max(1);
-        let rare = (1. + hits.len() as f32 / few as f32).ln();
-        for ((score, ..), hit) in nodes.iter_mut().zip(hits) {
-            *score += rare * hit;
-        }
-    }
-    nodes.sort_by(|(a, ..), (b, ..)| b.total_cmp(a));
-    let best = nodes.first().map_or(0., |(score, ..)| *score);
-    nodes.retain(|(score, ..)| *score > best / 2.);
-    nodes.into_iter().map(|(.., item)| item).collect()
-}
-
 pub fn kin(library: &Library, labels: &Labels, wish: Wish, key: &str) -> Vec<Item> {
     let Some(own) = library.get(key) else {
         return vec![];
     };
     let kinds = Kinds::of(library);
     let words = |tag: &String| -> Vec<String> {
-        let words = words(tag);
-        words.filter(|word| word.chars().count() > 2).collect()
+        let mut words = words(tag);
+        words.retain(|word| word.chars().count() > 2);
+        words
     };
     let tags = |node: &NodeKind| -> Vec<_> { node.metadata.tags.iter().map(words).collect() };
     let known = |tags: &[Vec<String>], others: &[Vec<String>]| {
@@ -684,8 +640,9 @@ mod tests {
             };
             told(&shelves.into_iter().filter(named).collect::<Vec<_>>())
         };
+        let stock = |query| stock(&library, &labels, &rack, Wish::Any, query).shelves;
         assert_eq!(
-            mine(stock(&library, &labels, &rack, Wish::Any, "")),
+            mine(stock("")),
             [
                 "Math | Decide: same, above; Count: sum; More: rest",
                 "Colors | -: shade, tint",
@@ -693,11 +650,10 @@ mod tests {
             ]
         );
         assert_eq!(
-            mine(stock(&library, &labels, &rack, Wish::Any, "sum")),
+            mine(stock("sum")),
             ["Math | -: sum", "Project | -: Own sum"]
         );
-        let near = near(&library, Wish::Any, "shaed");
-        assert_eq!(near.first().map(|item| &*item.name), Some("shade"));
+        assert_eq!(mine(stock("shaed")), ["Colors | -: shade"]);
         let kin = kin(&library, &labels, Wish::Any, "@gemma/math#same");
         assert_eq!(kin.first().map(|item| &*item.name), Some("above"));
     }
@@ -751,7 +707,7 @@ mod tests {
         };
         let shelves = |place: &str, query: &str| {
             let want = want(place);
-            let shelves = stock(library, labels, &rack, Wish::Seat(&want), query);
+            let shelves = stock(library, labels, &rack, Wish::Seat(&want), query).shelves;
             let items = shelves[0].rows.iter().flat_map(|row| &row.items);
             items.map(|item| item.name.clone()).collect::<Vec<_>>()
         };
@@ -812,6 +768,7 @@ mod tests {
         for (place, query, first) in [
             ("before scene#object.transform", "transform", "Transform 3D"),
             ("after graphics#cel.image", "previous", "Previous"),
+            ("after sound#sound-mix.sound", "filter", "Sound Filter"),
         ] {
             assert_eq!(shelves(place, query)[0], first);
         }

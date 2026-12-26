@@ -2030,11 +2030,12 @@ impl Worker {
     }
 
     pub fn settled(&self) -> bool {
-        self.shows_every_edit()
-            && (self.idle_frame.as_ref()).is_some_and(|frame| frame.later.is_empty())
-            && self.dirty.is_none()
-            && self.moved.is_none()
-            && !self.restore
+        self.shows_every_edit() && self.dirty.is_none() && self.moved.is_none() && !self.restore
+    }
+
+    pub fn drawn(&self) -> bool {
+        let frame = self.idle_frame.as_ref();
+        self.settled() && frame.is_some_and(|frame| frame.later.is_empty())
     }
 
     pub fn retire(&self) {
@@ -3065,7 +3066,12 @@ mod tests {
             if worker.state == State::Idle {
                 break;
             }
-            worker.receive(next(events).await).unwrap();
+            let reply = next(events).await;
+            let frame = matches!(reply, Reply::Frame(_));
+            worker.receive(reply).unwrap();
+            if frame && worker.status.active && worker.settled() {
+                break;
+            }
         }
     }
     async fn refused(

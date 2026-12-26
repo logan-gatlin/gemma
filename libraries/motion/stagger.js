@@ -49,7 +49,7 @@ function progressAt(elapsed, start, length) {
 export default {
   name: "Stagger", accent: "#ffbc73",
   description: "Start each item of a list a little later than the one before it",
-  tags: ["cascade", "delay", "offset", "sequence", "letters", "text", "reveal", "wave", "ripple", "per element", "animation"],
+  tags: ["cascade", "delay", "offset", "sequence", "letters", "text", "reveal", "wave", "ripple", "per element", "animation", "one by one", "letter by letter", "typewriter"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="2.6" stroke-linecap="round">
     <path d="M2.6 3.4h6.2M5.9 9h6.2M9.2 14.6h6.2"/>
   </svg>`,
