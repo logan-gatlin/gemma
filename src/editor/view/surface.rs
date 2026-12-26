@@ -397,6 +397,11 @@ impl Tree<'_> {
         }
         if let Some(style) = &part.active {
             let style = style.project(scale);
+            if let (Some(Press::Hold { binding }), Some(controls)) = (&part.press, self.controls)
+                && controls.holds(self.node, binding)
+            {
+                gpui::Refineable::refine(el.style(), &style);
+            }
             let key = part
                 .id
                 .as_ref()

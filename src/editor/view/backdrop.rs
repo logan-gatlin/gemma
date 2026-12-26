@@ -53,6 +53,13 @@ pub(in crate::editor) struct Cable {
     print: Rc<Print>,
 }
 
+impl Cable {
+    fn serves(&self, path: &Rc<WirePath>, look: Look) -> bool {
+        let plain = !look.selected && !look.hovered;
+        self.look == look && (Rc::ptr_eq(&self.path, path) || plain && self.path.resembles(path))
+    }
+}
+
 impl Editor {
     pub(super) fn backdrop(
         &mut self,
@@ -81,7 +88,7 @@ impl Editor {
         for wire in wires.iter().filter(|wire| wire.seen) {
             let Wire { to, path, look, .. } = wire;
             let kept = old.remove(to);
-            let kept = kept.filter(|cable| Rc::ptr_eq(&cable.path, path) && cable.look == *look);
+            let kept = kept.filter(|cable| cable.serves(path, *look));
             let cable = kept.unwrap_or_else(|| {
                 let sheet = Sheet::drawn(window, |pen| path.paint(*look, Pos::default(), pen));
                 Cable {
@@ -90,7 +97,11 @@ impl Editor {
                     print: Rc::new(Print::of(sheet)),
                 }
             });
-            decks[usize::from(wire.afloat)].push((cable.print.clone(), pan, Pose::STILL));
+            let pose = Pose {
+                scale: path.scale / cable.path.scale,
+                ..Pose::STILL
+            };
+            decks[usize::from(wire.afloat)].push((cable.print.clone(), pan, pose));
             self.canvas.cables.insert(to.clone(), cable);
         }
         self.canvas.piles.borrow_mut().turn();

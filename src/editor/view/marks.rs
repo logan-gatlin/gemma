@@ -1,45 +1,23 @@
 use super::*;
 use gpui::{
-    App, Background, BoxShadow, ContentMask, Corners, Edges, FillOptions, FillRule, Hsla, LineCap,
-    LineJoin, LineLayout, PaintQuad, PathBuilder, PathStyle, RenderImage, ShapedLine,
+    App, Background, BoxShadow, ContentMask, Corners, CutPath, Edges, FillOptions, FillRule, Hsla,
+    LineCap, LineJoin, LineLayout, PaintQuad, PathBuilder, PathStyle, RenderImage, ShapedLine,
     StrokeOptions, TextAlign, TransformationMatrix, WrapBoundary,
 };
-use std::sync::Arc;
+use std::{cell::RefCell, sync::Arc};
 use svgtypes::SimplePathSegment as Segment;
 
 #[derive(Clone, Copy, PartialEq)]
 pub(in crate::editor) struct Pose {
-    pub shift: Pos,
     pub scale: f32,
-    pub text: f32,
-    pub whole_text: bool,
-    pub glow: f32,
     pub legend: f32,
-}
-
-#[derive(Clone, Copy)]
-pub(in crate::editor) enum Dim {
-    Glow,
-    Legend,
 }
 
 impl Pose {
     pub(in crate::editor) const STILL: Self = Self {
-        shift: point(px(0.), px(0.)),
         scale: 1.,
-        text: 1.,
-        whole_text: false,
-        glow: 1.,
         legend: 1.,
     };
-
-    fn left(self, dim: Option<Dim>) -> f32 {
-        match dim {
-            None => 1.,
-            Some(Dim::Glow) => self.glow,
-            Some(Dim::Legend) => self.legend,
-        }
-    }
 }
 
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
@@ -64,15 +42,18 @@ pub(in crate::editor) struct Mark {
     bounds: Bounds<Pixels>,
     clip: Option<Bounds<Pixels>>,
     reach: Bounds<Pixels>,
-    dim: Option<Dim>,
+    legend: bool,
     stamp: Stamp,
 }
+
+pub(in crate::editor) type Fit = Rc<dyn Fn(Bounds<Pixels>, f32, f32) -> Vec<PaintQuad>>;
 
 pub(in crate::editor) enum Stamp {
     Shadow(Corners<Pixels>, BoxShadow),
     Plate(Box<PaintQuad>),
+    Fitted(Fit, f32),
     Text(Line),
-    Shape(Shape),
+    Shape(Shape, Cuts),
     Image(Arc<RenderImage>, Corners<Pixels>),
     Symbol(&'static str, Hsla),
 }
@@ -81,8 +62,8 @@ impl Stamp {
     fn kind(&self) -> Kind {
         match self {
             Self::Shadow(..) => Kind::Shadow,
-            Self::Plate(_) => Kind::Plate,
-            Self::Shape(_) => Kind::Shape,
+            Self::Plate(_) | Self::Fitted(..) => Kind::Plate,
+            Self::Shape(..) => Kind::Shape,
             Self::Text(_) => Kind::Text,
             Self::Image(..) | Self::Symbol(..) => Kind::Sprite,
         }
@@ -94,7 +75,7 @@ impl Stamp {
                 (bounds + shadow.offset).dilate(shadow.spread_radius + shadow.blur_radius * 3.)
             }
             Self::Text(line) => bounds.dilate(line.size * 0.3),
-            Self::Shape(shape) => shape.reach() + bounds.origin,
+            Self::Shape(shape, _) => shape.reach() + bounds.origin,
             _ => bounds,
         }
     }
@@ -219,11 +200,11 @@ impl Shape {
         Bounds::from_corners(low, high).dilate(px(width))
     }
 
-    fn paint(&self, origin: Pos, scale: f32, left: f32, window: &mut Window) {
+    fn cut(&self, scale: f32, pixels: f32) -> Option<CutPath> {
         let style = match self.stroke {
             Some(stroke) => {
                 let line_width = stroke.line_width * scale;
-                let fine = line_width * window.scale_factor() < 0.5;
+                let fine = line_width * pixels < 0.5;
                 PathStyle::Stroke(match stroke.line_cap {
                     LineCap::Round if fine => StrokeOptions {
                         line_width,
@@ -246,7 +227,7 @@ impl Shape {
         match &self.outline {
             Outline::Drawn(outline, stretch) => {
                 let [sx, sy] = stretch.map(|v| v * scale);
-                let p = |x: f64, y: f64| origin + pos(x as f32 * sx, y as f32 * sy);
+                let p = |x: f64, y: f64| pos(x as f32 * sx, y as f32 * sy);
                 for part in &**outline {
                     match *part {
                         Segment::MoveTo { x, y } => path.move_to(p(x, y)),
@@ -265,11 +246,11 @@ impl Shape {
                 }
             }
             Outline::Polygon(points) => {
-                let points: Vec<_> = points.iter().map(|at| origin + *at * scale).collect();
+                let points: Vec<_> = points.iter().map(|at| *at * scale).collect();
                 path.add_polygon(&points, true);
             }
             Outline::Ribbon(edges) => {
-                let place = |at: Pos| origin + at * scale;
+                let place = |at: Pos| at * scale;
                 path.move_to(place(edges[0][0]));
                 for edge in edges {
                     path.line_to(place(edge[0]));
@@ -281,19 +262,45 @@ impl Shape {
             }
             Outline::Bars(bars) => {
                 for bar in bars {
-                    path.add_polygon(&bar.map(|at| origin + at * scale), true);
+                    path.add_polygon(&bar.map(|at| at * scale), true);
                 }
             }
         }
-        if let Ok(path) = path.build() {
-            window.paint_path(path, self.color.opacity(left));
+        path.build().ok().map(|path| path.cut(pixels))
+    }
+}
+
+pub(in crate::editor) struct Cuts {
+    fits: [f32; 2],
+    last: RefCell<Option<(f32, Option<CutPath>)>>,
+}
+
+impl Cuts {
+    fn nth(place: usize) -> Self {
+        const GOLDEN: f32 = 0.618_034;
+        let part = (place as f32 * GOLDEN).fract() * 0.5 + 0.5;
+        Self {
+            fits: [CutPath::LEAST, 2.].map(|growth| growth.powf(part)),
+            last: RefCell::default(),
+        }
+    }
+
+    fn paint(&self, shape: &Shape, at: Pos, scale: f32, left: f32, window: &mut Window) {
+        let mut last = self.last.borrow_mut();
+        let [least, most] = self.fits;
+        let fits = |(made, _): &_| (least..=most).contains(&(scale / made));
+        let fresh = || (scale, shape.cut(scale, window.scale_factor()));
+        let kept = last.take().filter(fits).unwrap_or_else(fresh);
+        let (made, cut) = last.insert(kept);
+        if let Some(cut) = cut {
+            window.paint_cut_path(cut, at, scale / *made, shape.color.opacity(left));
         }
     }
 }
 
 impl Mark {
     fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
-        let left = pose.left(self.dim);
+        let left = if self.legend { pose.legend } else { 1. };
         if left == 0. {
             return;
         }
@@ -330,12 +337,15 @@ impl Mark {
                 };
                 plate(quad, window);
             }
-            Stamp::Text(line) => {
-                let mut size = line.size * pose.text;
-                if pose.whole_text {
-                    let pixels = window.scale_factor();
-                    size = px((f32::from(size) * pixels).round().max(1.) / pixels);
+            Stamp::Fitted(fit, opacity) => {
+                for mut quad in fit(bounds, pose.scale, window.scale_factor()) {
+                    quad.background = quad.background.opacity(opacity * left);
+                    quad.border_color = quad.border_color.opacity(opacity * left);
+                    window.paint_quad(quad);
                 }
+            }
+            Stamp::Text(line) => {
+                let size = scaled(line.size);
                 let color = line.color.opacity(left);
                 for (at, font, glyph) in &line.glyphs {
                     let at = place(*at).map(fine);
@@ -346,7 +356,7 @@ impl Mark {
                     };
                 }
             }
-            Stamp::Shape(shape) => shape.paint(bounds.origin, pose.scale, left, window),
+            Stamp::Shape(shape, cuts) => cuts.paint(shape, bounds.origin, pose.scale, left, window),
             Stamp::Image(image, corners) => {
                 let corners = corners.map(|v| scaled(*v));
                 let _ = window.paint_image(bounds, bounds, corners, image.clone(), 0, false);
@@ -399,21 +409,21 @@ pub(in crate::editor) struct Sheet {
 impl Sheet {
     pub(in crate::editor) fn drawn(window: &mut Window, draw: impl FnOnce(&mut Pen)) -> Self {
         let mut sheet = Self::default();
-        draw(&mut sheet.pen(None, None, 1., window));
+        draw(&mut sheet.pen(None, false, 1., window));
         sheet
     }
 
     pub(in crate::editor) fn pen<'a>(
         &'a mut self,
         clip: Option<Bounds<Pixels>>,
-        dim: Option<Dim>,
+        legend: bool,
         opacity: f32,
         window: &'a mut Window,
     ) -> Pen<'a> {
         Pen {
             sheet: self,
             clip,
-            dim,
+            legend,
             opacity,
             window,
         }
@@ -423,7 +433,7 @@ impl Sheet {
         &mut self,
         bounds: Bounds<Pixels>,
         clip: Option<Bounds<Pixels>>,
-        dim: Option<Dim>,
+        legend: bool,
         stamp: Stamp,
     ) {
         let reach = stamp.reach(bounds);
@@ -466,7 +476,7 @@ impl Sheet {
             bounds,
             clip,
             reach,
-            dim,
+            legend,
             stamp,
         });
     }
@@ -527,7 +537,7 @@ pub(in crate::editor) struct Pen<'a> {
     pub window: &'a mut Window,
     sheet: &'a mut Sheet,
     clip: Option<Bounds<Pixels>>,
-    dim: Option<Dim>,
+    legend: bool,
     opacity: f32,
 }
 
@@ -540,7 +550,7 @@ impl Pen<'_> {
     ) {
         shadow.color = shadow.color.opacity(self.opacity);
         let stamp = Stamp::Shadow(corners.into(), shadow);
-        self.sheet.add(bounds, self.clip, self.dim, stamp);
+        self.sheet.add(bounds, self.clip, self.legend, stamp);
     }
 
     pub(in crate::editor) fn quad(&mut self, mut quad: PaintQuad) {
@@ -548,14 +558,15 @@ impl Pen<'_> {
         quad.border_color = quad.border_color.opacity(self.opacity);
         let (bounds, quad) = (quad.bounds, Box::new(quad));
         self.sheet
-            .add(bounds, self.clip, self.dim, Stamp::Plate(quad));
+            .add(bounds, self.clip, self.legend, Stamp::Plate(quad));
     }
 
     pub(in crate::editor) fn shape(&mut self, corner: Pos, mut shape: Shape) {
         shape.color = shape.color.opacity(self.opacity);
         let bounds = Bounds::new(corner, Default::default());
-        let stamp = Stamp::Shape(shape);
-        self.sheet.add(bounds, self.clip, self.dim, stamp);
+        let marks = self.sheet.layers.iter().map(|layer| layer.marks.len());
+        let stamp = Stamp::Shape(shape, Cuts::nth(marks.sum()));
+        self.sheet.add(bounds, self.clip, self.legend, stamp);
     }
 
     pub(in crate::editor) fn polygon(
@@ -603,12 +614,13 @@ impl Pen<'_> {
         let room = Bounds::new(at, size(line.width, height));
         let color = color.opacity(self.opacity);
         let line = Line::new(&line, &[], room, height, TextAlign::Left, color);
-        self.sheet.add(room, self.clip, self.dim, Stamp::Text(line));
+        self.sheet
+            .add(room, self.clip, self.legend, Stamp::Text(line));
     }
 
     pub(in crate::editor) fn image(&mut self, bounds: Bounds<Pixels>, image: Arc<RenderImage>) {
         let stamp = Stamp::Image(image, Corners::default());
-        self.sheet.add(bounds, self.clip, self.dim, stamp);
+        self.sheet.add(bounds, self.clip, self.legend, stamp);
     }
 }
 
@@ -632,9 +644,9 @@ mod tests {
             (100., symbol()),
             (100., symbol()),
         ] {
-            sheet.add(at(x), None, None, stamp);
+            sheet.add(at(x), None, false, stamp);
         }
-        sheet.add(at(0.), Some(at(100.)), None, symbol());
+        sheet.add(at(0.), Some(at(100.)), false, symbol());
         let layers = sheet.layers.iter().map(|layer| {
             let marks = layer.marks.iter();
             let marks = marks.map(|mark| (mark.bounds.origin.x, mark.stamp.kind() as u8));

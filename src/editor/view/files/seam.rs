@@ -524,7 +524,7 @@ impl Editor {
         self.drop_all();
         self.held_key = Default::default();
         self.hands_off(cx);
-        self.release_button(cx);
+        self.all_let_go(cx);
         if self.drag.is_some() {
             self.end_drag();
             self.save_workspace(cx);
@@ -750,7 +750,7 @@ mod tests {
 
         async fn until(&mut self, done: impl Fn(&Self) -> bool) {
             while !done(self) {
-                self.worker.request_view(vec![], None, None);
+                self.worker.request_view(vec![], None, vec![]);
                 self.step().await;
             }
         }

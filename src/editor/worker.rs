@@ -205,6 +205,14 @@ impl Edit {
         }
     }
 
+    fn glides(&self) -> bool {
+        match self {
+            Self::Set { scrub, .. } => scrub.is_some(),
+            Self::Action { event, .. } => ahead::moves(event),
+            _ => false,
+        }
+    }
+
     fn lasts(&self) -> bool {
         match self {
             Self::Transport(_) | Self::Trash(_) => false,
@@ -319,7 +327,7 @@ enum Job {
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
     Windows,
-    Hold(Option<String>),
+    Hold(Vec<String>),
     Unfold(Option<Target>),
     Sleep,
     Wake,
@@ -1299,11 +1307,11 @@ fn serve(
         } else if let Job::Ends(all, told) = job {
             foreseen = Some((all.into_iter(), told));
             continue;
-        } else if let Job::Hold(node) = job {
-            if node.is_none() {
+        } else if let Job::Hold(nodes) = job {
+            if nodes.is_empty() {
                 doc.live.let_go();
             }
-            doc.held = node;
+            doc.held = nodes;
             continue;
         } else if let Job::Unfold(popup) = job {
             doc.popup = popup;
@@ -1730,7 +1738,7 @@ pub struct Worker {
     interrupt: Option<gemma::Interrupt>,
     stale_preview: bool,
     passing: bool,
-    hand: Option<String>,
+    hand: Vec<String>,
     popup: Option<Target>,
     needs_layout: bool,
     commanded: Option<bool>,
@@ -1873,7 +1881,7 @@ impl Worker {
                 interrupt: None,
                 stale_preview: false,
                 passing: false,
-                hand: None,
+                hand: vec![],
                 popup: None,
                 needs_layout: true,
                 commanded: None,
@@ -2215,7 +2223,7 @@ impl Worker {
             )
         {
             if self.state == State::Rendering {
-                self.passing = self.hand.is_some() && (self.passing || !self.stale_preview);
+                self.passing = !self.hand.is_empty() && (self.passing || !self.stale_preview);
                 self.stale_preview = true;
                 self.state = State::Idle;
             }
@@ -2263,17 +2271,15 @@ impl Worker {
     pub fn action(&mut self, id: &str, name: &str, event: Value) -> bool {
         self.lead_action(id, name, &event);
         if ahead::moves(&event)
-            && let Some((
-                stamp,
-                Edit::Action {
-                    id: node,
-                    name: last,
-                    event: unsent,
-                },
-            )) = self.pending.back_mut()
-            && node == id
-            && last == name
-            && ahead::moves(unsent)
+            && let Some((stamp, Edit::Action { event: unsent, .. })) = self
+                .pending
+                .iter_mut()
+                .rev()
+                .take_while(|(_, edit)| edit.glides())
+                .find(|(_, edit)| {
+                    matches!(edit, Edit::Action { id: node, name: last, event: unsent }
+                    if node == id && last == name && ahead::alike(unsent, &event))
+                })
         {
             stamp.at = Instant::now();
             *unsent = event;
@@ -2343,17 +2349,15 @@ impl Worker {
             _ => None,
         };
         if scrub.is_some()
-            && let Some((
-                stamp,
-                Edit::Set {
-                    id: node,
-                    values: last,
-                    scrub: previous,
-                },
-            )) = self.pending.back_mut()
-            && scrub == *previous
-            && id == node
-            && last.keys().eq(values.keys())
+            && let Some((stamp, Edit::Set { values: last, .. })) = self
+                .pending
+                .iter_mut()
+                .rev()
+                .take_while(|(_, edit)| edit.glides())
+                .find(|(_, edit)| {
+                    matches!(edit, Edit::Set { id: node, values: last, scrub: previous }
+                        if scrub == *previous && node == id && last.keys().eq(values.keys()))
+                })
         {
             stamp.at = Instant::now();
             Arc::make_mut(spec).config.extend(values.clone());
@@ -2416,7 +2420,7 @@ impl Worker {
         self.paint_due = false;
         self.painting = self.touched.replace(HashSet::new());
         let ids = self.painting.as_ref().map(|touched| self.reached(touched));
-        let whole = self.hand.is_some() && self.refresh.due();
+        let whole = !self.hand.is_empty() && self.refresh.due();
         self.refresh.ask(whole || ids.is_none());
         let mut ids: Option<Vec<_>> = ids.map(|ids| ids.into_iter().collect());
         self.moving = ids.clone().unwrap_or_default();
@@ -2489,13 +2493,14 @@ impl Worker {
         &mut self,
         visible: Vec<String>,
         inspect: Option<Endpoint>,
-        hand: Option<&str>,
+        hand: Vec<String>,
     ) -> bool {
-        if hand.is_none() && self.state == State::Rendering {
+        let held = !hand.is_empty();
+        if !held && self.state == State::Rendering {
             self.dispatch_controls();
         }
-        if self.hand.as_deref() != hand && (hand.is_some() || self.pending.is_empty()) {
-            self.hand = hand.map(str::to_owned);
+        if self.hand != hand && (held || self.pending.is_empty()) {
+            self.hand = hand;
             self.idle_frame = None;
             let _ = self.jobs.send(Job::Hold(self.hand.clone()));
         }
@@ -2504,7 +2509,7 @@ impl Worker {
         later.extend(self.pace.left_out(Instant::now()).cloned());
         later.sort();
         later.dedup();
-        self.paint_due = hand.is_some() && self.state == State::Validating;
+        self.paint_due = held && self.state == State::Validating;
         let idle = self.state == State::Idle;
         self.request_frame(FrameRequest {
             visible,
@@ -5038,7 +5043,7 @@ mod tests {
             let mut shown = 0;
             for x in 1..40 {
                 move_to(&mut worker, x, press);
-                worker.request_view(ids.to_vec(), None, Some("n"));
+                worker.request_view(ids.to_vec(), None, vec!["n".into()]);
                 loop {
                     let reply = next_from_graph(&mut worker, &mut events).await;
                     worker.receive(reply).unwrap();
@@ -5125,7 +5130,7 @@ mod tests {
         assert_eq!(faces(&mut worker, ("d", "x"), 5).await, ["d", "e"]);
         assert_eq!(reading(&worker, "e"), 10.);
         worker.refresh.visible = ids.to_vec();
-        worker.hand = Some("a".into());
+        worker.hand = vec!["a".into()];
         worker.pace.whole = true;
         worker.refresh.cost = Duration::ZERO;
         assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ids);
@@ -5183,7 +5188,7 @@ mod tests {
         worker.queue(Edit::Transport(Command::Step));
         loop {
             worker.later = vec!["a".into(), "c".into()];
-            worker.request_view(ids.to_vec(), None, None);
+            worker.request_view(ids.to_vec(), None, vec![]);
             if worker.state == State::Idle {
                 break;
             }
@@ -5201,7 +5206,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, Some("n"));
+        worker.request_view(ids.to_vec(), None, vec!["n".into()]);
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -5229,7 +5234,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, Some("n"));
+        worker.request_view(ids.to_vec(), None, vec!["n".into()]);
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -5298,7 +5303,7 @@ mod tests {
         worker.action("n", "pull", event(0.75, false));
         assert_eq!(worker.pending.len(), 3);
 
-        worker.request_view(ids.clone(), None, Some("n"));
+        worker.request_view(ids.clone(), None, vec!["n".into()]);
         let edited = next_from_graph(&mut worker, &mut events).await;
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
@@ -5377,7 +5382,7 @@ mod tests {
         };
         let initial = sample(&worker);
         worker.set_field("color-1", "hue", serde_json::json!(120));
-        worker.request_view(ids.clone(), None, Some("n"));
+        worker.request_view(ids.clone(), None, vec!["n".into()]);
         worker.set_field("color-1", "hue", serde_json::json!(240));
         assert_eq!(sample(&worker), initial);
         loop {

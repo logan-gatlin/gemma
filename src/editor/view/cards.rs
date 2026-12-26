@@ -25,15 +25,12 @@ const FLASH: Duration = Duration::from_millis(100);
 const TURN: Duration = Duration::from_millis(4);
 const FRAME: Duration = Duration::from_millis(8);
 const FRESH: Duration = Duration::from_millis(40);
-const SHARP: Duration = Duration::from_millis(120);
-const STRETCH: f32 = 0.25;
 
 #[derive(Clone, Copy, Default, PartialEq)]
 struct Stand {
     room: gpui::Size<Pixels>,
     scale: f32,
     legend: f32,
-    live: bool,
 }
 
 impl Stand {
@@ -45,26 +42,15 @@ impl Stand {
 #[derive(Default)]
 struct Proof {
     stand: Stand,
-    renew: bool,
-    print: Keep<f32>,
+    print: Keep<()>,
 }
 
 impl Proof {
-    fn turn(&mut self, clean: bool, stand: Stand, renew: bool) {
+    fn turn(&mut self, clean: bool, stand: Stand) {
         let old = std::mem::replace(&mut self.stand, stand);
         if !clean || old.room != stand.room {
             self.print.clear();
         }
-        self.renew = renew || old.live;
-    }
-
-    fn strain(&self, scale: f32) -> f32 {
-        let made = self.print.key().filter(|_| !self.stand.live);
-        made.map_or(0., |made| (scale / made).ln().abs())
-    }
-
-    fn strained(&self) -> bool {
-        !self.renew && self.strain(self.stand.scale) > 0.
     }
 
     fn cost(&self) -> Duration {
@@ -78,28 +64,15 @@ impl Proof {
         window: &mut Window,
         make: impl FnOnce(gpui::Size<Pixels>, &mut Window) -> Option<Print>,
     ) -> Option<(Rc<Print>, Pose)> {
-        let Stand { scale, legend, .. } = self.stand;
-        let still = Pose {
+        let Stand {
+            room,
+            scale,
             legend,
-            ..Pose::STILL
-        };
-        if !self.renew
-            && let Some((made, print)) = self.print.last(window)
-        {
-            let growth = scale / made;
-            let pose = Pose {
-                scale: growth,
-                text: growth,
-                whole_text: growth != 1.,
-                ..still
-            };
-            return Some((print.clone(), pose));
-        }
-        let size = self.stand.size();
+        } = self.stand;
         let print = self
             .print
-            .get(scale, window, |_, window| make(size, window))?;
-        Some((print, still))
+            .get((), window, |(), window| make(room, window))?;
+        Some((print, Pose { scale, legend }))
     }
 }
 
@@ -178,10 +151,6 @@ struct Shown {
 }
 
 impl Shown {
-    fn proofs(&self) -> impl Iterator<Item = &Proof> {
-        [&self.case, &self.plugs].into_iter().chain(&self.faces)
-    }
-
     fn moving(&self) -> impl Iterator<Item = &Proof> {
         let first = usize::from(self.faces.len() > 1);
         self.faces.iter().skip(first).step_by(2)
@@ -207,7 +176,9 @@ impl Shown {
             proof.show(window, |size, window| {
                 let _span = profiler::node_span("card: print", id);
                 Print::new(size, window, cx, |cx| {
-                    let card = editor.update(cx, |editor, cx| editor.card(id, cut, cx));
+                    let card = editor.update(cx, |editor, cx| {
+                        editor.at_scale(1., |editor| editor.card(id, cut, cx))
+                    });
                     Some(place(card.ok()?, Bounds::new(Pos::default(), size)))
                 })
             })
@@ -222,18 +193,18 @@ impl Shown {
             let source = editor.read_with(cx, |editor, _| editor.source(id));
             self.source = source.ok().flatten();
         }
-        let (stand, jacks) = (self.plugs.stand, &self.jacks);
-        let plugs = self.plugs.show(window, |size, window| {
-            Print::new(size, window, cx, |_| Some(plugs(jacks, stand)))
+        let jacks = &self.jacks;
+        let plugs = self.plugs.show(window, |room, window| {
+            Print::new(room, window, cx, |_| Some(plugs(jacks, room, 1.)))
         })?;
         prints.push(plugs);
         Some(prints)
     }
 }
 
-fn plugs(jacks: &[Jack], stand: Stand) -> Div {
-    let jacks = jacks.iter().map(|jack| jack.draw(stand.scale));
-    place(div(), Bounds::new(Pos::default(), stand.size())).children(jacks)
+fn plugs(jacks: &[Jack], size: gpui::Size<Pixels>, scale: f32) -> Div {
+    let jacks = jacks.iter().map(|jack| jack.draw(scale));
+    place(div(), Bounds::new(Pos::default(), size)).children(jacks)
 }
 
 struct Live {
@@ -265,13 +236,13 @@ impl Live {
             .children(begin)
             .children(card.ok())
             .child(canvas(|_, _, _| (), move |_, _, _, _| drop(paint.take())))
-            .child(plugs(&self.jacks, self.stand))
+            .child(plugs(&self.jacks, size, self.stand.scale))
     }
 }
 
 impl Render for Live {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        self.draw(cx)
+        free(self.draw(cx)).size_full()
     }
 }
 
@@ -348,7 +319,7 @@ fn set(
         };
         let mut element = live.draw(cx).id(key).into_any_element();
         let room = stand.size().map(AvailableSpace::Definite);
-        element.prepaint_as_root(corner, room, window, cx);
+        window.with_free_size(|window| element.prepaint_as_root(corner, room, window, cx));
         Some(Drawn::Element(element))
     });
     let drawn = drawn.collect();
@@ -383,8 +354,6 @@ pub(in crate::editor) struct Canvas {
     sampled: Vec<String>,
     due: bool,
     asking: bool,
-    strained: Option<Instant>,
-    scale: f32,
     drawn: Option<Instant>,
     clock: Clock,
     label: Option<Task<()>>,
@@ -423,8 +392,6 @@ impl Canvas {
             sampled: vec![],
             due: true,
             asking: false,
-            strained: None,
-            scale: 0.,
             drawn: None,
             clock: Clock::default(),
             label: None,
@@ -445,7 +412,6 @@ impl Canvas {
     pub fn still(&self) -> bool {
         !self.due
             && !self.asking
-            && self.strained.is_none()
             && self.owed.is_empty()
             && self.stale.is_empty()
             && self.clock.next.is_none()
@@ -482,7 +448,6 @@ impl Canvas {
         self.all = false;
         self.late.extend(self.owed.drain());
         self.late.extend(self.stale.drain().map(|(id, _)| id));
-        self.strained = None;
         self.touched.clear();
     }
 }
@@ -648,10 +613,6 @@ impl Editor {
         let wire = wire.filter(|wire| snapshot.misfit(&wire.to).is_none());
         let source = wire.and_then(|wire| snapshot.routes.source(&wire.from));
         let source = source.cloned();
-        let hand = match &self.drag {
-            Some(Drag::Control(drag)) => Some(drag.gesture.target().node.as_str()),
-            _ => None,
-        };
         let popup = self.plain_popup().and_then(Popup::opened);
         let popup = popup.or(self.near_popup.as_ref()).cloned();
         let seen = |id: &String| {
@@ -666,6 +627,7 @@ impl Editor {
         self.worker.pace.near = near.cloned().collect();
         self.worker.pace.whole = self.film.is_some();
         self.worker.unfold(popup);
+        let hand = self.turned_nodes();
         self.worker
             .request_view(self.canvas.sampled.clone(), source, hand)
     }
@@ -762,13 +724,9 @@ impl Editor {
         let mut old = std::mem::take(&mut self.canvas.cards);
         let scale = self.camera.scale();
         let pan = whole(self.camera.pan, window);
-        let still = std::mem::replace(&mut self.canvas.scale, scale) == scale;
-        let least = if still { 0. } else { STRETCH };
         let now = Instant::now();
-        let since = self.canvas.strained.filter(|_| still).unwrap_or(now);
-        let turns = self.turns(&old, least, now, since + SHARP);
+        let turns = self.turns(&old, now);
         let mut stale = std::mem::take(&mut self.canvas.stale);
-        let mut strained = false;
         let [mut resting, mut floating] = [Layer::default(), Layer::default()];
         let mut plugs = vec![];
         let mut touched = vec![];
@@ -791,7 +749,6 @@ impl Editor {
                 room: self.layouts[id].bounds.size,
                 scale,
                 legend: layout::PRINT.opacity(scale),
-                live,
             };
             if live {
                 touched.push(id.clone());
@@ -800,11 +757,10 @@ impl Editor {
             let mut shown = old.remove(id).unwrap_or_default();
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
-            let renew = turns.contains(id);
             let owed = self.canvas.owed.contains(id);
             let mut worn = owed;
             if let Some(since) = stale.remove(id) {
-                if renew || live || new {
+                if turns.contains(id) || live || new {
                     worn = true;
                 } else if !owed {
                     self.canvas.stale.insert(id.clone(), since);
@@ -822,8 +778,7 @@ impl Editor {
             let faces = faces.map(|(run, face)| (face, !worn || kept && run % 2 == 0));
             let others = [(&mut shown.case, clean), (&mut shown.plugs, same)];
             for (proof, clean) in faces.chain(others) {
-                proof.turn(clean, stand, renew);
-                strained |= proof.strained();
+                proof.turn(clean, stand);
             }
             shown.jacks = jacks;
             let corner = pan + whole(bounds.origin - self.camera.pan, window);
@@ -865,8 +820,7 @@ impl Editor {
         self.canvas.owed.clear();
         self.canvas.all = false;
         self.canvas.touched = touched;
-        self.canvas.strained = strained.then_some(since);
-        let waits = strained || !self.canvas.stale.is_empty();
+        let waits = !self.canvas.stale.is_empty();
         self.canvas.drawn = waits.then_some(now);
         if waits {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
@@ -908,29 +862,15 @@ impl Editor {
         .size_full()
     }
 
-    fn turns(
-        &self,
-        cards: &HashMap<String, Shown>,
-        least: f32,
-        now: Instant,
-        sharp: Instant,
-    ) -> HashSet<String> {
-        let turn = |(id, shown): (&String, &Shown)| {
-            let fresh = self.canvas.stale.get(id).map(|since| *since + FRESH);
-            let strained = shown
-                .proofs()
-                .any(|proof| proof.strain(self.canvas.scale) > least);
-            let until = fresh.into_iter().chain(strained.then_some(sharp)).min()?;
+    fn turns(&self, cards: &HashMap<String, Shown>, now: Instant) -> HashSet<String> {
+        let turn = |(id, since): (&String, &Instant)| {
             Some(Turn {
                 id: id.clone(),
-                until,
-                cost: match strained {
-                    true => shown.proofs().map(Proof::cost).sum(),
-                    false => shown.moving().map(Proof::cost).sum(),
-                },
+                until: *since + FRESH,
+                cost: cards.get(id)?.moving().map(Proof::cost).sum(),
             })
         };
-        let mut turns: Vec<_> = cards.iter().filter_map(turn).collect();
+        let mut turns: Vec<_> = self.canvas.stale.iter().filter_map(turn).collect();
         turns.sort_by_key(|turn| turn.until);
         let passed = self
             .canvas
@@ -993,7 +933,7 @@ impl Editor {
                         Drawn::Element(mut element) => {
                             piles.borrow_mut().paint(&run, window, cx);
                             run.clear();
-                            element.paint(window, cx);
+                            window.with_free_size(|window| element.paint(window, cx));
                         }
                     }
                 }
@@ -1035,14 +975,12 @@ impl Editor {
         let held = |target: &crate::editor::controls::Target| {
             target.node == id || self.holder(&target.node) == id
         };
-        matches!(&self.drag, Some(Drag::Control(drag)) if held(drag.gesture.target()))
+        self.held_targets().any(held)
             || controls
                 .entry
                 .as_ref()
                 .is_some_and(|e| held(e.target.target()))
-            || controls.pressed.as_ref().is_some_and(held)
             || controls.learning.as_ref().is_some_and(held)
-            || controls.sliding.as_ref().is_some_and(|(t, _)| held(t))
     }
 
     pub(super) fn pulse(&self) -> impl IntoElement + use<> {
@@ -1056,6 +994,11 @@ pub(super) fn whole(at: Pos, window: &Window) -> Pos {
         let v = f32::from(v) * pixels;
         px((v.abs() - 0.5).ceil().copysign(v) / pixels)
     })
+}
+
+pub(super) fn freely(card: Div, bounds: Bounds<Pixels>) -> Div {
+    let card = place(card, Bounds::new(Pos::default(), bounds.size));
+    place(div(), bounds).child(free(card).size_full())
 }
 
 pub(super) fn place(part: Div, bounds: Bounds<Pixels>) -> Div {
@@ -1086,6 +1029,29 @@ mod tests {
             (0, vec![1, 2, 3, 4], 5)
         );
         assert_eq!(cut([false; 4], 20), (18, vec![0; 4], 1));
+    }
+
+    #[test]
+    fn a_print_of_a_card_lasts_through_every_zoom_until_the_card_changes() {
+        let stand = |width: f32, scale: f32| Stand {
+            room: size(px(width), px(200.)),
+            scale,
+            legend: layout::PRINT.opacity(scale),
+        };
+        let lasts = |clean: bool, width: f32| {
+            let mut proof = Proof {
+                stand: stand(300., 1.),
+                print: Keep::holding((), Print::of(marks::Sheet::default())),
+            };
+            for step in -20..=20 {
+                proof.turn(clean, stand(width, (step as f32 / 10.).exp2()));
+            }
+            proof.print.print().is_some()
+        };
+        assert_eq!(
+            [lasts(true, 300.), lasts(false, 300.), lasts(true, 301.)],
+            [true, false, false]
+        );
     }
 
     #[test]

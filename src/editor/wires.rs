@@ -602,6 +602,19 @@ mod tests {
     }
 
     #[test]
+    fn a_cable_that_only_grows_resembles_itself() {
+        let route = |scale: f32, end: Pos| {
+            let head = cable::Head::straight(end * scale);
+            WirePath::to_head(pos(40., 100.) * scale, head, None, scale)
+        };
+        let path = route(0.7, pos(335., 210.));
+        for scale in [0.25, 0.5, 1.] {
+            assert!(path.resembles(&route(scale, pos(335., 210.))));
+            assert!(!path.resembles(&route(scale, pos(336., 210.))));
+        }
+    }
+
+    #[test]
     fn depth_keeps_both_caps_on_their_socket_axes() {
         for scale in [0.25, 1., 4.] {
             let output = pos(40., 100.) * scale;

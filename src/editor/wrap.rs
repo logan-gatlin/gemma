@@ -24,6 +24,7 @@ impl Cursor {
                 self.wayland = wayland::Session::open(window);
             }
             return Travel {
+                warps: true,
                 grab: self.wayland.as_ref().and_then(|wl| wl.begin(window)),
                 ..Default::default()
             };
@@ -31,6 +32,7 @@ impl Cursor {
         #[cfg(not(target_os = "linux"))]
         let _ = window;
         Travel {
+            warps: true,
             x11: cx.compositor_name() == "X11",
             ..Default::default()
         }
@@ -41,6 +43,7 @@ impl Cursor {
 pub(super) struct Travel {
     #[cfg(target_os = "linux")]
     grab: Option<std::rc::Rc<wayland::Grab>>,
+    warps: bool,
     x11: bool,
     offset: Pos,
     pending: Option<(Pos, Pos)>,
@@ -83,7 +86,8 @@ impl Travel {
             grab.dispatch();
         }
         let continuous = self.observe(cursor);
-        if self.pending.is_none()
+        if self.warps
+            && self.pending.is_none()
             && let Some(to) = warp(self, window, cx, cursor, vertical)
         {
             self.jump(cursor, to);

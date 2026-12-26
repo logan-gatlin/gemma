@@ -9,7 +9,7 @@ use super::surface;
 use super::typing::Typist;
 use super::worker::EDIT_ACTION;
 use super::*;
-use gpui::{ClipboardItem, KeyDownEvent};
+use gpui::{ClipboardItem, KeyDownEvent, TouchId};
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
@@ -562,9 +562,32 @@ impl Series {
 }
 
 #[derive(Default)]
+pub(super) struct Grasp {
+    pub drag: Option<Drag>,
+    pub pressed: Option<Target>,
+    pub sliding: Option<(Target, std::time::Instant)>,
+}
+
+impl Grasp {
+    pub fn target(&self) -> Option<&Target> {
+        let turned = self.drag.as_ref().and_then(Drag::control);
+        turned.or_else(|| touched(self.pressed.as_ref(), self.sliding.as_ref()))
+    }
+}
+
+fn touched<'a>(
+    pressed: Option<&'a Target>,
+    sliding: Option<&'a (Target, std::time::Instant)>,
+) -> Option<&'a Target> {
+    pressed.or(sliding.map(|(target, _)| target))
+}
+
+#[derive(Default)]
 pub struct Controls {
     pub pressed: Option<Target>,
     pub(super) sliding: Option<(Target, std::time::Instant)>,
+    pub(super) others: HashMap<TouchId, Grasp>,
+    pub(super) lent: bool,
     series: Series,
     pub entry: Option<Entry>,
     handed: Vec<Entry>,
@@ -586,7 +609,32 @@ impl Controls {
 
     pub(super) fn busy(&self) -> bool {
         let typing = self.typed.is_some_and(|at| at.elapsed() < PAUSE);
-        self.pressed.is_some() || self.sliding.is_some() || self.entry.is_some() && typing
+        self.pressed.is_some()
+            || self.sliding.is_some()
+            || self.shared()
+            || self.entry.is_some() && typing
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn grasps(&self, id: TouchId) -> bool {
+        let grasp = self.others.get(&id);
+        grasp.is_some_and(|grasp| grasp.target().is_some())
+    }
+
+    pub(super) fn holds(&self, node: &str, key: &str) -> bool {
+        let others = self.others.values().map(|grasp| &grasp.pressed);
+        let mut pressed = others.chain([&self.pressed]).flatten();
+        pressed.any(|held| held.node == node && held.key == key)
+    }
+
+    pub(super) fn shared(&self) -> bool {
+        let mut others = self.others.values();
+        others.any(|grasp| grasp.target().is_some())
+    }
+
+    pub(super) fn keep(&mut self, known: impl Fn(&Target) -> bool) {
+        let kept = |grasp: &mut Grasp| grasp.target().is_none_or(&known);
+        self.others.retain(|_, grasp| kept(grasp));
     }
 }
 
@@ -637,6 +685,17 @@ impl ControlDrag {
 impl Gesture {
     pub(super) fn shows_ahead(&self) -> bool {
         matches!(self, Self::Flick { .. })
+    }
+
+    #[cfg(target_os = "linux")]
+    fn part(&self) -> (&Target, Option<&str>, Option<&Value>) {
+        match self {
+            Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
+                (&field.target, Some(&field.path), None)
+            }
+            Self::Action { target, data, .. } => (target, None, Some(data)),
+            Self::Flick { target, .. } => (target, None, None),
+        }
     }
 
     pub fn target(&self) -> &Target {
@@ -714,8 +773,53 @@ impl Editor {
         }
     }
 
+    pub(super) fn all_let_go(&mut self, cx: &mut Context<Self>) {
+        for (_, mut grasp) in std::mem::take(&mut self.controls.others) {
+            if let Some(target) = grasp.pressed.take() {
+                self.worker.release_button(&target.node, &target.key);
+            }
+        }
+        self.release_button(cx);
+    }
+
     pub(super) fn turning(&self) -> bool {
-        matches!(self.drag, Some(Drag::Control(_))) || self.controls.sliding.is_some()
+        let controls = &self.controls;
+        matches!(self.drag, Some(Drag::Control(_)))
+            || controls.sliding.is_some()
+            || controls.lent
+            || controls.shared()
+    }
+
+    pub(super) fn held_target(&self) -> Option<&Target> {
+        let controls = &self.controls;
+        let turned = self.drag.as_ref().and_then(Drag::control);
+        turned.or_else(|| touched(controls.pressed.as_ref(), controls.sliding.as_ref()))
+    }
+
+    #[cfg(target_os = "linux")]
+    pub(super) fn regrasps(&self, grasp: &Grasp) -> bool {
+        match (&self.drag, &grasp.drag) {
+            (Some(Drag::Control(new)), Some(Drag::Control(old))) => {
+                new.gesture.part() == old.gesture.part()
+            }
+            (None, None) => self.held_target() == grasp.target(),
+            _ => false,
+        }
+    }
+
+    pub(super) fn held_targets(&self) -> impl Iterator<Item = &Target> {
+        let others = self.controls.others.values();
+        others.filter_map(Grasp::target).chain(self.held_target())
+    }
+
+    pub(super) fn turned_nodes(&self) -> Vec<String> {
+        let others = self.controls.others.values();
+        let drags = others.map(|grasp| &grasp.drag).chain([&self.drag]);
+        let drags = drags.filter_map(|drag| drag.as_ref()?.control());
+        let mut nodes: Vec<_> = drags.map(|target| target.node.clone()).collect();
+        nodes.sort();
+        nodes.dedup();
+        nodes
     }
 
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos) {
@@ -763,7 +867,8 @@ impl Editor {
                 let mut event = grip.to(pointer, part, frame, shift);
                 event["gesture"] = json!(if press.is_some() { "press" } else { "drag" });
                 event["data"] = data.clone();
-                let step = controls.series.join(target, *joins, worker.step());
+                let joins = if controls.shared() { 0. } else { *joins };
+                let step = controls.series.join(target, joins, worker.step());
                 worker.within(step, |worker| {
                     worker.action(&target.node, &target.key, event);
                 });

@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 mod font_fallbacks;
 mod font_features;
 mod line;
@@ -1227,6 +1228,7 @@ pub struct RenderGlyphParams {
     pub scale_factor: f32,
     pub is_emoji: bool,
     pub subpixel_rendering: bool,
+    pub hinted: bool,
     pub dilation: u8,
 }
 
@@ -1241,6 +1243,7 @@ impl Hash for RenderGlyphParams {
         canonical_float_bits(self.scale_factor).hash(state);
         self.is_emoji.hash(state);
         self.subpixel_rendering.hash(state);
+        self.hinted.hash(state);
         self.dilation.hash(state);
     }
 }

@@ -167,7 +167,7 @@ impl Editor {
                 .inset_0()
                 .opacity(shown)
                 .child(cards::place(raised(scale, height), bounds))
-                .children(card.map(|card| cards::place(card, bounds)))
+                .children(card.map(|card| cards::freely(card, bounds)))
                 .children(picture.map(|picture| cards::place(picture, bounds))),
         )
     }

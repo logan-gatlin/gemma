@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 use anyhow::{Error, bail};
 use etagere::euclid::{Point2D, Vector2D};
 use lyon_path::geom::{Angle, CubicBezierSegment, QuadraticBezierSegment};
@@ -9,7 +10,7 @@ pub use lyon_path::math::Transform;
 pub use lyon_path::{FillRule, LineCap, LineJoin};
 
 use crate::{PathCurve, PathTiles, Pixels, Point, point, px};
-use std::sync::Arc;
+use std::{rc::Rc, sync::Arc};
 
 /// Style of the PathBuilder
 pub enum PathStyle {
@@ -407,6 +408,27 @@ impl Path {
     pub(crate) fn bin(&self, scale: f32) -> PathTiles {
         crate::path_winding::bin(&self.curves, self.even_odd, scale)
     }
+
+    /// Cuts the path for a display scale. What comes out can be painted anywhere and in other
+    /// sizes, down to [`CutPath::LEAST`], without doing this again.
+    pub fn cut(&self, scale: f32) -> CutPath {
+        CutPath {
+            tiles: Rc::new(self.bin(scale)),
+            even_odd: self.even_odd,
+        }
+    }
+}
+
+/// A path cut once to be painted many times, see [`Path::cut`].
+#[derive(Clone, Debug)]
+pub struct CutPath {
+    pub(crate) tiles: Rc<PathTiles>,
+    pub(crate) even_odd: bool,
+}
+
+impl CutPath {
+    /// The smallest a path can be painted, for the size it was cut at.
+    pub const LEAST: f32 = 0.75;
 }
 
 /// A path's contours as monotone curves, collected by [`PathBuilder`].

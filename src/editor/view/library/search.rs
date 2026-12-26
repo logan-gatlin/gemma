@@ -27,8 +27,15 @@ pub struct Told<'a> {
     pub shelf: String,
     pub stem: &'a str,
     pub aside: Vec<&'a str>,
+    pub fits: bool,
     pub made: bool,
     pub yields: bool,
+}
+
+pub struct Ranked {
+    pub places: Vec<Option<Rank>>,
+    pub fits: bool,
+    pub sure: bool,
 }
 
 fn parts(text: &str) -> impl Iterator<Item = &str> {
@@ -130,7 +137,7 @@ impl Search {
         self.words.iter().all(|word| name.contains(word))
     }
 
-    pub fn rank(&self, offers: &[Told]) -> (Vec<Option<Rank>>, bool) {
+    pub fn rank(&self, offers: &[Told]) -> Ranked {
         let count = self.words.len();
         let mut hits = vec![0_f32; count * offers.len()];
         let mut missing = vec![true; count];
@@ -163,20 +170,30 @@ impl Search {
         let whole: f32 = rare.iter().sum();
         let score = |hits: &[f32]| hits.iter().zip(&rare).map(|(a, b)| a * b).sum::<f32>() / whole;
         let scores: Vec<_> = hits.chunks(count).map(score).collect();
-        let best = scores.iter().copied().fold(0., f32::max);
-        let ranks = offers.iter().zip(&scores).map(|(told, score)| {
-            let strange = self.strange(told);
-            let kept = *score > best * CLOSE || strange.contains(&false);
-            kept.then(|| self.place(told, strange, *score))
-        });
-        let ranks: Vec<_> = ranks.collect();
-        let first = (0..offers.len()).filter(|at| ranks[*at].is_some());
-        let first = first.min_by_key(|at| ranks[*at]);
-        let sure = first.is_some_and(|at| {
-            let mut hits = hits.chunks(count).nth(at).into_iter().flatten();
-            scores[at] >= SURE || missing.is_empty() && hits.all(|hit| *hit > 0.)
-        });
-        (ranks, sure)
+        let place = |(told, score): (&Told, &f32)| self.place(told, *score);
+        let places: Vec<_> = offers.iter().zip(&scores).map(place).collect();
+        let sure = |at: &usize| {
+            let mut hits = hits[at * count..][..count].iter();
+            scores[*at] >= SURE || missing.is_empty() && hits.all(|hit| *hit > 0.)
+        };
+        let first = |all: bool| {
+            let known = (0..offers.len()).filter(|at| scores[*at] > 0.);
+            let known = known.filter(|at| all || offers[*at].fits);
+            known.min_by_key(|at| places[*at])
+        };
+        let own = first(false);
+        let best = own.filter(sure).or(first(true).filter(sure)).or(own);
+        let fits = best.is_none_or(|at| offers[at].fits);
+        let least = best.map_or(0., |at| scores[at] * CLOSE);
+        let kept = |at: usize| {
+            let kept = scores[at] > least || places[at].0.contains(&false);
+            (kept && offers[at].fits == fits).then_some(places[at])
+        };
+        Ranked {
+            places: (0..offers.len()).map(kept).collect(),
+            fits,
+            sure: best.as_ref().is_some_and(sure),
+        }
     }
 
     fn tagged(&self, tags: &[String]) -> (bool, usize) {
@@ -199,7 +216,7 @@ impl Search {
         ]
     }
 
-    fn place(&self, told: &Told, strange: [bool; 4], score: f32) -> Rank {
+    fn place(&self, told: &Told, score: f32) -> Rank {
         let name = key(told.name, true);
         let apart = [
             told.yields || !name.starts_with(&self.joined),
@@ -207,7 +224,13 @@ impl Search {
         ];
         let told_of = !told.made && key(told.about, false).contains(&self.phrase);
         let score = Reverse((score * 1000.) as u32);
-        (strange, score, apart, self.tagged(told.tags), !told_of)
+        (
+            self.strange(told),
+            score,
+            apart,
+            self.tagged(told.tags),
+            !told_of,
+        )
     }
 }
 
@@ -221,6 +244,7 @@ mod tests {
         let connect = Told {
             name: "Connect",
             tags: &tags,
+            fits: true,
             ..Told::default()
         };
         let bodies = Told {
@@ -230,19 +254,21 @@ mod tests {
         };
         let others = ["Blur", "Mix", "Path"].map(|name| Told {
             name,
+            fits: true,
             ..Told::default()
         });
         let offers: Vec<_> = [bodies, connect].into_iter().chain(others).collect();
         let first = |text: &str| {
-            let (ranks, sure) = Search::new(text).rank(&offers);
-            let ranked = offers.iter().zip(ranks);
-            let ranked = ranked.filter_map(|(told, rank)| Some((rank?, told.name)));
-            (ranked.min().map_or("", |(_, name)| name), sure)
+            let ranked = Search::new(text).rank(&offers);
+            let named = offers.iter().zip(ranked.places);
+            let named = named.filter_map(|(told, place)| Some((place?, told.name)));
+            let first = named.min().map_or("", |(_, name)| name);
+            (first, ranked.fits, ranked.sure)
         };
         assert_eq!(first("connect dots with lines").0, "Connect");
-        assert_eq!(first("dots"), ("Rigid Bodies", true));
-        assert_eq!(first("conect"), ("Connect", true));
-        assert_eq!(first("a kettle with a path"), ("Path", false));
-        assert_eq!(first("ß"), ("", false));
+        assert_eq!(first("dots"), ("Rigid Bodies", false, true));
+        assert_eq!(first("conect"), ("Connect", true, true));
+        assert_eq!(first("a kettle with a path"), ("Path", true, false));
+        assert_eq!(first("ß"), ("", true, false));
     }
 }

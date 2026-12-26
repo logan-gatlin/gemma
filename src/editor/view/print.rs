@@ -1,5 +1,5 @@
 use super::{
-    marks::{Dim, Line, Pen, Pose, Sheet, Stamp, Tape},
+    marks::{Fit, Line, Pen, Pose, Sheet, Stamp, Tape},
     *,
 };
 use crate::editor::surface::Drawing;
@@ -32,8 +32,9 @@ pub(super) struct Part<E> {
 }
 
 enum Ink {
-    Parts(Vec<AnyElement>, Option<Dim>),
+    Parts(Vec<AnyElement>, bool),
     Paint(Paint, f32),
+    Fitted(Fit),
     Scene(Arc<Drawing>),
     Image(Arc<RenderImage>),
     Symbol(&'static str),
@@ -48,7 +49,7 @@ fn part<E>(element: E, ink: impl FnOnce() -> Ink) -> Part<E> {
 
 #[track_caller]
 pub(super) fn div() -> Div {
-    part(gpui::div(), || Ink::Parts(vec![], None))
+    part(gpui::div(), || Ink::Parts(vec![], false))
 }
 
 pub(super) fn drawing(
@@ -66,6 +67,39 @@ pub(super) fn drawing(
         },
     );
     part(element, || Ink::Paint(ink, scale))
+}
+
+pub(super) fn fitted(
+    scale: f32,
+    draw: impl Fn(Bounds<Pixels>, f32, f32) -> Vec<PaintQuad> + 'static,
+) -> Part<gpui::Canvas<()>> {
+    let fit: Fit = Rc::new(move |bounds, growth, pixels| draw(bounds, scale * growth, pixels));
+    let ink = fit.clone();
+    let element = canvas(
+        |_, _, _| (),
+        move |bounds, _, window, _| {
+            for quad in fit(bounds, 1., window.scale_factor()) {
+                window.paint_quad(quad);
+            }
+        },
+    );
+    part(element, || Ink::Fitted(ink))
+}
+
+pub(super) fn free(element: impl IntoElement) -> gpui::Canvas<AnyElement> {
+    let mut element = element.into_any_element();
+    canvas(
+        move |bounds, window, cx| {
+            let room = bounds.size.map(AvailableSpace::Definite);
+            window.with_free_size(|window| {
+                element.prepaint_as_root(bounds.origin, room, window, cx);
+            });
+            element
+        },
+        |_, mut element, window, cx| {
+            window.with_free_size(|window| element.paint(window, cx));
+        },
+    )
 }
 
 pub(super) fn scene(scene: &Arc<Drawing>) -> Part<gpui::Canvas<()>> {
@@ -101,9 +135,9 @@ impl Div {
         }
     }
 
-    pub(super) fn dims(mut self, by: Dim) -> Self {
-        if let Some(Ink::Parts(_, dim)) = &mut self.ink {
-            *dim = Some(by);
+    pub(super) fn legend(mut self) -> Self {
+        if let Some(Ink::Parts(_, legend)) = &mut self.ink {
+            *legend = true;
         }
         self
     }
@@ -231,9 +265,10 @@ struct Laid {
 }
 
 enum Matter {
-    Parts(Vec<Laid>, Option<Dim>),
+    Parts(Vec<Laid>, bool),
     Text(TextLayout, TextAlign, Hsla),
     Paint(Paint, f32),
+    Fitted(Fit),
     Scene(Arc<Drawing>, TextStyleRefinement),
     Image(Arc<RenderImage>),
     Symbol(&'static str),
@@ -262,16 +297,19 @@ fn lay(
     text.refine(&style.text);
     let mut ids = vec![];
     let matter = match ink {
-        Ink::Parts(parts, dim) => window.with_text_style(Some(style.text.clone()), |window| {
-            let parts: Option<Vec<_>> = parts
-                .iter_mut()
-                .map(|part| lay(part, &text, window, cx))
-                .collect();
-            let parts = parts?;
-            ids.extend(parts.iter().map(|part| part.id));
-            Some(Matter::Parts(parts, *dim))
-        })?,
+        Ink::Parts(parts, legend) => {
+            window.with_text_style(Some(style.text.clone()), |window| {
+                let parts: Option<Vec<_>> = parts
+                    .iter_mut()
+                    .map(|part| lay(part, &text, window, cx))
+                    .collect();
+                let parts = parts?;
+                ids.extend(parts.iter().map(|part| part.id));
+                Some(Matter::Parts(parts, *legend))
+            })?
+        }
         Ink::Paint(paint, scale) => Matter::Paint(paint.clone(), *scale),
+        Ink::Fitted(fit) => Matter::Fitted(fit.clone()),
         Ink::Scene(scene) => Matter::Scene(scene.clone(), text),
         Ink::Image(image) => {
             if style.size.width == Length::Auto || style.size.height == Length::Auto {
@@ -297,7 +335,7 @@ impl Press {
         &mut self,
         part: Laid,
         clip: Option<Bounds<Pixels>>,
-        dim: Option<Dim>,
+        legend: bool,
         opacity: f32,
         window: &mut Window,
     ) -> Option<()> {
@@ -307,13 +345,10 @@ impl Press {
         }
         let bounds = window.layout_bounds(id) - self.corner;
         let opacity = opacity * style.opacity.unwrap_or(1.);
-        let dim = match matter {
-            Matter::Parts(_, Some(own)) => Some(own),
-            _ => dim,
-        };
+        let legend = legend || matches!(matter, Matter::Parts(_, true));
         let (below, above) = plates(&style, bounds, opacity, window.rem_size());
         for stamp in below {
-            self.sheet.add(bounds, clip, dim, stamp);
+            self.sheet.add(bounds, clip, legend, stamp);
         }
         let around = clip;
         let mask = style.overflow_mask(bounds, window.rem_size());
@@ -321,11 +356,11 @@ impl Press {
             (Some(clip), Some(mask)) => Some(clip.intersect(&mask)),
             (clip, mask) => mask.or(clip),
         };
-        let mut stamp = |bounds, stamp| self.sheet.add(bounds, clip, dim, stamp);
+        let mut stamp = |bounds, stamp| self.sheet.add(bounds, clip, legend, stamp);
         match matter {
             Matter::Parts(parts, _) => {
                 for part in parts {
-                    self.add(part, clip, dim, opacity, window)?;
+                    self.add(part, clip, legend, opacity, window)?;
                 }
             }
             Matter::Text(layout, align, color) => {
@@ -344,12 +379,13 @@ impl Press {
                 paint(
                     bounds,
                     scale,
-                    &mut self.sheet.pen(clip, dim, opacity, window),
+                    &mut self.sheet.pen(clip, legend, opacity, window),
                 );
             }
+            Matter::Fitted(fit) => stamp(bounds, Stamp::Fitted(fit, opacity)),
             Matter::Scene(scene, text) => {
                 window.with_text_style(Some(text), |window| {
-                    scene.draw(bounds, &mut self.sheet.pen(clip, dim, opacity, window));
+                    scene.draw(bounds, &mut self.sheet.pen(clip, legend, opacity, window));
                 });
             }
             Matter::Image(image) if opacity == 1. => {
@@ -368,7 +404,7 @@ impl Press {
             Matter::Image(_) => return None,
         }
         if let Some(stamp) = above {
-            self.sheet.add(bounds, around, dim, stamp);
+            self.sheet.add(bounds, around, legend, stamp);
         }
         Some(())
     }
@@ -471,16 +507,6 @@ impl<K: PartialEq> Keep<K> {
         print
     }
 
-    pub(super) fn last(&self, window: &Window) -> Option<(&K, &Rc<Print>)> {
-        let kept = self.0.as_ref()?;
-        let kept = (kept.setting == Setting::of(window)).then_some(kept)?;
-        Some((&kept.key, kept.print.as_ref()?))
-    }
-
-    pub(super) fn key(&self) -> Option<&K> {
-        self.0.as_ref().map(|kept| &kept.key)
-    }
-
     pub(super) fn print(&self) -> Option<&Rc<Print>> {
         self.0.as_ref()?.print.as_ref()
     }
@@ -488,17 +514,31 @@ impl<K: PartialEq> Keep<K> {
     pub(super) fn clear(&mut self) {
         self.0 = None;
     }
+
+    #[cfg(test)]
+    pub(super) fn holding(key: K, print: Print) -> Self {
+        Self(Some(Kept {
+            key,
+            setting: Setting {
+                pixels: 1.,
+                rem: px(16.),
+                text: gpui::TextStyle::default(),
+            },
+            print: Some(Rc::new(print)),
+        }))
+    }
 }
 
 pub(super) struct Print {
     bounds: Bounds<Pixels>,
     sheet: Sheet,
-    tape: RefCell<Option<(Tape, Pos, f32)>>,
+    tape: RefCell<Option<(Tape, Pos, Pose)>>,
     turns: Cell<(Pose, u8)>,
-    cost: Cell<Duration>,
+    cost: Cell<[Duration; 2]>,
 }
 
 impl Print {
+    const STAY: u8 = 3;
     const REST: u8 = 8;
 
     pub(super) fn new(
@@ -508,6 +548,18 @@ impl Print {
         make: impl FnOnce(&mut App) -> Option<Div>,
     ) -> Option<Self> {
         let start = Instant::now();
+        let sheet = window.with_free_size(|window| Self::draw(room, window, cx, make))?;
+        let print = Self::of(sheet);
+        print.cost.set([start.elapsed(), Duration::ZERO]);
+        Some(print)
+    }
+
+    fn draw(
+        room: gpui::Size<Pixels>,
+        window: &mut Window,
+        cx: &mut App,
+        make: impl FnOnce(&mut App) -> Option<Div>,
+    ) -> Option<Sheet> {
         PRINTING.set(true);
         let mut whole = div()
             .w(room.width)
@@ -521,10 +573,8 @@ impl Print {
             corner: window.layout_bounds(whole.id).origin,
             sheet: Sheet::default(),
         };
-        press.add(whole, None, None, 1., window)?;
-        let print = Self::of(press.sheet);
-        print.cost.set(start.elapsed());
-        Some(print)
+        press.add(whole, None, false, 1., window)?;
+        Some(press.sheet)
     }
 
     pub(super) fn of(sheet: Sheet) -> Self {
@@ -542,7 +592,7 @@ impl Print {
     }
 
     pub(super) fn cost(&self) -> Duration {
-        self.cost.get()
+        self.cost.get().iter().sum()
     }
 
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
@@ -558,41 +608,49 @@ impl Print {
         let (last, turns) = self.turns.get();
         let turns = if last == pose { turns + 1 } else { 0 };
         self.turns.set((pose, turns.min(Self::REST)));
-        let corner = corner + pose.shift;
         let bounds = Bounds::new(
             corner + self.bounds.origin * pose.scale,
             self.bounds.size.map(|v| v * pose.scale),
         );
-        if !bounds.intersects(&window.content_mask().bounds) {
-            return;
+        if bounds.intersects(&window.content_mask().bounds) {
+            window.with_free_size(|window| {
+                if turns < Self::STAY || !self.play(corner, bounds, pose, window, cx) {
+                    self.sheet.paint(corner, pose, window, cx);
+                }
+            });
         }
+    }
+
+    fn play(
+        &self,
+        corner: Pos,
+        bounds: Bounds<Pixels>,
+        pose: Pose,
+        window: &mut Window,
+        cx: &mut App,
+    ) -> bool {
         let pixels = window.scale_factor();
         let whole = |v: Pixels| {
             let v = f32::from(v) * pixels;
             (v - v.round()).abs() < 1e-3
         };
-        let still = (pose.scale, pose.text, pose.glow) == (1., 1., 1.);
-        if still && whole(corner.x) && whole(corner.y) {
-            let mut kept = self.tape.borrow_mut();
-            let (tape, place, legend) = kept.get_or_insert_with(|| {
-                let start = Instant::now();
-                let outside = bounds.origin.map(|v| f32::from(-v) * pixels);
-                let place = corner + outside.map(|v| px(v.ceil().max(0.) / pixels));
-                let tape = self.sheet.record(place, pose, window, cx);
-                self.cost.set(self.cost.get() + start.elapsed());
-                (tape, place, pose.legend)
-            });
-            if *legend == pose.legend {
-                if !self
-                    .sheet
-                    .play(tape, corner - *place, corner, pose, window, cx)
-                {
-                    *kept = None;
-                }
-                return;
-            }
+        if !whole(corner.x) || !whole(corner.y) {
+            return false;
         }
-        self.sheet.paint(corner, pose, window, cx);
+        let mut kept = self.tape.borrow_mut();
+        let old = kept.take().filter(|(.., made)| *made == pose);
+        let (tape, place, _) = kept.insert(old.unwrap_or_else(|| {
+            let start = Instant::now();
+            let outside = bounds.origin.map(|v| f32::from(-v) * pixels);
+            let place = corner + outside.map(|v| px(v.ceil().max(0.) / pixels));
+            let tape = self.sheet.record(place, pose, window, cx);
+            self.cost.set([self.cost.get()[0], start.elapsed()]);
+            (tape, place, pose)
+        }));
+        if !(self.sheet).play(tape, corner - *place, corner, pose, window, cx) {
+            *kept = None;
+        }
+        true
     }
 }
 
@@ -685,13 +743,13 @@ mod tests {
     fn only_a_print_takes_a_card_apart() {
         assert!(div().child("live").ink.is_none());
         PRINTING.set(true);
-        let mut part = div().dims(Dim::Glow).child("text").child(div()).id("body");
+        let mut part = div().legend().child("text").child(div()).id("body");
         PRINTING.set(false);
         assert!(part.element.interactivity().element_id.is_some());
-        let Some(Ink::Parts(parts, dim)) = &mut part.ink else {
+        let Some(Ink::Parts(parts, legend)) = &mut part.ink else {
             panic!("it must know its parts");
         };
-        assert!(matches!(dim, Some(Dim::Glow)));
+        assert!(*legend);
         assert!(parts[0].downcast_mut::<&'static str>().is_some());
         assert!(parts[1].downcast_mut::<Inked>().is_some());
     }

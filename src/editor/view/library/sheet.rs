@@ -847,7 +847,7 @@ impl Editor {
         };
         let help = match gemma::words::all(near, 3) {
             Some(names) if self.showroom.misfits => {
-                format!("{names} {matches} the word, but not the cable.")
+                format!("{names} {matches} what you typed, but not the cable.")
             }
             Some(names) => format!("Closest: {names}. {are} on the wall."),
             None => "Try a word for what it should do, like glow or random.".into(),

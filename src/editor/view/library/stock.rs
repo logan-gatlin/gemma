@@ -1,4 +1,4 @@
-use super::search::{Rank, Search, Told, words};
+use super::search::{Rank, Ranked, Search, Told, words};
 use crate::editor::{
     catalog::{Library, NodeKind},
     plugs::{Grade, Seat, Want},
@@ -74,6 +74,7 @@ pub struct Shelf {
 
 pub struct Found {
     pub shelves: Vec<Shelf>,
+    pub fits: bool,
     pub sure: bool,
 }
 
@@ -374,15 +375,17 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         let name = node.metadata.name.to_lowercase();
         let place = |row, at, i| (row, at, name.clone(), node.stem.clone(), i);
         let fits = wish.seat(&node.interface).is_some();
+        let seats = |ends: &Arc<Interface>| wish.seat(ends).is_some();
         let kept = rack.kinds.get(key).into_iter().flatten();
-        let kept = kept.filter(|ware| match &ware.ends {
-            Some(ends) => wish.seat(ends).is_some(),
-            None => fits,
-        });
-        for ware in kept.clone() {
+        let kept = kept.map(|ware| (ware, ware.ends.as_ref().map_or(fits, seats)));
+        for (ware, fits) in kept.clone() {
             let item = Item::saved(ware, key);
             if let Some(at) = likely.iter().position(|likely| *likely == item.key) {
-                offers.push((LIKELY, place(0, at, 0), item, Told::default()));
+                let told = Told {
+                    fits,
+                    ..Told::default()
+                };
+                offers.push((LIKELY, place(0, at, 0), item, told));
             }
         }
         let (home, id) = split(&node.stem);
@@ -390,11 +393,12 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         let package = first.map_or(home, |_| LIKELY);
         let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
         let (row, at) = first.map_or_else(|| seat_in(groups, id), |at| (0, at));
-        if fits && listed(key) {
+        if listed(key) {
             let yields = better
                 && query.names(&node.metadata.name)
                 && wish.is_met(&node.interface) != Some(true);
             let told = Told {
+                fits,
                 yields,
                 ..told(node, labels)
             };
@@ -402,10 +406,13 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         }
         let tuned = matches!(wish, Wish::Seat(_)) && listed(key);
         let kept = kept
-            .filter(|ware| !query.blank() || tuned && ware.saved.channel.is_some())
+            .filter(|(ware, _)| !query.blank() || tuned && ware.saved.channel.is_some())
             .enumerate();
-        offers.extend(kept.map(|(i, ware)| {
-            let told = told_by(&ware.saved, &node.metadata.name);
+        offers.extend(kept.map(|(i, (ware, fits))| {
+            let told = Told {
+                fits,
+                ..told_by(&ware.saved, &node.metadata.name)
+            };
             (package, place(row, at, i + 1), Item::saved(ware, key), told)
         }));
     }
@@ -413,21 +420,27 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
     let by = format!("{OWN} group");
     for ware in &rack.groups {
         let seat = |ends: &Arc<Interface>| wish.seat(ends).is_some();
-        if !matches!(wish, Wish::Any) && !ware.ends.as_ref().is_some_and(seat) {
-            continue;
-        }
+        let told = Told {
+            fits: matches!(wish, Wish::Any) || ware.ends.as_ref().is_some_and(seat),
+            ..told_by(&ware.saved, &by)
+        };
         let item = Item::saved(ware, "");
         let first = likely.iter().position(|likely| *likely == item.key);
         let (package, place) = match first {
             Some(at) => (LIKELY, (0, at, String::new(), String::new(), 0)),
             None => (SHELF, place(ware)),
         };
-        offers.push((package, place, item, told_by(&ware.saved, &by)));
+        offers.push((package, place, item, told));
     }
-    if !query.blank() && matches!(wish, Wish::Any) {
+    if query.blank() {
+        offers.retain(|(.., told)| told.fits);
+    } else {
         offers.extend(rack.lost.iter().map(|ware| {
             let node = ware.saved.node.as_deref().unwrap_or_default();
-            let told = told_by(&ware.saved, node);
+            let told = Told {
+                fits: matches!(wish, Wish::Any),
+                ..told_by(&ware.saved, node)
+            };
             (LOST, place(ware), Item::saved(ware, ""), told)
         }));
     }
@@ -435,16 +448,21 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         .into_iter()
         .map(|(package, place, item, told)| ((package, place, item), told))
         .unzip();
-    let (ranks, sure) = match query.blank() {
-        true => (vec![Some(Rank::default()); told.len()], true),
+    let Ranked { places, fits, sure } = match query.blank() {
+        true => Ranked {
+            places: vec![Some(Rank::default()); told.len()],
+            fits: true,
+            sure: true,
+        },
         false => query.rank(&told),
     };
+    let signed = fits && sure;
     let mut heaps: BTreeMap<&str, Heap> = BTreeMap::new();
-    for ((package, place, item), rank) in goods.into_iter().zip(ranks) {
+    for ((package, place, item), rank) in goods.into_iter().zip(places) {
         let Some(rank) = rank else {
             continue;
         };
-        let package = if sure { package } else { "" };
+        let package = if signed { package } else { "" };
         let heap = heaps.entry(package).or_insert_with(|| Heap {
             sign: Sign::new(package, labels),
             items: vec![],
@@ -483,12 +501,16 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
             rows.last_mut().expect("a row").items.push(item);
         }
         Shelf {
-            sign: sure.then_some(sign),
+            sign: signed.then_some(sign),
             rows,
         }
     };
     let shelves = heaps.into_iter().map(shelf).collect();
-    Found { shelves, sure }
+    Found {
+        shelves,
+        fits,
+        sure,
+    }
 }
 
 fn mark_twins<'a>(signs: impl Iterator<Item = &'a mut Sign>) {

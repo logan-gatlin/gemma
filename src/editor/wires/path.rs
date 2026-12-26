@@ -267,6 +267,16 @@ impl WirePath {
         self
     }
 
+    pub fn resembles(&self, other: &Self) -> bool {
+        const ERROR: f32 = 1. / 64.;
+        let growth = other.scale / self.scale;
+        let near = |a: f32, b: f32| (a * growth - b).abs() < ERROR;
+        let mut points = self.points.iter().zip(&other.points);
+        self.points.len() == other.points.len()
+            && near(self.paint_scale, other.paint_scale)
+            && points.all(|(a, b)| near(a.x, b.x) && near(a.y, b.y))
+    }
+
     pub fn edges(&self, spine: &[Rib], coat: &Coat) -> [Vec<lyon_geom::Point<f32>>; 2] {
         let mut edges = [0.5, -0.5].map(|side| {
             let out = coat.offset + coat.width * side;

@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 use crate::{
     ActiveTooltip, AnyView, App, Bounds, DispatchPhase, Element, ElementId, GlobalElementId,
     HighlightStyle, Hitbox, HitboxBehavior, InspectorElementId, IntoElement, LayoutId,
@@ -769,7 +770,7 @@ impl TextMeasure {
         for line in &lines {
             let line_size = line.size(line_height);
             size.height += line_size.height;
-            size.width = size.width.max(line_size.width).ceil();
+            size.width = size.width.max(window.layout_width(line_size.width));
         }
         if final_layout || element_state.0.borrow().is_none() {
             element_state.0.borrow_mut().replace(TextLayoutInner {
@@ -849,7 +850,7 @@ impl TextLayout {
             text_style,
             font_size,
             line_height,
-            scale_factor: window.scale_factor(),
+            scale_factor: window.layout_scale(),
             font_generation: window.text_system().font_generation(),
             element_state: self.clone(),
         }

@@ -153,7 +153,7 @@ impl Editor {
                         drawing(scale, move |bounds, scale, pen| {
                             let origin = bounds.origin - shift - point(u(1.), u(1.));
                             if let Some(glimpse) = &glimpse {
-                                glimpse.paint(origin, scale, pen);
+                                glimpse.paint(origin, scale, glimpse::LEAST_BADGE, pen);
                             }
                         })
                         .absolute()
@@ -236,8 +236,8 @@ impl Editor {
             header.when(!filmed, |s| s.child(instruments::grip(scale)))
         };
         let lines = [
-            self.trouble(&group.id, &issues),
-            self.chosen(data).then(|| paper::chosen(scale)),
+            self.trouble(&group.id, &issues).map(Rim::Of),
+            self.chosen(data).then_some(Rim::Chosen),
         ];
         self.shell(cx)
             .child(self.rails(data.layout))
@@ -307,8 +307,8 @@ impl Editor {
             .children(outlines(
                 scale,
                 [
-                    self.trouble(data.id, &[]),
-                    self.chosen(data).then(|| paper::chosen(scale)),
+                    self.trouble(data.id, &[]).map(Rim::Of),
+                    self.chosen(data).then_some(Rim::Chosen),
                 ],
             ))
             .child(self.spare_row(data, input, slot))

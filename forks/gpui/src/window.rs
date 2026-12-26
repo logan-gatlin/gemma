@@ -11,22 +11,22 @@ use crate::{
     Action, AnyDrag, AnyElement, AnyImageCache, AnyTooltip, AnyView, App, AppContext, Arena, Asset,
     AsyncWindowContext, AtlasKey, AtlasTextureId, AtlasTile, AvailableSpace, Background,
     BorderStyle, Bounds, BoxShadow, Capslock, Context, Corners, CursorHideMode, CursorStyle,
-    Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree, DisplayId,
-    Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global, GlobalElementId,
-    GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero, KeyBinding,
-    KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LineLayoutIndex,
-    Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent, MouseMoveEvent,
-    MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas, PlatformDisplay,
-    PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite, Priority,
-    PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams,
-    RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X,
-    SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation,
-    SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
-    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
-    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
-    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
-    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
-    WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+    CutPath, Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree,
+    DisplayId, Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global,
+    GlobalElementId, GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero,
+    KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId,
+    LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent,
+    MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas,
+    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
+    Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
+    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
+    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
+    SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription,
+    SystemWindowTab, SystemWindowTabController, TabStopMap, Task, TextInputConfiguration,
+    TextInputStateChange, TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState,
+    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
+    WindowBounds, WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams,
+    WindowTextSystem, WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
 };
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
@@ -1453,6 +1453,33 @@ enum InputModality {
 
 const MAX_GLYPH_CACHE_ENTRIES: usize = 16_384;
 
+const FINER: f32 = 3.;
+
+const NOISE: f32 = 1. / 64.;
+
+fn round_free(value: f32) -> f32 {
+    (value - 0.5 - NOISE).ceil()
+}
+
+fn snap_free_span(near: f32, length: f32) -> (f32, f32) {
+    const THIN: f32 = 2.5;
+    if length <= 0. {
+        (round_free(near), 0.)
+    } else if length < THIN {
+        let whole = (length + 0.5 + NOISE).floor().max(1.);
+        (round_free(near + (length - whole) * 0.5), whole)
+    } else {
+        let whole = round_free(near);
+        (whole, round_free(near + length) - whole)
+    }
+}
+
+fn free_cut(size: f32, least: f32, ids: u64) -> f32 {
+    let place = ids.wrapping_mul(0x9e37_79b9_7f4a_7c15) >> 40;
+    let place = place as f32 / (1 << 24) as f32;
+    (((size * least).log2() - place).ceil() + place).exp2()
+}
+
 #[derive(Clone, Copy)]
 struct CachedGlyph {
     raster_bounds: Bounds<DevicePixels>,
@@ -1550,6 +1577,7 @@ pub struct Window {
     pub(crate) rendered_entity_stack: Vec<EntityId>,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
+    free_size: bool,
     pub(crate) content_mask_stack: Vec<ContentMask<Pixels>>,
     pub(crate) requested_autoscroll: Option<Bounds<Pixels>>,
     /// The [`TextInputConfiguration`] most recently forwarded to the platform
@@ -2759,6 +2787,7 @@ impl Window {
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
+            free_size: false,
             requested_autoscroll: None,
             last_text_input_configuration: None,
             focused_text_input: None,
@@ -3910,6 +3939,31 @@ impl Window {
         }
     }
 
+    /// Draws `f` so that it comes out the same at every size: nothing is laid out on whole
+    /// device pixels, and letters and symbols are cut from their outlines without hinting,
+    /// larger than they are painted, so that a change of size needs no new ones.
+    ///
+    /// Elements drawn in it have to be laid out as roots in it.
+    pub fn with_free_size<R>(&mut self, f: impl FnOnce(&mut Self) -> R) -> R {
+        let outer = mem::replace(&mut self.free_size, true);
+        let result = f(self);
+        self.free_size = outer;
+        result
+    }
+
+    pub(crate) fn layout_scale(&self) -> f32 {
+        const FINE: f32 = 1024.;
+        self.scale_factor() * if self.free_size { FINE } else { 1. }
+    }
+
+    pub(crate) fn layout_width(&self, line: Pixels) -> Pixels {
+        if self.free_size {
+            line + px(1. / self.layout_scale())
+        } else {
+            line.ceil()
+        }
+    }
+
     /// The line height associated with the current text style.
     pub fn line_height(&self) -> Pixels {
         self.text_style().line_height_in_pixels(self.rem_size())
@@ -3918,7 +3972,7 @@ impl Window {
     /// Rounds a logical value to the nearest device pixel.
     #[inline]
     pub fn pixel_snap(&self, value: Pixels) -> Pixels {
-        px(round_to_device_pixel(value.0, self.scale_factor()) / self.scale_factor())
+        px(round_to_device_pixel(value.0, self.layout_scale()) / self.layout_scale())
     }
 
     /// f64 variant of [`Self::pixel_snap`].
@@ -4035,6 +4089,17 @@ impl Window {
     #[inline]
     fn snap_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
+        if self.free_size {
+            let snap = |near: Pixels, length: Pixels| {
+                snap_free_span(near.0 * scale_factor, length.0 * scale_factor)
+            };
+            let (left, width) = snap(bounds.origin.x, bounds.size.width);
+            let (top, height) = snap(bounds.origin.y, bounds.size.height);
+            return Bounds::new(
+                point(ScaledPixels(left), ScaledPixels(top)),
+                size(ScaledPixels(width), ScaledPixels(height)),
+            );
+        }
         let left = round_to_device_pixel(bounds.left().0, scale_factor);
         let top = round_to_device_pixel(bounds.top().0, scale_factor);
         let right = round_to_device_pixel(bounds.right().0, scale_factor).max(left);
@@ -4060,8 +4125,11 @@ impl Window {
     #[inline]
     fn cover_bounds(&self, bounds: Bounds<Pixels>) -> Bounds<ScaledPixels> {
         let scale_factor = self.scale_factor();
-        let left = floor_to_device_pixel(bounds.left().0, scale_factor);
-        let top = floor_to_device_pixel(bounds.top().0, scale_factor);
+        let noise = if self.free_size { NOISE } else { 0. };
+        let floor = |v: Pixels| floor_to_device_pixel(v.0 + noise / scale_factor, scale_factor);
+        let ceil = |v: Pixels| ceil_to_device_pixel(v.0 - noise / scale_factor, scale_factor);
+        let left = floor(bounds.left());
+        let top = floor(bounds.top());
         // Rounding outward would turn an empty region into a 1px strip at
         // fractional positions, so return a zero size instead. Negative
         // sizes become zero too, because the blurred shadow shader draws a
@@ -4072,8 +4140,8 @@ impl Window {
                 Size::default(),
             );
         }
-        let right = ceil_to_device_pixel(bounds.right().0, scale_factor).max(left);
-        let bottom = ceil_to_device_pixel(bounds.bottom().0, scale_factor).max(top);
+        let right = ceil(bounds.right()).max(left);
+        let bottom = ceil(bounds.bottom()).max(top);
         Bounds::from_corners(
             point(ScaledPixels(left), ScaledPixels(top)),
             point(ScaledPixels(right), ScaledPixels(bottom)),
@@ -5436,12 +5504,16 @@ impl Window {
             if shadow.inset {
                 continue;
             }
-            let shape_bounds =
-                self.cover_bounds((bounds + shadow.offset).dilate(shadow.spread_radius));
+            let blur_radius = shadow.blur_radius.scale(scale_factor);
+            let shape_bounds = (bounds + shadow.offset).dilate(shadow.spread_radius);
+            let shape_bounds = if self.free_size && blur_radius.0 >= 1. {
+                shape_bounds.scale(scale_factor)
+            } else {
+                self.cover_bounds(shape_bounds)
+            };
             if shape_bounds.is_empty() {
                 continue;
             }
-            let blur_radius = shadow.blur_radius.scale(scale_factor);
             self.next_frame.scene.insert_primitive(Shadow {
                 order: 0,
                 blur_radius,
@@ -5557,7 +5629,15 @@ impl Window {
     pub fn paint_quad(&mut self, quad: PaintQuad) {
         self.invalidator.debug_assert_paint();
 
-        let opacity = self.element_opacity();
+        let mut opacity = self.element_opacity();
+        if self.free_size {
+            let extent = quad.bounds.size.scale(self.scale_factor());
+            opacity *= extent.width.0.clamp(0., 1.) * extent.height.0.clamp(0., 1.);
+            if let Some(disc) = self.disc(&quad, opacity) {
+                self.insert_quad(disc);
+                return;
+            }
+        }
         let snapped_bounds = self.snap_bounds(quad.bounds);
         let snapped_border_widths = self.snap_border_widths(quad.border_widths);
         let quad = Quad {
@@ -5573,6 +5653,40 @@ impl Window {
         self.insert_quad(quad);
     }
 
+    fn disc(&self, quad: &PaintQuad, opacity: f32) -> Option<Quad> {
+        let scale_factor = self.scale_factor();
+        let bounds = quad.bounds.scale(scale_factor);
+        let radius = bounds.size.width * 0.5;
+        let round = |corner: Pixels| corner.0 * scale_factor > radius.0 - NOISE;
+        let radii = &quad.corner_radii;
+        if (bounds.size.width.0 - bounds.size.height.0).abs() > NOISE
+            || ![
+                radii.top_left,
+                radii.top_right,
+                radii.bottom_right,
+                radii.bottom_left,
+            ]
+            .into_iter()
+            .all(round)
+        {
+            return None;
+        }
+        let border = |width: &Pixels| {
+            let drawn = f32::from(width.0 > 0.);
+            ScaledPixels((width.0 * scale_factor).max(drawn))
+        };
+        Some(Quad {
+            order: 0,
+            bounds,
+            content_mask: self.snapped_content_mask(),
+            background: quad.background.opacity(opacity),
+            border_color: quad.border_color.opacity(opacity),
+            corner_radii: Corners::all(radius),
+            border_widths: quad.border_widths.map(border),
+            border_style: quad.border_style,
+        })
+    }
+
     fn insert_quad(&mut self, quad: Quad) {
         let has_background = !quad.background.is_transparent();
         let has_border =
@@ -5583,7 +5697,8 @@ impl Window {
 
         let is_rectangle =
             quad.border_widths == Edges::default() && quad.corner_radii == Corners::default();
-        if has_background && is_rectangle {
+        let is_whole = quad.bounds == quad.bounds.map(|v| ScaledPixels(v.0.round()));
+        if has_background && is_rectangle || !is_whole {
             self.next_frame.scene.insert_primitive(quad);
             return;
         }
@@ -5681,6 +5796,26 @@ impl Window {
         ));
     }
 
+    /// Paint a path that was cut before, `growth` times as large as it was cut and with its
+    /// origin at `origin`.
+    pub fn paint_cut_path(
+        &mut self,
+        path: &CutPath,
+        origin: Point<Pixels>,
+        growth: f32,
+        color: impl Into<Background>,
+    ) {
+        self.invalidator.debug_assert_paint();
+
+        let scale_factor = self.scale_factor();
+        let content_mask = self.content_mask().scale(scale_factor);
+        let color: Background = color.into();
+        let color = color.opacity(self.element_opacity());
+        let origin = origin.scale(scale_factor);
+        let path = PaintedPath::placed(path, origin, growth, content_mask, color);
+        self.next_frame.scene.insert_primitive(path);
+    }
+
     /// Paint an underline into the scene for the next frame at the current z-index.
     ///
     /// This method should only be called as part of the paint phase of element drawing.
@@ -5746,6 +5881,58 @@ impl Window {
         let element_opacity = self.element_opacity();
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
+        if self.free_size {
+            let shown = font_size.0 * scale_factor;
+            let cut = free_cut(
+                shown,
+                FINER,
+                (font_id.0 as u64) << 32 | u64::from(glyph_id.0),
+            );
+            let params = RenderGlyphParams {
+                font_id,
+                glyph_id,
+                font_size: px(cut / scale_factor),
+                subpixel_variant: Point::default(),
+                scale_factor,
+                is_emoji: false,
+                subpixel_rendering: false,
+                hinted: false,
+                dilation: self.text_system().glyph_dilation_for_color(color),
+            };
+            let (raster_bounds, tile) =
+                self.glyph_cache
+                    .resolve_glyph(params, &self.text_system, &self.sprite_atlas)?;
+            let Some(tile) = tile else { return Ok(()) };
+            let growth = shown / cut;
+            let baseline = point(glyph_origin.x, ScaledPixels(round_free(glyph_origin.y.0)));
+            let part = raster_bounds.map(|v| ScaledPixels(v.0 as f32 * growth));
+            let bounds = part + baseline;
+            let content_mask = self.snapped_content_mask();
+            let color = color.opacity(element_opacity);
+            let transformation = TransformationMatrix::unit();
+            if self.should_use_subpixel_rendering(font_id, font_size) {
+                self.next_frame.scene.insert_primitive(SubpixelSprite {
+                    order: 0,
+                    pad: 0,
+                    bounds,
+                    content_mask,
+                    color,
+                    tile,
+                    transformation,
+                });
+            } else {
+                self.next_frame.scene.insert_primitive(MonochromeSprite {
+                    order: 0,
+                    animation: SpriteAnimationId::NONE,
+                    bounds,
+                    content_mask,
+                    color,
+                    tile,
+                    transformation,
+                });
+            }
+            return Ok(());
+        }
 
         let quantized_origin = Point::new(
             round_half_toward_zero(glyph_origin.x.0 * SUBPIXEL_VARIANTS_X as f32)
@@ -5768,6 +5955,7 @@ impl Window {
             scale_factor,
             is_emoji: false,
             subpixel_rendering,
+            hinted: true,
             dilation,
         };
 
@@ -5847,14 +6035,22 @@ impl Window {
         let scale_factor = self.scale_factor();
         let glyph_origin = origin.scale(scale_factor);
         let integer_origin = glyph_origin.map(|c| ScaledPixels(round_half_toward_zero(c.0)));
+        let shown = font_size.0 * scale_factor;
+        let cut = if self.free_size {
+            free_cut(shown, 1., glyph_id.0.into())
+        } else {
+            shown
+        };
+        let growth = shown / cut;
         let params = RenderGlyphParams {
             font_id,
             glyph_id,
-            font_size,
+            font_size: px(cut / scale_factor),
             subpixel_variant: Default::default(),
             scale_factor,
             is_emoji: true,
             subpixel_rendering: false,
+            hinted: true,
             dilation: 0,
         };
 
@@ -5863,8 +6059,11 @@ impl Window {
                 .resolve_glyph(params, &self.text_system, &self.sprite_atlas)?;
         if let Some(tile) = tile {
             let bounds = Bounds {
-                origin: integer_origin + raster_bounds.origin.map(Into::into),
-                size: tile.bounds.size.map(Into::into),
+                origin: integer_origin
+                    + raster_bounds
+                        .origin
+                        .map(|v| ScaledPixels(v.0 as f32 * growth)),
+                size: tile.bounds.size.map(|v| ScaledPixels(v.0 as f32 * growth)),
             };
             let content_mask = self.snapped_content_mask();
             let opacity = self.element_opacity();
@@ -5913,13 +6112,23 @@ impl Window {
         self.invalidator.debug_assert_paint();
 
         let element_opacity = self.element_opacity();
-        let bounds = self.snap_bounds(bounds);
+        let bounds = if self.free_size {
+            bounds.scale(self.scale_factor())
+        } else {
+            self.snap_bounds(bounds)
+        };
 
+        let finer = if self.free_size {
+            let side = bounds.size.width.0.max(bounds.size.height.0).max(1.);
+            free_cut(side, FINER, 0) / side
+        } else {
+            SMOOTH_SVG_SCALE_FACTOR
+        };
         let params = RenderSvgParams {
             path,
-            size: bounds.size.map(|pixels| {
-                DevicePixels::from((pixels.0 * SMOOTH_SVG_SCALE_FACTOR).ceil() as i32)
-            }),
+            size: bounds
+                .size
+                .map(|pixels| DevicePixels::from((pixels.0 * finer).ceil() as i32)),
         };
 
         let Some(tile) =
@@ -5938,17 +6147,21 @@ impl Window {
         let svg_bounds = Bounds {
             origin: bounds.center()
                 - Point::new(
-                    ScaledPixels(tile.bounds.size.width.0 as f32 / SMOOTH_SVG_SCALE_FACTOR / 2.),
-                    ScaledPixels(tile.bounds.size.height.0 as f32 / SMOOTH_SVG_SCALE_FACTOR / 2.),
+                    ScaledPixels(tile.bounds.size.width.0 as f32 / finer / 2.),
+                    ScaledPixels(tile.bounds.size.height.0 as f32 / finer / 2.),
                 ),
             size: tile
                 .bounds
                 .size
-                .map(|value| ScaledPixels(value.0 as f32 / SMOOTH_SVG_SCALE_FACTOR)),
+                .map(|value| ScaledPixels(value.0 as f32 / finer)),
         };
-        let final_bounds = svg_bounds
-            .map_origin(|value| ScaledPixels(round_half_toward_zero(value.0)))
-            .map_size(|size| size.ceil());
+        let final_bounds = if self.free_size {
+            svg_bounds
+        } else {
+            svg_bounds
+                .map_origin(|value| ScaledPixels(round_half_toward_zero(value.0)))
+                .map_size(|size| size.ceil())
+        };
 
         let sprite = MonochromeSprite {
             order: 0,
@@ -6227,7 +6440,7 @@ impl Window {
         cx.layout_id_buffer.clear();
         cx.layout_id_buffer.extend(children);
         let rem_size = self.rem_size();
-        let scale_factor = self.scale_factor();
+        let scale_factor = self.layout_scale();
 
         let scope = self.element_id_stack.hash();
         self.layout_engine.as_mut().unwrap().request_layout(
@@ -6318,7 +6531,7 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let rem_size = self.rem_size();
-        let scale_factor = self.scale_factor();
+        let scale_factor = self.layout_scale();
         let scope = self.element_id_stack.hash();
         self.layout_engine.as_mut().unwrap().request_keyed_measure(
             scope,
@@ -6357,7 +6570,8 @@ impl Window {
         self.invalidator.debug_assert_prepaint();
 
         let mut layout_engine = self.layout_engine.take().unwrap();
-        layout_engine.compute_layout(layout_id, available_space, self, cx);
+        let scale_factor = self.layout_scale();
+        layout_engine.compute_layout(layout_id, available_space, scale_factor, self, cx);
         self.layout_engine = Some(layout_engine);
     }
 
@@ -6368,7 +6582,7 @@ impl Window {
     pub fn layout_bounds(&mut self, layout_id: LayoutId) -> Bounds<Pixels> {
         self.invalidator.debug_assert_prepaint();
 
-        let scale_factor = self.scale_factor();
+        let scale_factor = self.layout_scale();
         let mut bounds = self
             .layout_engine
             .as_mut()
@@ -9897,6 +10111,7 @@ mod tests {
             scale_factor: 2.0,
             is_emoji: false,
             subpixel_rendering: false,
+            hinted: true,
             dilation: 0,
         };
         let empty_glyph = RenderGlyphParams {
@@ -12154,6 +12369,7 @@ mod tests {
             scale_factor: initial_scale,
             is_emoji: false,
             subpixel_rendering: false,
+            hinted: true,
             dilation: 0,
         });
         let stale_svg = AtlasKey::Svg(RenderSvgParams {

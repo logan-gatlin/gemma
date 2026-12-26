@@ -671,7 +671,8 @@ impl Layout {
 
 impl Editor {
     pub(super) fn follow_look(&mut self, opened: bool, cx: &mut Context<Self>) {
-        let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
+        let goal = self.destination();
+        let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
         let seen = viewport.seen(camera);
         if seen == self.look.seen {
             return;
@@ -719,7 +720,8 @@ impl Editor {
         if self.saving.take().is_none() || !self.worker.can_save() {
             return;
         }
-        let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
+        let goal = self.destination();
+        let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
         let mut layout = Layout::new(
             &self.positions,
             &self.placed,
@@ -807,6 +809,7 @@ impl Editor {
         if lost {
             self.drag = None;
         }
+        self.controls.keep(|target| !gone(target));
         if let Some(laid) = &mut self.laid {
             *laid -= moved;
         }

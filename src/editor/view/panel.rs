@@ -431,8 +431,17 @@ impl Editor {
         self.panel_view.up
     }
 
+    #[cfg(target_os = "linux")]
+    pub(in crate::editor) fn panel_takes(&self, at: Pos) -> bool {
+        let PanelView {
+            up, lifted, head, ..
+        } = &self.panel_view;
+        *up && lifted.is_none() && f32::from(at.y) >= *head
+    }
+
     pub(in crate::editor) fn turn_panel(&mut self, cx: &mut Context<Self>) {
         self.drop_all();
+        self.all_let_go(cx);
         self.end_drag();
         self.commit_entry();
         self.panel_view.lifted = None;

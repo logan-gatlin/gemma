@@ -240,8 +240,9 @@ impl Editor {
         if self.files.running.is_none() {
             return;
         }
+        let goal = self.destination();
         self.files.advance(&mut self.worker, || {
-            let (camera, viewport) = self.levels.outermost(self.camera, &mut self.viewport);
+            let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
             let mut layout = Layout::new(
                 &self.positions,
                 &self.placed,
@@ -328,7 +329,7 @@ mod tests {
         }
 
         async fn next(&mut self) -> Reply {
-            self.worker.request_view(vec![], None, None);
+            self.worker.request_view(vec![], None, vec![]);
             soon(self.events.next()).await.expect("worker closed")
         }
 
@@ -486,7 +487,7 @@ mod tests {
             let watched = [Some(nodes), file].into_iter().flatten();
             let watched: Vec<_> = watched.map(|path| Rounds::of(&path)).collect();
             let end = Instant::now() + Duration::from_millis(700);
-            self.worker.request_view(vec![], None, None);
+            self.worker.request_view(vec![], None, vec![]);
             while Instant::now() < end {
                 let looked = watched.iter().all(|watched| watched.passed() >= 3);
                 let over = looked && self.worker.quiet();
@@ -499,7 +500,7 @@ mod tests {
                     Some(reply) => self.take(reply.expect("worker closed")),
                     None if over => return,
                     None => {
-                        self.worker.request_view(vec![], None, None);
+                        self.worker.request_view(vec![], None, vec![]);
                     }
                 }
             }

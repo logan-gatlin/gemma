@@ -586,7 +586,9 @@ fn vs_quad(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) insta
     }
 
     let unit_vertex = vec2<f32>(f32(vertex_id & 1u), 0.5 * f32(vertex_id & 2u));
-    let clipped = clip_to_mask(unit_vertex, quad.bounds, quad.content_mask);
+    let first = floor(quad.bounds.origin);
+    let touched = Bounds(first, ceil(quad.bounds.origin + quad.bounds.size) - first);
+    let clipped = clip_to_mask(unit_vertex, touched, quad.content_mask);
     out.position = to_device_position_impl(clipped.position);
     out.position.z = quad_depth(instance_id);
 
@@ -1166,7 +1168,7 @@ struct PathPaint {
     color: Background,
     offset: vec2<f32>,
     even_odd: u32,
-    pad: u32,
+    growth: f32,
 }
 
 struct PathTileVarying {
@@ -1186,8 +1188,8 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
 
     let mask_top_left = paint.content_mask.origin;
     let mask_bottom_right = paint.content_mask.origin + paint.content_mask.size;
-    let top_left = clamp(tile.top_left + paint.offset, mask_top_left, mask_bottom_right);
-    let bottom_right = clamp(tile.bottom_right + paint.offset, top_left, mask_bottom_right);
+    let top_left = clamp(tile.top_left * paint.growth + paint.offset, mask_top_left, mask_bottom_right);
+    let bottom_right = clamp(tile.bottom_right * paint.growth + paint.offset, top_left, mask_bottom_right);
     let position = vec2<f32>(
         select(top_left.x, bottom_right.x, (vertex_id & 1u) != 0u),
         select(top_left.y, bottom_right.y, (vertex_id & 2u) != 0u),
@@ -1196,7 +1198,7 @@ fn vs_path_tile(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index) 
     var out = PathTileVarying();
     out.position = to_device_position_impl(position);
     out.tile_id = instance_id;
-    out.curve_box = vec4<f32>(tile.curves_top_left + paint.offset, tile.curves_bottom_right + paint.offset);
+    out.curve_box = vec4<f32>(tile.curves_top_left, tile.curves_bottom_right) * paint.growth + paint.offset.xyxy;
     let background = prepare_background(paint.color);
     out.background_color0 = background.color0;
     out.background_color1 = background.color1;
@@ -1266,6 +1268,11 @@ fn correct_for_endpoint(endpoint: vec2<f32>, step: f32, reference: vec2<f32>, ce
     }
 }
 
+fn grown(curve: PathCurve, growth: f32) -> PathCurve {
+    return PathCurve(curve.p0 * growth, curve.p1 * growth, curve.a * growth, curve.b * growth,
+        curve.sign, curve.pad);
+}
+
 @fragment
 fn fs_path_tile(input: PathTileVarying) -> @location(0) vec4<f32> {
     let pixel = floor(input.position.xy) + 0.5;
@@ -1276,18 +1283,19 @@ fn fs_path_tile(input: PathTileVarying) -> @location(0) vec4<f32> {
     let tile = load_path_tile(input.tile_id);
     let paint = load_path_paint(tile.paint);
     let center = pixel - paint.offset;
+    let reference = tile.reference * paint.growth;
 
     var winding = vec2<f32>(f32(tile.backdrop));
     var weight = vec2<f32>(0.0);
     for (var i = 0u; i < tile.curve_count; i++) {
-        let curve = load_path_curve(tile.curve_start + i);
+        let curve = grown(load_path_curve(tile.curve_start + i), paint.growth);
         if (min(curve.p0.x, curve.p1.x) >= center.x + 0.5) {
             break;
         }
         if (curve.p0.y < center.y + 0.5) {
             add_curve_winding(curve, center, &winding, &weight);
-            correct_for_endpoint(curve.p0, curve.sign, tile.reference, center, &winding);
-            correct_for_endpoint(curve.p1, -curve.sign, tile.reference, center, &winding);
+            correct_for_endpoint(curve.p0, curve.sign, reference, center, &winding);
+            correct_for_endpoint(curve.p1, -curve.sign, reference, center, &winding);
         }
     }
 
@@ -1387,7 +1395,39 @@ struct MonoSpriteVarying {
     @builtin(position) position: vec4<f32>,
     @location(0) tile_position: vec2<f32>,
     @location(1) @interpolate(flat) color: vec4<f32>,
+    @location(2) @interpolate(flat) origin: vec2<f32>,
     @location(3) clip_distances: vec4<f32>,
+    @location(4) @interpolate(flat) finer: vec2<f32>,
+    @location(5) @interpolate(flat) texels: vec4<f32>,
+}
+
+const SUBPIXEL_SHIFT: f32 = 0.3;
+
+fn finer_than_pixels(sprite: MonochromeSprite) -> vec2<f32> {
+    let tile = vec2<f32>(sprite.tile.bounds.size);
+    let turned = any(sprite.transformation.rotation_scale[0] != vec2<f32>(1.0, 0.0))
+        || any(sprite.transformation.rotation_scale[1] != vec2<f32>(0.0, 1.0));
+    return select(tile / sprite.bounds.size, vec2<f32>(0.0), turned || all(tile <= sprite.bounds.size));
+}
+
+fn sprite_means(input: MonoSpriteVarying, shift: f32) -> vec3<f32> {
+    let extent = input.texels.zw - input.texels.xy;
+    let corner = (floor(input.position.xy) - input.origin) * input.finer;
+    let shifts = vec3<f32>(-shift, 0.0, shift) * input.finer.x;
+    let left = clamp(corner.x + shifts, vec3<f32>(0.0), vec3<f32>(extent.x));
+    let right = clamp(corner.x + shifts + input.finer.x, vec3<f32>(0.0), vec3<f32>(extent.x));
+    let top = clamp(corner.y, 0.0, extent.y);
+    let bottom = clamp(corner.y + input.finer.y, 0.0, extent.y);
+    var sum = vec3<f32>(0.0);
+    for (var y = floor(top); y < bottom; y += 1.0) {
+        var row = vec3<f32>(0.0);
+        for (var x = floor(left.x); x < right.z; x += 1.0) {
+            let covered = max(min(right, vec3<f32>(x + 1.0)) - max(left, vec3<f32>(x)), vec3<f32>(0.0));
+            row += covered * textureLoad(t_sprite, vec2<i32>(input.texels.xy + vec2<f32>(x, y)), 0).r;
+        }
+        sum += row * (min(bottom, y + 1.0) - max(top, y));
+    }
+    return sum / (input.finer.x * input.finer.y);
 }
 
 @vertex
@@ -1396,17 +1436,32 @@ fn vs_mono_sprite(@builtin(vertex_index) vertex_id: u32, @builtin(instance_index
     let sprite = load_mono_sprite(instance_id);
 
     var out = MonoSpriteVarying();
+    out.color = hsla_to_rgba(sprite.color);
+    out.finer = finer_than_pixels(sprite);
+    if (out.finer.x > 0.0) {
+        let reach = vec2<f32>(SUBPIXEL_SHIFT, 0.0);
+        out.origin = sprite.bounds.origin + sprite.transformation.translation;
+        let first = floor(out.origin - reach);
+        let last = ceil(out.origin + sprite.bounds.size + reach);
+        let clipped = clip_to_mask(unit_vertex, Bounds(first, last - first), sprite.content_mask);
+        out.position = to_device_position_impl(clipped.position);
+        let corner = vec2<f32>(sprite.tile.bounds.origin);
+        out.texels = vec4<f32>(corner, corner + vec2<f32>(sprite.tile.bounds.size));
+        return out;
+    }
     out.position = to_device_position_transformed(unit_vertex, sprite.bounds, sprite.transformation);
 
     out.tile_position = to_tile_position(unit_vertex, sprite.tile);
-    out.color = hsla_to_rgba(sprite.color);
     out.clip_distances = distance_from_clip_rect_transformed(unit_vertex, sprite.bounds, sprite.content_mask, sprite.transformation);
     return out;
 }
 
 @fragment
 fn fs_mono_sprite(input: MonoSpriteVarying) -> @location(0) vec4<f32> {
-    let sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
+    var sample = textureSample(t_sprite, s_sprite, input.tile_position).r;
+    if (input.finer.x > 0.0) {
+        sample = sprite_means(input, 0.0).y;
+    }
     let alpha_corrected = apply_contrast_and_gamma_correction(sample, input.color.rgb, gamma_params.grayscale_enhanced_contrast, gamma_params.gamma_ratios);
 
     // Alpha clip after using the derivatives.

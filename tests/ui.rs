@@ -1421,8 +1421,7 @@ async fn a_dragged_part_moves_from_where_it_stands_and_a_cable_locks_it() {
     assert_eq!(pull(&mut live, "d", "slide", (false, 0.5, 0.)), near);
     let moved = drag(&mut live, "d", "slide", -0.25, 0.);
     pull(&mut live, "other", "slide", (true, 0., 0.));
-    assert_eq!(pull(&mut live, "d", "slide", (false, 0.5, 0.)), json!({}));
-    assert_eq!(pull(&mut live, "d", "slide", (false, 0.25, 0.)), moved);
+    assert_eq!(pull(&mut live, "d", "slide", (false, -0.25, 0.)), moved);
 }
 
 #[tokio::test]
@@ -1600,6 +1599,41 @@ async fn only_the_card_and_its_actions_see_a_view_setting_and_it_runs_nothing() 
     graph.nodes[0].config.insert("size".into(), json!(3));
     live.update(&graph).unwrap();
     shows(&mut live, "3 at 30, run 2");
+}
+
+#[tokio::test]
+async fn controls_held_at_once_keep_what_the_others_did() {
+    let mut engine = editor();
+    let source = r#"export default {
+        config: { levels: {}, turned: [0, 0] },
+        actions: {
+            fade: ({ start: { levels }, data, dx }) => ({ levels: { ...levels, [data]: (levels[data] ?? 1) + dx } }),
+            turn: ({ start: { turned }, data, dx }) => ({ turned: turned.map((n, i) => n + (i === data ? dx : dx / 2)) }),
+        },
+    }"#;
+    engine.register("desk", source).await.unwrap();
+    let mut graph = single("desk");
+    let mut live = engine.live(&graph).unwrap();
+    for (name, one, two) in [
+        ("fade", json!("a"), json!("b")),
+        ("turn", json!(0), json!(1)),
+    ] {
+        for (at, dx) in [
+            (&one, 0),
+            (&one, 4),
+            (&two, 0),
+            (&two, 2),
+            (&one, 8),
+            (&two, 6),
+        ] {
+            let event = json!({"gesture":"drag","dx":dx,"dy":0,"begin":dx == 0,"data":at});
+            let changed = live.ui_action("n", name, &event).unwrap();
+            graph.nodes[0].config.extend(changed);
+            live.update(&graph).unwrap();
+        }
+    }
+    let kept = json!(graph.nodes[0].config);
+    assert_eq!(kept, json!({"levels":{"a":9,"b":7},"turned":[11,10]}));
 }
 
 #[tokio::test]

@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 use anyhow::{Context as _, Ok, Result};
 use cosmic_text::{
     Attrs, AttrsList, Ellipsize, Family, Font as CosmicTextFont,
@@ -530,7 +531,7 @@ impl CosmicTextSystemState {
             .swash_scale_context
             .builder(font_ref)
             .size(pixel_size * params.scale_factor)
-            .hint(true)
+            .hint(params.hinted)
             .build();
 
         let sources: &[Source] = if params.is_emoji {
@@ -1282,6 +1283,7 @@ mod tests {
                 scale_factor: 1.0,
                 is_emoji: true,
                 subpixel_rendering: false,
+                hinted: true,
                 dilation: 0,
             })
         };

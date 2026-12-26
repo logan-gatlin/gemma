@@ -2,7 +2,7 @@ use super::{
     controls::{Entry, Input, Target},
     display::Display,
     layout::Door,
-    motion::{self, Slide},
+    motion::{self, Chase, Slide},
     placement::{Spot, free_position},
     workspace::Viewport,
     *,
@@ -32,6 +32,7 @@ struct Dive {
 pub(super) struct Levels {
     open: Vec<Level>,
     dive: Option<Dive>,
+    glide: Option<Chase>,
     left: Option<Camera>,
 }
 
@@ -55,10 +56,9 @@ impl Levels {
         camera: Camera,
         viewport: &'a mut Viewport,
     ) -> (Camera, &'a mut Viewport) {
-        let goal = self.dive.as_ref().map(|dive| dive.to);
         match self.open.first_mut() {
             Some(level) => (level.camera, &mut level.viewport),
-            None => (goal.unwrap_or(camera), viewport),
+            None => (camera, viewport),
         }
     }
 
@@ -533,11 +533,40 @@ impl Editor {
         if let Some(dive) = self.levels.dive.take() {
             self.camera = dive.to;
         }
+        if let Some(glide) = self.levels.glide.take() {
+            self.camera.zoom_to(self.pointer, glide.end());
+        }
     }
 
     pub(super) fn destination(&self) -> Camera {
         let dive = self.levels.dive.as_ref();
-        dive.map_or(self.camera, |dive| dive.to)
+        let mut camera = dive.map_or(self.camera, |dive| dive.to);
+        if let Some(glide) = &self.levels.glide {
+            camera.zoom_to(self.pointer, glide.end());
+        }
+        camera
+    }
+
+    pub(super) fn scroll(&mut self, scroll: ScrollDelta, held: [bool; 2], least: f32) {
+        let was = self.destination();
+        let mut goal = was;
+        goal.scroll(self.pointer, scroll, held, least);
+        if goal == was {
+            return;
+        }
+        let notch = matches!(scroll, ScrollDelta::Lines(_)) && goal.log_zoom != was.log_zoom;
+        if !notch || !motion::enabled() {
+            self.settle_view();
+            self.camera = goal;
+            return;
+        }
+        if self.levels.dive.is_some() {
+            self.settle_view();
+        }
+        let (now, from) = (Instant::now(), self.camera.log_zoom);
+        let glide = &mut self.levels.glide;
+        let glide = glide.get_or_insert_with(|| Chase::new(from, now));
+        glide.go(goal.log_zoom, now);
     }
 
     fn dive(&mut self, from: Option<Camera>, to: Camera) {
@@ -558,13 +587,20 @@ impl Editor {
         });
     }
 
-    pub(super) fn advance_dive(&mut self, view: gpui::Size<Pixels>, now: Instant) -> bool {
-        let Some(dive) = &self.levels.dive else {
+    pub(super) fn advance_view(&mut self, view: gpui::Size<Pixels>, now: Instant) -> bool {
+        let Levels { dive, glide, .. } = &self.levels;
+        if dive.is_none() && glide.is_none() {
             return false;
-        };
-        if dive.slide.moving(now) && self.viewport.has(view) {
-            self.camera = dive.from.towards(dive.to, dive.slide.at(now));
-            return true;
+        }
+        if self.viewport.has(view) {
+            if let Some(log_zoom) = glide.as_ref().and_then(|glide| glide.at(now)) {
+                self.camera.zoom_to(self.pointer, log_zoom);
+                return true;
+            }
+            if let Some(dive) = dive.as_ref().filter(|dive| dive.slide.moving(now)) {
+                self.camera = dive.from.towards(dive.to, dive.slide.at(now));
+                return true;
+            }
         }
         self.settle_view();
         self.update_hover();
@@ -1294,9 +1330,8 @@ mod tests {
             viewport: Viewport::default(),
         };
         let levels = Levels {
-            left: None,
             open: ["g", "h"].map(level).into(),
-            dive: None,
+            ..Levels::default()
         };
         assert_eq!(levels.groups().collect::<Vec<_>>(), ["g", "h"]);
         let standing = |change: &dyn Fn(&mut Graph)| {
@@ -1324,17 +1359,8 @@ mod tests {
         let (outer, inner) = (view(7., 3., -1.), view(90., 60., 0.));
         let window = size(px(800.), px(600.));
         let mut shown = Viewport::of(window);
-        let slide = Slide::rest(0.);
-        let mut levels = Levels {
-            left: None,
-            open: vec![],
-            dive: Some(Dive {
-                from: inner,
-                to: outer,
-                slide,
-            }),
-        };
-        assert_eq!(levels.outermost(view(50., 30., -0.5), &mut shown).0, outer);
+        let mut levels = Levels::default();
+        assert_eq!(levels.outermost(outer, &mut shown).0, outer);
         levels.open.push(Level {
             group: "g".into(),
             camera: outer,

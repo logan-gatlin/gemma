@@ -134,6 +134,55 @@ impl Slide {
     }
 }
 
+#[derive(Clone, Copy, Debug)]
+pub struct Chase {
+    from: f32,
+    pace: f32,
+    to: f32,
+    start: Instant,
+}
+
+impl Chase {
+    const HASTE: f32 = 50.;
+
+    pub fn new(from: f32, now: Instant) -> Self {
+        Self {
+            from,
+            pace: 0.,
+            to: from,
+            start: now,
+        }
+    }
+
+    pub fn go(&mut self, to: f32, now: Instant) {
+        let (from, pace) = self.state(now);
+        *self = Self {
+            from,
+            pace,
+            to,
+            start: now,
+        };
+    }
+
+    fn state(&self, now: Instant) -> (f32, f32) {
+        let passed = now.saturating_duration_since(self.start).as_secs_f32();
+        let far = self.from - self.to;
+        let push = self.pace + Self::HASTE * far;
+        let left = far + push * passed;
+        let fade = (-Self::HASTE * passed).exp();
+        (self.to + left * fade, (push - Self::HASTE * left) * fade)
+    }
+
+    pub fn at(&self, now: Instant) -> Option<f32> {
+        let (at, pace) = self.state(now);
+        ((at - self.to).abs() > 5e-5 || pace.abs() > 5e-3).then_some(at)
+    }
+
+    pub fn end(&self) -> f32 {
+        self.to
+    }
+}
+
 pub fn between(a: Bounds<Pixels>, b: Bounds<Pixels>, t: f32) -> Bounds<Pixels> {
     if t >= 1. {
         return b;
@@ -172,5 +221,29 @@ mod tests {
         assert_eq!(slide.end(), 0.);
         slide.go(1., Duration::ZERO, at(400));
         assert_eq!(slide.at(at(400)), 1.);
+    }
+
+    #[test]
+    fn a_chase_takes_in_new_goals_without_a_jolt_or_going_too_far() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut chase = Chase::new(0., start);
+        let (mut last, mut fastest) = (0., 0_f32);
+        for ms in 0..500 {
+            if ms < 200 && ms % 40 == 0 {
+                let (place, pace) = chase.state(at(ms));
+                chase.go(chase.end() + 1., at(ms));
+                let (still, same) = chase.state(at(ms));
+                assert!((still - place).abs() < 1e-5 && (same - pace).abs() < 1e-3);
+            }
+            let here = chase.at(at(ms + 1)).unwrap_or(chase.end());
+            assert!(here >= last && here <= chase.end());
+            fastest = fastest.max(here - last);
+            last = here;
+        }
+        assert_eq!((last, chase.at(at(500))), (5., None));
+        assert!(fastest < 0.04, "{fastest}");
+        chase.go(6., at(600));
+        assert!(chase.at(at(700)).is_some_and(|at| at > 5.95));
     }
 }

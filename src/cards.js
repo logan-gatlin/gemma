@@ -7,12 +7,13 @@ export default (api) => {
     pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
-  let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits, grabbed;
+  let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits;
   Object.defineProperty(globalThis, Symbol.for("gemma.ui"), { get: () => toolkit });
-  const letGo = () => { grabbed = undefined; };
-  function grabbedStart() {
-    if (!graph.live.plan.has(grabbed?.id)) letGo();
-    return grabbed?.start ?? null;
+  const grabbed = new Map();
+  const letGo = () => grabbed.clear();
+  function grabbedStarts() {
+    for (const [key, { id }] of grabbed) if (!graph.live.plan.has(id)) grabbed.delete(key);
+    return [...grabbed.values()].map(({ start }) => start);
   }
   const locate = stack => toolkit?.locate(stack) ?? stack;
 
@@ -428,6 +429,24 @@ export default (api) => {
     return copy;
   }
 
+  const mapped = (values, change) => Object.fromEntries(Object.entries(values).map(([key, value]) => [key, change(value, key)]));
+  const record = value => value !== null && typeof value === "object" && Object.getPrototypeOf(value) === Object.prototype;
+  function meet(own, settings, updates) {
+    let lost = false;
+    const carried = (old, was, now) => {
+      if (sameValue(was, now)) return old;
+      if (sameValue(old, was)) return now;
+      const all = [old, was, now];
+      if (all.every(Number.isFinite)) return old + now - was;
+      if (all.every(Array.isArray) && all.every(list => list.length === now.length)) return now.map((value, i) => carried(old[i], was[i], value));
+      if (all.every(record) && Object.keys(now).every(key => key in old && key in was)) return { ...old, ...mapped(now, (value, key) => carried(old[key], was[key], value)) };
+      lost ||= typeof now === "object";
+      return now;
+    };
+    for (const side of ["settings", "start"]) own[side] = Object.freeze({ ...own[side], ...mapped(updates, (value, key) => carried(own[side][key], settings[key], value)) });
+    if (lost) Object.assign(own, { ...own.last, start: Object.freeze({ ...own.start, ...settings, ...updates }) });
+  }
+
   const AGAIN = "$gemma.again", EDIT = "$gemma.edit", built = name => Object.hasOwn(toolkit.settingActions, name) && toolkit.settingActions[name];
 
   function act(step, name, values, tick, inputs) {
@@ -441,14 +460,17 @@ export default (api) => {
     clocks.enter(Math.max(0, tick), graph.live.hz);
     const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {};
     const came = () => bundler(step.def.names)(lists.view(localValues(inputs(), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
-    let own = grabbed;
-    if (begin || gesture !== "drag" || own?.id !== id || own.name !== name) {
+    const grip = JSON.stringify([id, name, values?.binding, values?.path, values?.data]);
+    let own = grabbed.get(grip);
+    if (begin || gesture !== "drag" || !own) {
       const start = { ...step.settings };
       if (!edit) for (const [key, value] of Object.entries(came())) if (step.wired.has(key) || !Object.hasOwn(start, key)) start[key] = value;
-      own = { id, name, settings: step.settings, start: Object.freeze(start), from: { x, y }, dx, dy, touched: new Set() };
-      grabbed = gesture === "drag" ? own : undefined;
+      own = { id, settings: step.settings, start: Object.freeze(start), from: { x, y }, dx, dy, touched: new Set() };
+      if (gesture === "drag") grabbed.set(grip, own);
+      else grabbed.delete(grip);
     }
     const { start, touched } = own;
+    own.last = { dx, dy };
     const event = { ...values, config: step.settings, start, ...edit && { first: step.def.config[values.binding] } };
     if (!edit) {
       if (event.rules?.words) event.text = toolkit.editedWords(event);
@@ -470,6 +492,7 @@ export default (api) => {
       if (step.wired.has(key) && Object.hasOwn(step.locals,key) || sameValue(value, step.settings[key])) delete updates[key];
       else touched.add(key);
     }
+    for (const other of grabbed.values()) if (other !== own && other.id === id) meet(other, step.settings, updates);
     return updates;
   }
 
@@ -485,7 +508,10 @@ export default (api) => {
   let held, foresees;
   function steer(id, { begin, steps }, tick) {
     const { cache } = shown.rows.get(id) ?? {};
-    if (begin) [held, foresees] = [graph.live.plan.get(id), true];
+    if (begin) {
+      letGo();
+      [held, foresees] = [graph.live.plan.get(id), true];
+    }
     if (held?.id !== id || !cache) fail(id, "no sample to draw the control from");
     for (const [name, event] of steps)
       held = withSettings(held, name === null ? event : act(held, name, event, tick, () => cache.inputs));
@@ -627,7 +653,7 @@ export default (api) => {
       return shown.serial;
     };
     each(visible, id => {
-      const pulled = ahead !== undefined || id === held, opened = popup?.node === id ? popup.key : null;
+      const pulled = ahead !== undefined || held.includes(id), opened = popup?.node === id ? popup.key : null;
       const { step, cache } = steered ?? { step: graph.live.plan.get(id), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id), asked = faces?.[id];
       const points = cache?.tracePoints;
@@ -1056,6 +1082,6 @@ export default (api) => {
   }
 
   return {
-    grabbedStart, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe,
+    grabbedStarts, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe,
   };
 };

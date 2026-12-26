@@ -30,7 +30,7 @@ use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
 pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, sync::Arc};
-use stock::{Found, Item, Rack, Row, Shelf, Sign, Wish};
+use stock::{Item, Rack, Row, Shelf, Sign, Wish};
 pub(super) use stock::{OWN, Ware, shelved};
 use wall::{Escape, Scroll, Way};
 
@@ -338,7 +338,10 @@ impl Render for Stand {
         });
         match print {
             Some(print) => whole.child(print.show(Pose::STILL)),
-            None => whole.children(Self::card(editor, kind, &self.look, cx)),
+            None => {
+                let card = Self::card(editor, kind, &self.look, cx);
+                whole.children(card.map(|card| free(card).size_full()))
+            }
         }
     }
 }
@@ -349,14 +352,15 @@ fn filled(picture: &Arc<RenderImage>) -> Div {
 }
 
 impl Editor {
-    fn at_scale<T>(&mut self, scale: f32, draw: impl FnOnce(&mut Self) -> T) -> T {
-        let camera = Camera {
+    pub(super) fn at_scale<T>(&mut self, scale: f32, draw: impl FnOnce(&mut Self) -> T) -> T {
+        let (camera, pointer) = (self.camera, self.pointer);
+        self.camera = Camera {
             pan: Pos::default(),
             log_zoom: scale.log2(),
         };
-        let camera = std::mem::replace(&mut self.camera, camera);
+        self.pointer = self.camera.project(camera.unproject(pointer));
         let part = draw(self);
-        self.camera = camera;
+        (self.camera, self.pointer) = (camera, pointer);
         part
     }
 
@@ -495,8 +499,10 @@ impl Editor {
             Some(want) => Wish::Seat(want),
             None => Wish::Any,
         };
-        let Found { mut shelves, sure } = stock::stock(library, labels, &rack, wish, &order.query);
-        let lost = !sure;
+        let found = stock::stock(library, labels, &rack, wish, &order.query);
+        let misfits = !found.fits;
+        let lost = misfits || !found.sure;
+        let mut shelves = found.shelves;
         let more = |name: String, items: Vec<Item>| Shelf {
             sign: None,
             rows: vec![Row {
@@ -505,13 +511,8 @@ impl Editor {
             }],
         };
         let columns = order.space.wall_grid().columns;
-        let mut misfits = false;
         if lost {
-            let any = || stock::stock(library, labels, &rack, Wish::Any, &order.query);
-            let others = order.want.is_some().then(any).filter(|found| found.sure);
-            misfits = others.is_some();
-            let near = others.map_or(shelves, |found| found.shelves);
-            let near = near.into_iter().flat_map(|shelf| shelf.rows);
+            let near = shelves.into_iter().flat_map(|shelf| shelf.rows);
             let near: Vec<_> = near.flat_map(|row| row.items).take(2 * columns).collect();
             let name = if misfits {
                 "Without this cable"

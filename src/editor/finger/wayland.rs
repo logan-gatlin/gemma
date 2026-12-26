@@ -1,13 +1,9 @@
+use super::screen::{Watch, wait};
 use crate::editor::{Pos, pos};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gpui::{TouchEvent, TouchId, TouchPhase, Window};
 use raw_window_handle::{HasDisplayHandle, HasWindowHandle, RawDisplayHandle, RawWindowHandle};
-use std::{
-    collections::HashMap,
-    io::{PipeReader, PipeWriter, pipe},
-    os::fd::AsRawFd,
-    thread::{self, JoinHandle},
-};
+use std::{collections::HashMap, io::PipeReader};
 use wayland_client::{
     Connection, Dispatch, EventQueue, Proxy, QueueHandle, WEnum,
     backend::{Backend, ObjectId},
@@ -40,14 +36,7 @@ impl Glass {
             let Some(guard) = queue.prepare_read() else {
                 continue;
             };
-            let mut waits =
-                [guard.connection_fd().as_raw_fd(), stop.as_raw_fd()].map(|fd| libc::pollfd {
-                    fd,
-                    events: libc::POLLIN,
-                    revents: 0,
-                });
-            unsafe { libc::poll(waits.as_mut_ptr(), 2, -1) };
-            let [comes, stops] = waits.map(|wait| wait.revents != 0);
+            let [comes, stops] = wait(&guard.connection_fd(), stop);
             if stops || comes && guard.read().is_err() {
                 break;
             }
@@ -145,7 +134,7 @@ impl Dispatch<wl_touch::WlTouch, ()> for Glass {
 
 pub(super) struct Screen {
     waits: Option<(Glass, EventQueue<Glass>, UnboundedReceiver<TouchEvent>)>,
-    watch: Option<(PipeWriter, JoinHandle<()>)>,
+    watch: Option<Watch>,
 }
 
 impl Screen {
@@ -188,19 +177,8 @@ impl Screen {
         let (glass, queue, _) = self.waits.as_mut()?;
         queue.dispatch_pending(glass).ok()?;
         glass.touch.as_ref()?;
-        let (stop, stopper) = pipe().ok()?;
         let (glass, queue, touches) = self.waits.take()?;
-        let watch = thread::spawn(move || glass.watch(queue, &stop));
-        self.watch = Some((stopper, watch));
+        self.watch = Watch::begin(move |stop| glass.watch(queue, stop));
         Some(touches)
-    }
-}
-
-impl Drop for Screen {
-    fn drop(&mut self) {
-        if let Some((stopper, watch)) = self.watch.take() {
-            drop(stopper);
-            let _ = watch.join();
-        }
     }
 }

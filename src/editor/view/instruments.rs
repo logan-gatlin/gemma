@@ -2,7 +2,7 @@ use super::{marks::Pen, *};
 pub(super) use gemma::ui_metrics::{
     AMBER, CONTROL_RADIUS, DETAIL_RADIUS, INK, IVORY, LEGEND, MINT, RED,
 };
-use gpui::{Background, BoxShadow};
+use gpui::{Background, BoxShadow, PaintQuad};
 
 pub(super) const NEAR: u32 = 0x75baff;
 pub(super) const IDLE: u32 = 0xa1a9b9;
@@ -149,26 +149,21 @@ pub(super) fn title(text: &str, scale: f32) -> Div {
         .child(single_line(text).into_owned())
 }
 
-fn engrave(pen: &mut Pen, center: Pos, height: Pixels, scale: f32) {
+fn engrave(center: Pos, height: Pixels, scale: f32) -> [PaintQuad; 2] {
     let width = px(1.5 * scale);
-    let pixel = px(1. / pen.window.scale_factor());
-    let left = (width / pixel).min(1.);
-    let width = width.max(pixel);
     let groove = Bounds::centered_at(center, size(width, height));
-    for (depth, color) in [(scale, 0xffffffcf), (0., 0x999f9fff)] {
-        let color = gpui::Hsla::from(rgba(color)).opacity(left);
-        pen.quad(fill(groove + pos(0., depth), color).corner_radii(width * 0.5));
-    }
+    [(scale, 0xffffffcf), (0., 0x999f9fff)]
+        .map(|(depth, color)| fill(groove + pos(0., depth), rgba(color)).corner_radii(width * 0.5))
 }
 
 pub(super) fn grooves(scale: f32, inset: f32, lines: [f32; 2]) -> Part<gpui::Canvas<()>> {
-    drawing(scale, move |bounds, scale, pen| {
-        let dpi = pen.window.scale_factor();
-        let [left, right] = lines
-            .map(|line| px(PORT_RADIUS * scale + ((line - inset) * scale * dpi).round() / dpi));
-        for x in [bounds.left() + left, bounds.right() - right] {
-            engrave(pen, point(x, bounds.center().y), bounds.size.height, scale);
-        }
+    fitted(scale, move |bounds, scale, pixels| {
+        let [left, right] = lines.map(|line| {
+            px(PORT_RADIUS * scale + ((line - inset) * scale * pixels).round() / pixels)
+        });
+        let ends = [bounds.left() + left, bounds.right() - right].into_iter();
+        let groove = |x| engrave(point(x, bounds.center().y), bounds.size.height, scale);
+        ends.flat_map(groove).collect()
     })
     .absolute()
     .top(px((HEADER + 5.) * scale))
@@ -178,20 +173,17 @@ pub(super) fn grooves(scale: f32, inset: f32, lines: [f32; 2]) -> Part<gpui::Can
 }
 
 pub(super) fn grip(scale: f32) -> Div {
-    let extent = |scale: f32| (px(PORT_RADIUS * scale), px(11. * scale));
-    let (half_width, height) = extent(scale);
-    div().w(half_width * 2.).h(height).flex_none().child(
-        drawing(scale, move |bounds, scale, pen| {
-            let (half_width, height) = extent(scale);
-            let axis = point(bounds.left() + half_width, bounds.center().y);
-            let dpi = pen.window.scale_factor();
-            let pitch = (3.5 * scale * dpi).round() / dpi;
-            for i in -2..=2 {
-                engrave(pen, axis + pos(i as f32 * pitch, 0.), height, scale);
-            }
-        })
-        .size_full(),
-    )
+    let lines = fitted(scale, |bounds, scale, pixels| {
+        let pitch = (3.5 * scale * pixels).round() / pixels;
+        let height = px(11. * scale);
+        let line = |i| engrave(bounds.center() + pos(i as f32 * pitch, 0.), height, scale);
+        (-2..=2).flat_map(line).collect()
+    });
+    div()
+        .w(px(2. * PORT_RADIUS * scale))
+        .h(px(11. * scale))
+        .flex_none()
+        .child(lines.size_full())
 }
 
 pub(super) fn busy_lamp(scale: f32) -> Div {

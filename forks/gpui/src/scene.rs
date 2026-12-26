@@ -6,9 +6,9 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, Edges, HitboxId, Hsla,
-    NativeViewId, Path, PathTiles, Pixels, Point, Radians, RenderImageParams, ScaledPixels, Size,
-    TimedTransformation, bounds_tree::BoundsTree,
+    AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, CutPath, Edges, HitboxId,
+    Hsla, NativeViewId, Path, PathTiles, Pixels, Point, Radians, RenderImageParams, ScaledPixels,
+    Size, TimedTransformation, bounds_tree::BoundsTree,
 };
 use smallvec::SmallVec;
 use std::{
@@ -1441,10 +1441,11 @@ pub struct PathPaint {
     pub bounds: Bounds<ScaledPixels>,
     pub content_mask: ContentMask<ScaledPixels>,
     pub color: Background,
-    /// How far the path's tiles and curves are moved from where they were binned.
+    /// How far the path's tiles and curves are moved from where they were binned, after they
+    /// grew by `growth`.
     pub offset: Point<f32>,
     pub even_odd: PaddedBool32,
-    pub pad: u32, // align to 8 bytes
+    pub growth: f32,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -1489,12 +1490,36 @@ impl PaintedPath {
             color,
             offset: Point::default(),
             even_odd: path.even_odd().into(),
-            pad: 0,
+            growth: 1.,
         };
         Self {
             order: 0,
             bounds: tiles.painted_bounds(),
             tiles: Rc::new(tiles),
+            paint,
+        }
+    }
+
+    pub(crate) fn placed(
+        path: &CutPath,
+        origin: Point<ScaledPixels>,
+        growth: f32,
+        content_mask: ContentMask<ScaledPixels>,
+        color: Background,
+    ) -> Self {
+        let place = |bounds: Bounds<ScaledPixels>| bounds.map(|v| v * growth) + origin;
+        let paint = PathPaint {
+            bounds: place(path.tiles.bounds()),
+            content_mask,
+            color,
+            offset: crate::point(origin.x.0, origin.y.0),
+            even_odd: path.even_odd.into(),
+            growth,
+        };
+        Self {
+            order: 0,
+            bounds: place(path.tiles.painted_bounds()),
+            tiles: path.tiles.clone(),
             paint,
         }
     }

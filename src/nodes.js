@@ -124,7 +124,7 @@ export default (given) => {
   });
   function tidy(sim, state) {
     pictures.tidy([{ plan: sim.plan, state }, ...[graph.live, graph.compiled].filter(Boolean)],
-      [grabbedStart(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
+      [...grabbedStarts(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds()]);
   }
 
   function compile(order, entries, hz) {
@@ -405,7 +405,7 @@ export default (given) => {
   }
 
   const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
-  const { grabbedStart, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
+  const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, act, settingsFor, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({

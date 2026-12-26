@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 // --- subpixel sprites --- //
 
 // Subpixel sprites share the monochrome sprite layout and vertex shader.
@@ -10,6 +11,9 @@ struct SubpixelSpriteFragmentOutput {
 @fragment
 fn fs_subpixel_sprite(input: MonoSpriteVarying) -> SubpixelSpriteFragmentOutput {
     var sample = textureSample(t_sprite, s_sprite, input.tile_position).rgb;
+    if (input.finer.x > 0.0) {
+        sample = sprite_means(input, SUBPIXEL_SHIFT);
+    }
     if (gamma_params.is_bgr != 0u) {
         sample = sample.bgr;
     }

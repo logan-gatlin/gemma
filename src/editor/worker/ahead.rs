@@ -77,7 +77,7 @@ impl Lead {
                         .as_object()
                         .zip(now.as_object())
                         .is_some_and(|(a, b)| a.keys().eq(b.keys())),
-                    Some(_) => moves(before) && moves(now),
+                    Some(_) => alike(before, now),
                 }
         };
         match self.steps.last_mut() {
@@ -89,6 +89,11 @@ impl Lead {
 
 pub(super) fn moves(event: &Value) -> bool {
     event["gesture"] == "drag" && event["begin"] == false
+}
+
+pub(super) fn alike(before: &Value, now: &Value) -> bool {
+    let same = |key: &&str| before[*key] == now[*key];
+    moves(before) && moves(now) && ["binding", "path", "data"].iter().all(same)
 }
 
 fn starts(name: &str, event: &Value) -> bool {

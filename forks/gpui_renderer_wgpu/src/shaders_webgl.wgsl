@@ -251,7 +251,7 @@ fn load_path_paint(index: u32) -> PathPaint {
         read_background(&cursor),
         read_vec2_f32(&cursor),
         read_word(&cursor),
-        read_word(&cursor),
+        read_f32(&cursor),
     );
 }
 

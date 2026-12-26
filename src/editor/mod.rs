@@ -145,10 +145,14 @@ impl Camera {
         };
         let next = (self.log_zoom + log_delta).clamp(least.min(self.log_zoom), -LEAST_ZOOM);
         if next != self.log_zoom {
-            let anchor = self.unproject(pointer);
-            self.log_zoom = next;
-            self.pan = pointer - anchor * self.scale();
+            self.zoom_to(pointer, next);
         }
+    }
+
+    fn zoom_to(&mut self, pointer: Pos, log_zoom: f32) {
+        let anchor = self.unproject(pointer);
+        self.log_zoom = log_zoom;
+        self.pan = pointer - anchor * self.scale();
     }
 }
 
@@ -324,6 +328,15 @@ enum Drag {
         press: Pixels,
     },
     Tow(view::Tow),
+}
+
+impl Drag {
+    fn control(&self) -> Option<&controls::Target> {
+        match self {
+            Self::Control(drag) => Some(drag.gesture.target()),
+            _ => None,
+        }
+    }
 }
 
 #[derive(Clone, Copy)]
@@ -520,7 +533,7 @@ impl Editor {
             if !window.is_window_active() {
                 this.held_key = Default::default();
                 this.hands_off(cx);
-                this.release_button(cx);
+                this.all_let_go(cx);
                 if matches!(&this.drag, Some(Drag::Control(drag)) if drag.relative()) {
                     this.drag = None;
                 }

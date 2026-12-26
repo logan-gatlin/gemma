@@ -69,12 +69,11 @@ pub(super) use hands::Hands;
 pub(super) use haul::Haul;
 use kit::*;
 pub(super) use library::{Showroom, facts};
-use marks::Dim;
 pub(super) use marks::Pen;
 pub(super) use nine::Flowers;
 pub(super) use panel::{PanelView, Tow};
 pub(super) use popup::Popup;
-use print::{Div, Part, div, drawing, image, printing, scene, symbol};
+use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, symbol};
 use radio::Ask;
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
@@ -104,18 +103,32 @@ fn in_hand(card: Div) -> Div {
 
 type Light = (Flow, Rc<Trail>);
 
-fn outlines(scale: f32, colors: [Option<gpui::Hsla>; 2]) -> impl Iterator<Item = Div> {
-    let far = paper::far(scale);
-    let mix = |near: f32, there: f32| near * scale + (there - near * scale) * far;
-    let (wide, overlap) = (mix(2.5, 3.), mix(1., -1.));
-    let lines = colors.into_iter().flatten().enumerate();
-    lines.map(move |(place, color)| {
-        let inset = overlap - wide * (place + 1) as f32;
-        let line = div().absolute().inset(px(inset));
-        instruments::shape(line, inset / scale, scale)
-            .border(px(wide))
-            .border_color(color)
-            .dims(Dim::Glow)
+#[derive(Clone, Copy)]
+enum Rim {
+    Chosen,
+    Of(gpui::Hsla),
+}
+
+fn outlines(scale: f32, rims: [Option<Rim>; 2]) -> impl Iterator<Item = Part<gpui::Canvas<()>>> {
+    const ROOM: f32 = 32.;
+    let rims = rims.into_iter().flatten().enumerate();
+    rims.map(move |(place, rim)| {
+        let line = fitted(scale, move |bounds, scale, _| {
+            let far = paper::far(scale);
+            let mix = |near: f32, there: f32| near * scale + (there - near * scale) * far;
+            let (wide, overlap) = (mix(2.5, 3.), mix(1., -1.));
+            let inset = overlap - wide * (place + 1) as f32;
+            let color = match rim {
+                Rim::Chosen => paper::chosen(scale),
+                Rim::Of(color) => color,
+            };
+            let line = fill(bounds.dilate(px(-ROOM * scale - inset)), color.opacity(0.))
+                .corner_radii(px(instruments::CASE_RADIUS * scale - inset))
+                .border_widths(px(wide))
+                .border_color(color);
+            vec![line]
+        });
+        line.absolute().inset(px(-ROOM * scale))
     })
 }
 
@@ -190,9 +203,9 @@ impl Editor {
         let scale = self.camera.scale();
         let unit = |n| px(n * scale);
         let chosen = match guise {
-            Guise::Live | Guise::Case => f32::from(u8::from(self.chosen(data))),
-            Guise::Preview => 1.,
-            Guise::Stocked => 0.,
+            Guise::Live | Guise::Case => self.chosen(data),
+            Guise::Preview => true,
+            Guise::Stocked => false,
         };
         let issues = if preview {
             vec![]
@@ -265,10 +278,10 @@ impl Editor {
                 scale,
                 [
                     self.hauls_to(id)
-                        .then(|| paper::chosen(scale))
-                        .or_else(|| self.trouble(id, &issues))
-                        .or_else(|| Some(rgb(self.canvas.beams.lights(id)?).into())),
-                    (chosen > 0.).then(|| paper::chosen(scale).opacity(chosen)),
+                        .then_some(Rim::Chosen)
+                        .or_else(|| self.trouble(id, &issues).map(Rim::Of))
+                        .or_else(|| Some(Rim::Of(rgb(self.canvas.beams.lights(id)?).into()))),
+                    chosen.then_some(Rim::Chosen),
                 ],
             ))
             .children(self.port_labels(data, !preview, false, cx));
@@ -314,8 +327,7 @@ impl Editor {
             let lines = editor.door_lines(data, cx);
             let card = editor.group_card(data, group, cx).child(lines);
             let scale = editor.camera.scale();
-            let glow = [None, Some(paper::chosen(scale))];
-            let card = card.children(outlines(scale, glow));
+            let card = card.children(outlines(scale, [None, Some(Rim::Chosen)]));
             Some(in_hand(editor.with_jacks(card, data)))
         })
     }
@@ -333,7 +345,7 @@ impl Editor {
             };
             let bounds = self.bounds_at(layout, at);
             let card = self.held_card(&kind, saved, false, cx);
-            ghosts.extend(card.map(|card| cards::place(card, bounds)));
+            ghosts.extend(card.map(|card| cards::freely(card, bounds)));
         }
         ghosts
     }
@@ -621,13 +633,7 @@ impl Editor {
         let line = |text: String| div().whitespace_nowrap().child(text);
         let printed = |ink| {
             div()
-                .map(|s| {
-                    if dims {
-                        s.dims(Dim::Legend)
-                    } else {
-                        s.opacity(opacity)
-                    }
-                })
+                .map(|s| if dims { s.legend() } else { s.opacity(opacity) })
                 .text_size(px(print.size * scale))
                 .line_height(px(print.line * scale))
                 .font_weight(FontWeight(print.weight))
@@ -936,11 +942,10 @@ impl Editor {
                 if this.authoring.editing() || this.turn_wheel(e) {
                     return;
                 }
-                this.settle_view();
                 this.pointer = e.position;
                 let least = Camera::least_zoom(&this.canvas_bounds(), window.viewport_size());
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
-                this.camera.scroll(this.pointer, e.delta, held, least);
+                this.scroll(e.delta, held, least);
                 this.carry();
                 this.update_hover();
                 this.redraw(cx);
@@ -1024,7 +1029,7 @@ impl Render for Editor {
         let faced = self.ask_faces(panel > 0. || self.panel_up());
         let hidden = raised >= 1. || self.library_travel(now) >= 1.;
         let covered = hidden || panel >= 1.;
-        let diving = self.advance_dive(view, now);
+        let travels = self.advance_view(view, now);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
             self.canvas_bounds()
@@ -1126,7 +1131,7 @@ impl Render for Editor {
         visible.extend(faced.filter(|id| requested.insert(id.clone())));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
-        if mechanical || guiding || diving || flies {
+        if mechanical || guiding || travels || flies {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let hovers = self.hovered_port.is_some() || self.hovered_wire.is_some();

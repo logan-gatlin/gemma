@@ -37,7 +37,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn begin_step(&mut self) {
-        if !matches!(self.drag, Some(Drag::Control(_))) {
+        if !matches!(self.drag, Some(Drag::Control(_))) && !self.controls.shared() {
             self.worker.begin_step();
         }
     }
@@ -118,7 +118,7 @@ impl Editor {
             self.drag = None;
             return;
         }
-        self.release_button(cx);
+        self.all_let_go(cx);
         self.commit_entry();
         if !matches!(self.drag, Some(Drag::Pan { .. })) {
             self.end_drag();
@@ -199,6 +199,7 @@ impl Editor {
             self.drag = None;
         }
         let controls = &mut self.controls;
+        controls.keep(|target| !changed(&target.node));
         let entry = controls.entry.as_ref();
         if entry.is_some_and(|entry| changed(&entry.target.target().node)) {
             controls.entry = None;

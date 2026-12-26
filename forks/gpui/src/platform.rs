@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 mod app_menu;
 mod keyboard;
 mod keystroke;
@@ -4078,6 +4079,7 @@ mod atlas_tests {
             scale_factor: 2.0,
             is_emoji: false,
             subpixel_rendering: false,
+            hinted: true,
             dilation: 0,
         });
 

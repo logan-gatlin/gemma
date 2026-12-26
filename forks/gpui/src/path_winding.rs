@@ -26,13 +26,14 @@
 //! example, a large rectangle can become nine tiles: four corners, four edges,
 //! and an interior.
 
-use crate::{Bounds, PathCurve, PathTile, Point, ScaledPixels, point};
+use crate::{Bounds, CutPath, PathCurve, PathTile, Point, ScaledPixels, point};
 use std::cell::{self, RefCell};
 
 /// A tile lists every curve within this distance of its bounds. Any other curve
-/// is more than half a pixel away from the tile, so it cannot contribute partial winding.
-/// The extra 1/256 covers the rasterizer snapping tile edges to its subpixel grid.
-const MARGIN: f32 = 0.5 + 1.0 / 256.0;
+/// is more than half a pixel away from the tile, even once it is painted as small as it may be,
+/// so it cannot contribute partial winding.
+/// The extra 1/128 covers the rasterizer snapping tile edges to its subpixel grid.
+const MARGIN: f32 = 0.5 / CutPath::LEAST + 1.0 / 128.0;
 
 /// `f32::min`, `max` and `clamp` without IEEE-compliant NaN handling, which costs a
 /// compare and blend per call on x86-64's baseline target.

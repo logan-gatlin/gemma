@@ -1,13 +1,22 @@
-use super::{Drag, Editor, Pos, controls::Gesture};
+use super::{
+    Drag, Editor, Pos,
+    controls::{Gesture, Grasp},
+};
+#[cfg(target_os = "linux")]
+use gpui::{AsyncWindowContext, TouchEvent, WeakEntity};
 use gpui::{
     Context, Entity, HitboxBehavior, IntoElement, LongPressEvent, MouseButton, MouseDownEvent,
-    MouseMoveEvent, MouseUpEvent, PlatformInput, Task, TouchDragEvent, TouchPhase, Window, canvas,
-    prelude::*,
+    MouseMoveEvent, MouseUpEvent, PlatformInput, Task, TouchDragEvent, TouchId, TouchPhase, Window,
+    canvas, prelude::*,
 };
 use std::time::{Duration, Instant};
 
 #[cfg(target_os = "linux")]
+mod screen;
+#[cfg(target_os = "linux")]
 mod wayland;
+#[cfg(target_os = "linux")]
+mod x11;
 
 const HOLD: Duration = Duration::from_millis(480);
 const STILL: f64 = 6.;
@@ -25,8 +34,10 @@ struct Press {
 pub(super) struct Finger {
     press: Option<Press>,
     tapped: Option<(Instant, Pos, usize)>,
+    first: Option<TouchId>,
+    others: Vec<TouchId>,
     #[cfg(target_os = "linux")]
-    screen: Option<wayland::Screen>,
+    screen: Option<screen::Screen>,
 }
 
 pub(super) fn touchable() -> impl IntoElement {
@@ -89,7 +100,7 @@ pub(super) trait Touched: Sized + 'static {
 
     #[cfg(target_os = "linux")]
     fn feel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finger().screen = wayland::Screen::open(window);
+        self.finger().screen = screen::Screen::open(window);
         self.look_for_touch(window, cx);
         cx.observe_window_activation(window, Self::look_for_touch)
             .detach();
@@ -101,25 +112,57 @@ pub(super) trait Touched: Sized + 'static {
     }
 
     #[cfg(target_os = "linux")]
+    fn admit(&mut self, touch: &TouchEvent, cx: &mut Context<Self>) -> Option<Hand> {
+        let begins = touch.phase == TouchPhase::Started;
+        let front = self.front().clone();
+        let finger = self.finger();
+        let opens = finger.press.as_ref();
+        let opens = opens.is_some_and(|press| press.button == MouseButton::Right);
+        if begins && finger.first.is_none() {
+            finger.first = Some(touch.id);
+        } else if begins && !opens && front.read(cx).takes_finger(touch.position) {
+            finger.others.push(touch.id);
+        }
+        if finger.first == Some(touch.id) {
+            Some(Hand::First)
+        } else {
+            finger.others.contains(&touch.id).then_some(Hand::Other)
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn lift(&mut self, id: TouchId, cx: &mut Context<Self>) -> bool {
+        let finger = self.finger();
+        finger.first.take_if(|first| *first == id);
+        finger.others.retain(|other| *other != id);
+        let free = finger.first.is_none() && finger.others.is_empty();
+        if free {
+            self.front()
+                .clone()
+                .update(cx, |front, _| front.cursor.touched = false);
+        }
+        free
+    }
+
+    #[cfg(target_os = "linux")]
     fn look_for_touch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         use futures::StreamExt as _;
-        let screen = self.finger().screen.as_mut();
-        let Some(mut touches) = screen.and_then(wayland::Screen::listen) else {
+        let Some(screen) = &mut self.finger().screen else {
             return;
         };
-        cx.spawn_in(window, async move |_, cx| {
-            while let Some(touch) = touches.next().await {
-                let ends = matches!(touch.phase, TouchPhase::Ended | TouchPhase::Cancelled);
-                let events = [PlatformInput::Touch(touch)]
-                    .into_iter()
-                    .chain(ends.then(|| PlatformInput::MouseExited(Default::default())));
-                for event in events {
-                    if cx
-                        .update(|window, cx| window.dispatch_event(event, cx))
-                        .is_err()
-                    {
-                        return;
-                    }
+        let physical = screen.physical();
+        let Some(mut touches) = screen.listen() else {
+            return;
+        };
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(mut touch) = touches.next().await {
+                let scale = cx.update(|window, _| window.scale_factor());
+                let Ok(scale) = scale else { break };
+                if physical {
+                    touch.position = touch.position.map(|at| at / scale);
+                }
+                if feed(&this, touch, cx).is_err() {
+                    break;
                 }
             }
         })
@@ -200,9 +243,10 @@ pub(super) trait Touched: Sized + 'static {
                 };
                 let tap = press.hold.is_some() && phase == TouchPhase::Ended;
                 self.finger().tapped = tap.then(|| (Instant::now(), press.from, press.clicks));
+                let others = !self.finger().others.is_empty();
                 self.front()
                     .clone()
-                    .update(cx, |front, _| front.cursor.touched = false);
+                    .update(cx, |front, _| front.cursor.touched = others);
                 send([up(press.button, at, press.clicks)], window, cx);
             }
         }
@@ -225,7 +269,101 @@ pub(super) trait Touched: Sized + 'static {
     }
 }
 
+#[cfg(target_os = "linux")]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Hand {
+    First,
+    Other,
+}
+
+#[cfg(target_os = "linux")]
+fn feed<T: Touched>(
+    this: &WeakEntity<T>,
+    touch: TouchEvent,
+    cx: &mut AsyncWindowContext,
+) -> gpui::Result<()> {
+    let TouchEvent {
+        id,
+        phase,
+        position: at,
+        ..
+    } = touch;
+    let Some(hand) = this.update(cx, |this, cx| this.admit(&touch, cx))? else {
+        return Ok(());
+    };
+    let front = this.read_with(cx, |this, _| this.front().clone())?;
+    let left = MouseButton::Left;
+    let events = match (hand, phase) {
+        (Hand::First, _) => vec![PlatformInput::Touch(touch)],
+        (Hand::Other, TouchPhase::Started) => vec![moved(at, None), down(left, at, 1)],
+        (Hand::Other, TouchPhase::Moved) => {
+            let holds = front.read_with(cx, |front, _| front.controls.grasps(id));
+            holds.then(|| moved(at, Some(left))).into_iter().collect()
+        }
+        (Hand::Other, _) => vec![up(left, at, 1)],
+    };
+    let trade = |lent, cx: &mut AsyncWindowContext| {
+        if hand == Hand::Other {
+            front.update(cx, |front, _| front.trade(id, lent));
+        }
+    };
+    trade(true, cx);
+    let sent = events
+        .into_iter()
+        .try_for_each(|event| cx.update(|window, cx| _ = window.dispatch_event(event, cx)));
+    if phase == TouchPhase::Started {
+        front.update(cx, |front, cx| front.grasp_anew(hand == Hand::Other, cx));
+    }
+    trade(false, cx);
+    sent?;
+    let ends = matches!(phase, TouchPhase::Ended | TouchPhase::Cancelled);
+    if ends && this.update(cx, |this, cx| this.lift(id, cx))? {
+        let away = PlatformInput::MouseExited(Default::default());
+        cx.update(|window, cx| _ = window.dispatch_event(away, cx))?;
+    }
+    Ok(())
+}
+
 impl Editor {
+    #[cfg(target_os = "linux")]
+    fn takes_finger(&self, at: Pos) -> bool {
+        self.panel_takes(at)
+            && self.popup.is_none()
+            && self.picker.is_none()
+            && self.controls.learning.is_none()
+            && !self.authoring.editing()
+            && !self.shows_choices()
+    }
+
+    #[cfg(target_os = "linux")]
+    fn trade(&mut self, id: TouchId, lent: bool) {
+        let controls = &mut self.controls;
+        let grasp = Grasp {
+            drag: self.drag.take(),
+            pressed: controls.pressed.take(),
+            sliding: controls.sliding.take(),
+        };
+        let other = controls.others.insert(id, grasp).unwrap_or_default();
+        self.drag = other.drag;
+        controls.pressed = other.pressed;
+        controls.sliding = other.sliding;
+        controls.lent = lent;
+        if !lent && !controls.grasps(id) {
+            controls.others.remove(&id);
+        }
+    }
+
+    #[cfg(target_os = "linux")]
+    fn grasp_anew(&mut self, other: bool, cx: &mut Context<Self>) {
+        if other && !matches!(self.drag, None | Some(Drag::Control(_))) {
+            self.drag = None;
+        }
+        let mut others = std::mem::take(&mut self.controls.others);
+        others.retain(|_, grasp| !self.regrasps(grasp));
+        self.controls.others = others;
+        cx.notify();
+    }
+
     fn let_press_go(&mut self) -> bool {
         let held = &self.controls;
         let operates = held.pressed.is_some()

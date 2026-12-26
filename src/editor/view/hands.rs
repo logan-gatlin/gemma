@@ -66,7 +66,7 @@ impl Editor {
                 });
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, _, cx| {
                     let _ = editor.update(cx, |this, _| {
-                        if phase == DispatchPhase::Capture {
+                        if phase == DispatchPhase::Capture && !this.controls.lent {
                             this.touch(button_name(e.button), json!(0));
                             if e.button == MouseButton::Left {
                                 this.hands.down = false;

@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 use crate::{
     AbsoluteLength, App, Bounds, DefiniteLength, Edges, GridTemplate, Length, PathHash, Pixels,
     Point, Size, Style, Window, size,
@@ -454,6 +455,7 @@ impl TaffyLayoutEngine {
         &mut self,
         id: LayoutId,
         available_space: Size<AvailableSpace>,
+        scale_factor: f32,
         window: &mut Window,
         cx: &mut App,
     ) {
@@ -496,8 +498,6 @@ impl TaffyLayoutEngine {
                 );
             }
         }
-
-        let scale_factor = window.scale_factor();
 
         let transform = |v: AvailableSpace| match v {
             AvailableSpace::Definite(pixels) => {

@@ -13,7 +13,7 @@ const MARGIN: f32 = 24.;
 const LARGEST: f32 = 0.7;
 const DEEPEST: usize = 8;
 const BADGE: f32 = 56.;
-const LEAST_BADGE: f32 = 5.;
+pub(super) const LEAST_BADGE: f32 = 5.;
 const UNKNOWN: u32 = 0x85bfff;
 const GROUP: f32 = 167.;
 const DOOR: f32 = 47.;
@@ -172,7 +172,7 @@ impl Glimpse {
         Some(Self { plates, threads })
     }
 
-    pub(super) fn paint(&self, origin: Pos, scale: f32, pen: &mut Pen) {
+    pub(super) fn paint(&self, origin: Pos, scale: f32, least_badge: f32, pen: &mut Pen) {
         for ink in [DULL, MINT, RED] {
             for (strands, width, places) in [(false, 1.6, &[0.][..]), (true, 0.8, &[-1.4, 0., 1.4])]
             {
@@ -211,7 +211,7 @@ impl Glimpse {
             }
         }
         for plate in &self.plates {
-            plate.paint(origin, scale, pen);
+            plate.paint(origin, scale, least_badge, pen);
         }
     }
 
@@ -220,7 +220,7 @@ impl Glimpse {
         drawing(1., move |bounds, _, pen| {
             let scale = (bounds.size.width / px(SHEET.0)).min(bounds.size.height / px(SHEET.1));
             let corner = bounds.center() - pos(SHEET.0, SHEET.1) * (scale / 2.);
-            map.paint(corner, scale, pen);
+            map.paint(corner, scale, LEAST_BADGE / scale, pen);
         })
     }
 }
@@ -241,7 +241,7 @@ impl Editor {
 }
 
 impl Plate {
-    fn paint(&self, origin: Pos, scale: f32, pen: &mut Pen) {
+    fn paint(&self, origin: Pos, scale: f32, least_badge: f32, pen: &mut Pen) {
         let at = |bounds: Bounds<Pixels>| {
             Bounds::new(
                 origin + bounds.origin * scale,
@@ -277,7 +277,7 @@ impl Plate {
             room.origin.y = band.bottom();
             room.size.height -= band.size.height;
             let side = (room.size.width.min(room.size.height) * 0.72).min(px(BADGE));
-            if side * scale >= px(LEAST_BADGE) {
+            if side >= px(least_badge) {
                 let square = |side| at(Bounds::centered_at(room.center(), size(side, side)));
                 let badge = fill(square(side), rgb(0x1c2a2f)).corner_radii(side * (0.2 * scale));
                 pen.quad(badge);
