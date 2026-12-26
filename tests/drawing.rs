@@ -956,7 +956,8 @@ impl Board {
             };
             engine.register(kind, source).await.unwrap();
         }
-        let hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
+        let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
+        hand.data = json!({"square":100});
         Self { hand, middle }
     }
 
@@ -998,6 +999,11 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     assert_eq!(hand.pull("move", STILL, STILL), json!({}));
     let moved = hand.pull("move", STILL, [102., 48.]);
     assert_eq!(moved, json!({"position":[100, 50]}));
+    let far = hand.pull("move", STILL, [9e3, 0.]);
+    assert_eq!(far, json!({"position":[400, 50]}));
+    assert!(!hand.face().to_string().contains(r#""1k""#));
+    hand.set(json!({"position":[1500, 0]}));
+    assert!(hand.face().to_string().contains(r#""1k""#));
     let sized = hand.pull("resize", STILL, [50., -25.]);
     assert_eq!(sized, json!({"width":500, "height":350}));
     let shut = hand.pull("resize", STILL, [-900., 0.]);
@@ -1180,7 +1186,7 @@ async fn a_gradient_is_set_on_the_picture() {
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
     let grade = |hand: &mut Board, i: usize, [x, y]: [f64; 2]| {
-        let event = |begin: bool, dx: f64, dy: f64| json!({"gesture":"drag","begin":begin,"data":{"i":i},"dx":dx,"dy":dy});
+        let event = |begin: bool, dx: f64, dy: f64| json!({"gesture":"drag","begin":begin,"data":{"i":i,"square":100},"dx":dx,"dy":dy});
         hand.act("grade", event(true, 0., 0.));
         hand.act("grade", event(false, 0.22 * x, -0.22 * y))
     };

@@ -1,5 +1,6 @@
 import { choice, clamp, input, instruments, number, output, ui } from "@gemma/core";
-import { board, outline, squareRule, view } from "./board.js";
+import { board, fitted, outline, squareRule, view } from "./board.js";
+import { boxOf } from "./drawing.js";
 import { path } from "./knots.js";
 import { measure, trim } from "./measure.js";
 import { bracket, carriage, chevron, inside, neat, practice, pull, stand } from "./rail.js";
@@ -45,11 +46,11 @@ export default {
     return { path: cut(inputs.path, inputs, config.contours) };
   },
   actions: {
-    pull({ config, start: first, connected, data: key, dx, dy, settled }) {
+    pull({ config, start: first, connected, data: { key, square }, dx, dy, settled }) {
       const path = connected.includes("path") ? first.path : practice;
       const line = path && railOf(path, first.contours);
       if (!line || !dx && !dy || keys.some(key => first[key] === null)) return {};
-      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square: first.square });
+      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square });
       const place = pull(line, standing(line, first)[key], standing(line, now)[key], [dx, dy], scale), unit = 1 / (line.length * scale);
       if (key === "offset") return { offset: settled(place - (first.start + first.end) / 2, unit, 1) };
       const value = settled(place - first.offset, unit, 1), other = key === "start" ? "end" : "start", wall = first[other];
@@ -59,7 +60,7 @@ export default {
     },
   },
   display(context) {
-    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, square: config.square }, at = view(size);
+    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, ...fitted(config, path && boxOf(path), sheet) }, at = view(size);
     const values = Object.fromEntries(keys.map(key => [key, instruments.sample(context, key)]));
     const { start, end } = values, kept = path === practice && !Object.values(values).includes(null) ? cut(path, values, config.contours) : context.outputs.path, locked = key => ports[key].connected;
     const line = path && !Object.values(values).includes(null) ? railOf(path, config.contours) : null;
@@ -84,7 +85,7 @@ export default {
       }
     }, shown.map(({ key, side, place: [x, y], along: [ux, uy] }) => {
       const out = roomy ? 0 : 9 * side;
-      return instruments.grip([x - out * ux, y - out * uy], !locked(key) && "pull", key).id(key);
+      return instruments.grip([x - out * ux, y - out * uy], !locked(key) && "pull", { key, square: size.square }).id(key);
     }));
 
     const share = { format: "percentage", span: [0, 1], ...!line?.ring && { min: 0, max: 1 } };

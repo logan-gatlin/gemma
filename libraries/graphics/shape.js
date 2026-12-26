@@ -1,5 +1,6 @@
 import { choice, gp, input, instruments, number, output, ui, vector } from "@gemma/core";
-import { board, clip, outline, pin, pitch, squareRule, view } from "./board.js";
+import { board, clip, fitted, kept, limits, outline, pin, pitch, slid, squareRule, view } from "./board.js";
+import { boxOf } from "./drawing.js";
 import { ellipse, line, maxSides, polygon, rectangle } from "./outlines.js";
 import { path } from "./knots.js";
 
@@ -13,18 +14,18 @@ function draw(shape, values) {
   return Object.values(values).includes(null) ? null : shapes[shape](values);
 }
 
-const pull = side => ({ start, connected, dx, dy, moved }) => {
+const pull = side => ({ start, connected, dx, dy, moved, data: { square } }) => {
   if (!dx && !dy || !start.position) return {};
-  const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], size = {}, ways = [dx, -dy];
+  const tidy = n => Number(n.toFixed(6)) || 0, position = [...start.position], sides = {}, ways = [dx, -dy], most = limits(size, square);
   ["width", "height"].forEach((key, axis) => {
     if (connected.includes(key)) return;
     const middle = start.position[axis], half = side * start[key] / 2;
-    const end = moved(middle + half, ways[axis], start.square / pitch);
+    const end = moved(middle + half, ways[axis], square / pitch, kept(middle + half, most[axis]));
     const other = connected.includes("position") ? 2 * middle - end : middle - half;
     position[axis] = tidy((end + other) / 2);
-    size[key] = tidy(side * (end - other));
+    sides[key] = tidy(side * (end - other));
   });
-  return { position, ...size };
+  return { position, ...sides, square };
 };
 
 export default {
@@ -52,10 +53,11 @@ export default {
     return path && { path };
   },
   actions: {
-    move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
-    resize({ start: { width, height, square }, dx, dy, moved }) {
+    move: slid(size),
+    resize({ start: { width, height }, dx, dy, moved, data: { square } }) {
+      if (!dx && !dy) return {};
       const [across, down] = [[width, dx], [height, dy]].map(([from, way]) => moved(from, way, 2 * square / pitch, { min: 0 }));
-      return { width: across, height: down };
+      return { width: across, height: down, square };
     },
     first: pull(-1),
     last: pull(1),
@@ -63,7 +65,7 @@ export default {
   display(context) {
     const { config, ports } = context, { shape } = config, locked = key => ports[key].connected;
     const values = Object.fromEntries(Object.keys(ports).map(key => [key, instruments.sample(context, key)]));
-    const path = context.outputs.path ?? draw(shape, values), at = view({ ...size, square: config.square });
+    const path = context.outputs.path ?? draw(shape, values), sheet = { ...size, ...fitted(config, path && boxOf(path), size) }, at = view(sheet);
     const pins = [];
     if (path) {
       const [x, y] = values.position, w = values.width / 2, h = values.height / 2;
@@ -74,7 +76,7 @@ export default {
     }
     const shown = pins.map(({ at: place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < size.width + 6 && y > -6 && y < size.height + 6);
-    const face = board({ ...size, square: config.square, note: !path && "—" }, p => {
+    const face = board({ ...sheet, note: !path && "—" }, p => {
       outline(p, path, at, size, accent);
       if (shape === "Ellipse" || shape === "Polygon") {
         const [x, y] = values.position, w = Math.abs(values.width / 2), h = Math.abs(values.height / 2);
@@ -82,7 +84,7 @@ export default {
           p.path(gp.trail(box, true), "#5d6a6e70", 0.8);
       }
       for (const { at, ...options } of shown) pin(p, at, options);
-    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action)));
+    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action, { square: sheet.square })));
     return [
       ui.ports(face, { output: "path" }),
       ui.select("shape", { options: names }),

@@ -1,5 +1,6 @@
 import { gp, input, instruments, number, output, transform, ui, vector, vectors } from "@gemma/core";
-import { arrow, board, outline, squareRule, view } from "./board.js";
+import { arrow, board, fitted, outline, squareRule, view } from "./board.js";
+import { boxOf } from "./drawing.js";
 import { path } from "./knots.js";
 import { measure } from "./measure.js";
 import { carriage, inside, neat, practice, pull, stand } from "./rail.js";
@@ -80,18 +81,18 @@ export default {
     return { position, tangent, normal, transform: place && frame(place), distance, length };
   },
   actions: {
-    ride({ config, start, connected, dx, dy, settled }) {
+    ride({ config, start, connected, data: { square }, dx, dy, settled }) {
       const path = connected.includes("path") ? start.path : practice;
       const { line, length } = path ? survey(path, null) : {};
       if (!length || !dx && !dy) return {};
-      const { scale } = view({ ...sheet, square: start.square });
+      const { scale } = view({ ...sheet, square });
       const at = settled(pull(line, start.progress, config.progress, [dx, dy], scale), 1 / (length * scale), 1);
       return { progress: at < 0 || at > 1 ? neat(at - floor(at)) : at };
     },
   },
   display(context) {
     const { config, ports, outputs, allOutputs } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
-    const size = { ...sheet, square: config.square }, to = view(size), wired = ports.progress.connected;
+    const size = { ...sheet, ...fitted(config, path && boxOf(path), sheet) }, to = view(size), wired = ports.progress.connected;
     const { line, place, length, fault } = path ? instruments.attempt(() => survey(path, at)) : {};
     const spot = length > 0 && place && stand(line, at, 0, to), shown = spot && inside(spot.place, sheet);
 
@@ -106,7 +107,7 @@ export default {
       cross(p, at, along, 36);
       p.draw.circle(...at, 3.4, { fill: "#0f1416" });
       p.draw.circle(...at, 2.2, { fill: ink });
-    }, shown ? [instruments.grip(spot.place, !wired && "ride", undefined, 26).id("carriage")] : []);
+    }, shown ? [instruments.grip(spot.place, !wired && "ride", { square: size.square }, 26).id("carriage")] : []);
 
     const results = Object.fromEntries(lines.map(name => [name, outputs[name]]));
     return [

@@ -1,6 +1,6 @@
 import { any, array, choice, gp, input, instruments, members, number, output, plural, points, rangeOf, readBuffer, transforms, ui, union, vector, vectors } from "@gemma/core";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { board, outline, pin, pitch, scaleHeight, squareRule, view } from "@gemma/graphics/board.js";
+import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, view } from "@gemma/graphics/board.js";
 import { copied, reachOf } from "./copies.js";
 import { solidScreen } from "./copies-screen.js";
 import { arrange, element, layouts, limit, lineOf, originOf, planeNames, sized, total } from "./layouts.js";
@@ -30,13 +30,13 @@ const extentOf = ({ count, x, y }) => count ? [x, y].map(rangeOf) : [[0, 0], [0,
 
 const roomFor = spare => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = spare => (18 + spare) / pitch;
 
-function scalesOf(extent, wired) {
-  const { squares } = instruments;
-  if (wired || !extent) return squares;
-  const room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
+function scaled(config, extent, wired) {
+  if (wired || !extent) return fitted(config, extent && [extent[0][0], extent[1][0], extent[0][1], extent[1][1]], paper);
+  const { squares } = instruments, room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
   const fit = squares.find(n => n >= need) ?? squares.at(-1);
-  return squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
+  const scales = squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
+  return { square: scales.includes(config.square) ? config.square : scales[0], squares: scales };
 }
 
 const steps = n => max(0, floor(n) - 1) / 2;
@@ -223,9 +223,8 @@ export default {
     const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places, own = count > 0 && extentOf(places);
     const box = guide && !solidsOf(guide) && bounds(guide), sides = box && [[box[0], box[2]], [box[1], box[3]]];
     const extent = around([sides, own]);
-    const scales = scalesOf(extent, !guided && connected.some(key => key !== "items"));
-    const square = scales.includes(config.square) ? config.square : scales[0];
-    const at = view({ ...paper, square }), [wide, , , tall, left, top] = at.matrix;
+    const sheet = { ...paper, ...scaled(config, extent, !guided && connected.some(key => key !== "items")) }, { square } = sheet;
+    const at = view(sheet), [wide, , , tall, left, top] = at.matrix;
     const shown = { count, x: places.x.map(n => left + n * wide), y: places.y.map(n => top + n * tall) }, spot = i => [shown.x[i], shown.y[i]];
 
     const middle = !guided && values.position && flat(originOf(values.position, plane));
@@ -236,7 +235,7 @@ export default {
     ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
 
     const note = !made ? "—" : guide && !count && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length");
-    const face = solid ? solidScreen(preview, { error }) : board({ ...paper, square, squares: scales, note }, p => {
+    const face = solid ? solidScreen(preview, { error }) : board({ ...sheet, note }, p => {
       const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
       const letters = axisLetters[plane];
       text(letters[0], paper.width - 10, cy - 5, axisInk[0], 12);

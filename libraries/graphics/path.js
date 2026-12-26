@@ -1,5 +1,6 @@
-import { array, choice, gp, input, instruments, integer, literal, output, ui, union, vector } from "@gemma/core";
-import { board, clip, outline, pin, pitch, squareRule, view } from "./board.js";
+import { array, choice, clamp, gp, input, instruments, integer, literal, output, ui, union, vector } from "@gemma/core";
+import { board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.js";
+import { boxOf } from "./drawing.js";
 import { through } from "./outlines.js";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt } from "./knots.js";
 
@@ -92,37 +93,37 @@ export default {
   },
   actions: {
     draw(event) {
-      const { from, dx, dy, moved, settled } = event, wired = event.connected.includes("points");
+      const { from, dx, dy, moved, settled, data: { square } } = event, wired = event.connected.includes("points");
       const { order, points, own } = present(event.start.points ?? [], event.start), n = points.length;
       const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected) };
-      const [contour] = curve(start, points).contours, at = view({ ...paper, square: start.square }), unit = start.square / pitch;
+      const [contour] = curve(start, points).contours, at = view({ ...paper, square }), unit = square / pitch, most = limits(paper, square);
       const place = [from.x, from.y], still = !dx && !dy, held = grab(start, contour, place, at);
-      const travel = ([x, y]) => [moved(x, dx, unit), moved(y, -dy, unit)];
+      const travel = (point, from = [0, 0]) => [dx, -dy].map((way, i) => moved(point[i], way, unit, kept(point[i], most[i], from[i])));
 
       if (held.side !== undefined) {
         if (still) return {};
         const i = start.selected, set = contour.knots[i].slice(2), k = 2 * held.side, other = 2 - k;
         const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
-        [set[k], set[k + 1]] = travel([set[k], set[k + 1]]);
+        [set[k], set[k + 1]] = travel([set[k], set[k + 1]], contour.knots[i]);
         const pull = hypot(set[k], set[k + 1]);
         if (bend === "Smooth" && pull) {
           const share = arms(contour, i).length < 2 ? 1 : length / pull;
           set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
         }
-        return { bends: replaced(event.start.bends, order[i], bend, "Auto"), handles: replaced(event.start.handles, order[i], set, null) };
+        return { bends: replaced(event.start.bends, order[i], bend, "Auto"), handles: replaced(event.start.handles, order[i], set, null), square };
       }
       if (held.index !== undefined) {
         const i = held.index;
-        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }) };
+        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }), square };
       }
       if (wired) return {};
 
       const lists = { bends: filled(start.bends, n, "Auto"), handles: filled(start.handles, n, null) };
       const insert = (i, point, bend, set = null) => ({
-        selected: i, points: points.toSpliced(i, 0, point),
+        selected: i, points: points.toSpliced(i, 0, point), square,
         bends: lists.bends.toSpliced(i, 0, bend), handles: lists.handles.toSpliced(i, 0, set),
       });
-      const free = at.from([from.x + dx, from.y + dy]).map(value => settled(value, unit));
+      const free = at.from([from.x + dx, from.y + dy]).map((value, i) => clamp(settled(value, unit), -most[i], most[i]));
       const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
       if (!on) {
         const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
@@ -151,7 +152,7 @@ export default {
     const { config, ports } = context, wired = ports.points.connected;
     const { order, points, own } = present(instruments.sample(context, "points") ?? [], config), selected = order.indexOf(config.selected);
     const path = context.outputs.path ?? draw(own, points), contour = path.contours[0];
-    const at = view({ ...paper, square: config.square }), chosen = points[selected] !== undefined;
+    const sheet = { ...paper, ...fitted(config, boxOf(path), paper) }, at = view(sheet), chosen = points[selected] !== undefined;
     const inside = ([x, y]) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
@@ -159,7 +160,7 @@ export default {
       .filter(([place, i]) => inside(place) && (points.length <= maxPins || i === selected));
 
     const note = !points.length && (wired ? "—" : "Click to add a point");
-    const face = board({ ...paper, square: config.square, note }, p => {
+    const face = board({ ...sheet, note }, p => {
       if (contour) outline(p, path, at, paper, accent);
       const side = contour && segments(contour)[0];
       if (side) {
@@ -179,7 +180,7 @@ export default {
       for (const hand of hands) if (inside(hand)) pin(p, hand, { r: 4.6, dot: "#00000000" });
     }, [
       gp.div().absolute().left(0).top(0).size(paper.width, paper.height).overflowHidden()
-        .cursor(wired ? "OperationNotAllowed" : "crosshair").onDrag((!wired || points.length) && ui.action("draw"), { follows: true })
+        .cursor(wired ? "OperationNotAllowed" : "crosshair").onDrag((!wired || points.length) && ui.action("draw", { square: sheet.square }), { follows: true })
         .children([...pins.map(([place]) => place), ...hands.filter(inside)]
           .map((at, i) => instruments.grip(at, undefined, undefined, 18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
     ]);

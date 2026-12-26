@@ -1,6 +1,6 @@
 import { choice, color, input, instruments, memo, number, output, string, ui, vector } from "@gemma/core";
-import { board, hairline, paper, picture, pin, pitch, squareRule, view } from "./board.js";
-import { drawing } from "./drawing.js";
+import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.js";
+import { boxOf, drawing } from "./drawing.js";
 import { weights } from "./font.js";
 import { rgba } from "./stops.js";
 import { path } from "./knots.js";
@@ -67,22 +67,24 @@ export default {
     return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements };
   },
   actions: {
-    move: ({ start: { position, square }, dx, dy, moved }) => ({ position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch)) }),
-    resize({ start, connected, dx, dy, moved }) {
-      const { size, position, align, square } = start, text = start.text || (connected.includes("text") ? "" : specimen);
+    move: slid(sheet),
+    resize({ start, connected, dx, dy, moved, data: { square } }) {
+      const { size, position, align } = start, text = start.text || (connected.includes("text") ? "" : specimen);
       const [x, y] = corner(typeset({ ...start, text }), align, position), length = hypot(x, y);
-      return length ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }) } : {};
+      return length && (dx || dy) ? { size: moved(size, (dx * x - dy * y) / length, size * square / pitch / length, { min: 0 }), square } : {};
     },
   },
   display(context) {
-    const { config, ports } = context, { align, weight, unit, square } = config;
+    const { config, ports } = context, { align, weight, unit } = config;
     const values = Object.fromEntries(measures.map(key => [key, instruments.sample(context, key)])), { position } = values;
-    const at = view({ ...sheet, square }), free = key => !ports[key].connected, pins = [];
+    const free = key => !ports[key].connected, pins = [];
     const own = instruments.sample(context, "text") ?? "", preview = free("text") && !own, text = preview ? specimen : own;
     const tone = instruments.sample(context, "color"), ink = tone && rgba(tone);
     const layout = !measures.some(key => values[key] === null) && typeset({ ...values, text, align, weight });
     const sample = preview && layout && ink ? cut(layout, unit, ink) : null;
-    const result = sample ? assemble(sample) : context.outputs.drawing;
+    const result = sample ? assemble(sample) : context.outputs.drawing, lines = sample ? silhouette(sample) : context.outputs.path;
+    const box = layout && lines && boxOf(lines).map((n, i) => (i < 2 ? min : max)(n, position[i % 2]));
+    const scaled = { ...sheet, ...fitted(config, box, sheet) }, at = view(scaled);
     if (layout) {
       const [x, y] = corner(layout, align, position);
       pins.push({ place: [position[0] + x, position[1] + y], action: "resize", locked: !free("size") },
@@ -90,12 +92,12 @@ export default {
     }
     const shown = pins.map(({ place, ...pin }) => ({ ...pin, at: at.at(place) }))
       .filter(({ at: [x, y] }) => x > -6 && x < sheet.width + 6 && y > -6 && y < sheet.height + 6);
-    const face = board({ ...sheet, square, note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
-      if (result) hairline(p, sample ? silhouette(sample) : context.outputs.path, at, sheet);
+    const face = board({ ...scaled, note: !layout && "—", sheet: ruled(layout, unit, at), picture: result && picture([result], sheet, at) }, p => {
+      if (result) hairline(p, lines, at, sheet);
       if (preview) p.veil({ ground: instruments.paper });
       if (layout && layout.missing.length) notice(p, "No shape for " + layout.missing.join(" "));
       for (const { at, ...options } of shown) pin(p, at, options);
-    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action)));
+    }, shown.map(({ at, action, locked }) => instruments.grip(at, !locked && action, { square: scaled.square })));
     const middle = sheet.height / 2;
     return [ui.row([
       ui.column([

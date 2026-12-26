@@ -1,4 +1,4 @@
-import { gp, instruments, rangeOf, ui, vectors } from "@gemma/core";
+import { clamp, gp, instruments, memo, rangeOf, ui, vectors } from "@gemma/core";
 import { data, markup, once } from "./drawing.js";
 import { flatten, mapped } from "./knots.js";
 
@@ -15,6 +15,19 @@ export function around(box, size, rim) {
   const [left, bottom, right, top] = box;
   return gp.fit([right - left, top - bottom], size, rim, [(left + right) / 2, (bottom + top) / 2]);
 }
+
+const farthest = memo(() => ({ need: 0 }));
+export const limits = ({ width, height }, square) => [width, height].map(room => Math.floor(room / pitch - 1) / 2 * square);
+export function fitted(config, box, size) {
+  const need = box && Math.max(...limits(size, 1).map((limit, i) => Math.abs(clamp(0, box[i], box[i + 2])) / limit)) || 0, last = farthest(config);
+  last.need = Math.max(last.need, need);
+  return { ...instruments.ruling(config.square, need), square: instruments.ruling(config.square, last.need).square };
+}
+export const kept = (n, limit, from = 0) => ({ min: Math.min(n, -limit - from), max: Math.max(n, limit - from) });
+export const slid = size => ({ start: { position }, dx, dy, moved, data: { square } }) => {
+  const most = limits(size, square);
+  return dx || dy ? { position: [dx, -dy].map((way, i) => moved(position[i], way, square / pitch, kept(position[i], most[i]))), square } : {};
+};
 
 export const blank = ({ draw }, { width, height }) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
 export function paper(p, { width, height }) {

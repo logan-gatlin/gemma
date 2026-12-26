@@ -4,6 +4,7 @@ use serde_json::{Value, json};
 
 pub struct Hand {
     pub live: LiveGraph,
+    pub data: Value,
     graph: Graph,
     id: String,
 }
@@ -12,7 +13,13 @@ impl Hand {
     pub fn new(engine: Engine, graph: Graph) -> Self {
         let live = engine.live(&graph).unwrap();
         let id = graph.nodes[0].id.clone();
-        let mut hand = Self { live, graph, id };
+        let data = Value::Null;
+        let mut hand = Self {
+            live,
+            data,
+            graph,
+            id,
+        };
         hand.set(json!({}));
         hand
     }
@@ -77,8 +84,9 @@ impl Hand {
     pub fn drag(&mut self, action: &str, [x, y]: [f64; 2], ways: &[[f64; 2]]) -> Value {
         let mut changed = serde_json::Map::new();
         for (i, [dx, dy]) in [[0., 0.]].iter().chain(ways).enumerate() {
+            let (x, y, data) = (x + dx, y + dy, &self.data);
             let event =
-                json!({"gesture":"drag","begin":i == 0,"x":x + dx,"y":y + dy,"dx":dx,"dy":dy});
+                json!({"gesture":"drag","begin":i == 0,"data":data,"x":x,"y":y,"dx":dx,"dy":dy});
             changed.append(self.act(action, event).as_object_mut().unwrap());
         }
         changed.into()
