@@ -14,7 +14,7 @@ mod spread;
 pub use channels::{Channel, RECEIVES, TRANSMITS, on_air};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
-pub(crate) use spread::Level;
+pub(crate) use spread::{Level, Turn};
 
 pub const DEFAULT_SIMULATION_HZ: u32 = 120;
 pub const MAX_SIMULATION_HZ: u32 = 1_000_000;
@@ -227,7 +227,7 @@ pub(crate) struct InputShapes {
     pub actual: Ports,
     pub unsure: Vec<String>,
     pub single: Vec<String>,
-    pub flat: Vec<String>,
+    pub turns: BTreeMap<String, Turn>,
 }
 
 impl<'a> Step<'a> {
@@ -248,7 +248,7 @@ impl<'a> Step<'a> {
         inferring: bool,
     ) -> Result<InputShapes, GraphError> {
         let declared = &interface.inputs;
-        let (mut shapes, mut flat) = (declared.clone(), Vec::new());
+        let (mut shapes, mut turns) = (declared.clone(), BTreeMap::new());
         for (port, shape) in &mut shapes {
             let empty = !self.sources.contains_key(port) && !interface.locals.contains_key(port);
             if empty && shape.is_open() {
@@ -279,9 +279,9 @@ impl<'a> Step<'a> {
             };
             let actual = &spec.meant(&from.port, actual, expected);
             let untyped = *actual == Shape::NULL && !expected.is_open();
-            if let Some(flattened) = expected.flattened(actual) {
-                flat.push(port.clone());
-                shapes[port] = flattened;
+            if let Some((turn, made)) = expected.turned(actual) {
+                turns.insert(port.clone(), turn);
+                shapes[port] = made;
             } else if !untyped && (!inferring || expected.takes(actual)) {
                 shapes[port] = actual.clone();
             }
@@ -317,7 +317,7 @@ impl<'a> Step<'a> {
             actual: shapes,
             unsure,
             single,
-            flat,
+            turns,
         })
     }
 }

@@ -1,5 +1,5 @@
 use super::{Bun, Disabled, Interrupt, Plan, Response, Scripts};
-use crate::Endpoint;
+use crate::{Connection, Endpoint};
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use serde_json::{Value, json, value::RawValue};
 use std::{
@@ -133,7 +133,7 @@ impl Bun {
     pub fn snapshot(
         &mut self,
         visible: &[String],
-        inspect: Option<&Endpoint>,
+        inspect: Option<&Connection>,
         layout: bool,
         playhead: Option<Duration>,
         whole: bool,

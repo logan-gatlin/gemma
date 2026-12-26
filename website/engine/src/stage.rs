@@ -295,13 +295,12 @@ impl Page {
                 let pair: Pair = read(given, 1)?;
                 let (wanted, given) = (&pair.wanted, &pair.given);
                 let fits = wanted.takes(given);
-                let how = match () {
-                    () if !fits => None,
-                    () if wanted.accepts(given) => Some("whole"),
-                    () if wanted.wraps(given) => Some("list"),
-                    () if wanted.flattened(given).is_some() => Some("flat"),
-                    () => Some("each"),
-                };
+                let how = fits.then(|| match wanted.turned(given) {
+                    _ if wanted.accepts(given) => json!("whole"),
+                    _ if wanted.wraps(given) => json!("list"),
+                    Some((turn, _)) => json!(turn),
+                    None => json!("each"),
+                });
                 let why = || words::refusal(&pair.taker, &pair.port, &pair.wanted, &pair.given);
                 Ok(json!({
                     "fits": fits, "how": how, "sure": wanted.sure_of(given),

@@ -51,19 +51,23 @@ fn compatible_ports(
     old: &Ports,
     name: &str,
     new: &Ports,
-    accepts: impl Fn(&str, &Shape) -> bool,
+    rewrites: impl Fn(&str, &Shape) -> Option<bool>,
 ) -> Vec<usize> {
     let position = old.get_index_of(name);
-    let mut options: Vec<_> = new
-        .iter()
-        .enumerate()
-        .filter_map(|(i, (key, shape))| accepts(key, shape).then_some(i))
+    let ports = new.iter().enumerate();
+    let mut options: Vec<_> = ports
+        .filter_map(|(i, (key, shape))| {
+            let place = (Some(i) != position, shape != &old[name]);
+            Some(((key != name, rewrites(key, shape)?, place), i))
+        })
         .collect();
-    options.sort_by_key(|&i| {
-        let (key, shape) = new.get_index(i).unwrap();
-        (key != name, Some(i) != position, shape != &old[name])
-    });
-    options
+    options.sort();
+    options.into_iter().map(|(_, i)| i).collect()
+}
+
+fn rewrites(source: &Interface, output: &str, wanted: &Shape) -> Option<bool> {
+    let given = source.meant(output, source.outputs.get(output)?, wanted);
+    wanted.takes(&given).then(|| wanted.rewrites(&given))
 }
 
 fn match_inputs(options: &[Vec<usize>], count: usize) -> Vec<Option<usize>> {
@@ -405,7 +409,7 @@ impl Document {
                 let source = &specs[&c.from.node];
                 let mut ports =
                     compatible_ports(&old.inputs, &c.to.port, &defaults.inputs, |_, input| {
-                        source.gives(&c.from.port, input)
+                        rewrites(source, &c.from.port, input)
                     });
                 ports.retain(|&port| {
                     let (name, _) = defaults.inputs.get_index(port).unwrap();
@@ -464,7 +468,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output, _| replacement.gives(output, expected),
+                |output, _| rewrites(&replacement, output, expected),
             );
             let Some(&index) = choices.first() else {
                 return false;
@@ -486,7 +490,7 @@ impl Document {
                 &specs[id].outputs,
                 &wire.from.port,
                 &replacement.outputs,
-                |output, _| replacement.gives(output, expected),
+                |output, _| rewrites(&replacement, output, expected),
             );
             if let Some(&index) = choices.first() {
                 let mut wire = wire.clone();

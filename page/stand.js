@@ -37,7 +37,7 @@ export function stand({ load, parts, core, clocks, telling: { explain, seconds, 
   }
   const dispatch = load("nodes")({
     make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) },
-    core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds,
+    core, weaver, lists: load("lists")(weaver, value => core.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds,
     resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, programs, spawn, recording,
   });
   function ask(...request) {

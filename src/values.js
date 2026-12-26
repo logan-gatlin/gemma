@@ -572,18 +572,36 @@ export default (api) => {
     return `${label} needs ${inWords(spec)}, but ${inWords(shapeIn(value, exact))} arrived.`;
   }
 
-  const forms = [value => value, lists.flat, lists.sole, value => lists.sole(lists.flat(value))];
+  const ways = ["flat", "number", "text"];
+  const bears = (spec, value) => spec === "any" || matches(spec, value) || spec.literal === value || !!spec.union?.some(part => bears(part, value));
+  function borne(spec, value) {
+    for (const way of ways) {
+      const made = lists.turn(way, value);
+      if (bears(spec, made)) return made;
+    }
+  }
+  function* forms(value) {
+    yield* [value, lists.sole(value)];
+    for (const way of ways) {
+      const made = lists.turn(way, value);
+      if (made !== value) yield* [made, lists.sole(made)];
+    }
+  }
   function fitted(spec, value, name) {
-    if (typeof value !== "object" && spec.items && !spec.vector) value = lists.sole(value);
+    const alone = typeof value !== "object", made = alone ? borne(spec, value) : undefined;
+    if (made !== undefined) return made;
+    if (typeof spec === "string") return checkedValue(spec, value, name, true);
     let refused;
-    for (const form of forms) try {
-      return checkedValue(spec, form(value), name, true);
+    for (const form of forms(alone ? lists.sole(value) : value)) try {
+      return checkedValue(spec, form, name, true);
     } catch (error) {
       if (!(error instanceof TypeError)) throw error;
       refused ??= error;
     }
     throw refused;
   }
+  const arriving = (step, name, value) => step.turns[name] ? lists.turn(step.turns[name], value)
+    : step.unsure.has(name) && value != null && typeof value !== "object" ? borne(step.wants[name], value) ?? value : value;
 
   function spreads(spec, value, name) {
     if (!Array.isArray(value) && !lists.isPacked(value)) return false;
@@ -613,6 +631,6 @@ export default (api) => {
   return {
     sameValues, buffers, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print, settled,
     snapshot, sentenceOf, sentence, valueShape, common, checkedValue, valued, rowsOf, empties, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
-    checkedOutputs, admit, kept, sameValue, bulk, whole, wireValue,
+    checkedOutputs, admit, arriving, kept, sameValue, bulk, whole, wireValue,
   };
 };

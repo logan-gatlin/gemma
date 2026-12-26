@@ -4,7 +4,7 @@ export default (api) => {
     core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
     reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
-    pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
+    pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
   } = api;
   const { freezeTree } = lists;
   let toolkit, editorUi = false, motionFrame, mediaErrors, cardError, cardWaits;
@@ -221,6 +221,12 @@ export default (api) => {
     tidy(graph.live, graph.live.state);
   }
 
+  function carried({ from, to }, samples) {
+    const { plan } = graph.live, step = plan.get(to.node), value = samples.get(from.node)?.value[from.port];
+    const [given, taken] = [value, step ? arriving(step, to.port, value) : value].map(value => wireValue(value, plan.get(from.node)?.outputs[from.port]));
+    return taken === given ? given : `${given} → ${taken}`;
+  }
+
   function previewSnapshot({visible, now, inspect, layout, picks, fresh, last, whole}) {
     items.pick(picks);
     if (fresh) {
@@ -232,7 +238,7 @@ export default (api) => {
     const errors = Object.create(null), flowing = [];
     if (!layout) {
       const near = new Set(visible);
-      for (const group of graph.live.demand(inspect ? [...visible, inspect.node] : visible)) {
+      for (const group of graph.live.demand(inspect ? [...visible, inspect.from.node] : visible)) {
         for (const {id} of group) {
           const sample = samples.get(id), value = sample?.value;
           const error = near.has(id) ? complaintOf(graph.live.plan.get(id), sample) : sample?.error ?? faultOf(id);
@@ -338,7 +344,7 @@ export default (api) => {
       JSON.stringify({
         media: contents, blocks: counts,
         tick: Math.max(0, state.tick), errors,
-        sample: inspect ? wireValue(samples.get(inspect.node)?.value[inspect.port], graph.live.plan.get(inspect.node)?.outputs[inspect.port]) : undefined,
+        sample: inspect ? carried(inspect, samples) : undefined,
         flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
     for (const [id, { plain, text, ...row }] of next) {

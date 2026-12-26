@@ -655,8 +655,7 @@ impl Editor {
         let wire = self.hovered_wire.as_ref();
         let snapshot = &self.worker.snapshot;
         let wire = wire.filter(|wire| snapshot.misfit(&wire.to).is_none());
-        let source = wire.and_then(|wire| snapshot.routes.source(&wire.from));
-        let source = source.cloned();
+        let wire = wire.and_then(|wire| snapshot.traced(wire));
         let popup = self.plain_popup().and_then(Popup::opened);
         let popup = popup.or(self.near_popup.as_ref()).cloned();
         let seen = |id: &String| {
@@ -674,7 +673,7 @@ impl Editor {
         let hand = self.turned_nodes();
         let asked = self
             .worker
-            .request_view(self.canvas.sampled.clone(), source, hand);
+            .request_view(self.canvas.sampled.clone(), wire, hand);
         self.canvas.again = Self::redraw_after(self.worker.tries_again_in(), cx);
         asked
     }

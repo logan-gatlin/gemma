@@ -162,6 +162,13 @@ impl Graph {
         fed.collect()
     }
 
+    pub fn end<'a>(&'a self, to: &'a Endpoint) -> Option<&'a Endpoint> {
+        match self.group(&to.node) {
+            Some(group) => self.fed(group, &to.port).into_iter().next(),
+            None => Some(to),
+        }
+    }
+
     pub fn open_inputs(&self) -> Vec<Vec<&Endpoint>> {
         let mut open = vec![];
         for group in &self.groups {

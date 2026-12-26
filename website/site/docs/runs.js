@@ -14,7 +14,7 @@ export async function shapes(call, kinds) {
 }
 export const matched = (call, { given }, { wanted }) => call("fit", { given, wanted, taker: "This node", port: "The port" });
 
-const HOW = { whole: "It fits.", list: "It fits. The node gets a list with this one value.", each: "It fits. The node runs once for each value.", flat: "It fits. The last number is left out." };
+const HOW = { whole: "It fits.", list: "It fits. The node gets a list with this one value.", each: "It fits. The node runs once for each value.", flat: "It fits. The last number is left out.", number: "It fits. True counts as 1, false as 0.", text: "It fits. The number is written as text." };
 export const reason = ({ sure, how, why }) => why ?? (how === "whole" && !sure ? "It can be plugged in. What comes is only known later." : HOW[how]);
 
 export async function walked(call, desk, rows, last = Infinity) {

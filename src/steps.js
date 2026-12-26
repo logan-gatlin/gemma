@@ -367,8 +367,8 @@ export default (api) => {
   function resolveValues(step, raw, refused) {
     const values = { ...step.fixed };
     for (let i = 0; i < raw.length; i++) {
-      const [name] = step.wires[i];
-      let value = step.flat.has(name) ? lists.flat(raw[i]) : raw[i];
+      const [name] = step.wires[i], turn = step.turns[name];
+      let value = turn ? lists.turn(turn, raw[i]) : raw[i];
       if (value !== null && step.single.has(name)) value = lists.sole(value);
       values[name] = step.parts.has(name) || typeof value !== "object" && !step.unsure.has(name) ? value
         : items.mend(step, name, value, refused);
@@ -401,7 +401,7 @@ export default (api) => {
         plan.set(id, regard(old ?? fail(id, "missing plan entry"), entry.look));
         continue;
       }
-      const { kind, sources, actual: shapes, feedback, unsure = [], single = [], flat = [], spread = [], doors = [], interface: spec } = entry;
+      const { kind, sources, actual: shapes, feedback, unsure = [], single = [], turns = {}, spread = [], doors = [], interface: spec } = entry;
       const { config, variadic } = spec, inputs = mapRecord(spec.inputs, "inputs", wanted), outputs = mapRecord(spec.outputs, "outputs", common);
       const def = { ...definitions.get(kind), names: namesOf(variadic), connected: Object.freeze(Object.keys(sources)) };
       const bindings = Object.keys(inputs).map((name) => [
@@ -422,7 +422,7 @@ export default (api) => {
       }
 
       const calm = !def.background && !def.speaker && !def.drives && !def.saves && !def.connect, stateless = calm && !holds && !def.everyTick && !def.remembers;
-      const signature = JSON.stringify([kind, sources, spec, shapes, spread, single, flat]);
+      const signature = JSON.stringify([kind, sources, spec, shapes, spread, single, turns]);
       const reusable = old?.signature === signature ? old : undefined;
       const settings = settingsOf(def, config, entry.look);
       const locals = freezeTree(spec.locals ?? {});
@@ -447,7 +447,7 @@ export default (api) => {
         parts: new Set(spread.flat()),
         unsure: new Set(unsure),
         single: new Set(single),
-        flat: new Set(flat),
+        turns,
         seen: Object.create(null),
         delaySource: def.delay === undefined ? undefined : sources[def.delay],
         run,

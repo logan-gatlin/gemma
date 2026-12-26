@@ -370,7 +370,7 @@ async function handle(request) {
       new Script(arg.prelude, { filename: "prelude.js" }).runInThisContext();
       dispatch = nodes({
         make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
+        core: api, weaver, lists: lists(weaver, value => api.instruments.numberText(value)), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));

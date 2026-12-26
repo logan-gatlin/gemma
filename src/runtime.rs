@@ -17,7 +17,7 @@ use serde_json::json;
 use thiserror::Error;
 
 use crate::{
-    Config, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Shape, Values,
+    Config, Connection, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Shape, Values,
     devices::{Driven, News, Watched},
     graph::Step,
     sound::{self, Beat, FILM, Fact, Offline, Recording, Sample, Scout},
@@ -432,7 +432,7 @@ impl Engine {
             actual: interface.inputs.clone(),
             unsure: Vec::new(),
             single: Vec::new(),
-            flat: Vec::new(),
+            turns: BTreeMap::new(),
         };
         self.resolve_outputs(kind, kind, &mut interface, &shapes, &[], false)?;
         interface.decide(|_| None);
@@ -784,7 +784,7 @@ impl Engine {
                 "feedback": feedback,
                 "unsure": inputs.unsure,
                 "single": inputs.single,
-                "flat": inputs.flat,
+                "turns": inputs.turns,
                 "spread": inputs.levels.iter().map(|level| &level.ports).collect::<Vec<_>>(),
                 "interface": spec,
             });
@@ -1696,29 +1696,29 @@ impl LiveGraph {
     pub fn prepare_preview(
         &mut self,
         ids: &[String],
-        output: Option<&Endpoint>,
+        inspect: Option<&Connection>,
         layout: bool,
         playhead: Option<Duration>,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<DisplayFrame, Error> + Send + use<> {
-        let draw = self.draw_frame(ids, output, layout, playhead, true);
+        let draw = self.draw_frame(ids, inspect, layout, playhead, true);
         move |presenter| draw(presenter)?.try_into()
     }
 
     pub fn prepare_frame(
         &mut self,
         ids: &[String],
-        output: Option<&Endpoint>,
+        inspect: Option<&Connection>,
         layout: bool,
         playhead: Option<Duration>,
     ) -> impl FnOnce(&mut crate::Presenter) -> Result<crate::PreviewFrame, Error> + Send + use<>
     {
-        self.draw_frame(ids, output, layout, playhead, false)
+        self.draw_frame(ids, inspect, layout, playhead, false)
     }
 
     fn draw_frame(
         &mut self,
         ids: &[String],
-        output: Option<&Endpoint>,
+        inspect: Option<&Connection>,
         layout: bool,
         playhead: Option<Duration>,
         whole: bool,
@@ -1728,7 +1728,7 @@ impl LiveGraph {
         let snapshot = self
             .engine
             .runtime
-            .snapshot(ids, output, layout, playhead, whole, asks);
+            .snapshot(ids, inspect, layout, playhead, whole, asks);
         let (shows_clock, asks) = (self.shows_clock.clone(), self.asks.clone());
         move |presenter| {
             let mut frame = snapshot

@@ -23,6 +23,7 @@ pub struct Whole {
     places: HashMap<(bool, String), Endpoint>,
 }
 
+#[derive(PartialEq, Eq, PartialOrd, Ord)]
 enum Fit {
     Same,
     Gathers,
@@ -30,6 +31,7 @@ enum Fit {
     Each,
     Bends,
     Any,
+    Turns,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
@@ -43,6 +45,7 @@ pub enum Grade {
     Form,
     Bends,
     Side,
+    Turns,
 }
 
 const MOST: usize = 5;
@@ -70,6 +73,7 @@ impl Grade {
             (Fit::Same, true) => Self::SideSame,
             (Fit::Gathers, true) => Self::SideGathers,
             (Fit::Bends, false) => Self::Bends,
+            (Fit::Turns, _) => Self::Turns,
             (_, true) => Self::Side,
         }
     }
@@ -264,6 +268,9 @@ fn fit(wanted: &Shape, given: &Shape) -> Option<Fit> {
     if !wanted.takes(given) {
         return None;
     }
+    if wanted.rewrites(given) {
+        return Some(Fit::Turns);
+    }
     let gathers = || {
         let mut lists = members(wanted).into_iter().filter_map(item);
         lists.any(|item| related(item, given))
@@ -434,7 +441,10 @@ impl Want {
             let given = &spec.meant(port, given, wanted);
             let kinds = members(given);
             kinds.into_iter().any(|kind| !bare(kind))
-                && !matches!(fit(wanted, given), None | Some(Fit::Bends | Fit::Each))
+                && !matches!(
+                    fit(wanted, given),
+                    None | Some(Fit::Bends | Fit::Each | Fit::Turns)
+                )
         };
         members(wanted).into_iter().any(more) && !spec.outputs.iter().any(rich)
     }
@@ -470,7 +480,7 @@ impl Want {
                 return None;
             }
             let near = Near {
-                strange: !knows(&self.shape, given),
+                strange: grade == Grade::Turns || !knows(&self.shape, given),
                 class: if namesake { 0 } else { 1 + class as usize },
                 late: media(given) && inputs.any(|input| related(input, given)),
                 place,
@@ -497,7 +507,7 @@ impl Want {
         let flat = is_vector(one) && !wanted.accepts(&self.shape) && !wanted.accepts(one);
         let first = spec.outputs.values().next();
         let near = Near {
-            strange: flat || !knows(wanted, &self.shape),
+            strange: flat || grade == Grade::Turns || !knows(wanted, &self.shape),
             class,
             late: grade.sure() && needs(spec).any(|name| name != port && !self.fills(spec, name)),
             place,
@@ -512,7 +522,7 @@ impl Want {
             let given = spec.meant(output, given, &self.shape);
             !matches!(
                 fit(&self.shape, &given),
-                None | Some(Fit::Bends | Fit::Each)
+                None | Some(Fit::Bends | Fit::Each | Fit::Turns)
             )
         })
     }
@@ -634,16 +644,23 @@ impl Want {
             && (same(name, other) || same(&plural(name), other) || same(name, &plural(other)))
     }
 
-    fn onward(&self, spec: &Interface, port: &str, given: &Shape) -> Option<bool> {
+    fn onward(&self, spec: &Interface, port: &str, given: &Shape) -> Option<Fit> {
         let Some(on) = &self.onward else {
-            return Some(false);
+            return Some(Fit::Same);
         };
         let exits = spec.outputs.keys().zip(spec.fed(port, given));
         let exits = exits.map(|(port, given)| spec.meant(port, &given, on));
         let exits = exits.filter(|given| on.takes(given));
-        let mut exits = exits.map(|given| vague(on) || vague(&given)).peekable();
-        exits.peek()?;
-        Some(exits.all(|vague| vague))
+        let exits = exits.map(|given| {
+            if on.rewrites(&given) {
+                Fit::Turns
+            } else if vague(on) || vague(&given) {
+                Fit::Any
+            } else {
+                Fit::Same
+            }
+        });
+        exits.min()
     }
 
     pub fn seats<'a>(&self, spec: &'a Interface) -> Vec<(Seat, &'a str)> {
@@ -681,7 +698,7 @@ impl Want {
                         forms(shape, &given).is_some()
                     };
                 let fit = if free { Fit::Form } else { fit };
-                let vaguely = self.onward(spec, name, &given)?;
+                let exit = self.onward(spec, name, &given)?;
                 let role = spec.role(name);
                 let side = match needy {
                     _ if self.input => needy.is_some() || row > 0,
@@ -692,7 +709,10 @@ impl Want {
                 let namesake = self.is_namesake(spec, name, row);
                 let side = side && !(namesake || subject && matches!(fit, Fit::Each));
                 let breadth = members(shape).len();
-                let fit = if vaguely { Fit::Any } else { fit };
+                let fit = match exit {
+                    Fit::Same => fit,
+                    exit => exit.max(fit),
+                };
                 let grade = Grade::new(fit, side);
                 let away = !(namesake && grade.sure());
                 Some((away, ((grade, row, breadth), name.as_str())))
@@ -734,16 +754,9 @@ fn by_name(spec: &Interface, name: &str, value: &Value) -> Values {
 impl Document {
     pub fn keep_value(&mut self, wire: &Connection) -> Result<(), Refusal> {
         let Endpoint { node: card, port } = &wire.from;
-        let mut to = wire.to.clone();
-        while let Some(group) = self.graph.group(&to.node) {
-            let inlet = group.inlet();
-            let mut wires = self.graph.connections.iter();
-            let inside = |wire: &&Connection| wire.from.node == inlet && wire.from.port == to.port;
-            let Some(wire) = wires.find(inside) else {
-                return Ok(());
-            };
-            to = wire.to.clone();
-        }
+        let Some(to) = self.graph.end(&wire.to).cloned() else {
+            return Ok(());
+        };
         let find = |id: &str| self.graph.nodes.iter().find(|node| node.id == id);
         let specs = self.live.interfaces();
         let ends = (find(card), find(&to.node), specs.get(&to.node));
@@ -867,7 +880,7 @@ mod tests {
             ["many", "all", "tint", "at", "size"]
         );
         assert_eq!(ports(want(json!("number"), false))[0], "all");
-        assert_eq!(ports(want(json!("string"), true)), ["text"]);
+        assert_eq!(ports(want(json!("string"), true)), ["text", "count"]);
         assert_eq!(ports(want(place, true)), ["tint"]);
 
         for inputs in [

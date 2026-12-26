@@ -1,4 +1,78 @@
-use crate::{ArrayLength, Interface, Ports, Shape};
+use crate::{ArrayLength, Interface, Literal, Ports, Shape};
+use serde::Serialize;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize)]
+#[serde(rename_all = "lowercase")]
+pub(crate) enum Turn {
+    Flat,
+    Number,
+    Text,
+}
+
+impl Turn {
+    const ALL: [Self; 3] = [Self::Flat, Self::Number, Self::Text];
+
+    fn of(self, given: &Shape) -> Option<Shape> {
+        use Shape::{Array, Boolean, Number, String, Union};
+        let bare =
+            |shape: &&Shape| matches!(shape, Boolean | Number | String | Shape::Literal { .. });
+        let made = match (self, given) {
+            (
+                Self::Number,
+                Boolean
+                | Shape::Literal {
+                    literal: Literal::Boolean(_),
+                },
+            ) => Number,
+            (
+                Self::Text,
+                Number
+                | Shape::Literal {
+                    literal: Literal::Number(_),
+                },
+            ) => String,
+            (
+                Self::Flat,
+                Array {
+                    vector: true,
+                    length: ArrayLength::Fixed(3),
+                    name: None,
+                    items,
+                    points,
+                },
+            ) => Array {
+                vector: true,
+                length: ArrayLength::Fixed(2),
+                name: None,
+                items: items.clone(),
+                points: *points,
+            },
+            (
+                _,
+                Array {
+                    vector: false,
+                    length,
+                    items,
+                    points,
+                    name,
+                },
+            ) => Array {
+                vector: false,
+                length: *length,
+                items: Box::new(self.of(items)?),
+                points: *points,
+                name: name.clone(),
+            },
+            (_, Union { union }) => {
+                let member = |shape| self.of(shape).or_else(|| Some(shape).filter(bare).cloned());
+                let members: Option<Vec<_>> = union.iter().map(member).collect();
+                one_of(members?)?
+            }
+            _ => return None,
+        };
+        Some(made)
+    }
+}
 
 #[derive(Clone, Debug, PartialEq)]
 pub(crate) struct Level {
@@ -65,40 +139,22 @@ impl Shape {
     }
 
     pub fn takes(&self, output: &Self) -> bool {
-        self.holds(output) || self.flattened(output).is_some()
+        self.holds(output) || self.turned(output).is_some()
     }
 
     fn holds(&self, output: &Self) -> bool {
         self.fits(output) || self.spreads(output)
     }
 
-    pub(crate) fn flattened(&self, output: &Self) -> Option<Self> {
-        let flat = output.flat().filter(|_| !self.holds(output));
-        flat.filter(|flat| self.holds(flat))
+    pub(crate) fn turned(&self, output: &Self) -> Option<(Turn, Self)> {
+        let ways = Turn::ALL.into_iter();
+        let mut ways = ways.filter_map(|turn| Some((turn, turn.of(output)?)));
+        let way = ways.find(|(_, made)| self.holds(made));
+        way.filter(|_| !self.holds(output))
     }
 
-    fn flat(&self) -> Option<Self> {
-        let mut flat = self.clone();
-        match &mut flat {
-            Self::Array {
-                vector: true,
-                length: length @ ArrayLength::Fixed(3),
-                name: None,
-                ..
-            } => *length = ArrayLength::Fixed(2),
-            Self::Array {
-                vector: false,
-                items,
-                ..
-            } => **items = items.flat()?,
-            Self::Union { union } => {
-                for member in union.iter_mut().filter(|member| **member != Self::NULL) {
-                    *member = member.flat()?;
-                }
-            }
-            _ => return None,
-        }
-        Some(flat)
+    pub fn rewrites(&self, output: &Self) -> bool {
+        matches!(self.turned(output), Some((Turn::Number | Turn::Text, _)))
     }
 
     pub(crate) fn members(&self) -> Vec<Self> {
@@ -127,9 +183,13 @@ impl Shape {
     }
 
     pub fn among(&self, wanted: &Self) -> Self {
-        let mut members = self.members();
-        members.retain(|member| wanted.takes(member));
-        one_of(members).unwrap_or_else(|| self.clone())
+        let members = self.members();
+        let among = |fits: fn(&Self, &Self) -> bool| {
+            let fitting = members.iter().filter(|member| fits(wanted, member));
+            one_of(fitting.cloned())
+        };
+        let known = among(Self::holds).or_else(|| among(Self::takes));
+        known.unwrap_or_else(|| self.clone())
     }
 
     fn spreads(&self, output: &Self) -> bool {
@@ -261,7 +321,8 @@ impl Interface {
         let name = port.to_owned();
         let group = self.variadic.get(port).map(|group| &group.shape);
         let wanted = self.inputs.get(port).or(group).unwrap_or(&Shape::Any);
-        let given = wanted.flattened(given).unwrap_or_else(|| given.clone());
+        let turned = wanted.turned(given).map(|(_, made)| made);
+        let given = turned.unwrap_or_else(|| given.clone());
         let declared = Ports::from([(name.clone(), wanted.clone())]);
         let mut item = Ports::from([(name.clone(), given)]);
         let levels = spread([&name].into_iter(), &declared, &mut item);

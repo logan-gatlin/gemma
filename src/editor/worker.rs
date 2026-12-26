@@ -24,7 +24,8 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Rooms, Routes, Values, Verdict,
+    Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Rooms, Routes, Values,
+    Verdict,
     devices::{Devices, POINTER, Wish},
     project::moved,
 };
@@ -105,6 +106,12 @@ impl Snapshot {
 
     pub fn node(&self, id: &str) -> Option<&gemma::Node> {
         Some(&self.graph.nodes[*self.nodes.get(id)?])
+    }
+
+    pub fn traced(&self, wire: &Connection) -> Option<Connection> {
+        let from = self.routes.source(&wire.from)?;
+        let to = self.graph.end(&wire.to).unwrap_or(&wire.to);
+        Some(Connection::new(from.clone(), to.clone()))
     }
 
     fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {
@@ -315,7 +322,7 @@ impl Edit {
 struct FrameRequest {
     visible: Vec<String>,
     picks: Vec<usize>,
-    inspect: Option<Endpoint>,
+    inspect: Option<Connection>,
     faces: Arc<Value>,
     rooms: Rooms,
     later: Vec<String>,
@@ -354,7 +361,7 @@ pub struct Previews {
     transitioning: bool,
     shows_clock: bool,
     pub flowing: Arc<HashSet<Endpoint>>,
-    pub sample: Option<(Endpoint, String)>,
+    pub sample: Option<(Connection, String)>,
     pub displays: BTreeMap<String, Arc<Display>>,
     pub errors: BTreeMap<String, String>,
     basis: gemma::Basis,
@@ -395,7 +402,7 @@ pub struct Edited {
     pub faces: BTreeMap<String, Arc<Display>>,
     pub port: Option<Box<Endpoint>>,
     pub shut: Option<Box<super::Socket>>,
-    pub seated: Option<Box<(WireSource, Option<gemma::Connection>)>>,
+    pub seated: Option<Box<(WireSource, Option<Connection>)>>,
     pub note: Option<Box<Note>>,
     pub fault: Option<Refusal>,
     pub error: Option<Refusal>,
@@ -454,7 +461,7 @@ struct Painter {
 fn preview(
     doc: &mut Document,
     visible: &[String],
-    inspect: Option<Endpoint>,
+    inspect: Option<Connection>,
     playhead: Option<Duration>,
 ) -> impl FnOnce(&mut Painter) -> Result<Previews, String> + Send + use<> {
     let (windows, held, popup) = (
@@ -2579,7 +2586,7 @@ impl Worker {
     pub fn request_view(
         &mut self,
         visible: Vec<String>,
-        inspect: Option<Endpoint>,
+        inspect: Option<Connection>,
         hand: Vec<String>,
     ) -> bool {
         let held = !hand.is_empty();
@@ -2613,7 +2620,7 @@ impl Worker {
             )
     }
 
-    fn request(&mut self, visible: Vec<String>, inspect: Option<Endpoint>) {
+    fn request(&mut self, visible: Vec<String>, inspect: Option<Connection>) {
         self.request_frame(FrameRequest {
             visible,
             picks: self.picks.clone(),
@@ -4379,19 +4386,19 @@ mod tests {
         let (mut worker, mut events) = Worker::start_at(paths);
         worker.receive(next(&mut events).await).unwrap();
         let wires = worker.snapshot.graph.connections.clone();
-        for (source, value) in [
-            (Some(wires[0].from.clone()), Some("1, 0.35, 0.25")),
-            (Some(wires[1].from.clone()), Some("0.2, 0.6, 1")),
+        for (wire, value) in [
+            (Some(wires[0].clone()), Some("1, 0.35, 0.25")),
+            (Some(wires[1].clone()), Some("0.2, 0.6, 1")),
             (None, None),
         ] {
             loop {
-                worker.request(vec![], source.clone());
+                worker.request(vec![], wire.clone());
                 if worker.state == State::Idle {
                     break;
                 }
                 worker.receive(next(&mut events).await).unwrap();
             }
-            assert_eq!(worker.previews.sample, source.zip(value.map(str::to_owned)));
+            assert_eq!(worker.previews.sample, wire.zip(value.map(str::to_owned)));
         }
     }
 

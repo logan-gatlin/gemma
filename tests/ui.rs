@@ -1174,11 +1174,12 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
             .map(|node| node.id.clone())
             .filter(|id| id != "twin" || frame % 5 > 1)
             .collect();
-        let source = gemma::Endpoint {
-            node: "gauge".into(),
+        let [from, to] = ["gauge", "twin"].map(|node| gemma::Endpoint {
+            node: node.into(),
             port: "level".into(),
-        };
-        let inspect = (frame % 2 == 0).then_some(&source);
+        });
+        let wire = gemma::Connection::new(from, to);
+        let inspect = (frame % 2 == 0).then_some(&wire);
         let layout = frame % 7 == 0;
         let at = Some(Duration::from_millis(frame.into()));
         let expected = live.prepare_preview(&ids, inspect, layout, at);

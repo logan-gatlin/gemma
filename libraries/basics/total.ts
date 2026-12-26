@@ -1,8 +1,8 @@
-import { array, boolean, choice, input, instruments, itemOf, keysOf, lengthOf, literal, node, number, output, sound, string, struct, texture, ui, union, vector, withGaps, type Kind, type Numbers } from "@gemma/core";
+import { array, choice, input, instruments, itemOf, keysOf, lengthOf, literal, node, number, output, sound, string, struct, texture, ui, union, vector, withGaps, type Kind, type Numbers } from "@gemma/core";
 import { example } from "./lists.ts";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
-const countable = [string(), boolean(), texture(), sound(), struct({})];
+const countable = [string(), texture(), sound(), struct({})];
 
 const ways = {
   Sum: (a: number, b: number) => a + b,

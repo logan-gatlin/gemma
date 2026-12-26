@@ -1,4 +1,4 @@
-export default (weaver) => {
+export default (weaver, written) => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, TURNS = 16, GLANCE = 256, KINDS = { string: -1, boolean: -2 }, MIXED = -3;
   const layouts = new Map(), plain = new Set([Object.prototype, null]);
@@ -359,16 +359,23 @@ export default (weaver) => {
     if (!soles.has(value)) soles.set(value, seal([value]));
     return soles.get(value);
   }
-  const flats = new WeakMap();
-  function flat(value) {
-    if (value === null || !Array.isArray(value) && !isPacked(value)) return value;
-    if (!flats.has(value)) flats.set(value, flattened(value));
-    return flats.get(value);
+  const turned = { flat: new WeakMap(), number: new WeakMap(), text: new WeakMap() };
+  const single = { flat: value => value, number: value => typeof value === "boolean" ? Number(value) : value, text: value => typeof value === "number" ? written(value) : value };
+  function turn(way, value) {
+    if (!Array.isArray(value) && !isPacked(value)) return single[way](value);
+    const made = turned[way];
+    if (!made.has(value)) made.set(value, way === "flat" ? flattened(value) : turnedEach(way, value));
+    return made.get(value);
+  }
+  function turnedEach(way, value) {
+    if (isPacked(value) && !value.rows && (!value.layout.bare || value.layout.widths[0] > 0)) return value;
+    const list = isPacked(value) ? value.open() : value, made = list.map(item => turn(way, item));
+    return made.every((item, i) => item === list[i]) ? value : gather(made);
   }
   function flattened(value) {
     if (value.length === 3 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, 2));
     const list = isPacked(value) ? value : pack(value) ?? value;
-    if (!isPacked(list)) return seal(list.map(flat));
+    if (!isPacked(list)) return seal(list.map(item => turn("flat", item)));
     if (list.layout !== bareOf(3)) return value;
     const { columns: [from], length } = list, to = room(length, 2);
     for (let i = 0; i < length; i++) to[2 * i] = from[3 * i], to[2 * i + 1] = from[3 * i + 1];
@@ -466,7 +473,7 @@ export default (weaver) => {
   }
 
   return {
-    LONG, freezeTree, isPacked, isHoled, isNested, isMarked: value => holes.has(value) || nests.has(value), bytes, pack, again, solid, adopt, mark, seal, sole, flat, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
+    LONG, freezeTree, isPacked, isHoled, isNested, isMarked: value => holes.has(value) || nests.has(value), bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, layoutFor, at, matches, equal, same, open, lend, settle, view, table, columnOf,
     bare: values => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: value => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: holes.has(value) }),

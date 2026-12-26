@@ -11,7 +11,14 @@ const ALIKE: f32 = 0.5;
 const CLOSE: f32 = 0.5;
 const SURE: f32 = 0.4;
 
-pub type Rank = ([bool; 4], Reverse<u32>, [bool; 2], (bool, usize), bool);
+pub type Rank = (
+    [bool; 4],
+    bool,
+    Reverse<u32>,
+    [bool; 2],
+    (bool, usize),
+    bool,
+);
 
 type Pairs = Vec<(char, char)>;
 
@@ -30,6 +37,7 @@ pub struct Told<'a> {
     pub stem: &'a str,
     pub aside: Vec<&'a str>,
     pub fits: bool,
+    pub turned: bool,
     pub made: bool,
     pub yields: bool,
 }
@@ -255,6 +263,7 @@ impl Search {
         let score = Reverse((score * 1000.) as u32);
         (
             self.strange(told),
+            told.turned,
             score,
             apart,
             self.tagged(told.tags),

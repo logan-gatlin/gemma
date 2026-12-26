@@ -854,8 +854,8 @@ async fn a_loop_needs_a_delay_and_an_output_that_fits() {
         .register(
             "inc",
             r#"export default {
-      inputs:{x:input(number(),42)},outputs:{y:number(),done:boolean()},
-      execute:({inputs})=>{const y=Math.min((inputs.x ?? 0)+1,3); return {y,done:y===3}}
+      inputs:{x:input(number(),42)},outputs:{y:number(),done:string()},
+      execute:({inputs})=>{const y=Math.min((inputs.x ?? 0)+1,3); return {y,done:y===3?"yes":"no"}}
     }"#,
         )
         .await

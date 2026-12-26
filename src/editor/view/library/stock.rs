@@ -175,6 +175,11 @@ impl Wish<'_> {
         }
     }
 
+    fn fits(&self, ends: &Interface) -> [bool; 2] {
+        let grade = self.seat(ends).map(|(grade, ..)| grade);
+        [grade.is_some(), grade == Some(Grade::Turns)]
+    }
+
     fn is_met(&self, ends: &Interface) -> Option<bool> {
         let Self::Seat(want) = self else {
             return None;
@@ -300,7 +305,7 @@ pub fn fitting(library: &Library, wish: Wish) -> usize {
         .iter()
         .filter(|(key, _)| listed(library, &kinds, key));
     nodes
-        .filter(|(_, node)| wish.seat(&node.interface).is_some())
+        .filter(|(_, node)| wish.fits(&node.interface) == [true, false])
         .count()
 }
 
@@ -387,15 +392,16 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         }
         let name = node.metadata.name.to_lowercase();
         let place = |row, at, i| (row, at, name.clone(), node.stem.clone(), i);
-        let fits = wish.seat(&node.interface).is_some();
-        let seats = |ends: &Arc<Interface>| wish.seat(ends).is_some();
+        let fits = wish.fits(&node.interface);
+        let seats = |ends: &Arc<Interface>| wish.fits(ends);
         let kept = rack.kinds.get(key).into_iter().flatten();
         let kept = kept.map(|ware| (ware, ware.ends.as_ref().map_or(fits, seats)));
-        for (ware, fits) in kept.clone() {
+        for (ware, [fits, turned]) in kept.clone() {
             let item = Item::saved(ware, key);
             if let Some(at) = likely.iter().position(|likely| *likely == item.key) {
                 let told = Told {
                     fits,
+                    turned,
                     ..Told::default()
                 };
                 offers.push((LIKELY, place(0, at, 0), item, told));
@@ -410,8 +416,10 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
             let yields = better
                 && query.names(&node.metadata.name)
                 && wish.is_met(&node.interface) != Some(true);
+            let [fits, turned] = fits;
             let told = Told {
                 fits,
+                turned,
                 yields,
                 ..told(node, labels)
             };
@@ -421,9 +429,10 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         let kept = kept
             .filter(|(ware, _)| !query.blank() || tuned && ware.saved.channel.is_some())
             .enumerate();
-        offers.extend(kept.map(|(i, (ware, fits))| {
+        offers.extend(kept.map(|(i, (ware, [fits, turned]))| {
             let told = Told {
                 fits,
+                turned,
                 ..told_by(&ware.saved, &node.metadata.name)
             };
             (package, place(row, at, i + 1), Item::saved(ware, key), told)
@@ -432,9 +441,12 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
     let place = |ware: &Ware| (1, 0, ware.saved.name.to_lowercase(), String::new(), 0);
     let by = format!("{OWN} group");
     for ware in &rack.groups {
-        let seat = |ends: &Arc<Interface>| wish.seat(ends).is_some();
+        let any = matches!(wish, Wish::Any);
+        let seats = |ends: &Arc<Interface>| wish.fits(ends);
+        let [fits, turned] = ware.ends.as_ref().map_or([any, false], seats);
         let told = Told {
-            fits: matches!(wish, Wish::Any) || ware.ends.as_ref().is_some_and(seat),
+            fits,
+            turned,
             ..told_by(&ware.saved, &by)
         };
         let item = Item::saved(ware, "");
@@ -446,7 +458,7 @@ pub fn stock(library: &Library, labels: &Labels, rack: &Rack, wish: Wish, query:
         offers.push((package, place, item, told));
     }
     if query.blank() {
-        offers.retain(|(.., told)| told.fits);
+        offers.retain(|(.., told)| told.fits && !told.turned);
     } else {
         offers.extend(rack.lost.iter().map(|ware| {
             let node = ware.saved.node.as_deref().unwrap_or_default();

@@ -391,14 +391,14 @@ async fn an_open_port_leaves_the_node_behind_it_unconnected() {
 async fn a_type_that_does_not_fit_names_the_nodes_at_the_ends() {
     let mut engine = engine();
     let graph = graph(
-        &json!([{"id": "a", "kind": "fixed"}, {"id": "loud", "kind": "loud"}]),
-        &["a.value > g.text", "g/in.text > loud.text"],
+        &json!([{"id": "a", "kind": "above"}, {"id": "loud", "kind": "loud"}]),
+        &["a.result > g.text", "g/in.text > loud.text"],
         json!([{"id": "g", "name": "G", "members": ["loud"], "inputs": ["text"]}]),
     );
     assert!(matches!(
         engine.check(&graph),
         Err(Error::Graph(GraphError::Mismatch { from, to, .. }))
-            if from == port("a", "value") && to == port("loud", "text")
+            if from == port("a", "result") && to == port("loud", "text")
     ));
 }
 

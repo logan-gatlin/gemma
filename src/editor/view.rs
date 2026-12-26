@@ -831,10 +831,10 @@ impl Editor {
         let shape = &interface.outputs[&output.port];
         let name = interface.name(false, &output.port);
         let kind = words::kind_of(&name, shape);
-        let source = self.worker.snapshot.routes.source(output);
+        let traced = self.worker.snapshot.traced(wire);
         let sample = self.worker.previews.sample.as_ref();
-        let sample = sample.filter(|(sampled, _)| Some(sampled) == source);
-        let sample = match source {
+        let sample = sample.filter(|(sampled, _)| Some(sampled) == traced.as_ref());
+        let sample = match traced {
             Some(_) => sample.map_or("…", |(_, value)| value.as_str()),
             None => "Nothing connected",
         };

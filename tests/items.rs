@@ -1,5 +1,5 @@
 use crate::patience::until;
-use gemma::{Engine, Graph, LiveGraph, Presenter, Shape};
+use gemma::{Connection, Endpoint, Engine, Graph, LiveGraph, Presenter, Shape};
 use serde_json::{Value, json};
 use std::{fs, time::Duration};
 
@@ -48,6 +48,7 @@ const NODES: &[(&str, &str)] = &[
         execute({ inputs: { x } }) { if (x < 0) throw Error('below zero: ' + x); return { y: x }; }"),
     ("bulky", "delay: 'wait', inputs: { x: number(), wait: input(number(), 0.01) }, outputs: { y: string() },
         execute: ({ inputs: { x } }) => ({ y: String(x).repeat(3e7) })"),
+    ("say", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x })"),
     ("first", "inputs: { x: string() }, outputs: { y: string() }, execute: ({ inputs: { x } }) => ({ y: x?.[0] ?? null })"),
     ("keep", "remembers: true, everyTick: true, inputs: { x: any() }, outputs: { y: string() },
         execute({ inputs: { x }, previous, saveState }) {
@@ -408,6 +409,55 @@ fn a_port_for_two_numbers_leaves_the_third_of_a_place_out() {
         serde_json::from_value(json!({"items": "number", "length": 2, "vector": true})).unwrap();
     assert!(two.takes(&lab.live.interfaces()["three"].outputs["out"]));
     assert!(!two.accepts(&lab.live.interfaces()["color"].outputs["out"]));
+}
+
+#[test]
+fn a_yes_or_no_counts_as_a_number_and_a_number_is_written_as_text() {
+    let mut lab = Lab::new(
+        json!({
+            "on": ["flags", [true, false]], "size": ["number", 1234.5678, null], "sizes": ["numbers", [1, 0.25]],
+            "yes": ["rows", true], "half": ["rows", 0.5],
+            "part": "gate", "count": "double", "rest": "double", "bit": "double", "kind": "either",
+            "word": "say", "words": "say", "loose": "say",
+        }),
+        &[
+            "on.out > count.x",
+            "on.out > part.x",
+            "on.out > part.open",
+            "part.y > rest.x",
+            "yes.out > bit.x",
+            "yes.out > kind.v",
+            "size.out > word.x",
+            "sizes.out > words.x",
+            "half.out > loose.x",
+        ],
+    );
+    lab.step();
+    assert_eq!(lab.see("word", "y"), "1234.57");
+    for (from, to, tip) in [
+        (["size", "out"], ["word", "x"], "1234.57 → “1234.57”"),
+        (["yes", "out"], ["bit", "x"], "true → 1"),
+        (["sizes", "out"], ["words", "x"], "1, 0.25 → “1”, “0.25”"),
+    ] {
+        let [from, to] = [from, to].map(|end| end.map(str::to_owned));
+        let [from, to] = [from, to].map(|[node, port]| Endpoint { node, port });
+        let wire = Connection::new(from, to);
+        let paint = lab.live.prepare_preview(&[], Some(&wire), false, None);
+        let frame = paint(&mut Presenter::default()).unwrap();
+        assert_eq!(frame.sample.as_deref(), Some(tip));
+    }
+    assert_eq!(lab.see("count", "y"), json!([2, 0]));
+    assert_eq!(lab.see("rest", "y"), json!([2, null]));
+    assert_eq!(lab.see("bit", "y"), 2);
+    assert_eq!(lab.see("kind", "y"), "number");
+    assert_eq!(lab.see("words", "y"), json!(["1", "0.25"]));
+    assert_eq!(lab.see("loose", "y"), "0.5");
+    assert_eq!(lab.step().see("word", "y"), Value::Null);
+    let shape = |kind| serde_json::from_value::<Shape>(kind).unwrap();
+    let [flag, number, text] = ["boolean", "number", "string"].map(|kind| shape(json!(kind)));
+    let either = shape(json!({"union": ["string", "number"]}));
+    assert!(number.rewrites(&flag) && text.rewrites(&number) && !either.rewrites(&number));
+    assert!(!text.takes(&flag) && !number.takes(&text) && !flag.takes(&number));
 }
 
 #[test]
