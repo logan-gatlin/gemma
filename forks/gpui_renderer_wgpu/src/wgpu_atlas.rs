@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_renderer_wgpu 0.3.0.
 use anyhow::{Context as _, Result};
 use etagere::{AtlasAllocator, size2};
 use gpui::{
@@ -8,12 +9,16 @@ use gpui_util::collections::FxHashMap;
 use parking_lot::Mutex;
 use std::{borrow::Cow, ops, sync::Arc};
 #[cfg(not(target_family = "wasm"))]
-use std::{
-    sync::atomic::{AtomicBool, Ordering},
-    time::Duration,
+use {
+    parking_lot::Condvar,
+    std::{
+        sync::atomic::{AtomicBool, Ordering},
+        thread::JoinHandle,
+        time::Duration,
+    },
 };
 
-use crate::WgpuContext;
+use crate::{WgpuContext, posing::poses};
 
 const DEFAULT_ATLAS_SIZE: Size<DevicePixels> = Size {
     width: DevicePixels(1024),
@@ -46,16 +51,28 @@ struct ReclaimPollState {
     stopped: bool,
 }
 
-pub struct WgpuAtlas {
-    state: Mutex<AtlasState<WgpuAtlasTextures>>,
-    glyphs_invalidated: AtlasInvalidationFlag,
+#[cfg(not(target_family = "wasm"))]
+#[derive(Default)]
+struct ReclaimPoll {
+    shared: Arc<(Mutex<ReclaimPollState>, Condvar)>,
+    thread: Mutex<Option<JoinHandle<()>>>,
 }
 
 #[cfg(not(target_family = "wasm"))]
-impl Drop for WgpuAtlas {
+impl Drop for ReclaimPoll {
     fn drop(&mut self) {
-        self.state.lock().backend.reclaim_poll.lock().stopped = true;
+        let (state, wake) = &*self.shared;
+        state.lock().stopped = true;
+        wake.notify_all();
+        if let Some(thread) = self.thread.get_mut().take() {
+            let _ = thread.join();
+        }
     }
+}
+
+pub struct WgpuAtlas {
+    state: Mutex<AtlasState<WgpuAtlasTextures>>,
+    glyphs_invalidated: AtlasInvalidationFlag,
 }
 
 struct PendingUpload {
@@ -67,6 +84,7 @@ struct WgpuAtlasTextures {
     device: Arc<wgpu::Device>,
     queue: Arc<wgpu::Queue>,
     max_texture_size: u32,
+    poses: bool,
     color_texture_format: wgpu::TextureFormat,
     storage: WgpuAtlasStorage,
     pending_uploads: FxHashMap<(AtlasTextureId, u32), PendingUpload>,
@@ -74,7 +92,7 @@ struct WgpuAtlasTextures {
     dropped_textures: bool,
     dropped_texture_count: u64,
     #[cfg(not(target_family = "wasm"))]
-    reclaim_poll: Arc<Mutex<ReclaimPollState>>,
+    reclaim_poll: Arc<ReclaimPoll>,
 }
 
 pub struct WgpuTextureInfo {
@@ -89,11 +107,12 @@ impl WgpuAtlas {
         queue: Arc<wgpu::Queue>,
         color_texture_format: wgpu::TextureFormat,
     ) -> Self {
-        let max_texture_size = device.limits().max_texture_dimension_2d;
+        let limits = device.limits();
         let state = AtlasState::new(WgpuAtlasTextures {
             device,
             queue,
-            max_texture_size,
+            max_texture_size: limits.max_texture_dimension_2d,
+            poses: poses(&limits),
             color_texture_format,
             storage: WgpuAtlasStorage::default(),
             pending_uploads: FxHashMap::default(),
@@ -101,7 +120,7 @@ impl WgpuAtlas {
             dropped_textures: false,
             dropped_texture_count: 0,
             #[cfg(not(target_family = "wasm"))]
-            reclaim_poll: Arc::new(Mutex::new(ReclaimPollState::default())),
+            reclaim_poll: Arc::default(),
         });
         let glyphs_invalidated = state.glyphs_invalidated_flag();
         WgpuAtlas {
@@ -143,7 +162,7 @@ impl WgpuAtlas {
     fn schedule_reclaim_poll_with(
         device: Arc<wgpu::Device>,
         queue: Arc<wgpu::Queue>,
-        reclaim_poll: Arc<Mutex<ReclaimPollState>>,
+        reclaim_poll: Arc<ReclaimPoll>,
     ) {
         let done = Arc::new(AtomicBool::new(false));
         queue.on_submitted_work_done({
@@ -153,10 +172,8 @@ impl WgpuAtlas {
             }
         });
 
-        let mut state = reclaim_poll.lock();
-        if state.stopped {
-            return;
-        }
+        let shared = Arc::clone(&reclaim_poll.shared);
+        let mut state = shared.0.lock();
         state.pending = Some(done);
         if state.running {
             return;
@@ -164,14 +181,15 @@ impl WgpuAtlas {
         state.running = true;
         drop(state);
 
-        if let Err(error) = std::thread::Builder::new()
+        let spawned = std::thread::Builder::new()
             .name("wgpu-atlas-reclaim".to_owned())
             .spawn({
-                let reclaim_poll = Arc::clone(&reclaim_poll);
+                let shared = Arc::clone(&shared);
                 move || {
+                    let (state, wake) = &*shared;
                     loop {
                         let mut target_done = {
-                            let mut state = reclaim_poll.lock();
+                            let mut state = state.lock();
                             if state.stopped {
                                 state.running = false;
                                 break;
@@ -187,9 +205,11 @@ impl WgpuAtlas {
                             if target_done.load(Ordering::Acquire) {
                                 break;
                             }
-                            std::thread::sleep(Duration::from_millis(delay_ms));
                             {
-                                let mut state = reclaim_poll.lock();
+                                let mut state = state.lock();
+                                if !state.stopped {
+                                    wake.wait_for(&mut state, Duration::from_millis(delay_ms));
+                                }
                                 if state.stopped {
                                     state.running = false;
                                     return;
@@ -201,7 +221,7 @@ impl WgpuAtlas {
                                     if target_done.load(Ordering::Acquire) {
                                         break;
                                     }
-                                    let mut state = reclaim_poll.lock();
+                                    let mut state = state.lock();
                                     if state.stopped {
                                         state.running = false;
                                         return;
@@ -215,17 +235,24 @@ impl WgpuAtlas {
                                 }
                                 Err(error) => {
                                     log::debug!("wgpu atlas reclaim poll stopped: {error}");
-                                    reclaim_poll.lock().running = false;
+                                    state.lock().running = false;
                                     return;
                                 }
                             }
                         }
                     }
                 }
-            })
-        {
-            log::warn!("failed to spawn wgpu atlas reclaim thread: {error}");
-            reclaim_poll.lock().running = false;
+            });
+        match spawned {
+            Ok(thread) => {
+                if let Some(ended) = reclaim_poll.thread.lock().replace(thread) {
+                    let _ = ended.join();
+                }
+            }
+            Err(error) => {
+                log::warn!("failed to spawn wgpu atlas reclaim thread: {error}");
+                shared.0.lock().running = false;
+            }
         }
     }
 
@@ -257,6 +284,7 @@ impl WgpuAtlas {
     pub fn handle_device_lost(&self, context: &WgpuContext) {
         self.state.lock().clear(|textures| {
             textures.device = context.device.clone();
+            textures.poses = poses(&context.device.limits());
             textures.queue = context.queue.clone();
             textures.color_texture_format = context.color_texture_format();
             textures.storage = WgpuAtlasStorage::default();
@@ -264,8 +292,7 @@ impl WgpuAtlas {
             textures.dropped_textures = false;
             #[cfg(not(target_family = "wasm"))]
             {
-                textures.reclaim_poll.lock().stopped = true;
-                textures.reclaim_poll = Arc::new(Mutex::new(ReclaimPollState::default()));
+                textures.reclaim_poll = Arc::default();
             }
         });
     }
@@ -334,6 +361,10 @@ impl PlatformAtlas for WgpuAtlas {
 
     fn texture_bytes(&self, texture_id: AtlasTextureId) -> usize {
         self.state.lock().texture_bytes(texture_id)
+    }
+
+    fn places_stencils(&self) -> bool {
+        self.state.lock().backend.poses
     }
 
     fn take_glyphs_invalidated(&self) -> bool {

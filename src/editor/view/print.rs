@@ -1,5 +1,5 @@
 use super::{
-    marks::{Fit, Line, Pen, Pose, Sheet, Stamp, Tape},
+    marks::{Fit, Line, Pen, Pose, Sheet, Stamp, Step},
     *,
 };
 use crate::editor::surface::Drawing;
@@ -10,13 +10,14 @@ use gpui::{
     TextStyleRefinement, Visibility,
 };
 use std::{
-    cell::{Cell, RefCell},
+    cell::Cell,
     sync::Arc,
     time::{Duration, Instant},
 };
 
 pub(super) type Div = Part<gpui::Div>;
 type Paint = Rc<dyn Fn(Bounds<Pixels>, f32, &mut Pen)>;
+type Steps = Rc<dyn Fn(Bounds<Pixels>) -> Vec<(PaintQuad, Step)>>;
 
 thread_local! {
     static PRINTING: Cell<bool> = const { Cell::new(false) };
@@ -35,6 +36,7 @@ enum Ink {
     Parts(Vec<AnyElement>, bool),
     Paint(Paint, f32),
     Fitted(Fit),
+    Stepped(Steps),
     Scene(Arc<Drawing>),
     Image(Arc<RenderImage>),
     Symbol(&'static str),
@@ -63,7 +65,7 @@ pub(super) fn drawing(
         move |bounds, _, window, cx| {
             let room = Bounds::new(Pos::default(), bounds.size);
             let sheet = Sheet::drawn(window, |pen| paint(room, scale, pen));
-            sheet.paint(bounds.origin, Pose::STILL, window, cx);
+            sheet.paint_once(bounds.origin, Pose::STILL, window, cx);
         },
     );
     part(element, || Ink::Paint(ink, scale))
@@ -71,19 +73,33 @@ pub(super) fn drawing(
 
 pub(super) fn fitted(
     scale: f32,
-    draw: impl Fn(Bounds<Pixels>, f32, f32) -> Vec<PaintQuad> + 'static,
+    draw: impl Fn(Bounds<Pixels>, f32) -> PaintQuad + 'static,
 ) -> Part<gpui::Canvas<()>> {
-    let fit: Fit = Rc::new(move |bounds, growth, pixels| draw(bounds, scale * growth, pixels));
+    let fit: Fit = Rc::new(move |bounds, growth| draw(bounds, scale * growth));
     let ink = fit.clone();
     let element = canvas(
         |_, _, _| (),
+        move |bounds, _, window, _| window.paint_quad(fit(bounds, 1.)),
+    );
+    part(element, || Ink::Fitted(ink))
+}
+
+pub(super) fn stepped(
+    draw: impl Fn(Bounds<Pixels>) -> Vec<(PaintQuad, Step)> + 'static,
+) -> Part<gpui::Canvas<()>> {
+    let steps: Steps = Rc::new(draw);
+    let ink = steps.clone();
+    let element = canvas(
+        |_, _, _| (),
         move |bounds, _, window, _| {
-            for quad in fit(bounds, 1., window.scale_factor()) {
+            for (mut quad, step) in steps(bounds) {
+                let whole = step.rounds(1., window.scale_factor());
+                quad.bounds.origin.x += whole - step.length * step.count;
                 window.paint_quad(quad);
             }
         },
     );
-    part(element, || Ink::Fitted(ink))
+    part(element, || Ink::Stepped(ink))
 }
 
 pub(super) fn free(element: impl IntoElement) -> gpui::Canvas<AnyElement> {
@@ -110,7 +126,7 @@ pub(super) fn scene(scene: &Arc<Drawing>) -> Part<gpui::Canvas<()>> {
         move |bounds, _, window, cx| {
             let room = Bounds::new(Pos::default(), bounds.size);
             let sheet = Sheet::drawn(window, |pen| scene.draw(room, pen));
-            sheet.paint(bounds.origin, Pose::STILL, window, cx);
+            sheet.paint_once(bounds.origin, Pose::STILL, window, cx);
         },
     );
     part(element, || Ink::Scene(ink))
@@ -269,6 +285,7 @@ enum Matter {
     Text(TextLayout, TextAlign, Hsla),
     Paint(Paint, f32),
     Fitted(Fit),
+    Stepped(Steps),
     Scene(Arc<Drawing>, TextStyleRefinement),
     Image(Arc<RenderImage>),
     Symbol(&'static str),
@@ -310,6 +327,7 @@ fn lay(
         }
         Ink::Paint(paint, scale) => Matter::Paint(paint.clone(), *scale),
         Ink::Fitted(fit) => Matter::Fitted(fit.clone()),
+        Ink::Stepped(steps) => Matter::Stepped(steps.clone()),
         Ink::Scene(scene) => Matter::Scene(scene.clone(), text),
         Ink::Image(image) => {
             if style.size.width == Length::Auto || style.size.height == Length::Auto {
@@ -383,6 +401,12 @@ impl Press {
                 );
             }
             Matter::Fitted(fit) => stamp(bounds, Stamp::Fitted(fit, opacity)),
+            Matter::Stepped(steps) => {
+                for (mut quad, step) in steps(bounds) {
+                    quad.background = quad.background.opacity(opacity);
+                    stamp(quad.bounds, Stamp::Plate(Box::new(quad), Some(step)));
+                }
+            }
             Matter::Scene(scene, text) => {
                 window.with_text_style(Some(text), |window| {
                     scene.draw(bounds, &mut self.sheet.pen(clip, legend, opacity, window));
@@ -429,11 +453,12 @@ fn plates(
     });
     let mut below: Vec<_> = shadows.collect();
     let plate = |quad: PaintQuad| {
-        Stamp::Plate(Box::new(PaintQuad {
+        let quad = PaintQuad {
             corner_radii: corners,
             border_style: style.border_style,
             ..quad
-        }))
+        };
+        Stamp::Plate(Box::new(quad), None)
     };
     let background = style.background.as_ref().and_then(gpui::Fill::color);
     if let Some(background) = background.filter(|color| !color.is_transparent()) {
@@ -530,17 +555,11 @@ impl<K: PartialEq> Keep<K> {
 }
 
 pub(super) struct Print {
-    bounds: Bounds<Pixels>,
     sheet: Sheet,
-    tape: RefCell<Option<(Tape, Pos, Pose)>>,
-    turns: Cell<(Pose, u8)>,
-    cost: Cell<[Duration; 2]>,
+    cost: Duration,
 }
 
 impl Print {
-    const STAY: u8 = 3;
-    const REST: u8 = 8;
-
     pub(super) fn new(
         room: gpui::Size<Pixels>,
         window: &mut Window,
@@ -549,9 +568,10 @@ impl Print {
     ) -> Option<Self> {
         let start = Instant::now();
         let sheet = window.with_free_size(|window| Self::draw(room, window, cx, make))?;
-        let print = Self::of(sheet);
-        print.cost.set([start.elapsed(), Duration::ZERO]);
-        Some(print)
+        Some(Self {
+            cost: start.elapsed(),
+            ..Self::of(sheet)
+        })
     }
 
     fn draw(
@@ -579,20 +599,13 @@ impl Print {
 
     pub(super) fn of(sheet: Sheet) -> Self {
         Self {
-            bounds: sheet.reach(),
             sheet,
-            tape: RefCell::default(),
-            turns: Cell::new((Pose::STILL, 0)),
-            cost: Cell::default(),
+            cost: Duration::ZERO,
         }
     }
 
-    fn rests(&self, pose: Pose) -> bool {
-        self.turns.get() == (pose, Self::REST)
-    }
-
     pub(super) fn cost(&self) -> Duration {
-        self.cost.get().iter().sum()
+        self.cost
     }
 
     pub(super) fn show(self: &Rc<Self>, pose: Pose) -> gpui::Canvas<()> {
@@ -605,119 +618,11 @@ impl Print {
     }
 
     pub(super) fn paint(&self, corner: Pos, pose: Pose, window: &mut Window, cx: &mut App) {
-        let (last, turns) = self.turns.get();
-        let turns = if last == pose { turns + 1 } else { 0 };
-        self.turns.set((pose, turns.min(Self::REST)));
-        let bounds = Bounds::new(
-            corner + self.bounds.origin * pose.scale,
-            self.bounds.size.map(|v| v * pose.scale),
-        );
-        if bounds.intersects(&window.content_mask().bounds) {
-            window.with_free_size(|window| {
-                if turns < Self::STAY || !self.play(corner, bounds, pose, window, cx) {
-                    self.sheet.paint(corner, pose, window, cx);
-                }
-            });
-        }
-    }
-
-    fn play(
-        &self,
-        corner: Pos,
-        bounds: Bounds<Pixels>,
-        pose: Pose,
-        window: &mut Window,
-        cx: &mut App,
-    ) -> bool {
-        let pixels = window.scale_factor();
-        let whole = |v: Pixels| {
-            let v = f32::from(v) * pixels;
-            (v - v.round()).abs() < 1e-3
-        };
-        if !whole(corner.x) || !whole(corner.y) {
-            return false;
-        }
-        let mut kept = self.tape.borrow_mut();
-        let old = kept.take().filter(|(.., made)| *made == pose);
-        let (tape, place, _) = kept.insert(old.unwrap_or_else(|| {
-            let start = Instant::now();
-            let outside = bounds.origin.map(|v| f32::from(-v) * pixels);
-            let place = corner + outside.map(|v| px(v.ceil().max(0.) / pixels));
-            let tape = self.sheet.record(place, pose, window, cx);
-            self.cost.set([self.cost.get()[0], start.elapsed()]);
-            (tape, place, pose)
-        }));
-        if !(self.sheet).play(tape, corner - *place, corner, pose, window, cx) {
-            *kept = None;
-        }
-        true
+        window.with_free_size(|window| self.sheet.paint(corner, pose, window, cx));
     }
 }
 
 pub(super) type Placed = (Rc<Print>, Pos, Pose);
-
-struct Pile {
-    prints: Vec<Placed>,
-    tape: Option<gpui::Recording>,
-    seen: bool,
-}
-
-#[derive(Default)]
-pub(super) struct Piles(Vec<Pile>);
-
-impl Piles {
-    const LEAST: usize = 8;
-
-    pub(super) fn turn(&mut self) {
-        self.0.retain_mut(|pile| std::mem::take(&mut pile.seen));
-    }
-
-    pub(super) fn paint(&mut self, prints: &[Placed], window: &mut Window, cx: &mut App) {
-        let rests = |(print, _, pose): &Placed| print.rests(*pose);
-        for run in prints.chunk_by(|a, b| rests(a) && rests(b)) {
-            if run.len() < Self::LEAST || !self.play(run, window, cx) {
-                Self::lay(run, window, cx);
-            }
-        }
-    }
-
-    fn lay(run: &[Placed], window: &mut Window, cx: &mut App) {
-        for (print, corner, pose) in run {
-            print.paint(*corner, *pose, window, cx);
-        }
-    }
-
-    fn play(&mut self, run: &[Placed], window: &mut Window, cx: &mut App) -> bool {
-        let pixels = window.scale_factor();
-        let moved = |(old, new): (&Placed, &Placed)| {
-            (new.1 - old.1).map(|v| (f32::from(v) * pixels).round() as i32)
-        };
-        let same = |pile: &&mut Pile| {
-            let mut pairs = pile.prints.iter().zip(run);
-            let by = pairs.clone().next().map(moved);
-            pile.prints.len() == run.len()
-                && pairs.all(|(old, new)| {
-                    Rc::ptr_eq(&old.0, &new.0) && old.2 == new.2 && Some(moved((old, new))) == by
-                })
-        };
-        let Some(pile) = self.0.iter_mut().find(same) else {
-            self.0.push(Pile {
-                prints: run.to_vec(),
-                tape: None,
-                seen: true,
-            });
-            return false;
-        };
-        pile.seen = true;
-        let tape = (pile.tape)
-            .get_or_insert_with(|| window.record(|window| Self::lay(&pile.prints, window, cx)));
-        let played = window.paint_recording(tape, run[0].1 - pile.prints[0].1);
-        if !played {
-            pile.tape = None;
-        }
-        played
-    }
-}
 
 #[cfg(test)]
 mod tests {
@@ -732,7 +637,7 @@ mod tests {
         style.refine(frame.style());
         let (below, above) = plates(&style, bounds, 0.5, px(16.));
         assert!(below.is_empty());
-        let Some(Stamp::Plate(quad)) = above else {
+        let Some(Stamp::Plate(quad, _)) = above else {
             panic!("a border is a quad");
         };
         assert_eq!(quad.border_color, white.opacity(0.5));

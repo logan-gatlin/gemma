@@ -75,7 +75,7 @@ pub(super) use menu::Tab as AskedTab;
 pub(super) use nine::Flowers;
 pub(super) use panel::{PanelView, Tow};
 pub(super) use popup::Popup;
-use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, symbol};
+use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol};
 use radio::Ask;
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
@@ -115,7 +115,7 @@ fn outlines(scale: f32, rims: [Option<Rim>; 2]) -> impl Iterator<Item = Part<gpu
     const ROOM: f32 = 32.;
     let rims = rims.into_iter().flatten().enumerate();
     rims.map(move |(place, rim)| {
-        let line = fitted(scale, move |bounds, scale, _| {
+        let line = fitted(scale, move |bounds, scale| {
             let far = paper::far(scale);
             let mix = |near: f32, there: f32| near * scale + (there - near * scale) * far;
             let (wide, overlap) = (mix(2.5, 3.), mix(1., -1.));
@@ -124,11 +124,10 @@ fn outlines(scale: f32, rims: [Option<Rim>; 2]) -> impl Iterator<Item = Part<gpu
                 Rim::Chosen => paper::chosen(scale),
                 Rim::Of(color) => color,
             };
-            let line = fill(bounds.dilate(px(-ROOM * scale - inset)), color.opacity(0.))
+            fill(bounds.dilate(px(-ROOM * scale - inset)), color.opacity(0.))
                 .corner_radii(px(instruments::CASE_RADIUS * scale - inset))
                 .border_widths(px(wide))
-                .border_color(color);
-            vec![line]
+                .border_color(color)
         });
         line.absolute().inset(px(-ROOM * scale))
     })
@@ -1091,7 +1090,8 @@ impl Render for Editor {
             if self.lifted(wire) {
                 continue;
             }
-            let path = self.wire_path(wire);
+            let course = self.wire_course(wire);
+            let path = &course.path;
             connections.outlet(&wire.from, path.outlet);
             connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
             let seen = path.visible_in(viewport - self.camera.pan);
@@ -1099,7 +1099,7 @@ impl Render for Editor {
             wires.push(Wire {
                 from: wire.from.clone(),
                 to: wire.to.clone(),
-                path,
+                course,
                 look: Look {
                     live: self.flows(wire),
                     misfit: snapshot.misfit(&wire.to).is_some(),

@@ -7,8 +7,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{
     AtlasTextureId, AtlasTile, Background, Bounds, ContentMask, Corners, CutPath, Edges, HitboxId,
-    Hsla, NativeViewId, Path, PathTiles, Pixels, Point, Radians, RenderImageParams, ScaledPixels,
-    Size, TimedTransformation, bounds_tree::BoundsTree,
+    Hsla, NativeViewId, Path, PathTiles, Pixels, Point, Radians, ScaledPixels, Size,
+    TimedTransformation,
+    bounds_tree::BoundsTree,
+    stencil::{LetterCuts, PlacedStencil, Pose, Stencil},
 };
 use smallvec::SmallVec;
 use std::{
@@ -66,6 +68,9 @@ pub struct Scene {
     pub surfaces: Vec<PaintSurface>,
     pub native_views: Vec<PaintNativeView>,
     animations: Vec<SpriteAnimation>,
+    pub stencils: Vec<PlacedStencil>,
+    claimed: Option<DrawOrder>,
+    fixed: Option<DrawOrder>,
 }
 
 #[expect(missing_docs)]
@@ -85,6 +90,9 @@ impl Scene {
         self.surfaces.clear();
         self.native_views.clear();
         self.animations.clear();
+        self.stencils.clear();
+        self.claimed = None;
+        self.fixed = None;
     }
 
     /// Inserts a sprite that [`Self::advance_animations`] keeps moving. The
@@ -230,7 +238,9 @@ impl Scene {
         }
 
         let kind = primitive.kind();
-        if let Some(&layer) = self.layer_stack.last()
+        if let Some(order) = self.fixed {
+            self.push_primitive(primitive.clone(), order);
+        } else if let Some(&layer) = self.layer_stack.last()
             && let Some(layer) = self.layers.get_mut(layer)
         {
             layer.bounds = layer.bounds.join(&clipped_bounds);
@@ -317,71 +327,63 @@ impl Scene {
                 }
                 PaintOperation::StartLayer => self.push_layer(),
                 PaintOperation::EndLayer => self.pop_layer(),
-                PaintOperation::Recording(recording, by, content_mask) => {
-                    let (mut by, mut content_mask) = (*by, *content_mask);
-                    if let Some((further, outer_mask)) = &moved {
-                        by += *further;
-                        content_mask.bounds.origin += *further;
-                        content_mask.bounds = content_mask.bounds.intersect(&outer_mask.bounds);
+                PaintOperation::Claim(claim) => {
+                    let mut claim = claim.clone();
+                    if let Some((by, outer_mask)) = &moved {
+                        claim.bounds = (claim.bounds + *by).intersect(&outer_mask.bounds);
+                        match &mut claim.parts {
+                            Parts::Stencil(placed) => placed.pose.shift(*by, outer_mask.bounds),
+                            Parts::Sprites(sprites) => {
+                                for sprite in Rc::make_mut(sprites) {
+                                    let mask = sprite.shift(*by);
+                                    mask.bounds = mask.bounds.intersect(&outer_mask.bounds);
+                                }
+                            }
+                        }
                     }
-                    self.insert_recording(recording, by, content_mask);
+                    self.claim(claim);
                 }
+                PaintOperation::OnLayer(layer) => self.on_layer(*layer),
             }
         }
     }
 
-    pub(crate) fn insert_recording(
-        &mut self,
-        recording: &Rc<RecordedScene>,
-        by: Point<ScaledPixels>,
-        content_mask: ContentMask<ScaledPixels>,
-    ) {
-        let scene = &recording.scene;
-        let Some(stack) = recording.stack.filter(|_| self.layer_stack.is_empty()) else {
-            return self.replay_moved(0..scene.len(), scene, Some((by, content_mask)));
-        };
-        let full = stack.bounds + by;
-        let bounds = full.intersect(&content_mask.bounds);
-        if bounds.is_empty() {
+    pub(crate) fn claim(&mut self, claim: Claim) {
+        debug_assert!(self.layer_stack.is_empty(), "claimed within a layer");
+        self.claimed = None;
+        if claim.bounds.is_empty() {
             return;
         }
         let lowest = self.primitive_bounds.insert_stack(
-            bounds,
-            stack.depth,
-            stack.max_kind,
-            stack.max_shared_kind,
+            claim.bounds,
+            claim.depth,
+            claim.max_kind,
+            claim.max_shared_kind,
         );
-        let below = lowest - 1;
-        let whole = full.is_contained_within(&content_mask.bounds);
-        macro_rules! insert {
-            ($($list:ident),*) => {
-                $(
-                    self.$list.extend(scene.$list.iter().map(|shape| {
-                        let mut shape = shape.clone();
-                        let mask = shape.shift(by);
-                        if !whole {
-                            mask.bounds = mask.bounds.intersect(&content_mask.bounds);
-                        }
-                        shape.order += below;
-                        shape
-                    }));
-                )*
-            };
+        self.claimed = Some(lowest);
+        match &claim.parts {
+            Parts::Stencil(placed) => self.stencils.push(PlacedStencil {
+                lowest,
+                ..placed.clone()
+            }),
+            Parts::Sprites(sprites) => {
+                let sprites = sprites.iter().cloned();
+                let sprites = sprites.map(|sprite| MonochromeSprite {
+                    order: lowest,
+                    ..sprite
+                });
+                self.monochrome_sprites.extend(sprites);
+            }
         }
-        insert!(
-            shadows,
-            quads,
-            paths,
-            underlines,
-            monochrome_sprites,
-            subpixel_sprites,
-            polychrome_sprites
-        );
-        self.paint_operations.push(PaintOperation::Recording(
-            recording.clone(),
-            by,
-            content_mask,
-        ));
+        self.paint_operations.push(PaintOperation::Claim(claim));
+    }
+
+    pub(crate) fn on_layer(&mut self, layer: Option<u32>) {
+        self.fixed = self
+            .claimed
+            .zip(layer)
+            .map(|(lowest, layer)| lowest + layer);
+        self.paint_operations.push(PaintOperation::OnLayer(layer));
     }
 
     /// Inserts sprites above all that was painted within `content_mask`.
@@ -396,19 +398,13 @@ impl Scene {
             }
             return;
         }
-        let recording = RecordedScene {
-            stack: Some(Stack {
-                bounds: content_mask.bounds,
-                depth: 1,
-                max_kind: PrimitiveKind::MonochromeSprite,
-                max_shared_kind: PrimitiveKind::MonochromeSprite.max_shared_kind(),
-            }),
-            scene: Scene {
-                monochrome_sprites: sprites,
-                ..Self::default()
-            },
-        };
-        self.insert_recording(&Rc::new(recording), Point::default(), content_mask);
+        self.claim(Claim {
+            bounds: content_mask.bounds,
+            depth: 1,
+            max_kind: PrimitiveKind::MonochromeSprite,
+            max_shared_kind: PrimitiveKind::MonochromeSprite.max_shared_kind(),
+            parts: Parts::Sprites(Rc::new(sprites)),
+        });
     }
 
     pub fn finish(&mut self) {
@@ -443,41 +439,6 @@ impl Scene {
         self.surfaces.sort_by_key(|surface| surface.order);
         self.native_views
             .sort_by_key(|native_view| native_view.order);
-    }
-
-    /// `None` if the scene can only be replayed step by step.
-    fn stack(&self) -> Option<Stack> {
-        if !(self.animations.is_empty() && self.surfaces.is_empty() && self.native_views.is_empty())
-        {
-            return None;
-        }
-        let (bounds, depth) = self.primitive_bounds.whole()?;
-        let kinds = [
-            (self.shadows.is_empty(), PrimitiveKind::Shadow),
-            (self.quads.is_empty(), PrimitiveKind::Quad),
-            (self.paths.is_empty(), PrimitiveKind::Path),
-            (self.underlines.is_empty(), PrimitiveKind::Underline),
-            (
-                self.monochrome_sprites.is_empty(),
-                PrimitiveKind::MonochromeSprite,
-            ),
-            (
-                self.subpixel_sprites.is_empty(),
-                PrimitiveKind::SubpixelSprite,
-            ),
-            (
-                self.polychrome_sprites.is_empty(),
-                PrimitiveKind::PolychromeSprite,
-            ),
-        ];
-        let kinds = kinds.into_iter().filter(|(absent, _)| !absent);
-        let kinds = kinds.map(|(_, kind)| kind);
-        Some(Stack {
-            bounds,
-            depth,
-            max_kind: kinds.clone().max()?,
-            max_shared_kind: kinds.map(PrimitiveKind::max_shared_kind).min()?,
-        })
     }
 
     /// Drops every occurrence of a native view but the one painted first,
@@ -578,7 +539,8 @@ pub fn quad_depth(quad_id: u32, scale: f32) -> f32 {
     ),
     allow(dead_code)
 )]
-pub(crate) enum PrimitiveKind {
+#[expect(missing_docs)]
+pub enum PrimitiveKind {
     Shadow,
     #[default]
     Quad,
@@ -608,44 +570,27 @@ impl PrimitiveKind {
     }
 }
 
-pub struct Recording {
-    pub(crate) scene: Rc<RecordedScene>,
-    pub(crate) images: Vec<(RenderImageParams, AtlasTile)>,
-    pub(crate) glyph_generation: usize,
-    pub(crate) opacity: f32,
+#[derive(Clone)]
+pub(crate) struct Claim {
+    pub bounds: Bounds<ScaledPixels>,
+    pub depth: u32,
+    pub max_kind: PrimitiveKind,
+    pub max_shared_kind: PrimitiveKind,
+    pub parts: Parts,
 }
 
-pub(crate) struct RecordedScene {
-    scene: Scene,
-    stack: Option<Stack>,
-}
-
-/// What a recorded scene takes up in the drawing order of another scene.
-#[derive(Clone, Copy)]
-struct Stack {
-    bounds: Bounds<ScaledPixels>,
-    depth: u32,
-    max_kind: PrimitiveKind,
-    max_shared_kind: PrimitiveKind,
-}
-
-impl RecordedScene {
-    pub(crate) fn new(mut scene: Scene) -> Self {
-        scene.sort();
-        let stack = scene.stack();
-        Self { scene, stack }
-    }
+#[derive(Clone)]
+pub(crate) enum Parts {
+    Stencil(PlacedStencil),
+    Sprites(Rc<Vec<MonochromeSprite>>),
 }
 
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer,
     EndLayer,
-    Recording(
-        Rc<RecordedScene>,
-        Point<ScaledPixels>,
-        ContentMask<ScaledPixels>,
-    ),
+    Claim(Claim),
+    OnLayer(Option<u32>),
 }
 
 #[derive(Clone)]
@@ -1466,10 +1411,10 @@ pub struct PathTile {
 #[derive(Clone, Debug)]
 #[expect(missing_docs)]
 pub struct PaintedPath {
-    order: DrawOrder,
+    pub order: DrawOrder,
     bounds: Bounds<ScaledPixels>,
-    tiles: Rc<PathTiles>,
-    paint: PathPaint,
+    pub tiles: Rc<PathTiles>,
+    pub paint: PathPaint,
 }
 
 #[expect(missing_docs)]

@@ -1,6 +1,10 @@
 use super::{view::Pen, *};
 use lyon_geom::LineSegment;
-use std::{cell::RefCell, rc::Rc};
+use std::{
+    cell::RefCell,
+    hash::{DefaultHasher, Hash as _, Hasher as _},
+    rc::Rc,
+};
 
 mod path;
 pub(super) use path::{Lane, Look, WirePath};
@@ -191,20 +195,52 @@ struct Route {
     scale: f32,
 }
 
+impl Route {
+    fn path(self, scale: f32) -> WirePath {
+        let head = cable::Head::straight(self.shoulder * scale);
+        let lane = self.lane.map(|lane| lane.scaled(scale));
+        WirePath::to_head(self.from * scale, head, lane, scale).raised(self.lift)
+    }
+}
+
+fn level(to: &Endpoint, scale: f32) -> f32 {
+    let mut hasher = DefaultHasher::new();
+    to.hash(&mut hasher);
+    let share = hasher.finish() as u32 as f32 / u32::MAX as f32;
+    ((scale.log2() + share).ceil() - share).exp2()
+}
+
+#[derive(Clone)]
+pub(super) struct Course {
+    pub first: Rc<WirePath>,
+    pub path: Rc<WirePath>,
+}
+
 #[derive(Default)]
-pub(super) struct Routes(RefCell<HashMap<Endpoint, (Route, Rc<WirePath>)>>);
+pub(super) struct Routes(RefCell<HashMap<Endpoint, (Route, Course)>>);
 
 impl Routes {
-    fn path(&self, to: &Endpoint, route: Route, make: impl FnOnce() -> WirePath) -> Rc<WirePath> {
+    fn course(&self, to: &Endpoint, route: Route) -> Course {
         let mut known = self.0.borrow_mut();
-        match known.get(to) {
-            Some((old, path)) if *old == route => path.clone(),
-            _ => {
-                let path = Rc::new(make());
-                known.insert(to.clone(), (route, path.clone()));
-                path
-            }
+        let old = known.get(to);
+        if let Some((old, course)) = old
+            && *old == route
+        {
+            return course.clone();
         }
+        let level = level(to, route.scale);
+        let first = old.filter(|(old, course)| {
+            let still = Route {
+                scale: route.scale,
+                ..*old
+            };
+            still == route && course.first.scale == level
+        });
+        let first = first.map_or_else(|| Rc::new(route.path(level)), |(_, old)| old.first.clone());
+        let path = Rc::new(first.grown(route.scale));
+        let course = Course { first, path };
+        known.insert(to.clone(), (route, course.clone()));
+        course
     }
 
     pub fn forget(&self, wires: usize) {
@@ -433,7 +469,7 @@ impl Editor {
         WirePath::to_head(view.project(source), head.project(view), lane, scale)
     }
 
-    pub(super) fn wire_path(&self, wire: &Connection) -> Rc<WirePath> {
+    pub(super) fn wire_course(&self, wire: &Connection) -> Course {
         let joint = self.cables.joint(&wire.to);
         let route = Route {
             from: self.outlet_point(&wire.from).expect("connected output"),
@@ -442,10 +478,7 @@ impl Editor {
             lift: joint.lift,
             scale: self.camera.scale(),
         };
-        self.canvas.routes().path(&wire.to, route, || {
-            let head = cable::Head::straight(route.shoulder);
-            self.lead(route.from, head, route.lane).raised(route.lift)
-        })
+        self.canvas.routes().course(&wire.to, route)
     }
 
     pub(super) fn wire_at(&self, pointer: Pos) -> Option<&gemma::Connection> {
@@ -463,7 +496,8 @@ impl Editor {
             .map(|cable| &connections[cable.wire])
             .filter(|wire| !self.lifted(wire))
             .filter_map(|wire| {
-                self.wire_path(wire)
+                self.wire_course(wire)
+                    .path
                     .hit_distance(pointer, radius)
                     .map(|d| (d, wire))
             })
@@ -602,16 +636,34 @@ mod tests {
     }
 
     #[test]
-    fn a_cable_that_only_grows_resembles_itself() {
-        let route = |scale: f32, end: Pos| {
-            let head = cable::Head::straight(end * scale);
-            WirePath::to_head(pos(40., 100.) * scale, head, None, scale)
+    fn a_cable_that_only_grows_keeps_its_first_path() {
+        let routes = Routes::default();
+        let to = Endpoint {
+            node: String::new(),
+            port: String::new(),
         };
-        let path = route(0.7, pos(335., 210.));
-        for scale in [0.25, 0.5, 1.] {
-            assert!(path.resembles(&route(scale, pos(335., 210.))));
-            assert!(!path.resembles(&route(scale, pos(336., 210.))));
+        let course = |scale: f32, end: Pos| {
+            let route = Route {
+                from: pos(40., 100.),
+                shoulder: end,
+                lane: None,
+                lift: 0.,
+                scale,
+            };
+            routes.course(&to, route)
+        };
+        let end = pos(335., 210.);
+        let top = level(&to, 0.7);
+        assert!((0.7..1.4).contains(&top));
+        let first = course(top, end).first;
+        for scale in [0.51 * top, 0.7 * top, top] {
+            let Course { first: same, path } = course(scale, end);
+            assert!(Rc::ptr_eq(&first, &same));
+            let reach = (path.head().shoulder - end * scale).map(|v| v.abs());
+            assert!(path.scale == scale && reach.x.max(reach.y) < px(0.01));
         }
+        assert!(!Rc::ptr_eq(&first, &course(1.01 * top, end).first));
+        assert!(!Rc::ptr_eq(&first, &course(top, pos(336., 210.)).first));
     }
 
     #[test]

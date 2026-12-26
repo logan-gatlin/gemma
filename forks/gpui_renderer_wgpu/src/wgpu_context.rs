@@ -464,9 +464,17 @@ impl WgpuContext {
         } else {
             wgpu::Limits::downlevel_defaults()
         };
-        let required_limits = base_limits
+        let mut required_limits = base_limits
             .using_resolution(adapter.limits())
             .using_alignment(adapter.limits());
+        if !Self::requires_texture_instance_data(adapter) {
+            let most = adapter.limits();
+            required_limits.max_storage_buffers_per_shader_stage =
+                most.max_storage_buffers_per_shader_stage.min(8);
+            required_limits.max_storage_buffer_binding_size = most
+                .max_storage_buffer_binding_size
+                .min(required_limits.max_buffer_size);
+        }
 
         let (device, queue) = adapter
             .request_device(&wgpu::DeviceDescriptor {

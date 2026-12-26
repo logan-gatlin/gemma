@@ -129,7 +129,7 @@ impl Editor {
                 let drawn = Bounds::new(drawn, self.camera.project_size(label));
                 room.is_contained_within(world)
                     && !seen.iter().any(|(_, card)| card.intersects(&room))
-                    && !wires.iter().any(|wire| wire.path.crosses(drawn))
+                    && !wires.iter().any(|wire| wire.course.path.crosses(drawn))
             };
             let across = [card.top() - far, card.bottom() + far]
                 .into_iter()

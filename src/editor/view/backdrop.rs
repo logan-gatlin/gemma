@@ -53,13 +53,6 @@ pub(in crate::editor) struct Cable {
     print: Rc<Print>,
 }
 
-impl Cable {
-    fn serves(&self, path: &Rc<WirePath>, look: Look) -> bool {
-        let plain = !look.selected && !look.hovered;
-        self.look == look && (Rc::ptr_eq(&self.path, path) || plain && self.path.resembles(path))
-    }
-}
-
 impl Editor {
     pub(super) fn backdrop(
         &mut self,
@@ -86,9 +79,13 @@ impl Editor {
         let mut old = std::mem::take(&mut self.canvas.cables);
         let mut decks = [vec![], vec![]];
         for wire in wires.iter().filter(|wire| wire.seen) {
-            let Wire { to, path, look, .. } = wire;
+            let Wire {
+                to, course, look, ..
+            } = wire;
+            let plain = !look.selected && !look.hovered;
+            let path = if plain { &course.first } else { &course.path };
             let kept = old.remove(to);
-            let kept = kept.filter(|cable| cable.serves(path, *look));
+            let kept = kept.filter(|cable| cable.look == *look && Rc::ptr_eq(&cable.path, path));
             let cable = kept.unwrap_or_else(|| {
                 let sheet = Sheet::drawn(window, |pen| path.paint(*look, Pos::default(), pen));
                 Cable {
@@ -98,22 +95,19 @@ impl Editor {
                 }
             });
             let pose = Pose {
-                scale: path.scale / cable.path.scale,
+                scale: course.path.scale / path.scale,
                 ..Pose::STILL
             };
             decks[usize::from(wire.afloat)].push((cable.print.clone(), pan, pose));
             self.canvas.cables.insert(to.clone(), cable);
         }
-        self.canvas.piles.borrow_mut().turn();
-        let [resting, floating] = decks.map(|mut prints| {
-            let piles = self.canvas.piles.clone();
+        let [resting, floating] = decks.map(|prints| {
             let cables = canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
-                    for (_, corner, _) in &mut prints {
-                        *corner += bounds.origin;
+                    for (print, corner, pose) in &prints {
+                        print.paint(bounds.origin + *corner, *pose, window, cx);
                     }
-                    piles.borrow_mut().paint(&prints, window, cx);
                 },
             );
             cables.absolute().size_full()

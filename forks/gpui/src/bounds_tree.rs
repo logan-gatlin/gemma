@@ -1,5 +1,5 @@
 // Changed for Gemma from gpui 0.3.0.
-use crate::{Bounds, ScaledPixels, point, scene::PrimitiveKind};
+use crate::{Bounds, ScaledPixels, scene::PrimitiveKind};
 use std::cmp::{self, Ordering};
 
 /// Maximum entries per page. Eight lanes of each coordinate fit in two 16-byte
@@ -810,15 +810,6 @@ impl BoundsTree {
         self.tiers[tier].insert(new_bounds, key, &mut self.insert_path);
 
         ordering
-    }
-
-    /// The union of every inserted bounds and the greatest assigned ordering.
-    pub fn whole(&self) -> Option<(Bounds<ScaledPixels>, u32)> {
-        let (bounds, (_, max_key)) = self.scene_bounds.zip(self.max_leaf)?;
-        let corner = |x, y| point(x, y).map(|v| ScaledPixels(decode_scaled_pixels(v)));
-        let low = corner(bounds.min_x, bounds.min_y);
-        let high = corner(bounds.max_x, bounds.max_y);
-        Some((Bounds::from_corners(low, high), max_key.ordering()))
     }
 
     fn tier_for(bounds: &NodeBounds, scene_bounds: &NodeBounds) -> usize {

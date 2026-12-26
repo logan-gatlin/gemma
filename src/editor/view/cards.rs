@@ -2,10 +2,10 @@ use super::{
     backdrop::{Backdrop, Cable},
     cables::{Jack, Ports},
     marks::Pose,
-    print::{Keep, Piles, Placed, Print},
+    print::{Keep, Placed, Print},
     radio::Beams,
     sights::Sights,
-    wires::{Lights, Routes},
+    wires::{Course, Lights, Routes},
     *,
 };
 use crate::editor::{display::Display, plan::Placed as Laid};
@@ -369,7 +369,6 @@ pub(in crate::editor) struct Canvas {
     pub(super) sights: Sights,
     pub(super) beams: Beams,
     pub(super) cables: HashMap<Endpoint, Cable>,
-    pub(super) piles: Rc<RefCell<Piles>>,
 }
 
 impl Canvas {
@@ -406,7 +405,6 @@ impl Canvas {
             routes: Routes::default(),
             plan: Default::default(),
             cables: HashMap::new(),
-            piles: Rc::default(),
             sights: Sights::default(),
             beams: Beams::default(),
             backdrop: Slot::new(cx.new(|_| Backdrop::default())),
@@ -489,7 +487,7 @@ pub(in crate::editor) enum Change {
 pub(super) struct Wire {
     pub from: Endpoint,
     pub to: Endpoint,
-    pub path: Rc<WirePath>,
+    pub course: Course,
     pub look: Look,
     pub flow: Flow,
     pub seen: bool,
@@ -679,7 +677,7 @@ impl Editor {
         if !self.worker.status.active || !wires.iter().any(Wire::shines) {
             return decks;
         }
-        let routes = wires.iter().map(|w| (&w.path, w.look.live));
+        let routes = wires.iter().map(|w| (&w.course.path, w.look.live));
         self.canvas.lights.update(routes);
         let lit = wires.iter().enumerate().filter(|(_, wire)| wire.shines());
         for (i, wire) in lit {
@@ -928,22 +926,21 @@ impl Editor {
 
     fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
-        let piles = self.canvas.piles.clone();
         let prints = canvas(
             move |bounds, window, cx| set(&editor, spots, sheets, bounds.origin, window, cx),
             move |_, (drawn, covers), window, cx| {
-                let mut run = vec![];
                 for drawn in drawn {
                     match drawn {
-                        Drawn::Prints(prints) => run.extend(prints),
+                        Drawn::Prints(prints) => {
+                            for (print, corner, pose) in prints {
+                                print.paint(corner, pose, window, cx);
+                            }
+                        }
                         Drawn::Element(mut element) => {
-                            piles.borrow_mut().paint(&run, window, cx);
-                            run.clear();
                             window.with_free_size(|window| element.paint(window, cx));
                         }
                     }
                 }
-                piles.borrow_mut().paint(&run, window, cx);
                 Self::cover(covered, covers, window);
             },
         );

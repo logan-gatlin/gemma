@@ -530,7 +530,7 @@ impl Editor {
                                 .loose(head, turn, pen);
                             }
                         });
-                        sheet.paint(bounds.origin + pan, Pose::STILL, window, cx);
+                        sheet.paint_once(bounds.origin + pan, Pose::STILL, window, cx);
                     },
                 )
                 .size_full(),

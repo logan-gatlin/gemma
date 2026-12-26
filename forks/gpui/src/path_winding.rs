@@ -62,7 +62,7 @@ impl FastFloat for f32 {
 
 /// A path's curves binned into tiles for one display scale.
 #[derive(Debug, Default)]
-pub(crate) struct PathTiles {
+pub struct PathTiles {
     bounds: Bounds<ScaledPixels>,
     tiles: Vec<PathTile>,
     /// Every tile's curve list, concatenated.
@@ -89,6 +89,34 @@ impl PathTiles {
 
     pub(crate) fn curves(&self) -> &[PathCurve] {
         &self.curves
+    }
+
+    pub fn counts(&self) -> [usize; 2] {
+        [self.tiles.len(), self.curves.len()]
+    }
+
+    pub fn place(&self, edition: u64) -> Option<u32> {
+        let (known, place) = self.place.get();
+        (known == edition).then_some(place)
+    }
+
+    pub fn put(
+        &self,
+        edition: u64,
+        starts: [u32; 2],
+        tiles: &mut Vec<PathTile>,
+        curves: &mut Vec<PathCurve>,
+    ) {
+        if self.place(edition).is_some() {
+            return;
+        }
+        let curve_start = starts[1] + curves.len() as u32;
+        self.place.set((edition, starts[0] + tiles.len() as u32));
+        tiles.extend(self.tiles.iter().map(|tile| PathTile {
+            curve_start: curve_start + tile.curve_start,
+            ..*tile
+        }));
+        curves.extend_from_slice(&self.curves);
     }
 
     /// Drops the tiles that lie entirely outside `mask`.

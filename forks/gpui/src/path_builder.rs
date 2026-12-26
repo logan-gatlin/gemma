@@ -422,7 +422,7 @@ impl Path {
 /// A path cut once to be painted many times, see [`Path::cut`].
 #[derive(Clone, Debug)]
 pub struct CutPath {
-    pub(crate) tiles: Rc<PathTiles>,
+    pub tiles: Rc<PathTiles>,
     pub(crate) even_odd: bool,
 }
 

@@ -14,19 +14,24 @@ use crate::{
     CutPath, Decorations, DevicePixels, DispatchActionListener, DispatchNodeId, DispatchTree,
     DisplayId, Edges, Effect, Entity, EntityId, EventEmitter, FileDropEvent, FontId, Global,
     GlobalElementId, GlyphId, GpuSpecs, Hsla, ImageId, InputHandler, InputPreference, IsZero,
-    KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId,
-    LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton, MouseEvent,
-    MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlatformAtlas,
-    PlatformDisplay, PlatformInput, PlatformInputHandler, PlatformWindow, Point, PolychromeSprite,
-    Priority, PromptButton, PromptLevel, Quad, Render, RenderGlyphParams, RenderImage,
-    RenderImageParams, RenderSvgParams, Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR,
-    SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ScaledPixels, Scene, Shadow, SharedString, Size,
-    SpriteAnimation, SpriteAnimationId, StrikethroughStyle, Style, SubpixelSprite, Subscription,
-    SystemWindowTab, SystemWindowTabController, TabStopMap, Task, TextInputConfiguration,
-    TextInputStateChange, TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState,
-    TransformationMatrix, Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance,
-    WindowBounds, WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams,
-    WindowTextSystem, WindowVisibility, point, prelude::*, px, rems, size, transparent_black,
+    KeyBinding, KeyContext, KeyDownEvent, KeyEvent, Keystroke, KeystrokeEvent, LayoutId, LetterCut,
+    LetterCuts, LineLayoutIndex, Modifiers, ModifiersChangedEvent, MonochromeSprite, MouseButton,
+    MouseEvent, MouseMoveEvent, MouseUpEvent, PaintedPath, Path, PathHash, Pixels, PlacedLetters,
+    PlacedStencil, PlatformAtlas, PlatformDisplay, PlatformInput, PlatformInputHandler,
+    PlatformWindow, Point, PolychromeSprite, Pose, PrimitiveKind, Priority, PromptButton,
+    PromptLevel, Quad, Render, RenderGlyphParams, RenderImage, RenderImageParams, RenderSvgParams,
+    Replay, ResizeEdge, SMOOTH_SVG_SCALE_FACTOR, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y,
+    ScaledPixels, Scene, Shadow, SharedString, Size, SpriteAnimation, SpriteAnimationId, Stencil,
+    StrikethroughStyle, Style, SubpixelSprite, Subscription, SystemWindowTab,
+    SystemWindowTabController, TabStopMap, Task, TextInputConfiguration, TextInputStateChange,
+    TextRenderingMode, TextStyle, TextStyleRefinement, ThermalState, TransformationMatrix,
+    Underline, UnderlineStyle, WindowAppearance, WindowBackgroundAppearance, WindowBounds,
+    WindowControls, WindowDecorations, WindowInsets, WindowOptions, WindowParams, WindowTextSystem,
+    WindowVisibility, point,
+    prelude::*,
+    px, rems,
+    scene::{Claim, Parts},
+    size, transparent_black,
 };
 
 use crate::gestures::{GestureTuning, RecognizedTouchGesture, TouchGestureRecognizer};
@@ -56,6 +61,7 @@ use std::{
     borrow::Cow,
     cell::{Cell, RefCell},
     cmp,
+    collections::VecDeque,
     fmt::{Debug, Display},
     hash::{Hash, Hasher},
     marker::PhantomData,
@@ -1288,12 +1294,6 @@ impl WindowImageAtlasCache {
         );
     }
 
-    fn holds(&self, params: &RenderImageParams, tile: AtlasTile) -> bool {
-        self.resident_tiles
-            .get(params)
-            .is_some_and(|resident| resident.tile == tile)
-    }
-
     fn request_drop(
         &mut self,
         data: &RenderImage,
@@ -1480,6 +1480,16 @@ fn free_cut(size: f32, least: f32, ids: u64) -> f32 {
     (((size * least).log2() - place).ceil() + place).exp2()
 }
 
+type StencilLetter = (FontId, GlyphId, u32, u8);
+
+#[derive(Default)]
+struct StencilLetters {
+    numbers: FxHashMap<StencilLetter, Rc<u32>>,
+    letters: Vec<StencilLetter>,
+    free: Vec<u32>,
+    full: usize,
+}
+
 #[derive(Clone, Copy)]
 struct CachedGlyph {
     raster_bounds: Bounds<DevicePixels>,
@@ -1562,6 +1572,8 @@ pub struct Window {
     last_atlas_scale_factor: f32,
     text_system: Rc<WindowTextSystem>,
     glyph_cache: WindowGlyphCache,
+    stencil_letters: StencilLetters,
+    letter_cuts: VecDeque<Rc<LetterCuts>>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
     rem_size: Pixels,
     /// The stack of override values for the window's rem size.
@@ -2784,6 +2796,8 @@ impl Window {
             last_atlas_scale_factor: scale_factor,
             text_system,
             glyph_cache: WindowGlyphCache::new(),
+            stencil_letters: StencilLetters::default(),
+            letter_cuts: VecDeque::new(),
             text_rendering_mode: cx.text_rendering_mode.clone(),
             rem_size: px(16.),
             rem_size_override_stack: SmallVec::new(),
@@ -3769,7 +3783,10 @@ impl Window {
 
     /// Returns whether the desktop leaves the title bar and the resizable edges to the application
     pub fn is_bare(&self) -> bool {
-        matches!(self.platform_window.window_decorations(), Decorations::Client { .. })
+        matches!(
+            self.platform_window.window_decorations(),
+            Decorations::Client { .. }
+        )
     }
 
     /// Returns whether this window is resizable.
@@ -5428,53 +5445,197 @@ impl Window {
         });
     }
 
-    pub fn record(&mut self, f: impl FnOnce(&mut Self)) -> crate::Recording {
-        self.invalidator.debug_assert_paint();
-
-        let scene = std::mem::take(&mut self.next_frame.scene);
-        let everywhere = ContentMask {
-            bounds: Bounds {
-                origin: point(px(-1e6), px(-1e6)),
-                size: size(px(2e6), px(2e6)),
-            },
-        };
-        let painted_images = self.next_frame.painted_images.len();
-        self.content_mask_stack.push(everywhere);
-        f(self);
-        self.content_mask_stack.pop();
-        let scene = std::mem::replace(&mut self.next_frame.scene, scene);
-        let resident_tiles = &self.image_atlas_cache.resident_tiles;
-        let images = self.next_frame.painted_images.drain(painted_images..);
-        let images = images.filter_map(|params| Some((params, resident_tiles.get(&params)?.tile)));
-        crate::Recording {
-            images: images.collect(),
-            scene: Rc::new(crate::scene::RecordedScene::new(scene)),
-            glyph_generation: self.glyph_cache.generation,
-            opacity: self.element_opacity(),
-        }
+    pub fn places_stencils(&self) -> bool {
+        self.free_size && self.sprite_atlas.places_stencils()
     }
 
-    pub fn paint_recording(&mut self, recording: &crate::Recording, by: Point<Pixels>) -> bool {
+    pub fn paint_stencil(
+        &mut self,
+        stencil: &Rc<Stencil>,
+        reach: Bounds<Pixels>,
+        corner: Point<Pixels>,
+        scale: f32,
+        fade: f32,
+    ) -> bool {
         self.invalidator.debug_assert_paint();
 
-        let mut images = recording.images.iter();
-        if recording.glyph_generation != self.glyph_cache.generation
-            || recording.opacity.to_bits() != self.element_opacity().to_bits()
-            || !images.all(|(params, tile)| self.image_atlas_cache.holds(params, *tile))
-        {
+        let scale_factor = self.scale_factor();
+        let mask = self.snapped_content_mask().bounds;
+        let place = |at: Point<Pixels>| at.map(|v| v * scale) + corner;
+        let reach = Bounds::from_corners(place(reach.origin), place(reach.bottom_right()));
+        let bounds = reach.scale(scale_factor).dilate(ScaledPixels(1.));
+        let bounds = bounds.intersect(&mask);
+        if bounds.is_empty() {
             return false;
         }
-        let images = recording.images.iter().map(|(params, _)| *params);
-        self.next_frame.painted_images.extend(images);
-
-        let content_mask = self.snapped_content_mask();
-        let by = by
-            .scale(self.scale_factor())
-            .map(|v| ScaledPixels(v.0.round()));
-        self.next_frame
-            .scene
-            .insert_recording(&recording.scene, by, content_mask);
+        let corner = corner.map(|v| v.0 * scale_factor);
+        let whole = corner.map(f32::floor);
+        let scale = scale * scale_factor;
+        let pose = Pose {
+            whole,
+            part: corner - whole,
+            mask,
+            clip: self.content_mask().bounds.scale(scale_factor),
+            scale,
+            opacity: self.element_opacity(),
+            fade,
+            letters: 0,
+        };
+        let letters = (!stencil.glyphs.is_empty()).then(|| self.letter_cuts(stencil, scale));
+        let subpixel = stencil.glyphs.first().is_some_and(|letter| {
+            let (font, _, font_size, _) = self.stencil_letters.letters[**letter as usize];
+            self.should_use_subpixel_rendering(font, px(f32::from_bits(font_size)))
+        });
+        self.next_frame.scene.claim(Claim {
+            bounds,
+            depth: stencil.layers.len() as u32,
+            max_kind: PrimitiveKind::NativeView,
+            max_shared_kind: PrimitiveKind::Shadow,
+            parts: Parts::Stencil(PlacedStencil {
+                stencil: stencil.clone(),
+                pose,
+                letters,
+                subpixel,
+                lowest: 0,
+            }),
+        });
         true
+    }
+
+    pub fn on_layer<R>(&mut self, layer: usize, f: impl FnOnce(&mut Self) -> R) -> R {
+        self.next_frame.scene.on_layer(Some(layer as u32));
+        let result = f(self);
+        self.next_frame.scene.on_layer(None);
+        result
+    }
+
+    pub(crate) fn stencil_letter(
+        &mut self,
+        font: FontId,
+        glyph: GlyphId,
+        font_size: Pixels,
+        color: Hsla,
+    ) -> Rc<u32> {
+        let dilation = self.text_system().glyph_dilation_for_color(color);
+        let letter = (font, glyph, font_size.0.to_bits(), dilation);
+        if let Some(known) = self.stencil_letters.numbers.get(&letter) {
+            return known.clone();
+        }
+        let StencilLetters {
+            numbers,
+            letters,
+            free,
+            full,
+        } = &mut self.stencil_letters;
+        if free.is_empty() && letters.len() >= *full {
+            numbers.retain(|_, number| {
+                let used = Rc::strong_count(number) > 1;
+                if !used {
+                    free.push(**number);
+                }
+                used
+            });
+            *full = 2 * numbers.len().max(512);
+            for cuts in &self.letter_cuts {
+                let mut list = cuts.list.borrow_mut();
+                for number in free.iter() {
+                    if let Some(cut) = list.get_mut(*number as usize) {
+                        *cut = None;
+                    }
+                }
+            }
+        }
+        let number = free.pop().unwrap_or(letters.len() as u32);
+        match letters.get_mut(number as usize) {
+            Some(freed) => *freed = letter,
+            None => letters.push(letter),
+        }
+        let number = Rc::new(number);
+        numbers.insert(letter, number.clone());
+        number
+    }
+
+    fn letter_cuts(&mut self, stencil: &Stencil, scale: f32) -> PlacedLetters {
+        const KEPT: usize = 8;
+        let generation = self.glyph_cache.generation;
+        let known = self
+            .letter_cuts
+            .iter()
+            .find(|cuts| cuts.scale.to_bits() == scale.to_bits() && cuts.generation == generation);
+        let cuts = known.cloned().unwrap_or_else(|| {
+            let cuts = Rc::new(LetterCuts {
+                scale,
+                generation,
+                list: RefCell::default(),
+            });
+            if self.letter_cuts.len() == KEPT {
+                self.letter_cuts.pop_front();
+            }
+            self.letter_cuts.push_back(cuts.clone());
+            cuts
+        });
+        if let Some((known, textures)) = &*stencil.lettered.borrow()
+            && known.as_ptr() == Rc::as_ptr(&cuts)
+        {
+            return PlacedLetters {
+                cuts,
+                textures: textures.clone(),
+            };
+        }
+        let mut list = cuts.list.borrow_mut();
+        let known = self.stencil_letters.letters.len();
+        if list.len() < known {
+            list.resize(known, None);
+        }
+        let mut textures = SmallVec::new();
+        for number in &stencil.glyphs {
+            let number = **number as usize;
+            let cut = list[number].unwrap_or_else(|| {
+                let (font, id, font_size, dilation) = self.stencil_letters.letters[number];
+                let shown = f32::from_bits(font_size) * scale;
+                let cut = self.free_glyph(font, id, shown, dilation).log_err();
+                *list[number].insert(cut.flatten())
+            });
+            if let Some(cut) = cut
+                && !textures.contains(&cut.tile.texture_id)
+            {
+                textures.push(cut.tile.texture_id);
+            }
+        }
+        drop(list);
+        stencil
+            .lettered
+            .replace(Some((Rc::downgrade(&cuts), textures.clone())));
+        PlacedLetters { cuts, textures }
+    }
+
+    fn free_glyph(
+        &mut self,
+        font_id: FontId,
+        glyph_id: GlyphId,
+        shown: f32,
+        dilation: u8,
+    ) -> Result<Option<LetterCut>> {
+        let ids = (font_id.0 as u64) << 32 | u64::from(glyph_id.0);
+        let cut = free_cut(shown, FINER, ids);
+        let scale_factor = self.scale_factor();
+        let params = RenderGlyphParams {
+            font_id,
+            glyph_id,
+            font_size: px(cut / scale_factor),
+            subpixel_variant: Point::default(),
+            scale_factor,
+            is_emoji: false,
+            subpixel_rendering: false,
+            hinted: false,
+            dilation,
+        };
+        let (raster_bounds, tile) =
+            self.glyph_cache
+                .resolve_glyph(params, &self.text_system, &self.sprite_atlas)?;
+        let growth = shown / cut;
+        let bounds = raster_bounds.map(|v| ScaledPixels(v.0 as f32 * growth));
+        Ok(tile.map(|tile| LetterCut { bounds, tile }))
     }
 
     /// Creates a new painting layer. A "layer" is a batch of geometry that are
@@ -5893,30 +6054,14 @@ impl Window {
         let glyph_origin = origin.scale(scale_factor);
         if self.free_size {
             let shown = font_size.0 * scale_factor;
-            let cut = free_cut(
-                shown,
-                FINER,
-                (font_id.0 as u64) << 32 | u64::from(glyph_id.0),
-            );
-            let params = RenderGlyphParams {
-                font_id,
-                glyph_id,
-                font_size: px(cut / scale_factor),
-                subpixel_variant: Point::default(),
-                scale_factor,
-                is_emoji: false,
-                subpixel_rendering: false,
-                hinted: false,
-                dilation: self.text_system().glyph_dilation_for_color(color),
+            let dilation = self.text_system().glyph_dilation_for_color(color);
+            let Some(LetterCut { bounds, tile }) =
+                self.free_glyph(font_id, glyph_id, shown, dilation)?
+            else {
+                return Ok(());
             };
-            let (raster_bounds, tile) =
-                self.glyph_cache
-                    .resolve_glyph(params, &self.text_system, &self.sprite_atlas)?;
-            let Some(tile) = tile else { return Ok(()) };
-            let growth = shown / cut;
             let baseline = point(glyph_origin.x, ScaledPixels(round_free(glyph_origin.y.0)));
-            let part = raster_bounds.map(|v| ScaledPixels(v.0 as f32 * growth));
-            let bounds = part + baseline;
+            let bounds = bounds + baseline;
             let content_mask = self.snapped_content_mask();
             let color = color.opacity(element_opacity);
             let transformation = TransformationMatrix::unit();
