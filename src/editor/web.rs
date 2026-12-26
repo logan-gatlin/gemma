@@ -47,9 +47,9 @@ impl Weave {
         let photo = photo
             .as_ref()
             .and_then(|photo| photo.picture.as_ref())
-            .and_then(|photo| develop(photo, &file, Taken::Refuse).ok());
+            .and_then(|photo| develop(photo, &file, &Taken::Refuse).ok());
         let room = (self.room, self.room);
-        let likeness = photo.and_then(|file| picture(std::fs::read(file).ok()?, room));
+        let likeness = photo.and_then(|(file, _)| picture(std::fs::read(file).ok()?, room));
         let mut news = None;
         helper::ask("page", &self.job, (self.orders, going), |told| {
             news = Some(told);
@@ -117,7 +117,7 @@ impl Editor {
                     return Err(Failure::Other(reason));
                 }
                 Some(there) if !replace => {
-                    return Err(Failure::Exists(path, Stamp::of(&there)));
+                    return Err(Failure::Exists(path, Stamp::entry(&there).ok()));
                 }
                 _ => {}
             }
@@ -128,11 +128,11 @@ impl Editor {
             let made = made.await;
             let made = made.unwrap_or_else(|| Err(Failure::Other(LOST.into())));
             let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(strange) = &made {
+                if let Ok(more) = &made {
                     let mut said = format!("Exported {own}. {size}");
-                    for name in strange {
+                    for more in more {
                         said += "\n";
-                        said += &page::old(name);
+                        said += more;
                     }
                     if let Some(order) = &mut this.wanted {
                         order.laid = None;

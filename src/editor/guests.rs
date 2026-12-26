@@ -167,16 +167,19 @@ impl Workspace {
                 }
                 io::Result::Ok(path)
             });
-            copy.and_then(Result::ok).unwrap_or_else(|| {
-                let name = whole.file_name().unwrap_or_default().to_string_lossy();
-                stay.insert(name.into_owned());
-                path.to_owned()
-            })
+            let why = match copy {
+                Some(Ok(place)) => return place,
+                Some(Err(error)) => format!(" Could not copy it. {error}"),
+                None => String::new(),
+            };
+            let name = whole.file_name().unwrap_or_default().to_string_lossy();
+            stay.insert((name.into_owned(), why));
+            path.to_owned()
         });
         let other = from.and_then(Path::file_name).unwrap_or_default();
         let other = other.to_string_lossy();
         let stay = stay.into_iter();
-        stay.map(|name| format!("{name} stays in {other} and is used from there."))
+        stay.map(|(name, why)| format!("{name} stays in {other} and is used from there.{why}"))
             .collect()
     }
 }

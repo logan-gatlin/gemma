@@ -1,59 +1,127 @@
 use serde::{Deserialize, Serialize};
+#[cfg(unix)]
+use std::{fs, os::unix::fs::MetadataExt as _};
 use std::{
-    fs::{self, Metadata},
+    io,
     path::Path,
-    time::{Duration, SystemTime},
+    time::{SystemTime, UNIX_EPOCH},
 };
 
-const RECENT: Duration = Duration::from_secs(3);
+const RECENT: i64 = 3;
+
+type Moment = (i64, i64);
 
 #[derive(Clone, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
 pub struct Stamp {
     len: u64,
-    modified: Option<SystemTime>,
-    #[cfg(unix)]
-    changed: (i64, i64),
-    #[cfg(unix)]
+    modified: Moment,
+    changed: Moment,
     file: (u64, u64),
 }
 
 impl Stamp {
     pub fn of(path: &Path) -> Option<Self> {
-        fs::metadata(path).ok().map(|data| Self::new(&data))
+        Some(Self::look(path, true).ok()?.0)
     }
 
-    pub fn new(data: &Metadata) -> Self {
-        #[cfg(unix)]
-        use std::os::unix::fs::MetadataExt;
-        Self {
-            len: data.len(),
-            modified: data.modified().ok(),
-            #[cfg(unix)]
-            changed: (data.ctime(), data.ctime_nsec()),
-            #[cfg(unix)]
-            file: (data.dev(), data.ino()),
+    pub fn entry(path: &Path) -> io::Result<Self> {
+        match Self::look(path, false)? {
+            (_, true) => Err(io::ErrorKind::IsADirectory.into()),
+            (stamp, false) => Ok(stamp),
         }
-    }
-
-    pub fn settled(&self, now: SystemTime) -> bool {
-        let old = |time: SystemTime| now.duration_since(time).is_ok_and(|age| age > RECENT);
-        #[cfg(unix)]
-        if !u64::try_from(self.changed.0)
-            .is_ok_and(|seconds| old(SystemTime::UNIX_EPOCH + Duration::from_secs(seconds)))
-        {
-            return false;
-        }
-        self.modified.is_some_and(old)
     }
 
     #[cfg(unix)]
+    fn look(path: &Path, through: bool) -> io::Result<(Self, bool)> {
+        let look = if through {
+            fs::metadata
+        } else {
+            fs::symlink_metadata
+        };
+        let data = look(path)?;
+        let stamp = Self {
+            len: data.len(),
+            modified: (data.mtime(), data.mtime_nsec()),
+            changed: (data.ctime(), data.ctime_nsec()),
+            file: (data.dev(), data.ino()),
+        };
+        Ok((stamp, data.is_dir()))
+    }
+
+    #[cfg(windows)]
+    fn look(path: &Path, through: bool) -> io::Result<(Self, bool)> {
+        use std::{
+            fs::File,
+            mem::zeroed,
+            os::windows::{fs::OpenOptionsExt as _, io::AsRawHandle as _},
+        };
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_BASIC_INFO,
+            FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
+            FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
+        };
+        const EPOCH: i64 = 116_444_736_000_000_000;
+        const SECOND: i64 = 10_000_000;
+        let itself = if through {
+            0
+        } else {
+            FILE_FLAG_OPEN_REPARSE_POINT
+        };
+        let file = File::options()
+            .access_mode(FILE_READ_ATTRIBUTES)
+            .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | itself)
+            .open(path)?;
+        let handle = file.as_raw_handle();
+        let size = size_of::<FILE_BASIC_INFO>() as u32;
+        let (facts, times) = unsafe {
+            let mut facts = zeroed::<BY_HANDLE_FILE_INFORMATION>();
+            let mut times = zeroed::<FILE_BASIC_INFO>();
+            let into = (&raw mut times).cast();
+            if GetFileInformationByHandle(handle, &raw mut facts) == 0
+                || GetFileInformationByHandleEx(handle, FileBasicInfo, into, size) == 0
+            {
+                return Err(io::Error::last_os_error());
+            }
+            (facts, times)
+        };
+        let whole = |high: u32, low: u32| u64::from(high) << 32 | u64::from(low);
+        let moment = |ticks: i64| {
+            let ticks = ticks - EPOCH;
+            (ticks.div_euclid(SECOND), ticks.rem_euclid(SECOND) * 100)
+        };
+        let stamp = Self {
+            len: whole(facts.nFileSizeHigh, facts.nFileSizeLow),
+            modified: moment(times.LastWriteTime),
+            changed: moment(times.ChangeTime),
+            file: (
+                facts.dwVolumeSerialNumber.into(),
+                whole(facts.nFileIndexHigh, facts.nFileIndexLow),
+            ),
+        };
+        Ok((
+            stamp,
+            facts.dwFileAttributes & FILE_ATTRIBUTE_DIRECTORY != 0,
+        ))
+    }
+
+    #[cfg(not(any(unix, windows)))]
+    fn look(_: &Path, _: bool) -> io::Result<(Self, bool)> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn settled(&self, now: SystemTime) -> bool {
+        let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let now = now.as_secs() as i64;
+        let mut times = [self.modified, self.changed].into_iter();
+        times.all(|(seconds, _)| now - seconds > RECENT)
+    }
+
     pub fn same_file(&self, other: &Self) -> bool {
         self.file == other.file
     }
 
-    #[cfg(not(unix))]
-    pub fn same_file(&self, _: &Self) -> bool {
-        false
+    pub fn same_version(&self, other: &Self) -> bool {
+        self.same_file(other) && (self.len, self.modified) == (other.len, other.modified)
     }
 }
 
@@ -91,7 +159,7 @@ mod tests {
         for path in [&old, &new] {
             fs::write(path, "same").unwrap();
             let file = File::options().write(true).open(path).unwrap();
-            file.set_modified(SystemTime::UNIX_EPOCH).unwrap();
+            file.set_modified(UNIX_EPOCH).unwrap();
         }
         let mut watched = Watched::new(&old);
         assert!(!watched.changed(&old));

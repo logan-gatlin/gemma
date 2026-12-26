@@ -69,7 +69,7 @@ use gpui::{
 use group::scaled;
 pub(super) use group::{ADD_INPUT, ADD_OUTPUT, clear_area};
 pub(super) use hands::Hands;
-pub(super) use haul::Haul;
+pub(super) use haul::{Found, Haul, listed};
 pub(super) use kit::line_input;
 use kit::*;
 pub(super) use library::{Showroom, facts};
@@ -1016,6 +1016,10 @@ impl Editor {
         if let Some(channel) = self.unnamed.take() {
             let at = self.place.unwrap_or(self.pointer);
             self.name_channel(Ask::Name, &channel, at, window, cx);
+        }
+        let beside = std::mem::take(&mut self.worker.beside);
+        if !beside.is_empty() {
+            self.warn(beside.join(" ").into());
         }
     }
 

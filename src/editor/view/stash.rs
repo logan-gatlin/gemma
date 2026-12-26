@@ -152,8 +152,7 @@ impl Editor {
 
     pub(super) fn bring_back(&mut self, trashed: Trashed, cx: &mut Context<Self>) {
         self.work(self.pointer, cx, move || {
-            trashed.restore()?;
-            Ok(None)
+            Ok(trashed.restore()?.map(Note::from))
         });
     }
 

@@ -2,8 +2,9 @@
 use super::workspace::Workspace;
 use super::{
     disk::{Seen, pace},
-    packages, projects,
-    stash::{self, Trashed, nodes},
+    packages::{self, Written},
+    projects,
+    stash::{self, nodes},
 };
 use gemma::{
     Kit, Project, Scripts,
@@ -223,19 +224,18 @@ impl Sources {
         stem: &str,
         expected: Option<&str>,
         source: Option<&str>,
-    ) -> io::Result<Option<Trashed>> {
+    ) -> io::Result<Written> {
         if !self.writable(stem) {
             return Err(io::Error::other("Make a copy of this package to edit it."));
         }
         let path = self.path(stem);
-        let trashed;
+        let done;
         if nodes::id(stem).is_some() {
-            trashed = packages::write(&path, expected, source)?;
+            done = packages::write(&path, expected, source)?;
         } else if let Some((package, id)) = stem.split_once('#')
             && (source.is_none() || !self.nodes.contains_key(stem))
         {
-            trashed =
-                packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
+            done = packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
             let pkg = Arc::make_mut(&mut self.project)
                 .packages
                 .get_mut(package)
@@ -246,10 +246,9 @@ impl Sources {
                 pkg.nodes.remove(id);
             }
         } else if source.is_none() && self.project.root.join("package.json").is_file() {
-            trashed =
-                packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
+            done = packages::node_file(self, stem, expected, source).map_err(io::Error::other)?;
         } else {
-            trashed = packages::write(&path, expected, source)?;
+            done = packages::write(&path, expected, source)?;
         }
         self.read_errors.remove(stem);
         if let Some(source) = source {
@@ -261,7 +260,7 @@ impl Sources {
             self.nodes.remove(stem);
             Arc::make_mut(&mut self.project).nodes.remove(stem);
         }
-        Ok(trashed)
+        Ok(done)
     }
 }
 

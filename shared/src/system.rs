@@ -1,3 +1,8 @@
+#[cfg(unix)]
+use rustix::{
+    fs::{CWD, RenameFlags, renameat_with},
+    io::Errno,
+};
 #[cfg(windows)]
 use std::os::windows::{
     ffi::OsStrExt as _,
@@ -123,13 +128,148 @@ fn held(error: &io::Error, tries: &mut u32) -> bool {
     held
 }
 
-pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+fn patiently<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut tries = 0;
     loop {
-        match fs::rename(from, to) {
+        match act() {
             Err(error) if held(&error, &mut tries) => {}
             done => return done,
         }
+    }
+}
+
+pub fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(from, to))
+}
+
+pub fn remove(file: &Path) -> io::Result<()> {
+    patiently(|| fs::remove_file(file))
+}
+
+#[cfg(unix)]
+pub fn put(from: &Path, to: &Path) -> io::Result<()> {
+    if done(renameat_with(CWD, from, CWD, to, RenameFlags::NOREPLACE))? {
+        return Ok(());
+    }
+    if fs::symlink_metadata(from)?.is_dir() {
+        fs::create_dir(to)?;
+        return fs::rename(from, to).inspect_err(|_| _ = fs::remove_dir(to));
+    }
+    let claim = File::create_new(to)?;
+    fs::rename(from, to).inspect_err(|_| {
+        use std::os::unix::fs::MetadataExt as _;
+        if let (Ok(own), Ok(now)) = (claim.metadata(), fs::symlink_metadata(to))
+            && now.len() == 0
+            && own.ino() == now.ino()
+            && own.dev() == now.dev()
+        {
+            let _ = fs::remove_file(to);
+        }
+    })
+}
+
+#[cfg(windows)]
+pub fn put(from: &Path, to: &Path) -> io::Result<()> {
+    use windows_sys::Win32::Storage::FileSystem::MoveFileExW;
+    let (from, to) = (lasting(from)?, long(to)?);
+    patiently(|| ended(unsafe { MoveFileExW(from.as_ptr(), to.as_ptr(), 0) }))
+}
+
+#[cfg(windows)]
+fn ended(well: i32) -> io::Result<()> {
+    if well == 0 {
+        return Err(io::Error::last_os_error());
+    }
+    Ok(())
+}
+
+#[cfg(windows)]
+fn long(path: &Path) -> io::Result<Vec<u16>> {
+    use std::path::{Component, Prefix};
+    let path = std::path::absolute(path)?;
+    let (start, skip) = match path.components().next() {
+        Some(Component::Prefix(start)) => match start.kind() {
+            Prefix::Disk(_) => (r"\\?\", 0),
+            Prefix::UNC(..) => (r"\\?\UNC\", 2),
+            _ => ("", 0),
+        },
+        _ => ("", 0),
+    };
+    let path = path.as_os_str().encode_wide().skip(skip);
+    let path: Vec<_> = start.encode_utf16().chain(path).collect();
+    if path.contains(&0) {
+        return Err(io::ErrorKind::InvalidInput.into());
+    }
+    Ok(path.into_iter().chain([0]).collect())
+}
+
+#[cfg(windows)]
+fn lasting(path: &Path) -> io::Result<Vec<u16>> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        FILE_ATTRIBUTE_TEMPORARY, GetFileAttributesW, INVALID_FILE_ATTRIBUTES, SetFileAttributesW,
+    };
+    let path = long(path)?;
+    unsafe {
+        let own = GetFileAttributesW(path.as_ptr());
+        if own != INVALID_FILE_ATTRIBUTES && own & FILE_ATTRIBUTE_TEMPORARY != 0 {
+            SetFileAttributesW(path.as_ptr(), own & !FILE_ATTRIBUTE_TEMPORARY);
+        }
+    }
+    Ok(path)
+}
+
+#[cfg(unix)]
+fn done(renamed: Result<(), Errno>) -> io::Result<bool> {
+    match renamed {
+        Err(Errno::INVAL | Errno::NOSYS | Errno::NOTSUP) => Ok(false),
+        renamed => Ok(renamed.map(|()| true)?),
+    }
+}
+
+#[cfg(unix)]
+pub fn exchange(made: &Path, goal: &Path) -> io::Result<Option<PathBuf>> {
+    let swapped = done(renameat_with(CWD, made, CWD, goal, RenameFlags::EXCHANGE))?;
+    Ok(swapped.then(|| made.to_owned()))
+}
+
+#[cfg(windows)]
+pub fn exchange(made: &Path, goal: &Path) -> io::Result<Option<PathBuf>> {
+    use windows_sys::Win32::Storage::FileSystem::{
+        REPLACEFILE_IGNORE_ACL_ERRORS, REPLACEFILE_IGNORE_MERGE_ERRORS, ReplaceFileW,
+    };
+    const UNKNOWN: i32 = 1;
+    const UNSUPPORTED: i32 = 50;
+    const HALF: i32 = 1177;
+    let (new, there) = (lasting(made)?, long(goal)?);
+    if fs::symlink_metadata(goal)?.is_symlink() {
+        return Ok(None);
+    }
+    let flags = REPLACEFILE_IGNORE_ACL_ERRORS | REPLACEFILE_IGNORE_MERGE_ERRORS;
+    let folder = tempfile::Builder::new()
+        .prefix(".gemma-")
+        .tempdir_in(goal.parent().unwrap_or(goal))?;
+    let old = folder.path().join("original");
+    let (back, none) = (long(&old)?, std::ptr::null());
+    let folder = folder.keep();
+    let swap = || unsafe {
+        let (there, new, back) = (there.as_ptr(), new.as_ptr(), back.as_ptr());
+        ended(ReplaceFileW(there, new, back, flags, none, none))
+    };
+    let Err(error) = patiently(swap) else {
+        return Ok(Some(old));
+    };
+    if error.raw_os_error() == Some(HALF) {
+        let _ = put(&old, goal);
+    }
+    if fs::remove_dir(folder).is_err() {
+        let (goal, old) = (goal.display(), old.display());
+        return Err(io::Error::other(format!(
+            "Could not replace {goal}: {error}. Check {old}."
+        )));
+    }
+    match error.raw_os_error() {
+        Some(UNKNOWN | UNSUPPORTED) => Ok(None),
+        _ => Err(error),
     }
 }
 
@@ -237,7 +377,8 @@ pub fn room(folder: &Path) -> Option<u64> {
         use windows_sys::Win32::Storage::FileSystem::GetDiskFreeSpaceExW;
         let mut room = 0;
         let none = std::ptr::null_mut();
-        let done = GetDiskFreeSpaceExW(wide(folder).as_ptr(), &raw mut room, none, none);
+        let folder = long(folder).ok()?;
+        let done = GetDiskFreeSpaceExW(folder.as_ptr(), &raw mut room, none, none);
         (done != 0).then_some(room)
     }
 }
@@ -249,21 +390,31 @@ pub fn wide(text: impl AsRef<std::ffi::OsStr>) -> Vec<u16> {
 
 pub fn write_down(folder: &Path) -> io::Result<()> {
     #[cfg(target_os = "linux")]
-    {
-        let folder = File::open(folder)?;
-        if unsafe { libc::syncfs(folder.as_raw_fd()) } != 0 {
-            return Err(io::Error::last_os_error());
-        }
-    }
+    sync_volume(&File::open(folder)?)?;
     #[cfg(not(target_os = "linux"))]
-    for entry in fs::read_dir(folder)? {
-        let entry = entry?;
-        let (path, kind) = (entry.path(), entry.file_type()?);
-        if kind.is_dir() {
-            write_down(&path)?;
-        } else if kind.is_file() {
-            File::options().append(true).open(path)?.sync_all()?;
-        }
+    settle(folder)?;
+    Ok(())
+}
+
+#[cfg(target_os = "linux")]
+pub(crate) fn sync_volume(file: &File) -> io::Result<()> {
+    if unsafe { libc::syncfs(file.as_raw_fd()) } != 0 {
+        return Err(io::Error::last_os_error());
     }
     Ok(())
+}
+
+pub fn settle(made: &Path) -> io::Result<()> {
+    let kind = fs::symlink_metadata(made)?.file_type();
+    if kind.is_dir() {
+        return fs::read_dir(made)?.try_for_each(|entry| settle(&entry?.path()));
+    }
+    if !kind.is_file() {
+        return Ok(());
+    }
+    File::options()
+        .read(true)
+        .write(cfg!(windows))
+        .open(made)?
+        .sync_all()
 }

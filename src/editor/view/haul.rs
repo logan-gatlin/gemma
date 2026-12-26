@@ -3,7 +3,7 @@ use crate::editor::{
     catalog::{Library, NodeKind},
     clipboard::Aim,
     controls::Target,
-    disk::{PATIENCE, each},
+    disk::{PATIENCE, apart, each},
     document::Refusal,
     projects::USUAL,
     surface::Press,
@@ -11,58 +11,53 @@ use crate::editor::{
     workspace::{MISSING, NO_PROJECT, Workspace, visit_presses},
 };
 use gemma::words;
-use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent};
+use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent, Task};
 use serde_json::json;
 use std::path::{Path, PathBuf};
 use url::Url;
 
 const ABREAST: usize = 4;
+const SILENT: &str = "The folder does not answer.";
 const CUT_SHORT: &str = "Not all files arrived. Drop fewer at once, or their folder.";
 
-#[derive(Default)]
 pub(in crate::editor) struct Haul {
     paths: Vec<PathBuf>,
-    files: Vec<Item>,
-    project: Option<PathBuf>,
-    missing: bool,
+    found: Result<Found, Task<()>>,
     card: Option<String>,
+}
+
+#[derive(Default)]
+pub(in crate::editor) struct Found {
+    files: Vec<Item>,
+    loss: Option<&'static str>,
 }
 
 struct Item {
     path: PathBuf,
     folder: bool,
+    project: Option<PathBuf>,
 }
 
-impl Haul {
+impl Found {
     fn of(paths: Vec<PathBuf>) -> Self {
-        let look = |path: &Path| path.metadata().map(|found| found.is_dir()).ok();
-        let seen = each(paths.clone(), PATIENCE, look, || true);
-        let known = paths.iter().cloned().zip(seen);
-        let files: Vec<_> = known.map(|(path, seen)| Some((path, seen??))).collect();
-        let missing = files.iter().any(Option::is_none);
-        let files = files.into_iter().flatten();
-        let files: Vec<_> = files.map(|(path, folder)| Item { path, folder }).collect();
-        Self {
-            paths,
-            project: files.iter().find_map(Item::project),
-            files,
-            missing,
-            card: None,
-        }
+        let count = paths.len();
+        let answers = each(paths, PATIENCE, Item::of, || true);
+        let silent = answers.iter().any(Option::is_none);
+        let files: Vec<_> = answers.into_iter().flatten().flatten().collect();
+        let loss = (files.len() < count).then_some(match (files.is_empty(), silent) {
+            (true, true) => SILENT,
+            (true, false) => MISSING,
+            (false, _) => CUT_SHORT,
+        });
+        Self { files, loss }
     }
 
-    pub fn written(text: &str) -> Option<Self> {
-        let haul = Self::of(listed(text)?);
-        (!haul.files.is_empty()).then_some(haul)
+    pub async fn look(paths: Vec<PathBuf>) -> Self {
+        apart(|| Self::of(paths)).await.unwrap_or_default()
     }
 
-    fn loss(&self) -> Option<&'static str> {
-        let text = if self.files.is_empty() {
-            MISSING
-        } else {
-            CUT_SHORT
-        };
-        self.missing.then_some(text)
+    fn project(&self) -> Option<&PathBuf> {
+        self.files.iter().find_map(|file| file.project.as_ref())
     }
 }
 
@@ -91,7 +86,7 @@ fn wishes(presses: &[Press]) -> Option<String> {
     words::list(names, 3)
 }
 
-fn listed(text: &str) -> Option<Vec<PathBuf>> {
+pub(in crate::editor) fn listed(text: &str) -> Option<Vec<PathBuf>> {
     let lines = text.lines().map(str::trim).filter(|line| !line.is_empty());
     let paths = lines.map(|line| match line.strip_prefix("file:") {
         Some(_) => Url::parse(line).ok()?.to_file_path().ok(),
@@ -102,13 +97,19 @@ fn listed(text: &str) -> Option<Vec<PathBuf>> {
 }
 
 impl Item {
-    fn project(&self) -> Option<PathBuf> {
-        if self.folder {
-            let within = self.path.join(USUAL);
-            return within.is_file().then_some(within);
-        }
-        let ending = self.path.extension()?;
-        (ending == "json").then(|| self.path.clone())
+    fn of(path: &Path) -> Option<Self> {
+        let folder = path.metadata().ok()?.is_dir();
+        let project = if folder {
+            Some(path.join(USUAL)).filter(|within| within.is_file())
+        } else {
+            let ending = path.extension().is_some_and(|ending| ending == "json");
+            ending.then(|| path.to_owned())
+        };
+        Some(Self {
+            path: path.to_owned(),
+            folder,
+            project,
+        })
     }
 
     fn key(&self, kind: &NodeKind) -> Option<(usize, String)> {
@@ -161,7 +162,7 @@ impl Editor {
                 if ways::lead(cx) {
                     return this.let_haul_go(cx);
                 }
-                this.keep_haul(dropped.0.to_vec());
+                this.keep_haul(dropped.0.to_vec(), cx);
                 this.drop_haul(window, cx);
             }))
             .on_file_drop_exit(cx.listener(|this, _: &FileDropEvent, _, cx| {
@@ -176,13 +177,27 @@ impl Editor {
         }
     }
 
-    fn keep_haul(&mut self, paths: Vec<PathBuf>) -> bool {
+    fn keep_haul(&mut self, paths: Vec<PathBuf>, cx: &mut Context<Self>) {
         let known = self.haul.as_ref();
-        let anew = known.is_none_or(|haul| haul.paths != paths);
-        if anew {
-            self.haul = Some(Haul::of(paths));
+        if known.is_some_and(|haul| haul.paths == paths) {
+            return;
         }
-        anew
+        let found = Found::look(paths.clone());
+        let looks = cx.spawn(async move |this, cx| {
+            let found = found.await;
+            let _ = this.update(cx, |this, cx| {
+                if let Some(haul) = &mut this.haul {
+                    haul.found = Ok(found);
+                }
+                this.aim_haul(cx);
+                cx.notify();
+            });
+        });
+        self.haul = Some(Haul {
+            paths,
+            found: Err(looks),
+            card: None,
+        });
     }
 
     pub(super) fn hauls_to(&self, id: &str) -> bool {
@@ -199,24 +214,29 @@ impl Editor {
     }
 
     pub(in crate::editor) fn brings_project(&self) -> bool {
-        let haul = self.haul.as_ref();
-        self.at_home() && haul.is_some_and(|haul| haul.project.is_some())
+        let found = self.haul.as_ref().and_then(|haul| haul.found.as_ref().ok());
+        self.at_home() && found.is_some_and(|found| found.project().is_some())
     }
 
     fn haul_over(&mut self, paths: Vec<PathBuf>, at: Pos, cx: &mut Context<Self>) {
         if self.at_home() {
-            if self.keep_haul(paths) {
-                cx.notify();
-            }
-            return;
+            return self.keep_haul(paths, cx);
         }
         if !self.takes_files(cx) {
             return;
         }
-        self.keep_haul(paths);
+        self.keep_haul(paths, cx);
         self.pointer = at;
-        let found = self.slot_at(at);
-        let (card, refusal) = match found {
+        self.aim_haul(cx);
+    }
+
+    fn aim_haul(&mut self, cx: &mut Context<Self>) {
+        let found = self.haul.as_ref().map(|haul| haul.found.as_ref());
+        let Some(Ok(found)) = found.filter(|_| self.takes_files(cx)) else {
+            return;
+        };
+        let at = self.pointer;
+        let (card, refusal) = match self.slot_at(found, at) {
             Ok(target) => (target.map(|target| target.node), None),
             Err(refusal) => (None, Some(refusal)),
         };
@@ -232,24 +252,21 @@ impl Editor {
         }
     }
 
-    fn slot_at(&self, at: Pos) -> Result<Option<Target>, Refusal> {
-        let Some(haul) = &self.haul else {
-            return Ok(None);
-        };
-        if haul.files.is_empty() {
-            return Err(MISSING.into());
+    fn slot_at(&self, found: &Found, at: Pos) -> Result<Option<Target>, Refusal> {
+        if found.files.is_empty() {
+            return Err(found.loss.unwrap_or(MISSING).into());
         }
         let card = self.node_under(at);
         match card.filter(|id| !self.is_end(id)) {
-            Some(id) => self.slot(id, &haul.files).map(Some),
+            Some(id) => self.slot(id, &found.files).map(Some),
             None if self.panel_up() => Ok(None),
             None => {
                 let library = &self.worker.library;
-                let mut files = haul.files.iter();
+                let mut files = found.files.iter();
                 if files.any(|file| file.taker(library).is_some()) {
                     return Ok(None);
                 }
-                Err(unwanted(&haul.files).unwrap_or_default().into())
+                Err(unwanted(&found.files).unwrap_or_default().into())
             }
         }
     }
@@ -294,46 +311,70 @@ impl Editor {
 
     fn drop_haul(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let at = window.mouse_position();
-        let found = self.slot_at(at);
-        let Some(mut haul) = self.haul.take() else {
+        let Some(haul) = self.haul.take() else {
             return;
         };
         cx.notify();
+        if let Ok(found) = haul.found {
+            return self.land_haul(found, at, window, cx);
+        }
+        let found = Found::look(haul.paths);
+        cx.spawn_in(window, async move |this, cx| {
+            let found = found.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                this.land_haul(found, at, window, cx);
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn land_haul(
+        &mut self,
+        mut found: Found,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if self.hidden {
+            return;
+        }
         if self.at_home() {
-            match haul.project {
-                Some(path) => cx.emit(TabEvent::Goes(path)),
-                None => self.refuse_at(at, NO_PROJECT),
+            match found.project() {
+                Some(path) => cx.emit(TabEvent::Goes(path.clone())),
+                None => self.refuse_at(at, found.loss.unwrap_or(NO_PROJECT)),
             }
             return;
         }
         if !self.takes_files(cx) {
             return;
         }
+        let slot = self.slot_at(&found, at);
         self.drop_all();
         self.act_at(at);
         self.begin_step();
         self.focus.focus(window, cx);
-        match found {
+        match slot {
             Err(refusal) => self.refuse(refusal),
-            Ok(Some(target)) => self.set_path(target, haul.files.remove(0).path, cx),
+            Ok(Some(target)) => self.set_path(target, found.files.remove(0).path, cx),
             Ok(None) if self.panel_up() => {}
-            Ok(None) => self.add_files(haul, Some(at), window.viewport_size()),
+            Ok(None) => self.add_files(&found, Some(at), window.viewport_size()),
         }
     }
 
     pub(in crate::editor) fn add_files(
         &mut self,
-        haul: Haul,
+        found: &Found,
         aim: Option<Pos>,
         view: gpui::Size<Pixels>,
     ) {
         let library = &self.worker.library;
         let mut nodes = serde_json::Map::new();
         let mut left = vec![];
-        let wide = (haul.files.len() as f32).sqrt().ceil() as usize;
+        let wide = (found.files.len() as f32).sqrt().ceil() as usize;
         let wide = wide.max(ABREAST);
         let (mut at, mut foot) = (Pos::default(), px(0.));
-        for file in &haul.files {
+        for file in &found.files {
             let Some((id, kind, key)) = file.taker(library) else {
                 left.push(file);
                 continue;
@@ -353,7 +394,7 @@ impl Editor {
             at.x += room.size.width + px(GRID);
             foot = foot.max(at.y + room.size.height + px(GRID));
         }
-        let refusal = unwanted(left).or_else(|| haul.loss().map(str::to_owned));
+        let refusal = unwanted(left).or_else(|| found.loss.map(str::to_owned));
         if !nodes.is_empty() {
             let name = if nodes.len() == 1 {
                 "add file"

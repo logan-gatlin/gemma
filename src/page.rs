@@ -585,7 +585,7 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
         }
     };
     files.sort_by_key(last);
-    let mut drafts = vec![];
+    let (mut drafts, mut said) = (vec![], vec![]);
     for file in files {
         let path = file.path();
         let whole = path.file_stem().and_then(|stem| stem.to_str());
@@ -603,7 +603,7 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
         drafts.push((draft.into_temp_path(), out.join(to)));
     }
     for (draft, to) in drafts {
-        keeping::put(&draft, &to, Taken::Replace)?;
+        said.extend(keeping::put(draft, &to, &Taken::Replace)?.1);
     }
     let stays = |(name, _): &(&String, &Put)| !fresh.contains(*name);
     let kept = before.iter().filter(stays).map(|(_, put)| put);
@@ -620,7 +620,8 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
     let engine = after.values().next().map(|put| &put.engine);
     let strange = before.iter().filter(stays);
     let strange = strange.filter(|(_, put)| Some(&put.engine) != engine);
-    Ok(strange.map(|(name, _)| name.clone()).collect())
+    said.extend(strange.map(|(name, _)| outdated(name)));
+    Ok(said)
 }
 
 pub fn lines<'a>(names: impl IntoIterator<Item = &'a str>) -> String {
@@ -713,7 +714,7 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
     }
     let folder = tempfile::tempdir()?;
     let (_, scenes) = make(subjects, folder.path(), &Interrupt::default())?;
-    let strange = place(folder.path(), None, out)?;
+    let said = place(folder.path(), None, out)?;
     let mut files = fs::read_dir(folder.path().join(READY))?.collect::<Result<Vec<_>, _>>()?;
     files.sort_by_key(fs::DirEntry::file_name);
     for file in files {
@@ -725,14 +726,14 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
             println!("{}: {note}", scene.name);
         }
     }
-    for name in strange {
-        println!("{}", old(&name));
+    for said in said {
+        println!("{said}");
     }
     print!("\n{}", lines(names.iter().map(|name| &**name)));
     Ok(())
 }
 
-pub fn old(name: &str) -> String {
+fn outdated(name: &str) -> String {
     format!("{name} was exported by another version of Gemma. Export it again.")
 }
 

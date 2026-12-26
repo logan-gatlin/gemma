@@ -7,7 +7,7 @@ use gemma::{
     CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
     sound::FILM,
 };
-use gemma_shared::Real as _;
+use gemma_shared::{Real as _, Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
 use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
@@ -88,11 +88,17 @@ impl Done {
         if self.sound {
             said.insert_str(said.len() - 1, ", with sound");
         }
-        for warning in self.warnings.iter().take(TOLD) {
+        let shown = TOLD
+            + self
+                .warnings
+                .iter()
+                .take_while(|t| t.card.is_none())
+                .count();
+        for warning in self.warnings.iter().take(shown) {
             said += "\n";
             said += &warning.text;
         }
-        if let more @ 1.. = self.warnings.len().saturating_sub(TOLD) {
+        if let more @ 1.. = self.warnings.len().saturating_sub(shown) {
             said += &format!("\nAnd {more} more.");
         }
         said
@@ -296,17 +302,23 @@ impl Export {
         }
         folder(&self.file)?;
         self.graph = self.needed(project, engine, film)?;
-        let made = self.make(engine, stop, film, tell);
-        let (file, sound, warned) = made.map_err(|error| self.blame(engine, error))?;
+        let mut beside = vec![];
+        let made = self.make(engine, stop, film, tell, &mut beside);
+        let (file, sound, warned) = made.map_err(|error| {
+            let error = self.blame(engine, error);
+            beside.iter().fold(error, |error, said| with(error, said))
+        })?;
         let warnings = warned.iter().filter_map(|(id, said)| {
             let mut warning = self.said_by(engine, id, said)?;
             close(&mut warning.text);
             Some(warning)
         });
+        let beside = beside.into_iter();
+        let beside = beside.map(|text| Trouble { card: None, text });
         Ok(Done {
             file,
             sound,
-            warnings: warnings.collect(),
+            warnings: beside.chain(warnings).collect(),
         })
     }
 
@@ -366,6 +378,7 @@ impl Export {
         stop: &Interrupt,
         film: bool,
         tell: Option<Tell>,
+        beside: &mut Vec<String>,
     ) -> Result<Shot, Failure> {
         let mut plan = engine.compile_loosely(&self.graph)?;
         plan.export_only(&self.from, film, &self.shown)?;
@@ -381,7 +394,7 @@ impl Export {
             Ok::<_, Failure>(Recorder::new(film, stop, reel, start)?)
         };
         let (mut recorder, mut done) = (film.then(recorder).transpose()?, 0);
-        let error = match self.shoot(&mut plan, recorder.as_mut(), tell, &mut done) {
+        let error = match self.shoot(&mut plan, recorder.as_mut(), tell, (&mut done, beside)) {
             Ok(made) => return Ok(made),
             Err(error) => error,
         };
@@ -405,10 +418,14 @@ impl Export {
         plan: &mut CompiledGraph<'_>,
         mut recorder: Option<&mut Recorder>,
         tell: Option<Tell>,
-        done: &mut u32,
+        (done, beside): (&mut u32, &mut Vec<String>),
     ) -> Result<Shot, Failure> {
         let mut told = -1.;
-        for frame in self.frames.clone() {
+        let batch = recorder.is_none()
+            && self.frames.len() > 1
+            && matches!(self.taken, Taken::Replace | Taken::Refuse);
+        let mut pictures = batch.then(Sequence::default);
+        let frames = self.frames.clone().try_for_each(|frame| {
             let share = (*done as f32 / self.frames.len() as f32 * STEPS).floor() / STEPS;
             if share > told {
                 if let Some(tell) = tell {
@@ -416,9 +433,18 @@ impl Export {
                 }
                 told = share;
             }
-            self.take(plan, recorder.as_deref_mut(), frame)?;
+            beside.extend(self.take(plan, recorder.as_deref_mut(), frame, pictures.as_mut())?);
             *done += 1;
+            Ok::<_, Failure>(())
+        });
+        if let Some(pictures) = pictures {
+            *done = 0;
+            for (file, saved) in pictures.finish()? {
+                beside.extend(saved.map_err(|e| refused(&file, e.into()))?);
+                *done += 1;
+            }
         }
+        frames?;
         let Some(recorder) = recorder else {
             return Ok((self.file.clone(), false, plan.warned()));
         };
@@ -427,8 +453,9 @@ impl Export {
         }
         recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
         let warned = plan.warned();
-        let made = recorder.develop(&self.file, self.taken.clone());
-        let (file, sound) = made.map_err(|error| refused(&self.file, error))?;
+        let made = recorder.develop(&self.file, &self.taken);
+        let (file, sound, said) = made.map_err(|error| refused(&self.file, error))?;
+        beside.extend(said);
         Ok((file, sound, warned))
     }
 
@@ -437,7 +464,8 @@ impl Export {
         plan: &mut CompiledGraph<'_>,
         recorder: Option<&mut Recorder>,
         frame: u32,
-    ) -> Result<(), Failure> {
+        pictures: Option<&mut Sequence>,
+    ) -> Result<Option<String>, Failure> {
         let Endpoint { node, port } = &self.from;
         let at = f64::from(frame) / f64::from(self.fps);
         let values = plan.run_at(self.time(frame));
@@ -449,7 +477,7 @@ impl Export {
             };
             let taken = taken.map(|taken| if plain(&taken) { filmed(taken) } else { taken });
             recorder.record(&plan.sound())?;
-            return recorder.expose(taken, at);
+            return recorder.expose(taken, at).map(|()| None);
         }
         let given = values.get(node).and_then(|given| given.get(port));
         let size = given.map(|given| &given["texture"]);
@@ -471,7 +499,7 @@ impl Export {
             None => None,
         };
         let taken = taken.ok_or_else(|| format!("There is no picture at {at:.2} s."))?;
-        self.still(taken, frame)
+        self.still(taken, frame, pictures)
     }
 
     fn time(&self, frame: u32) -> Duration {
@@ -483,7 +511,12 @@ impl Export {
         file.replace("%04d", &format!("{frame:04}")).into()
     }
 
-    fn still(&self, mut picture: Picture, frame: u32) -> Result<(), Failure> {
+    fn still(
+        &self,
+        mut picture: Picture,
+        frame: u32,
+        pictures: Option<&mut Sequence>,
+    ) -> Result<Option<String>, Failure> {
         if let Some((width, height)) = self.size {
             saving::check(width, height)?;
             let paper = RgbaImage::from_raw(picture.width, picture.height, picture.pixels);
@@ -496,8 +529,19 @@ impl Export {
             };
         }
         let file = self.shot(frame);
-        let made = saving::develop(&picture, &file, self.taken.clone());
-        made.map(drop).map_err(|error| refused(&file, error.into()))
+        if let Some(pictures) = pictures {
+            let paper = saving::print(&picture, "png".as_ref())?;
+            let draft = editor::blank(folder(&file)?)?;
+            let approved = match self.taken {
+                Taken::Replace => Stamp::entry(&file).ok(),
+                _ => None,
+            };
+            pictures.stage(draft, &paper, file, approved)?;
+            return Ok(None);
+        }
+        let made = saving::develop(&picture, &file, &self.taken);
+        let made = made.map_err(|error| refused(&file, error.into()));
+        made.map(|(_, said)| said)
     }
 }
 

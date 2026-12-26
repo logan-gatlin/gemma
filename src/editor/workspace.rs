@@ -17,7 +17,7 @@ use gemma::{
     Endpoint, Form, Graph, LEAVING, Node, NodeGroup, Sheet, Spot, Values, View, project,
     words::misread,
 };
-use gemma_shared::{Real as _, Stamp, system};
+use gemma_shared::{Real as _, Stamp, publish};
 use gpui::{Bounds, Context, Pixels, Size};
 use serde_json::Value;
 use std::{
@@ -891,13 +891,14 @@ fn no_folder(folder: &Path) -> io::Error {
 pub(super) struct Revision {
     serial: u64,
     contents: Contents,
+    stamp: Option<Stamp>,
 }
 
 impl Revision {
     pub fn scene(text: String) -> Self {
         Self {
-            serial: 0,
             contents: Ok(Some(text.into())),
+            ..Self::first()
         }
     }
 
@@ -905,7 +906,20 @@ impl Revision {
         Self {
             serial: 0,
             contents: Ok(None),
+            stamp: None,
         }
+    }
+
+    fn read(path: &Path) -> io::Result<Self> {
+        let stamp = match Stamp::entry(path) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            stamp => Some(stamp?),
+        };
+        Ok(Self {
+            stamp,
+            contents: read(path)?,
+            serial: 0,
+        })
     }
 
     pub fn removed(&self) -> bool {
@@ -935,6 +949,7 @@ pub(super) struct Created {
     pub revision: Revision,
     pub moves: Option<(PathBuf, PathBuf)>,
     pub copied: bool,
+    pub beside: Option<String>,
 }
 
 pub(super) enum Event {
@@ -942,6 +957,7 @@ pub(super) enum Event {
     Installed(Result<bool, String>),
     Changed(Revision),
     Saved(u64, Result<Option<Arc<str>>, String>),
+    Beside(String),
 }
 
 struct Pending {
@@ -985,13 +1001,13 @@ pub(super) struct Store {
 
 impl Store {
     pub fn start(path: PathBuf, notify: impl Fn(Event) + Send + 'static) -> (Self, Revision) {
-        let initial = Revision {
-            serial: 0,
-            contents: read(&path).unwrap_or_else(|e| match e.kind() {
+        let initial = Revision::read(&path).unwrap_or_else(|e| Revision {
+            contents: match e.kind() {
                 io::ErrorKind::NotFound => Ok(None),
                 _ => Err(e.to_string()),
-            }),
-        };
+            },
+            ..Revision::first()
+        });
         let disk = initial.clone();
         let store = Self::spawn(move |inbox, shared| watch(&path, disk, inbox, shared, &notify));
         (store, initial)
@@ -1088,7 +1104,7 @@ fn watch(
     notify: &impl Fn(Event),
 ) {
     let mut project = named_project(&disk.contents);
-    let mut previous = disk.contents.clone();
+    let mut previous = disk.clone();
     let mut seen = Seen::default();
     loop {
         let closing = !matches!(
@@ -1100,21 +1116,21 @@ fn watch(
         }
         let look = seen.refresh(|used| {
             used.insert(path.to_owned());
-            read(path)
+            Revision::read(path)
         });
         let (current, trouble) = match look {
             None => (previous.clone(), None),
             Some(Ok(contents)) => (contents, None),
             Some(Err(error)) => {
                 seen.forget();
-                (disk.contents.clone(), Some(error))
+                (disk.clone(), Some(error))
             }
         };
-        if current != disk.contents {
-            if current == previous {
+        if current.contents != disk.contents {
+            if current.contents == previous.contents {
                 disk = Revision {
                     serial: disk.serial + 1,
-                    contents: current.clone(),
+                    ..current.clone()
                 };
                 project = named_project(&disk.contents);
                 notify(Event::Changed(disk.clone()));
@@ -1131,9 +1147,9 @@ fn watch(
                 let change = pending.change;
                 let result = match trouble {
                     Some(error) => Err(error),
-                    None => save(path, &mut disk.contents, &pending.workspace, shared),
+                    None => save(path, &mut disk, &pending.workspace, shared, notify),
                 };
-                previous = disk.contents.clone();
+                previous = disk.clone();
                 let keep = |pending| {
                     shared.pending.lock().unwrap().get_or_insert(pending);
                 };
@@ -1170,11 +1186,13 @@ pub(super) fn readable(said: Result<(), String>) -> io::Result<()> {
 
 fn save(
     path: &Path,
-    known: &mut Contents,
+    disk: &mut Revision,
     workspace: &Workspace,
     shared: &Shared,
+    notify: &impl Fn(Event),
 ) -> io::Result<bool> {
     let json = workspace.text();
+    let known = &disk.contents;
     if matches!(known, Ok(Some(text)) if text.as_ref() == json) {
         return Ok(true);
     }
@@ -1183,29 +1201,33 @@ fn save(
         Ok(text) => text.is_none(),
         Err(e) => return Err(io::Error::other(e.clone())),
     };
-    if !new && let Err(e) = rights(path) {
-        return match e.kind() {
-            io::ErrorKind::NotFound => Ok(false),
-            _ => Err(e),
-        };
-    }
     let mut file = blank(path.parent().unwrap())?;
     file.as_file_mut().write_all(json.as_bytes())?;
-    file.as_file().sync_all()?;
     let _turn = shared.replacing.lock().unwrap();
-    if read(path)? != *known || shared.is_left() {
+    let current = Revision::read(path)?;
+    if current.contents != *known || shared.is_left() {
         return Ok(false);
     }
-    if new {
-        file.persist_noclobber(path)?;
+    let approved = if new {
+        None
     } else {
-        file.as_file().set_permissions(rights(path)?)?;
-        if shared.is_left() {
-            return Ok(false);
+        let original = disk.stamp.as_ref().zip(current.stamp.as_ref());
+        if !original.is_some_and(|(old, now)| old.same_file(now)) || path.is_symlink() {
+            return Err(io::Error::other(
+                "The project file was replaced. Save under another name.",
+            ));
         }
-        system::persist(file, path)?;
-    }
-    *known = Ok(Some(json.into()));
+        file.as_file().set_permissions(rights(path)?)?;
+        current.stamp
+    };
+    let stamp = Stamp::entry(file.path())?;
+    let said = match publish(file.into_temp_path(), path, approved.as_ref()) {
+        Err(e) if !new && e.error.kind() == io::ErrorKind::AlreadyExists => return Ok(false),
+        done => done?,
+    };
+    said.map(Event::Beside).into_iter().for_each(notify);
+    disk.stamp = Some(stamp);
+    disk.contents = Ok(Some(json.into()));
     Ok(true)
 }
 
@@ -1238,12 +1260,15 @@ fn rename(
     present.leave();
     drop(turn);
     let folders = folder(from).zip(folder(&path));
+    let stamp = Stamp::entry(&path).ok();
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),
         copied: false,
+        beside: None,
         path,
         revision: Revision {
             contents: Ok(held),
+            stamp,
             ..Revision::first()
         },
     })
@@ -1257,10 +1282,6 @@ fn create(
     loaded: bool,
     present: &Shared,
 ) -> Result<Created, Failure> {
-    let revision = |json: String| Revision {
-        contents: Ok(Some(json.into())),
-        ..Revision::first()
-    };
     if let Some(root) = &workspace.project
         && home::portable(root)
         && let Some((place, file)) = home::claimed(chosen)?
@@ -1280,10 +1301,14 @@ fn create(
         present.settle();
         home::sweep(active);
         return Ok(Created {
+            revision: Revision {
+                stamp: Stamp::entry(&path).ok(),
+                ..Revision::scene(json)
+            },
             moves,
             copied: true,
+            beside: None,
             path,
-            revision: revision(json),
         });
     }
     let path = place(chosen)?;
@@ -1301,29 +1326,21 @@ fn create(
         readable(Workspace::parse(json.as_bytes()).map(drop))?;
         let mut file = blank(path.parent().unwrap())?;
         file.as_file_mut().write_all(json.as_bytes())?;
-        if let Some(rights) = old {
-            file.as_file().set_permissions(rights)?;
+        if let Some(rights) = &old {
+            file.as_file().set_permissions(rights.clone())?;
         }
-        file.as_file().sync_all()?;
         Ok(file)
     };
     let file = write()?;
+    let stamp = Stamp::entry(file.path())?;
     let turn = (path == active).then(|| present.replacing.lock().unwrap());
-    let replaces = replaces(&path, agreed)?;
-    if !replaces {
-        match fs::File::create_new(&path) {
-            Err(e) if e.kind() == io::ErrorKind::AlreadyExists => {
-                return Err(Failure::exists(path));
-            }
-            result => result?,
-        };
-    }
-    if let Err(error) = system::persist(file, &path) {
-        if !replaces {
-            let _ = fs::remove_file(&path);
+    let agreed = agreed.filter(|_| old.is_some());
+    let beside = match publish(file.into_temp_path(), &path, agreed) {
+        Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => {
+            return Err(Failure::exists(path));
         }
-        return Err(error.error.into());
-    }
+        done => done.map_err(io::Error::from)?,
+    };
     present.leave();
     drop(turn);
     present.settle();
@@ -1332,9 +1349,13 @@ fn create(
     }
     Ok(Created {
         path,
-        revision: revision(json),
+        revision: Revision {
+            stamp: Some(stamp),
+            ..Revision::scene(json)
+        },
         moves: None,
         copied: true,
+        beside,
     })
 }
 
@@ -1672,37 +1693,46 @@ mod tests {
         assert!(made.unwrap().success());
     }
 
-    #[cfg(unix)]
     #[test]
     fn a_save_looks_once_more_before_it_replaces_the_file() {
         type Meanwhile = fn(&Path, &Shared);
         let nothing: Meanwhile = |_, _| ();
+        let write: Meanwhile = |path, _| fs::write(path, with(50).text()).unwrap();
+        let replace: Meanwhile = |path, _| {
+            let twin = path.with_file_name("copy");
+            fs::copy(path, &twin).unwrap();
+            fs::rename(twin, path).unwrap();
+        };
         let leave: Meanwhile = |_, shared| shared.leave();
         let lock: Meanwhile = |path, _| protect(path, true);
-        let (old, other) = (with(1).text(), with(50).text());
-        for (meanwhile, text, result) in [
-            (nothing, &old, Ok(true)),
-            (nothing, &other, Ok(false)),
-            (leave, &old, Ok(false)),
-            (lock, &old, Err("The file is read-only.".to_owned())),
+        let old = with(1).text();
+        for (meanwhile, result) in [
+            (nothing, Ok(true)),
+            (write, Ok(false)),
+            (
+                replace,
+                Err("The project file was replaced. Save under another name.".to_owned()),
+            ),
+            (leave, Ok(false)),
+            (lock, Err("The file is read-only.".to_owned())),
         ] {
             let folder = tempfile::tempdir_in("target").unwrap();
             let path = folder.path().join("beat.json");
-            pipe(&path);
+            fs::write(&path, &old).unwrap();
             let shared = Shared::default();
+            let turn = shared.replacing.lock().unwrap();
             thread::scope(|threads| {
                 let save = threads.spawn(|| {
-                    let mut known = Ok(Some(old.as_str().into()));
-                    save(&path, &mut known, &with(2), &shared).map_err(|e| e.to_string())
+                    let mut known = Revision::read(&path).unwrap();
+                    save(&path, &mut known, &with(2), &shared, &drop).map_err(|e| e.to_string())
                 });
-                let mut file = fs::OpenOptions::new().write(true).open(&path).unwrap();
+                until(|| fs::read_dir(folder.path()).unwrap().count() == 2);
                 meanwhile(&path, &shared);
-                file.write_all(text.as_bytes()).unwrap();
-                drop(file);
+                drop(turn);
                 assert_eq!(save.join().unwrap(), result);
             });
-            let replaced = fs::metadata(&path).unwrap().is_file();
-            assert_eq!(replaced, result == Ok(true));
+            assert_eq!(hz(&path) == 2, result == Ok(true));
+            protect(&path, false);
         }
     }
 
@@ -1888,9 +1918,9 @@ mod tests {
             let start = Barrier::new(2);
             thread::scope(|threads| {
                 threads.spawn(|| {
-                    let mut known = Ok(Some(first.as_str().into()));
+                    let mut known = Revision::read(&path).unwrap();
                     start.wait();
-                    save(&path, &mut known, &with(2), &shared).unwrap();
+                    save(&path, &mut known, &with(2), &shared, &drop).unwrap();
                 });
                 start.wait();
                 (0..round % 40 * 200).for_each(|_| std::hint::spin_loop());

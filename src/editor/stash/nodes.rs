@@ -154,13 +154,12 @@ pub fn take(own: &Path, copy: &Path) -> io::Result<Option<Trashed>> {
     Ok(trashed.map(|trashed| trashed.for_heir(copy.to_owned())))
 }
 
-pub fn rename(path: &Path, old: &str, new: &str) -> Result<(), Refusal> {
+pub fn rename(path: &Path, old: &str, new: &str) -> Result<Option<String>, Refusal> {
     let new = title(new).map_err(Refusal::Other)?;
     let source = fs::read_to_string(path)?;
     let text = renamed(&source, old, &new)
         .ok_or_else(|| Refusal::Other("Its code makes the name. Change it there.".into()))?;
-    packages::write(path, Some(&source), Some(&text))?;
-    Ok(())
+    Ok(packages::write(path, Some(&source), Some(&text))?.beside)
 }
 
 fn renamed(source: &str, old: &str, new: &str) -> Option<String> {

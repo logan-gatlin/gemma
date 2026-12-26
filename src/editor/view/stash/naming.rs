@@ -4,7 +4,7 @@ use super::{
 };
 use crate::editor::disk::apart;
 use crate::editor::document::channel_name;
-use crate::editor::packages::module_path;
+use crate::editor::packages::{module_path, module_stands};
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
     nodes::{self, Own, Twins},
@@ -37,7 +37,7 @@ enum Goal {
 }
 
 enum Made {
-    Name,
+    Name(Option<String>),
     Folder(PathBuf),
     Saved(String, Box<Note>),
 }
@@ -180,7 +180,10 @@ impl Editor {
                 || project.workspaces.contains_key(name)
                 || project.dependencies.contains_key(name)
         };
-        let made = |name: &str| module_path(project, &owner, name).is_ok_and(|path| path.exists());
+        let made = |name: &str| {
+            let path = module_path(project, &owner, name);
+            path.is_ok_and(|path| module_stands(project, &path))
+        };
         let name = match want {
             Want::Package => free("my-tools", "", known),
             Want::Copy => {
@@ -514,12 +517,12 @@ impl Editor {
                 };
                 let new = name.clone();
                 let work = cx.background_spawn(async move {
-                    match thing {
+                    let said = match thing {
                         Thing::Node(_) => nodes::rename(&path, &old, &new)?,
-                        Thing::Saved(_) => _ = rename(&path, &new)?,
-                        Thing::Project(_) => {}
-                    }
-                    Ok(Made::Name)
+                        Thing::Saved(_) => rename(&path, &new).map(|_| None)?,
+                        Thing::Project(_) => None,
+                    };
+                    Ok(Made::Name(said))
                 });
                 (name, work)
             }
@@ -623,7 +626,10 @@ impl Editor {
         }
         let here = self.names_in(field);
         if here {
-            let done = result.as_ref().map(|_| Made::Name).map_err(Clone::clone);
+            let done = result
+                .as_ref()
+                .map(|_| Made::Name(None))
+                .map_err(Clone::clone);
             self.named(done, String::new(), true, None, window, cx);
         } else {
             self.look_again(cx);
@@ -648,7 +654,7 @@ impl Editor {
             }
         }
         match done {
-            Ok(Made::Name) => {}
+            Ok(Made::Name(said)) => said.into_iter().for_each(|said| self.warn(said.into())),
             Ok(Made::Folder(folder)) if here => self
                 .browser
                 .update(cx, |browser, cx| browser.made(folder, window, cx)),

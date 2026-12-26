@@ -386,7 +386,7 @@ pub struct Recording {
 }
 
 pub type Opened = Result<Arc<Recording>, String>;
-type Version = (PathBuf, Stamp);
+type Version = (PathBuf, Option<Stamp>);
 type Job = (Weak<Recording>, u32);
 
 struct Readers {
@@ -432,7 +432,8 @@ impl Recording {
     pub fn open(path: &Path) -> Opened {
         static OPEN: LazyLock<Mutex<HashMap<Version, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
-        let stamp = (path.to_owned(), Stamp::new(&readable(path)?));
+        readable(path)?;
+        let stamp = (path.to_owned(), Stamp::of(path));
         if let Some(known) = lock(&OPEN).get(&stamp).and_then(Weak::upgrade) {
             return Ok(known);
         }

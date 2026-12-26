@@ -1,6 +1,6 @@
 use crate::{
     editor::{self, blank, plain},
-    keeping::{Taken, around, aside, put, told},
+    keeping::{Taken, around, aside, carry, lend, put, told},
     naming::flaw,
 };
 use exr::{
@@ -30,6 +30,7 @@ use std::{
 };
 
 pub type Failure = Box<dyn Error>;
+pub type Developed = (PathBuf, bool, Option<String>);
 
 const LARGEST: u32 = 32768;
 const HEAVIEST: usize = (1 << 28) - 4;
@@ -60,11 +61,16 @@ pub fn folder(file: &Path) -> Result<&Path, Failure> {
     }
 }
 
-pub fn develop(picture: &Picture, path: &Path, taken: Taken) -> io::Result<PathBuf> {
+pub fn develop(
+    picture: &Picture,
+    path: &Path,
+    taken: &Taken,
+) -> io::Result<(PathBuf, Option<String>)> {
     let paper = print(picture, path.extension().unwrap_or_default())?;
     let mut file = blank(around(path))?;
     Wary(&mut file).write_all(&paper).map_err(plain)?;
-    put(&file.into_temp_path(), path, taken)
+    let done = put(file.into_temp_path(), path, taken);
+    done.map_err(|failure| plain(failure.error))
 }
 
 pub fn print(picture: &Picture, ending: &OsStr) -> io::Result<Vec<u8>> {
@@ -612,9 +618,10 @@ impl Recorder {
         self.wrap()
     }
 
-    pub fn develop(&mut self, file: &Path, taken: Taken) -> Result<(PathBuf, bool), Failure> {
+    pub fn develop(&mut self, file: &Path, taken: &Taken) -> Result<Developed, Failure> {
         self.finish()?;
-        Ok((put(&self.place, file, taken)?, !self.silent))
+        let (file, said) = lend(&self.place, |made| put(made, file, taken))?;
+        Ok((file, !self.silent, said))
     }
 
     pub fn close(&mut self) {
@@ -630,13 +637,15 @@ impl Recorder {
         let place = &self.place;
         let there = mend(&mut self.reel, "mp4", 0, &[]);
         let kept = there.and_then(|there| {
-            let put = || put(place, file, Taken::Next).or_else(|_| aside(place, file));
+            let near = || carry(place, file, || Ok(())).map(|(kept, ())| kept);
+            let put = || near().or_else(|_| aside(place, file));
             there.then(put).transpose()
         });
         let is = match kept {
-            Ok(kept) => {
+            Ok(Some(kept)) => told(&kept, file),
+            Ok(None) => {
                 let _ = fs::remove_file(place);
-                told(&kept?, file)
+                return None;
             }
             Err(_) => format!("still in {}.", place.display()),
         };
@@ -820,8 +829,8 @@ mod tests {
                 recorder.camera.as_mut().unwrap().0.child.kill().unwrap();
                 recorder.rescue(&file).unwrap();
             } else {
-                let made = recorder.develop(&file, Taken::Refuse).unwrap();
-                assert_eq!(made, (file.clone(), heard));
+                let made = recorder.develop(&file, &Taken::Refuse).unwrap();
+                assert_eq!(made, (file.clone(), heard, None));
                 assert_eq!(recorder.heard, 480_800);
             }
             let streams = seen(&file);

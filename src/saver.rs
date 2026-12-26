@@ -5,7 +5,7 @@ use crate::{
     saving::{Failure, FilmFormat, Paint, Recorder, Wave, filmed, folder, mend, print},
 };
 use gemma::{Interrupt, Picture, project::moved, sound::Sample};
-use gemma_shared::{Wary, calm, system, work};
+use gemma_shared::{Wary, calm, publish, system, work};
 use image::{
     GrayImage, Luma,
     imageops::{self, FilterType},
@@ -19,7 +19,7 @@ use std::{
     path::{Path, PathBuf},
     sync::{Arc, Condvar, Mutex, mpsc},
     thread,
-    time::{Duration, Instant},
+    time::{Duration, Instant, SystemTime},
 };
 
 const FPS: u32 = 60;
@@ -28,6 +28,7 @@ const APART: f64 = 0.25;
 const NEAR: f64 = 0.9;
 const PATIENCE: Duration = Duration::from_secs(10);
 const REST: Duration = Duration::from_secs(1);
+const ROUGH: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -82,9 +83,20 @@ struct Note {
     folder: PathBuf,
     whole: u64,
     end: Vec<u8>,
+    born: Option<SystemTime>,
 }
 
 impl Note {
+    fn identify(&self, made: &Path) -> io::Result<u64> {
+        let data = fs::symlink_metadata(made)?;
+        let born = data.created().ok().zip(self.born);
+        let apart = born.map(|(a, b)| a.duration_since(b).unwrap_or_else(|e| e.duration()));
+        if data.is_file() && apart.is_none_or(|apart| apart < ROUGH) {
+            return Ok(data.len());
+        }
+        Err(io::ErrorKind::InvalidData.into())
+    }
+
     fn made(&self, stage: &Path) -> PathBuf {
         let mut name = stage.file_name().unwrap_or_default().to_owned();
         name.push(".made");
@@ -142,7 +154,7 @@ impl Recording {
         };
         let fresh = Self::new(stage, paper, note);
         let noted = fresh.change(|_| {}).and_then(|()| fresh.paper.sync_all());
-        noted.inspect_err(|_| fresh.clear())?;
+        noted.inspect_err(|_| fresh.forget())?;
         Ok(fresh)
     }
 
@@ -160,15 +172,14 @@ impl Recording {
         let mut notes = serde_json::Deserializer::from_slice(&text).into_iter::<Note>();
         let note = notes.next().ok_or(io::ErrorKind::InvalidData)??;
         let made = note.made(stage);
-        let look = || fs::symlink_metadata(&made).ok();
-        if look().is_some_and(|made| !made.is_file()) {
-            return Err(io::ErrorKind::InvalidData.into());
-        }
-        let size = || look().map(|made| made.len());
-        let mut known = None;
-        while known != size() {
-            known = size();
+        let mut known = note.identify(&made)?;
+        loop {
             thread::sleep(REST);
+            let now = note.identify(&made)?;
+            if now == known {
+                break;
+            }
+            known = now;
         }
         Ok(Self::new(stage.to_owned(), paper, note))
     }
@@ -221,38 +232,43 @@ impl Recording {
         let goal = self.goal();
         let draft = folder(&goal).and_then(|folder| Ok(blank(folder)?));
         let draft = draft.map_err(|error| sentence(&*error, around(&goal)))?;
-        let begun = system::persist(draft, &self.made()).or_else(|failure| {
+        let (made, draft) = draft.into_parts();
+        let begun = publish(draft, &self.made(), None).or_else(|failure| {
             if failure.error.kind() != io::ErrorKind::CrossesDevices {
                 return Err(failure);
             }
             let _ = self.change(|state| state.note.folder = around(&state.note.goal).to_owned());
-            system::persist(failure.file, &self.made())
+            publish(failure.path, &self.made(), None)
         });
-        begun.map_err(|failure| sentence(&failure.error, around(&self.made())))
+        begun.map_err(|failure| sentence(&failure.error, around(&self.made())))?;
+        self.remember(&made)
+            .map_err(|e| sentence(&e, around(&self.made())))?;
+        Ok(made)
+    }
+
+    fn remember(&self, made: &File) -> io::Result<()> {
+        let born = made.metadata()?.created().ok();
+        self.change(|state| state.note.born = born)?;
+        self.paper.sync_all()
     }
 
     fn whole(&self) -> io::Result<bool> {
         self.steady(|_, made| {
-            let mut file = match File::options().read(true).write(true).open(made) {
-                Err(error) if error.kind() == io::ErrorKind::NotFound && stands(made) => {
-                    return Ok(false);
-                }
-                file => file?,
-            };
             let note = self.look(|state| state.note.clone());
+            note.identify(made)?;
+            let mut file = File::options().read(true).write(true).open(made)?;
             mend(&mut file, &ending(&note.goal), note.whole, &note.end)
         })
     }
 
     fn put(&self) -> io::Result<(PathBuf, usize)> {
         self.steady(|goal, made| {
-            carry(made, goal, |put| {
+            let hold = || {
                 let state = self.state.lock().unwrap();
-                if state.note.goal != goal {
-                    return Err(io::ErrorKind::NotFound.into());
-                }
-                Ok((put()?, state.moves))
-            })
+                let stays = state.note.goal == goal;
+                stays.then_some(state).ok_or(io::ErrorKind::NotFound.into())
+            };
+            carry(made, goal, hold).map(|(kept, state)| (kept, state.moves))
         })
     }
 
@@ -272,7 +288,8 @@ impl Recording {
         match self.whole() {
             Ok(true) => {}
             Ok(false) => {
-                self.clear();
+                let _ = fs::remove_file(self.made());
+                self.forget();
                 return if said.is_empty() { Ok(None) } else { Err(said) };
             }
             Err(_) => return stays(&said),
@@ -290,7 +307,7 @@ impl Recording {
                 (kept, self.look(|state| state.moves))
             }
         };
-        self.clear();
+        self.forget();
         let words = (part || !said.is_empty()).then(|| {
             let part = if part { "first part of the " } else { "" };
             let goal = if near { self.goal() } else { PathBuf::new() };
@@ -300,10 +317,8 @@ impl Recording {
         Ok(Some((kept, words, moves)))
     }
 
-    fn clear(&self) {
-        for file in [self.made(), self.stage.clone()] {
-            let _ = fs::remove_file(file);
-        }
+    fn forget(&self) {
+        let _ = fs::remove_file(&self.stage);
     }
 }
 
@@ -394,7 +409,7 @@ fn save(goal: PathBuf, home: &Path, ring: &File) -> Result<Option<Kept>, String>
     let recording = Recording::fresh(goal).map_err(|error| sentence(&error, &folder))?;
     let recording = Arc::new(recording);
     let pieces = attend(&recording);
-    let made = recording.begin(home).inspect_err(|_| recording.clear())?;
+    let made = recording.begin(home).inspect_err(|_| recording.forget())?;
     tell(&News::Stage(recording.stage.clone()));
     let coming = iter::from_fn(|| calm(|| pieces.recv()).ok());
     let done = record(&recording, made, coming, ring);
@@ -713,8 +728,8 @@ mod tests {
             ..Note::default()
         };
         let begun = Recording::new(stage, paper, note);
-        begun.change(|_| {}).unwrap();
         let made = File::create_new(begun.made()).unwrap();
+        begun.remember(&made).unwrap();
         (begun, made)
     }
 
@@ -787,11 +802,16 @@ mod tests {
     }
 
     #[test]
-    fn a_recording_that_is_no_plain_file_is_left_alone() {
+    fn recovery_leaves_links_and_files_from_another_time_alone() {
         let folder = tempfile::tempdir().unwrap();
         let (begun, _) = begun(folder.path(), "tape.json");
         let (stage, made) = (begun.stage.clone(), begun.made());
-        begun.change(|state| state.note.whole = 1).unwrap();
+        begun
+            .change(|state| {
+                state.note.whole = 1;
+                state.note.born = Some(SystemTime::UNIX_EPOCH);
+            })
+            .unwrap();
         drop(begun);
         let mine = folder.path().join("mine.txt");
         fs::write(&mine, "mine").unwrap();
@@ -800,6 +820,12 @@ mod tests {
         assert!(Recording::left(&stage, Duration::ZERO).is_err());
         assert_eq!(fs::read(mine).unwrap(), b"mine");
         assert!(made.exists() && stage.exists());
+        fs::remove_file(&made).unwrap();
+        fs::write(&made, "someone else's text").unwrap();
+        if fs::metadata(&made).unwrap().created().is_ok() {
+            assert!(Recording::left(&stage, Duration::ZERO).is_err());
+        }
+        assert_eq!(fs::read(&made).unwrap(), b"someone else's text");
     }
 
     #[test]

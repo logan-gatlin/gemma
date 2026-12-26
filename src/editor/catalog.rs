@@ -946,9 +946,9 @@ impl Catalog {
             }
         }
         Document::new(stage).fit(&doc.graph)?;
-        super::packages::write(path, expected, Some(source))
-            .map(drop)
-            .map_err(could_not_save)
+        let done = super::packages::write(path, expected, Some(source));
+        doc.note = done.map_err(could_not_save)?.beside.map(Note::from);
+        Ok(())
     }
 
     pub fn trash(&mut self, doc: &mut Document, kind: &str) -> Result<(), String> {
@@ -959,11 +959,13 @@ impl Catalog {
         }
         let stem = &entry.stem;
         let known = !self.sources.read_errors.contains_key(stem);
-        let trashed = self
+        let mut done = self
             .sources
             .save(stem, known.then_some(&*entry.source), None)
             .map_err(|error| error.to_string())?;
-        doc.note = Some(Note::in_trash(&entry.metadata.name, trashed));
+        let mut note = Note::in_trash(&entry.metadata.name, done.trashed.take());
+        note.text = done.tell(note.text);
+        doc.note = Some(note);
         self.entries.remove(kind);
         Ok(())
     }
@@ -1062,11 +1064,14 @@ impl Catalog {
         };
         let definition = definition.with_file(&stem, &self.sources);
         let saved = self.sources.save(&definition.stem, expected, Some(&source));
-        if let Err(error) = saved {
-            if let Some(graph) = rollback {
-                doc.commit(graph)?;
+        match saved {
+            Ok(done) => doc.note = done.beside.map(Note::from),
+            Err(error) => {
+                if let Some(graph) = rollback {
+                    doc.commit(graph)?;
+                }
+                return Err(could_not_save(error));
             }
-            return Err(could_not_save(error));
         }
         if let Some(old) = previous {
             self.entries.remove(old);

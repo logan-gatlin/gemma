@@ -1,15 +1,15 @@
 use crate::{CACHE, CHUNK, PROGRAM, SEAL};
-use gemma_shared::system;
+use gemma_shared::{publish, publish_folder, system};
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Error, ErrorKind, Read as _, Seek as _, SeekFrom, Write as _},
     path::{Path, PathBuf},
-    process,
     sync::atomic::{AtomicUsize, Ordering},
     thread,
     time::{Duration, SystemTime},
 };
+use tempfile::Builder;
 
 const STAGE: &str = ".new-";
 const LOCK: &str = ".lock";
@@ -77,12 +77,30 @@ fn tidy(shelf: &Path, goes: impl Fn(u64) -> bool) {
 }
 
 fn bring(to: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Result<()> {
-    let fresh = to.with_file_name(format!("{STAGE}{}", process::id()));
-    let clear = || fs::remove_dir_all(&fresh).or_else(|_| fs::remove_file(&fresh));
-    let _ = clear();
-    fill(&fresh)
-        .and_then(|()| fs::rename(&fresh, to))
-        .inspect_err(|_| drop(clear()))
+    let stage = Builder::new()
+        .prefix(STAGE)
+        .tempdir_in(to.parent().unwrap_or(to))?;
+    fill(stage.path())?;
+    publish_folder(stage, to)
+}
+
+fn lend(from: &Path, to: &Path) -> io::Result<()> {
+    if from.is_dir() {
+        return bring(to, |stage| share(from, stage));
+    }
+    let folder = to.parent().unwrap_or(to);
+    let mut name = Builder::new();
+    name.prefix(STAGE);
+    let draft = match name.make_in(folder, |at| fs::hard_link(from, at)) {
+        Ok(link) => link.into_temp_path(),
+        Err(_) => {
+            let copy = name.tempfile_in(folder)?.into_temp_path();
+            fs::copy(from, &copy)?;
+            copy
+        }
+    };
+    publish(draft, to, None)?;
+    Ok(())
 }
 
 fn share(from: &Path, to: &Path) -> io::Result<()> {
@@ -179,8 +197,7 @@ impl Show {
         thread::scope(|scope| {
             let hands: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();
             hands.into_iter().try_for_each(|hand| hand.join().unwrap())
-        })?;
-        system::write_down(to)
+        })
     }
 
     pub fn settle(&self, file: &File, shows: &Path) -> io::Result<PathBuf> {
@@ -208,8 +225,8 @@ impl Show {
                 continue;
             }
             fs::create_dir_all(to.parent().unwrap_or(cache))?;
-            if let Err(error) = bring(&to, |fresh| share(&from, fresh))
-                && !to.exists()
+            if let Err(error) = lend(&from, &to)
+                && error.kind() != ErrorKind::AlreadyExists
             {
                 return Err(error);
             }
@@ -306,7 +323,10 @@ mod tests {
         show.lend(&second, &cache).unwrap();
         assert_eq!(fs::read(cache.join("m/one/a")).unwrap(), b"one");
         assert_eq!(fs::read(cache.join("m/two")).unwrap(), b"own");
-        let half = |fresh: &Path| fs::write(fresh, "half").and(Err(broken()));
+        fs::remove_file(cache.join("m/two")).unwrap();
+        show.lend(&second, &cache).unwrap();
+        assert_eq!(fs::read(cache.join("m/two")).unwrap(), b"two");
+        let half = |fresh: &Path| fs::write(fresh.join("piece"), "half").and(Err(broken()));
         assert!(bring(&cache.join("m/three"), half).is_err());
         assert_eq!(fs::read_dir(cache.join("m")).unwrap().count(), 2);
 

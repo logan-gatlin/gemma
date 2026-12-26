@@ -132,15 +132,17 @@ impl Editor {
             let Some((feeds, graph)) = feeds else {
                 let photo = photo.as_ref().and_then(|photo| photo.picture.as_ref());
                 let photo = photo.ok_or_else(|| failed("The node shows no picture now."))?;
-                let made = develop(photo, &path, Taken::agreed(agreed));
-                return made.map(|_| None).map_err(|error| match error.kind() {
-                    io::ErrorKind::AlreadyExists => Failure::exists(path),
-                    _ => failed(error),
-                });
+                let made = develop(photo, &path, &Taken::agreed(agreed));
+                return made
+                    .map(|(_, said)| (None, said))
+                    .map_err(|error| match error.kind() {
+                        io::ErrorKind::AlreadyExists => Failure::exists(path),
+                        _ => failed(error),
+                    });
             };
             blank(folder(&path)).map_err(failed)?;
             let feeds = feeds.recv().map_err(failed)?.map_err(failed)?;
-            Ok(Some(Export {
+            let export = Export {
                 root,
                 graph: graph.only(&feeds.nodes),
                 shown: feeds.shown,
@@ -150,14 +152,15 @@ impl Editor {
                 fps: FPS,
                 size: None,
                 taken: agreed.map_or(Taken::Next, Taken::Swap),
-            }))
+            };
+            Ok((Some(export), None))
         });
         cx.spawn_in(window, async move |this, cx| {
             let made = made.await;
             let made = made.unwrap_or_else(|| Err(failed("Gemma could not write the file.")));
             let _ = this.update_in(cx, |this, window, cx| {
                 let made = made.and_then(|export| match export {
-                    Some(export) => {
+                    (Some(export), _) => {
                         this.start_film(export, cx).map_err(failed)?;
                         if this.film_length() != seconds {
                             this.record_step("film length");
@@ -166,12 +169,15 @@ impl Editor {
                         }
                         Ok(())
                     }
-                    None => {
+                    (None, said) => {
                         let late = taken.is_some_and(|photo| photo.late);
                         let note = late.then(|| format!("{} {LATE}", saved(&picture.file)));
                         this.made(picture, false, cx);
                         if let Some(note) = note {
                             this.say(None, note, cx);
+                        }
+                        if let Some(said) = said {
+                            this.warn(said.into());
                         }
                         Ok(())
                     }

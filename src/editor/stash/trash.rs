@@ -2,6 +2,7 @@
 mod recycle;
 
 use crate::editor::packages;
+use gemma_shared::system;
 #[cfg(all(not(test), windows))]
 use recycle::trash;
 use std::{
@@ -10,6 +11,7 @@ use std::{
 };
 
 const STUCK: &str = "It could not come back from the trash.";
+const OCCUPIED: &str = "Something else has its place now. It stays in the trash.";
 
 #[derive(Clone, Debug, PartialEq)]
 pub struct Trashed {
@@ -58,7 +60,7 @@ impl Trashed {
         Self { heir, ..self }
     }
 
-    pub fn restore(self) -> io::Result<()> {
+    pub fn restore(self) -> io::Result<Option<String>> {
         let Self {
             from,
             to,
@@ -69,25 +71,22 @@ impl Trashed {
         if let Some(heir) = heir {
             discard(&heir)?;
         }
-        if fs::symlink_metadata(&from).is_ok() {
-            let reason = "Something else has its place now. It stays in the trash.";
-            return Err(io::Error::new(io::ErrorKind::AlreadyExists, reason));
-        }
-        fs::create_dir_all(from.parent().unwrap_or(&from))
-            .and_then(|()| fs::rename(&to, &from))
-            .map_err(plain(STUCK))?;
-        if let Some(Manifest {
-            path,
-            before,
-            after,
-        }) = manifest
-            && let Err(error) = packages::write(&path, Some(&after), Some(&before))
-        {
-            fs::rename(&from, &to).map_err(plain(STUCK))?;
-            return Err(plain(STUCK)(error));
-        }
+        let back = fs::create_dir_all(from.parent().unwrap_or(&from))
+            .and_then(|()| system::put(&to, &from));
+        back.map_err(|error| match error.kind() {
+            io::ErrorKind::AlreadyExists => plain(OCCUPIED)(error),
+            _ => plain(STUCK)(error),
+        })?;
+        let named = manifest.map(|manifest| {
+            let (before, after) = (&*manifest.before, &*manifest.after);
+            packages::write(&manifest.path, Some(after), Some(before))
+        });
+        let named = named.transpose().map_err(|error| {
+            let back = system::put(&from, &to).err();
+            plain(STUCK)(back.unwrap_or(error))
+        })?;
         forget(&to);
-        Ok(())
+        Ok(named.and_then(|named| named.beside))
     }
 }
 

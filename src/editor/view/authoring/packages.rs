@@ -3,7 +3,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    packages::{Action, module_path},
+    packages::{Action, module_path, module_stands},
     sources::{editable, split},
     view::{
         menu::{Choice, Item},
@@ -175,8 +175,9 @@ impl Editor {
                 name,
             },
             Want::File => {
-                match module_path(&self.worker.snapshot.project, &owner, &name) {
-                    Ok(path) if !path.exists() => {
+                let project = &self.worker.snapshot.project;
+                match module_path(project, &owner, &name) {
+                    Ok(path) if !module_stands(project, &path) => {
                         self.shut_popup(window, cx);
                         self.edit_file(path, window, cx);
                     }

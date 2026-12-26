@@ -3,12 +3,13 @@ use super::{
     document::{Document, excerpt},
     guests::Luggage,
     placement::{Spot, free_position},
-    view::Haul,
+    view::{Found, listed},
     workspace::{Layout, Workspace, with_nodes},
     *,
 };
 use gemma::Graph;
 use gpui::{ClipboardItem, Keystroke};
+use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Transfer {
@@ -20,7 +21,7 @@ pub(super) enum Transfer {
 pub(super) enum Clip {
     Cards(Box<Workspace>),
     Broken(String),
-    Files(Haul),
+    Files(Vec<PathBuf>),
 }
 
 impl Transfer {
@@ -194,7 +195,7 @@ impl Editor {
                 Some(Clip::Cards(clip.into()))
             }
             Err(error) if with_nodes(text.as_bytes()).unwrap_or(false) => Some(Clip::Broken(error)),
-            _ => Haul::written(&text).map(Clip::Files),
+            _ => listed(&text).map(Clip::Files),
         }
     }
 
@@ -204,7 +205,17 @@ impl Editor {
                 self.bring("paste", *clip, vec![], Aim::At(self.aim(aim, view)))
             }
             Some(Clip::Broken(error)) => self.refuse(format!("Could not paste. {error}")),
-            Some(Clip::Files(files)) => self.add_files(files, aim, view),
+            Some(Clip::Files(paths)) => {
+                let found = Found::look(paths);
+                cx.spawn(async move |this, cx| {
+                    let found = found.await;
+                    let _ = this.update(cx, |this, cx| {
+                        this.add_files(&found, aim, view);
+                        cx.notify();
+                    });
+                })
+                .detach();
+            }
             None => self.refuse("The clipboard has no nodes and no files."),
         }
     }

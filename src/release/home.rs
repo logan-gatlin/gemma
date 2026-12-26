@@ -10,8 +10,7 @@ use crate::{
     keeping::recordings,
 };
 use gemma::SHIPPED;
-use gemma_shared::Real as _;
-use gemma_shared::system;
+use gemma_shared::{Real as _, Stamp, publish, system};
 use gemma_start::{PROGRAM, SHOWS, running, runs};
 use semver::Version;
 use std::{
@@ -104,10 +103,28 @@ impl Home {
     }
 
     pub fn turn_to(&self, version: &Version) -> io::Result<()> {
-        let fresh = self.0.join(format!("{STAGE}{}", std::process::id()));
-        let _ = fs::remove_file(&fresh);
-        system::link(version.to_string(), &fresh)?;
-        fs::rename(fresh, self.0.join(CURRENT))
+        let goal = self.0.join(CURRENT);
+        let approved = match Stamp::entry(&goal) {
+            Err(e) if e.kind() == io::ErrorKind::NotFound => None,
+            stamp => {
+                let stamp = stamp?;
+                let link = fs::read_link(&goal)?;
+                if link
+                    .to_str()
+                    .is_none_or(|text| text.parse::<Version>().is_err())
+                {
+                    return Err(io::ErrorKind::AlreadyExists.into());
+                }
+                Some(stamp)
+            }
+        };
+        let fresh = tempfile::Builder::new()
+            .prefix(STAGE)
+            .make_in(&self.0, |at| system::link(version.to_string(), at))?;
+        match publish(fresh.into_temp_path(), &goal, approved.as_ref())? {
+            Some(said) => Err(io::Error::other(said)),
+            None => Ok(()),
+        }
     }
 
     pub fn lock(&self) -> io::Result<File> {
@@ -160,7 +177,7 @@ impl Home {
 
     fn is_ours(&self, path: &Path) -> bool {
         match fs::read_link(path) {
-            Ok(link) => link.starts_with(&self.0),
+            Ok(link) => link == self.0.join(CURRENT).join(PROGRAM),
             Err(_) => fs::read_to_string(path).is_ok_and(|text| text.contains(&menu_line(self))),
         }
     }
@@ -209,8 +226,10 @@ impl Home {
             fs::write(&entry, menu(self))?;
         }
         fs::write(icon, include_bytes!("../../assets/icon.svg"))?;
-        if self.is_ours(&link) || link.symlink_metadata().is_err() {
-            let _ = fs::remove_file(&link);
+        if let Err(error) = link.symlink_metadata() {
+            if error.kind() != io::ErrorKind::NotFound {
+                return Err(error);
+            }
             system::link(self.opens(), link)?;
         }
         Ok(())

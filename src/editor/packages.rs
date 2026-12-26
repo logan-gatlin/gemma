@@ -10,7 +10,7 @@ use gemma::{
     project::{complaints, module_file, package_name},
     words::misread,
 };
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, Stamp, publish, publish_folder};
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -111,11 +111,48 @@ fn changed(path: &Path) -> io::Error {
     io::Error::other(format!("{name} has just changed on disk. Try again."))
 }
 
-fn differs(path: &Path, expected: &str) -> io::Result<bool> {
-    match fs::read_to_string(path) {
-        Ok(text) => Ok(text != expected),
-        Err(e) if e.kind() == io::ErrorKind::NotFound => Ok(true),
-        Err(e) => Err(e),
+fn known(path: &Path, real: &Path, expected: &str) -> io::Result<Stamp> {
+    let read = || io::Result::Ok((Stamp::entry(real)?, fs::read_to_string(real)?));
+    match read() {
+        Ok((stamp, text))
+            if text == expected && path.real()? == real && Stamp::entry(real)? == stamp =>
+        {
+            Ok(stamp)
+        }
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Err(changed(path)),
+    }
+}
+
+#[derive(Debug, Default)]
+pub(super) struct Written {
+    pub trashed: Option<Trashed>,
+    pub beside: Option<String>,
+}
+
+impl Written {
+    pub(super) fn tell(&self, mut text: String) -> String {
+        if let Some(beside) = &self.beside {
+            text.push(' ');
+            text.push_str(beside);
+        }
+        text
+    }
+
+    fn undo(&self, path: &Path, current: &str, previous: Option<&str>, error: String) -> String {
+        let result = match previous {
+            Some(old) => write(path, Some(current), Some(old)),
+            None => path
+                .real()
+                .and_then(|real| known(path, &real, current))
+                .and_then(|_| fs::remove_file(path))
+                .map(|()| Self::default()),
+        };
+        let error = self.tell(error);
+        match result {
+            Ok(done) => done.tell(error),
+            Err(e) => format!("{error} Could not restore {}. {e}", path.display()),
+        }
     }
 }
 
@@ -123,8 +160,8 @@ pub(super) fn write(
     path: &Path,
     expected: Option<&str>,
     source: Option<&str>,
-) -> io::Result<Option<Trashed>> {
-    let real = expected.and_then(|_| path.real().ok());
+) -> io::Result<Written> {
+    let real = expected.map(|_| path.real()).transpose()?;
     let real = real.as_deref().unwrap_or(path);
     let fill = |text: &str| {
         let dir = real.parent().unwrap();
@@ -133,21 +170,23 @@ pub(super) fn write(
         file.write_all(text.as_bytes()).map(|()| file)
     };
     let file = source.map(fill).transpose()?;
-    if let Some(expected) = expected
-        && differs(path, expected)?
-    {
-        return Err(changed(path));
+    let there = expected.map(|text| known(path, real, text)).transpose()?;
+    let Some(file) = file else {
+        let trashed = stash::discard(path)?;
+        return Ok(Written {
+            trashed,
+            beside: None,
+        });
+    };
+    if there.is_some() {
+        file.as_file().set_permissions(rights(real)?)?;
     }
-    match file {
-        None => stash::discard(path),
-        Some(file) if expected.is_none() => match file.persist_noclobber(path) {
-            Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Err(changed(path)),
-            result => Ok(result.map(|_| None)?),
-        },
-        Some(file) => {
-            file.as_file().set_permissions(rights(real)?)?;
-            Ok(system::persist(file, real).map(|_| None)?)
-        }
+    match publish(file.into_temp_path(), real, there.as_ref()) {
+        Err(e) if e.error.kind() == io::ErrorKind::AlreadyExists => Err(changed(path)),
+        done => Ok(Written {
+            trashed: None,
+            beside: done?,
+        }),
     }
 }
 
@@ -225,7 +264,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
     if library.exists() {
         return Err(format!("{} already exists", library.display()));
     }
-    let staging = stage(&project.root).map_err(|e| e.to_string())?;
+    let staging = stage(&parent).map_err(|e| e.to_string())?;
     let mut metadata = if let Some(key) = from {
         let package = project.packages.get(key).ok_or("Unknown package")?;
         copy_package(&package.dir, staging.path()).map_err(|e| e.to_string())?;
@@ -248,22 +287,12 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
     }
     fs::write(staging.path().join("package.json"), pretty(&metadata)).map_err(|e| e.to_string())?;
     let updated = pretty(&manifest);
-    write(&root, previous.as_deref(), Some(&updated)).map_err(|e| e.to_string())?;
-    let undo = || match &previous {
-        Some(old) => write(&root, Some(&updated), Some(old)).is_ok(),
-        None => !differs(&root, &updated).unwrap_or(true) && fs::remove_file(&root).is_ok(),
-    };
-    if let Err(e) = fs::rename(staging.path(), &library) {
-        undo();
-        return Err(e.to_string());
-    }
-    if let Err(e) = install(&project.root) {
-        if undo() {
-            let _ = fs::rename(&library, staging.path());
-        }
-        return Err(e);
-    }
-    Ok(format!("Made {name} in {}.", library.display()))
+    let written = write(&root, previous.as_deref(), Some(&updated)).map_err(|e| e.to_string())?;
+    let place = library.display();
+    let undo = |error| written.undo(&root, &updated, previous.as_deref(), error);
+    publish_folder(staging, &library).map_err(|e| undo(e.to_string()))?;
+    install(&project.root).map_err(|e| undo(format!("{e} The new folder is still in {place}.")))?;
+    Ok(written.tell(format!("Made {name} in {place}.")))
 }
 
 pub(super) fn node_file(
@@ -271,7 +300,7 @@ pub(super) fn node_file(
     stem: &str,
     expected: Option<&str>,
     source: Option<&str>,
-) -> Result<Option<Trashed>, String> {
+) -> Result<Written, String> {
     let (owner, id) = split(stem);
     let dir = owner_dir(&files.project, owner)?;
     let manifest = dir.join("package.json");
@@ -306,27 +335,39 @@ pub(super) fn node_file(
             .nodes
             .iter()
             .any(|(other, file)| other != stem && file == &path);
-    let mut trashed = None;
+    let mut done = Written::default();
     if change_file {
-        trashed = write(&path, expected, source).map_err(|e| e.to_string())?;
+        done = write(&path, expected, source).map_err(|e| e.to_string())?;
     }
     let updated = pretty(&data);
-    if let Err(error) = write(&manifest, Some(&before), Some(&updated)) {
-        if change_file {
-            let _ = write(&path, source, expected);
+    match write(&manifest, Some(&before), Some(&updated)) {
+        Ok(written) => {
+            if let Some(said) = written.beside {
+                done.beside = Some(done.tell(said));
+            }
         }
-        return Err(error.to_string());
+        Err(error) => {
+            let error = done.tell(error.to_string());
+            return Err(if change_file {
+                match write(&path, source, expected) {
+                    Ok(undone) => undone.tell(error),
+                    Err(e) => format!("{error} Could not restore {}. {e}", path.display()),
+                }
+            } else {
+                error
+            });
+        }
     }
     let manifests = &mut Arc::make_mut(&mut files.project).manifests;
     manifests.insert(manifest.clone(), updated.clone().into_bytes());
-    if let Some(trashed) = &mut trashed {
+    if let Some(trashed) = &mut done.trashed {
         trashed.manifest = Some(Manifest {
             path: manifest,
             before,
             after: updated,
         });
     }
-    Ok(trashed)
+    Ok(done)
 }
 
 pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<PathBuf, String> {
@@ -349,6 +390,15 @@ pub(super) fn module_path(project: &Project, owner: &str, name: &str) -> Result<
         dir.to_owned()
     }
     .join(name))
+}
+
+pub(super) fn module_stands(project: &Project, path: &Path) -> bool {
+    let mut packages = project.packages.values();
+    let mut nodes = project.nodes.values();
+    project.modules.contains(path)
+        || project.problems.contains_key(path)
+        || nodes.any(|node| node == path)
+        || packages.any(|package| package.modules.contains(path))
 }
 
 impl Catalog {
@@ -488,7 +538,7 @@ impl Catalog {
         Arc::make_mut(&mut modified.project)
             .nodes
             .insert(stem.clone(), dest.clone());
-        let result = (|| -> Result<(), String> {
+        let result = (|| -> Result<String, String> {
             for (path, source) in &files {
                 write(path, None, Some(source)).map_err(|e| e.to_string())?;
                 created.push((path, source));
@@ -498,14 +548,19 @@ impl Catalog {
                 .map_err(|e| format!("Resolve imports in {target} before moving. {e}"))?;
             test.template(&stem).map_err(|e| e.to_string())?;
             let source = Some(&*entry.source);
-            modified
+            let added = modified
                 .save(&stem, None, source)
                 .map_err(|e| e.to_string())?;
-            if let Err(e) = modified.save(&entry.stem, source, None) {
-                let _ = modified.save(&stem, source, None);
-                return Err(e.to_string());
+            match modified.save(&entry.stem, source, None) {
+                Ok(done) => Ok(added.tell(done.tell(format!("Moved to {target}.")))),
+                Err(e) => {
+                    let error = added.tell(e.to_string());
+                    Err(match modified.save(&stem, source, None) {
+                        Ok(done) => done.tell(error),
+                        Err(e) => format!("{error} Could not undo the move. {e}"),
+                    })
+                }
             }
-            Ok(())
         })();
         if let Err(e) = result {
             for (path, source) in created {
@@ -514,7 +569,7 @@ impl Catalog {
             return Err(e);
         }
         Arc::make_mut(self.entries.get_mut(kind).unwrap()).stem = stem.clone();
-        Ok(format!("Moved to {target}."))
+        result
     }
 
     pub fn manage(&mut self, action: &Action) -> Result<String, String> {
@@ -612,12 +667,12 @@ impl Catalog {
                 let (previous, mut data) = read_json(&manifest)?;
                 data["version"] = json!(next.to_string());
                 let current = pretty(&data);
-                write(&manifest, Some(&previous), Some(&current)).map_err(|e| e.to_string())?;
+                let written =
+                    write(&manifest, Some(&previous), Some(&current)).map_err(|e| e.to_string())?;
                 if let Err(error) = install(root) {
-                    let _ = write(&manifest, Some(&current), Some(&previous));
-                    return Err(error);
+                    return Err(written.undo(&manifest, &current, Some(&previous), error));
                 }
-                Ok(format!("{owner} is at version {next} now."))
+                Ok(written.tell(format!("{owner} is at version {next} now.")))
             }
             Action::Pack(name) => {
                 let dir = owner_dir(project, name)?;
@@ -1095,7 +1150,7 @@ mod tests {
         files.save("local#one", None, source).unwrap();
         assert!(paths.read().unwrap() == files);
         let whole = files.clone();
-        let trashed = files.save("local#one", source, None).unwrap();
+        let trashed = files.save("local#one", source, None).unwrap().trashed;
         assert!(paths.read().unwrap() == files);
         trashed.unwrap().restore().unwrap();
         assert!(paths.read().unwrap() == whole);

@@ -558,6 +558,7 @@ impl Worker {
                 let stays = result.as_ref().map_or(true, |made| made.moves.is_none());
                 file.away = false;
                 file.moved = Some(result.map(|made| {
+                    self.beside.extend(made.beside);
                     close(std::mem::replace(&mut file.store, next.store));
                     if let Some((from, to)) = made.moves {
                         self.installing = install(&to, number, self.replies.clone());
@@ -584,6 +585,7 @@ impl Worker {
             }
             _ if number != file.number => {}
             Event::Installed(_) => {}
+            Event::Beside(text) => self.beside.push(text),
             Event::Changed(revision) => {
                 self.project_warning = None;
                 file.overtaken = file.changes;

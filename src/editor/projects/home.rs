@@ -10,10 +10,9 @@ use crate::{
     naming::flaw,
 };
 use gemma::project::{SHARED, libraries};
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, Stamp, publish_folder, system};
 use std::{
     collections::HashSet,
-    ffi::OsString,
     fs,
     io::{self, Write as _},
     path::{Component, Path, PathBuf},
@@ -82,7 +81,14 @@ fn unlink_at(link: &Path, gemma: &Path) -> io::Result<()> {
 
 fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
     let gemmas = |old: &Path| {
-        old.ends_with("libraries") && (!old.exists() || old.join("core/package.json").is_file())
+        let near = old.parent().is_some_and(|version| {
+            version
+                .file_name()
+                .and_then(|v| v.to_str())
+                .is_some_and(|v| v.parse::<semver::Version>().is_ok())
+                && version.parent() == libraries.parent().and_then(Path::parent)
+        });
+        old.ends_with("libraries") && (near || old.join("core/package.json").is_file())
     };
     match fs::read_link(link) {
         Ok(old) if old == libraries || !gemmas(&old) => return Ok(()),
@@ -174,8 +180,11 @@ pub fn sweep(project: &Path) {
         _ => false,
     };
     let bare = fs::read_dir(folder).is_ok_and(|mut entries| entries.all(|e| e.is_ok_and(bare)));
+    let Ok(there) = Stamp::entry(project) else {
+        return;
+    };
     let empty = || Workspace::read(project).is_ok_and(|workspace| workspace.is_empty());
-    if bare && empty() {
+    if bare && empty() && Stamp::entry(project).is_ok_and(|now| now == there) {
         let _ = fs::remove_file(project);
         let _ = fs::remove_dir(folder.join("nodes"));
         let _ = fs::remove_dir(folder);
@@ -253,13 +262,15 @@ pub fn make(folder: &Path, fill: impl FnOnce(&Path) -> io::Result<()>) -> io::Re
     let stage = disk::stage(around)?;
     fill(stage.path())?;
     fs::create_dir_all(stage.path().join("nodes"))?;
-    if present {
-        return unpack(stage.path(), folder);
-    }
-    if fs::symlink_metadata(folder).is_ok() {
-        return Err(taken());
-    }
-    fs::rename(stage.path(), folder)
+    let put = if present {
+        system::settle(stage.path()).and_then(|()| unpack(stage.path(), folder))
+    } else {
+        publish_folder(stage, folder)
+    };
+    put.map_err(|error| match error.kind() {
+        io::ErrorKind::AlreadyExists => taken(),
+        _ => error,
+    })
 }
 
 fn unpack(stage: &Path, folder: &Path) -> io::Result<()> {
@@ -272,28 +283,8 @@ fn unpack(stage: &Path, folder: &Path) -> io::Result<()> {
     }
     let mut names = names(stage)?;
     names.sort_by_key(|name| (!stage.join(name).is_dir(), ending(Path::new(name))));
-    let place = |name: &OsString| {
-        let (from, to) = (stage.join(name), folder.join(name));
-        if fs::symlink_metadata(&to).is_ok() {
-            return Err(taken());
-        }
-        if fs::symlink_metadata(&from)?.is_dir() {
-            return fs::rename(from, to);
-        }
-        fs::File::create_new(&to)?;
-        fs::rename(from, &to).inspect_err(|_| {
-            let _ = fs::remove_file(&to);
-        })
-    };
-    for (count, name) in names.iter().enumerate() {
-        if let Err(error) = place(name) {
-            for name in &names[..count] {
-                let _ = fs::rename(folder.join(name), stage.join(name));
-            }
-            return Err(error);
-        }
-    }
-    Ok(())
+    let mut names = names.iter();
+    names.try_for_each(|name| system::put(&stage.join(name), &folder.join(name)))
 }
 
 fn write(path: &Path, text: &[u8]) -> io::Result<()> {
@@ -614,8 +605,8 @@ pub(in crate::editor) mod tests {
         let folder = tempfile::tempdir_in("target").unwrap();
         let top = folder.path().real().unwrap();
         let [old, new, other] =
-            ["old/libraries", "new/libraries", "other"].map(|dir| top.join(dir));
-        for dir in [&old, &new, &other] {
+            ["1.0.0/libraries", "new/libraries", "other/libraries"].map(|dir| top.join(dir));
+        for dir in [&old, &new] {
             put(dir.join("core/package.json"), "{}");
         }
         let link = top.join(SHARED);

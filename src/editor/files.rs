@@ -29,7 +29,7 @@ pub(super) enum Failure {
 
 impl Failure {
     pub fn exists(path: PathBuf) -> Self {
-        let there = Stamp::of(&path);
+        let there = Stamp::entry(&path).ok();
         Self::Exists(path, there)
     }
 }
@@ -52,8 +52,10 @@ pub(super) fn replaces(path: &Path, agreed: Option<&Stamp>) -> Result<bool, Fail
         Some(data) if data.is_dir() => {
             Err(Failure::Other("There is a folder with this name.".into()))
         }
-        Some(data) if agreed == Some(&Stamp::new(&data)) => Ok(true),
-        Some(data) => Err(Failure::Exists(path.into(), Some(Stamp::new(&data)))),
+        Some(_) => match Stamp::entry(path)? {
+            there if agreed == Some(&there) => Ok(true),
+            there => Err(Failure::Exists(path.into(), Some(there))),
+        },
         None if fs::symlink_metadata(path).is_ok() => Err(Failure::Other(
             "This name is a link that leads nowhere.".into(),
         )),
@@ -1009,6 +1011,8 @@ mod tests {
         desk.set(2);
         desk.settle().await;
         let text = fs::read_to_string(&active).unwrap();
+        let original = root.join("original");
+        fs::hard_link(&active, &original).unwrap();
         let pipe = slow(&active);
         for value in 3..6 {
             desk.set(value);
@@ -1016,18 +1020,13 @@ mod tests {
         }
         assert!(desk.files.save(&desk.worker));
         desk.advance();
-        for first in [true, false] {
-            desk.rest().await;
-            if !first && !desk.worker.unsaved() {
-                break;
-            }
-            assert!(desk.worker.quiet());
-            assert!(desk.worker.unsaved());
-            assert_eq!(desk.worker.save_error, None);
-            assert_eq!(desk.files.outcome, None);
-            let (pipe, text) = (pipe.clone(), text.clone());
-            std::thread::spawn(move || fs::write(pipe, text));
-        }
+        desk.rest().await;
+        assert!(desk.worker.quiet());
+        assert!(desk.worker.unsaved());
+        assert_eq!(desk.worker.save_error, None);
+        assert_eq!(desk.files.outcome, None);
+        fs::rename(original, &active).unwrap();
+        fs::write(pipe, text).unwrap();
         assert_eq!(desk.outcome().await, Ok(active.clone()));
         assert!(!desk.worker.unsaved());
         assert_eq!(value(&active), 5);

@@ -2,7 +2,7 @@ use super::{Card, Own, Saved, Trashed, discard};
 use crate::{
     editor::{
         catalog::Catalog,
-        disk::{Stamp, blank, stage},
+        disk::{Stamp, blank, same_file, stage},
         display::Display,
         document::Document,
         project_preview::bounded,
@@ -12,7 +12,7 @@ use crate::{
     naming::{FORBIDDEN, flaw},
 };
 use gemma::{Form, Graph, Node, Project, Sheet};
-use gemma_shared::{Real as _, system};
+use gemma_shared::{Real as _, publish_beside, publish_folder, system};
 use serde::Deserialize as _;
 use serde_json::Value;
 use std::{
@@ -343,7 +343,7 @@ fn write(path: &Path, bytes: &[u8]) -> io::Result<()> {
     file.sync_all()
 }
 
-fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> PathBuf {
+fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> (PathBuf, bool) {
     let [stem, ending] =
         [wish.file_stem(), wish.extension()].map(|part| part.unwrap_or_default().to_string_lossy());
     let dot = if ending.is_empty() { "" } else { "." };
@@ -352,8 +352,8 @@ fn free(folder: &Path, wish: &Path, same: impl Fn(&Path) -> bool) -> PathBuf {
         n => format!("{stem} {n}{dot}{ending}"),
     });
     let mut places = names.filter_map(|name| match named(folder, &name) {
-        None => Some(folder.join(name)),
-        Some(taken) => same(&taken).then_some(taken),
+        None => Some((folder.join(name), true)),
+        Some(taken) => same(&taken).then_some((taken, false)),
     });
     places.next().expect("endless names")
 }
@@ -408,7 +408,7 @@ pub fn save(
             return Ok(known.clone());
         }
         fs::create_dir_all(&files)?;
-        let to = free(&files, &from, |_| false);
+        let (to, _) = free(&files, &from, |_| false);
         fs::copy(&from, &to)?;
         gemma_shared::system::let_write(&to)?;
         let to = home::within(stage.path(), &to);
@@ -423,7 +423,7 @@ pub fn save(
     }
     let trashed = old.map(|old| discard(&old)).transpose()?.flatten();
     let place = shelf.join(&name);
-    fs::rename(stage.path(), &place)?;
+    publish_folder(stage, &place)?;
     let trashed = trashed.map(|trashed| trashed.for_heir(place.clone()));
     Ok((place, trashed))
 }
@@ -453,7 +453,15 @@ pub fn relocate(from: &Path, to: &Path) -> Result<(), Refusal> {
     if let Some(taken) = others.find(|path| alike(&name(path), &name(to))) {
         return Err(Refusal::Taken(name(&taken)));
     }
-    Ok(system::rename(from, to)?)
+    match system::put(from, to) {
+        Err(error) if error.kind() == io::ErrorKind::AlreadyExists => {
+            if !same_file(from, to) {
+                return Err(Refusal::Taken(name(to)));
+            }
+            Ok(system::rename(from, to)?)
+        }
+        done => Ok(done?),
+    }
 }
 
 pub fn remove(saved: &Path) -> io::Result<Option<Trashed>> {
@@ -517,13 +525,11 @@ pub fn bring(from: &Path, root: &Path) -> io::Result<(String, bool)> {
         let like = fs::metadata(other).is_ok_and(|data| data.is_file() && data.len() == size);
         like && equal(from, other).unwrap_or(false)
     };
-    let to = free(&assets, from, same);
-    let new = fs::symlink_metadata(&to).is_err();
+    let (mut to, new) = free(&assets, from, same);
     if new {
         let mut draft = blank(&assets)?;
         io::copy(&mut fs::File::open(from)?, draft.as_file_mut())?;
-        draft.as_file().sync_all()?;
-        draft.persist_noclobber(&to).map_err(|e| e.error)?;
+        to = publish_beside(draft.into_temp_path(), &to)?;
     }
     Ok((home::within(root, &to), new))
 }
