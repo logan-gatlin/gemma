@@ -845,8 +845,14 @@ impl Document {
             WireSource::Move(wire) => self.rewire(wire, end),
             WireSource::Insert(wire) => {
                 self.rewire(wire.clone(), end)?;
-                self.plug(&WireSource::EmptyInput(wire.to), main, cards)?;
-                Ok(())
+                let next = self.plug(&WireSource::EmptyInput(wire.to), main, cards)?;
+                if next.late || !wire.late {
+                    return Ok(());
+                }
+                let mut graph = self.graph.clone();
+                let mut wires = graph.connections.iter_mut();
+                wires.find(|to| **to == next).expect("a new cable").late = true;
+                self.commit(graph)
             }
         }
     }
@@ -871,6 +877,32 @@ mod tests {
     fn node(inputs: Value, roles: Value, outputs: Value) -> Interface {
         let node = json!({ "config": {}, "inputs": inputs, "roles": roles, "outputs": outputs });
         serde_json::from_value(node).unwrap()
+    }
+
+    #[test]
+    fn a_card_put_into_a_late_cable_leaves_the_part_behind_it_late() {
+        let plus = "export default { inputs: { x: number() }, outputs: { y: number() }, execute: () => ({ y: 1 }) }";
+        let mut engine = gemma::Engine::new().unwrap();
+        engine.register_at("plus", plus, None).unwrap();
+        let mut doc = Document::new(engine.live(&Graph::default()).unwrap());
+        let [a, b, new] = [(); 3].map(|()| doc.add("plus").unwrap());
+        let wire = |from: &String, to: &String, late| {
+            let [from, to] = [(from, "y"), (to, "x")].map(|(node, port)| Endpoint {
+                node: node.clone(),
+                port: port.into(),
+            });
+            Connection {
+                late,
+                ..Connection::new(from, to)
+            }
+        };
+        let mut graph = doc.graph.clone();
+        graph.connections.push(wire(&a, &b, true));
+        doc.commit(graph).unwrap();
+        let wires = WireSource::Insert(wire(&a, &b, true));
+        doc.plug(&wires, &new, &[]).unwrap();
+        let expected = [wire(&a, &new, false), wire(&new, &b, true)];
+        assert_eq!(doc.graph.connections, expected);
     }
 
     #[test]

@@ -384,7 +384,6 @@ impl TextSystem {
         self.read_metrics(font_id, |metrics| metrics.bounding_box(font_size))
     }
 
-    /// The outline of a glyph for a font size of 1, or `None` if it is a picture.
     pub fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> Option<Vec<GlyphStep>> {
         self.platform_text_system.glyph_outline(font_id, glyph_id)
     }

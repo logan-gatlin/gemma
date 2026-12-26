@@ -255,11 +255,11 @@ pub(super) fn ring(share: f32, waits: bool, scale: f32) -> Div {
                 let turn = (step as f32 / 60.).min(share) * std::f32::consts::TAU;
                 middle + pos(turn.sin(), -turn.cos()) * (radius * scale)
             };
-            (0..=steps).map(at).collect()
+            (0..=steps).map(at)
         };
         if steps > 0 {
-            pen.ribbon(
-                [edge(7.8), edge(5.2)],
+            pen.polygon(
+                edge(7.8).chain(edge(5.2).rev()),
                 rgb(if waits { IDLE } else { AMBER }),
             );
         }
@@ -274,13 +274,12 @@ pub(super) fn ring(share: f32, waits: bool, scale: f32) -> Div {
 
 pub(super) fn tick(scale: f32) -> Div {
     dial(scale, |middle, scale, pen| {
-        let edge = |points: [(f32, f32); 3]| {
-            let points = points.map(|(x, y)| middle + pos(x, y) * scale);
-            points.into_iter().collect()
-        };
-        let upper = edge([(-4.7, -0.4), (-1.1, 1.7), (4.1, -4.1)]);
-        let lower = edge([(-3.7, 1.0), (-1.1, 4.2), (5.4, -2.9)]);
-        pen.ribbon([upper, lower], rgb(MINT));
+        let (upper, lower) = (
+            [(-4.7, -0.4), (-1.1, 1.7), (4.1, -4.1)],
+            [(5.4, -2.9), (-1.1, 4.2), (-3.7, 1.0)],
+        );
+        let corners = [upper, lower].into_iter().flatten();
+        pen.polygon(corners.map(|(x, y)| middle + pos(x, y) * scale), rgb(MINT));
     })
 }
 

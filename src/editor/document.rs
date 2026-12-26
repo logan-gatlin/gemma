@@ -131,6 +131,19 @@ fn remember(graph: &mut Graph, specs: &Interfaces) {
     }
 }
 
+fn carry(wires: &mut Vec<Connection>, index: usize, to: &Endpoint) -> bool {
+    let moved = wires.remove(index);
+    if let Some(other) = wires.iter().position(|wire| wire.to == *to) {
+        let other = wires.remove(other);
+        if other.from == moved.from {
+            return false;
+        }
+        wires.push(Connection::new(other.from, moved.to));
+    }
+    wires.push(Connection::new(moved.from, to.clone()));
+    true
+}
+
 impl Document {
     pub fn new(live: LiveGraph) -> Self {
         Self {
@@ -642,17 +655,8 @@ impl Document {
         if original.to == to {
             return Ok(());
         }
-        if let Some(other) = graph.connections.iter().position(|c| c.to == to) {
-            let from = graph.connections[other].from.clone();
-            if from == original.from {
-                return Ok(());
-            }
-            graph.connections[other] = Connection::new(original.from, to.clone());
-            graph.connections[index] = Connection::new(from, original.to.clone());
-        } else {
-            let moved = graph.connections.remove(index);
-            let moved = Connection::new(moved.from, to.clone());
-            graph.connections.push(moved);
+        if !carry(&mut graph.connections, index, &to) {
+            return Ok(());
         }
         self.commit_wires(graph, &[original.to, to])
     }
@@ -1386,7 +1390,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn a_swap_checks_the_type_of_the_return_leg_and_marks_the_loop_it_closes() {
+    async fn a_swap_checks_the_type_of_the_return_leg() {
         let mut doc = Document::demo().await.unwrap();
         let repeat = doc.add("repeat").unwrap();
         let vector = doc.add("list").unwrap();
@@ -1399,13 +1403,19 @@ mod tests {
         assert!(doc.rewire(original.clone(), target.clone()).is_err());
         assert_eq!(serde_json::to_value(&doc.graph).unwrap(), before);
         assert_eq!(doc.live.results()["mix-3"]["mixed"], color);
-        doc.connect(port("mix-3", "mixed"), target.clone()).unwrap();
-        doc.rewire(original, target).unwrap();
-        let late = doc.graph.connections.iter().filter(|wire| wire.late);
-        let late: Vec<_> = late
-            .map(|wire| [&*wire.from.node, &*wire.to.node])
-            .collect();
-        assert_eq!(late, [["mix-3"; 2]]);
+    }
+
+    #[test]
+    fn the_dragged_cable_of_a_swap_is_the_newest_and_closes_the_loop() {
+        let wire = |from, to| Connection::new(port(from, "y"), port(to, "x"));
+        let mut graph = Graph {
+            connections: vec![wire("c", "d"), wire("a", "b"), wire("d", "a")],
+            ..Graph::default()
+        };
+        assert!(carry(&mut graph.connections, 1, &port("d", "x")));
+        let expected = [wire("d", "a"), wire("c", "b"), wire("a", "d")];
+        assert_eq!(graph.connections, expected);
+        assert_eq!(graph.late(), [port("d", "x")].into());
     }
 
     #[tokio::test]

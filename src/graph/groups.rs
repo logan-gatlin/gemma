@@ -67,7 +67,7 @@ impl Routes {
         Some(from)
     }
 
-    pub(super) fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
+    pub fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
         self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
     }
 

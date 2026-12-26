@@ -1668,19 +1668,12 @@ pub trait PlatformDispatcher: Send + Sync {
     }
 }
 
-/// A step along the outline of a glyph, from its origin on the baseline and with
-/// y growing downward.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum GlyphStep {
-    /// Start a new contour.
     MoveTo(Point<f32>),
-    /// A straight line.
     LineTo(Point<f32>),
-    /// A quadratic curve with its control point first.
     QuadTo(Point<f32>, Point<f32>),
-    /// A cubic curve with its control points first.
     CubicTo(Point<f32>, Point<f32>, Point<f32>),
-    /// Close the contour.
     Close,
 }
 
@@ -1703,7 +1696,6 @@ pub trait PlatformTextSystem: Send + Sync {
     fn advance(&self, font_id: FontId, glyph_id: GlyphId) -> Result<Size<f32>>;
     /// Get the glyph ID for a character.
     fn glyph_for_char(&self, font_id: FontId, ch: char) -> Option<GlyphId>;
-    /// The outline of a glyph for a font size of 1, or `None` if it is a picture.
     fn glyph_outline(&self, _font_id: FontId, _glyph_id: GlyphId) -> Option<Vec<GlyphStep>> {
         None
     }

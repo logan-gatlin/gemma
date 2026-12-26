@@ -771,6 +771,22 @@ mod tests {
     }
 
     #[test]
+    fn a_recording_that_lost_its_end_stays_as_it_is() {
+        let folder = tempfile::tempdir().unwrap();
+        let (begun, mut made) = begun(folder.path(), "tape.json");
+        let (stage, place) = (begun.stage.clone(), begun.made());
+        made.write_all(b"[1,").unwrap();
+        let changed = begun.change(|State { note, .. }| {
+            note.whole = 5;
+            note.end = b"]".into();
+        });
+        changed.unwrap();
+        assert!(again(begun).is_err());
+        assert_eq!(fs::read(place).unwrap(), b"[1,");
+        assert!(stage.exists() && !folder.path().join("tape.json").exists());
+    }
+
+    #[test]
     fn a_recording_that_is_no_plain_file_is_left_alone() {
         let folder = tempfile::tempdir().unwrap();
         let (begun, _) = begun(folder.path(), "tape.json");

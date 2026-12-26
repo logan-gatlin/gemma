@@ -10,7 +10,7 @@ A film shows the same moments to everybody. A scene in a web page is worked out 
 
 ## Export it
 
-Click the empty canvas with the right mouse button. Then choose "Project", "Export" and "Web page". The menu of a node that gives a picture has "Web page" under "Export" too.
+Click the tab of the project with the right mouse button. Then choose "Export" and "Web page". The menu of a node that gives a picture has "Web page" under "Export" too.
 
 Gemma chooses the picture that a Screen shows. Without a Screen it takes the picture with the most nodes behind it. The right side of the window shows it, with the size of all files, and a sentence for every node that stays empty in a web page. Click a sentence to go to the node.
 

@@ -122,7 +122,10 @@ pub fn mend(made: &mut File, ending: &str, whole: u64, end: &[u8]) -> io::Result
         "mp4" => cut(made),
         "wav" => Wave::mend(made),
         _ => {
-            made.set_len(whole.min(made.metadata()?.len()))?;
+            if made.metadata()?.len() < whole {
+                return Err(io::ErrorKind::UnexpectedEof.into());
+            }
+            made.set_len(whole)?;
             made.seek(SeekFrom::End(0))?;
             made.write_all(end)?;
             Ok(whole > 0 || !end.is_empty())

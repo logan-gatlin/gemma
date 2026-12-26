@@ -49,7 +49,7 @@ $ ./lantern
 
 `gemma pack` writes one file that can be started. It has the project in it, the nodes that the project uses, and Gemma itself. So it also runs on a Linux computer that has no Gemma. It shows the same as `gemma play`.
 
-In the editor, "Program" does the same. Click the empty canvas with the right mouse button, then "Project" and "Export". It is there for a project with a control panel, a Screen or a Virtual Webcam. Any other project has nothing to show, and `gemma pack` says so, like `gemma play`.
+In the editor, "Program" does the same. Click the tab of the project with the right mouse button, then "Export". It is there for a project with a control panel, a Screen or a Virtual Webcam. Any other project has nothing to show, and `gemma pack` says so, like `gemma play`.
 
 Two things come after `gemma pack`: the project and the new file. A file that is there already stays as it is. `--force` writes over it.
 

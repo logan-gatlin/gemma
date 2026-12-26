@@ -176,7 +176,15 @@ mod tests {
         let wrong = wrong.unwrap_err();
         assert_eq!(wrong.text, "Color 1 takes a color, not a list of numbers.");
         assert_eq!(wrong.cards, [mix, repeat]);
+    }
 
+    #[test]
+    fn a_list_of_itself_is_refused_by_the_name_of_its_card() {
+        let mut engine = gemma::Engine::new().unwrap();
+        let list = "export default { name: 'List', inputs: { in: any() },
+            outputs: ({ shapes }) => ({ value: array(shapes.in) }), execute: () => ({ value: [] }) }";
+        engine.register_at("list", list, None).unwrap();
+        let mut doc = Document::new(engine.live(&Graph::default()).unwrap());
         let list = doc.add("list").unwrap();
         let own = doc.connect(port(&list, "value"), port(&list, "in"));
         assert_eq!(

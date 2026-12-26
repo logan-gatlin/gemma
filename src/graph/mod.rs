@@ -344,6 +344,10 @@ impl Graph {
         let inlets: BTreeSet<_> = self.groups.iter().map(NodeGroup::inlet).collect();
         let mut held = Vec::new();
         for (from, to) in cables.chain(routes.heard().map(|end| (end, end))) {
+            let late = routes.late(from, to);
+            if late {
+                held.extend(routes.source(from));
+            }
             let Some(&target) = index.get(to.node.as_str()) else {
                 continue;
             };
@@ -354,9 +358,8 @@ impl Graph {
             match routes.source(from) {
                 Some(source) => {
                     target.sources.insert(to.port.clone(), source.clone());
-                    if routes.late(from, to) {
+                    if late {
                         target.late.insert(to.port.clone());
-                        held.push(source);
                     }
                 }
                 None => {

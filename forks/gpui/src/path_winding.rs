@@ -67,8 +67,6 @@ pub struct PathTiles {
     tiles: Vec<PathTile>,
     /// Every tile's curve list, concatenated.
     curves: Vec<PathCurve>,
-    /// The edition of a renderer's lists these were last put into, and where the tiles and
-    /// curves are.
     pub place: cell::Cell<(u64, [u32; 2])>,
 }
 

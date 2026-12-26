@@ -111,7 +111,10 @@ impl Snapshot {
     pub fn traced(&self, wire: &Connection) -> Option<Connection> {
         let from = self.routes.source(&wire.from)?;
         let to = self.graph.end(&wire.to).unwrap_or(&wire.to);
-        Some(Connection::new(from.clone(), to.clone()))
+        Some(Connection {
+            late: self.routes.late(&wire.from, &wire.to),
+            ..Connection::new(from.clone(), to.clone())
+        })
     }
 
     fn sketch(graph: Graph, kinds: &Kinds) -> Option<Self> {

@@ -18,7 +18,7 @@ interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
 interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all" | "report" | "preview"> {
   readonly value: Results | null; readonly points?: readonly Point[]; readonly wants: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
 }
-interface Request { readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
+interface Request { readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; settings: Config; start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string>; last?: object }
 interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [name: null, updates: Config] | readonly [name: string, event: Hand])[] }
@@ -270,9 +270,9 @@ export default (api: Surroundings) => {
     tidy(graph.live, graph.live.state);
   }
 
-  function carried({ from, to }: NonNullable<Request["inspect"]>, samples: ReadonlyMap<string, Seen>) {
-    const { plan, state } = graph.live, step = plan.get(to.node), late = step?.wires.some(([name, wire]) => name === to.port && wire.late);
-    const value = (late ? state.late.get(from.node) : samples.get(from.node)?.value)?.[from.port];
+  function carried({ from, to, late }: NonNullable<Request["inspect"]>, samples: ReadonlyMap<string, Seen>) {
+    const { plan, state } = graph.live, step = plan.get(to.node);
+    const value = late ? state.late.get(from.node)?.[from.port] ?? null : samples.get(from.node)?.value?.[from.port];
     const [given, taken] = [value, step ? arriving(step, to.port, value) : value].map(value => wireValue(value, plan.get(from.node)?.outputs[from.port]));
     return taken === given ? given : `${given} → ${taken}`;
   }

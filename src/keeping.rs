@@ -1,5 +1,5 @@
 use crate::editor::{self, blank, plain};
-use gemma_shared::{Stamp, stir};
+use gemma_shared::stir;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File},
@@ -48,14 +48,6 @@ fn numbered(path: &Path, number: u32) -> PathBuf {
     path.with_file_name(name)
 }
 
-fn holds(place: &Path, own: &File) -> bool {
-    let both = [fs::metadata(place), own.metadata()];
-    let [Ok(there), Ok(own)] = both.map(|data| data.map(|data| Stamp::new(&data))) else {
-        return false;
-    };
-    there == own || there.same_file(&own)
-}
-
 fn settle(made: &Path, place: &Path, replace: bool) -> io::Result<()> {
     let mut held = TempPath::try_from_path(made)?;
     held.disable_cleanup(true);
@@ -64,19 +56,7 @@ fn settle(made: &Path, place: &Path, replace: bool) -> io::Result<()> {
     } else {
         held.persist_noclobber(place)
     };
-    let Err(failure) = settled else { return Ok(()) };
-    let known = [io::ErrorKind::AlreadyExists, io::ErrorKind::CrossesDevices];
-    if replace || known.contains(&failure.error.kind()) {
-        return Err(failure.error);
-    }
-    let own = File::create_new(place)?;
-    let done = copy(made, &own);
-    if !holds(place, &own) {
-        return Err(io::ErrorKind::AlreadyExists.into());
-    }
-    done.inspect_err(|_| _ = fs::remove_file(place))?;
-    let _ = fs::remove_file(made);
-    Ok(())
+    settled.map_err(|failure| failure.error)
 }
 
 pub fn put(made: &Path, goal: &Path, taken: Taken) -> io::Result<PathBuf> {
