@@ -1,14 +1,11 @@
-use super::{
-    browser::{Goods, PRINT},
-    *,
-};
+use super::{browser::PRINT, *};
 use crate::editor::{
     disk::{PATIENCE, is_folder},
     history::Way,
     layout::PORT_STEP,
     plugs::seats,
     projects,
-    shoot::Order,
+    shoot::{Film, Order},
 };
 use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
@@ -116,7 +113,7 @@ impl Editor {
         if self.file_bar.read(cx).flow.errand().is_some() {
             return;
         }
-        let laid = self.wanted.as_mut().and_then(|order| order.laid.take());
+        let laid = self.wanted.take().and_then(|order| order.laid);
         if laid.is_some() && laid == self.history.last() {
             self.travel(Way::Undo, cx);
         }
@@ -129,6 +126,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.file_bar.read(cx).busy() {
+            return;
+        }
         self.drop_all();
         self.file_bar
             .update(cx, |bar, cx| bar.choose(errand, window, cx));
@@ -144,8 +144,18 @@ impl Editor {
             endings: vec![errand.ending().into()],
         };
         let shown = from.clone();
-        let feeds =
-            (errand == Errand::Film).then(|| self.worker.ask(move |live| live.feeds(&shown)));
+        let film: Option<Film> = (errand == Errand::Film).then(|| {
+            let feeds = self.worker.ask(move |live| live.feeds(&shown));
+            let graph = self.capture(&self.worker.snapshot.graph).graph;
+            let prepare = move || {
+                let feeds = feeds
+                    .recv_timeout(PATIENCE)
+                    .map_err(|e| e.to_string())?
+                    .map_err(|e| e.to_string())?;
+                Ok((graph.only(&feeds.nodes), feeds))
+            };
+            Arc::new(LazyLock::new(Box::new(prepare) as _))
+        });
         let title = projects::title(&project);
         let card = (errand == Errand::Page && self.pictured().as_ref() != Some(&from)).then(|| {
             let snapshot = &self.worker.snapshot;
@@ -162,7 +172,11 @@ impl Editor {
             let photo = Box::new(move || photo.recv().unwrap_or_default());
             Arc::new(LazyLock::new(photo as _))
         });
+        let room = (PRINT * window.scale_factor()).round() as u32;
+        let woven =
+            (errand == Errand::Page).then(|| self.plan_web(from.clone(), photo.clone(), room));
         self.wanted = Some(Order {
+            film: film.clone(),
             from,
             photo,
             laid: None,
@@ -178,20 +192,22 @@ impl Editor {
                 _ => free(&folder, &title, &errand.suffix()),
             };
             let start = Start::at(folder, name);
-            let Some(feeds) = feeds else { return start };
-            let feeds = feeds.recv_timeout(PATIENCE).ok().and_then(Result::ok);
+            let Some(film) = film else {
+                return start;
+            };
+            let feeds = film.as_ref().as_ref().ok().map(|(_, feeds)| feeds);
             let seconds = feeds.as_ref().and_then(|feeds| feeds.seconds);
             let (sound, side) = feeds.map_or((false, 0), |feeds| (feeds.sound, feeds.side));
             start.lasting(seconds.unwrap_or(last), sound, side)
         };
         self.browse_files(wish, start, window, cx);
-        let room = (PRINT * window.scale_factor()).round() as u32;
-        if let Some((weave, going)) = (errand == Errand::Page)
-            .then(|| self.plan_web(room))
-            .flatten()
-        {
-            let held = going.try_clone().ok();
-            let plan = || weave.web(going).map(|web| Goods::Page(Arc::new(web)));
+        if let Some(woven) = woven {
+            let going = woven.as_ref().ok().map(|(_, going)| going.try_clone());
+            let plan = || {
+                let (weave, going) = woven.map_err(|error| error.to_string())?;
+                weave.web(going).map(|web| Goods::Page(Arc::new(web)))
+            };
+            let held = going.and_then(Result::ok);
             self.browser
                 .update(cx, |browser, cx| browser.weigh(plan, held, cx));
         }

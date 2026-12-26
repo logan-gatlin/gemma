@@ -1,6 +1,6 @@
 use super::{Faces, Glimpse};
 use crate::editor::{
-    disk::{Busy, apart},
+    disk::{Busy, TIMEOUT, read},
     workspace::Workspace,
 };
 use futures::future::{Either, select};
@@ -161,6 +161,11 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
         Some((print.likeness.as_ref(), print.since))
     }
 
+    pub fn current(&self, path: &Path, version: &V) -> Option<(Option<&Likeness>, Instant)> {
+        let print = self.prints.get(path)?;
+        (print.version == *version).then_some((print.likeness.as_ref(), print.since))
+    }
+
     pub fn give_up(&mut self) {
         self.coming.clear();
     }
@@ -210,20 +215,25 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
             if known || self.coming.contains_key(path) {
                 continue;
             }
-            let (file, known) = (path.clone(), faces.clone());
-            let made = move || {
-                let _held = LOADS.hold(&file);
-                load(&file, &known, room)
-            };
             let (file, faces, version) = (path.clone(), faces.clone(), version.clone());
             let task = cx.spawn(async move |this, cx| {
                 let (executor, own) = (cx.background_executor().clone(), file.clone());
                 let late = executor.timer(LATE);
+                let known = faces.clone();
                 let made = async move {
-                    while !LOADS.free(&own, Duration::ZERO) {
+                    let since = Instant::now();
+                    while !LOADS.room() || !LOADS.free(&own, Duration::ZERO) {
+                        if since.elapsed() >= TIMEOUT {
+                            return None;
+                        }
                         executor.timer(AGAIN).await;
                     }
-                    apart(made).await
+                    let held = LOADS.hold(&own);
+                    read(&executor, move || {
+                        let _held = held;
+                        load(&own, &known, room)
+                    })
+                    .await
                 };
                 let made = match select(Box::pin(made), late).await {
                     Either::Left((made, _)) => made,

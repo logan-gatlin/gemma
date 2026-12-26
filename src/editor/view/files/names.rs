@@ -1,11 +1,13 @@
-use std::path::{Component, Path, PathBuf, is_separator};
+use std::path::{Path, PathBuf, is_separator};
 
 const LONGEST: f64 = 24. * 3600.;
 
-fn plain(text: &str) -> String {
-    let text = text.trim().trim_matches(['"', '\'']);
+fn plain(text: &str) -> Result<String, ()> {
+    let text = text.trim_start().trim_end_matches(['\r', '\n']);
+    let quoted = |sign| text.trim_end().strip_prefix(sign)?.strip_suffix(sign);
+    let text = quoted('"').or_else(|| quoted('\'')).unwrap_or(text);
     let Some(address) = text.strip_prefix("file://") else {
-        return text.into();
+        return Ok(text.into());
     };
     let mut parts = address.split('%');
     let mut bytes = parts.next().unwrap_or_default().as_bytes().to_vec();
@@ -14,36 +16,36 @@ fn plain(text: &str) -> String {
         bytes.push(code.unwrap_or(b'%'));
         bytes.extend_from_slice(&part.as_bytes()[if code.is_some() { 2 } else { 0 }..]);
     }
-    String::from_utf8_lossy(&bytes).into_owned()
+    String::from_utf8(bytes).map_err(|_| ())
 }
 
-pub fn typed(text: &str, base: &Path, home: Option<&Path>) -> Option<(PathBuf, String)> {
-    let mut text = plain(text);
+pub fn typed(
+    text: &str,
+    base: &Path,
+    home: Option<&Path>,
+) -> Result<Option<(PathBuf, String)>, ()> {
+    let mut text = plain(text)?;
     if text == "~" || text.ends_with("/..") {
         text.push('/');
     }
-    let (folder, name) = text.split_at(text.rfind(is_separator)? + 1);
+    let Some(separator) = text.rfind(is_separator) else {
+        return Ok(None);
+    };
+    let (folder, name) = text.split_at(separator + 1);
     let inner = folder.strip_prefix('~').zip(home);
     let folder = match inner.filter(|(rest, _)| rest.starts_with(is_separator)) {
         Some((rest, home)) => home.join(rest.trim_start_matches(is_separator)),
         None => base.join(folder),
     };
-    let mut tidy = PathBuf::new();
-    for part in folder.components() {
-        match part {
-            Component::CurDir => {}
-            Component::ParentDir => _ = tidy.pop(),
-            part => tidy.push(part),
-        }
-    }
-    Some((tidy, name.to_owned()))
+    Ok(Some((folder.components().collect(), name.to_owned())))
 }
 
-pub fn trail(folder: &Path, home: Option<&Path>) -> Vec<(String, PathBuf)> {
+pub fn trail(folder: &Path, home: Option<&Path>, most: usize) -> Vec<(String, PathBuf)> {
     let home = home.filter(|home| folder.starts_with(home));
     let mut parts: Vec<_> = folder
         .ancestors()
         .take_while(|path| home.is_none_or(|home| path.starts_with(home)))
+        .take(most)
         .map(|path| {
             let name = match path.file_name() {
                 _ if home == Some(path) => "Home".into(),
@@ -129,8 +131,9 @@ mod tests {
     #[test]
     fn typed_paths_start_at_home_or_in_the_folder_of_the_file() {
         let (folder, home) = (Path::new("/p/songs"), Some(Path::new("/home/ada")));
+        assert!(typed("file:///x/%ff", folder, home).is_err());
         let typed = |text, home| {
-            let (folder, name) = typed(text, folder, home)?;
+            let (folder, name) = typed(text, folder, home).unwrap()?;
             Some((folder.to_str()?.to_owned(), name))
         };
         for (text, folder, name) in [
@@ -139,11 +142,12 @@ mod tests {
             ("~/beat.json", "/home/ada", "beat.json"),
             ("~", "/home/ada", ""),
             ("old/beat", "/p/songs/old", "beat"),
-            ("../b//", "/p/b", ""),
-            ("./../..", "/", ""),
+            ("../b//", "/p/songs/../b", ""),
+            ("./../..", "/p/songs/../..", ""),
             ("'/x/a b.png'", "/x", "a b.png"),
             ("file:///x/a%20b%C3%A4.png", "/x", "a b\u{e4}.png"),
             ("/x/100%.png", "/x", "100%.png"),
+            ("/x/ cat.png ", "/x", " cat.png "),
         ] {
             assert_eq!(typed(text, home), Some((folder.into(), name.into())));
         }

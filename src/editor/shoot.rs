@@ -1,18 +1,17 @@
 use super::{
     Editor,
-    disk::{apart, blank},
+    disk::apart,
     document::Refusal,
-    files::{Failure, replaces},
+    files::{Failure, Put, Ware},
     helper, trace,
 };
 use crate::{
     export::{Export, News, Trouble, WAITS, name, saved},
-    keeping::Taken,
-    saving::develop,
+    keeping::{self, Taken},
+    saving::draft,
 };
 use futures::{StreamExt as _, channel::mpsc};
 use gemma::{Endpoint, Picture};
-use gemma_shared::Stamp;
 use gpui::{Context, Task, Window};
 use std::{
     io::{self, PipeWriter},
@@ -33,7 +32,12 @@ pub(super) struct Still {
     pub late: bool,
 }
 
+type Reel = Result<(gemma::Graph, gemma::Feeds), String>;
+type Prepare = Box<dyn FnOnce() -> Reel + Send>;
+pub(super) type Film = Arc<LazyLock<Reel, Prepare>>;
+
 pub(super) struct Order {
+    pub film: Option<Film>,
     pub from: Endpoint,
     pub photo: Option<Photo>,
     pub laid: Option<u64>,
@@ -57,10 +61,6 @@ pub(super) struct Made {
 
 fn failed(error: impl std::fmt::Display) -> Failure {
     Failure::Other(error.to_string())
-}
-
-fn folder(path: &Path) -> &Path {
-    path.parent().unwrap_or(path)
 }
 
 impl Shoot {
@@ -104,22 +104,20 @@ impl Shoot {
 }
 
 impl Editor {
-    pub(super) fn save_order(
-        &mut self,
-        path: PathBuf,
-        agreed: Option<Stamp>,
-        seconds: f64,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        let Some(order) = &self.wanted else { return };
+    pub(super) fn save_order(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(order) = &self.wanted else {
+            return self.answer_put(Err(failed("Choose a picture again.")), window, cx);
+        };
         let (from, photo) = (order.from.clone(), order.photo.clone());
-        let taken = photo.clone();
-        let feeds = photo.is_none().then(|| {
-            let from = from.clone();
-            let feeds = self.worker.ask(move |live| live.feeds(&from));
-            (feeds, self.capture(&self.worker.snapshot.graph).graph)
-        });
+        let shown = photo.clone();
+        let Put {
+            ware, path, leash, ..
+        } = put.clone();
+        let seconds = match ware {
+            Ware::Film(seconds) => Some(seconds),
+            _ => None,
+        };
+        let film = order.film.clone();
         let root = self.worker.snapshot.project.root.clone();
         let picture = Made {
             root: root.clone(),
@@ -127,25 +125,23 @@ impl Editor {
             file: path.clone(),
         };
         let made = apart(move || {
-            let replaces = replaces(&path, agreed.as_ref())?;
-            let agreed = agreed.filter(|_| replaces);
-            let Some((feeds, graph)) = feeds else {
+            let agreed = put.stamp(&path);
+            let Some(seconds) = seconds else {
                 let photo = photo.as_ref().and_then(|photo| photo.picture.as_ref());
                 let photo = photo.ok_or_else(|| failed("The node shows no picture now."))?;
-                let made = develop(photo, &path, &Taken::agreed(agreed));
+                let draft = draft(photo, &path)?;
+                put.leash.held()?;
+                let made = keeping::put(draft, &path, &Taken::agreed(agreed));
                 return made
                     .map(|(_, said)| (None, said))
-                    .map_err(|error| match error.kind() {
-                        io::ErrorKind::AlreadyExists => Failure::exists(path),
-                        _ => failed(error),
-                    });
+                    .map_err(|error| put.failed(error.error));
             };
-            blank(folder(&path)).map_err(failed)?;
-            let feeds = feeds.recv().map_err(failed)?.map_err(failed)?;
+            let film = film.ok_or_else(|| failed("Choose a film again."))?;
+            let (graph, feeds) = film.as_ref().as_ref().map_err(failed)?;
             let export = Export {
                 root,
-                graph: graph.only(&feeds.nodes),
-                shown: feeds.shown,
+                graph: graph.clone(),
+                shown: feeds.shown.clone(),
                 from,
                 file: path,
                 frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
@@ -155,41 +151,39 @@ impl Editor {
             };
             Ok((Some(export), None))
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let made = made.await;
-            let made = made.unwrap_or_else(|| Err(failed("Gemma could not write the file.")));
-            let _ = this.update_in(cx, |this, window, cx| {
-                let made = made.and_then(|export| match export {
-                    (Some(export), _) => {
-                        this.start_film(export, cx).map_err(failed)?;
-                        if this.film_length() != seconds {
-                            this.record_step("film length");
-                            this.lasting = Some(seconds);
-                            this.save_workspace(cx);
-                        }
-                        Ok(())
+        self.follow_put(
+            leash,
+            made,
+            window,
+            cx,
+            move |this, (export, said), window, cx| {
+                if let Some(export) = export {
+                    if let Err(error) = this.start_film(export, cx) {
+                        return this.answer_put(Err(error.into()), window, cx);
                     }
-                    (None, said) => {
-                        let late = taken.is_some_and(|photo| photo.late);
-                        let note = late.then(|| format!("{} {LATE}", saved(&picture.file)));
-                        this.made(picture, false, cx);
-                        if let Some(note) = note {
-                            this.say(None, note, cx);
-                        }
-                        if let Some(said) = said {
-                            this.warn(said.into());
-                        }
-                        Ok(())
+                    if let Some(seconds) = seconds.filter(|seconds| this.film_length() != *seconds)
+                    {
+                        this.record_step("film length");
+                        this.lasting = Some(seconds);
+                        this.save_workspace(cx);
                     }
-                });
-                if let Some(order) = this.wanted.as_mut().filter(|_| made.is_ok()) {
+                } else {
+                    let late = shown.is_some_and(|photo| photo.late);
+                    let note = late.then(|| format!("{} {LATE}", saved(&picture.file)));
+                    this.made(picture, false, cx);
+                    if let Some(note) = note {
+                        this.say(None, note, cx);
+                    }
+                }
+                if let Some(said) = said {
+                    this.warn(said.into());
+                }
+                if let Some(order) = &mut this.wanted {
                     order.laid = None;
                 }
-                this.file_bar
-                    .update(cx, |bar, cx| bar.answer(made, window, cx));
-            });
-        })
-        .detach();
+                this.answer_put(Ok(()), window, cx);
+            },
+        );
     }
 
     fn start_film(&mut self, export: Export, cx: &mut Context<Self>) -> io::Result<()> {

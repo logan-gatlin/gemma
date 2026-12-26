@@ -186,7 +186,7 @@ impl Draft {
     fn ways(&self, cx: &Context<Self>) -> Div {
         let ways = row().flex_none().gap(px(4.));
         if self.checking() {
-            let stops = self.mode == Mode::Checking;
+            let stops = matches!(self.mode, Mode::Reading | Mode::Checking);
             let stop = stops.then(|| button("Stop", CREASE, cx, Self::cancel));
             let says = if stops { "Checking…" } else { "Stopping…" };
             return ways.gap(px(12.)).child(said(says)).children(stop);

@@ -14,12 +14,13 @@ use super::{
     super::{projects::home, worker::FOREIGN, workspace::UNLOADED},
     *,
 };
-pub(in crate::editor) use browser::Browser;
+pub(crate) use browser::inspect;
 use browser::{Berth, BrowserEvent, Start, Wish};
+pub(in crate::editor) use browser::{Browser, Goods};
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
 pub(super) use field::UNREADABLE;
 pub(in crate::editor) use flow::{Command, Errand, Stakes};
-use flow::{Exit, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
+use flow::{Exit, Failure, Put, Request, Risk, SAVE, SAVE_AS, Trouble, Ware};
 use flow::{Next, Question, Step, Way};
 pub(super) use gallery::NameSeat;
 pub(in crate::editor) use gallery::{Gallery, Scene};
@@ -92,7 +93,7 @@ impl FileBar {
     }
 
     fn waiting(&self) -> bool {
-        self.flow.opening() || self.flow.leaving()
+        self.flow.opening() || self.flow.putting() || self.flow.leaving()
     }
 
     pub(super) fn filing(&self) -> bool {
@@ -108,10 +109,17 @@ impl FileBar {
     }
 
     pub(super) fn browsing(&self) -> bool {
-        matches!(self.flow.step, Step::Browsing | Step::Making(_))
+        self.flow.browsing()
     }
 
-    pub(super) fn opening(&self) -> bool {
+    pub(in crate::editor) fn writing(&self) -> Option<&Path> {
+        match self.flow.running()? {
+            Request::Put(put) => Some(&put.path),
+            _ => None,
+        }
+    }
+
+    pub(in crate::editor) fn opening(&self) -> bool {
         self.flow.opening()
     }
 
@@ -123,7 +131,7 @@ impl FileBar {
         matches!(self.flow.step, Step::Asking(Question::Close { .. }, _))
     }
 
-    pub(super) fn busy(&self) -> bool {
+    pub(in crate::editor) fn busy(&self) -> bool {
         self.flow.busy()
     }
 
@@ -345,6 +353,11 @@ impl FileBar {
         self.follow(next, window, cx);
     }
 
+    fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.flow.put(put);
+        self.follow(next, window, cx);
+    }
+
     pub(super) fn shut_browser(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.cancel(window, cx);
     }
@@ -380,7 +393,6 @@ impl FileBar {
         match &self.flow.step {
             Step::Choosing(_) => return false,
             _ if key == "escape" && (self.waiting() || self.making()) => self.cancel(window, cx),
-            Step::Asking(..) if key == "escape" => self.cancel(window, cx),
             Step::Asking(..) => {
                 if let Some(way) = self.flow.press(key).filter(|_| !e.is_held) {
                     self.decide(way, window, cx);
@@ -408,7 +420,7 @@ impl FileBar {
             .max_w(px(220.))
             .text_size(px(13.))
             .child(text);
-        let cancels = self.flow.opening() || self.making();
+        let cancels = self.waiting() || self.making();
         let cancel = cancels.then(|| cross(ink, cx, Self::cancel));
         let state = row()
             .min_w_0()
@@ -426,7 +438,7 @@ impl FileBar {
             Step::Running(request) if self.covers() => {
                 let (verb, path) = match request {
                     Request::Open(path) => ("Opening", path),
-                    Request::SaveAs { path, .. } | Request::Export { path, .. } => ("Saving", path),
+                    Request::Put(put) => ("Saving", &put.path),
                     Request::Save | Request::Stop => ("Saving", &self.status.path),
                     Request::Rename => ("Renaming", &self.status.path),
                 };
@@ -465,32 +477,30 @@ impl FileBar {
             let lost = format!("{present} does not hold your last changes. {reason}");
             lost.trim_end().to_owned()
         };
-        let exports = self.flow.errand().is_some_and(Errand::exports);
-        let thing = if exports { "file" } else { "project" };
         let film = self.flow.film.as_ref();
         let rolls = film.map(|name| format!("{name} is not finished and would be lost."));
         let mut stay = "Cancel";
         let (title, notes, agree) = match question {
-            Question::Replace { path, .. } if *path == self.status.path => (
+            Question::Replace { put, .. } if self.flow.errand().is_none() => (
                 format!("Replace {present}?"),
-                vec![FOREIGN.into()],
+                vec![
+                    names::full(&put.path, user_folder().as_deref()),
+                    FOREIGN.into(),
+                ],
                 "Replace",
             ),
-            Question::Replace {
-                path, link, again, ..
-            } => {
-                let there = match link {
-                    Some(link) => {
-                        let place = names::full(path, user_folder().as_deref());
-                        format!("{link} leads to {place}.")
+            Question::Replace { put, again } => {
+                let known: Vec<_> = put.agreed.iter().map(|(path, _)| path).collect();
+                let title = known.iter().map(|path| names::known(path));
+                let title = format!("Replace {}?", title.collect::<Vec<_>>().join(" and "));
+                let there = known.into_iter().map(|path| {
+                    let place = names::full(path, user_folder().as_deref());
+                    match again {
+                        true => format!("{place} has changed in the meantime."),
+                        false => format!("{place} is already there."),
                     }
-                    None if *again => {
-                        format!("The {thing} with this name has changed in the meantime.")
-                    }
-                    None => format!("There is already a {thing} with this name."),
-                };
-                let title = format!("Replace {}?", names::known(path));
-                (title, vec![there], "Replace")
+                });
+                (title, there.collect(), "Replace")
             }
             question @ Question::Close { .. } if question.is_empty() => {
                 stay = "Keep going";
@@ -524,7 +534,10 @@ impl FileBar {
             Question::Hurry { request, code } => {
                 let saves = |name| format!("Your last changes are still being saved to {name}.");
                 let note = match request {
-                    Request::SaveAs { path, .. } => saves(names::known(path)),
+                    Request::Put(put) if put.ware != Ware::Project => {
+                        format!("{} is still being saved.", names::known(&put.path))
+                    }
+                    Request::Put(put) => saves(names::known(&put.path)),
                     Request::Rename => format!("{present} is still being renamed."),
                     _ => saves(present.clone()),
                 };

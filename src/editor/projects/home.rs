@@ -309,20 +309,29 @@ pub fn portable(root: &Path) -> bool {
     !folder().is_some_and(|home| root.is_ok_and(|root| home.starts_with(root)))
 }
 
-pub fn within(root: &Path, path: &Path) -> String {
-    let real = path.real();
-    let real = real.as_deref().unwrap_or(path);
-    let inside = path.strip_prefix(root).or_else(|_| real.strip_prefix(root));
-    inside.map_or_else(
-        |_| path.to_string_lossy().into_owned(),
-        |inside| {
-            let parts: Vec<_> = inside.iter().map(|part| part.to_string_lossy()).collect();
-            if parts.is_empty() {
-                return ".".into();
-            }
-            parts.join("/")
-        },
-    )
+pub const UNREADABLE: &str = "This name has letters that Gemma cannot read. Rename it first.";
+
+pub fn within(root: &Path, path: &Path) -> io::Result<String> {
+    let real = path.real().ok();
+    let inside = path
+        .strip_prefix(root)
+        .ok()
+        .or_else(|| real.as_ref()?.strip_prefix(root).ok());
+    if let Some(inside) = inside {
+        if inside.as_os_str().is_empty() {
+            return Ok(".".into());
+        }
+        if let Some(parts) = inside
+            .iter()
+            .map(|part| part.to_str())
+            .collect::<Option<Vec<_>>>()
+        {
+            return Ok(parts.join("/"));
+        }
+    }
+    path.to_str()
+        .map(str::to_owned)
+        .ok_or_else(|| io::Error::other(UNREADABLE))
 }
 
 pub type Carry<'a> = dyn FnMut(&str, bool) -> io::Result<String> + 'a;
@@ -492,13 +501,16 @@ fn held(project: &Path, folder: PathBuf, home: Option<PathBuf>) -> Option<PathBu
 }
 
 pub fn own(project: &Path) -> Option<PathBuf> {
-    let real = super::met(project).unwrap_or_else(|| project.to_owned());
-    held(project, real.parent()?.to_owned(), known())
+    held(project, project.parent()?.to_owned(), known())
 }
 
 fn owned(project: &Path) -> io::Result<PathBuf> {
-    let around = project.parent().and_then(|dir| dir.real().ok());
-    let own = held(project, around.unwrap_or_default(), folder());
+    let around = project
+        .parent()
+        .ok_or(io::ErrorKind::InvalidInput)?
+        .real()?;
+    let entry = around.join(project.file_name().ok_or(io::ErrorKind::InvalidInput)?);
+    let own = held(&entry, around, folder());
     own.ok_or_else(|| io::Error::other("It is not in your projects folder."))
 }
 
@@ -515,6 +527,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
         let to = from.with_file_name(name + ".json");
         (to.clone(), to)
     };
+    disk::closed(project, Some(project), Some(&from))?;
     stash::relocate(&from, &to)?;
     if let Some(list) = super::memory(super::PROJECTS) {
         let _ = super::follow(&list, &from, &to);
@@ -555,7 +568,9 @@ pub fn duplicate(project: &Path) -> io::Result<()> {
 }
 
 pub fn remove(project: &Path) -> io::Result<Option<Trashed>> {
-    discard(&owned(project)?)
+    let from = owned(project)?;
+    disk::closed(project, None, Some(&from))?;
+    discard(&from)
 }
 
 fn too_large() -> io::Error {
@@ -594,7 +609,7 @@ pub(in crate::editor) mod tests {
     #[cfg(unix)]
     fn files_of_the_project_have_relative_paths() {
         let root = Path::new("/p/night");
-        let within = |path| within(root, Path::new(path));
+        let within = |path| within(root, Path::new(path)).unwrap();
         assert_eq!(within("/p/night/assets/a b.jpg"), "assets/a b.jpg");
         assert_eq!(within("/p/night-2/a.jpg"), "/p/night-2/a.jpg");
         assert_eq!(within("/p/night"), ".");

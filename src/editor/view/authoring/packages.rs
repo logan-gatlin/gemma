@@ -336,10 +336,8 @@ impl Editor {
             "This file is already open. Use Back to return to it."
         } else if !gemma::project::module_file(path) {
             "This import is not JavaScript or TypeScript."
-        } else if !path.is_file() {
-            "This file has moved. Refresh the imports list."
         } else {
-            return self.edit_file(path.to_owned(), window, cx);
+            return self.read_code(path.to_owned(), None, None, true, window, cx);
         };
         if let Some(draft) = &self.authoring.draft {
             draft.update(cx, |d, cx| d.reject(error.into(), cx));

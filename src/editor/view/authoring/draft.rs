@@ -26,6 +26,7 @@ const LINE_CLIPBOARD: &str = "gemma.whole-line";
 #[derive(Clone, Copy, Debug, PartialEq)]
 enum Mode {
     Editing,
+    Reading,
     Checking,
     Stopping,
     Discard { close_window: bool },
@@ -35,7 +36,7 @@ enum Mode {
 impl Mode {
     fn answers(self) -> &'static [&'static str] {
         match self {
-            Self::Editing | Self::Checking | Self::Stopping => &[],
+            Self::Editing | Self::Reading | Self::Checking | Self::Stopping => &[],
             Self::Discard { .. } => &["Keep editing", "Discard"],
             Self::Changed => &["Keep editing", "Load the file", "Replace the file"],
         }
@@ -142,6 +143,7 @@ pub(super) struct Draft {
     mode: Mode,
     answer: usize,
     disk: Disk,
+    reading: Option<gpui::Task<()>>,
     pub error: Option<Diagnostic>,
     checker: Checker,
     pub matches: Vec<Range<usize>>,
@@ -206,6 +208,7 @@ impl Draft {
             mode: Mode::Editing,
             answer: 0,
             disk: Disk::Same,
+            reading: None,
             error: None,
             checker: Checker::default(),
             matches: vec![],
@@ -260,23 +263,70 @@ impl Draft {
         if let Destination::File { path, .. } = &mut self.destination {
             *path = moved(path, from, to);
         }
-        self.follow(cx);
+        self.reading = None;
+        if self.mode == Mode::Reading {
+            self.refresh(true, cx);
+        } else {
+            self.follow(cx);
+        }
     }
 
     pub fn follow(&mut self, cx: &mut Context<Self>) {
-        let Destination::File { path, expected } = &mut self.destination else {
-            return;
-        };
-        let Ok(found) = on_disk(path) else {
-            return;
-        };
-        let revision = self.buffer.revision;
-        self.disk = compare(&mut self.buffer, expected, found);
-        if self.buffer.revision != revision {
-            self.changed(cx);
-            self.surface.reveal = false;
+        if !self.checking() {
+            self.refresh(false, cx);
         }
-        cx.notify();
+    }
+
+    fn refresh(&mut self, save: bool, cx: &mut Context<Self>) {
+        let Destination::File { path, .. } = &self.destination else {
+            return;
+        };
+        let path = path.clone();
+        let read = crate::editor::disk::read(cx.background_executor(), move || {
+            let found = on_disk(&path);
+            (path, found)
+        });
+        self.reading = Some(cx.spawn(async move |this, cx| {
+            let found = read.await;
+            let _ = this.update(cx, |this, cx| {
+                let Destination::File { path, expected } = &mut this.destination else {
+                    return;
+                };
+                let Some((file, found)) = found else {
+                    if save {
+                        this.reject(crate::editor::disk::SILENT.into(), cx);
+                    }
+                    return;
+                };
+                if *path != file {
+                    return;
+                }
+                let found = match found {
+                    Ok(found) => found,
+                    Err(error) => {
+                        if save {
+                            this.reject(error.to_string(), cx);
+                        }
+                        return;
+                    }
+                };
+                let revision = this.buffer.revision;
+                this.disk = compare(&mut this.buffer, expected, found);
+                if this.buffer.revision != revision {
+                    this.changed(cx);
+                    this.surface.reveal = false;
+                }
+                if save && this.mode == Mode::Reading {
+                    if matches!(this.disk, Disk::Changed(_)) {
+                        this.mode = Mode::Changed;
+                        this.answer = 0;
+                    } else {
+                        this.check_and_publish(cx);
+                    }
+                }
+                cx.notify();
+            });
+        }));
     }
 
     fn take_disk(&mut self) -> Option<Arc<str>> {
@@ -315,7 +365,7 @@ impl Draft {
     }
 
     pub fn checking(&self) -> bool {
-        matches!(self.mode, Mode::Checking | Mode::Stopping)
+        matches!(self.mode, Mode::Reading | Mode::Checking | Mode::Stopping)
     }
 
     pub fn ask_before_closing(&mut self, ask: bool, window: &mut Window, cx: &mut Context<Self>) {
@@ -338,6 +388,10 @@ impl Draft {
 
     fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         match self.mode {
+            Mode::Reading => {
+                self.reading = None;
+                self.confirm(Mode::Editing, window, cx);
+            }
             Mode::Checking if self.checker.stop() => {
                 self.mode = Mode::Editing;
                 self.check(cx);
@@ -368,12 +422,16 @@ impl Draft {
         if !self.writable() || self.installing {
             return;
         }
-        self.follow(cx);
-        if matches!(self.disk, Disk::Changed(_)) {
-            self.confirm(Mode::Changed, window, cx);
-            return;
+        self.confirm(Mode::Reading, window, cx);
+        if matches!(self.destination, Destination::File { .. }) {
+            self.refresh(true, cx);
+        } else {
+            self.check_and_publish(cx);
         }
-        self.confirm(Mode::Checking, window, cx);
+    }
+
+    fn check_and_publish(&mut self, cx: &mut Context<Self>) {
+        self.mode = Mode::Checking;
         self.error = None;
         if self.checker.settled() {
             self.publish(cx);

@@ -1,8 +1,7 @@
 use super::{super::super::controls::Target, *};
-use crate::editor::disk::{apart, is_folder};
+use crate::editor::disk::{SILENT, is_folder, read};
 
-pub(in crate::editor::view) const UNREADABLE: &str =
-    "This name has letters that Gemma cannot read. Rename it first.";
+pub(in crate::editor::view) use home::UNREADABLE;
 
 impl Editor {
     pub(in crate::editor::view) fn choose_file(
@@ -122,25 +121,29 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let root = self.worker.snapshot.project.root.clone();
-        let path = apart(move || {
+        let answer = read(cx.background_executor(), move || {
             let text = home::within(&root, &path);
-            let read = path.to_str().is_some() || !text.contains('\u{fffd}');
-            read.then_some(text)
+            (root, path, text)
         });
         let before = self.path_setting(&target).map(str::to_owned);
         let own = target.clone();
         let task = cx.spawn(async move |this, cx| {
-            let Some(path) = path.await else { return };
+            let answer = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.controls.pathing.remove(&target);
-                let same = this.path_setting(&target) == before.as_deref();
-                match path.filter(|_| before.is_some()) {
-                    Some(path) if same => {
-                        let Target { node, key } = &target;
-                        this.worker.set_field(node, key, path.into());
+                if this.path_setting(&target) != before.as_deref() {
+                    return;
+                }
+                match answer {
+                    Some((root, path, _)) if this.worker.snapshot.project.root != root => {
+                        this.set_path(target, path, cx)
                     }
-                    Some(_) => {}
-                    None => this.refuse(UNREADABLE),
+                    Some((_, _, Ok(text))) if before.is_some() => {
+                        this.worker
+                            .set_field(&target.node, &target.key, text.into())
+                    }
+                    None => this.refuse(SILENT),
+                    _ => this.refuse(UNREADABLE),
                 }
                 cx.notify();
             });

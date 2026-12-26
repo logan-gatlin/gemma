@@ -309,7 +309,7 @@ impl Files {
             })?;
         }
         for (to, path) in self.carried {
-            let name = projects::home::within(&self.root, &path);
+            let name = projects::home::within(&self.root, &path)?;
             let size = hold.file(hold.own(&to), path)?;
             own.push(Own { name, size });
         }

@@ -3,7 +3,7 @@ use crate::editor::{
     catalog::{Library, NodeKind},
     clipboard::Aim,
     controls::Target,
-    disk::{PATIENCE, apart, each},
+    disk::{PATIENCE, SILENT, apart, each},
     document::Refusal,
     projects::USUAL,
     surface::Press,
@@ -17,7 +17,6 @@ use std::path::{Path, PathBuf};
 use url::Url;
 
 const ABREAST: usize = 4;
-const SILENT: &str = "The folder does not answer.";
 const CUT_SHORT: &str = "Not all files arrived. Drop fewer at once, or their folder.";
 
 pub(in crate::editor) struct Haul {

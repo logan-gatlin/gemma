@@ -1,6 +1,6 @@
 use super::{
     BAR, Editor, Pos,
-    disk::{apart, known_as},
+    disk::{SILENT, opened_as},
     finger::{Finger, Touched},
     middle, motion,
     projects::{self, home},
@@ -45,6 +45,7 @@ pub(super) enum TabEvent {
     Version,
     Asks(Command),
     Goes(PathBuf),
+    Stays,
     Exports(PathBuf),
     Fails(String),
     Renames(PathBuf, String, EntityId),
@@ -78,15 +79,14 @@ pub(super) fn opened(cx: &App) -> &[PathBuf] {
 }
 
 pub(super) fn is_open(path: &Path, cx: &App) -> bool {
-    projects::among(path, opened(cx)).is_some()
+    opened(cx).iter().any(|open| open == path)
 }
 
 pub(super) fn ships(path: &Path, cx: &App) -> bool {
     let known = cx
         .try_global::<Opened>()
         .and_then(|Opened(files, editors)| {
-            let own = projects::among(path, files)?;
-            let at = files.iter().position(|open| *open == own)?;
+            let at = files.iter().position(|open| open == path)?;
             editors.get(at)?.as_ref()?.upgrade()
         });
     has_goods(known.as_ref(), cx)
@@ -239,25 +239,23 @@ impl Tabs {
             let asked = tabs.update(cx, |tabs, cx| tabs.asked_to_quit(window, cx));
             asked.unwrap_or(true)
         });
-        let mut left = projects::Bar::last();
-        let mut paths = None;
-        if !release::continues()
-            && let Some((asked, file)) = Paths::asked_for()
-        {
-            let known = known_as(file, left.open.clone());
-            if !left.open.contains(&known) {
-                left.open.push(known.clone());
+        let left = super::disk::read(cx.background_executor(), || {
+            let mut left = projects::Bar::last();
+            if !release::continues()
+                && let Some((_, file)) = Paths::asked_for()
+            {
+                let known = match opened_as(&file, left.open.clone(), None) {
+                    Ok(known) => known.unwrap_or(file),
+                    Err(error) => return (left, Some(error)),
+                };
+                if !left.open.contains(&known) {
+                    left.open.push(known.clone());
+                }
+                left.front = Some(known);
             }
-            left.front = Some(known);
-            paths = Some(asked);
-        }
-        let front = match &left.front {
-            Some(file) => {
-                let paths = paths.unwrap_or_else(|| Paths::of(file, None));
-                cx.new(|cx| Editor::at(paths, file.clone(), window, cx))
-            }
-            None => cx.new(|cx| Editor::home(window, cx)),
-        };
+            (left, None)
+        });
+        let front = cx.new(|cx| Editor::home(window, cx));
         let offer = cx.new(Offer::new);
         cx.subscribe_in(&offer, window, |this, _, Restart(next), window, cx| {
             this.aim_at(Aim::Quit, cx);
@@ -278,7 +276,7 @@ impl Tabs {
             .detach();
         }
         let mut tabs = Self {
-            home: left.front.is_none().then(|| front.clone()),
+            home: Some(front.clone()),
             spare: None,
             open: vec![],
             ghosts: vec![],
@@ -311,28 +309,48 @@ impl Tabs {
             moving: vec![],
             waits: None,
         };
-        for path in left.open {
-            let shown = left.front.as_ref() == Some(&path);
-            tabs.add(path, shown.then(|| front.clone()));
-        }
         Self::hear(&front, window, cx);
         front.update(cx, |front, cx| front.come_back(true, cx));
-        if tabs.at_home() {
-            tabs.prepare(window, cx);
-        }
-        tabs.tell(cx);
+        tabs.prepare(window, cx);
+        cx.spawn_in(window, async move |this, cx| {
+            let (left, trouble) = left
+                .await
+                .unwrap_or_else(|| (projects::Bar::default(), Some(SILENT.into())));
+            let _ = this.update_in(cx, |this, window, cx| {
+                let bar = this.front.read(cx).file_bar.read(cx);
+                let restore = this.count == 0 && !bar.busy() && !bar.choosing() && this.at_home();
+                if let Some(error) = trouble {
+                    this.front.update(cx, |editor, cx| {
+                        editor.refuse(error);
+                        cx.notify();
+                    });
+                }
+                this.kept = Some(left.clone());
+                for path in left.open {
+                    if !this.open.iter().any(|tab| tab.path == path) {
+                        this.add(path);
+                    }
+                }
+                if restore && let Some(path) = left.front {
+                    this.go_in(path, None, window, cx);
+                }
+                this.tell(cx);
+                cx.notify();
+            });
+        })
+        .detach();
         #[cfg(target_os = "linux")]
         tabs.feel(window, cx);
         tabs
     }
 
-    fn add(&mut self, path: PathBuf, editor: Option<Entity<Editor>>) {
+    fn add(&mut self, path: PathBuf) {
         self.count += 1;
         self.open.push(Tab {
             id: self.count,
             path,
             calls: false,
-            editor,
+            editor: None,
             moves: false,
             due: None,
         });
@@ -361,6 +379,7 @@ impl Tabs {
                 TabEvent::About(at) => this.ask_about(*at, window, cx),
                 TabEvent::Version => this.offer.update(cx, Offer::show_version),
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
+                TabEvent::Stays => this.stop_finding(window, cx),
                 TabEvent::Goes(path) => this.go_to(path, None, window, cx),
                 TabEvent::Exports(path) => {
                     let deed = Some((Deed::Export, middle(window)));
@@ -369,9 +388,24 @@ impl Tabs {
                 TabEvent::Fails(text) => this.give_up(editor, text.clone(), window, cx),
                 TabEvent::Renames(path, name, field) => {
                     let (name, field) = (name.clone(), *field);
-                    let find = this.find(path, window, cx, move |this, path, window, cx| {
-                        this.rename(&path, name, field, window, cx);
-                    });
+                    let chosen = path.clone();
+                    let find =
+                        this.find(path, window, cx, move |this, path, window, cx| match path {
+                            Ok(path) if path == chosen => {
+                                this.rename(&path, name, field, window, cx)
+                            }
+                            Ok(_) => this.renamed(
+                                Err(Refusal::Other(
+                                    "This project is open under another name.".into(),
+                                )),
+                                field,
+                                window,
+                                cx,
+                            ),
+                            Err(error) => {
+                                this.renamed(Err(Refusal::Other(error)), field, window, cx)
+                            }
+                        });
                     find.detach();
                 }
                 TabEvent::Renamed(result, field) => {
@@ -479,6 +513,7 @@ impl Tabs {
         let editors = editors.map(|editor| editor.map(Entity::downgrade));
         let opened = Opened(files.clone(), editors.collect());
         if cx.try_global::<Opened>() != Some(&opened) {
+            *super::disk::tabs() = files.clone();
             cx.set_global(opened);
             cx.notify();
         }
@@ -486,7 +521,7 @@ impl Tabs {
             home.update(cx, |home, cx| home.look_for_projects(cx));
         }
         let bar = projects::Bar { open: files, front };
-        if self.kept.as_ref() != Some(&bar) {
+        if self.kept.is_some() && self.kept.as_ref() != Some(&bar) {
             self.kept = Some(bar.clone());
             bar.keep(false);
             cx.background_spawn(async { projects::Bar::settle() })
@@ -512,28 +547,58 @@ impl Tabs {
         home
     }
 
+    fn known(&self, cx: &App) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let open = self.open.iter().map(|tab| &tab.path);
+        let known = open.chain(&self.moving).cloned().collect();
+        let writing = self.open.iter().filter_map(|tab| {
+            tab.editor
+                .as_ref()?
+                .read(cx)
+                .file_bar
+                .read(cx)
+                .writing()
+                .map(Path::to_owned)
+        });
+        (known, writing.collect())
+    }
+
     fn find(
         &mut self,
         path: &Path,
         window: &mut Window,
         cx: &mut Context<Self>,
-        then: impl FnOnce(&mut Self, PathBuf, &mut Window, &mut Context<Self>) + 'static,
+        then: impl FnOnce(&mut Self, Result<PathBuf, String>, &mut Window, &mut Context<Self>) + 'static,
     ) -> Task<()> {
-        let open = self.open.iter().map(|tab| &tab.path);
-        let known: Vec<_> = open.chain(&self.moving).cloned().collect();
-        if let Some(own) = projects::settled(path, &known) {
-            then(self, own, window, cx);
-            return Task::ready(());
-        }
+        let before = self.known(cx);
+        let (mut open, writing) = before.clone();
+        open.extend_from_slice(&writing);
         let path = path.to_owned();
-        let own = apart({
-            let path = path.clone();
-            move || known_as(path, known)
+        let own = super::disk::read(cx.background_executor(), move || {
+            let found = opened_as(&path, open, None)?;
+            if found.as_ref().is_some_and(|path| writing.contains(path)) {
+                return Err("This file is being saved.".into());
+            }
+            Ok(found.unwrap_or(path))
         });
         cx.spawn_in(window, async move |this, cx| {
-            let own = own.await.unwrap_or(path);
-            let _ = this.update_in(cx, |this, window, cx| then(this, own, window, cx));
+            let mut own = own.await.unwrap_or_else(|| Err(SILENT.into()));
+            let _ = this.update_in(cx, |this, window, cx| {
+                if before != this.known(cx) {
+                    own = Err("The open projects changed. Try again.".into());
+                }
+                then(this, own, window, cx)
+            });
         })
+    }
+
+    fn stop_finding(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        self.finding = Task::ready(());
+        if let Some(home) = &self.home {
+            let bar = home.read(cx).file_bar.clone();
+            if bar.read(cx).opening() {
+                bar.update(cx, |bar, cx| bar.answer(Ok(()), window, cx));
+            }
+        }
     }
 
     fn go_to(
@@ -544,7 +609,14 @@ impl Tabs {
         cx: &mut Context<Self>,
     ) {
         let go = move |this: &mut Self, path, window: &mut Window, cx: &mut Context<Self>| {
-            this.go_in(path, deed, window, cx);
+            this.stop_finding(window, cx);
+            match path {
+                Ok(path) => this.go_in(path, deed, window, cx),
+                Err(error) => this.front.update(cx, |editor, cx| {
+                    editor.refuse(error);
+                    cx.notify();
+                }),
+            }
         };
         self.finding = self.find(path, window, cx, go);
     }
@@ -563,13 +635,7 @@ impl Tabs {
         }
         let at = self.open.iter().position(|tab| tab.path == path);
         let at = at.unwrap_or_else(|| {
-            let spare = self.spare.take();
-            let spare = spare.filter(|spare| !spare.read(cx).stopped());
-            if let Some(spare) = &spare {
-                let path = path.clone();
-                spare.update(cx, |spare, cx| spare.open_soon(path, window, cx));
-            }
-            self.add(path, spare);
+            self.add(path);
             self.coming = self.at_home().then_some(self.count);
             self.open.len() - 1
         });
@@ -612,6 +678,9 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if *editor != self.front {
+            self.stop_finding(window, cx);
+        }
         self.wanted = None;
         if *editor == self.front {
             return;
@@ -1106,8 +1175,16 @@ impl Tabs {
         let tab = &mut self.open[at];
         let editor = tab.editor.get_or_insert_with(|| {
             let path = tab.path.clone();
-            let editor = cx.new(|cx| Editor::at(Paths::of(&path, None), path, window, cx));
-            Self::hear(&editor, window, cx);
+            let editor = self
+                .spare
+                .take()
+                .filter(|spare| !spare.read(cx).stopped())
+                .unwrap_or_else(|| {
+                    let editor = cx.new(|cx| Editor::cold(window, cx));
+                    Self::hear(&editor, window, cx);
+                    editor
+                });
+            editor.update(cx, |editor, cx| editor.open_soon(path, window, cx));
             editor
         });
         editor.clone()

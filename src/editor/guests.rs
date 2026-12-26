@@ -154,7 +154,7 @@ impl Workspace {
             let whole = Path::new(path);
             let theirs = from.is_some_and(|from| whole.starts_with(from) && whole.exists());
             if !theirs {
-                return projects::home::within(root, whole);
+                return projects::home::within(root, whole).unwrap_or_else(|_| path.to_owned());
             }
             let ending = whole.extension().unwrap_or_default().to_string_lossy();
             let alone = wanted && !NEIGHBORS.contains(&&*ending.to_lowercase());

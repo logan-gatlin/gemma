@@ -20,7 +20,6 @@ use crate::editor::{
 use gpui::{App, ContentMask, EntityId, Focusable, SharedString};
 use gpui_component::input::InputEvent;
 
-const FIRST: Duration = Duration::from_millis(40);
 const LINGER: Duration = Duration::from_millis(900);
 const MANY: usize = 15;
 const STIR: u64 = 300;
@@ -33,6 +32,7 @@ const SHAPES: [f32; 2] = [0.7, 3.4];
 
 pub(in crate::editor) enum GalleryEvent {
     Pick(PathBuf),
+    Unavailable,
     Menu(PathBuf, Pos),
     Ground(Pos),
     Name(Pos),
@@ -285,33 +285,27 @@ impl Gallery {
 
     pub(in crate::editor::view) fn look(&mut self, cx: &mut Context<Self>) {
         let open = tabs::opened(cx).last().cloned();
-        let mut quick = None;
-        if !self.looked {
-            let near = open.clone();
-            let first = cx.background_spawn(async move { Sight::of(near.as_deref(), false) });
-            match cx.foreground_executor().block_with_timeout(FIRST, first) {
-                Ok(sight) => {
-                    let cut = sight.cut;
-                    self.found(sight, cx);
-                    if !cut {
-                        return;
-                    }
-                }
-                Err(first) => quick = Some(first),
-            }
-        }
+        let quick = !self.looked;
         self.looking = Some(cx.spawn(async move |this, cx| {
-            if let Some(quick) = quick {
-                let sight = quick.await;
-                let cut = sight.cut;
-                let _ = this.update(cx, |this, cx| this.found(sight, cx));
-                if !cut {
+            for whole in [false, true].into_iter().filter(|whole| quick || *whole) {
+                let near = open.clone();
+                let got = crate::editor::disk::read(cx.background_executor(), move || {
+                    Sight::of(near.as_deref(), whole)
+                })
+                .await;
+                let Some(sight) = got else {
+                    let _ = this.update(cx, |this, cx| {
+                        this.looked = true;
+                        cx.emit(GalleryEvent::Unavailable);
+                        cx.notify();
+                    });
                     return;
+                };
+                let cut = sight.cut;
+                if this.update(cx, |this, cx| this.found(sight, cx)).is_err() || !cut {
+                    break;
                 }
             }
-            let whole = async move { Sight::of(open.as_deref(), true) };
-            let sight = cx.background_spawn(whole).await;
-            let _ = this.update(cx, |this, cx| this.found(sight, cx));
         }));
     }
 

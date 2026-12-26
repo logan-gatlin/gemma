@@ -1,8 +1,8 @@
 use super::{
     Editor,
-    disk::{apart, blank},
+    disk::apart,
     document::Refusal,
-    files::Failure,
+    files::Put,
     parcel::{Parcel, amount, shows},
     sources::Paths,
     workspace::Workspace,
@@ -10,10 +10,7 @@ use super::{
 use crate::export::name;
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{Context, Task, Window};
-use std::{
-    path::{Path, PathBuf},
-    sync::Arc,
-};
+use std::{path::PathBuf, sync::Arc};
 
 pub(super) struct Ship {
     file: PathBuf,
@@ -22,10 +19,16 @@ pub(super) struct Ship {
 }
 
 impl Ship {
-    fn start(parcel: Arc<Parcel>, file: PathBuf, cx: &mut Context<Editor>) -> Self {
+    fn start(parcel: Arc<Parcel>, put: Put, cx: &mut Context<Editor>) -> Self {
         let (tell, mut news) = mpsc::unbounded();
-        let to = file.clone();
-        let made = apart(move || parcel.write(&to, |share| tell.unbounded_send(share).is_ok()));
+        let file = put.path.clone();
+        let made = apart(move || {
+            parcel.write(
+                &put.path,
+                crate::keeping::Taken::agreed(put.stamp(&put.path)),
+                |share| tell.unbounded_send(share).is_ok(),
+            )
+        });
         let task = cx.spawn(async move |this, cx| {
             while let Some(share) = news.next().await {
                 let _ = this.update(cx, |this, cx| {
@@ -84,49 +87,28 @@ impl Editor {
     pub(super) fn send_parcel(
         &mut self,
         parcel: Arc<Parcel>,
-        path: PathBuf,
-        replace: bool,
+        put: Put,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let to = path.clone();
-        let clear = apart(move || {
-            if path.is_dir() {
-                let reason = "There is a folder with this name.";
-                return Err(Failure::Other(reason.into()));
-            }
-            if !replace && path.exists() {
-                return Err(Failure::exists(path));
-            }
-            let folder = path.parent().unwrap_or(Path::new("/"));
-            let writable = blank(folder).map(drop);
-            writable.map_err(|error| Failure::Other(error.to_string()))
-        });
-        cx.spawn_in(window, async move |this, cx| {
-            let clear = clear.await;
-            let clear = clear.unwrap_or_else(|| {
-                let reason = "Gemma could not write the file.";
-                Err(Failure::Other(reason.into()))
-            });
-            let _ = this.update_in(cx, |this, window, cx| {
-                if clear.is_ok() {
-                    this.ship = Some(Ship::start(parcel, to, cx));
-                }
-                this.file_bar
-                    .update(cx, |bar, cx| bar.answer(clear, window, cx));
-            });
-        })
-        .detach();
+        self.ship = Some(Ship::start(parcel, put, cx));
+        self.answer_put(Ok(()), window, cx);
     }
 
-    fn shipped(&mut self, made: Result<u64, String>, cx: &mut Context<Self>) {
+    fn shipped(&mut self, made: Result<(u64, Option<String>), String>, cx: &mut Context<Self>) {
         let Some(ship) = &self.ship else { return };
-        let name = ship.name();
+        let asked = ship.name();
         self.stop_ship(cx);
         match made {
-            Ok(size) => self.say(None, format!("Exported {name}. {}", amount(size)), cx),
+            Ok((size, said)) => {
+                let text = format!("Exported {asked}. {}", amount(size));
+                self.say(None, text, cx);
+                if let Some(said) = said {
+                    self.warn(said.into());
+                }
+            }
             Err(error) => self.warn(Refusal {
-                text: format!("Could not export {name}. {error}"),
+                text: format!("Could not export {asked}. {error}"),
                 cards: vec![],
             }),
         }

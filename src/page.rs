@@ -568,7 +568,12 @@ pub fn clash(folder: &Path, name: &str) -> Option<PathBuf> {
     taken.next().or(foreign.then_some(guide))
 }
 
-pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<String>> {
+pub fn place(
+    made: &Path,
+    name: Option<&str>,
+    out: &Path,
+    scene: impl Fn(&Path) -> Taken,
+) -> io::Result<Vec<String>> {
     let ready = made.join(READY);
     fs::create_dir_all(out)?;
     let (before, after) = (put(out)?, put(&ready)?);
@@ -589,21 +594,23 @@ pub fn place(made: &Path, name: Option<&str>, out: &Path) -> io::Result<Vec<Stri
     for file in files {
         let path = file.path();
         let whole = path.file_stem().and_then(|stem| stem.to_str());
-        let to = match whole.filter(|stem| after.contains_key(*stem)) {
+        let (to, taken) = match whole.filter(|stem| after.contains_key(*stem)) {
             Some(stem) => {
-                let mut to = PathBuf::from(named(stem)).into_os_string();
+                let mut to = out.join(named(stem)).into_os_string();
                 to.push(".");
                 to.push(path.extension().unwrap_or_default());
-                to
+                let to = PathBuf::from(to);
+                let taken = scene(&to);
+                (to, taken)
             }
-            None => file.file_name(),
+            None => (out.join(file.file_name()), Taken::Replace),
         };
         let mut draft = blank(out)?;
         io::copy(&mut fs::File::open(&path)?, &mut draft)?;
-        drafts.push((draft.into_temp_path(), out.join(to)));
+        drafts.push((draft.into_temp_path(), to, taken));
     }
-    for (draft, to) in drafts {
-        said.extend(keeping::put(draft, &to, &Taken::Replace)?.1);
+    for (draft, to, taken) in drafts {
+        said.extend(keeping::put(draft, &to, &taken)?.1);
     }
     let stays = |(name, _): &(&String, &Put)| !fresh.contains(*name);
     let kept = before.iter().filter(stays).map(|(_, put)| put);
@@ -714,7 +721,7 @@ fn export(projects: &[String], out: &Path, wish: &Wish, replace: bool) -> Result
     }
     let folder = tempfile::tempdir()?;
     let (_, scenes) = make(subjects, folder.path(), &Interrupt::default())?;
-    let said = place(folder.path(), None, out)?;
+    let said = place(folder.path(), None, out, |_| Taken::Replace)?;
     let mut files = fs::read_dir(folder.path().join(READY))?.collect::<Result<Vec<_>, _>>()?;
     files.sort_by_key(fs::DirEntry::file_name);
     for file in files {

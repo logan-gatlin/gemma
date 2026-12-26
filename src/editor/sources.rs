@@ -329,9 +329,10 @@ impl Paths {
     }
 
     pub fn bare_home() -> Self {
-        let folder = dirs::cache_dir().map(|dir| dir.join("gemma/start"));
-        let folder = folder.filter(|dir| fs::create_dir_all(dir).is_ok());
-        folder.map_or_else(Self::local, |root| Self { root })
+        let root = dirs::cache_dir()
+            .unwrap_or_else(std::env::temp_dir)
+            .join("gemma/start");
+        Self { root }
     }
 
     pub fn asked_for() -> Option<(Self, PathBuf)> {
@@ -450,6 +451,9 @@ impl Paths {
         last: Option<&Sources>,
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Sources, String> {
+        if self.root == Self::bare_home().root {
+            fs::create_dir_all(&self.root).map_err(|error| error.to_string())?;
+        }
         let last = last.map(|last| &*last.project);
         let root = self.root.real().unwrap_or(self.root.clone());
         let mut gemma = Gemma::around(&root, used);

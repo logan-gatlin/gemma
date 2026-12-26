@@ -2,18 +2,22 @@ use crate::editor::{
     disk::{self, PATIENCE, Stamp, each},
     projects,
 };
+use gemma_shared::{Real as _, system};
+use serde::{Deserialize, Serialize};
 use std::{
     cmp::{Ordering, Reverse},
     collections::HashMap,
     ffi::OsString,
-    fs, io,
-    path::{Path, PathBuf},
+    fs,
+    io::{self, BufRead as _, BufReader, Write as _},
+    path::{Component, Path, PathBuf},
+    process::{ChildStdin, ChildStdout, Command, Stdio},
     time::{Duration, Instant, SystemTime},
 };
 
 const PORTION: Duration = Duration::from_millis(400);
 
-#[derive(Clone, Copy, Debug, PartialEq)]
+#[derive(Clone, Copy, Debug, Hash, PartialEq, Serialize, Deserialize)]
 pub enum Kind {
     Folder,
     Project { folder: bool },
@@ -23,12 +27,18 @@ pub enum Kind {
     Odd,
 }
 
-#[derive(Clone, Debug)]
+impl Kind {
+    pub fn is_folder(self) -> bool {
+        matches!(self, Self::Folder | Self::Project { folder: true })
+    }
+}
+
+#[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
     pub name: OsString,
     pub text: String,
     pub kind: Kind,
-    pub changed: Option<SystemTime>,
+    pub changed: Option<i128>,
     pub key: String,
 }
 
@@ -61,11 +71,13 @@ impl Entry {
     }
 }
 
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
 pub struct Listing {
     pub entries: Vec<Entry>,
     newest: Vec<u32>,
     pub whole: bool,
+    pub package: bool,
+    pub real: Option<PathBuf>,
 }
 
 impl Listing {
@@ -83,10 +95,13 @@ impl Listing {
                 (last(entry), Reverse(entry.changed))
             });
         }
+        let manifest = |entry: &Entry| entry.name == "package.json" && entry.kind == Kind::File;
         Self {
+            package: whole && entries.iter().any(manifest),
             entries,
             newest,
             whole,
+            real: None,
         }
     }
 
@@ -112,10 +127,16 @@ impl Listing {
     }
 
     pub fn fresh(&self) -> String {
-        let taken = |name: &str| self.entries.iter().any(|e| e.key == name.to_lowercase());
+        let taken: std::collections::HashSet<_> = self
+            .entries
+            .iter()
+            .map(|entry| entry.key.as_str())
+            .collect();
         let names = (2..).map(|n| format!("New folder {n}"));
         let mut names = std::iter::once("New folder".to_owned()).chain(names);
-        names.find(|name| !taken(name)).expect("endless names")
+        names
+            .find(|name| !taken.contains(name.to_lowercase().as_str()))
+            .expect("endless names")
     }
 }
 
@@ -137,13 +158,15 @@ pub struct Sieve {
     pub every: bool,
     pub all: bool,
     pub newest: bool,
-    spelled: String,
+    exact: bool,
+    spelled: OsString,
     query: String,
 }
 
 impl Sieve {
-    pub fn seek(&mut self, text: &str) {
-        (self.spelled, self.query) = (text.to_owned(), text.to_lowercase());
+    pub fn seek(&mut self, text: &str, exact: bool) {
+        (self.spelled, self.query) = (text.into(), text.to_lowercase());
+        self.exact = exact;
     }
 
     pub fn seeks(&self) -> bool {
@@ -166,15 +189,18 @@ impl Sieve {
         }
     }
 
-    pub fn best(&self, listing: &Listing, shown: &[u32]) -> usize {
+    pub fn best(&self, listing: &Listing, shown: &[u32]) -> Option<usize> {
         let place = |fits: &dyn Fn(&Entry) -> bool| {
             let mut shown = shown.iter();
             shown.position(|at| fits(&listing.entries[*at as usize]))
         };
-        place(&|entry| entry.text == self.spelled)
-            .or_else(|| place(&|entry| entry.key == self.query))
+        let own = place(&|entry| entry.name == self.spelled);
+        if self.exact {
+            return own;
+        }
+        own.or_else(|| place(&|entry| entry.key == self.query))
             .or_else(|| place(&|entry| entry.key.starts_with(&self.query)))
-            .unwrap_or(0)
+            .or(Some(0))
     }
 }
 
@@ -230,7 +256,18 @@ fn look(path: &Path, projects: bool) -> Option<Entry> {
     } else {
         Kind::File
     };
-    let changed = data.modified().ok();
+    let changed = if kind == (Kind::Project { folder: true }) {
+        fs::metadata(path.join(projects::USUAL))
+            .ok()?
+            .modified()
+            .ok()
+    } else {
+        data.modified().ok()
+    };
+    let changed = changed.map(|time| match time.duration_since(SystemTime::UNIX_EPOCH) {
+        Ok(after) => after.as_nanos() as i128,
+        Err(before) => -(before.duration().as_nanos() as i128),
+    });
     (data.is_dir() || data.is_file()).then(|| Entry {
         changed,
         ..entry(kind)
@@ -278,11 +315,88 @@ pub fn read(
     Ok(Some(Listing::new(known.collect(), true)))
 }
 
-type Facts = (Kind, Option<SystemTime>);
+type Facts = (Kind, Option<i128>);
+
+pub fn above(folder: &Path) -> bool {
+    let mut parts = folder.components();
+    parts.any(|part| part == Component::ParentDir)
+}
+
+type News = Result<Listing, String>;
+
+pub fn inspect() -> io::Result<()> {
+    let mut words = std::env::args_os().skip(2);
+    let folder = words.next().ok_or(io::ErrorKind::InvalidInput)?;
+    let mut watch = Watch::new(folder.into(), words.next().is_some());
+    let stdin = io::stdin();
+    let say = |news: Option<News>| -> io::Result<()> {
+        let mut out = io::stdout().lock();
+        serde_json::to_writer(&mut out, &news)?;
+        writeln!(out)
+    };
+    for line in stdin.lock().lines() {
+        let (near, partial): (Vec<OsString>, bool) = serde_json::from_str(&line?)?;
+        watch.look(&near, partial, |news| say(Some(news)).is_ok(), || true);
+        say(None)?;
+    }
+    Ok(())
+}
+
+pub struct Reader {
+    input: ChildStdin,
+    output: BufReader<ChildStdout>,
+    alive: std::sync::mpsc::Sender<()>,
+}
+
+impl Reader {
+    pub fn new(folder: &Path, projects: bool) -> io::Result<Self> {
+        let mut command = Command::new(system::own()?);
+        command.arg("inspect-folder").arg(folder);
+        if projects {
+            command.arg("projects");
+        }
+        let mut child = system::unseen(&mut command)
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .spawn()?;
+        let input = child.stdin.take().unwrap();
+        let output = BufReader::new(child.stdout.take().unwrap());
+        let alive = disk::guard(child)?;
+        Ok(Self {
+            input,
+            output,
+            alive,
+        })
+    }
+
+    pub fn look(
+        &mut self,
+        near: &[OsString],
+        partial: bool,
+        tell: impl Fn(News) -> bool,
+    ) -> io::Result<()> {
+        let _ = self.alive.send(());
+        serde_json::to_writer(&mut self.input, &(near, partial))?;
+        writeln!(self.input)?;
+        let mut line = String::new();
+        loop {
+            line.clear();
+            self.output.read_line(&mut line)?;
+            let Some(news) = serde_json::from_str::<Option<News>>(&line)? else {
+                return Ok(());
+            };
+            if !tell(news) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            let _ = self.alive.send(());
+        }
+    }
+}
 
 pub struct Watch {
     folder: PathBuf,
     projects: bool,
+    real: Option<PathBuf>,
     last: Option<Option<Stamp>>,
     settled: bool,
     known: HashMap<OsString, Facts>,
@@ -293,6 +407,7 @@ impl Watch {
         Self {
             folder,
             projects,
+            real: None,
             last: None,
             settled: false,
             known: HashMap::new(),
@@ -302,16 +417,33 @@ impl Watch {
     pub fn look(
         &mut self,
         near: &[OsString],
+        partial: bool,
         tell: impl Fn(Result<Listing, String>) -> bool,
         wanted: impl Fn() -> bool,
     ) {
+        if self.real.is_none() && above(&self.folder) {
+            match self.folder.real() {
+                Ok(real) => {
+                    self.folder.clone_from(&real);
+                    self.real = Some(real);
+                }
+                Err(error) => {
+                    tell(Err(refusal(error)));
+                    return;
+                }
+            }
+        }
+        let real = self.real.clone();
+        let tell = |news: Result<Listing, String>| {
+            let real = real.clone();
+            tell(news.map(|listing| Listing { real, ..listing }))
+        };
+        let first = partial && self.last.is_none();
         let changed = self.changed(SystemTime::now());
         if !changed && !self.altered(near, &wanted) {
             return;
         }
-        let part = |entries: &[Entry]| {
-            !self.known.is_empty() || tell(Ok(Listing::new(entries.to_vec(), false)))
-        };
+        let part = |entries: &[Entry]| !first || tell(Ok(Listing::new(entries.to_vec(), false)));
         let known = match read(&self.folder, self.projects, part, &wanted) {
             Ok(None) => return,
             Ok(Some(listing)) => {
@@ -421,23 +553,23 @@ mod tests {
         let (hidden, barred) = (2, 1);
         assert_eq!(listing.left_out(&sieve), Left { hidden, barred });
 
-        sieve.seek("a1");
+        sieve.seek("a1", false);
         assert_eq!(names(&listing, &sieve), ["a10.png"]);
-        sieve.seek("notes.txt");
+        sieve.seek("notes.txt", false);
         assert_eq!(names(&listing, &sieve), ["notes.txt"]);
         let best = |sieve: &Sieve| {
             let shown = listing.sift(sieve);
-            let best = shown[sieve.best(&listing, &shown)];
+            let best = shown[sieve.best(&listing, &shown).unwrap()];
             &listing.entries[best as usize]
         };
-        sieve.seek("o");
+        sieve.seek("o", false);
         assert_eq!(best(&sieve).text, "odd\u{fffd}.png");
         assert_eq!(best(&sieve).kind, Kind::Odd);
         for spelled in ["B.png", "b.PNG"] {
-            sieve.seek(spelled);
+            sieve.seek(spelled, false);
             assert_eq!(best(&sieve).text, spelled);
         }
-        sieve.seek("");
+        sieve.seek("", false);
         sieve.all = true;
         let all = names(&listing, &sieve);
         assert_eq!(
@@ -493,7 +625,7 @@ mod tests {
         };
         let near = ["a".into(), "gone".into()];
         let mut look = || {
-            watch.look(&near, tell, || true);
+            watch.look(&near, true, tell, || true);
             told.take()
         };
         assert_eq!([look(), look()], [1, 0]);

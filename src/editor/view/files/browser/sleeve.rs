@@ -200,12 +200,16 @@ impl Browser {
         let (tall, word) = (sleeve.tall, sleeve.word);
         let begin = plan.margin + 0.6 * tall;
         let room = f32::from(plan.wall.right()) + self.beside() - begin - 0.6 * tall;
-        let mut parts = names::trail(&self.folder, user_folder().as_deref());
         let most = 2 + (room / (TUCK * tall)).max(0.) as usize;
-        parts.drain(..parts.len().saturating_sub(most));
+        let parts = names::trail(&self.folder, user_folder().as_deref(), most);
         let last = parts.len().saturating_sub(1);
         let parts = parts.into_iter().enumerate().map(|(at, (name, path))| {
             let most = if at == last { FRONT } else { BACK };
+            let most = if at + 1 >= last && last > 0 {
+                most.min((0.5 * room - 1.5 * tall) / word)
+            } else {
+                most
+            };
             let (line, own, cut) = fitted(&name, most, window);
             (name, path, (line, own, cut), own * word + 1.5 * tall)
         });
@@ -464,7 +468,7 @@ impl Browser {
 
     pub(super) fn ears(&self, plan: &Room, cx: &Context<Self>) -> Vec<gpui::AnyElement> {
         let tall = self.sleeve.as_ref().map_or(0., |sleeve| sleeve.tall);
-        if self.slides() {
+        if self.slides() || self.risen < 1. {
             let strip = div().absolute().left_0().right_0().occlude();
             let strip = strip.top(px(plan.edge - tall)).h(px(tall));
             return vec![strip.into_any_element()];

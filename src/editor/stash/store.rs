@@ -401,7 +401,10 @@ pub fn save(
             return Ok(String::new());
         }
         if !wanted || !from.is_file() {
-            return Ok(from.to_string_lossy().into_owned());
+            return from
+                .to_str()
+                .map(str::to_owned)
+                .ok_or_else(|| io::Error::other(home::UNREADABLE));
         }
         let from = from.real()?;
         if let Some((_, known)) = carried.iter().find(|(other, _)| *other == from) {
@@ -411,7 +414,7 @@ pub fn save(
         let (to, _) = free(&files, &from, |_| false);
         fs::copy(&from, &to)?;
         gemma_shared::system::let_write(&to)?;
-        let to = home::within(stage.path(), &to);
+        let to = home::within(stage.path(), &to)?;
         carried.push((from, to.clone()));
         Ok(to)
     })?;
@@ -531,7 +534,7 @@ pub fn bring(from: &Path, root: &Path) -> io::Result<(String, bool)> {
         io::copy(&mut fs::File::open(from)?, draft.as_file_mut())?;
         to = publish_beside(draft.into_temp_path(), &to)?;
     }
-    Ok((home::within(root, &to), new))
+    Ok((home::within(root, &to)?, new))
 }
 
 pub fn equal(a: &Path, b: &Path) -> io::Result<bool> {

@@ -1955,6 +1955,7 @@ impl Worker {
         Self::start_file(paths, file)
     }
 
+    #[cfg(test)]
     pub fn start_file(
         paths: Paths,
         file: PathBuf,

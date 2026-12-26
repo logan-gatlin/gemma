@@ -528,14 +528,20 @@ impl Editor {
             }
             Goal::Folder(above) => {
                 let name = name?;
-                let (folder, title) = (above.join(&name), name.clone());
+                let folder = above.join(&name);
+                if !folder.is_absolute() {
+                    return Err("Choose a folder first.".into());
+                }
                 let work = apart(move || {
-                    fs::create_dir(&folder).map_err(|error| match error.kind() {
-                        ErrorKind::AlreadyExists => Refusal::Taken(title),
-                        ErrorKind::PermissionDenied => {
-                            Refusal::Other("You may not make anything in this folder.".into())
-                        }
-                        _ => error.into(),
+                    fs::create_dir(&folder).map_err(|error| {
+                        let why = match error.kind() {
+                            ErrorKind::AlreadyExists => "This name is taken.".into(),
+                            ErrorKind::PermissionDenied => {
+                                "You may not make anything in this folder.".into()
+                            }
+                            _ => error.to_string(),
+                        };
+                        Refusal::Other(format!("Could not make {}. {why}", folder.display()))
                     })?;
                     Ok(Made::Folder(folder))
                 });

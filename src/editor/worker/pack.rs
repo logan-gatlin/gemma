@@ -51,7 +51,15 @@ fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Err
         );
     }
     println!("About {}", amount(parcel.size));
-    let size = parcel.write(&to, |_| true)?;
+    let taken = if replace {
+        crate::keeping::Taken::Replace
+    } else {
+        crate::keeping::Taken::Refuse
+    };
+    let (size, said) = parcel.write(&to, taken, |_| true)?;
+    if let Some(said) = said {
+        eprintln!("{said}");
+    }
     println!("{} {}", to.display(), amount(size));
     Ok(())
 }

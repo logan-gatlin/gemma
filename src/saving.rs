@@ -28,6 +28,7 @@ use std::{
     thread,
     time::Duration,
 };
+use tempfile::TempPath;
 
 pub type Failure = Box<dyn Error>;
 pub type Developed = (PathBuf, bool, Option<String>);
@@ -66,11 +67,14 @@ pub fn develop(
     path: &Path,
     taken: &Taken,
 ) -> io::Result<(PathBuf, Option<String>)> {
+    put(draft(picture, path)?, path, taken).map_err(|failure| plain(failure.error))
+}
+
+pub fn draft(picture: &Picture, path: &Path) -> io::Result<TempPath> {
     let paper = print(picture, path.extension().unwrap_or_default())?;
     let mut file = blank(around(path))?;
     Wary(&mut file).write_all(&paper).map_err(plain)?;
-    let done = put(file.into_temp_path(), path, taken);
-    done.map_err(|failure| plain(failure.error))
+    Ok(file.into_temp_path())
 }
 
 pub fn print(picture: &Picture, ending: &OsStr) -> io::Result<Vec<u8>> {

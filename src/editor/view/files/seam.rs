@@ -1,8 +1,8 @@
-use super::{browser::Goods, takes::free, *};
+use super::{takes::free, *};
 use crate::editor::{
-    disk::{Stamp, apart, is_folder, known_as},
+    disk::{SILENT, is_folder},
     document,
-    files::{Operation, Outcome},
+    files::{Leash, Operation, Outcome},
     projects::{self, home},
     stash::Refusal,
     tabs::{self, TabEvent},
@@ -30,6 +30,9 @@ impl Editor {
         match event {
             FileEvent::Begin => {
                 self.drop_all();
+                if self.at_home() {
+                    cx.emit(TabEvent::Stays);
+                }
             }
             FileEvent::Browse => {
                 self.leave_picker();
@@ -78,57 +81,70 @@ impl Editor {
             FileEvent::Send(request) => match request.clone() {
                 Request::Open(path) if self.at_home() => return cx.emit(TabEvent::Goes(path)),
                 Request::Open(path) => self.open_file(path, cx),
+                Request::Stop if self.at_home() => return cx.emit(TabEvent::Stays),
                 Request::Stop => {
                     self.cancel_open(cx);
                     return cx.emit(TabEvent::Asks(Command::Close));
                 }
                 Request::Rename => {}
                 Request::Save => self.save_file(cx),
-                Request::SaveAs { path, replace } => {
-                    let open = tabs::opened(cx).to_vec();
-                    let own = apart({
-                        let path = path.clone();
-                        move || known_as(path, open)
-                    });
-                    cx.spawn_in(window, async move |this, cx| {
-                        let own = own.await.unwrap_or(path);
-                        let _ = this.update_in(cx, |this, window, cx| {
-                            this.save_unless_open(own, replace, window, cx);
-                        });
-                    })
-                    .detach();
-                }
-                Request::Export { path, replace } => match self.browser.read(cx).goods() {
-                    Some(Goods::Program(parcel)) => {
-                        self.send_parcel(parcel, path, replace.is_some(), window, cx);
-                    }
-                    Some(Goods::Page(web)) => {
-                        self.put_web(web, path, replace.is_some(), window, cx);
-                    }
-                    None => {
-                        let seconds = self.browser.read(cx).seconds(cx).unwrap_or_default();
-                        self.save_order(path, replace, seconds, window, cx);
-                    }
-                },
+                Request::Put(put) => self.put(put, window, cx),
             },
         }
         cx.notify();
     }
 
-    fn save_unless_open(
-        &mut self,
-        path: PathBuf,
-        replace: Option<Stamp>,
+    fn put(&mut self, put: Put, window: &mut Window, cx: &mut Context<Self>) {
+        if put.ware == Ware::Project {
+            return self.save_file_as(put, cx);
+        }
+        let leash = put.leash.clone();
+        let looked = crate::editor::disk::read(cx.background_executor(), {
+            let put = put.clone();
+            move || put.look(None)
+        });
+        self.follow_put(
+            leash,
+            looked,
+            window,
+            cx,
+            |this, (), window, cx| match put.ware.clone() {
+                Ware::Project => unreachable!(),
+                Ware::Picture | Ware::Film(_) => this.save_order(put, window, cx),
+                Ware::Goods(Goods::Program(parcel)) => this.send_parcel(parcel, put, window, cx),
+                Ware::Goods(Goods::Page(web)) => this.put_web(web, put, window, cx),
+            },
+        );
+    }
+
+    pub(in crate::editor) fn follow_put<T: 'static>(
+        &self,
+        leash: Leash,
+        work: impl Future<Output = Option<Result<T, Failure>>> + 'static,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+        then: impl FnOnce(&mut Self, T, &mut Window, &mut Context<Self>) + 'static,
+    ) {
+        cx.spawn_in(window, async move |this, cx| {
+            let done = work.await;
+            let done = done.unwrap_or_else(|| Err(Failure::Other(SILENT.into())));
+            let _ = this.update_in(cx, |this, window, cx| match done {
+                _ if leash.held().is_err() => {}
+                Ok(done) => then(this, done, window, cx),
+                Err(failure) => this.answer_put(Err(failure), window, cx),
+            });
+        })
+        .detach();
+    }
+
+    pub(in crate::editor) fn answer_put(
+        &self,
+        answer: Result<(), Failure>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.file() != Some(&*path) && tabs::opened(cx).contains(&path) {
-            let reason = "This project is open in another tab.".into();
-            return self.file_bar.update(cx, |bar, cx| {
-                bar.answer(Err(Failure::Other(reason)), window, cx);
-            });
-        }
-        self.save_file_as(path, replace, cx);
+        self.file_bar
+            .update(cx, |bar, cx| bar.answer(answer, window, cx));
     }
 
     pub(in crate::editor::view) fn file_key(
@@ -192,6 +208,11 @@ impl Editor {
             return;
         };
         let renames = matches!(operation, Operation::Rename(_));
+        if let Operation::SaveAs(leash) = &operation
+            && leash.held().is_err()
+        {
+            return;
+        }
         if renames {
             match &result {
                 Ok(project) => {
@@ -226,7 +247,10 @@ impl Editor {
         let answer = result.as_ref().map(drop).map_err(Clone::clone);
         let result = result.map_err(|failure| match failure {
             Failure::Other(reason) => Refusal::Other(reason),
-            Failure::Exists(path, _) => Refusal::Taken(projects::title(&path)),
+            Failure::Exists(there) => {
+                let title = there.first().map(|(path, _)| projects::title(path));
+                Refusal::Taken(title.unwrap_or_default())
+            }
         });
         cx.emit(TabEvent::Renamed(result, field));
         if self.file_bar.read(cx).running() == Some(&Request::Rename) {
@@ -248,6 +272,7 @@ impl Editor {
         cx.subscribe_in(&gallery, window, |this, _, event, window, cx| {
             let bar = this.file_bar.clone();
             match event {
+                GalleryEvent::Unavailable => this.refuse(crate::editor::disk::SILENT),
                 GalleryEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
                 }
@@ -291,6 +316,9 @@ impl Editor {
                 }
                 BrowserEvent::Pick(path) => {
                     bar.update(cx, |bar, cx| bar.pick(path.clone(), window, cx));
+                }
+                BrowserEvent::Put(put) => {
+                    bar.update(cx, |bar, cx| bar.put(put.clone(), window, cx));
                 }
                 BrowserEvent::Leave => {
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
@@ -700,7 +728,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn may_go(&self, cx: &gpui::App) -> bool {
-        self.stakes(cx).covered(&self.given)
+        self.controls.pathing.is_empty() && self.stakes(cx).covered(&self.given)
     }
 
     pub(in crate::editor) fn forget_answers(&mut self) {
@@ -712,6 +740,11 @@ impl Editor {
     }
 
     fn may_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
+        if !self.controls.pathing.is_empty() {
+            self.refuse("Wait for the file choice to finish.");
+            cx.notify();
+            return false;
+        }
         if self.authoring.checking(cx) {
             self.file_bar
                 .update(cx, |bar, cx| bar.stay(exit, window, cx));
@@ -769,6 +802,11 @@ impl Editor {
         self.commit_entry();
         if self.may_go(cx) {
             return true;
+        }
+        if !self.controls.pathing.is_empty() {
+            self.refuse("Wait for the file choice to finish.");
+            cx.notify();
+            return false;
         }
         self.asked = self.stakes(cx);
         let code = !self.asked.code.is_empty();
@@ -1006,7 +1044,7 @@ mod tests {
         fn save_as(&mut self, path: &Path) {
             let next = self.bar.flow.decide(Way::Keep(Command::SaveAs));
             assert_eq!(next, Next::Choose(Errand::Save));
-            let next = self.bar.flow.picked(path.into());
+            let next = self.bar.flow.put(Put::new(Ware::Project, path.into()));
             self.follow(next);
         }
 
@@ -1016,8 +1054,8 @@ mod tests {
                     assert!(self.files.save(&self.worker));
                     self.advance();
                 }
-                Next::Send(Request::SaveAs { path, replace }) => {
-                    assert!(self.files.save_as(&self.worker, path, replace));
+                Next::Send(Request::Put(put)) => {
+                    assert!(self.files.save_as(&self.worker, put));
                     self.advance();
                 }
                 Next::Exit(exit) => self.close(exit),
@@ -1111,7 +1149,10 @@ mod tests {
         for command in [Command::Save, Command::SaveAs] {
             let mut next = desk.bar.flow.begin(command);
             if command == Command::SaveAs {
-                next = desk.bar.flow.picked(desk.file.clone());
+                next = desk
+                    .bar
+                    .flow
+                    .put(Put::new(Ware::Project, desk.file.clone()));
             }
             desk.follow(next);
             desk.until(|desk| !desk.bar.busy()).await;

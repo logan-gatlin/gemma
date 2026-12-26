@@ -1,16 +1,16 @@
 use super::{Job, Origin, Replies, Reply, State, Worker};
 use crate::editor::{
     catalog::{Checks, Kinds},
-    disk::PATIENCE,
-    files::Failure,
+    disk,
+    files::{Failure, Put},
     project_preview::{Cards, last},
     projects::home,
     sources::{Code, Paths},
-    workspace::{Event, Layout, Revision, Store, Workspace},
+    workspace::{Event, Layout, MISSING, Revision, Store, Workspace},
 };
 use futures::channel::mpsc as asynchronous;
 use gemma::{Graph, Project, project::moved};
-use gemma_shared::{Real as _, Stamp};
+use gemma_shared::Real as _;
 use std::{
     path::{Path, PathBuf},
     sync::{Arc, mpsc},
@@ -188,7 +188,7 @@ impl Worker {
             cards,
         };
         let origin = Origin::File(Box::new(loaded));
-        *self = if self.stopped() {
+        *self = if matches!(self.state, State::Stopped | State::Resting) {
             Self::start_with(origin, replies)
         } else {
             let (jobs, devices) = (self.jobs.clone(), self.devices.clone());
@@ -233,8 +233,10 @@ impl Worker {
             && let Some(file) = self.file.take()
         {
             let path = file.path.clone();
-            drop(file);
-            home::sweep(&path);
+            drop(disk::apart(move || {
+                drop(file);
+                home::sweep(&path)
+            }));
         }
     }
 
@@ -472,35 +474,38 @@ impl Worker {
         code
     }
 
-    pub fn save_as(&mut self, path: PathBuf, replace: Option<Stamp>, layout: Layout) {
+    pub fn save_as(&mut self, put: Put, layout: Layout) {
         let mut workspace = self.capture(layout);
         workspace.code = self.code();
-        self.move_file(|file, notify| {
+        self.move_file(|file, wait, notify| {
             workspace.project = Some(file.root.clone());
             let (active, loaded) = (file.path.clone(), file.loaded);
-            (file.store).create(path, replace, workspace, active, loaded, notify)
+            (file.store).create(put, workspace, active, loaded, wait, notify)
         });
     }
 
     pub fn rename(&mut self, name: String) {
-        self.move_file(|file, notify| {
+        self.move_file(|file, wait, notify| {
             file.away = true;
             let held = file.held.clone();
-            file.store.rename(file.path.clone(), name, held, notify)
+            file.store
+                .rename(file.path.clone(), name, held, wait, notify)
         });
     }
 
-    fn move_file(&mut self, begin: impl FnOnce(&mut File, Box<dyn Fn(Event) + Send>) -> Store) {
-        if cfg!(windows) && self.file.is_some() {
-            let _ = self.ask(|live| live.aside(true)).recv_timeout(PATIENCE);
-        }
+    fn move_file(
+        &mut self,
+        begin: impl FnOnce(&mut File, Option<mpsc::Receiver<()>>, Box<dyn Fn(Event) + Send>) -> Store,
+    ) {
+        let wait =
+            (cfg!(windows) && self.file.is_some()).then(|| self.ask(|live| live.aside(true)));
         let Some(file) = &mut self.file else { return };
         let number = file.number + 1;
         let events = self.replies.clone();
         let notify = move |event| {
             let _ = events.unbounded_send(Reply::Disk(number, event));
         };
-        let store = begin(file, Box::new(notify));
+        let store = begin(file, wait, Box::new(notify));
         file.next = Some(Next {
             store,
             number,
@@ -613,7 +618,12 @@ impl Worker {
         thread::Builder::new()
             .name("gemma-open".into())
             .spawn(move || {
-                let _ = replies.unbounded_send(Reply::Opened(number, load(&path)));
+                let mut opened = disk::each(vec![path], disk::TIMEOUT, load, || true);
+                let result = opened
+                    .pop()
+                    .flatten()
+                    .unwrap_or_else(|| Err(disk::SILENT.into()));
+                let _ = replies.unbounded_send(Reply::Opened(number, result));
             })
             .expect("start loading a workspace");
     }
@@ -631,9 +641,51 @@ fn install(root: &Path, number: u64, replies: Replies) -> bool {
 }
 
 fn load(path: &Path) -> Result<Arrival, String> {
-    let workspace = Workspace::read(path)?;
-    let file = path.real().map_err(|e| e.to_string())?;
-    let paths = Paths::of(&file, workspace.project.as_deref());
-    let cards = last(&file, &workspace.graph).map(Arc::new);
-    Ok(Arrival::new(file, paths, cards))
+    let file = match path.real() {
+        Ok(file) => file,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => {
+            if let Some((paths, asked)) = Paths::asked_for()
+                && path == asked
+                && !path.is_symlink()
+            {
+                let file =
+                    crate::editor::workspace::place(path).map_err(|error| error.to_string())?;
+                return Ok(Arrival::new(file, paths, None));
+            }
+            return Err(MISSING.into());
+        }
+        Err(error) => return Err(error.to_string()),
+    };
+    if !file.is_file() {
+        return Err("This is not a file.".into());
+    }
+    let paths = Paths::of(&file, None);
+    let mut arrival = Arrival::new(file, paths, None);
+    let workspace = match &arrival.loaded.workspace {
+        Some(workspace) => workspace,
+        None => {
+            return Err(arrival
+                .loaded
+                .revision
+                .parse()
+                .err()
+                .unwrap_or_else(|| MISSING.to_owned()));
+        }
+    };
+    arrival.cards = last(&arrival.file, &workspace.graph).map(Arc::new);
+    Ok(arrival)
+}
+
+#[cfg(all(test, unix))]
+#[test]
+fn a_link_opens_the_workspace_and_nodes_together() {
+    let (_first, a) = Paths::fixture();
+    let (_second, b) = Paths::fixture();
+    let file = b.root.join("workspace.json");
+    let alias = a.root.join("alias.json");
+    std::os::unix::fs::symlink(&file, &alias).unwrap();
+    let linked = load(&alias).unwrap();
+    assert_eq!(linked.file, file);
+    assert_eq!(linked.loaded.paths.root, b.root);
+    assert_eq!(linked.loaded.file.root, b.root);
 }

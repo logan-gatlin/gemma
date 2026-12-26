@@ -5,7 +5,7 @@ use super::{
     disk::{Seen, blank, pace, rights, same_file},
     display::{Display, Widget},
     document::Document,
-    files::{Failure, replaces},
+    files::{Failure, Put},
     panel::Panel,
     placement::Seat,
     pos,
@@ -1015,15 +1015,15 @@ impl Store {
 
     pub fn create(
         &self,
-        path: PathBuf,
-        replace: Option<Stamp>,
+        put: Put,
         workspace: Workspace,
         active: PathBuf,
         loaded: bool,
+        wait: Option<mpsc::Receiver<()>>,
         notify: impl Fn(Event) + Send + 'static,
     ) -> Self {
-        self.follow(notify, move |present| {
-            create(&path, replace.as_ref(), workspace, &active, loaded, present)
+        self.follow(wait, notify, move |present| {
+            create(&put, workspace, &active, loaded, present)
         })
     }
 
@@ -1032,19 +1032,31 @@ impl Store {
         from: PathBuf,
         name: String,
         held: Option<Arc<str>>,
+        wait: Option<mpsc::Receiver<()>>,
         notify: impl Fn(Event) + Send + 'static,
     ) -> Self {
-        self.follow(notify, move |present| rename(&from, &name, held, present))
+        self.follow(wait, notify, move |present| {
+            rename(&from, &name, held, present)
+        })
     }
 
     fn follow(
         &self,
+        wait: Option<mpsc::Receiver<()>>,
         notify: impl Fn(Event) + Send + 'static,
         make: impl FnOnce(&Shared) -> Result<Created, Failure> + Send + 'static,
     ) -> Self {
         let present = self.shared.clone();
         Self::spawn(move |inbox, shared| {
-            let created = make(&present);
+            let ready = wait
+                .map(|wait| wait.recv_timeout(super::disk::PATIENCE))
+                .transpose();
+            let created = match ready {
+                Ok(_) => make(&present),
+                Err(_) => Err(Failure::Other(
+                    "The project is still in use. Try again.".into(),
+                )),
+            };
             let next = created.as_ref().ok().cloned();
             notify(Event::Created(created));
             if let Some(Created { path, revision, .. }) = next {
@@ -1232,9 +1244,10 @@ fn save(
 }
 
 pub(super) fn place(path: &Path) -> io::Result<PathBuf> {
-    if let Ok(path) = path.real() {
-        return Ok(path);
-    }
+    path.real().or_else(|_| destination(path))
+}
+
+fn destination(path: &Path) -> io::Result<PathBuf> {
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::other("Choose a name for the file."));
     };
@@ -1275,16 +1288,27 @@ fn rename(
 }
 
 fn create(
-    chosen: &Path,
-    agreed: Option<&Stamp>,
+    put: &Put,
     mut workspace: Workspace,
     active: &Path,
     loaded: bool,
     present: &Shared,
 ) -> Result<Created, Failure> {
+    let path = destination(&put.path)?;
+    if !loaded && path.is_file() && same_file(&path, active) {
+        return Err(Failure::Other(UNLOADED.into()));
+    }
+    if path.is_symlink() && !path.try_exists()? {
+        return Err(Failure::Other(
+            "This name is a link that leads nowhere.".into(),
+        ));
+    }
+    put.look(Some(active))?;
+    let agreed = put.stamp(&put.path);
     if let Some(root) = &workspace.project
+        && agreed.is_none()
         && home::portable(root)
-        && let Some((place, file)) = home::claimed(chosen)?
+        && let Some((place, file)) = home::claimed(&put.path)?
     {
         let root = root.clone();
         workspace.project = None;
@@ -1293,6 +1317,7 @@ fn create(
             workspace.carry_files(carry)?;
             let json = workspace.text();
             readable(Workspace::parse(json.as_bytes()).map(drop))?;
+            put.leash.held()?;
             Ok(json)
         });
         let (path, json) = copied?;
@@ -1311,13 +1336,8 @@ fn create(
             path,
         });
     }
-    let path = place(chosen)?;
-    if !loaded && path.is_file() && same_file(&path, active) {
-        return Err(Failure::Other(UNLOADED.into()));
-    }
-    let old = replaces(&path, agreed)?
-        .then(|| rights(&path))
-        .transpose()?;
+    let old = agreed.as_ref().filter(|_| !path.is_symlink());
+    let old = old.map(|_| rights(&path)).transpose()?;
     let near = Paths::around(&path);
     let far = |root: &PathBuf| near.as_ref() != Some(root) && root.to_str().is_some();
     workspace.project = workspace.project.filter(far);
@@ -1334,13 +1354,9 @@ fn create(
     let file = write()?;
     let stamp = Stamp::entry(file.path())?;
     let turn = (path == active).then(|| present.replacing.lock().unwrap());
-    let agreed = agreed.filter(|_| old.is_some());
-    let beside = match publish(file.into_temp_path(), &path, agreed) {
-        Err(failure) if failure.error.kind() == io::ErrorKind::AlreadyExists => {
-            return Err(Failure::exists(path));
-        }
-        done => done.map_err(io::Error::from)?,
-    };
+    put.leash.held()?;
+    let done = publish(file.into_temp_path(), &path, agreed.as_ref());
+    let beside = done.map_err(|error| put.failed(error.error))?;
     present.leave();
     drop(turn);
     present.settle();
@@ -1894,8 +1910,16 @@ mod tests {
             let shared = Shared::default();
             let turn = shared.replacing.lock().unwrap();
             thread::scope(|threads| {
-                let writer =
-                    threads.spawn(|| create(&path, None, with(2), &path, loaded, &shared).err());
+                let writer = threads.spawn(|| {
+                    create(
+                        &Put::new(super::super::files::Ware::Project, path.clone()),
+                        with(2),
+                        &path,
+                        loaded,
+                        &shared,
+                    )
+                    .err()
+                });
                 until(|| fs::read_dir(&root).unwrap().count() > 0);
                 fs::write(&path, "back").unwrap();
                 drop(turn);
@@ -1924,14 +1948,12 @@ mod tests {
                 });
                 start.wait();
                 (0..round % 40 * 200).for_each(|_| std::hint::spin_loop());
-                let mut agreed = None;
-                while let Err(failure) =
-                    create(&path, agreed.as_ref(), with(new), &path, true, &shared)
-                {
-                    let Failure::Exists(_, there) = failure else {
+                let mut put = Put::new(super::super::files::Ware::Project, path.clone());
+                while let Err(failure) = create(&put, with(new), &path, true, &shared) {
+                    let Failure::Exists(there) = failure else {
                         panic!("{failure:?}");
                     };
-                    agreed = there;
+                    put.agreed = there;
                 }
             });
             assert_eq!(hz(&path), new, "round {round}");

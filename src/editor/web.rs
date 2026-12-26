@@ -1,7 +1,7 @@
 use super::{
     Editor,
     disk::{apart, plain},
-    files::Failure,
+    files::{Failure, Put},
     helper,
     parcel::amount,
     shoot::Photo,
@@ -9,12 +9,11 @@ use super::{
 };
 use crate::{
     export::{Trouble, name},
-    keeping::Taken,
+    keeping::{Taken, around},
     page::{self, Job, News},
     saving::develop,
 };
-use gemma::Endpoint;
-use gemma_shared::Stamp;
+use gemma::{Endpoint, Graph};
 use gpui::{Context, Window};
 use std::{
     io::{self, PipeReader, PipeWriter},
@@ -33,25 +32,31 @@ pub(super) struct Web {
 }
 
 pub(super) struct Weave {
-    job: Job,
-    made: TempDir,
+    root: PathBuf,
+    graph: Graph,
+    from: Endpoint,
     photo: Option<Photo>,
     room: u32,
     orders: PipeReader,
 }
 
 impl Weave {
-    pub fn web(mut self, going: PipeWriter) -> Result<Web, String> {
-        let file = self.made.path().join("still.png");
-        let photo = self.photo.take();
-        let photo = photo
-            .as_ref()
+    pub fn web(self, going: PipeWriter) -> Result<Web, String> {
+        let made = tempfile::tempdir().map_err(|error| plain(error).to_string())?;
+        let file = made.path().join("still.png");
+        let photo = (self.photo.as_ref())
             .and_then(|photo| photo.picture.as_ref())
             .and_then(|photo| develop(photo, &file, &Taken::Refuse).ok());
         let room = (self.room, self.room);
         let likeness = photo.and_then(|(file, _)| picture(std::fs::read(file).ok()?, room));
+        let job = Job {
+            root: self.root,
+            graph: self.graph,
+            from: self.from,
+            to: made.path().to_owned(),
+        };
         let mut news = None;
-        helper::ask("page", &self.job, (self.orders, going), |told| {
+        helper::ask("page", &job, (self.orders, going), |told| {
             news = Some(told);
         })
         .map_err(|error| plain(error).to_string())?;
@@ -60,7 +65,7 @@ impl Weave {
                 size,
                 notes,
                 likeness: likeness.map(Likeness::Picture),
-                made: self.made,
+                made,
             }),
             News::Failed(trouble) => Err(trouble.text),
         }
@@ -77,72 +82,58 @@ impl Editor {
         page::picture(graph, &self.worker.snapshot.interfaces, hangs).ok()?
     }
 
-    pub(super) fn plan_web(&self, room: u32) -> Option<(Weave, PipeWriter)> {
-        let order = self.wanted.as_ref()?;
-        let made = tempfile::tempdir().ok()?;
-        let (orders, going) = io::pipe().ok()?;
-        let job = Job {
+    pub(super) fn plan_web(
+        &self,
+        from: Endpoint,
+        photo: Option<Photo>,
+        room: u32,
+    ) -> io::Result<(Weave, PipeWriter)> {
+        let (orders, going) = io::pipe()?;
+        let weave = Weave {
             root: self.worker.snapshot.project.root.clone(),
             graph: self.capture(&self.worker.snapshot.graph).graph,
-            from: order.from.clone(),
-            to: made.path().to_owned(),
-        };
-        let photo = order.photo.clone();
-        let weave = Weave {
-            job,
-            made,
+            from,
             photo,
             room,
             orders,
         };
-        Some((weave, going))
+        Ok((weave, going))
     }
 
     pub(super) fn put_web(
         &mut self,
         web: Arc<Web>,
-        path: PathBuf,
-        replace: bool,
+        put: Put,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let own = path.file_stem().unwrap_or_default();
+        let own = put.path.file_stem().unwrap_or_default();
         let own = own.to_string_lossy().into_owned();
         let (scene, size) = (own.clone(), amount(web.size));
+        let leash = put.leash.clone();
         let made = apart(move || {
-            let folder = path.parent().unwrap_or(&path);
-            match page::clash(folder, &scene) {
-                Some(guide) if guide.ends_with(page::GUIDE) => {
-                    let reason = format!("There is another {} in this folder.", name(&guide));
-                    return Err(Failure::Other(reason));
-                }
-                Some(there) if !replace => {
-                    return Err(Failure::Exists(path, Stamp::entry(&there).ok()));
-                }
-                _ => {}
+            let folder = around(&put.path);
+            let guide = page::clash(folder, &scene).filter(|there| there.ends_with(page::GUIDE));
+            if let Some(guide) = guide {
+                let reason = format!("There is another {} in this folder.", name(&guide));
+                return Err(Failure::Other(reason));
             }
-            let made = page::place(web.made.path(), Some(&scene), folder);
-            made.map_err(|error| Failure::Other(plain(error).to_string()))
+            put.leash.held()?;
+            let taken = |to: &_| Taken::agreed(put.stamp(to));
+            let made = page::place(web.made.path(), Some(&scene), folder, taken);
+            made.map_err(|error| put.failed(error))
         });
-        cx.spawn_in(window, async move |this, cx| {
-            let made = made.await;
-            let made = made.unwrap_or_else(|| Err(Failure::Other(LOST.into())));
-            let _ = this.update_in(cx, |this, window, cx| {
-                if let Ok(more) = &made {
-                    let mut said = format!("Exported {own}. {size}");
-                    for more in more {
-                        said += "\n";
-                        said += more;
-                    }
-                    if let Some(order) = &mut this.wanted {
-                        order.laid = None;
-                    }
-                    this.hand_out(said, page::lines([&*own]), cx);
-                }
-                this.file_bar
-                    .update(cx, |bar, cx| bar.answer(made.map(drop), window, cx));
-            });
-        })
-        .detach();
+        self.follow_put(leash, made, window, cx, move |this, strange, window, cx| {
+            let mut said = format!("Exported {own}. {size}");
+            for name in &strange {
+                said += "\n";
+                said += name;
+            }
+            if let Some(order) = &mut this.wanted {
+                order.laid = None;
+            }
+            this.hand_out(said, page::lines([&*own]), cx);
+            this.answer_put(Ok(()), window, cx);
+        });
     }
 }

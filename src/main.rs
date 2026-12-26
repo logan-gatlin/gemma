@@ -92,6 +92,9 @@ impl Shown {
 fn main() {
     let mut words = std::env::args().skip(1);
     let first = words.next();
+    if first.as_deref() == Some("inspect-folder") {
+        exit(i32::from(editor::inspect().is_err()));
+    }
     let mut code = 0;
     let leaves = first.as_deref() == Some("remove");
     if !leaves {

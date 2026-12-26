@@ -76,6 +76,7 @@ export default node({
 
 #[derive(Default)]
 pub(in crate::editor) struct Authoring {
+    opening: Option<gpui::Task<()>>,
     packages: packages::State,
     draft: Option<Entity<Draft>>,
     history: Vec<Entity<Draft>>,
@@ -235,6 +236,7 @@ impl Editor {
     }
 
     fn begin_edit(&mut self, draft: Entity<Draft>, window: &mut Window, cx: &mut Context<Self>) {
+        self.authoring.opening = None;
         self.cancel_wire();
         self.controls.entry = None;
         self.hovered_port = None;
@@ -345,14 +347,7 @@ impl Editor {
     ) {
         if let Some(node) = self.worker.library.get(kind) {
             let path = path_of(&self.worker.snapshot.project, &node.stem);
-            self.edit_file(path, window, cx);
-            self.code_of(card, cx);
-        }
-    }
-
-    fn code_of(&self, card: Option<String>, cx: &mut Context<Self>) {
-        if let Some(draft) = &self.authoring.draft {
-            draft.update(cx, |draft, _| draft.card = card);
+            self.read_code(path, card, None, false, window, cx);
         }
     }
 
@@ -368,38 +363,79 @@ impl Editor {
     }
 
     pub(super) fn edit_file(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        self.read_code(path, None, None, false, window, cx);
+    }
+
+    fn read_code(
+        &mut self,
+        path: PathBuf,
+        card: Option<String>,
+        trace: Option<String>,
+        existing: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
         if self.file_bar.read(cx).opening() {
             return;
         }
-        let project = &self.worker.snapshot.project;
-        let node = node_at(&self.worker.library, project, &path).map(|(_, node)| node);
-        let found = on_disk(&path);
-        let (expected, trouble) = match found {
-            Ok(text) => (text, None),
-            Err(error) => (None, Some(error.to_string())),
-        };
-        let rejected = node.and_then(|node| node.rejected.as_ref());
-        let rejected = rejected.map(|rejected| rejected.trace.to_string());
-        let spare = node.map_or("export {};\n", |node| &node.source);
-        let text = expected.as_deref().unwrap_or(spare);
-        let file = path.file_name().unwrap_or_default().to_string_lossy();
-        let title = Title {
-            name: node.map_or_else(|| file.into(), |node| node.metadata.name.clone()),
-            icon: node.map(|node| node.icon.clone()),
-            field: None,
-        };
-        let language = Language::module(&path);
-        let dest = Destination::File {
-            path,
-            expected: expected.clone(),
-        };
-        let draft = cx.new(|cx| Draft::new(dest, title, language, text, window, cx));
-        self.begin_edit(draft.clone(), window, cx);
-        if let Some(error) = trouble {
-            draft.update(cx, |draft, cx| draft.lock(error, cx));
-        } else if let Some(trace) = rejected {
-            draft.update(cx, |draft, cx| draft.reject(trace, cx));
-        }
+        let root = self.worker.snapshot.project.root.clone();
+        let parent = self.authoring.draft.as_ref().map(Entity::entity_id);
+        let read = crate::editor::disk::read(cx.background_executor(), move || {
+            let found = on_disk(&path);
+            (path, found)
+        });
+        self.authoring.opening = Some(cx.spawn_in(window, async move |this, cx| {
+            let found = read.await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                if this.hidden
+                    || this.worker.snapshot.project.root != root
+                    || this.authoring.draft.as_ref().map(Entity::entity_id) != parent
+                {
+                    return;
+                }
+                let Some((path, found)) = found else {
+                    return this.refuse(crate::editor::disk::SILENT);
+                };
+                if existing && matches!(found, Ok(None)) {
+                    let error = "This file has moved.";
+                    if let Some(draft) = &this.authoring.draft {
+                        draft.update(cx, |d, cx| d.reject(error.into(), cx));
+                    } else {
+                        this.refuse(error);
+                    }
+                    return;
+                }
+                let project = &this.worker.snapshot.project;
+                let node = node_at(&this.worker.library, project, &path).map(|(_, node)| node);
+                let (expected, trouble) = match found {
+                    Ok(text) => (text, None),
+                    Err(error) => (None, Some(error.to_string())),
+                };
+                let rejected = node.and_then(|node| node.rejected.as_ref());
+                let rejected = rejected.map(|rejected| rejected.trace.to_string());
+                let spare = node.map_or("export {};\n", |node| &node.source);
+                let text = expected.as_deref().unwrap_or(spare);
+                let file = path.file_name().unwrap_or_default().to_string_lossy();
+                let title = Title {
+                    name: node.map_or_else(|| file.into(), |node| node.metadata.name.clone()),
+                    icon: node.map(|node| node.icon.clone()),
+                    field: None,
+                };
+                let language = Language::module(&path);
+                let dest = Destination::File {
+                    path,
+                    expected: expected.clone(),
+                };
+                let draft = cx.new(|cx| Draft::new(dest, title, language, text, window, cx));
+                this.begin_edit(draft.clone(), window, cx);
+                draft.update(cx, |draft, _| draft.card = card);
+                if let Some(error) = trouble {
+                    draft.update(cx, |draft, cx| draft.lock(error, cx));
+                } else if let Some(trace) = trace.or(rejected) {
+                    draft.update(cx, |draft, cx| draft.reject(trace, cx));
+                }
+            });
+        }));
     }
 
     pub(super) fn open_trace(
@@ -414,11 +450,7 @@ impl Editor {
             node.is_some_and(|node| path_of(&self.worker.snapshot.project, &node.stem) == file)
         };
         let card = self.inspector.clone().filter(own);
-        self.edit_file(file, window, cx);
-        self.code_of(card, cx);
-        if let Some(draft) = &self.authoring.draft {
-            draft.update(cx, |draft, cx| draft.reject(trace, cx));
-        }
+        self.read_code(file, card, Some(trace), true, window, cx);
     }
 
     fn edit_text(

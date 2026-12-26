@@ -1,6 +1,6 @@
 use super::{
     instruments::AMBER,
-    palette::{self, CREASE, FADED, INK, ORANGE, SHADE},
+    palette::{self, CREASE, INK, ORANGE, SHADE},
     *,
 };
 use crate::editor::sources::home_of;
@@ -158,9 +158,6 @@ impl Editor {
 
     fn place_link(trace: &str, place: trace::Place, cx: &mut Context<Self>) -> Div {
         let name = row().child(bold(place.to_string(), palette::WORD));
-        if !place.file.is_file() {
-            return name.text_color(rgb(FADED));
-        }
         let trace = trace.to_owned();
         let open = cx.listener(move |this, _, window, cx| {
             cx.stop_propagation();

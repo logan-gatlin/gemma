@@ -64,6 +64,7 @@ use plan::{Plan, Tracked};
 use ports::*;
 pub use projects::home::{folder as projects, share, unshare};
 use view::Change;
+pub(crate) use view::files::inspect;
 use wires::{Lane, WirePath};
 
 use crate::shot::Scenes;
@@ -503,15 +504,8 @@ impl Editor {
         editor
     }
 
-    fn at(
-        paths: sources::Paths,
-        file: std::path::PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) -> Self {
-        let mut editor = Self::with_worker(Worker::start_file(paths, file), window, cx);
-        editor.rescan_stash(cx);
-        editor
+    fn cold(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        Self::with_worker(Worker::rest(), window, cx)
     }
 
     fn at_home(&self) -> bool {
@@ -1288,7 +1282,7 @@ impl Editor {
     }
 
     fn recall_library(&self, cx: &mut Context<Self>) {
-        let known = disk::apart(|| {
+        let known = disk::read(cx.background_executor(), || {
             let files = sources::Paths::bare_home().read().ok()?;
             catalog::Catalog::recalled(&files)
         });

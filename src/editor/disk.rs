@@ -1,7 +1,7 @@
-use super::workspace::place;
+use super::projects;
 use futures::channel::oneshot;
 pub(super) use gemma_shared::Stamp;
-use gemma_shared::system;
+use gemma_shared::{Real as _, system};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
@@ -16,8 +16,60 @@ use tempfile::{NamedTempFile, TempDir};
 pub(super) const PATIENCE: Duration = Duration::from_secs(1);
 pub const FULL: &str = "The disk is full";
 const SILENCES: usize = 3;
-const STUCK: usize = 8;
-const SHORT: Duration = Duration::from_millis(100);
+const LIMIT: usize = 24;
+pub(super) const TIMEOUT: Duration = Duration::from_secs(12);
+static READS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+struct Permit;
+impl Permit {
+    fn take() -> Option<Self> {
+        use std::sync::atomic::Ordering::Relaxed;
+        let limit = if cfg!(test) { 512 } else { LIMIT };
+        READS
+            .try_update(Relaxed, Relaxed, |count| {
+                (count < limit).then_some(count + 1)
+            })
+            .ok()
+            .map(|_| Self)
+    }
+}
+impl Drop for Permit {
+    fn drop(&mut self) {
+        READS.fetch_sub(1, std::sync::atomic::Ordering::Relaxed);
+    }
+}
+
+pub(super) fn read<T: Send + 'static, W: FnOnce() -> T + Send + 'static>(
+    executor: &gpui::BackgroundExecutor,
+    work: W,
+) -> impl Future<Output = Option<T>> + use<T, W> {
+    let timer = executor.timer(TIMEOUT);
+    let read = Permit::take().map(|permit| {
+        apart(move || {
+            let _permit = permit;
+            work()
+        })
+    });
+    async move {
+        use futures::future::{Either, select};
+        match select(Box::pin(read?), timer).await {
+            Either::Left((done, _)) => done,
+            Either::Right(_) => None,
+        }
+    }
+}
+
+pub(super) fn guard(mut child: std::process::Child) -> io::Result<mpsc::Sender<()>> {
+    let (keep, alive) = mpsc::channel();
+    thread::Builder::new()
+        .name("gemma-helper".into())
+        .spawn(move || {
+            while alive.recv_timeout(TIMEOUT).is_ok() {}
+            let _ = child.kill();
+            let _ = child.wait();
+        })?;
+    Ok(keep)
+}
+pub(super) const SILENT: &str = "The folder does not answer.";
 
 pub(super) const fn pace(time: Duration) -> Duration {
     if cfg!(test) {
@@ -27,39 +79,98 @@ pub(super) const fn pace(time: Duration) -> Duration {
     }
 }
 
+static OPEN: Mutex<Vec<PathBuf>> = Mutex::new(vec![]);
+
+pub(super) fn tabs() -> MutexGuard<'static, Vec<PathBuf>> {
+    OPEN.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
 struct Identity {
     stamp: Option<Stamp>,
-    place: Option<PathBuf>,
+    place: PathBuf,
+    entry: PathBuf,
 }
 
 impl Identity {
-    fn of(path: &Path) -> Self {
-        Self {
-            stamp: Stamp::of(path),
-            place: place(path).ok(),
-        }
+    fn of(path: &Path) -> io::Result<Self> {
+        let entry = if let Some((parent, name)) = path.parent().zip(path.file_name()) {
+            parent.real()?.join(name)
+        } else {
+            path.real()?
+        };
+        let (stamp, place) = match entry.real() {
+            Ok(real) => (Some(Stamp::entry(&real)?), real),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => (None, entry.clone()),
+            Err(error) => return Err(error),
+        };
+        Ok(Self {
+            stamp,
+            place,
+            entry,
+        })
     }
 
     fn is(&self, other: &Self) -> bool {
         let stamps = self.stamp.as_ref().zip(other.stamp.as_ref());
-        stamps.is_some_and(|(a, b)| a.same_file(b))
-            || self.place.is_some() && self.place == other.place
+        self.place == other.place
+            || self.entry == other.entry
+            || stamps.is_some_and(|(a, b)| a.same_file(b))
     }
 }
 
 pub(super) fn same_file(a: &Path, b: &Path) -> bool {
-    a == b || Identity::of(a).is(&Identity::of(b))
+    a == b
+        || Stamp::of(a)
+            .zip(Stamp::of(b))
+            .is_some_and(|(a, b)| a.same_file(&b))
 }
 
-pub(super) fn known_as(path: PathBuf, others: Vec<PathBuf>) -> PathBuf {
-    let all = std::iter::once(&path).chain(&others).cloned().collect();
-    let mut found = each(all, SHORT, Identity::of, || true).into_iter();
-    let Some(own) = found.next().flatten() else {
-        return path;
-    };
-    let mut others = others.into_iter().zip(found);
-    let twin = others.find_map(|(other, found)| own.is(&found?).then_some(other));
-    twin.unwrap_or(path)
+pub(super) fn opened_as(
+    path: &Path,
+    open: Vec<PathBuf>,
+    folder: Option<&Path>,
+) -> Result<Option<PathBuf>, String> {
+    let all = std::iter::once(path.to_owned()).chain(open.iter().cloned());
+    let found = each(all.collect(), PATIENCE, Identity::of, || true);
+    let mut found = found.into_iter().map(|result| result.and_then(Result::ok));
+    let own = found.next().flatten().ok_or(SILENT)?;
+    let mut same = None;
+    for (open, found) in open.into_iter().zip(found) {
+        let Some(found) = found else {
+            let name = projects::title(&open);
+            return Err(format!("The folder of {name} does not answer."));
+        };
+        if own.is(&found) {
+            same.get_or_insert(open);
+        } else if folder.is_some_and(|folder| {
+            found.entry.starts_with(folder) || found.place.starts_with(folder)
+        }) {
+            return Err("Another project in its folder is open.".into());
+        }
+    }
+    Ok(same)
+}
+
+pub(super) fn closed(path: &Path, except: Option<&Path>, folder: Option<&Path>) -> io::Result<()> {
+    let current = tabs().clone();
+    if current.is_empty() {
+        return Ok(());
+    }
+    let others = current
+        .iter()
+        .filter(|other| Some(other.as_path()) != except)
+        .cloned()
+        .collect();
+    if opened_as(path, others, folder)
+        .map_err(io::Error::other)?
+        .is_some()
+    {
+        return Err(io::Error::other("This project is open in a tab."));
+    }
+    if *tabs() != current {
+        return Err(io::Error::other("The open projects changed. Try again."));
+    }
+    Ok(())
 }
 
 pub(super) struct Busy(Mutex<Vec<(PathBuf, Instant)>>);
@@ -89,19 +200,15 @@ impl Busy {
         }
     }
 
+    pub fn room(&self) -> bool {
+        self.paths().len() < LIMIT / 2
+    }
+
     pub fn free(&self, path: &Path, patience: Duration) -> bool {
         let paths = self.paths();
-        let stuck = paths
+        !paths
             .iter()
-            .filter(|(_, since)| since.elapsed() >= patience);
-        let mut beside = 0;
-        for (other, _) in stuck {
-            beside += usize::from(other.ancestors().nth(2) == path.ancestors().nth(2));
-            if other == path || beside >= STUCK {
-                return false;
-            }
-        }
-        true
+            .any(|(other, since)| other == path && since.elapsed() >= patience)
     }
 }
 
@@ -146,13 +253,21 @@ pub(super) fn ask<T: Send + 'static, W: FnOnce() -> T + Send + 'static>(
     let mut readers = readers();
     let before = if let Some(waiting) = readers.get_mut(place) {
         waiting.replace(work)
-    } else {
+    } else if let Some(permit) = Permit::take() {
         let own = place.to_owned();
         let thread = thread::Builder::new().name("gemma-disk".into());
-        if thread.spawn(move || serve(&own, work)).is_ok() {
+        if thread
+            .spawn(move || {
+                let _permit = permit;
+                serve(&own, work)
+            })
+            .is_ok()
+        {
             readers.insert(place.to_owned(), None);
         }
         None
+    } else {
+        Some(work)
     };
     drop(readers);
     drop(before);
@@ -210,8 +325,12 @@ pub(super) fn each<R: Send + 'static>(
     while done.len() < count && silences < SILENCES {
         let (tell, told) = mpsc::channel();
         let (items, work, from) = (items.clone(), work.clone(), done.len());
+        let Some(permit) = Permit::take() else {
+            break;
+        };
         let thread = thread::Builder::new().name("gemma-disk".into());
         drop(thread.spawn(move || {
+            let _permit = permit;
             let mut rest = items[from..].iter();
             let _ = rest.try_for_each(|item| {
                 let free = LOOKS.free(item, PATIENCE);
@@ -387,6 +506,26 @@ mod tests {
                 "{said}"
             );
         }
+    }
+
+    #[cfg(unix)]
+    #[test]
+    fn a_link_is_checked_where_it_points_now_and_where_it_lives() {
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let root = folder.path().real().unwrap();
+        let a = root.join("a.json");
+        let b = root.join("b.json");
+        let link = root.join("workspace.json");
+        fs::write(&a, "a").unwrap();
+        fs::hard_link(&a, &b).unwrap();
+        std::os::unix::fs::symlink(&b, &link).unwrap();
+        let check = |folder| opened_as(&link, vec![a.clone()], folder);
+        assert_eq!(check(None), Ok(Some(a.clone())));
+        fs::remove_file(&b).unwrap();
+        fs::write(&b, "b").unwrap();
+        assert_eq!(check(None), Ok(None));
+        assert!(check(Some(&root)).is_err());
+        assert!(opened_as(&link, vec![root.join("gone/project.json")], None).is_err());
     }
 
     #[test]

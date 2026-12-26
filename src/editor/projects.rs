@@ -52,31 +52,6 @@ pub(super) struct Bar {
 }
 
 static OWN: Mutex<Option<fs::File>> = Mutex::new(None);
-static MET: Mutex<BTreeMap<PathBuf, PathBuf>> = Mutex::new(BTreeMap::new());
-
-fn meet(path: &Path) -> PathBuf {
-    let real = path.real().unwrap_or_else(|_| path.to_owned());
-    let mut met = MET.lock().unwrap_or_else(PoisonError::into_inner);
-    met.insert(path.to_owned(), real.clone());
-    real
-}
-
-pub(super) fn met(path: &Path) -> Option<PathBuf> {
-    let met = MET.lock().unwrap_or_else(PoisonError::into_inner);
-    met.get(path).cloned()
-}
-
-pub(super) fn among(path: &Path, others: &[PathBuf]) -> Option<PathBuf> {
-    let real = met(path);
-    let is = |other: &&PathBuf| *other == path || real.is_some() && met(other) == real;
-    others.iter().find(is).cloned()
-}
-
-pub(super) fn settled(path: &Path, others: &[PathBuf]) -> Option<PathBuf> {
-    let unmet = |path: &Path| met(path).is_none();
-    let alone = others.is_empty() || !unmet(path) && !others.iter().any(|other| unmet(other));
-    among(path, others).or_else(|| alone.then(|| path.to_owned()))
-}
 
 impl Bar {
     pub fn last() -> Self {
@@ -88,11 +63,16 @@ impl Bar {
         };
         *OWN.lock().unwrap_or_else(PoisonError::into_inner) = Some(own);
         let Self { open, front } = bar;
-        let there = |path: &Path| path.is_file() && meet(path).is_file();
+        let there = |path: &Path| {
+            path.metadata().map_or_else(
+                |error| error.kind() != io::ErrorKind::NotFound,
+                |data| data.is_file(),
+            )
+        };
         let there = each(open.clone(), PATIENCE, there, || true);
         let open = open.into_iter().zip(there);
         let open: Vec<_> = open
-            .filter_map(|(path, there)| there?.then_some(path))
+            .filter_map(|(path, there)| there.unwrap_or(true).then_some(path))
             .collect();
         let front = front.filter(|front| open.contains(front));
         Self { open, front }
@@ -365,10 +345,10 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     near.sort_by_cached_key(|path| stem(path).to_lowercase());
     let there = each(recent.clone(), PATIENCE, |path| path.is_file(), || true);
     let recent = recent.into_iter().zip(there);
-    let recent = recent.filter_map(|(path, there)| there?.then_some(path));
+    let recent = recent.filter_map(|(path, there)| there.unwrap_or(true).then_some(path));
     let mut seen = HashSet::new();
     let mut new = |path: PathBuf| {
-        let real = meet(&path);
+        let real = path.real().unwrap_or_else(|_| path.clone());
         seen.insert(real.clone()).then_some((path, real))
     };
     let mut known: Vec<_> = recent.filter_map(&mut new).take(RECENT).collect();
@@ -525,7 +505,6 @@ fn lasts(path: &Path) -> bool {
 }
 
 pub(super) fn visit(path: &Path) {
-    meet(path);
     if lasts(path)
         && let Some(list) = memory(PROJECTS)
     {

@@ -10,6 +10,7 @@ use super::{
     stash::nodes,
     workspace::{Pick, Workspace, readable},
 };
+use crate::keeping::{self, Taken};
 use files::Files;
 use gemma::{Download, Graph, Metadata};
 use gemma_shared::Real as _;
@@ -235,7 +236,12 @@ impl Parcel {
         self.size.saturating_sub(own)
     }
 
-    pub fn write(&self, to: &Path, tell: impl Fn(f32) -> bool) -> io::Result<u64> {
+    pub fn write(
+        &self,
+        to: &Path,
+        taken: Taken,
+        tell: impl Fn(f32) -> bool,
+    ) -> io::Result<(u64, Option<String>)> {
         let folder = to.parent().unwrap_or(to);
         let folder = if folder.as_os_str().is_empty() {
             Path::new(".")
@@ -258,8 +264,9 @@ impl Parcel {
         )
         .map_err(plain)?;
         let size = fresh.as_file().metadata()?.len();
-        fresh.persist(to).map_err(|failure| plain(failure.error))?;
-        Ok(size)
+        let fresh = fresh.into_temp_path();
+        let (_, said) = keeping::put(fresh, to, &taken)?;
+        Ok((size, said))
     }
 }
 

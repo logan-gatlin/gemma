@@ -1,7 +1,8 @@
 use super::{
     Editor,
-    disk::plain,
+    disk::{blank, closed, plain},
     projects,
+    view::files::Goods,
     worker::{Arrival, Fate, Reply, Worker, close},
     workspace::Layout,
 };
@@ -9,57 +10,139 @@ use futures::channel::mpsc::UnboundedReceiver;
 use gemma_shared::Stamp;
 use gpui::{Context, EntityId, Window};
 use std::{
-    fs, io,
+    io,
     path::{Path, PathBuf},
+    sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    },
 };
 
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Operation {
     Open(PathBuf),
     Save,
-    SaveAs(PathBuf),
+    SaveAs(Leash),
     Rename(Option<(String, EntityId)>),
 }
 
+pub(super) type There = Vec<(PathBuf, Stamp)>;
+
 #[derive(Clone, Debug, PartialEq)]
 pub(super) enum Failure {
-    Exists(PathBuf, Option<Stamp>),
+    Exists(There),
     Other(String),
-}
-
-impl Failure {
-    pub fn exists(path: PathBuf) -> Self {
-        let there = Stamp::entry(&path).ok();
-        Self::Exists(path, there)
-    }
 }
 
 impl From<io::Error> for Failure {
     fn from(error: io::Error) -> Self {
         Self::Other(match error.kind() {
             io::ErrorKind::PermissionDenied => "You may not write in this folder.".into(),
+            io::ErrorKind::IsADirectory => "There is a folder with this name.".into(),
             _ => plain(error).to_string(),
         })
     }
 }
 
-pub(super) fn replaces(path: &Path, agreed: Option<&Stamp>) -> Result<bool, Failure> {
-    let data = match fs::metadata(path) {
-        Err(error) if error.kind() != io::ErrorKind::NotFound => return Err(error.into()),
-        found => found.ok(),
-    };
-    match data {
-        Some(data) if data.is_dir() => {
-            Err(Failure::Other("There is a folder with this name.".into()))
+#[derive(Clone, Debug, PartialEq)]
+pub(super) enum Ware {
+    Project,
+    Picture,
+    Film(f64),
+    Goods(Goods),
+}
+
+#[derive(Clone, Debug, Default)]
+pub(super) struct Leash(Arc<AtomicBool>);
+
+impl PartialEq for Leash {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+impl Leash {
+    pub fn let_go(&self) {
+        self.0.store(true, Ordering::Release);
+    }
+
+    pub fn held(&self) -> io::Result<()> {
+        match self.0.load(Ordering::Acquire) {
+            true => Err(io::Error::other("It was given up.")),
+            false => Ok(()),
         }
-        Some(_) => match Stamp::entry(path)? {
-            there if agreed == Some(&there) => Ok(true),
-            there => Err(Failure::Exists(path.into(), Some(there))),
-        },
-        None if fs::symlink_metadata(path).is_ok() => Err(Failure::Other(
-            "This name is a link that leads nowhere.".into(),
-        )),
-        None => Ok(false),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub(super) struct Put {
+    pub ware: Ware,
+    pub path: PathBuf,
+    pub agreed: There,
+    pub leash: Leash,
+}
+
+#[cfg(test)]
+impl Failure {
+    pub fn exists(path: PathBuf) -> Self {
+        let stamp = Stamp::entry(&path).unwrap();
+        Self::Exists(vec![(path, stamp)])
+    }
+}
+
+impl Put {
+    pub fn new(ware: Ware, path: PathBuf) -> Self {
+        Self {
+            ware,
+            path,
+            agreed: vec![],
+            leash: Leash::default(),
+        }
+    }
+
+    pub fn stamp(&self, path: &Path) -> Option<Stamp> {
+        let mut agreed = self.agreed.iter();
+        let own = agreed.find(|(own, _)| own == path)?;
+        Some(own.1.clone())
+    }
+
+    fn found(&self) -> io::Result<There> {
+        let mut goals = vec![self.path.clone()];
+        if let Ware::Goods(Goods::Page(_)) = self.ware {
+            goals.push(self.path.with_extension("svg"));
+        }
+        let found = goals.into_iter().map(|goal| match Stamp::entry(&goal) {
+            Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
+            there => there.map(|there| Some((goal, there))),
+        });
+        found.filter_map(io::Result::transpose).collect()
+    }
+
+    pub fn failed(&self, error: io::Error) -> Failure {
+        match self.found() {
+            Ok(found) if error.kind() == io::ErrorKind::AlreadyExists && !found.is_empty() => {
+                Failure::Exists(found)
+            }
+            _ => error.into(),
+        }
+    }
+
+    pub fn look(&self, except: Option<&Path>) -> Result<(), Failure> {
+        if !self.path.is_absolute() {
+            return Err(Failure::Other("Choose a folder first.".into()));
+        }
+        closed(&self.path, except, None)?;
+        let found = self.found()?;
+        let there = |path: &Path| found.iter().any(|(found, _)| found == path);
+        if let Some((gone, _)) = self.agreed.iter().find(|(path, _)| !there(path)) {
+            let name = gone.file_name().unwrap_or_default().display();
+            return Err(Failure::Other(format!("{name} is not there any more.")));
+        }
+        if found != self.agreed {
+            return Err(Failure::Exists(found));
+        }
+        blank(self.path.parent().unwrap_or(&self.path))?;
+        Ok(())
     }
 }
 
@@ -74,7 +157,7 @@ enum Step {
     #[default]
     Idle,
     Save(Option<u64>),
-    SaveAs(PathBuf, Option<Stamp>),
+    SaveAs(Put),
     Rename(String, Option<u64>),
     Moving,
 }
@@ -106,10 +189,10 @@ impl Files {
         begun
     }
 
-    pub fn save_as(&mut self, worker: &Worker, path: PathBuf, replace: Option<Stamp>) -> bool {
-        let begun = self.begin(worker, Operation::SaveAs(path.clone()));
+    pub fn save_as(&mut self, worker: &Worker, put: Put) -> bool {
+        let begun = self.begin(worker, Operation::SaveAs(put.leash.clone()));
         if begun {
-            self.step = Step::SaveAs(path, replace);
+            self.step = Step::SaveAs(put);
         }
         begun
     }
@@ -202,18 +285,21 @@ impl Files {
                 _ if !worker.quiet() => self.step = Step::Save(None),
                 _ if !worker.ready() => self.finish(Err(empty())),
                 _ if worker.workspace_error.is_some() => {
-                    worker.save_as(active(worker), None, layout());
+                    let put = Put::new(Ware::Project, active(worker));
+                    worker.save_as(put, layout());
                     self.step = Step::Moving;
                 }
                 _ => self.step = Step::Save(Some(worker.write(layout()))),
             },
-            Step::SaveAs(path, replace) => {
-                if !worker.quiet() {
-                    self.step = Step::SaveAs(path, replace);
+            Step::SaveAs(put) => {
+                if let Err(given_up) = put.leash.held() {
+                    self.finish(Err(given_up.into()));
+                } else if !worker.quiet() {
+                    self.step = Step::SaveAs(put);
                 } else if !worker.ready() {
                     self.finish(Err(empty()));
                 } else {
-                    worker.save_as(path, replace, layout());
+                    worker.save_as(put, layout());
                     self.step = Step::Moving;
                 }
             }
@@ -268,16 +354,8 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn save_file_as(
-        &mut self,
-        path: PathBuf,
-        replace: Option<Stamp>,
-        cx: &mut Context<Self>,
-    ) {
-        if replace.is_none() && self.file() == Some(&*path) {
-            return self.save_file(cx);
-        }
-        if self.files.save_as(&self.worker, path, replace) {
+    pub(super) fn save_file_as(&mut self, put: Put, cx: &mut Context<Self>) {
+        if self.files.save_as(&self.worker, put) {
             self.advance_files(cx);
         }
         cx.notify();
@@ -501,8 +579,11 @@ mod tests {
         }
 
         fn begin_save_as(&mut self, path: &Path, replace: bool) {
-            let replace = replace.then(|| Stamp::of(path)).flatten();
-            assert!(self.files.save_as(&self.worker, path.into(), replace));
+            let mut put = Put::new(Ware::Project, path.to_owned());
+            if replace {
+                put.agreed = put.found().unwrap_or_default();
+            }
+            assert!(self.files.save_as(&self.worker, put));
             self.advance();
         }
 
@@ -1394,9 +1475,10 @@ mod tests {
         assert_eq!(desk.save_as(&taken, false).await, exists(&taken));
         assert_eq!(fs::read_to_string(&taken).unwrap(), "Not a workspace");
         assert_eq!(desk.worker.file(), Some(&*active));
-        let agreed = Stamp::of(&taken);
+        let mut put = Put::new(Ware::Project, taken.clone());
+        put.agreed = put.found().unwrap_or_default();
         fs::write(&taken, "Written meanwhile").unwrap();
-        assert!(desk.files.save_as(&desk.worker, taken.clone(), agreed));
+        assert!(desk.files.save_as(&desk.worker, put));
         desk.advance();
         assert_eq!(desk.outcome().await, exists(&taken));
         #[cfg(unix)]
@@ -1477,7 +1559,7 @@ mod tests {
             let exists = Err(Failure::exists(real.clone()));
             assert_eq!(desk.save().await, exists);
             assert_eq!(fs::read_to_string(&real).unwrap(), broken);
-            assert_eq!(desk.save_as(&path, true).await, Ok(real.clone()));
+            assert_eq!(desk.save_as(&real, true).await, Ok(real.clone()));
             assert!(desk.worker.workspace_error.is_none());
             assert_eq!((desk.value(), value(&real)), (22, 22));
         }
