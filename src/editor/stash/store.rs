@@ -151,6 +151,7 @@ impl Saved {
             tags: vec![],
             shipped: false,
             channel: None,
+            config: None,
             damage: None,
             stamps,
         };
@@ -662,6 +663,13 @@ pub(in crate::editor) mod tests {
         let error = desk.fit(&all[0], add(None)).unwrap_err();
         assert!(error.contains("Could not use Sun"), "{error}");
         assert_eq!(desk.doc.graph, known);
+
+        let seven = [("value".to_owned(), json!(7))].into_iter().collect();
+        let seven = Saved::standing(&desk.catalog.entries["number"], seven);
+        desk.fit(&Arc::new(seven), add(None)).unwrap();
+        let placed = desk.doc.graph.nodes.last().unwrap();
+        assert_eq!((&*placed.kind, &placed.name), ("number", &None));
+        assert_eq!(placed.config["value"], 7);
 
         let mut setup = desk.setup(picture("https://a.b/c.png"), "a");
         setup.workspace.anchor_files(&desk.root);

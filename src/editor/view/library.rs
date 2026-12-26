@@ -28,6 +28,7 @@ use palette::{
 };
 use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
+use search::Search;
 pub(in crate::editor) use sheet::facts;
 use std::{cell::RefCell, sync::Arc};
 use stock::{Item, Rack, Row, Shelf, Sign, Wish};
@@ -306,8 +307,9 @@ struct Stand {
     print: Keep<Look>,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, PartialEq)]
 struct Look {
+    saved: Option<Arc<Saved>>,
     room: gpui::Size<Pixels>,
     bounds: Bounds<Pixels>,
     scale: f32,
@@ -318,8 +320,7 @@ impl Stand {
     fn card(editor: &WeakEntity<Editor>, kind: &str, look: &Look, cx: &mut App) -> Option<Div> {
         let card = editor.update(cx, |editor, cx| {
             editor.at_scale(look.scale, |editor| {
-                let data = editor.library_card(kind)?;
-                Some(editor.render_card(data, kind, Guise::Stocked, cx))
+                editor.held_card(kind, look.saved.as_deref(), true, Guise::Stocked, cx)
             })
         });
         Some(cards::place(card.ok().flatten()?, look.bounds))
@@ -330,7 +331,7 @@ impl Render for Stand {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let whole = div().size_full();
         let (editor, kind) = (&self.editor, &self.kind);
-        let print = self.print.get(self.look, window, |look, window| {
+        let print = self.print.get(self.look.clone(), window, |look, window| {
             let _span = profiler::node_span("library: print", kind);
             Print::new(look.room, window, cx, |cx| {
                 Self::card(editor, kind, look, cx)
@@ -477,6 +478,22 @@ impl Editor {
         rack
     }
 
+    fn chosen_state(&self, asked: &Search, kind: &str) -> Option<(String, Arc<Saved>)> {
+        let node = self.worker.library.get(kind)?;
+        let swap = match &self.picker {
+            Some(Picker::Swap(id)) => self.worker.snapshot.node(id),
+            _ => None,
+        };
+        let own = swap.filter(|own| self.kinds().tile(&own.kind) == kind);
+        let mut config = asked.chosen(&node.metadata.choices);
+        config.retain(|key, value| {
+            let own = own.and_then(|own| own.config.get(key));
+            own.or_else(|| node.metadata.config.get(key)) != Some(value)
+        });
+        let state = (!config.is_empty()).then(|| Saved::standing(node, config));
+        Some((kind.to_owned(), Arc::new(state?)))
+    }
+
     fn restock(&mut self, cx: &App) {
         if self.picker.is_none() {
             return;
@@ -492,7 +509,7 @@ impl Editor {
         if !stale && self.showroom.order.as_ref() == Some(&order) {
             return;
         }
-        let rack = self.rack();
+        let mut rack = self.rack();
         let library = &self.worker.library;
         let labels = &self.worker.snapshot.project.labels;
         let wish = match &order.want {
@@ -500,6 +517,12 @@ impl Editor {
             None => Wish::Any,
         };
         let found = stock::stock(library, labels, &rack, wish, &order.query);
+        let asked = Search::new(&order.query);
+        let hits = found.shelves.iter().flat_map(|shelf| &shelf.rows);
+        let hits = hits.flat_map(|row| &row.items);
+        let hits = hits.filter(|item| item.ware.is_none());
+        let chosen = hits.filter_map(|item| self.chosen_state(&asked, &item.kind));
+        rack.chosen = chosen.collect();
         let misfits = !found.fits;
         let lost = misfits || !found.sure;
         let mut shelves = found.shelves;
@@ -702,10 +725,17 @@ impl Editor {
         pad: f32,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let natural = self.library_layouts.get(kind)?.bounds.size;
+        let saved = self.showroom.rack.chosen.get(kind);
+        let saved = saved.filter(|saved| self.cast(saved).is_some()).cloned();
+        let layout = self.held_layout(kind, saved.as_deref(), true)?;
         let whole = Bounds::new(Pos::default(), room);
-        let (bounds, scale) = plan::inside(whole, natural, pad);
+        let fit = match on {
+            On::Hero | On::Card => plan::inside,
+            On::Wall | On::Sheet | On::Part => plan::from_top,
+        };
+        let (bounds, scale) = fit(whole, layout.bounds.size, pad);
         let look = Look {
+            saved,
             room,
             bounds,
             scale,
@@ -720,7 +750,7 @@ impl Editor {
             cx.new(|_| Stand {
                 editor,
                 kind: kind.to_owned(),
-                look,
+                look: look.clone(),
                 print: Keep::default(),
             })
         });
@@ -740,6 +770,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Div {
         let (on, _) = spot;
+        if let Some(chosen) = self.showroom.rack.chosen.get(&item.kind).cloned() {
+            self.ask_cast(&chosen, cx);
+        }
         let whole = div().relative().w(size.width).h(size.height);
         let whole = whole.flex_none().overflow_hidden();
         let Some(demo) = self.demo_of(item).cloned() else {
@@ -772,9 +805,10 @@ impl Editor {
     }
 
     fn demo_of(&self, item: &Item) -> Option<&Demo> {
-        let demos = &self.showroom.demos;
+        let Showroom { demos, rack, .. } = &self.showroom;
         match &item.ware {
             Some(ware) => demos.of_saved(&ware.saved.path),
+            None if (rack.state(item)).is_some_and(|state| self.cast(state).is_some()) => None,
             None => demos.of(&self.worker.library.get(&item.kind)?.stem),
         }
     }
@@ -1026,10 +1060,11 @@ impl Editor {
             None => true,
         };
         let swaps = matches!(self.picker, Some(Picker::Swap(_)));
-        if !usable || swaps && self.is_itself(&item) {
+        let same = swaps && self.is_itself(&item);
+        let saved = self.showroom.rack.state(&item).cloned();
+        if !usable || same && saved.is_none() {
             return;
         }
-        let saved = item.ware.as_ref().map(|ware| ware.saved.clone());
         self.leave_panel();
         self.focus.focus(window, cx);
         if let Some(saved) = &saved {
@@ -1064,6 +1099,11 @@ impl Editor {
                 }
                 self.reveal_new(kind, saved.as_deref(), position, view);
                 self.worker.queue(match saved {
+                    Some(saved) if same => Edit::Set {
+                        id,
+                        values: saved.config.clone().unwrap_or_default(),
+                        scrub: None,
+                    },
                     Some(saved) => {
                         let goal = Goal::Swap(id, position);
                         Edit::Fit(Box::new(Fit { saved, goal }))

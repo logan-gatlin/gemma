@@ -2296,6 +2296,23 @@ async fn node_names_are_display_metadata_and_fall_back_to_the_registration_key()
 }
 
 #[tokio::test]
+async fn a_node_tells_which_words_name_its_choices() {
+    let mut engine = Engine::new().unwrap();
+    let source = r#"export default {
+        config: { mood: "Calm", way: "Loud", shown: "Loud", size: 1 },
+        inputs: { voice: input(choice("Loud", "Low"), "Low") },
+        validate: { mood: choice("Calm", "Loud"), way: choice("Loud", "Left"), shown: choice("Loud", "Seen"), size: number() },
+        view: ["shown"]
+    }"#;
+    engine.register("moods", source).await.unwrap();
+    let choices = json!({
+        "Loud": {"voice": "Loud", "mood": "Loud", "way": "Loud"}, "Low": {"voice": "Low"},
+        "Calm": {"mood": "Calm"}, "Left": {"way": "Left"}
+    });
+    assert_eq!(json!(engine.metadata("moods").unwrap().choices), choices);
+}
+
+#[tokio::test]
 async fn a_widget_can_align_both_ports() {
     let mut engine = Engine::new().unwrap();
     engine

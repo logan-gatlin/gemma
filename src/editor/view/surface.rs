@@ -477,10 +477,10 @@ impl Editor {
             });
         }
         for cast in self.stash.casts() {
-            cast.measure(|display, layout, interface| {
+            resized |= cast.measure(|display, layout, interface| {
                 layout.resolve_nested(interface, |root, size| {
                     measure(root, size, display, window, cx)
-                });
+                })
             });
         }
         if resized {

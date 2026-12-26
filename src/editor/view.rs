@@ -305,11 +305,12 @@ impl Editor {
         kind: &str,
         saved: Option<&Saved>,
         alone: bool,
+        guise: Guise,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let Some(saved) = saved else {
             let data = self.library_card(kind)?;
-            return Some(self.render_card(data, kind, Guise::Preview, cx));
+            return Some(self.render_card(data, kind, guise, cx));
         };
         let sign = self.channel_sign(saved);
         self.among(saved, alone, |editor, id| {
@@ -319,7 +320,7 @@ impl Editor {
             };
             let group = match editor.place_of(id)? {
                 Place::Node(node) => {
-                    return Some(editor.render_card(data, &node.kind, Guise::Preview, cx));
+                    return Some(editor.render_card(data, &node.kind, guise, cx));
                 }
                 Place::Group(group) => group,
                 _ => return None,
@@ -344,7 +345,7 @@ impl Editor {
                 continue;
             };
             let bounds = self.bounds_at(layout, at);
-            let card = self.held_card(&kind, saved, false, cx);
+            let card = self.held_card(&kind, saved, false, Guise::Preview, cx);
             ghosts.extend(card.map(|card| cards::freely(card, bounds)));
         }
         ghosts

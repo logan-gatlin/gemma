@@ -543,9 +543,9 @@ impl Editor {
     }
 
     fn page_ports(&self, item: &Item, node: Option<&NodeKind>, width: f32) -> Option<Div> {
-        let cast = item.ware.as_ref().and_then(|ware| {
+        let cast = self.showroom.rack.state(item).and_then(|saved| {
             let alone = matches!(self.picker, Some(Picker::Swap(_)));
-            Some(self.cast(&ware.saved)?.interface(alone))
+            Some(self.cast(saved)?.interface(alone))
         });
         let interface = cast.or(node.map(|node| &node.interface))?;
         let sent = item.ware.as_ref();
@@ -660,7 +660,7 @@ impl Editor {
             .is_some_and(|ware| ware.trouble.is_some());
         let act = if broken {
             told("It cannot be placed here.", text(14., 20.)).text_color(rgb(FADED))
-        } else if swaps && self.is_itself(item) {
+        } else if swaps && self.is_itself(item) && self.showroom.rack.state(item).is_none() {
             told("Choose what replaces it.", text(14., 20.)).text_color(rgb(FADED))
         } else {
             self.place_button(&item.key, swaps, cx)

@@ -28,6 +28,7 @@ use std::{
 pub(super) enum TabEvent {
     Asks(Command),
     Goes(PathBuf),
+    Exports(PathBuf),
     Renames(PathBuf, String),
     Renamed(Result<PathBuf, Refusal>),
     Calls,
@@ -235,9 +236,14 @@ impl Tabs {
             |this, editor, event, window, cx| match event {
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Goes(path) => {
-                    let mut tabs = this.open.iter();
-                    if let Some(at) = tabs.position(|tab| same_file(&tab.path, path)) {
+                    if let Some(at) = this.tab_of(path) {
                         this.show_at(at, window, cx);
+                    }
+                }
+                TabEvent::Exports(path) => {
+                    if let Some(at) = this.tab_of(path) {
+                        this.show_at(at, window, cx);
+                        this.front.update(cx, |front, cx| front.export_soon(cx));
                     }
                 }
                 TabEvent::Renames(path, name) => this.rename(path, name.clone(), window, cx),
@@ -400,6 +406,10 @@ impl Tabs {
         let last = last.and_then(|last| self.place(last));
         let last = last.unwrap_or(self.open.len().saturating_sub(1));
         self.show_at(last, window, cx);
+    }
+
+    fn tab_of(&self, path: &Path) -> Option<usize> {
+        self.open.iter().position(|tab| same_file(&tab.path, path))
     }
 
     fn place(&self, editor: &Entity<Editor>) -> Option<usize> {

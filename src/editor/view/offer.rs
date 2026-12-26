@@ -31,8 +31,8 @@ pub(in crate::editor) struct Offer {
     ready: Option<Next>,
     notes: Vec<Note>,
     open: Option<Page>,
-    over: bool,
     alone: bool,
+    home: bool,
 }
 
 pub(super) fn look(cx: &mut gpui::App) {
@@ -66,8 +66,8 @@ impl Offer {
             ready: None,
             notes: vec![],
             open: None,
-            over: false,
             alone: false,
+            home: false,
         }
     }
 
@@ -82,8 +82,8 @@ impl Offer {
         .detach();
     }
 
-    pub fn stand(&mut self, alone: bool) {
-        self.alone = alone;
+    pub fn stand(&mut self, alone: bool, home: bool) {
+        (self.alone, self.home) = (alone, home);
     }
 
     fn hear(&mut self, news: News, cx: &mut Context<Self>) {
@@ -142,16 +142,11 @@ impl Offer {
                 this.open = (!open).then_some(page);
             })
         });
-        let ready = self.ready.clone().map(|next| {
-            let text = format!("Restart into {}", next.name);
-            self.sign(GREEN, text, false, cx, move |_, cx| {
-                cx.emit(Restart(next.clone()));
+        let ready = (self.ready.is_some() && self.home).then(|| {
+            let open = self.open == Some(Page::Version);
+            self.sign(GREEN, "New version".into(), open, cx, move |this, _| {
+                this.open = (!open).then_some(Page::Version);
             })
-            .id("restart")
-            .on_hover(cx.listener(|this, over, _, cx| {
-                this.over = *over;
-                cx.notify();
-            }))
         });
         let any = ready.is_some() || !self.notes.is_empty();
         row()
@@ -201,10 +196,14 @@ impl Offer {
             ),
             Some(News::Ready(next)) => {
                 let restart = next.clone();
-                let text = format!("Restart into {}", next.name);
-                let restart = button(text, YELLOW, cx, move |_: &mut Self, _, cx| {
-                    cx.emit(Restart(restart.clone()));
-                });
+                let restart = button(
+                    "Restart to update",
+                    YELLOW,
+                    cx,
+                    move |_: &mut Self, _, cx| {
+                        cx.emit(Restart(restart.clone()));
+                    },
+                );
                 (
                     format!("{} {} is ready. {WARNING}", next.name, next.version),
                     Some(restart),
@@ -238,18 +237,13 @@ impl Offer {
 
 impl Render for Offer {
     fn render(&mut self, _: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let hint = self.ready.as_ref().filter(|_| self.over).map(|next| {
-            wide_slip(220.)
-                .child(headline(format!("{} {}", next.name, next.version)))
-                .child(said(WARNING))
-        });
         let page = self.open.and_then(|page| self.page(page, cx)).map(|page| {
             page.on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.open = None;
                 cx.notify();
             }))
         });
-        let card = page.or(hint).map(|card| {
+        let card = page.map(|card| {
             let place = div().absolute().top(px(BAR + 8.)).right(px(8.));
             place.child(card)
         });
@@ -263,7 +257,8 @@ impl Render for Offer {
 
 impl Tabs {
     pub(in crate::editor) fn offer(&self, alone: bool, cx: &mut Context<Self>) -> Entity<Offer> {
-        self.offer.update(cx, |offer, _| offer.stand(alone));
+        let home = self.at_home();
+        self.offer.update(cx, |offer, _| offer.stand(alone, home));
         self.offer.clone()
     }
 }

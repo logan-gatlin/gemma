@@ -51,6 +51,7 @@ pub struct Rack {
     pub kinds: HashMap<String, Vec<Ware>>,
     pub groups: Vec<Ware>,
     pub lost: Vec<Ware>,
+    pub chosen: HashMap<String, Arc<Saved>>,
 }
 
 #[derive(Clone)]
@@ -149,6 +150,13 @@ impl Rack {
         let mut wares = kept.chain(&self.groups).chain(&self.lost);
         let ware = wares.find(|ware| ware.saved.path.as_os_str() == path)?;
         Some(Item::saved(ware, kind))
+    }
+
+    pub fn state<'a>(&'a self, item: &'a Item) -> Option<&'a Arc<Saved>> {
+        match &item.ware {
+            Some(ware) => Some(&ware.saved),
+            None => self.chosen.get(&item.kind),
+        }
     }
 }
 
@@ -338,7 +346,9 @@ fn told<'a>(node: &'a NodeKind, labels: &Labels) -> Told<'a> {
         about: &meta.description,
         shelf: Sign::new(split(&node.stem).0, labels).name,
         stem: &node.stem,
-        aside: names.chain(words).map(String::as_str).collect(),
+        aside: (names.chain(words).chain(meta.choices.keys()))
+            .map(String::as_str)
+            .collect(),
         ..Told::default()
     }
 }

@@ -51,6 +51,13 @@ export default (api) => {
     return [plain, seen];
   }
 
+  function choicesOf(kinds, view) {
+    const choices = Object.create(null);
+    for (const [key, kind] of kinds) for (const { literal } of view.includes(key) ? [] : kind?.union ?? [])
+      if (typeof literal === "string") (choices[literal] ??= {})[key] = literal;
+    return choices;
+  }
+
   const unreadable = view => Object.fromEntries(view.map(key => [key, {
     get() { fail("config." + key, "only the face of the node and its actions can read a setting that is listed in view"); },
   }]));
@@ -307,6 +314,7 @@ export default (api) => {
       downloads: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
       delay,
       config: saved,
+      choices: choicesOf([...locals, ...Object.entries(rules).map(([key, { kind }]) => [key, kind])], view),
       view,
       window: window?.monitor,
       description,

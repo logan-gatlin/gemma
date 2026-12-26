@@ -1,3 +1,5 @@
+use gemma::Config;
+use indexmap::IndexMap;
 use std::cmp::Reverse;
 
 const TAG: f32 = 0.8;
@@ -45,6 +47,14 @@ fn parts(text: &str) -> impl Iterator<Item = &str> {
 
 pub fn words(text: &str) -> Vec<String> {
     parts(&text.to_lowercase()).map(str::to_owned).collect()
+}
+
+fn signs(text: &str) -> Vec<String> {
+    let words = words(text);
+    if !words.is_empty() {
+        return words;
+    }
+    text.split_whitespace().map(str::to_lowercase).collect()
 }
 
 fn key(text: &str, joined: bool) -> String {
@@ -107,12 +117,8 @@ impl Told<'_> {
 impl Search {
     pub fn new(text: &str) -> Self {
         let text = text.trim();
-        let mut asked = words(text);
-        if asked.is_empty() {
-            asked = text.split_whitespace().map(str::to_lowercase).collect();
-        }
         let mut words = vec![];
-        for word in asked {
+        for word in signs(text) {
             if !words.contains(&word) {
                 words.push(word);
             }
@@ -135,6 +141,29 @@ impl Search {
     pub fn within(&self, name: &str) -> bool {
         let name = words(name);
         self.words.iter().all(|word| name.contains(word))
+    }
+
+    pub fn chosen(&self, choices: &IndexMap<String, Config>) -> Config {
+        let count = self.words.len();
+        let ends = (0..count).flat_map(|from| (from + 1..=count).map(move |to| from..to));
+        let runs: Vec<_> = ends.map(|run| self.words[run].concat()).collect();
+        let whole = self.words.concat();
+        let named = |choice: &str| {
+            let choice = signs(choice).concat();
+            let begun = whole.len() > 2 && choice.starts_with(&whole);
+            let known = begun || runs.contains(&choice);
+            let shared = choice.len().min(whole.len());
+            known.then_some((shared, !begun || whole == choice))
+        };
+        let known = choices.iter();
+        let known = known.filter_map(|(choice, config)| Some((named(choice)?, config)));
+        let mut known: Vec<_> = known.collect();
+        known.sort_by_key(|(worth, _)| Reverse(*worth));
+        let mut chosen = Config::default();
+        for (key, value) in known.into_iter().flat_map(|(_, config)| config) {
+            chosen.entry(key.clone()).or_insert_with(|| value.clone());
+        }
+        chosen
     }
 
     pub fn rank(&self, offers: &[Told]) -> Ranked {
@@ -270,5 +299,28 @@ mod tests {
         assert_eq!(first("conect"), ("Connect", true, true));
         assert_eq!(first("a kettle with a path"), ("Path", true, false));
         assert_eq!(first("ß"), ("", true, false));
+    }
+
+    #[test]
+    fn a_word_names_a_choice() {
+        let modes = ["Color", "Color Burn", "OR", "<"];
+        let modes = modes.map(|mode| {
+            (
+                mode.to_owned(),
+                Config::from([("mode".into(), mode.into())]),
+            )
+        });
+        let modes = modes.into_iter().collect();
+        for (text, mode) in [
+            ("color", Some("Color")),
+            ("a color burn", Some("Color Burn")),
+            ("color bu", Some("Color Burn")),
+            ("bright col", None),
+            ("or", Some("OR")),
+            ("<", Some("<")),
+        ] {
+            let chosen = Search::new(text).chosen(&modes);
+            assert_eq!(chosen.get("mode").and_then(|mode| mode.as_str()), mode);
+        }
     }
 }

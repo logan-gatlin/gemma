@@ -11,7 +11,7 @@ pub(super) type Photos = Pictures<Stamps>;
 
 fn load(folder: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     let contents = || Some(Setup::read(folder).ok()?.workspace);
-    likeness(picture(folder), contents, faces, room)
+    likeness(picture(folder), contents, faces, room, 0.)
 }
 
 impl Editor {

@@ -11,7 +11,7 @@ use std::{
     time::{Duration, Instant},
 };
 
-use indexmap::IndexSet;
+use indexmap::{IndexMap, IndexSet};
 use serde::{Deserialize, de::DeserializeOwned};
 use serde_json::json;
 use thiserror::Error;
@@ -78,6 +78,7 @@ pub struct Metadata {
     pub name: String,
     pub name_is_default: bool,
     pub config: Config,
+    pub choices: IndexMap<String, Config>,
     pub description: String,
     pub tags: Vec<String>,
     pub icon: String,

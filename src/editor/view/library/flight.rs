@@ -159,7 +159,7 @@ impl Editor {
             self.demo_picture(&spot, &item, bounds.size, cx)
         });
         let card = self.at_scale(scale, |editor| {
-            editor.held_card(&kind, saved.as_deref(), alone, cx)
+            editor.held_card(&kind, saved.as_deref(), alone, Guise::Preview, cx)
         });
         Some(
             div()

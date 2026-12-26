@@ -184,7 +184,7 @@ fn load(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     let picture = |bytes| picture(bytes, room).map(Likeness::Picture);
     match ending.as_str() {
         "json" if let Some(still) = drawn(&path.with_extension("svg"), room) => Some(still),
-        "json" => likeness(preview(path), || contents(path), faces, room),
+        "json" => likeness(preview(path), || contents(path), faces, room, 0.),
         "svg" => drawn(path, room),
         ending if FILMS.contains(&ending) => film(path, room).map(Likeness::Picture),
         _ => picture(bounded(path, LARGEST)?),

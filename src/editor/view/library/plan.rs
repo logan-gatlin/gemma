@@ -1,6 +1,6 @@
 use super::stock::{Item, Shelf, Sign};
 use crate::editor::{BAR, Pos, pos, sources::split, view::wall::Way};
-use gpui::{Bounds, Pixels, px, size};
+use gpui::{Bounds, Pixels, point, px, size};
 
 pub const HEAD: f32 = 76.;
 pub const SEARCH: f32 = 60.;
@@ -366,6 +366,18 @@ pub fn inside(
     let extent = extent.map(|v| v * scale);
     let corner: Pos = whole.center() - pos(extent.width.into(), extent.height.into()) * 0.5;
     (Bounds::new(corner, extent), scale)
+}
+
+pub fn from_top(
+    whole: Bounds<Pixels>,
+    extent: gpui::Size<Pixels>,
+    pad: f32,
+) -> (Bounds<Pixels>, f32) {
+    let (row, scale) = inside(whole, size(extent.width, px(1.)), pad);
+    let tall = extent.height * scale;
+    let top = (row.center().y - tall / 2.).max(whole.top() + px(pad));
+    let extent = size(row.size.width, tall);
+    (Bounds::new(point(row.left(), top), extent), scale)
 }
 
 #[cfg(test)]

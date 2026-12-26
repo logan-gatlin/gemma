@@ -38,20 +38,26 @@ impl Editor {
             Thing::Saved(saved) => list.push(place.unless(self.kinds().trouble(saved))),
             Thing::Project(project) => {
                 list.push(Choice::new(Item::Copy(project.clone()), "Duplicate"));
+                list.push(Choice::new(Item::Export(project.clone()), "Export"));
                 fixed = self.project_lock(project, false, cx);
                 kept = self.project_lock(project, true, cx);
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);
         let folder = path.map(|path| Choice::new(Item::Folder(path), "Show its folder"));
+        let project = matches!(thing, Thing::Project(_));
         if !self.owns_thing(thing) {
-            return match thing {
-                Thing::Project(_) => folder.into_iter().collect(),
-                _ => list,
-            };
+            list.retain(|choice| !matches!(choice.item, Item::Copy(_)));
+            list.extend(folder.filter(|_| project));
+            return list;
         }
         list.extend(folder);
         let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
+        let rename = if project {
+            rename.placed(Art::Rename, PINK, 1)
+        } else {
+            rename
+        };
         list.push(rename.unless(fixed.map(str::to_owned)));
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         let remove = match thing {

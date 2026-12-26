@@ -16,6 +16,7 @@ use gpui_component::input::InputEvent;
 const HEAD: f32 = BAR + palette::TOP;
 const CAPTION: f32 = 48.;
 const UNDER: f32 = 10.;
+const SPARE: f32 = 0.2;
 const SHAPE: Shape = Shape {
     edge: 40.,
     gap: 28.,
@@ -61,7 +62,7 @@ pub(in crate::editor) struct Gallery {
 impl EventEmitter<GalleryEvent> for Gallery {}
 
 fn load(project: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
-    likeness(preview(project), || contents(project), faces, room)
+    likeness(preview(project), || contents(project), faces, room, SPARE)
 }
 
 impl Gallery {

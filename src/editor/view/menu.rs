@@ -25,12 +25,14 @@ use crate::editor::{
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
+    tabs::{self, TabEvent},
 };
 use crate::release;
 use gpui::Keystroke;
 use std::{path::PathBuf, sync::Arc};
 
 const PETALS: usize = 8;
+const NO_EXPORT: &str = "Needs a picture, a panel or a Virtual Webcam";
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 const RATES: [(u32, u8, u32, usize); 4] = [
     (60, 3, SKY, 1),
@@ -169,6 +171,7 @@ pub(super) enum Item {
     Take(String),
     Rename(Thing),
     Copy(PathBuf),
+    Export(PathBuf),
     Folder(PathBuf),
     Remove(Thing),
     Device(Target, String),
@@ -252,7 +255,8 @@ impl Item {
             Self::Card(_) => (Art::Card, SKY, 7),
             Self::Clear(_) => (Art::Off, CREAM, 7),
             Self::Tidy => (Art::Tidy, GREEN, 5),
-            Self::Duplicate | Self::Copy(_) => (Art::Duplicate, VIOLET, HUB),
+            Self::Copy(_) => (Art::Duplicate, VIOLET, 3),
+            Self::Duplicate => (Art::Duplicate, VIOLET, HUB),
             Self::Frame(_) => (Art::Frame, GREEN, 5),
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
             Self::Click(_) => (Art::Plug, VIOLET, HUB),
@@ -274,6 +278,7 @@ impl Item {
             Self::Insert(_) => (Art::Insert, PINK, 7),
             Self::File(File::StartPage) => (Art::Home, SKY, 1),
             Self::File(File::Export) => (Art::Export, VIOLET, 5),
+            Self::Export(_) => (Art::Export, ORANGE, 2),
             Self::File(File::Close) => (Art::Close, CREAM, 8),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
             Self::Turn(Page::Ship) => (Art::Export, VIOLET, 5),
@@ -623,6 +628,17 @@ impl Editor {
         self.raise_choices(whose, at, window, cx);
     }
 
+    pub(super) fn open_exports(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.ship_choices(cx).iter().any(|way| way.able) {
+            return self.refuse_at(at, NO_EXPORT);
+        }
+        self.open_choices(Whose::Canvas, at, window, cx);
+        if let Some(choices) = self.choices_mut() {
+            choices.now.page = Page::Ship;
+            choices.mark = None;
+        }
+    }
+
     pub(super) fn raise_choices(
         &mut self,
         whose: Whose,
@@ -925,11 +941,10 @@ impl Editor {
                 let export = Choice::new(Item::Turn(Page::Ship), "Export");
                 let able = self.ship_choices(cx).iter().any(|way| way.able);
                 let export = export.able(able);
-                let bare = "Needs a picture, a panel or a Virtual Webcam";
                 return if able {
                     export
                 } else {
-                    export.under(bare.into())
+                    export.under(NO_EXPORT.into())
                 };
             }
             let name = file.name().trim_end_matches('…');
@@ -1066,6 +1081,10 @@ impl Editor {
             Item::Take(kind) => self.take_from_library(&kind, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
             Item::Copy(project) => self.copy_project(project, at, cx),
+            Item::Export(project) if tabs::is_open(&project, cx) => {
+                cx.emit(TabEvent::Exports(project));
+            }
+            Item::Export(project) => self.open_to_export(project, window, cx),
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, at, cx),
             Item::Device(target, name) => {

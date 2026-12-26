@@ -56,8 +56,9 @@ pub fn likeness(
     contents: impl FnOnce() -> Option<Workspace>,
     faces: &Faces,
     room: Extent,
+    spare: f32,
 ) -> Option<Likeness> {
-    if let Some(picture) = png.and_then(|png| picture(png, room)) {
+    if let Some(picture) = png.and_then(|png| cut(png, room, spare)) {
         return Some(Likeness::Picture(picture));
     }
     let map = Glimpse::of(contents().filter(|_| faces.known())?, faces)?;
@@ -177,6 +178,10 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
 }
 
 pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
+    cut(bytes, room, 0.)
+}
+
+fn cut(bytes: Vec<u8>, room: Extent, spare: f32) -> Option<Picture> {
     let mut reader = image::ImageReader::new(Cursor::new(bytes));
     reader = reader.with_guessed_format().ok()?;
     let mut limits = image::Limits::default();
@@ -191,6 +196,13 @@ pub fn picture(bytes: Vec<u8>, room: Extent) -> Option<Picture> {
         source = source.thumbnail(width, height);
     }
     source.apply_orientation(turned);
+    let own = [source.width(), source.height()];
+    let share = own[0] as f32 * room.1 as f32 / (own[1] as f32 * room.0 as f32);
+    if share.min(1. / share) >= 1. - spare {
+        let kept = [share.recip().min(1.), share.min(1.)];
+        let [width, height] = [0, 1].map(|i| (own[i] as f32 * kept[i]).round().max(1.) as u32);
+        source = source.crop_imm((own[0] - width) / 2, (own[1] - height) / 2, width, height);
+    }
     Some(developed(source, room))
 }
 

@@ -12,7 +12,7 @@ use super::{
     *,
 };
 pub use cast::{Cast, ends};
-use gemma::{Channel, RECEIVES};
+use gemma::{Channel, Config, RECEIVES};
 use nodes::{Own, Twins};
 use serde_json::json;
 use std::{collections::BTreeSet, path::PathBuf, sync::Arc};
@@ -35,6 +35,7 @@ pub struct Saved {
     pub tags: Vec<String>,
     pub shipped: bool,
     pub channel: Option<Channel>,
+    pub config: Option<Config>,
     damage: Option<String>,
     pub stamps: Stamps,
 }
@@ -57,12 +58,13 @@ impl Saved {
         self.kinds.iter().map(String::as_str)
     }
 
-    pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
+    pub fn standing(kind: &NodeKind, config: Config) -> Self {
         let stem = Some(kind.stem.clone());
+        let name = kind.metadata.name.clone();
         Self {
-            path: PathBuf::from("channel").join(format!("{} {}", channel.id, channel.name)),
-            name: channel.name.clone(),
-            node: Some(kind.metadata.name.clone()),
+            path: PathBuf::from("standing").join(json!([stem, config]).to_string()),
+            name: name.clone(),
+            node: Some(name),
             kinds: stem.iter().cloned().collect(),
             cards: vec![Card {
                 kind: stem.clone(),
@@ -71,25 +73,39 @@ impl Saved {
             }],
             kind: stem,
             guests: 0,
-            about: channel.description.clone(),
-            tags: vec![channel.category.clone()],
+            about: String::new(),
+            tags: vec![],
             shipped: true,
-            channel: Some(Channel {
-                sender: None,
-                ..channel.clone()
-            }),
+            channel: None,
+            config: Some(config),
             damage: None,
             stamps: [None, None],
         }
     }
 
+    pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
+        let config = [(RECEIVES.to_owned(), json!(channel.id))];
+        Self {
+            path: PathBuf::from("channel").join(format!("{} {}", channel.id, channel.name)),
+            name: channel.name.clone(),
+            about: channel.description.clone(),
+            tags: vec![channel.category.clone()],
+            channel: Some(Channel {
+                sender: None,
+                ..channel.clone()
+            }),
+            ..Self::standing(kind, config.into_iter().collect())
+        }
+    }
+
     fn open(&self) -> Result<(Workspace, String), String> {
-        if let Some((channel, kind)) = self.channel.as_ref().zip(self.kind.as_ref()) {
-            let node = json!({"id": "receiver", "kind": kind, "config": {RECEIVES: channel.id}});
-            let graph = json!({"nodes": [node], "connections": [], "channels": [channel]});
+        if let Some((config, kind)) = self.config.as_ref().zip(self.kind.as_ref()) {
+            let node = json!({"id": "main", "kind": kind, "config": config});
+            let channels = self.channel.as_slice();
+            let graph = json!({"nodes": [node], "connections": [], "channels": channels});
             let workspace = json!({ "graph": graph });
             let workspace = serde_json::from_value(workspace).map_err(|e| e.to_string())?;
-            return Ok((workspace, "receiver".into()));
+            return Ok((workspace, "main".into()));
         }
         let Setup {
             main,

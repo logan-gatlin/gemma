@@ -62,6 +62,7 @@ impl Editor {
             FileEvent::Shell(command) => return cx.emit(TabEvent::Asks(*command)),
             FileEvent::Close => return cx.emit(TabEvent::Gone),
             FileEvent::Failed(trouble) => {
+                self.exports = false;
                 cx.emit(TabEvent::Calls);
                 let bar = bar.read(cx);
                 if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
@@ -75,7 +76,10 @@ impl Editor {
                     cx.emit(TabEvent::Goes(path));
                 }
                 Request::Open(path) => self.open_file(path, cx),
-                Request::Stop => self.cancel_open(cx),
+                Request::Stop => {
+                    self.exports = false;
+                    self.cancel_open(cx);
+                }
                 Request::Save => self.save_file(cx),
                 Request::SaveAs { path, .. }
                     if tabs::is_open(&path, cx) && self.file() != Some(&*path) =>
@@ -139,6 +143,7 @@ impl Editor {
             return;
         };
         self.remember_file(cx);
+        self.export_now(window, cx);
         let outcome = self.files.outcome.take();
         self.file_bar
             .update(cx, |bar, cx| bar.update(status, window, cx));
@@ -487,6 +492,35 @@ impl Editor {
             cx.background_spawn(async move { projects::visit(&path) })
                 .detach();
         }
+    }
+
+    pub(in crate::editor) fn export_soon(&mut self, cx: &mut Context<Self>) {
+        self.exports = true;
+        cx.notify();
+    }
+
+    pub(in crate::editor::view) fn open_to_export(
+        &mut self,
+        project: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.exports = true;
+        self.file_bar
+            .update(cx, |bar, cx| bar.pick(project, window, cx));
+    }
+
+    fn export_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let settled = self.worker.ready() && !self.worker.awaits_faces();
+        if !self.exports || !settled || self.homeless() || self.file_bar.read(cx).busy() {
+            return;
+        }
+        self.exports = false;
+        let view = window.viewport_size();
+        let middle = point(view.width / 2., view.height / 2.);
+        cx.on_next_frame(window, move |this, window, cx| {
+            this.open_exports(middle, window, cx);
+        });
     }
 
     pub(in crate::editor) fn browse(&self, window: &mut Window, cx: &mut Context<Self>) {

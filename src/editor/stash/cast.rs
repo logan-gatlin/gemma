@@ -129,13 +129,15 @@ impl Cast {
 
     pub fn measure(
         &mut self,
-        mut nested: impl FnMut(&Display, &mut CardLayout, &gemma::Interface),
-    ) {
+        mut nested: impl FnMut(&Display, &mut CardLayout, &gemma::Interface) -> bool,
+    ) -> bool {
+        let mut changed = false;
         for (id, layout) in self.layouts.iter_mut() {
             if let Some(display) = self.previews.displays.get(id) {
-                nested(display, layout, &self.snapshot.interfaces[id]);
+                changed |= nested(display, layout, &self.snapshot.interfaces[id]);
             }
         }
+        changed
     }
 
     pub fn lay_out(&mut self, editor: &Editor) -> bool {

@@ -240,7 +240,7 @@ impl Edit {
             Self::Wear(..) => "use the copy",
             Self::Paste(paste) => paste.name,
             Self::Fit(fit) => match fit.goal {
-                Goal::Add { .. } => "add variant",
+                Goal::Add { .. } => "add node",
                 Goal::Apply(_) => "apply variant",
                 Goal::Swap(..) => "replace node",
             },
