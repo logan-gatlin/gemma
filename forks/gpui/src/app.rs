@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui 0.3.0.
 use gpui_scheduler::Instant;
 use std::{
     any::{TypeId, type_name},
@@ -274,6 +275,12 @@ impl Application {
         context_lock.asset_source = asset_source.clone();
         context_lock.svg_renderer = SvgRenderer::new(asset_source);
         drop(context_lock);
+        self
+    }
+
+    /// Replaces the text system of the platform.
+    pub fn with_text_system(self, text_system: Arc<dyn crate::PlatformTextSystem>) -> Self {
+        self.0.borrow_mut().text_system = Arc::new(TextSystem::new(text_system));
         self
     }
 

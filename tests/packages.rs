@@ -1,7 +1,9 @@
 use crate::common::shipped;
 use gemma::{Engine, Graph, Project};
+use gemma_shared::Real as _;
+use gemma_shared::system;
 use serde_json::{Value, json};
-use std::{fs, os::unix::fs::symlink, path::Path};
+use std::{fs, path::Path};
 
 fn put(dir: &Path, file: &str, text: impl ToString) {
     let path = dir.join(file);
@@ -27,7 +29,7 @@ fn own(project: &Project) -> usize {
 #[test]
 fn direct_packages_use_their_own_dependencies_and_stable_ids() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(
         &root,
         "package.json",
@@ -83,7 +85,7 @@ fn direct_packages_use_their_own_dependencies_and_stable_ids() {
 #[test]
 fn a_package_names_and_describes_its_shelf_or_falls_back_to_what_it_has() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     let cases = [
         (
             json!({"description":"For npm","gemma":{"displayName":"Colors","description":"Palettes for print"}}),
@@ -126,7 +128,7 @@ fn a_package_names_and_describes_its_shelf_or_falls_back_to_what_it_has() {
 #[test]
 fn loose_nodes_import_fs_commonjs_and_shared_typescript_outside_the_picker() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(&root, "package.json", json!({"name":"demo","private":true}));
     put(&root, "data", "Hi");
     put(
@@ -214,7 +216,7 @@ fn install(root: &Path, name: &str) -> Project {
                     let installed = package.dir.join("node_modules").join(name);
                     let link = into.join("node_modules").join(name);
                     fs::create_dir_all(link.parent().unwrap()).unwrap();
-                    symlink(installed.canonicalize().unwrap(), link).unwrap();
+                    system::link(installed.real().unwrap(), link).unwrap();
                 }
                 continue;
             }
@@ -249,7 +251,7 @@ fn every_shipped_package_works_with_nothing_but_its_dependencies() {
             }
         }
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let project = install(&root, name);
         assert!(project.missing.is_empty());
         assert_eq!(project.nodes.len(), package.nodes.len());
@@ -263,7 +265,7 @@ fn every_shipped_package_works_with_nothing_but_its_dependencies() {
 #[test]
 fn other_packages_can_import_the_camera_and_surface_apis() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(
         &root,
         "nodes/probe.js",
@@ -287,7 +289,7 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
 #[test]
 fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(
         &root,
         "nodes/names.js",
@@ -324,7 +326,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
 #[test]
 fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     let good = json!({"name":"good","gemma":{"nodes":{
         "a":"./a.js", "up":"../../nodes/own.js", "far":"/absolute.js", "text":"a.txt", "x#y":"./a.js"
     }}});
@@ -351,7 +353,9 @@ fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
     let wrong = |project: &Project| {
         let files = project.problems.keys();
         let files = files.map(|file| file.strip_prefix(&root).unwrap().to_str().unwrap());
-        files.map(str::to_owned).collect::<Vec<_>>()
+        files
+            .map(|file| file.replace('\\', "/"))
+            .collect::<Vec<_>>()
     };
     let project = Project::open(&root).unwrap();
     assert_eq!(names(&project), ["good#a", "own"]);
@@ -382,7 +386,7 @@ fn a_mistake_in_one_file_leaves_out_only_what_it_concerns() {
 #[test]
 fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(
         &root,
         "modules/scale.ts",
@@ -416,7 +420,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
 #[test]
 fn packages_are_restored_only_when_they_changed() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let root = folder.path().canonicalize().unwrap();
+    let root = folder.path().real().unwrap();
     put(
         &root,
         "package.json",

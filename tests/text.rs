@@ -1,5 +1,6 @@
 use crate::common::library_node;
 use gemma::{Engine, Graph, Values};
+use gemma_shared::Real as _;
 use resvg::{tiny_skia, usvg};
 use serde_json::{Value, json};
 use std::{fs, path::Path};
@@ -497,7 +498,7 @@ fn copy(from: &Path, to: &Path) {
 #[tokio::test]
 async fn the_library_takes_its_fonts_along() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let package = folder.path().canonicalize().unwrap().join("graphics");
+    let package = folder.path().real().unwrap().join("graphics");
     copy(Path::new("libraries/graphics"), &package);
     fs::remove_file(package.join("fonts/NotoSans-Bold.ttf")).unwrap();
     let mut engine = library("text-layout").await;
@@ -518,17 +519,14 @@ async fn the_library_takes_its_fonts_along() {
         );
     }
     let error = set("copy", "Bold").unwrap_err().to_string();
-    assert!(
-        error.contains("graphics/fonts/NotoSans-Bold.ttf"),
-        "{error}"
-    );
+    assert!(error.contains("NotoSans-Bold.ttf"), "{error}");
     set("text-layout", "Bold").unwrap();
 }
 
 #[test]
 fn a_custom_node_can_reposition_and_assemble_text_elements() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let folder = folder.path().canonicalize().unwrap();
+    let folder = folder.path().real().unwrap();
     let package = folder.join("node_modules/@gemma/graphics");
     copy(Path::new("libraries/graphics"), &package);
     let mut engine = Engine::in_project(&folder, include_str!("../src/prelude.js"), None).unwrap();

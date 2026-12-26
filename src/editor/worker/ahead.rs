@@ -262,11 +262,12 @@ mod tests {
     use super::*;
     use crate::editor::sources::Paths;
     use futures::StreamExt;
+    use gemma_shared::Real as _;
 
     #[tokio::test]
     async fn a_held_control_runs_ahead_until_the_graph_has_its_last_position() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         std::fs::create_dir(root.join("nodes")).unwrap();
         std::fs::write(
             root.join("nodes/dial.js"),

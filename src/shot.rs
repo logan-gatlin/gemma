@@ -3,6 +3,7 @@ mod parts;
 mod scene;
 mod sheet;
 
+use gemma_shared::Real as _;
 pub use scene::Scene;
 use serde::{Deserialize, Serialize};
 use std::{
@@ -37,6 +38,7 @@ drawn, and only sheet.png and the pictures that something is wrong with are kept
 
 Prints the files and what went wrong in them. Exits with 1 if anything did.";
 
+const UNSEEN: bool = cfg!(target_os = "linux");
 const FILM: &str = "--film";
 pub const VIEW: (u16, u16) = (1600, 1200);
 pub const NOW: Duration = Duration::from_secs(1_798_126_328);
@@ -181,31 +183,25 @@ fn run(args: Vec<String>) -> Result<bool, String> {
         print!("{showcase}");
         return Ok(true);
     }
-    if cfg!(not(target_os = "linux")) {
-        return Err("only Linux can draw without a window so far".into());
-    }
     let out = options.out.clone().unwrap_or_else(|| "shots".into());
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
-    let out = out
-        .canonicalize()
-        .map_err(|e| format!("{}: {e}", out.display()))?;
+    let out = out.real().map_err(|e| format!("{}: {e}", out.display()))?;
     let whole = options.nodes.is_empty();
-    let room =
-        tempfile::tempdir_in("/var/tmp").map_err(|e| format!("Cannot make a folder: {e}"))?;
+    let room = tempfile::Builder::new();
+    let room = match Path::new("/var/tmp") {
+        large if large.is_dir() => room.tempdir_in(large),
+        _ => room.tempdir(),
+    };
+    let room = room.map_err(|e| format!("Cannot make a folder: {e}"))?;
     let folder = if whole { room.path() } else { &out };
     let scenes = showcase.scenes(&options, folder)?;
-    let driver = &software_vulkan().ok_or(
-        "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux).",
-    )?;
-    let version = Command::new("Xvfb").arg("-version").output();
-    version.map_err(|e| {
-        format!("Cannot start Xvfb: {e}. Install xvfb (xorg-server-xvfb on Arch Linux).")
-    })?;
+    let driver = UNSEEN.then(software).transpose()?;
     let _turn = (scenes.len() > LARGE).then(turn);
     let cores = thread::available_parallelism().map_or(1, usize::from);
+    let most = if UNSEEN { (cores / 2).clamp(1, 12) } else { 1 };
     let jobs = options
         .jobs
-        .unwrap_or_else(|| (cores / 2).clamp(1, 12).min(scenes.len().div_ceil(3)))
+        .unwrap_or_else(|| most.min(scenes.len().div_ceil(3)))
         .min(scenes.len());
     let threads = (cores / jobs).clamp(1, 8);
     let library = scene::library(&scenes).map_err(|e| format!("Cannot write a node: {e}"))?;
@@ -284,7 +280,7 @@ fn turn() -> Option<fs::File> {
 }
 
 struct Set<'a> {
-    driver: &'a Path,
+    driver: Option<PathBuf>,
     threads: usize,
     library: &'a Path,
     scenes: Mutex<VecDeque<Scene>>,
@@ -340,31 +336,45 @@ fn display() -> Result<(Running, String), String> {
     Ok((server, format!(":{}", number.trim())))
 }
 
-fn software_vulkan() -> Option<PathBuf> {
-    ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
+fn software() -> Result<PathBuf, String> {
+    let version = Command::new("Xvfb").arg("-version").output();
+    version.map_err(|e| {
+        format!("Cannot start Xvfb: {e}. Install xvfb (xorg-server-xvfb on Arch Linux).")
+    })?;
+    let driver = ["/usr/share/vulkan/icd.d", "/etc/vulkan/icd.d"]
         .iter()
         .flat_map(|dir| fs::read_dir(dir).into_iter().flatten().flatten())
         .map(|entry| entry.path())
         .find(|path| {
             path.file_name()
                 .is_some_and(|name| name.to_string_lossy().starts_with("lvp_icd"))
-        })
+        });
+    driver.ok_or_else(|| {
+        "No software Vulkan driver. Install mesa-vulkan-drivers (vulkan-swrast on Arch Linux)."
+            .into()
+    })
 }
 
 fn shoot(scene: &mut Option<Scene>, set: &Set, done: &dyn Fn(Take)) -> Result<(), String> {
-    let (_server, display) = display()?;
     let program = env::current_exe().map_err(|e| e.to_string())?;
     let log = tempfile::tempfile().map_err(|e| e.to_string())?;
-    let mut editor = Command::new(program)
+    let mut editor = Command::new(program);
+    let mut _server = None;
+    if let Some(driver) = &set.driver {
+        let (server, display) = display()?;
+        _server = Some(server);
+        editor
+            .env("DISPLAY", display)
+            .env_remove("WAYLAND_DISPLAY")
+            .env("GPUI_X11_SCALE_FACTOR", "1")
+            .env("VK_DRIVER_FILES", driver)
+            .env("VK_ICD_FILENAMES", driver)
+            .env("LP_NUM_THREADS", set.threads.to_string())
+            .env("ALSA_CONFIG_PATH", "/dev/null");
+    }
+    let mut editor = editor
         .args(["shot", FILM])
-        .env("DISPLAY", display)
-        .env_remove("WAYLAND_DISPLAY")
-        .env("GPUI_X11_SCALE_FACTOR", "1")
         .env("TZ", "UTC")
-        .env("VK_DRIVER_FILES", set.driver)
-        .env("VK_ICD_FILENAMES", set.driver)
-        .env("LP_NUM_THREADS", set.threads.to_string())
-        .env("ALSA_CONFIG_PATH", "/dev/null")
         .env("GEMMA_LIBRARY", set.library)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())

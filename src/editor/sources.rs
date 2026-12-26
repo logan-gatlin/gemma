@@ -9,6 +9,7 @@ use gemma::{
     Kit, Project, Scripts,
     project::{SCRIPTS, module_file, moved},
 };
+use gemma_shared::Real as _;
 use regex::Regex;
 use sha2::{Digest, Sha256};
 use std::{
@@ -352,7 +353,7 @@ impl Paths {
 
     pub fn named(file: &Path, project: &Path) -> Option<PathBuf> {
         let folder = file.parent().unwrap_or(file);
-        let root = folder.join(project).canonicalize().ok()?;
+        let root = folder.join(project).real().ok()?;
         root.is_dir().then_some(root)
     }
 
@@ -360,7 +361,7 @@ impl Paths {
         if let Some(root) = projects::home::root(file) {
             return Some(root);
         }
-        let home = dirs::home_dir().and_then(|dir| dir.canonicalize().ok());
+        let home = dirs::home_dir().and_then(|dir| dir.real().ok());
         Self::below(home.as_deref(), file)
     }
 
@@ -375,7 +376,7 @@ impl Paths {
     #[cfg(test)]
     pub fn bare() -> (tempfile::TempDir, Self) {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         fs::create_dir_all(root.join("libraries/core")).unwrap();
         fs::create_dir(root.join("nodes")).unwrap();
         let core = root.join("libraries/core/package.json");
@@ -453,7 +454,7 @@ impl Paths {
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Sources, String> {
         let last = last.map(|last| &*last.project);
-        let root = self.root.canonicalize().unwrap_or(self.root.clone());
+        let root = self.root.real().unwrap_or(self.root.clone());
         let mut gemma = Gemma::around(&root, used);
         let mut kit = gemma.as_ref().map(|gemma| Kit::of(&gemma.code)).transpose();
         if kit.is_err() && gemma.as_ref().is_some_and(Gemma::misfits) {
@@ -615,7 +616,7 @@ mod tests {
     #[test]
     fn a_file_belongs_to_the_project_that_it_names_or_the_nearest_one_around_it() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         let make = |path: &str| {
             let dir = top.join(path);
             fs::create_dir_all(&dir).unwrap();
@@ -755,7 +756,7 @@ mod tests {
     #[test]
     fn a_change_to_anything_that_a_node_imports_restarts_the_engine() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let write = |path: &str, text: &str| {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();

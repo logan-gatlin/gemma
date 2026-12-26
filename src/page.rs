@@ -7,6 +7,7 @@ use gemma::{
     Endpoint, Engine, Graph, Interfaces, Interrupt, Kit, Project, Shape, bun_command,
     embedded_prelude, libraries, toolkit,
 };
+use gemma_shared::Real as _;
 use image::{
     ExtendedColorType, ImageEncoder as _, codecs::jpeg::JpegEncoder, imageops::FilterType,
 };
@@ -354,7 +355,7 @@ fn scene(
     let mut kinds = IndexMap::new();
     for node in &graph.nodes {
         project.equip(&mut engine, &node.kind)?;
-        let file = project.nodes[&node.kind].canonicalize()?;
+        let file = project.nodes[&node.kind].real()?;
         kinds.insert(node.kind.clone(), files.insert_full(file).0);
     }
     let (interfaces, plan) = engine.recorded(&graph)?;
@@ -577,7 +578,7 @@ fn subject(word: &str, at: f64) -> Result<Subject, Failure> {
         path.push("workspace.json");
     }
     let path = path
-        .canonicalize()
+        .real()
         .map_err(|_| format!("There is no project in {}.", path.display()))?;
     let root = path.parent().ok_or("Missing project folder")?.to_owned();
     let mut name = root

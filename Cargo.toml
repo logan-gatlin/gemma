@@ -24,9 +24,11 @@ gemma-start = { path = "start" }
 gilrs = "0.11.2"
 glob = "0.3"
 gpui = "0.3.0"
+gpui_renderer_wgpu = "0.3.0"
 gpui_platform = { version = "0.3.0", features = ["wayland", "x11"] }
 gpui-component = { version = "1.1.0", features = ["tree-sitter"] }
 image = { version = "0.25", default-features = false, features = ["bmp", "exr", "gif", "hdr", "jpeg", "png", "webp"] }
+libc = "0.2"
 indexmap = { version = "2", features = ["serde"] }
 lyon_geom = "1"
 lzma-rust2 = { version = "0.27", default-features = false, features = ["std", "xz"] }
@@ -110,21 +112,23 @@ strip = true
 [target.'cfg(target_os = "linux")'.dependencies]
 ash = { version = "0.38", default-features = false, features = ["loaded"] }
 ashpd = { version = "0.14", default-features = false, features = ["async-io", "settings", "trash"] }
-libc = "0.2"
 raw-window-handle = "0.6"
 smithay-client-toolkit = { version = "0.21", default-features = false }
 wayland-client = { version = "0.31", features = ["system"] }
 wayland-protocols = { version = "0.32", features = ["client", "staging", "unstable"] }
-x11rb = { version = "0.14", features = ["randr", "screensaver", "xinput"] }
+x11rb = { version = "0.14", features = ["randr", "screensaver"] }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 core-graphics = "0.25"
 objc2-foundation = { version = "0.3", default-features = false, features = ["std", "NSError", "NSFileManager", "NSString", "NSURL"] }
 
 [target.'cfg(target_os = "windows")'.dependencies]
-windows-sys = { version = "0.101", features = ["Win32_UI_WindowsAndMessaging"] }
+windows-sys = { version = "0.101", features = ["Win32_UI_Shell", "Win32_UI_WindowsAndMessaging"] }
 
 [patch.crates-io]
 gpu-allocator = { path = "forks/gpu-allocator" }
 gpui = { path = "forks/gpui" }
+gpui_platform_apple = { path = "forks/gpui_platform_apple" }
+gpui_platform_linux = { path = "forks/gpui_platform_linux" }
+gpui_renderer_d3d11 = { path = "forks/gpui_renderer_d3d11" }
 gpui_renderer_wgpu = { path = "forks/gpui_renderer_wgpu" }

@@ -1,10 +1,11 @@
 use crate::{
-    common::{graphics, library_node, needs_graphics, node_file},
+    common::{graphics, library_node, needs_graphics, node_path},
     patience::until,
 };
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
+use gemma_shared::system::{read_at, write_at};
 use serde_json::{Value, json};
-use std::{fs::File, os::unix::fs::FileExt, path::Path, task::Poll, time::Duration};
+use std::{fs::File, path::Path, task::Poll, time::Duration};
 
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.js';
@@ -402,7 +403,7 @@ async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = LINE.replace("BLUR", node_file("blur").to_str().unwrap());
+    let source = LINE.replace("BLUR", &node_path("blur"));
     engine.register("line", source).await.unwrap();
     let nodes = graph(json!([{"id": "line", "kind": "line"}]), &[]);
     let mut live = engine.live(&nodes).unwrap();
@@ -767,13 +768,13 @@ impl Window {
 
     fn newest(&self) -> i32 {
         let mut cell = [0; 4];
-        self.0.read_exact_at(&mut cell, 4).unwrap();
+        read_at(&self.0, &mut cell, 4).unwrap();
         i32::from_ne_bytes(cell)
     }
 
     fn ask(&self) {
         let seen = self.newest().to_ne_bytes();
-        self.0.write_all_at(&seen, 0).unwrap();
+        write_at(&self.0, &seen, 0).unwrap();
     }
 
     fn read(&self, number: i32) -> Option<[[[u8; 4]; 4]; 4]> {
@@ -783,7 +784,7 @@ impl Window {
             [0, 1, 2, 3].map(|row| {
                 let mut pixels = [[0; 4]; 4];
                 let at = 64 + 1024 * place + 256 * row;
-                self.0.read_exact_at(pixels.as_flattened_mut(), at).unwrap();
+                read_at(&self.0, pixels.as_flattened_mut(), at).unwrap();
                 pixels
             })
         })

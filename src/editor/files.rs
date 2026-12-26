@@ -293,6 +293,7 @@ mod tests {
     use crate::patience::{arrives, pause, poll, soon};
     use futures::{FutureExt as _, StreamExt as _};
     use gemma::{Endpoint, Graph};
+    use gemma_shared::Real as _;
     use serde_json::{Value, json};
     use std::{
         fs,
@@ -509,7 +510,7 @@ mod tests {
 
     fn folder() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         (folder, root)
     }
 
@@ -1237,7 +1238,7 @@ mod tests {
             fs::write(path, &picture).unwrap();
         }
         let outside = tempfile::tempdir_in("target").unwrap();
-        let away = outside.path().canonicalize().unwrap().join("a.png");
+        let away = outside.path().real().unwrap().join("a.png");
         fs::write(&away, &picture).unwrap();
         symlink(&away, root.join("assets/link.png")).unwrap();
         let away = away.to_str().unwrap();

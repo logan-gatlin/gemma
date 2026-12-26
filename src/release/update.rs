@@ -1,7 +1,8 @@
 use super::home::{Home, own};
-use crate::editor::{FULL, room, stage};
+use crate::editor::{FULL, stage};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
+use gemma_shared::system;
 use lzma_rust2::XzReader;
 use semver::Version;
 use serde::Deserialize;
@@ -19,7 +20,6 @@ use std::{
 };
 
 const SITE: &str = "https://gemma.logan.md";
-const SYSTEM: &str = "linux-x86_64";
 const KEY: &str = include_str!("key.json");
 const TURN: &str = "turn";
 const LETTER: u64 = 1 << 16;
@@ -61,6 +61,10 @@ struct Parcel {
     signature: String,
 }
 
+fn kind() -> String {
+    format!("{}-{}", env::consts::OS, env::consts::ARCH)
+}
+
 fn bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
     let (pairs, []) = text.as_bytes().as_chunks::<2>() else {
         return None;
@@ -73,12 +77,12 @@ fn bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
 fn opened(letter: &[u8], key: &str, own: &Version) -> Result<Option<(Next, Parcel)>, ()> {
     let mut letter: Letter = serde_json::from_slice(letter).map_err(drop)?;
     let version: Version = letter.version.parse().map_err(drop)?;
-    let Some(parcel) = letter.files.remove(SYSTEM) else {
+    let Some(parcel) = letter.files.remove(&kind()) else {
         return Ok(None);
     };
     let Parcel { size, sha256, .. } = &parcel;
     let name = letter.name;
-    let said = format!("{version} {name} {SYSTEM} {size} {sha256}");
+    let said = format!("{version} {name} {} {size} {sha256}", kind());
     let key = bytes(key).and_then(|key| VerifyingKey::from_bytes(&key).ok());
     let signature = bytes(&parcel.signature).map(|bytes| Signature::from_bytes(&bytes));
     let (key, signature) = key.zip(signature).ok_or(())?;
@@ -151,7 +155,7 @@ fn unpack(home: &Home, path: &Path, version: &Version) -> io::Result<()> {
         .next()
         .ok_or(io::ErrorKind::InvalidData)??;
     let program = folder.path().join("program");
-    home.write_down(&program);
+    let _ = system::write_down(&program);
     let _lock = home.lock()?;
     home.take(&program, version)
 }
@@ -296,7 +300,7 @@ fn load(
         }
     }
     let done = loop {
-        if room(&place).is_some_and(|room| room + have() < ROOM * parcel.size) {
+        if system::room(&place).is_some_and(|room| room + have() < ROOM * parcel.size) {
             break Err(local(io::ErrorKind::StorageFull.into()));
         }
         if have() >= parcel.size {
@@ -333,11 +337,11 @@ fn unfit(name: &str) -> Trouble {
 }
 
 fn step_back() {
+    system::step_back(10);
     #[cfg(target_os = "linux")]
     unsafe {
         const PROCESS: i32 = 1;
         const IDLE: i32 = 3 << 13;
-        libc::nice(10);
         libc::syscall(libc::SYS_ioprio_set, PROCESS, 0, IDLE);
     }
 }
@@ -426,7 +430,6 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer as _, SigningKey};
     use serde_json::json;
-    use std::os::unix::fs::symlink;
 
     #[test]
     fn a_refused_version_that_works_when_asked_again_stays() {
@@ -441,7 +444,7 @@ mod tests {
                 let program = home.program(&next.version);
                 fs::create_dir(home.place(&next.version)).unwrap();
                 if works {
-                    symlink("/bin/true", program).unwrap();
+                    system::link("/bin/true", program).unwrap();
                 } else {
                     File::create(program).unwrap();
                 }
@@ -467,7 +470,7 @@ mod tests {
         let letter = |version: &str, said: String| {
             let signature = hex(&key.sign(said.as_bytes()).to_bytes());
             let parcel = json!({"file": "/a", "size": 5, "sha256": print, "signature": signature});
-            let files = json!({ SYSTEM: parcel });
+            let files = json!({ kind(): parcel });
             json!({"version": version, "name": "Dacite", "files": files}).to_string()
         };
         let said = |version: &str, system: &str| format!("{version} Dacite {system} 5 {print}");
@@ -475,11 +478,11 @@ mod tests {
             let found = opened(letter.as_bytes(), &public, &own.parse().unwrap());
             found.map(|found| found.map(|(next, _)| next.version.to_string()))
         };
-        let good = letter("0.0.3", said("0.0.3", SYSTEM));
+        let good = letter("0.0.3", said("0.0.3", &kind()));
         assert_eq!(open(good.clone(), "0.0.2"), Ok(Some("0.0.3".into())));
         assert_eq!(open(good.clone(), "0.0.3"), Ok(None));
         assert_eq!(open(good, "0.0.10"), Ok(None));
-        for wrong in [said("0.0.2", SYSTEM), said("0.0.3", "linux-aarch64")] {
+        for wrong in [said("0.0.2", &kind()), said("0.0.3", "linux-aarch64")] {
             assert_eq!(open(letter("0.0.3", wrong), "0.0.1"), Err(()));
         }
     }

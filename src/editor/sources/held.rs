@@ -205,16 +205,12 @@ fn written(base: &Path, code: &Code) -> io::Result<TempDir> {
         fs::create_dir_all(path.parent().unwrap())?;
         fs::write(path, bytes)?;
     }
-    #[cfg(unix)]
-    let link = std::os::unix::fs::symlink;
-    #[cfg(windows)]
-    let link = std::os::windows::fs::symlink_dir;
     for entry in entries(&folder.path().join("libraries")) {
         let library = base.join("libraries").join(entry.file_name());
         for name in LINKED {
             let linked = library.join(name);
             if linked.is_dir() {
-                let _ = link(linked, entry.path().join(name));
+                let _ = gemma_shared::system::link(linked, entry.path().join(name));
             }
         }
     }

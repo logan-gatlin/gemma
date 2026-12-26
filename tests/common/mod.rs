@@ -85,6 +85,10 @@ pub fn node_file(kind: &str) -> &'static Path {
     file
 }
 
+pub fn node_path(kind: &str) -> String {
+    node_file(kind).to_str().unwrap().replace('\\', "/")
+}
+
 pub fn in_own_process(test: &str) -> bool {
     if std::env::var_os("GEMMA_OWN_PROCESS").is_some() {
         return true;

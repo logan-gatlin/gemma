@@ -1,3 +1,11 @@
 [[disallowed-methods]]
 path = "gpui::Window::remove_window"
 reason = "it loses unsaved changes without asking. Use `Editor::close`."
+
+[[disallowed-methods]]
+path = "std::path::Path::canonicalize"
+reason = "Bun can't open what it gives on Windows. Use `Real::real`."
+
+[[disallowed-methods]]
+path = "std::fs::canonicalize"
+reason = "Bun can't open what it gives on Windows. Use `Real::real`."

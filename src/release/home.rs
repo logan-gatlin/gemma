@@ -7,25 +7,26 @@ use super::{
 };
 use crate::editor::{plain, stage};
 use gemma::SHIPPED;
-use gemma_start::{SHOWS, running, runs};
+use gemma_shared::Real as _;
+use gemma_shared::system;
+use gemma_start::{PROGRAM, SHOWS, running, runs};
 use semver::Version;
 use std::{
     env,
     fs::{self, File},
     io,
-    os::unix::{fs::symlink, process::CommandExt as _},
     path::{Path, PathBuf},
     process::Command,
     sync::OnceLock,
 };
 use tempfile::TempDir;
 
-const PROGRAM: &str = "gemma";
 const CURRENT: &str = "current";
 const LOCK: &str = ".lock";
 const LOADING: &str = ".loading";
 const REFUSED: &str = ".refused";
 const STAGE: &str = ".gemma-";
+const INSTALLS: bool = SHIPPED && cfg!(target_os = "linux");
 pub const FRESH: &str = "GEMMA_FRESH";
 
 static UNSETTLED: OnceLock<String> = OnceLock::new();
@@ -51,7 +52,7 @@ impl Home {
     pub fn here() -> Option<Self> {
         let home = Self::usual().ok().filter(|_| SHIPPED)?;
         let around = beside().ok()?.parent()?.to_owned();
-        (home.0.canonicalize().ok()? == around).then_some(home)
+        (home.0.real().ok()? == around).then_some(home)
     }
 
     pub fn folder(&self) -> &Path {
@@ -102,7 +103,7 @@ impl Home {
     pub fn turn_to(&self, version: &Version) -> io::Result<()> {
         let fresh = self.0.join(format!("{STAGE}{}", std::process::id()));
         let _ = fs::remove_file(&fresh);
-        symlink(version.to_string(), &fresh)?;
+        system::link(version.to_string(), &fresh)?;
         fs::rename(fresh, self.0.join(CURRENT))
     }
 
@@ -138,14 +139,6 @@ impl Home {
         let aside = stage(&self.0)?;
         fs::rename(folder, aside.path().join(PROGRAM))?;
         Ok(aside)
-    }
-
-    pub fn write_down(&self, folder: &Path) {
-        #[cfg(target_os = "linux")]
-        if let Ok(whole) = File::open(folder) {
-            use std::os::fd::AsRawFd as _;
-            unsafe { libc::syncfs(whole.as_raw_fd()) };
-        }
     }
 
     pub fn take(&self, folder: &Path, version: &Version) -> io::Result<()> {
@@ -213,7 +206,7 @@ impl Home {
         fs::write(icon, include_bytes!("../../assets/icon.svg"))?;
         if self.is_ours(&link) || link.symlink_metadata().is_err() {
             let _ = fs::remove_file(&link);
-            symlink(self.opens(), link)?;
+            system::link(self.opens(), link)?;
         }
         Ok(())
     }
@@ -269,7 +262,7 @@ fn copy(from: &Path, to: &Path) -> io::Result<()> {
         if kind.is_dir() {
             copy(&from, &to)?;
         } else if kind.is_symlink() {
-            symlink(fs::read_link(&from)?, to)?;
+            system::link(fs::read_link(&from)?, to)?;
         } else {
             fs::copy(from, to)?;
         }
@@ -289,7 +282,7 @@ fn bring(again: bool) -> io::Result<Home> {
             let fresh = stage(home.folder())?;
             let fresh = fresh.path().join(PROGRAM);
             copy(&beside()?, &fresh)?;
-            home.write_down(&fresh);
+            let _ = system::write_down(&fresh);
             home.take(&fresh, &own)?;
         }
     }
@@ -302,11 +295,15 @@ fn bring(again: bool) -> io::Result<Home> {
 }
 
 pub fn settle_in() {
-    if !SHIPPED || Home::here().is_some() {
+    if !INSTALLS || Home::here().is_some() {
         return;
     }
     let error = match bring(false) {
-        Ok(home) => Command::new(home.opens()).env(FRESH, "").exec(),
+        Ok(home) => {
+            let mut program = Command::new(home.opens());
+            program.env(FRESH, "");
+            system::become_program(&mut program)
+        }
         Err(error) => error,
     };
     let _ = UNSETTLED.set(uninstalled(error));
@@ -325,8 +322,8 @@ pub fn notes() -> Vec<Note> {
 }
 
 pub fn install() -> i32 {
-    if !SHIPPED {
-        eprintln!("Only a finished Gemma can be installed.");
+    if !INSTALLS {
+        eprintln!("This Gemma runs where it is and cannot be installed.");
         return 1;
     }
     if let Err(error) = bring(true) {

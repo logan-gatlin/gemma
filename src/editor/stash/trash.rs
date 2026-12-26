@@ -177,3 +177,22 @@ mod tests {
         assert_eq!(fs::read_to_string(&path).unwrap(), "two");
     }
 }
+
+#[cfg(all(not(test), windows))]
+fn trash(path: &Path) -> io::Result<Option<PathBuf>> {
+    use windows_sys::Win32::UI::Shell::{
+        FO_DELETE, FOF_ALLOWUNDO, FOF_NO_UI, SHFILEOPSTRUCTW, SHFileOperationW,
+    };
+    let mut from = gemma_shared::system::wide(std::path::absolute(path)?);
+    from.push(0);
+    let mut work = SHFILEOPSTRUCTW {
+        wFunc: FO_DELETE,
+        pFrom: from.as_ptr(),
+        fFlags: (FOF_ALLOWUNDO | FOF_NO_UI) as u16,
+        ..Default::default()
+    };
+    match unsafe { SHFileOperationW(&raw mut work) } {
+        0 => Ok(None),
+        code => Err(io::Error::from_raw_os_error(code)),
+    }
+}

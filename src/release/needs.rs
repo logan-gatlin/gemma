@@ -1,6 +1,6 @@
 use crate::editor::plain;
-use ash::vk::{InstanceCreateInfo, PhysicalDeviceType};
 use std::{fmt, fs, io, process::Command};
+use wgpu::{Backends, DeviceType, Instance, InstanceDescriptor};
 
 #[derive(Clone, Debug)]
 pub struct Note {
@@ -44,33 +44,27 @@ pub fn because(trouble: &str, error: io::Error) -> String {
     format!("{trouble}. {}.", error.trim_end_matches('.'))
 }
 
-enum Vulkan {
+enum Driver {
     Missing,
     Slow,
     Ready,
 }
 
-fn vulkan() -> Vulkan {
-    let look = || unsafe {
-        let entry = ash::Entry::load().ok()?;
-        let instance = entry.create_instance(&InstanceCreateInfo::default(), None);
-        let instance = instance.ok()?;
-        let cards = instance.enumerate_physical_devices().unwrap_or_default();
-        let kinds = cards.iter().map(|card| {
-            let card = instance.get_physical_device_properties(*card);
-            card.device_type
-        });
-        let kinds: Vec<_> = kinds.collect();
-        instance.destroy_instance(None);
-        Some(kinds)
-    };
-    let kinds = look().unwrap_or_default();
-    if kinds.is_empty() {
-        Vulkan::Missing
-    } else if kinds.iter().all(|kind| *kind == PhysicalDeviceType::CPU) {
-        Vulkan::Slow
+fn driver() -> Driver {
+    let mut wish = InstanceDescriptor::new_without_display_handle();
+    wish.backends = Backends::PRIMARY;
+    let cards = Instance::new(wish).enumerate_adapters(Backends::PRIMARY);
+    let mut kinds = pollster::block_on(cards).into_iter();
+    let mut kinds = kinds
+        .by_ref()
+        .map(|card| card.get_info().device_type)
+        .peekable();
+    if kinds.peek().is_none() {
+        Driver::Missing
+    } else if kinds.all(|kind| kind == DeviceType::Cpu) {
+        Driver::Slow
     } else {
-        Vulkan::Ready
+        Driver::Ready
     }
 }
 
@@ -101,9 +95,14 @@ fn system() -> &'static str {
 
 pub fn missing() -> Vec<Note> {
     let mut missing = vec![];
-    let undrawn = "This computer has no Vulkan driver for its graphics card.";
-    match vulkan() {
-        Vulkan::Missing => {
+    let kind = if cfg!(target_os = "linux") {
+        "Vulkan driver"
+    } else {
+        "driver"
+    };
+    let undrawn = format!("This computer has no {kind} for its graphics card.");
+    match driver() {
+        Driver::Missing => {
             let note = Note::new("No driver", format!("Gemma cannot draw yet. {undrawn}"));
             missing.push(note.cured([
                 "mesa-vulkan-drivers",
@@ -112,7 +111,7 @@ pub fn missing() -> Vec<Note> {
                 "libvulkan1 libvulkan_radeon libvulkan_intel",
             ]));
         }
-        Vulkan::Slow => {
+        Driver::Slow => {
             let cure = if nvidia() {
                 " The driver from NVIDIA brings one."
             } else {
@@ -121,7 +120,7 @@ pub fn missing() -> Vec<Note> {
             let slow = format!("Gemma will be slow. {undrawn}{cure}");
             missing.push(Note::new("No driver", slow));
         }
-        Vulkan::Ready => {}
+        Driver::Ready => {}
     }
     let cameras = Command::new(gemma::program("gemma-live"))
         .arg("cameras")
@@ -134,7 +133,7 @@ pub fn missing() -> Vec<Note> {
 }
 
 pub fn explain(error: &dyn fmt::Display) {
-    let undrawn = matches!(vulkan(), Vulkan::Missing).then(|| missing().swap_remove(0));
+    let undrawn = matches!(driver(), Driver::Missing).then(|| missing().swap_remove(0));
     let undrawn = undrawn.map(|note| note.to_string());
     let trouble = undrawn.unwrap_or_else(|| format!("Gemma cannot open its window. {error}"));
     gemma_start::say("Gemma", &trouble);

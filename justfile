@@ -121,7 +121,7 @@ release:
     set -euo pipefail
     if [[ -n $(git status --porcelain) ]]; then echo "Commit first: a release is made from a commit" >&2; exit 1; fi
     commit=$(git rev-parse HEAD)
-    build=(bash release/build.sh "$(git log -1 --format=%ct "$commit")")
+    build=(bun release/build.js "$(git log -1 --format=%ct "$commit")")
     if command -v burst >/dev/null; then build=(burst --remote --out target/shipped -- "${build[@]}"); fi
     "${build[@]}"
     echo "$commit" > target/shipped/commit

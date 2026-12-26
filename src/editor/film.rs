@@ -1,15 +1,12 @@
-use super::{Edit, Editor, controls::Target, playback::Command, pos};
-use crate::shot::{Scene, Scenes, Take};
+use super::{Edit, Editor, controls::Target, playback::Command, pos, wrap::move_pointer};
+use crate::shot::{Scene, Scenes, Take, VIEW};
 use gpui::{
     AnyElement, Bounds, Context, IntoElement, ParentElement as _, Pixels, Size, Styled as _,
     Window, div, point, px, rgb, size,
 };
-use image::ExtendedColorType::Rgb8;
-use screen::Screen;
+use gpui_renderer_wgpu::{look, seen};
+use image::{DynamicImage, RgbaImage};
 use std::time::{Duration, Instant};
-
-#[cfg_attr(not(target_os = "linux"), path = "film/screen_none.rs")]
-mod screen;
 
 const PATIENCE: Duration = Duration::from_secs(60);
 const GLANCE: Duration = Duration::from_millis(500);
@@ -34,7 +31,6 @@ pub struct Film {
     starved: gemma::Starved,
     walked: u64,
     frame: u16,
-    screen: Option<Screen>,
 }
 
 impl Film {
@@ -48,7 +44,6 @@ impl Film {
             starved: gemma::Starved::default(),
             walked: 0,
             frame: 0,
-            screen: None,
         }
     }
 
@@ -61,10 +56,19 @@ impl Film {
         let frame = self.frame;
         std::iter::once(true).chain((0..BITS).map(move |bit| frame >> bit & 1 == 1))
     }
+
+    fn is_in(&self, picture: &RgbaImage, scale: f32) -> bool {
+        self.mark().enumerate().all(|(i, lit)| {
+            let at = [i as f32 + 0.5, 0.5].map(|at| (at * MARK * scale) as u32);
+            let pixel = picture.get_pixel_checked(at[0], at[1]);
+            pixel.is_some_and(|pixel| (pixel.0[0] > 127) == lit)
+        })
+    }
 }
 
 impl Editor {
     pub(super) fn roll(&self, window: &mut Window, cx: &mut Context<Self>) {
+        move_pointer(i32::from(VIEW.0) - 1, i32::from(VIEW.1) - 1);
         cx.spawn_in(window, async move |this, cx| {
             loop {
                 cx.background_executor()
@@ -87,12 +91,6 @@ impl Editor {
         let Some(scene) = film.scene.clone() else {
             return false;
         };
-        if film.screen.is_none() {
-            match Screen::open() {
-                Ok(screen) => film.screen = Some(screen),
-                Err(error) => return self.wrap(None, vec![format!("No window: {error}")], cx),
-            }
-        }
         let walked = self.worker.walked();
         if std::mem::replace(&mut film.walked, walked) != walked {
             film.since = Instant::now();
@@ -149,20 +147,35 @@ impl Editor {
                     let film = self.film.as_mut().unwrap();
                     film.frame += 1;
                     film.phase = Phase::Exposing(problems);
+                    look();
                 }
                 cx.notify();
             }
-            Phase::Exposing(_) if !film.screen.as_ref().unwrap().shows(film.mark()) => (),
-            Phase::Exposing(ref mut problems) => {
-                let mut problems = std::mem::take(problems);
+            Phase::Exposing(_) => {
+                let Some(picture) = seen() else {
+                    return true;
+                };
+                let picture = RgbaImage::from_raw(picture.width, picture.height, picture.pixels);
+                let picture = picture.expect("a whole picture");
+                let scale = window.scale_factor();
+                if !film.is_in(&picture, scale) {
+                    look();
+                    cx.notify();
+                    return true;
+                }
+                let Phase::Exposing(mut problems) =
+                    std::mem::replace(&mut film.phase, Phase::Loading)
+                else {
+                    unreachable!()
+                };
                 let crop = self.crop().expect("a card");
-                let screen = self.film.as_ref().unwrap().screen.as_ref().unwrap();
-                let result = screen.read(crop).and_then(|image| {
-                    let (width, height) = image.dimensions();
-                    image::save_buffer(&scene.file, &image, width, height, Rgb8)?;
-                    Ok((width, height))
-                });
-                let size = result
+                let [x, y] = [crop.origin.x, crop.origin.y];
+                let [x, y, width, height] = [x, y, crop.size.width, crop.size.height]
+                    .map(|side| (f32::from(side) * scale).round() as u32);
+                let picture = DynamicImage::from(picture).crop_imm(x, y, width, height);
+                let saved = picture.to_rgb8().save(&scene.file);
+                let size = saved.map(|()| (picture.width(), picture.height()));
+                let size = size
                     .map_err(|error| problems.push(format!("No picture: {error}")))
                     .ok();
                 return self.wrap(size, problems, cx);

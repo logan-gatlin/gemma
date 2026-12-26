@@ -11,7 +11,6 @@ mod page;
 mod patience;
 mod profile;
 mod release;
-#[cfg(unix)]
 mod saver;
 mod saving;
 mod shot;
@@ -26,8 +25,9 @@ use gpui_component::{
     Root,
     highlighter::{LanguageConfig, LanguageRegistry},
 };
+use gpui_renderer_wgpu::CosmicTextSystem;
 use release::Crash;
-use std::process::exit;
+use std::{process::exit, sync::Arc};
 
 enum Shown {
     Tabs,
@@ -114,7 +114,6 @@ fn main() {
         },
         Some("pack") => exit(editor::pack(words)),
         Some("page") => exit(page::command(words)),
-        #[cfg(unix)]
         Some("save") => exit(saver::command()),
         Some("demos") => exit(shot::demos::command(words)),
         Some("windows") => exit(windows::command()),
@@ -140,7 +139,10 @@ fn main() {
         let _ = release::hang();
     }
     editor::remember();
-    let app = gpui_platform::application().with_assets(icons::Icons);
+    let mut app = gpui_platform::application().with_assets(icons::Icons);
+    if !cfg!(target_os = "linux") {
+        app = app.with_text_system(Arc::new(CosmicTextSystem::new(fonts::TEXT)));
+    }
     app.run(move |cx: &mut App| {
         if let Err(error) = cx.text_system().add_fonts(fonts::all()) {
             eprintln!("Gemma could not load its fonts: {error}");

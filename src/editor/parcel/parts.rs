@@ -10,6 +10,7 @@ use crate::{
     },
     release::licenses,
 };
+use gemma_shared::Real as _;
 use gemma_start::PROGRAM;
 use regex::Regex;
 use serde_json::Value;
@@ -91,7 +92,7 @@ impl Packages {
             return Ok(());
         }
         let mut around = from.ancestors().map(|dir| dir.join(MODULES).join(name));
-        let Some(real) = around.find_map(|dir| dir.canonicalize().ok()) else {
+        let Some(real) = around.find_map(|dir| dir.real().ok()) else {
             return Ok(());
         };
         let mut to = format!("{base}/{name}");
@@ -151,12 +152,8 @@ fn shelf(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io
         hold.file(to, path).map(drop)
     })?;
     let list = trimmed(dir, &|id| kinds.contains(&*format!("{OWN}{short}#{id}")))?;
-    hold.text(format!("{KEPT}/{short}/package.json"), list)?;
-    hold.link(
-        format!("{MODULES}/{OWN}{short}"),
-        format!("../../{KEPT}/{short}"),
-    )?;
-    Ok(())
+    hold.text(format!("{KEPT}/{short}/package.json"), list)
+        .map(drop)
 }
 
 fn trimmed(dir: &Path, used: &dyn Fn(&str) -> bool) -> io::Result<String> {
@@ -278,7 +275,7 @@ pub fn load(
     }
     hold.add(
         PROGRAM.into(),
-        gemma_start::Cargo::File("/proc/self/exe".into()),
+        gemma_start::Cargo::File(gemma_shared::system::own()?),
         true,
     )?;
     let mut program = |name: &str| {

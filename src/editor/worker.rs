@@ -3,6 +3,7 @@ mod file;
 mod pack;
 mod play;
 
+use gemma_shared::Real as _;
 pub use pack::command as pack;
 pub use play::{Act, Ended, command as play, told};
 
@@ -735,7 +736,7 @@ impl Turn {
     fn reuse(&self, stage: Stage) -> Option<Stage> {
         let (mut doc, mut catalog) = stage;
         let from = catalog.sources.project.root.clone();
-        let to = self.paths.root.canonicalize().ok()?;
+        let to = self.paths.root.real().ok()?;
         doc.live.move_to(&from, &to).ok()?;
         catalog.sources.move_to(&from, &to);
         let files = self.paths.read_again(&catalog.sources).ok()?;
@@ -3158,7 +3159,7 @@ mod tests {
             assert_eq!(worker.file(), None);
             assert_eq!(worker.snapshot.interfaces["n"].config["value"], value);
             let root = &worker.snapshot.project.root;
-            assert_eq!(*root, checkout.canonicalize().unwrap());
+            assert_eq!(*root, checkout.real().unwrap());
         }
     }
 
@@ -4644,7 +4645,7 @@ mod tests {
     async fn a_running_editor_takes_new_scripts_and_keeps_its_own_when_they_need_a_newer_program() {
         use std::fs;
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let here = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         copy_program(&root);
         let copy = crate::editor::packages::copy_package;
@@ -5524,7 +5525,7 @@ mod tests {
         use std::fs;
         let dir = tempfile::tempdir_in("target").unwrap();
         let paths = Paths {
-            root: dir.path().canonicalize().unwrap(),
+            root: dir.path().real().unwrap(),
         };
         let library = paths.root.join("libraries/test");
         fs::create_dir_all(&library).unwrap();

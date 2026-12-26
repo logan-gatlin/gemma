@@ -96,7 +96,11 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     let engine = build
         .and_then(Path::parent)
         .ok_or("The build folder has an unknown form")?
-        .join(format!("gemma-engine{}", env::consts::EXE_SUFFIX));
+        .join(if name.contains("windows") {
+            "gemma-engine.exe"
+        } else {
+            "gemma-engine"
+        });
     println!("cargo:rerun-if-changed={}", engine.display());
     let mut file = tempfile::NamedTempFile::new_in(engine.parent().unwrap())?;
     io::copy(&mut zip.by_name(&executable)?, &mut file)?;

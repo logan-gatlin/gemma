@@ -4,6 +4,7 @@ use super::{
     disk::{PATIENCE, blank, each, is_folder},
     sources::Paths,
 };
+use gemma_shared::Real as _;
 use serde::{Deserialize, Serialize, de::DeserializeOwned};
 use std::{
     collections::{BTreeMap, HashSet},
@@ -277,7 +278,7 @@ impl Search {
 }
 
 fn everybodys(folder: &Path) -> bool {
-    let home = dirs::home_dir().and_then(|home| home.canonicalize().ok());
+    let home = dirs::home_dir().and_then(|home| home.real().ok());
     folder.parent().is_none()
         || folder == std::env::temp_dir()
         || home.is_some_and(|home| home.starts_with(folder))
@@ -332,7 +333,7 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     let recent = recent.into_iter().zip(there);
     let recent = recent.filter_map(|(path, there)| there?.then_some(path));
     let mut seen = HashSet::new();
-    let mut new = |path: &PathBuf| seen.insert(path.canonicalize().unwrap_or(path.clone()));
+    let mut new = |path: &PathBuf| seen.insert(path.real().unwrap_or(path.clone()));
     let mut paths: Vec<PathBuf> = recent.filter(&mut new).take(RECENT).collect();
     paths.extend(stored.into_iter().chain(near).filter(&mut new));
     let titles: Vec<_> = paths.iter().map(|path| title(path)).collect();
@@ -539,7 +540,7 @@ mod tests {
 
     fn folder() -> (tempfile::TempDir, PathBuf) {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         (folder, root)
     }
 

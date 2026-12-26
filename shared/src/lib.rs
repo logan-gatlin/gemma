@@ -1,13 +1,17 @@
 use std::{
     fs::File,
-    io::{Read, Result, Seek, SeekFrom},
+    io::{Read as _, Result, Seek as _, SeekFrom},
     path::Path,
 };
 use tempfile::{Builder, NamedTempFile};
 
 pub mod profiler;
+mod real;
 mod stage;
 mod stamp;
+#[cfg(any(unix, windows))]
+pub mod system;
+pub use real::Real;
 pub use stage::{perform, performing};
 pub use stamp::{Stamp, Watched};
 

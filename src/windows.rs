@@ -96,12 +96,7 @@ pub enum Word {
 }
 
 fn leave(code: i32) -> ! {
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::_exit(code)
-    }
-    #[cfg(not(target_os = "linux"))]
-    std::process::exit(code)
+    unsafe { libc::_exit(code) }
 }
 
 fn say(word: &Word) {
@@ -386,6 +381,7 @@ impl Screens {
         handle: MonitorHandle,
     ) -> Result<(), Box<dyn std::error::Error>> {
         let monitor = connector(&handle);
+        #[allow(unused_mut)]
         let mut look = WindowAttributes::default()
             .with_title("Gemma")
             .with_fullscreen(Some(Fullscreen::Borderless(Some(handle))));

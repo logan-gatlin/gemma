@@ -1,7 +1,4 @@
-use super::{
-    Drag, Editor, Pos,
-    controls::{Gesture, Grasp},
-};
+use super::{Drag, Editor, Pos, controls::Gesture};
 #[cfg(target_os = "linux")]
 use gpui::{AsyncWindowContext, TouchEvent, WeakEntity};
 use gpui::{
@@ -10,13 +7,6 @@ use gpui::{
     canvas, prelude::*,
 };
 use std::time::{Duration, Instant};
-
-#[cfg(target_os = "linux")]
-mod screen;
-#[cfg(target_os = "linux")]
-mod wayland;
-#[cfg(target_os = "linux")]
-mod x11;
 
 const HOLD: Duration = Duration::from_millis(480);
 const STILL: f64 = 6.;
@@ -34,10 +24,9 @@ struct Press {
 pub(super) struct Finger {
     press: Option<Press>,
     tapped: Option<(Instant, Pos, usize)>,
+    #[cfg(target_os = "linux")]
     first: Option<TouchId>,
     others: Vec<TouchId>,
-    #[cfg(target_os = "linux")]
-    screen: Option<screen::Screen>,
 }
 
 pub(super) fn touchable() -> impl IntoElement {
@@ -100,13 +89,15 @@ pub(super) trait Touched: Sized + 'static {
 
     #[cfg(target_os = "linux")]
     fn feel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.finger().screen = screen::Screen::open(window);
-        self.look_for_touch(window, cx);
-        cx.observe_window_activation(window, Self::look_for_touch)
-            .detach();
-        cx.on_app_quit(|this, _| {
-            this.finger().screen = None;
-            async {}
+        use futures::{StreamExt as _, channel::mpsc::unbounded};
+        let (told, mut touches) = unbounded();
+        window.on_touch(move |touch| _ = told.unbounded_send(touch));
+        cx.spawn_in(window, async move |this, cx| {
+            while let Some(touch) = touches.next().await {
+                if feed(&this, touch, cx).is_err() {
+                    break;
+                }
+            }
         })
         .detach();
     }
@@ -142,31 +133,6 @@ pub(super) trait Touched: Sized + 'static {
                 .update(cx, |front, _| front.cursor.touched = false);
         }
         free
-    }
-
-    #[cfg(target_os = "linux")]
-    fn look_for_touch(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        use futures::StreamExt as _;
-        let Some(screen) = &mut self.finger().screen else {
-            return;
-        };
-        let physical = screen.physical();
-        let Some(mut touches) = screen.listen() else {
-            return;
-        };
-        cx.spawn_in(window, async move |this, cx| {
-            while let Some(mut touch) = touches.next().await {
-                let scale = cx.update(|window, _| window.scale_factor());
-                let Ok(scale) = scale else { break };
-                if physical {
-                    touch.position = touch.position.map(|at| at / scale);
-                }
-                if feed(&this, touch, cx).is_err() {
-                    break;
-                }
-            }
-        })
-        .detach();
     }
 
     fn fingers(cx: &Context<Self>) -> impl IntoElement + use<Self> {
@@ -338,7 +304,7 @@ impl Editor {
     #[cfg(target_os = "linux")]
     fn trade(&mut self, id: TouchId, lent: bool) {
         let controls = &mut self.controls;
-        let grasp = Grasp {
+        let grasp = super::controls::Grasp {
             drag: self.drag.take(),
             pressed: controls.pressed.take(),
             sliding: controls.sliding.take(),

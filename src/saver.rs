@@ -3,6 +3,7 @@ use crate::saving::{
     Failure, FilmFormat, Paint, Recorder, Taken, Wave, develop, filmed, folder, keep, put,
 };
 use gemma::{Interrupt, Picture, sound::Sample};
+use gemma_shared::system;
 use image::{
     GrayImage, Luma,
     imageops::{self, FilterType},
@@ -12,7 +13,6 @@ use std::{
     env,
     fs::{self, File},
     io::{self, BufRead as _, BufReader, BufWriter, IntoInnerError, Read as _, Write as _},
-    os::fd::FromRawFd as _,
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
@@ -66,11 +66,8 @@ fn tell(mut pipe: &File, news: &News) {
 }
 
 pub fn command() -> i32 {
-    let [pipe, ring] = [3, 4].map(|file| unsafe { File::from_raw_fd(file) });
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::nice(10);
-    }
+    let [pipe, ring] = [3, 4].map(system::given);
+    system::step_back(10);
     let _stage = gemma_shared::perform();
     let Ok(orders) = pipe.try_clone() else {
         return 1;

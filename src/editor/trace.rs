@@ -1,5 +1,6 @@
+use gemma_shared::Real as _;
 use std::{
-    fmt, fs,
+    fmt,
     path::{Path, PathBuf},
 };
 
@@ -28,7 +29,7 @@ impl Place {
     }
 
     pub fn is_in(&self, file: &Path) -> bool {
-        let real = |file: &Path| fs::canonicalize(file).ok();
+        let real = |file: &Path| file.real().ok();
         self.file == file || real(file).is_some_and(|file| real(&self.file) == Some(file))
     }
 }

@@ -2,10 +2,10 @@ use crate::{
     CHUNK, PAGE,
     show::{Entry, Show, seal},
 };
+use gemma_shared::system;
 use std::{
     fs::File,
     io::{self, Error, ErrorKind, Seek as _, SeekFrom, Write as _},
-    os::unix::fs::FileExt as _,
     path::{Path, PathBuf},
     sync::{
         atomic::{AtomicUsize, Ordering},
@@ -59,7 +59,7 @@ impl Piece {
             Cargo::Text(text) => into.copy_from_slice(&text[at as usize..][..into.len()]),
             Cargo::Link(_) => {}
             Cargo::File(path) => {
-                let read = File::open(path)?.read_exact_at(into, at);
+                let read = system::read_at(&File::open(path)?, into, at);
                 read.map_err(|error| match error.kind() {
                     ErrorKind::UnexpectedEof => changed(path),
                     _ => error,
@@ -180,7 +180,7 @@ pub fn pack(
         for _ in 0..hands {
             let (send, next, stream) = (send.clone(), &next, &stream);
             scope.spawn(move || {
-                unsafe { libc::setpriority(libc::PRIO_PROCESS, 0, 10) };
+                system::step_back(10);
                 loop {
                     let number = next.fetch_add(1, Ordering::Relaxed);
                     if number >= count || send.send((number, stream.chunk(number))).is_err() {

@@ -1,12 +1,11 @@
 use crate::reader::{END, Reader};
-use gemma_shared::Watched;
+use gemma_shared::{Watched, system};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
     collections::HashMap,
     fs::File,
     io::{BufRead, BufReader, Write},
-    os::{fd::FromRawFd, unix::fs::FileExt},
     path::{Path, PathBuf},
     sync::{
         Arc,
@@ -158,8 +157,7 @@ impl Desk {
         let slot = self.held.iter().position(Option::is_none).unwrap();
         self.reader.write(&picture, &mut self.bytes)?;
         let place = (slot * self.bytes.len()) as u64;
-        self.ring
-            .write_all_at(&self.bytes, place)
+        system::write_at(&self.ring, &self.bytes, place)
             .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
         self.held[slot] = Some((starts, ends));
         self.shown = Instant::now();
@@ -215,12 +213,9 @@ fn run(path: &Path, ring: Arc<File>, orders: &Receiver<Order>, line: &Line) {
 }
 
 pub fn serve() {
-    unsafe {
-        #[cfg(target_os = "linux")]
-        libc::setpriority(libc::PRIO_PROCESS, 0, 5);
-        ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET);
-    }
-    let [pipe, ring] = [3, 4].map(|file| Arc::new(unsafe { File::from_raw_fd(file) }));
+    system::step_back(5);
+    unsafe { ffmpeg_sys_next::av_log_set_level(ffmpeg_sys_next::AV_LOG_QUIET) };
+    let [pipe, ring] = [3, 4].map(|file| Arc::new(system::given(file)));
     let mut films = HashMap::<u32, Sender<Order>>::new();
     for letter in BufReader::new(&*pipe).lines() {
         let Ok(letter) = letter else { break };

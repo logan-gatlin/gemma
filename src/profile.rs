@@ -1,7 +1,7 @@
-#[cfg_attr(not(unix), path = "profile/socket_none.rs")]
 mod socket;
 
 use gemma::profiler::{Recording, Row};
+use gemma_shared::Real as _;
 use serde::{Deserialize, Serialize};
 use std::{
     collections::BTreeMap,
@@ -130,7 +130,7 @@ fn run(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     }
     let hellos: Vec<_> = editors.iter().map(|(hello, _)| hello.clone()).collect();
     let root = crate::editor::project_root();
-    let index = choose(&hellos, options.pid, &root.canonicalize().unwrap_or(root))?;
+    let index = choose(&hellos, options.pid, &root.real().unwrap_or(root))?;
     let (_, connection) = editors.into_iter().nth(index).unwrap();
     let report = connection.record(Request {
         seconds: options.seconds,

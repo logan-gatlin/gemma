@@ -1,4 +1,5 @@
 use futures::channel::oneshot;
+use gemma_shared::Real as _;
 pub(super) use gemma_shared::Stamp;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
@@ -28,8 +29,7 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     {
         return true;
     }
-    a.canonicalize()
-        .is_ok_and(|a| b.canonicalize().is_ok_and(|b| a == b))
+    a.real().is_ok_and(|a| b.real().is_ok_and(|b| a == b))
 }
 
 #[cfg_attr(not(unix), allow(unused_variables))]
@@ -50,20 +50,6 @@ pub fn blank(folder: &Path) -> io::Result<NamedTempFile> {
 
 pub fn stage(folder: &Path) -> io::Result<TempDir> {
     unfinished(0o777).tempdir_in(folder).map_err(plain)
-}
-
-pub fn room(folder: &Path) -> Option<u64> {
-    #[cfg(target_os = "linux")]
-    {
-        use std::os::unix::ffi::OsStrExt as _;
-        let folder = std::ffi::CString::new(folder.as_os_str().as_bytes()).ok()?;
-        let mut room = std::mem::MaybeUninit::<libc::statvfs>::uninit();
-        let done = unsafe { libc::statvfs(folder.as_ptr(), room.as_mut_ptr()) };
-        let room = (done == 0).then(|| unsafe { room.assume_init() })?;
-        Some(room.f_bavail * room.f_frsize)
-    }
-    #[cfg(not(target_os = "linux"))]
-    None
 }
 
 pub(super) fn rights(path: &Path) -> io::Result<fs::Permissions> {

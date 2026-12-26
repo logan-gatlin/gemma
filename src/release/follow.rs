@@ -5,14 +5,12 @@ use super::{
     update::Next,
 };
 use futures::channel::oneshot;
+use gemma_shared::system;
 use semver::Version;
 use std::{
     env,
-    io::{self, Read as _, Write as _},
-    os::{
-        fd::{AsFd as _, OwnedFd},
-        unix::{net::UnixStream, process::CommandExt as _},
-    },
+    fs::File,
+    io::{self, Write as _},
     process::Command,
     sync::{Mutex, Once},
     thread::{sleep, spawn},
@@ -28,7 +26,8 @@ const PAUSE: Duration = Duration::from_millis(100);
 static THEN: Mutex<Option<Command>> = Mutex::new(None);
 
 pub fn follow(next: Next) {
-    let mut own = Command::new("/proc/self/exe");
+    let Ok(own) = system::own() else { return };
+    let mut own = Command::new(own);
     let version = next.version.to_string();
     own.args(["follow", &version, &next.name]).env_remove(FRESH);
     then(own);
@@ -40,7 +39,10 @@ pub(super) fn then(program: Command) {
 
 pub fn restart() {
     if let Some(mut then) = THEN.lock().unwrap().take() {
-        eprintln!("Gemma could not restart: {}", then.exec());
+        eprintln!(
+            "Gemma could not restart: {}",
+            system::become_program(&mut then)
+        );
     }
 }
 
@@ -53,8 +55,11 @@ pub fn followed(mut words: impl Iterator<Item = String>) -> i32 {
         return 0;
     }
     let _ = home.refuse(&version);
-    let error = back(&home, &own(), format!("{name} did not start")).exec();
-    eprintln!("Gemma could not restart: {error}");
+    let mut old = back(&home, &own(), format!("{name} did not start"));
+    eprintln!(
+        "Gemma could not restart: {}",
+        system::become_program(&mut old)
+    );
     1
 }
 
@@ -65,19 +70,17 @@ pub(super) fn back(home: &Home, version: &Version, why: String) -> Command {
 }
 
 fn starts(home: &Home, version: &Version) -> io::Result<bool> {
-    let (mut news, sign) = UnixStream::pair()?;
-    news.set_read_timeout(Some(PAUSE))?;
+    let signs = tempfile::NamedTempFile::new()?;
     let mut program = Command::new(home.program(version));
-    program.env(BEFORE, "").env_remove(BACK);
-    let mut program = program.stdin(OwnedFd::from(sign)).spawn()?;
+    program.env(BEFORE, signs.path()).env_remove(BACK);
+    let mut program = program.spawn()?;
     let late = Instant::now() + PATIENCE;
-    let mut opened = false;
-    while opened || Instant::now() < late {
-        match news.read(&mut [0]) {
-            Ok(1) if opened => return Ok(true),
-            Ok(1) => opened = true,
-            Ok(_) => sleep(PAUSE),
-            Err(_) => {}
+    let mut signed = 0;
+    while signed > 0 || Instant::now() < late {
+        sleep(PAUSE);
+        signed = signs.as_file().metadata()?.len();
+        if signed > 1 {
+            return Ok(true);
         }
         if let Some(end) = program.try_wait()? {
             if end.success() {
@@ -97,8 +100,9 @@ pub(super) fn turn(home: &Home, version: &Version) -> io::Result<()> {
 }
 
 fn sign() {
-    if let Ok(sign) = io::stdin().as_fd().try_clone_to_owned() {
-        let _ = UnixStream::from(sign).write_all(&[1]);
+    let signs = env::var_os(BEFORE).map(|signs| File::options().append(true).open(signs));
+    if let Some(Ok(mut signs)) = signs {
+        let _ = signs.write_all(&[1]);
     }
 }
 
@@ -107,9 +111,7 @@ pub fn continues() -> bool {
 }
 
 pub fn opened() {
-    if env::var_os(BEFORE).is_some() {
-        sign();
-    }
+    sign();
 }
 
 pub fn arrived() -> Option<oneshot::Receiver<Note>> {

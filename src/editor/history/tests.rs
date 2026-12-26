@@ -6,6 +6,7 @@ use crate::editor::{
     worker::{Edited, Reply},
     workspace::{Layout, Workspace},
 };
+use gemma_shared::Real as _;
 use serde_json::json;
 
 fn shelve(folder: &std::path::Path) -> Vec<Arc<Saved>> {
@@ -764,7 +765,7 @@ async fn code_goes_back_and_forth_but_never_over_what_others_wrote() {
 async fn undo_after_a_copy_still_finds_the_files_that_stayed() {
     let home = crate::editor::projects::home::tests::shared();
     let mut desk = Desk::new().await;
-    let root = desk.folder.path().canonicalize().unwrap();
+    let root = desk.folder.path().real().unwrap();
     std::fs::create_dir(root.join(".private")).unwrap();
     let source = r#"export default {
         name: "Page", config: { file: "" }, outputs: { file: string() },

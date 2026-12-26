@@ -1,4 +1,4 @@
-use crate::common::node_file;
+use crate::common::node_path;
 use gemma::{
     Endpoint, Engine, Graph, LiveGraph, Progress,
     sound::{Beat, Id, Offline, Recording, Voice},
@@ -502,7 +502,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
         };"#;
     let folder = tempfile::tempdir_in("target").unwrap();
     let mut engine = engine(folder.path());
-    let source = source.replace("LEVEL", node_file("sound-level").to_str().unwrap());
+    let source = source.replace("LEVEL", &node_path("sound-level"));
     engine.register_at("levels", &source, None).unwrap();
     let mut live = engine
         .live(&graph(json!({"levels": ["levels"]}), &[]))

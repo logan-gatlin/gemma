@@ -109,10 +109,7 @@ impl Scout {
 }
 
 fn watch(wanted: &Receiver<Vec<(PathBuf, bool)>>, news: &Sender<Fact>) {
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::setpriority(libc::PRIO_PROCESS, 0, 10);
-    }
+    gemma_shared::system::step_back(10);
     let mut files = BTreeMap::<PathBuf, Seen>::new();
     let mut checked = Instant::now();
     loop {

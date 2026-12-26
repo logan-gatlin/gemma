@@ -8,6 +8,7 @@ use crate::editor::{
 };
 use futures::channel::mpsc as asynchronous;
 use gemma::{Graph, Project, project::moved};
+use gemma_shared::Real as _;
 use std::{
     path::{Path, PathBuf},
     sync::mpsc,
@@ -44,7 +45,7 @@ impl File {
         });
         let file = Self {
             path,
-            root: root.canonicalize().unwrap_or(root),
+            root: root.real().unwrap_or(root),
             store,
             loaded: false,
             number: 0,
@@ -440,7 +441,7 @@ fn install(root: &Path, number: u64, replies: Replies) -> bool {
 fn load(path: &Path) -> Result<Arrival, String> {
     let workspace = Workspace::read(path)?;
     workspace.graph.routes().map_err(|e| e.to_string())?;
-    let file = path.canonicalize().map_err(|e| e.to_string())?;
+    let file = path.real().map_err(|e| e.to_string())?;
     let paths = Paths::of(&file, workspace.project.as_deref());
     Ok(Arrival { file, paths })
 }

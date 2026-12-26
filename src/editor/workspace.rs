@@ -14,6 +14,7 @@ use super::{
     view::clear_area,
 };
 use gemma::{Endpoint, Graph, Node, NodeGroup, Values, project, words::misread};
+use gemma_shared::Real as _;
 use gpui::{Bounds, Context, Pixels, Size};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
@@ -283,7 +284,7 @@ pub(super) fn left_behind<'a>(
             .filter(|path| !path.is_empty())?;
         let old = from.join(path);
         let left = Path::new(path).is_relative() && !to.join(path).exists();
-        let old = old.canonicalize().ok().filter(|_| left)?;
+        let old = old.real().ok().filter(|_| left)?;
         Some((key, old.to_str()?.into()))
     });
     left.collect()
@@ -1224,13 +1225,13 @@ fn save(
 }
 
 pub(super) fn place(path: &Path) -> io::Result<PathBuf> {
-    if let Ok(path) = path.canonicalize() {
+    if let Ok(path) = path.real() {
         return Ok(path);
     }
     let (Some(folder), Some(name)) = (path.parent(), path.file_name()) else {
         return Err(io::Error::other("Choose a name for the file."));
     };
-    match folder.canonicalize() {
+    match folder.real() {
         Ok(folder) => Ok(folder.join(name)),
         Err(e) if e.kind() == io::ErrorKind::NotFound => Err(no_folder(folder)),
         Err(e) => Err(e),
@@ -1788,6 +1789,7 @@ mod tests {
             };
             fs::rename(from, to).unwrap();
         };
+        #[allow(unused_mut)]
         let mut troubles = vec![(read_only, "read-only"), (drive, "does not exist")];
         #[cfg(unix)]
         {
@@ -1926,7 +1928,7 @@ mod tests {
     fn a_file_that_comes_back_during_save_as_is_not_replaced() {
         for loaded in [false, true] {
             let folder = tempfile::tempdir_in("target").unwrap();
-            let root = folder.path().canonicalize().unwrap();
+            let root = folder.path().real().unwrap();
             let path = root.join("beat.json");
             let shared = Shared::default();
             let turn = shared.replacing.lock().unwrap();
@@ -1945,7 +1947,7 @@ mod tests {
     #[test]
     fn an_older_save_never_ends_up_on_top_of_save_as_to_the_same_file() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let path = folder.path().canonicalize().unwrap().join("beat.json");
+        let path = folder.path().real().unwrap().join("beat.json");
         let first = encode(&with(1)).unwrap();
         for round in 0..200 {
             let new = if round % 2 == 0 { 3 } else { 1 };

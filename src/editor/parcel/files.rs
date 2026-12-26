@@ -5,6 +5,7 @@ use crate::editor::{
     workspace::{Pick, Picked},
 };
 use gemma::{Node, Project, project::SCRIPTS};
+use gemma_shared::Real as _;
 use gemma_start::Show;
 use serde_json::Value;
 use std::{
@@ -117,7 +118,7 @@ pub fn walk(
     take: &dyn Fn(&Path) -> bool,
     put: &mut dyn FnMut(String, PathBuf) -> io::Result<()>,
 ) -> io::Result<()> {
-    let around = from.canonicalize()?;
+    let around = from.real()?;
     for entry in fs::read_dir(from)? {
         let path = entry?.path();
         if !take(&path) {
@@ -128,11 +129,7 @@ pub fn walk(
         let Ok(data) = path.metadata() else { continue };
         if data.is_file() {
             put(to, path)?;
-        } else if data.is_dir()
-            && !path
-                .canonicalize()
-                .is_ok_and(|real| around.starts_with(real))
-        {
+        } else if data.is_dir() && !path.real().is_ok_and(|real| around.starts_with(real)) {
             walk(&path, &to, take, put)?;
         }
     }
@@ -143,7 +140,7 @@ impl Files {
     pub fn new(file: &Path, project: &Project) -> Self {
         let root = project.root.clone();
         let gemma = project.libraries.as_deref().and_then(Path::parent);
-        let around = Paths::around(file).and_then(|root| root.canonicalize().ok());
+        let around = Paths::around(file).and_then(|root| root.real().ok());
         Self {
             whole: around.as_ref() == Some(&root) && home::portable(&root) && gemma != Some(&*root),
             root,
@@ -170,7 +167,7 @@ impl Files {
             let inner = place.strip_prefix(&self.root).ok().map(words);
             *text = inner.unwrap_or_else(|| name.into_owned());
             self.made.push(place);
-        } else if let Ok(real) = self.root.join(&path).canonicalize() {
+        } else if let Ok(real) = self.root.join(&path).real() {
             *text = self.bring(&real);
         } else {
             *text = name.into_owned();
@@ -191,7 +188,7 @@ impl Files {
                 each_text(&mut new, &mut |text| {
                     let path = told(text.trim());
                     let named = path.is_absolute() || !self.whole && path.extension().is_some();
-                    let real = named.then(|| self.root.join(&path).canonicalize().ok())??;
+                    let real = named.then(|| self.root.join(&path).real().ok())??;
                     let known = self.carried.contains_key(&*words(&path));
                     (real.is_file() && !known).then(|| self.bring(&real))
                 });
@@ -334,7 +331,7 @@ mod tests {
     #[test]
     fn a_show_takes_what_the_project_uses_and_leaves_what_it_made() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         for file in [
             "own/nodes/a.js",
             "own/in.png",

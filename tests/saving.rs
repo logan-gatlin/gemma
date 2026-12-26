@@ -1,6 +1,7 @@
 use crate::common::{graphics, library_node};
 use crate::patience::{again, until};
 use gemma::{Engine, Graph, LiveGraph};
+use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -117,7 +118,7 @@ impl Desk {
     }
 
     fn arrives(&mut self, name: &str) {
-        let file = self.folder.path().canonicalize().unwrap().join(name);
+        let file = self.folder.path().real().unwrap().join(name);
         until(|| {
             self.go();
             let saved = self.saved();

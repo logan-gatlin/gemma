@@ -1,6 +1,6 @@
+use gemma_shared::system;
 use serde::de::DeserializeOwned;
 use std::{
-    env,
     io::{self, BufRead as _, BufReader},
     process::{Child, Command, Stdio},
 };
@@ -9,11 +9,7 @@ pub fn start<News: DeserializeOwned>(
     words: &[&str],
     orders: Stdio,
 ) -> io::Result<(Child, impl Iterator<Item = io::Result<News>>)> {
-    let mut command = Command::new(if cfg!(target_os = "linux") {
-        "/proc/self/exe".into()
-    } else {
-        env::current_exe()?
-    });
+    let mut command = Command::new(system::own()?);
     #[cfg(unix)]
     std::os::unix::process::CommandExt::process_group(&mut command, 0);
     let command = command.args(words).stdin(orders);

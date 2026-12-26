@@ -33,7 +33,7 @@ enum Goal {
 enum Made {
     Name,
     Place(PathBuf),
-    Saved(String, Note),
+    Saved(String, Box<Note>),
 }
 
 type Work = (String, Task<Result<Made, Refusal>>);
@@ -556,10 +556,10 @@ impl Editor {
                     let (_, trashed) = save(&folder, draft, replace)?;
                     Ok(Made::Saved(
                         main,
-                        Note {
+                        Box::new(Note {
                             trashed,
                             ..text.into()
-                        },
+                        }),
                     ))
                 });
                 (name, work)
@@ -632,7 +632,7 @@ impl Editor {
                     if self.own_name(&main) != Some(&name) {
                         self.worker.queue(Edit::Rename(main, name));
                     }
-                    self.say(at, note, cx);
+                    self.say(at, *note, cx);
                 }
             }
             Err(refusal) => self.refuse(refusal.text()),

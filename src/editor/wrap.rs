@@ -146,30 +146,24 @@ fn warp(_travel: &Travel, window: &Window, cx: &App, cursor: Pos, vertical: bool
         gpui::point(screen.size.width, screen.size.height),
         vertical,
     )?;
-    #[cfg(target_os = "macos")]
-    {
-        use core_graphics::{display::CGDisplay, geometry::CGPoint};
-        CGDisplay::new(display.id().into())
-            .move_cursor_to_point(CGPoint::new(
-                f32::from(next.x) as f64,
-                f32::from(next.y) as f64,
-            ))
-            .ok()?;
-        Some(next - origin)
-    }
-    #[cfg(any(target_os = "linux", target_os = "windows"))]
-    {
-        let scale = window.scale_factor();
-        let physical = (next + screen.origin).map(|p| (f32::from(p) * scale).round() as i32);
-        move_pointer(physical.x, physical.y)?;
-        Some(physical.map(|n| px(n as f32 / scale)) - window.bounds().origin)
-    }
-    #[cfg(not(any(target_os = "linux", target_os = "macos", target_os = "windows")))]
-    None
+    let scale = if cfg!(target_os = "macos") {
+        1.
+    } else {
+        window.scale_factor()
+    };
+    let physical = (next + screen.origin).map(|p| (f32::from(p) * scale).round() as i32);
+    move_pointer(physical.x, physical.y)?;
+    Some(physical.map(|n| px(n as f32 / scale)) - screen.origin - origin)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn move_pointer(x: i32, y: i32) -> Option<()> {
+    use core_graphics::{display::CGDisplay, geometry::CGPoint};
+    CGDisplay::warp_mouse_cursor_position(CGPoint::new(x.into(), y.into())).ok()
 }
 
 #[cfg(target_os = "linux")]
-fn move_pointer(x: i32, y: i32) -> Option<()> {
+pub(super) fn move_pointer(x: i32, y: i32) -> Option<()> {
     use x11rb::{connection::Connection, protocol::xproto::ConnectionExt};
     let (connection, index) = x11rb::connect(None).ok()?;
     let root = connection.setup().roots[index].root;
@@ -190,7 +184,7 @@ fn move_pointer(x: i32, y: i32) -> Option<()> {
 }
 
 #[cfg(target_os = "windows")]
-fn move_pointer(x: i32, y: i32) -> Option<()> {
+pub(super) fn move_pointer(x: i32, y: i32) -> Option<()> {
     (unsafe { windows_sys::Win32::UI::WindowsAndMessaging::SetCursorPos(x, y) } != 0).then_some(())
 }
 

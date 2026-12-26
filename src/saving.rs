@@ -5,6 +5,7 @@ use exr::{
     prelude::f16,
 };
 use gemma::{Interrupt, Picture, project, sound::Sample};
+use gemma_shared::system;
 use image::{
     ExtendedColorType, ImageEncoder as _, ImageError,
     codecs::{
@@ -513,7 +514,7 @@ impl Recorder {
             return Ok(());
         };
         let needed = SPARE * self.last.len() as u64;
-        if editor::room(&self.folder).is_some_and(|room| room < needed) {
+        if system::room(&self.folder).is_some_and(|room| room < needed) {
             return Err(editor::FULL.into());
         }
         camera.feed(&block(1, at.into(), self.film.fps, self.last.len()))?;

@@ -54,7 +54,7 @@ mod worker;
 mod workspace;
 mod wrap;
 use carry::{Carry, Flight};
-pub use disk::{FULL, blank, plain, room, stage};
+pub use disk::{FULL, blank, plain, stage};
 use layout::CardLayout;
 pub use parcel::amount;
 use plan::{Plan, Tracked};

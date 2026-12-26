@@ -30,6 +30,11 @@ const readied = core => ({
     build.onResolve({ filter: /^(node:|bun$|bun:)/ }, ({ path }) => ({ path, external: true }));
     build.onResolve({ filter: /^webgpu$/ }, () => ({ path: "webgpu", namespace: "made" }));
     build.onResolve({ filter: /^@gemma\/core$/ }, ({ path }) => core ? { path: join(libraries, "core", "index.js") } : { path, external: true });
+    build.onResolve({ filter: /^@gemma\/(?!core$)/ }, ({ path, importer }) => {
+      const [, name, file] = path.split("/"), own = join(libraries, name);
+      for (const from of [dirname(importer), own]) try { return { path: Bun.resolveSync(path, from) }; } catch {}
+      return { path: join(own, file) };
+    });
     build.onLoad({ filter: /./, namespace: "made" }, () => ({ loader: "js", contents: `import { webgpu } from ${quoted(join(here, "gpu.js"))};\nexport const { globals, create } = webgpu();` }));
     build.onLoad({ filter: /\.m?js$/ }, ({ path }) => {
       if (path === first) return;

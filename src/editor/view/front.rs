@@ -46,7 +46,7 @@ impl Editor {
 }
 
 fn middle(window: &Window, cx: &gpui::App) -> Option<[f64; 2]> {
-    let bounds = match gpui::guess_compositor() {
+    let bounds = match cx.compositor_name() {
         "Wayland" => window.display(cx)?.bounds(),
         _ => window.bounds(),
     };
@@ -80,6 +80,7 @@ impl Front {
             }
         })
         .detach();
+        #[allow(unused_mut)]
         let mut front = Self {
             editor,
             name,

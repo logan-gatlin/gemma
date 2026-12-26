@@ -3,6 +3,7 @@ use crate::{
     shown::look,
 };
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Progress};
+use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -1236,7 +1237,7 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
 
     let all = lab.log().split_whitespace().count() + 4;
     let away = tempfile::tempdir_in("target").unwrap();
-    let [old, new] = [lab.0.path(), away.path()].map(|path| path.canonicalize().unwrap());
+    let [old, new] = [lab.0.path(), away.path()].map(|path| path.real().unwrap());
     let new = new.join("renamed");
     fs::rename(&old, &new).unwrap();
     live.graph.move_to(&old, &new).unwrap();
@@ -1532,7 +1533,7 @@ fn a_node_can_turn_into_another_kind_with_the_same_code() {
     let source = "export const node = { config: { n: 1 }, outputs: { n: 'number' },
         execute: async ({ config: { n } }) => ({ n }) };";
     fs::write(&module, source).unwrap();
-    let module = module.canonicalize().unwrap();
+    let module = module.real().unwrap();
     let shared = format!("export {{ node as default }} from {module:?};");
     let graph = |kind: &str, n: u32| json!({"nodes":[{"id":"job","kind":kind,"config":{"n":n}}]});
     let mut live = lab.live(

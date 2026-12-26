@@ -11,6 +11,7 @@ use crate::editor::{
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
+use gemma_shared::Real as _;
 use std::{error::Error, fs::File, path::PathBuf, sync::mpsc, thread, time::Instant};
 
 pub struct Act {
@@ -37,7 +38,7 @@ pub fn say_webcams(live: &mut LiveGraph) {
 impl Act {
     fn read(file: PathBuf) -> Result<Self, Box<dyn Error>> {
         let workspace = Workspace::read(&file)?;
-        let file = file.canonicalize()?;
+        let file = file.real()?;
         Ok(Self {
             name: title(&file),
             paths: Paths::of(&file, workspace.project.as_deref()),

@@ -1,6 +1,7 @@
 use crate::common::library_node;
 use crate::shown::look;
 use gemma::{ArrayLength, Engine, Error, Graph, GraphError, Shape, Values};
+use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::sync::Arc;
 
@@ -1521,7 +1522,7 @@ async fn clocks_work_outside_the_editor() {
 #[tokio::test]
 async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
     let folder = tempfile::tempdir_in("target").unwrap();
-    let started = folder.path().canonicalize().unwrap().join("started");
+    let started = folder.path().real().unwrap().join("started");
     let slow = r#"
         import { writeFileSync } from "node:fs";
         export default {
@@ -1533,7 +1534,7 @@ async fn interrupting_a_slow_frame_allows_the_next_config_to_run() {
             return {ok: !slow};
           }
         }"#;
-    let slow = slow.replace("STARTED", started.to_str().unwrap());
+    let slow = slow.replace("STARTED", &started.to_str().unwrap().replace('\\', "/"));
     let mut engine = Engine::new().unwrap();
     engine.register("slow", slow).await.unwrap();
     let mut g = single("slow");

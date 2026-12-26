@@ -686,6 +686,7 @@ mod tests {
         workspace::Layout,
     };
     use futures::{StreamExt as _, channel::mpsc::UnboundedReceiver};
+    use gemma_shared::Real as _;
     use serde_json::{Value, json};
 
     struct Desk {
@@ -715,7 +716,7 @@ mod tests {
 
         async fn start(code: Code, change: impl Fn(&Path)) -> Self {
             let folder = tempfile::tempdir_in("target").unwrap();
-            let root = folder.path().canonicalize().unwrap().join("beat");
+            let root = folder.path().real().unwrap().join("beat");
             std::fs::create_dir_all(root.join("nodes")).unwrap();
             let node = r#"export default {
                 config: { view: [0, 0] }, outputs: { x: number() },

@@ -1,4 +1,4 @@
-use crate::common::{library_node, node_file};
+use crate::common::{library_node, node_path};
 use crate::hand::Hand;
 use gemma::{Engine, Values};
 use serde_json::{Value, json};
@@ -55,7 +55,7 @@ const TOOLS: &str = r#"
 
 async fn library(code: &str) -> Value {
     let mut engine = Engine::new().unwrap();
-    let pinned = node_file("attach-to-surface").to_str().unwrap();
+    let pinned = &node_path("attach-to-surface");
     let source = TOOLS
         .replace("ROOT", ROOT)
         .replace("PINNED", pinned)

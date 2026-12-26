@@ -118,12 +118,16 @@ Bun.plugin({
       if (path !== entry?.path) throw Error("Unknown Gemma module " + path);
       return entry.module;
     });
-    build.onLoad({ filter: /\?gemma=\d+$/ }, ({ path }) => {
-      if (path === entry?.path) return entry.module;
-    });
-    build.onLoad({ filter: /\.[cm]?[jt]sx?$/ }, ({ path }) => {
-      if (path === overlay?.path) return overlay.module;
-    });
+    const drives = process.platform === "win32" ? [..."ABDEFGHIJKLMNOPQRSTUVWXYZ"] : [];
+    for (const drive of ["", ...drives]) {
+      const read = (filter, load) => build.onLoad({ filter, namespace: drive || "file" }, ({ path }) => load(drive ? drive + ":" + path : path));
+      read(/\?gemma=\d+$/, path => {
+        if (path === entry?.path) return entry.module;
+      });
+      read(/\.[cm]?[jt]sx?$/, path => {
+        if (path === overlay?.path) return overlay.module;
+      });
+    }
     build.onResolve({ filter: /.*/ }, ({ path, importer, namespace }) => {
       if (namespace !== "gemma") return;
       const dir = importer.startsWith("gemma:///node-") ? process.cwd() : dirname(importer.slice(6));

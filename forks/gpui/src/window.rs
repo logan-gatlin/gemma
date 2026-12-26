@@ -1626,6 +1626,7 @@ pub struct Window {
     touch_gestures: TouchGestureRecognizer,
     touch_prediction_enabled: bool,
     long_press_timer: Option<Task<()>>,
+    touch_listener: Option<Box<dyn Fn(TouchEvent)>>,
     long_press_capture: Option<EntityId>,
     pub(crate) refreshing: bool,
     pub(crate) activation_observers: SingleSubscriberSet<AnyObserver>,
@@ -2621,7 +2622,15 @@ impl Window {
             let mut cx = cx.to_async();
             Box::new(move |event| {
                 handle
-                    .update(&mut cx, |_, window, cx| window.dispatch_event(event, cx))
+                    .update(&mut cx, |_, window, cx| {
+                        match (event, &window.touch_listener) {
+                            (PlatformInput::Touch(touch), Some(listener)) => {
+                                listener(touch);
+                                DispatchEventResult::default()
+                            }
+                            (event, _) => window.dispatch_event(event, cx),
+                        }
+                    })
                     .with_context(|| {
                         format!("dispatching input for window {:?}", handle.window_id())
                     })
@@ -2830,6 +2839,7 @@ impl Window {
             ),
             touch_prediction_enabled: true,
             long_press_timer: None,
+            touch_listener: None,
             long_press_capture: None,
             refreshing: false,
             activation_observers: SingleSubscriberSet::new(),
@@ -7140,6 +7150,11 @@ impl Window {
     /// before gesture recognition, so pans track only raw touch positions.
     pub fn set_touch_prediction_enabled(&mut self, enabled: bool) {
         self.touch_prediction_enabled = enabled;
+    }
+
+    /// Hands the platform's touches to the listener instead of the gesture recognizer.
+    pub fn on_touch(&mut self, listener: impl Fn(TouchEvent) + 'static) {
+        self.touch_listener = Some(Box::new(listener));
     }
 
     /// Runs the portable gesture recognizer over a raw touch event and

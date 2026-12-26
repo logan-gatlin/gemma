@@ -114,7 +114,7 @@ impl Errand {
         match self {
             Self::Picture => "png",
             Self::Film => "mp4",
-            Self::Show => "",
+            Self::Show => std::env::consts::EXE_EXTENSION,
             _ => "json",
         }
     }

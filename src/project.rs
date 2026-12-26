@@ -1,4 +1,5 @@
 use crate::{Engine, Error, Graph, bun_command, words::misread};
+use gemma_shared::Real as _;
 use serde_json::{Map, Value};
 use sha2::{Digest, Sha256};
 use std::{
@@ -19,7 +20,7 @@ pub fn libraries() -> Option<&'static Path> {
         let folders = [checkout, beside].into_iter().flatten();
         let mut folders = folders.map(|dir| dir.join("libraries"));
         let folder = folders.find(|dir| dir.join("core/package.json").is_file())?;
-        folder.canonicalize().ok()
+        folder.real().ok()
     });
     FOLDER.as_deref()
 }
@@ -339,7 +340,7 @@ impl Project {
         used: &mut BTreeSet<PathBuf>,
     ) -> Result<Self, String> {
         let dir = dir.as_ref();
-        let root = dir.canonicalize().map_err(|e| match e.kind() {
+        let root = dir.real().map_err(|e| match e.kind() {
             ErrorKind::NotFound => no_folder(dir),
             _ => format!("{}: {e}", dir.display()),
         })?;
@@ -359,7 +360,7 @@ impl Project {
                 continue;
             };
             if let Some(name) = manifest["name"].as_str()
-                && let Ok(dir) = path.parent().unwrap().canonicalize()
+                && let Ok(dir) = path.parent().unwrap().real()
                 && dir.starts_with(&root)
             {
                 if let Some(other) = project.workspaces.get(name) {
@@ -405,7 +406,7 @@ impl Project {
             }
             let link = project.root.join("node_modules").join(key);
             used.insert(link.join("package.json"));
-            let installed = link.canonicalize().ok();
+            let installed = link.real().ok();
             let dir = if range.starts_with("workspace:") {
                 local.get(key).cloned().or(installed)
             } else {
@@ -470,7 +471,7 @@ impl Project {
             let file = dir.join(path.strip_prefix(".").unwrap_or(path));
             let mut parts = path.components();
             let inside = parts.all(|part| matches!(part, Component::Normal(_) | Component::CurDir))
-                && fs::canonicalize(&file).map_or(true, |actual| actual.starts_with(dir));
+                && file.real().map_or(true, |actual| actual.starts_with(dir));
             if key.trim().is_empty() || key.contains(['#', '/', '\\']) {
                 self.problem(
                     &place,

@@ -1,18 +1,19 @@
 use super::{Ask, Hello, Report, Request, SECONDS};
 use gemma::profiler;
+use gemma_shared::Real as _;
 use serde::{Serialize, de::DeserializeOwned};
 use std::{
-    env, fs,
+    env,
+    fs::{self, File},
+    hash::{BuildHasher as _, RandomState},
     io::{self, BufRead, BufReader, Write},
-    os::unix::{
-        fs::DirBuilderExt,
-        net::{UnixListener, UnixStream},
-    },
+    net::{Ipv4Addr, TcpListener, TcpStream},
     path::{Path, PathBuf},
     sync::mpsc,
     thread,
     time::{Duration, Instant},
 };
+use tempfile::NamedTempFile;
 
 const PATIENCE: Duration = Duration::from_secs(3);
 
@@ -21,14 +22,14 @@ fn folder() -> PathBuf {
     base.join("gemma")
 }
 
-fn send(stream: &mut UnixStream, message: &impl Serialize) -> io::Result<()> {
+fn send(stream: &mut TcpStream, message: &impl Serialize) -> io::Result<()> {
     let mut line = serde_json::to_vec(message)?;
     line.push(b'\n');
     stream.write_all(&line)
 }
 
 fn receive<T: DeserializeOwned>(
-    reader: &mut BufReader<UnixStream>,
+    reader: &mut BufReader<TcpStream>,
     wait: Duration,
 ) -> io::Result<T> {
     reader.get_ref().set_read_timeout(Some(wait))?;
@@ -37,11 +38,14 @@ fn receive<T: DeserializeOwned>(
     Ok(serde_json::from_str(&line)?)
 }
 
-pub struct Connection(BufReader<UnixStream>);
+pub struct Connection(BufReader<TcpStream>);
 
 impl Connection {
     fn open(path: &Path) -> io::Result<(Hello, Self)> {
-        let mut reader = BufReader::new(UnixStream::connect(path)?);
+        let (port, word): (u16, u64) = serde_json::from_reader(File::open(path)?)?;
+        let mut stream = TcpStream::connect((Ipv4Addr::LOCALHOST, port))?;
+        send(&mut stream, &word)?;
+        let mut reader = BufReader::new(stream);
         Ok((receive(&mut reader, PATIENCE)?, Self(reader)))
     }
 
@@ -69,7 +73,7 @@ fn editors_in(folder: &Path) -> (Vec<(Hello, Connection)>, Vec<String>) {
     let mut silent = vec![];
     for entry in fs::read_dir(folder).into_iter().flatten().flatten() {
         let path = entry.path();
-        if path.extension().is_none_or(|kind| kind != "sock") {
+        if path.extension().is_none_or(|kind| kind != "door") {
             continue;
         }
         match Connection::open(&path) {
@@ -91,21 +95,20 @@ pub fn serve(root: PathBuf, ask: impl Fn(Ask) + Send + 'static) {
 }
 
 fn serve_in(folder: &Path, root: PathBuf, ask: impl Fn(Ask) + Send + 'static) -> io::Result<()> {
-    fs::DirBuilder::new()
-        .recursive(true)
-        .mode(0o700)
-        .create(folder)?;
+    fs::create_dir_all(folder)?;
     let hello = Hello {
         pid: std::process::id(),
-        root: root.canonicalize().unwrap_or(root),
+        root: root.real().unwrap_or(root),
         optimized: !cfg!(debug_assertions),
     };
-    let path = folder.join(format!("{}.sock", hello.pid));
-    let _ = fs::remove_file(&path);
-    let listener = UnixListener::bind(path)?;
+    let listener = TcpListener::bind((Ipv4Addr::LOCALHOST, 0))?;
+    let word = RandomState::new().hash_one(hello.pid);
+    let mut door = NamedTempFile::new_in(folder)?;
+    serde_json::to_writer(&mut door, &(listener.local_addr()?.port(), word))?;
+    door.persist(folder.join(format!("{}.door", hello.pid)))?;
     let answers = move || {
         for stream in listener.incoming().flatten() {
-            let _ = answer(stream, &hello, &ask);
+            let _ = answer(stream, word, &hello, &ask);
         }
     };
     thread::Builder::new()
@@ -114,10 +117,13 @@ fn serve_in(folder: &Path, root: PathBuf, ask: impl Fn(Ask) + Send + 'static) ->
     Ok(())
 }
 
-fn answer(mut stream: UnixStream, hello: &Hello, ask: &impl Fn(Ask)) -> io::Result<()> {
+fn answer(stream: TcpStream, word: u64, hello: &Hello, ask: &impl Fn(Ask)) -> io::Result<()> {
     stream.set_write_timeout(Some(PATIENCE))?;
-    send(&mut stream, hello)?;
     let mut reader = BufReader::new(stream);
+    if receive::<u64>(&mut reader, PATIENCE)? != word {
+        return Ok(());
+    }
+    send(reader.get_mut(), hello)?;
     let Request { seconds } = receive(&mut reader, PATIENCE)?;
     let seconds = seconds.clamp(*SECONDS.start(), *SECONDS.end());
     let start = Instant::now();
@@ -143,7 +149,10 @@ mod tests {
     fn a_recording_crosses_the_socket_even_if_the_window_hangs() {
         let folder = tempfile::tempdir().unwrap();
         let path = folder.path();
-        drop(UnixListener::bind(path.join("1.sock")).unwrap());
+        let gone = TcpListener::bind((Ipv4Addr::LOCALHOST, 0)).unwrap();
+        let port = gone.local_addr().unwrap().port();
+        fs::write(path.join("1.door"), format!("[{port}, 1]")).unwrap();
+        drop(gone);
         let (asked, questions) = mpsc::channel();
         serve_in(path, path.into(), move |ask| {
             if matches!(ask, Ask::Watch) {
@@ -155,7 +164,7 @@ mod tests {
         })
         .unwrap();
         let (mut editors, _) = editors_in(path);
-        assert!(!path.join("1.sock").exists());
+        assert!(!path.join("1.door").exists());
         assert_eq!(editors.len(), 1);
         let (hello, connection) = editors.pop().unwrap();
         assert_eq!(hello.pid, std::process::id());

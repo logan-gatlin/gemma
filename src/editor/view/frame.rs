@@ -3,10 +3,10 @@ use super::{
     palette::{CREAM, INK, WORD},
     print,
 };
-use crate::editor::{BAR, tabs::set_head};
+use crate::editor::{BAR, finger::touchable, tabs::set_head};
 use gpui::{
     AnyElement, App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window,
-    WindowButton, WindowButtonLayout, canvas, div, prelude::*, px, rgb,
+    WindowButton, canvas, div, prelude::*, px, rgb,
 };
 use std::mem::take;
 
@@ -19,13 +19,12 @@ pub(in crate::editor) fn rims(window: &Window) -> Vec<Div> {
         return vec![];
     }
     let rim = |edge: ResizeEdge, cursor: CursorStyle| {
-        div().absolute().occlude().cursor(cursor).on_mouse_down(
-            MouseButton::Left,
-            move |_, window, cx| {
+        let rim = div().absolute().occlude().cursor(cursor);
+        rim.child(touchable())
+            .on_mouse_down(MouseButton::Left, move |_, window, cx| {
                 cx.stop_propagation();
                 window.start_window_resize(edge);
-            },
-        )
+            })
     };
     let across = CursorStyle::ResizeLeftRight;
     let down = CursorStyle::ResizeUpDown;
@@ -86,7 +85,7 @@ pub(super) fn window_bar<T: 'static>(
 
 fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
     let name = name.map(|name| one_line(bold(name, WORD)).pl(px(14.)));
-    let bar = row().h_full().flex_1().min_w_0().children(name);
+    let bar = row().relative().h_full().flex_1().min_w_0().children(name);
     if !window.is_bare() {
         return bar.into_any_element();
     }
@@ -105,6 +104,7 @@ fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoEle
     );
     bar.min_w(px(GRIP))
         .child(follow.size_0())
+        .child(touchable())
         .on_mouse_down(MouseButton::Left, move |e, window, cx| {
             let twice = e.click_count == 2;
             held.update(cx, |held, _| *held = !twice);
@@ -128,11 +128,15 @@ fn window_keys<T: 'static>(
     }
     let able = window.window_controls();
     let layout = cx.button_layout();
-    let layout = layout.unwrap_or_else(WindowButtonLayout::linux_default);
-    let wanted = layout.left.into_iter().chain(layout.right).flatten();
-    let wanted: Vec<_> = wanted.collect();
-    let smaller = able.minimize && wanted.contains(&WindowButton::Minimize);
-    let larger = able.maximize && wanted.contains(&WindowButton::Maximize);
+    let wanted = |button| {
+        layout.is_none_or(|layout| {
+            [layout.left, layout.right]
+                .as_flattened()
+                .contains(&Some(button))
+        })
+    };
+    let smaller = able.minimize && wanted(WindowButton::Minimize);
+    let larger = able.maximize && wanted(WindowButton::Maximize);
     let square = if window.is_maximized() {
         "restore.svg"
     } else {

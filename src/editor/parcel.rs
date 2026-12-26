@@ -12,12 +12,12 @@ use super::{
 };
 use files::Files;
 use gemma::{Download, Graph, Metadata};
+use gemma_shared::Real as _;
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
 use std::{
     collections::{BTreeMap, BTreeSet},
     io,
-    os::unix::ffi::OsStrExt as _,
     path::{Path, PathBuf},
     time::SystemTime,
 };
@@ -38,9 +38,7 @@ impl Hold {
     }
 
     fn file(&mut self, to: String, from: PathBuf) -> io::Result<u64> {
-        use std::os::unix::fs::PermissionsExt as _;
-        let data = from.metadata()?;
-        let runs = data.permissions().mode() & 0o100 != 0;
+        let runs = gemma_shared::system::runs(&from.metadata()?);
         self.add(to, Cargo::File(from), runs)
     }
 
@@ -110,10 +108,12 @@ pub struct Parcel {
 }
 
 fn place(name: &str, file: &Path) -> String {
-    let file = file.canonicalize().unwrap_or(file.into());
-    let hash = Sha256::digest(file.as_os_str().as_bytes());
+    let file = file.real().unwrap_or(file.into());
+    let hash = Sha256::digest(file.as_os_str().as_encoded_bytes());
     let signs = name.chars().filter(|c| !c.is_control());
-    let plain: String = signs.map(|c| if c == '/' { '-' } else { c }).collect();
+    let plain: String = signs
+        .map(|c| if "/\\:*?\"<>|".contains(c) { '-' } else { c })
+        .collect();
     let short: String = plain.trim_start_matches('.').chars().take(60).collect();
     let mark: String = hash[..4].iter().map(|byte| format!("{byte:02x}")).collect();
     format!("{short}-{mark}")
@@ -270,7 +270,7 @@ mod tests {
     #[test]
     fn a_project_without_a_node_file_is_not_exported() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let file = root.join("workspace.json");
         std::fs::write(&file, r#"{"graph":{"nodes":[{"id":"a","kind":"lamp"}]}}"#).unwrap();
         let sources = Paths { root }.read().unwrap();
@@ -283,7 +283,7 @@ mod tests {
     #[test]
     fn a_project_saved_elsewhere_takes_its_own_nodes_and_packages_along() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         for (path, text) in [
             (
                 "own/package.json",

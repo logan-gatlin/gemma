@@ -2,6 +2,7 @@ mod store;
 
 use super::{Editor, worker::Snapshot, workspace::Workspace};
 use gemma::{Node, Picture, Shape};
+use gemma_shared::Real as _;
 use gpui::{AsyncApp, Context, Task, WeakEntity};
 use image::{ExtendedColorType, ImageEncoder as _, RgbaImage, codecs::png, imageops};
 use std::{
@@ -21,7 +22,7 @@ const PATIENCE: Duration = Duration::from_secs(3);
 const REST: Duration = Duration::from_millis(1500);
 
 pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
-    Store::open()?.load(&project.canonicalize().ok()?)
+    Store::open()?.load(&project.real().ok()?)
 }
 
 pub(super) fn copy_preview(from: &Path, to: &Path) {
@@ -127,7 +128,7 @@ impl Editor {
         let blank = results.is_empty();
         let picture = self.develop(results);
         Some(move || {
-            let Ok(file) = file.canonicalize() else {
+            let Ok(file) = file.real() else {
                 return true;
             };
             let picture = picture();

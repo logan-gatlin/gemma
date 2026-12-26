@@ -583,12 +583,13 @@ mod tests {
     use super::*;
     use crate::editor::{WireSource, catalog::Catalog, sources::Paths, stash};
     use gemma::{Endpoint, Interfaces};
+    use gemma_shared::{Real as _, system};
     use serde_json::{from_value, json};
-    use std::{fs, os::unix::fs::symlink, path::Path};
+    use std::{fs, path::Path};
 
     fn shop() -> (Library, Labels) {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let write = |path: String, text: String| {
             let path = root.join(path);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -683,10 +684,10 @@ mod tests {
     #[test]
     fn what_comes_next_in_a_project_stands_in_likely() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         let shipped = Path::new(env!("CARGO_MANIFEST_DIR")).join("node_modules/@gemma");
         fs::create_dir(root.join("node_modules")).unwrap();
-        symlink(shipped, root.join("node_modules/@gemma")).unwrap();
+        system::link(shipped, root.join("node_modules/@gemma")).unwrap();
         let needs = ORDER.iter().map(|package| (*package, "*"));
         let needs: BTreeMap<_, _> = needs.collect();
         let manifest = json!({ "dependencies": needs }).to_string();

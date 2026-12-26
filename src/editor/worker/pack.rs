@@ -6,6 +6,7 @@ use crate::editor::{
     workspace::{Revision, Workspace},
 };
 use crate::export::taken;
+use gemma_shared::Real as _;
 use std::{error::Error, path::PathBuf};
 
 fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Error>> {
@@ -16,7 +17,7 @@ fn make(mut file: PathBuf, to: PathBuf, replace: bool) -> Result<(), Box<dyn Err
         file.push("workspace.json");
     }
     let workspace = Workspace::read(&file)?;
-    let file = file.canonicalize()?;
+    let file = file.real()?;
     let paths = Paths::of(&file, workspace.project.as_deref());
     let revision = Revision::scene(workspace.text()?);
     let Opened {

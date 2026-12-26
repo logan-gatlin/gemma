@@ -1,3 +1,4 @@
+#[cfg(target_os = "linux")]
 use crate::common::shipped;
 use std::{
     collections::BTreeMap,
@@ -172,6 +173,7 @@ fn tests_take_library_nodes_only_with_the_function_that_counts_them() {
     );
 }
 
+#[cfg(target_os = "linux")]
 #[test]
 fn an_engine_starts_with_little_work() {
     let start = || drop(gemma::Engine::new().unwrap());

@@ -1,12 +1,9 @@
 use crate::{CACHE, CHUNK, PROGRAM, SEAL};
+use gemma_shared::system;
 use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions, TryLockError},
     io::{self, Error, ErrorKind, Read as _, Seek as _, SeekFrom, Write as _},
-    os::{
-        fd::AsRawFd as _,
-        unix::fs::{FileExt as _, OpenOptionsExt as _, PermissionsExt as _, symlink},
-    },
     path::{Path, PathBuf},
     process,
     sync::atomic::{AtomicUsize, Ordering},
@@ -105,13 +102,13 @@ impl Show {
         let size = file.metadata()?.len();
         let mut foot = [0; 24];
         let start = size.checked_sub(24).ok_or_else(broken)?;
-        file.read_exact_at(&mut foot, start)?;
+        system::read_at(file, &mut foot, start)?;
         let [at, length] = [0, 8].map(|i| u64::from_le_bytes(foot[i..i + 8].try_into().unwrap()));
         if foot[16..] != SEAL || at.checked_add(length) != Some(start) {
             return Err(broken());
         }
         let mut list = vec![0; length as usize];
-        file.read_exact_at(&mut list, at)?;
+        system::read_at(file, &mut list, at)?;
         Ok(serde_json::from_slice(&zstd::decode_all(&*list)?)?)
     }
 
@@ -123,7 +120,7 @@ impl Show {
     fn write_chunk(&self, file: &File, number: usize, to: &Path) -> io::Result<()> {
         let (at, length) = self.chunks[number];
         let mut packed = vec![0; length as usize];
-        file.read_exact_at(&mut packed, at)?;
+        system::read_at(file, &mut packed, at)?;
         let start = (number * CHUNK) as u64;
         let room = (self.total() - start).min(CHUNK as u64);
         let bytes = zstd::bulk::decompress(&packed, room as usize)?;
@@ -134,7 +131,7 @@ impl Show {
             let [from, until] = [start.max(entry.at), end.min(entry.at + entry.size)];
             let part = &bytes[(from - start) as usize..(until - start) as usize];
             let file = OpenOptions::new().write(true).open(to.join(&entry.path))?;
-            file.write_all_at(part, from - entry.at)?;
+            system::write_at(&file, part, from - entry.at)?;
         }
         Ok(())
     }
@@ -145,13 +142,13 @@ impl Show {
         }
         for (path, target) in &self.links {
             fs::create_dir_all(to.join(path).parent().unwrap_or(to))?;
-            symlink(target, to.join(path))?;
+            system::link(target, to.join(path))?;
         }
         for entry in &self.files {
-            let mode = if entry.runs { 0o755 } else { 0o644 };
-            let mut options = OpenOptions::new();
-            let fresh = options.write(true).create_new(true).mode(mode);
-            let mut fresh = fresh.open(to.join(&entry.path))?;
+            let mut fresh = File::create_new(to.join(&entry.path))?;
+            if entry.runs {
+                system::let_run(&fresh)?;
+            }
             if entry.whole {
                 let mut from = file.try_clone()?;
                 from.seek(SeekFrom::Start(entry.at))?;
@@ -177,11 +174,7 @@ impl Show {
             let hands: Vec<_> = (0..hands).map(|_| scope.spawn(work)).collect();
             hands.into_iter().try_for_each(|hand| hand.join().unwrap())
         })?;
-        let whole = File::open(to)?;
-        if unsafe { libc::syncfs(whole.as_raw_fd()) } != 0 {
-            return Err(Error::last_os_error());
-        }
-        Ok(())
+        system::write_down(to)
     }
 
     pub fn settle(&self, file: &File, shows: &Path) -> io::Result<PathBuf> {
@@ -196,8 +189,7 @@ impl Show {
         }
         let program = File::open(place.join(PROGRAM))?;
         program.lock_shared()?;
-        unsafe { libc::fcntl(program.as_raw_fd(), libc::F_SETFD, 0) };
-        std::mem::forget(program);
+        system::pass_on(program);
         tidy(&shelf, |made| made < self.made);
         self.sweep(shows);
         Ok(place)
@@ -240,7 +232,7 @@ pub(crate) fn seal(show: &Show, out: &mut File, level: i32) -> io::Result<()> {
     out.write_all(&at.to_le_bytes())?;
     out.write_all(&(list.len() as u64).to_le_bytes())?;
     out.write_all(&SEAL)?;
-    out.set_permissions(fs::Permissions::from_mode(0o755))?;
+    system::let_run(out)?;
     out.sync_all()
 }
 

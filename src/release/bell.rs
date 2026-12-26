@@ -1,9 +1,8 @@
 use super::crash;
 use futures::channel::oneshot::{Receiver, channel};
-use libc::{SIG_DFL, SIG_IGN, SIGHUP, SIGINT, SIGTERM};
+use libc::{SIG_DFL, SIG_IGN, SIGINT, SIGTERM};
 use std::{
-    io::{self, Read as _, Write as _},
-    os::unix::net::UnixStream,
+    io::{self, PipeWriter, Read as _, Write as _},
     sync::{Mutex, OnceLock},
     thread::{sleep, spawn},
     time::Duration,
@@ -11,7 +10,14 @@ use std::{
 
 const PATIENCE: Duration = Duration::from_secs(8);
 
-static CORD: OnceLock<UnixStream> = OnceLock::new();
+const SIGNS: &[i32] = &[
+    SIGTERM,
+    SIGINT,
+    #[cfg(unix)]
+    libc::SIGHUP,
+];
+
+static CORD: OnceLock<PipeWriter> = OnceLock::new();
 static RUNG: Mutex<Option<Receiver<()>>> = Mutex::new(None);
 
 extern "C" fn ring(_: i32) {
@@ -21,7 +27,7 @@ extern "C" fn ring(_: i32) {
 }
 
 fn answer(with: usize) {
-    for sign in [SIGTERM, SIGINT, SIGHUP] {
+    for &sign in SIGNS {
         unsafe {
             if libc::signal(sign, with) == SIG_IGN {
                 libc::signal(sign, SIG_IGN);
@@ -31,7 +37,7 @@ fn answer(with: usize) {
 }
 
 pub fn hang() -> io::Result<()> {
-    let (mut bell, cord) = UnixStream::pair()?;
+    let (mut bell, cord) = io::pipe()?;
     let (tell, hear) = channel();
     let _ = CORD.set(cord);
     *RUNG.lock().unwrap() = Some(hear);

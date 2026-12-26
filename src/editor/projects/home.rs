@@ -6,6 +6,7 @@ use crate::editor::{
     stash::{self, Refusal, Trashed, discard},
     workspace::{EMPTY, Workspace},
 };
+use gemma_shared::Real as _;
 use std::{
     collections::HashSet,
     ffi::OsString,
@@ -29,7 +30,7 @@ pub fn folder() -> Option<PathBuf> {
             .or_else(|| Some(dirs::home_dir()?.join("Documents")))
             .map(|dir| dir.join("Gemma").join("Projects")),
     };
-    folder.map(|dir| dir.canonicalize().unwrap_or(dir))
+    folder.map(|dir| dir.real().unwrap_or(dir))
 }
 
 pub fn beside(name: &str) -> Option<PathBuf> {
@@ -41,7 +42,7 @@ pub fn beside(name: &str) -> Option<PathBuf> {
 pub fn root(file: &Path) -> Option<PathBuf> {
     let folder = folder()?;
     let parent = file.parent()?;
-    let real = parent.canonicalize().ok()?;
+    let real = parent.real().ok()?;
     if !real.starts_with(&folder) {
         return None;
     }
@@ -136,7 +137,7 @@ pub fn claimed(chosen: &Path) -> io::Result<Option<(PathBuf, PathBuf)>> {
     let Some(home) = folder() else {
         return Ok(None);
     };
-    let Some(parent) = chosen.parent().and_then(|dir| dir.canonicalize().ok()) else {
+    let Some(parent) = chosen.parent().and_then(|dir| dir.real().ok()) else {
         return Ok(None);
     };
     if chosen.is_file() || !parent.starts_with(&home) {
@@ -240,16 +241,16 @@ pub fn create(chosen: &Path, workspace: &[u8]) -> io::Result<PathBuf> {
         None => named(chosen)?,
     };
     make(&folder, |stage| write(&stage.join(&file), workspace))?;
-    folder.join(file).canonicalize()
+    folder.join(file).real()
 }
 
 pub fn portable(root: &Path) -> bool {
-    let root = root.canonicalize();
+    let root = root.real();
     !folder().is_some_and(|home| root.is_ok_and(|root| home.starts_with(root)))
 }
 
 pub fn within(root: &Path, path: &Path) -> String {
-    let real = path.canonicalize();
+    let real = path.real();
     let real = real.as_deref().unwrap_or(path);
     let inside = path.strip_prefix(root).or_else(|_| real.strip_prefix(root));
     inside.map_or_else(
@@ -285,7 +286,7 @@ pub fn copy(
         file.write_all(text.as_bytes())?;
         file.sync_all()
     })?;
-    Ok((folder.join(file).canonicalize()?, text))
+    Ok((folder.join(file).real()?, text))
 }
 
 fn plain(path: &Path) -> bool {
@@ -300,7 +301,7 @@ fn inner(root: &Path, path: &Path) -> Option<PathBuf> {
     if !plain(path) {
         return None;
     }
-    let real = root.join(path).canonicalize().ok()?;
+    let real = root.join(path).real().ok()?;
     (plain(real.strip_prefix(root).ok()?) && real.is_file()).then_some(real)
 }
 
@@ -325,7 +326,7 @@ struct Copy {
 impl Copy {
     fn new(root: &Path) -> Self {
         Self {
-            root: root.canonicalize().unwrap_or(root.into()),
+            root: root.real().unwrap_or(root.into()),
             entries: ENTRIES,
             bytes: BYTES,
         }
@@ -360,7 +361,7 @@ impl Copy {
                 self.file(&real, &to)?;
                 Ok(path.to_owned())
             }
-            None => Ok(from.canonicalize()?.to_str().unwrap_or(path).to_owned()),
+            None => Ok(from.real()?.to_str().unwrap_or(path).to_owned()),
         }
     }
 
@@ -395,21 +396,13 @@ impl Copy {
         let left = self.bytes.checked_sub(fs::metadata(from)?.len());
         self.bytes = left.ok_or_else(too_large)?;
         fs::copy(from, to)?;
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::PermissionsExt as _;
-            let mode = fs::metadata(to)?.permissions().mode();
-            if mode & 0o200 == 0 {
-                fs::set_permissions(to, fs::Permissions::from_mode(mode | 0o200))?;
-            }
-        }
-        Ok(())
+        gemma_shared::system::let_write(to)
     }
 
     #[cfg(unix)]
     fn link(&mut self, from: &Path, to: &Path) -> io::Result<()> {
         let target = fs::read_link(from)?;
-        let real = from.canonicalize().ok();
+        let real = from.real().ok();
         let inside = |real: &PathBuf| target.is_relative() && real.starts_with(&self.root);
         let target = real.filter(|real| !inside(real)).unwrap_or(target);
         std::os::unix::fs::symlink(target, to)
@@ -432,7 +425,7 @@ pub fn own(project: &Path) -> Option<PathBuf> {
     if project.file_name().is_some_and(|name| name != USUAL) {
         return Some(project.to_owned());
     }
-    let folder = project.parent()?.canonicalize().ok()?;
+    let folder = project.parent()?.real().ok()?;
     let home = self::folder()?;
     (folder != home && folder.starts_with(home)).then_some(folder)
 }
@@ -446,7 +439,7 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     if name == title(project) {
         return Ok(project.to_owned());
     }
-    let (from, old) = (owned(project)?, project.canonicalize()?);
+    let (from, old) = (owned(project)?, project.real()?);
     let (to, new) = if from.is_dir() {
         let to = from.with_file_name(name);
         (to.clone(), to.join(USUAL))
@@ -458,13 +451,13 @@ pub fn rename(project: &Path, name: &str) -> Result<PathBuf, Refusal> {
     if let Some(list) = super::memory(super::PROJECTS) {
         let _ = super::follow(&list, &from, &to);
     }
-    let new = new.canonicalize()?;
+    let new = new.real()?;
     copy_preview(&old, &new);
     Ok(new)
 }
 
 pub fn duplicate(project: &Path) -> io::Result<()> {
-    let (from, old) = (owned(project)?, project.canonicalize()?);
+    let (from, old) = (owned(project)?, project.real()?);
     let text = fs::read_to_string(project)?;
     let whole = from.is_dir();
     let name = if whole {
@@ -484,7 +477,7 @@ pub fn duplicate(project: &Path) -> io::Result<()> {
         copy(&from, (&to, Path::new(USUAL)), &Code::new(), |_| Ok(text))?.0
     } else {
         write(&to, text.as_bytes())?;
-        to.canonicalize()?
+        to.real()?
     };
     copy_preview(&old, &new);
     Ok(())
@@ -509,7 +502,7 @@ pub(in crate::editor) mod tests {
         FOLDER.get_or_init(|| {
             let folder = PathBuf::from(format!("target/test-projects-{}", std::process::id()));
             fs::create_dir_all(&folder).unwrap();
-            folder.canonicalize().unwrap()
+            folder.real().unwrap()
         })
     }
 
@@ -589,7 +582,7 @@ pub(in crate::editor) mod tests {
     #[test]
     fn a_copy_has_the_files_of_the_project_and_no_other_workspaces() {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         let old = top.join("old");
         for file in [
             "nodes/a.js",
@@ -641,7 +634,14 @@ pub(in crate::editor) mod tests {
             (&top.join("newer"), Path::new(USUAL)),
             &Code::new(),
             |carry| {
-                for path in ["assets/a.png", "night.json/..", "gone.png", USUAL, ""] {
+                for path in [
+                    "assets/a.png",
+                    #[cfg(unix)]
+                    "night.json/..",
+                    "gone.png",
+                    USUAL,
+                    "",
+                ] {
                     assert_eq!(carry(path, true)?, path);
                 }
                 Ok("new".into())
@@ -655,7 +655,7 @@ pub(in crate::editor) mod tests {
     fn only_plain_paths_that_stay_in_the_project_name_a_file() {
         use std::os::unix::fs::symlink;
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         let root = top.join("project");
         put(top.join("outside/a.png"), "private");
         for file in ["assets/a.png", ".env", "node_modules/a.png", ".git/a.png"] {
@@ -707,7 +707,7 @@ pub(in crate::editor) mod tests {
             names
         };
         let folder = tempfile::tempdir_in("target").unwrap();
-        let top = folder.path().canonicalize().unwrap();
+        let top = folder.path().real().unwrap();
         let empty = |name: &str, mode| {
             let path = top.join(name);
             fs::create_dir(&path).unwrap();

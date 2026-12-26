@@ -6,6 +6,7 @@ use crate::editor::{
     workspace::Workspace,
 };
 use gemma::{Graph, Node, Project};
+use gemma_shared::Real as _;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
@@ -43,7 +44,7 @@ pub fn folder(_: &Path) -> Option<PathBuf> {
             .or_else(|| Some(dirs::home_dir()?.join("Documents")))
             .map(|dir| dir.join("Gemma").join("Library")),
     };
-    folder.map(|dir| dir.canonicalize().unwrap_or(dir))
+    folder.map(|dir| dir.real().unwrap_or(dir))
 }
 
 #[derive(Serialize, Deserialize)]
@@ -385,14 +386,14 @@ pub fn save(
         if !wanted || !from.is_file() {
             return Ok(from.to_string_lossy().into_owned());
         }
-        let from = from.canonicalize()?;
+        let from = from.real()?;
         if let Some((_, known)) = carried.iter().find(|(other, _)| *other == from) {
             return Ok(known.clone());
         }
         fs::create_dir_all(&files)?;
         let to = free(&files, &from, |_| false);
         fs::copy(&from, &to)?;
-        writable(&to)?;
+        gemma_shared::system::let_write(&to)?;
         let to = home::within(stage.path(), &to);
         carried.push((from, to.clone()));
         Ok(to)
@@ -408,21 +409,6 @@ pub fn save(
     fs::rename(stage.path(), &place)?;
     let trashed = trashed.map(|trashed| trashed.for_heir(place.clone()));
     Ok((place, trashed))
-}
-
-#[cfg(unix)]
-fn writable(path: &Path) -> io::Result<()> {
-    use std::os::unix::fs::PermissionsExt as _;
-    let mode = fs::metadata(path)?.permissions().mode();
-    if mode & 0o200 == 0 {
-        fs::set_permissions(path, fs::Permissions::from_mode(mode | 0o200))?;
-    }
-    Ok(())
-}
-
-#[cfg(not(unix))]
-fn writable(_: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 pub fn rename(saved: &Path, name: &str) -> Result<PathBuf, Refusal> {
@@ -467,8 +453,8 @@ fn brought(saved: &Path, path: &str) -> Option<PathBuf> {
         .iter()
         .all(|part| matches!(part, Component::Normal(_)));
     let known = plain && parts.len() > 1 && parts[0] == Component::Normal(FILES.as_ref());
-    let real = known.then(|| saved.join(path).canonicalize().ok())??;
-    let inside = real.starts_with(saved.canonicalize().ok()?);
+    let real = known.then(|| saved.join(path).real().ok())??;
+    let inside = real.starts_with(saved.real().ok()?);
     (inside && real.is_file()).then_some(real)
 }
 

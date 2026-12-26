@@ -9,6 +9,7 @@ use gemma::{
     project::{complaints, module_file, package_name},
     words::misread,
 };
+use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
     fs,
@@ -122,7 +123,7 @@ pub(super) fn write(
     expected: Option<&str>,
     source: Option<&str>,
 ) -> io::Result<Option<Trashed>> {
-    let real = expected.and_then(|_| path.canonicalize().ok());
+    let real = expected.and_then(|_| path.real().ok());
     let real = real.as_deref().unwrap_or(path);
     let fill = |text: &str| {
         let dir = real.parent().unwrap();
@@ -213,7 +214,7 @@ fn create(project: &Project, name: &str, from: Option<&str>) -> Result<String, S
     let parent = project.root.join("libraries");
     fs::create_dir_all(&parent).map_err(|e| e.to_string())?;
     if !parent
-        .canonicalize()
+        .real()
         .map_err(|e| e.to_string())?
         .starts_with(&project.root)
     {
@@ -714,7 +715,7 @@ mod tests {
 
     fn project() -> (tempfile::TempDir, Paths) {
         let folder = tempfile::tempdir_in("target").unwrap();
-        let root = folder.path().canonicalize().unwrap();
+        let root = folder.path().real().unwrap();
         fs::write(root.join("package.json"),pretty(&json!({"name":"project","workspaces":["libraries/*"],"private":true,"trustedDependencies":[]}))).unwrap();
         (folder, Paths { root })
     }

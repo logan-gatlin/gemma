@@ -6,6 +6,7 @@ use gemma::{
     CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
     sound::FILM,
 };
+use gemma_shared::Real as _;
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
 use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
@@ -126,10 +127,7 @@ fn serve() {
         let _ = io::copy(&mut io::stdin(), &mut io::sink());
         ends.end();
     });
-    #[cfg(target_os = "linux")]
-    unsafe {
-        libc::nice(10);
-    }
+    gemma_shared::system::step_back(10);
     let tell: Tell = |news| {
         let mut out = io::stdout().lock();
         let _ = serde_json::to_writer(&mut out, &news);
@@ -195,7 +193,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
     if path.is_dir() {
         path.push("workspace.json");
     }
-    let path = path.canonicalize()?;
+    let path = path.real()?;
     let mut job = Export {
         root: path.parent().ok_or("Missing project folder")?.to_owned(),
         graph: editor::graph(&path)?,
