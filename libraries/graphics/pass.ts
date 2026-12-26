@@ -30,11 +30,11 @@ interface Engine {
   createTexture(texture: Size & { readonly format: Stored; readonly layers?: number }, picture: Sheet): Picture;
 }
 interface Program { readonly id: number; good: boolean; error: string | null }
-type Task = { readonly program: number } & (Painting & (Passing | Working | Meshing) | Filling);
+type Task = { readonly program: number; readonly once?: boolean } & (Painting & (Passing | Working | Meshing) | Filling);
 interface Recipe { readonly images: readonly (Handle | null)[]; readonly tables: readonly Data[]; readonly program: Program; readonly made: Sheet[]; readonly by: string | undefined; readonly job: Task; past?: Handle | null }
 interface Thing { readonly id: number; readonly size: number; readonly recipe?: Recipe }
-interface Held { readonly handle: object; readonly picture?: Sheet; readonly size: number; readonly program?: Program; sure: boolean }
-interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: readonly Upload[]; readonly uses: Map<number, Held>; readonly over: readonly number[]; readonly fresh: number }
+interface Held { readonly handle: object; readonly picture?: Sheet; size: number; readonly program?: Program; sure: boolean }
+interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: readonly Upload[]; readonly uses: Map<number, Held>; readonly over: readonly number[]; readonly smoothed: ReadonlySet<Sheet> }
 interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
@@ -48,7 +48,7 @@ export const { drawn, goOn } = card;
 export { columnOf, createPoints, lateMesh };
 const pictures = new WeakMap<object, Sheet>(), columns = new WeakMap<Raw, Thing>(), programs = new Map<string, Program>(), held = new Map<number, Held>();
 let worker: Card | undefined, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle: Slot | undefined, trials: { readonly slot: Slot; readonly work: Work; readonly picture: Sheet }[] = [];
-let batch = empty(), owed = { batch, before: new Set<Handle>(), now: new Set<Handle>() };
+let batch = empty(), owed = { batch, before: new Set<Sheet>(), now: new Set<Sheet>() };
 
 const kinds: Table<string> = { 1: "f32", 2: "vec2f", 3: "vec3f", 4: "vec4f" };
 const isUnseen = (format: string): format is Unseen => format === "depth32f" || format === "rgba8n";
@@ -101,13 +101,14 @@ function columnFor(data: Data): Thing {
 }
 
 function empty() {
-  return { drop: new Map<number, Held | null>(), spills: [] as Spill[], uploads: [] as Upload[], jobs: [] as Job[], reads: [] as Ask[] };
+  return { drop: new Map<number, Held | null>(), spills: [] as Spill[], uploads: [] as Upload[], jobs: [] as Job[], reads: [] as Ask[], mipmaps: new Set<number>() };
 }
 
 const strides: Table<number> = { rgba16f: 8, rg32f: 8, r8: 1, nv12: 1.5 };
 const weigh = (shape: Shape) => shape.width === undefined ? 4 * shape.length : (strides[shape.format] ?? 4) * shape.width * shape.height * (shape.layers ?? 1);
 const needsOf = ({ images, tables }: Recipe) => [...images.filter(image => image !== null).map(pictureOf), ...tables.filter(data => data instanceof Column)];
 const again = (picture?: Sheet) => !picture || !!(picture.recipe || picture.sampled || picture.stored);
+const weightOf = ({ picture, size }: Held) => picture?.weight ?? size;
 
 function start() {
   if (worker || Atomics.load(signals, KIND) < 0) return;
@@ -168,17 +169,29 @@ function finish(slot: Slot, picture: Sheet) {
   }
 }
 
-function flush() {
-  const { drop, spills, uploads, jobs, reads } = batch;
+function flush(uses?: ReadonlyMap<number, Held>) {
+  const { drop, spills, uploads, jobs, reads, mipmaps } = batch;
   if (!drop.size && ![spills, uploads, jobs, reads].some(list => list.length)) return false;
   start();
   try {
     for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done);
   } catch {}
   batch = empty();
-  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, patient: card.patient });
+  worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, mipmaps, last: endings(jobs, reads, uses), patient: card.patient });
   sent++;
   return true;
+}
+
+function endings(jobs: readonly Job[], reads: readonly Ask[], uses?: ReadonlyMap<number, Held>) {
+  const last: number[] = [];
+  for (const id of [...jobs.flatMap(({ once, inputs }) => once ? inputs : []), ...reads.flatMap(({ once, id }) => once ? id : [])]) {
+    const item = id === null ? undefined : held.get(id);
+    if (id === null || !item?.picture?.fleeting || uses?.has(id)) continue;
+    held.delete(id);
+    used -= item.size;
+    last.push(id);
+  }
+  return last;
 }
 
 function release(id: number, item: Held) {
@@ -189,16 +202,16 @@ function release(id: number, item: Held) {
 
 function spill(id: number, { picture, size }: Held) {
   if (!picture) return;
-  if (size > room) throw card.trouble("full");
-  room -= size;
-  picture.stored = slotOf(size);
+  if (picture.size > room) throw card.trouble("full");
+  room -= picture.size;
+  picture.stored = slotOf(picture.size);
   batch.spills.push({ id, slot: picture.stored });
   held.delete(id);
   used -= size;
 }
 
 function clear(limit: number, uses: ReadonlyMap<number, Held>) {
-  flush();
+  flush(uses);
   for (const easy of [true, false]) for (const [id, item] of held) {
     if (used <= limit) return;
     if (!uses.has(id) && again(item.picture) === easy) (easy ? release : spill)(id, item);
@@ -227,13 +240,8 @@ function load(picture: Sheet, loads: Map<number, Uint8Array | Raw | null>) {
 
 function plan(picture: Sheet): Work {
   resync();
-  const jobs: Job[] = [], uploads: Upload[] = [], uses = new Map<number, Held>(), loads = new Map<number, Uint8Array | Raw | null>(), over: number[] = [];
-  let fresh = 0;
+  const jobs: Job[] = [], uploads: Upload[] = [], uses = new Map<number, Held>(), loads = new Map<number, Uint8Array | Raw | null>(), over: number[] = [], smoothed = new Set<Sheet>();
   load(picture, loads);
-  function add(id: number, item: Held) {
-    uses.set(id, item);
-    fresh += item.size;
-  }
   function visit(picture: Sheet): number | null {
     const { id, shape, size, recipe, handle, stored } = picture;
     if (uses.has(id)) return id;
@@ -241,12 +249,14 @@ function plan(picture: Sheet): Work {
     if (known) uses.set(id, known);
     else if (picture.lost) return null;
     else if (!recipe) {
-      if (batch.spills.some(spill => spill.id === id)) flush();
+      if (batch.spills.some(spill => spill.id === id)) flush(uses);
       uploads.push({ id, ...shape, ...(stored ? { slot: stored } : { data: loads.get(id) ?? picture.content() }) });
-      add(id, { handle, picture, size, sure: true });
+      picture.trips++;
+      uses.set(id, { handle, picture, size, sure: true });
     } else {
       const { images, tables, program, job, made } = recipe, past = recipe.past ? pictureOf(recipe.past).id : null, taken = past !== null && !uses.has(past) && !over.includes(past) && !!find(past);
-      const inputs = images.map(image => image ? visit(pictureOf(image)) : null);
+      const inputs = images.map(image => image ? visit(pictureOf(image)) : null), sharp = "parts" in job ? [job.sheet, job.around?.[1]] : "mipmaps" in job && job.mipmaps ? [] : inputs.keys().toArray();
+      images.forEach((image, i) => { if (image && !sharp.includes(i)) smoothed.add(pictureOf(image)); });
       const needs = tables.filter(data => data instanceof Column).map(visit).map(id => {
         if (id === null) throw card.trouble("gone");
         return id;
@@ -257,10 +267,10 @@ function plan(picture: Sheet): Work {
         if (known) uses.set(id, known);
         else {
           uploads.push({ id, length: data.length, data });
-          add(id, { handle: data, size, sure: true });
+          uses.set(id, { handle: data, size, sure: true });
         }
       }
-      for (const picture of made) add(picture.id, { handle: picture.handle, picture, size: picture.size, program, sure });
+      for (const picture of made) uses.set(picture.id, { handle: picture.handle, picture, size: picture.size, program, sure });
       if (taken) over.push(past);
       jobs.push({ ...job, inputs, needs, past: taken ? past : null });
     }
@@ -268,14 +278,14 @@ function plan(picture: Sheet): Work {
   }
   const id = visit(picture);
   if (id === null) throw card.trouble("gone");
-  return { id, jobs, uploads, uses, over, fresh };
+  return { id, jobs, uploads, uses, over, smoothed };
 }
 
-function lighten({ id, jobs, uploads, uses }: Work) {
+function lighten({ id, jobs, uploads, uses }: Work, all: boolean) {
   const seen = new Set<number | null>([id]), gone = new Set<number>(), own = new Set([...uploads, ...jobs.flatMap<{ readonly id: number }>(({ targets }) => [...targets])].map(({ id }) => id));
   for (const job of jobs.toReversed()) {
     const last = new Set([...job.targets.map(({ id }) => id), ...job.inputs, ...job.needs]).difference(seen);
-    const drop = job.drop = [...last].flatMap(id => id !== null && own.has(id) && again(uses.get(id)?.picture) ? [id] : []);
+    const drop = job.drop = [...last].flatMap(id => id !== null && own.has(id) && (all ? again(uses.get(id)?.picture) : job.once && uses.get(id)?.picture?.fleeting) ? [id] : []);
     last.forEach(id => seen.add(id));
     drop.forEach(id => gone.add(id));
   }
@@ -283,23 +293,27 @@ function lighten({ id, jobs, uploads, uses }: Work) {
 }
 
 function commit(work: Work) {
-  const { jobs, uploads, uses, over, fresh } = work;
+  const { jobs, uploads, uses, over, smoothed } = work;
   for (const id of over) {
     used -= held.get(id)?.size ?? 0;
     held.delete(id);
   }
-  const limit = capacity() - fresh;
+  for (const picture of smoothed) picture.mipmaps = true;
+  let gone = lighten(work, false);
+  const fresh = uses.entries().reduce((sum, [id, item]) => gone.has(id) ? sum : sum + weightOf(item) - (held.get(id)?.size ?? 0), 0), limit = capacity() - fresh;
   if (used > limit) clear(limit, uses);
-  const gone = used > limit && used + fresh > (opened(ROOM) * MB / 2 || budget.card) ? lighten(work) : null;
+  if (used > limit && used + fresh > (opened(ROOM) * MB * 3 / 4 || budget.card)) gone = lighten(work, true);
   for (const [id, item] of uses) {
-    if (gone?.has(id)) continue;
-    if (!held.delete(id)) used += item.size;
-    held.set(id, item);
+    if (item.picture?.mipmaps) batch.mipmaps.add(id);
+    if (gone.has(id)) continue;
+    const size = weightOf(item);
+    used += size - (held.delete(id) ? item.size : 0);
+    held.set(id, Object.assign(item, { size }));
   }
   batch.uploads.push(...uploads);
   batch.jobs.push(...jobs);
   if (fresh) restless = true;
-  if (gone) flush();
+  if (gone.size) flush();
 }
 
 function trust({ uses }: Work) {
@@ -346,7 +360,7 @@ function forget(picture: Sheet, id: number) {
 }
 
 const desk = Object.freeze({
-  flush,
+  flush: () => flush(),
   renew() { worker?.postMessage({ renew: true }); },
   get restless() { return restless; },
   get waiting() { return Atomics.load(signals, WAITS) > 0; },
@@ -356,7 +370,10 @@ const desk = Object.freeze({
     const posted = flush();
     room = free;
     restless = false;
-    for (const [id, item] of held) if (!alive.has(item.handle)) release(id, item);
+    for (const [id, item] of held) {
+      const { job, images } = item.picture?.recipe ?? {}, lives = alive.has(item.handle) || job?.once && images?.every(image => !image || alive.has(image));
+      if (!lives) release(id, item);
+    }
     if (!posted) flush();
   },
 });
@@ -373,6 +390,8 @@ class Sheet {
   sampled = false;
   lost = false;
   brief = false;
+  mipmaps = false;
+  trips = 0;
   constructor(shape: Shape, id = ++serial) {
     this.id = id;
     this.shape = shape;
@@ -384,6 +403,8 @@ class Sheet {
     return bytesOf(handle);
   }
   get desk() { return desk; }
+  get weight() { return this.mipmaps || this.shape.layers ? Math.ceil(4 / 3 * this.size) : this.size; }
+  get fleeting() { return !this.recipe && !this.mipmaps && this.size >= portion && this.trips < 3 && again(this); }
   get bytes() { return (this.stored?.data.length ?? 0) + (this.slot?.data.length ?? 0); }
   get sources(): (Handle | Raw)[] {
     const { images = [], tables = [] } = this.recipe ?? {};
@@ -393,7 +414,7 @@ class Sheet {
     const { width = 0, height = 0 } = this.shape;
     return Math.min(width, height) > 1 && 1.5 * height <= widest();
   }
-  ask(work: Work, view: Shape & { readonly onto?: Canvas }, bytes: number, to?: Target) {
+  ask(work: Work, view: Shape & { readonly onto?: Canvas; readonly once?: boolean }, bytes: number, to?: Target) {
     if (Atomics.load(signals, KIND) < 0) throw card.words(note);
     const slot: Slot = to ? { ...slotOf(0), place: to.place(bytes) } : slotOf(bytes);
     batch.reads.push({ id: work.id, slot, ...view });
@@ -461,7 +482,7 @@ class Sheet {
     if (!wait && (!Atomics.load(signals, KIND) || !desk.leaving && sent - Atomics.load(signals, DONE) >= ahead)) return;
     const work = plan(this), { format: own = "rgba8" } = this.shape, format = to?.format ?? (holdsNumbers(own) ? own : "rgba8");
     commit(work);
-    const view = { width, height, format }, slot = this.ask(work, view, weigh(view), to);
+    const view = { width, height, format }, slot = this.ask(work, { ...view, once: true }, weigh(view), to);
     return { place: slot.place, done: () => isDone(slot), take: (wait: boolean) => this.take(work, view, slot, wait) };
   }
   take(work: Work, view: View, slot: Slot, wait: boolean) {
@@ -528,33 +549,34 @@ export function rest() {
   flush();
 }
 
-export const isThere = (handle: Picture) => !!find(pictureOf(handle).id);
+export const isThere = (handle: Handle) => !!find(pictureOf(handle).id);
 
-export function onTheirWay(handles: readonly Picture[]) {
+function missing(picture: Sheet): Sheet[] {
+  const { id, recipe, stored, lost } = picture;
+  if (stored || lost || find(id)) return [];
+  if (!recipe) return [picture];
+  return recipe.job.once ? recipe.images.flatMap(image => image ? missing(pictureOf(image)) : []) : [];
+}
+
+export function onTheirWay<T extends Picture | Inner>(handles: readonly T[]) {
   resync();
   if (owed.batch !== batch) owed = { batch, before: owed.now, now: new Set() };
-  const waits = new Set<Picture>(), apart = [...new Set(handles)].filter(handle => {
-    const { id, recipe, stored, lost } = pictureOf(handle);
-    return !recipe && !stored && !lost && !find(id);
-  });
-  const whole = apart.reduce((sum, { texture }) => sum + weigh(texture), 0);
-  if (apart.length < 2 || whole <= portion || used + whole > capacity()) return waits;
-  if (owed.before.size && !apart.some(handle => owed.before.has(handle))) {
-    owed.before.forEach(handle => owed.now.add(handle));
+  const waits = new Set<T>(), lacks = [...new Set(handles)].map(handle => [handle, missing(pictureOf(handle))] as const), apart = [...new Set(lacks.flatMap(([, own]) => own))];
+  const whole = apart.reduce((sum, { weight }) => sum + weight, 0);
+  if (apart.length < 2 || whole <= portion || used + whole > capacity() || apart.some(({ trips }) => trips > 2)) return waits;
+  if (owed.before.size && !apart.some(picture => owed.before.has(picture))) {
+    owed.before.forEach(picture => owed.now.add(picture));
     return waits;
   }
   if (!card.goOn()) return waits;
   let left = sent - Atomics.load(signals, DONE) < ahead ? portion : 0;
-  for (const handle of apart) {
-    const size = weigh(handle.texture);
-    if (left && (left === portion || size <= left)) {
-      left = Math.max(0, left - size);
-      commit(plan(pictureOf(handle)));
-    } else {
-      waits.add(handle);
-      owed.now.add(handle);
-    }
+  for (const picture of apart) {
+    if (left && (left === portion || picture.size <= left)) {
+      left = Math.max(0, left - picture.size);
+      commit(plan(picture));
+    } else owed.now.add(picture);
   }
+  for (const [handle, own] of lacks) if (own.some(picture => owed.now.has(picture))) waits.add(handle);
   return waits;
 }
 
@@ -585,7 +607,7 @@ function recipeOf(job: Bare<Task>, images: Recipe["images"], tables: readonly Da
   return { images, tables, program, made: [], by: card.maker, job: { ...job, program: program.id } };
 }
 
-function outputs<T extends Table<Stored>>(width: number, height: number, job: Passing | Working | Meshing, images: Recipe["images"], tables: readonly Data[], formats: T): Outputs<T> {
+function outputs<T extends Table<Stored>>(width: number, height: number, job: (Passing | Working | Meshing) & { readonly once?: boolean }, images: Recipe["images"], tables: readonly Data[], formats: T): Outputs<T> {
   const limit = Atomics.load(signals, SIDE) || most;
   if (![width, height].every(n => Number.isInteger(n) && n > 0 && n <= limit)) throw `A picture can have 1 to ${limit} pixels a side, not ${width} × ${height}`;
   const targets = Object.entries(formats).map(([name, format]) => {
@@ -621,11 +643,11 @@ export function computeColumns<C extends string = never, B extends string = neve
 
 interface Computing<T> extends Size {
   readonly code: string; readonly buffers?: readonly Float32Array[]; readonly targets: T; readonly images?: readonly (Picture | Inner | null)[]; readonly entry?: string;
-  readonly mipmaps?: boolean; readonly smooth?: boolean;
+  readonly mipmaps?: boolean; readonly smooth?: boolean; readonly once?: boolean;
 }
-export function compute<const T extends Table<Stored>>({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, smooth = false }: Computing<T>) {
+export function compute<const T extends Table<Stored>>({ width, height, code, buffers = [], targets, images = [], entry = "main", mipmaps = false, smooth = false, once = false }: Computing<T>) {
   if (!Object.keys(targets).length) throw TypeError("Expected at least one compute target");
-  return outputs(width, height, { code, entry, buffers, mipmaps, smooth }, images.slice(), [], targets);
+  return outputs(width, height, { code, entry, buffers, mipmaps, smooth, once }, images.slice(), [], targets);
 }
 
 interface Drawing<T> extends Size, Omit<Meshing<Data>, "own"> {

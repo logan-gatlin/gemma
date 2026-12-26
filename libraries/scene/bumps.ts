@@ -21,7 +21,7 @@ fn ${name}(place: vec2f) -> vec3f {
 const merging = (images: readonly Picture[], fine: boolean, tools: string, value: string) => {
   const sizes = images.map(({ texture }) => texture), [format, target] = fine ? ["rgba16float", "rgba16f"] as const : ["rgba8unorm", "rgba8n"] as const;
   return compute({
-    width: Math.max(...sizes.map(({ width }) => width)), height: Math.max(...sizes.map(({ height }) => height)), images, targets: { merged: target },
+    width: Math.max(...sizes.map(({ width }) => width)), height: Math.max(...sizes.map(({ height }) => height)), images, targets: { merged: target }, once: true,
     code: `${light.wgsl}
 @group(0) @binding(0) var merged: texture_storage_2d<${format}, write>;
 ${tools}

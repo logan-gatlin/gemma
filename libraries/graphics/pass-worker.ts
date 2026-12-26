@@ -12,16 +12,16 @@ export type Stored = keyof typeof storage;
 export interface Item<T extends Thing = Thing> { readonly key: string; readonly bytes: number; readonly thing: T; fresh: boolean; round: number }
 export interface Slot { readonly cells: Int32Array; readonly note: Uint8Array; readonly data: Uint8Array; readonly place?: Place & { readonly last?: { readonly at: number; readonly value: number } } }
 export interface Fault { readonly message: string; readonly program?: number; readonly id?: number; readonly whole?: string }
-interface Sheet { readonly item: Item<GPUTexture>; pyramid?: Item<GPUTexture>; readonly binding?: undefined; readonly fault?: undefined }
-interface List { readonly item: Item<GPUBuffer>; readonly pyramid?: undefined; readonly binding: GPUBufferBinding; readonly fault?: undefined }
-interface Broken { readonly item?: undefined; readonly pyramid?: undefined; readonly binding?: undefined; readonly fault: Fault }
+interface Sheet { item: Item<GPUTexture>; before?: Item<GPUTexture>; readonly binding?: undefined; readonly fault?: undefined }
+interface List { readonly item: Item<GPUBuffer>; readonly before?: undefined; readonly binding: GPUBufferBinding; readonly fault?: undefined }
+interface Broken { readonly item?: undefined; readonly before?: undefined; readonly binding?: undefined; readonly fault: Fault }
 
 export interface Goal { readonly id: number; readonly name: string; readonly format: Stored }
 export interface Row { readonly id: number; readonly name: string; readonly length: number }
 export interface Passing { readonly code: string; readonly numbers: Float32Array; readonly corners: number; readonly blocks: readonly Float32Array[]; readonly buffers: readonly Float32Array[] }
 export interface Working { readonly code: string; readonly entry: string; readonly buffers: readonly Float32Array[]; readonly mipmaps: boolean; readonly smooth: boolean }
 export interface Counting { readonly code: string; readonly entry: string; readonly groups: number; readonly numbers: ArrayBufferView; readonly tables: readonly number[]; readonly smooth: boolean }
-export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; drop?: readonly number[] }
+export interface Placing { readonly program: number; readonly inputs: readonly (number | null)[]; readonly needs: readonly number[]; readonly past: number | null; readonly once?: boolean; drop?: readonly number[] }
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
 export type Job = Placing & (Painting & (Passing | Working | Meshing) | Filling);
@@ -30,7 +30,7 @@ interface Recipe {
   readonly mipmaps?: boolean; readonly smooth?: boolean; readonly inputs: readonly unknown[]; readonly targets: readonly { readonly id: number; readonly format?: Stored }[];
 }
 
-export type Shape = Size & { readonly format: Stored; readonly layers?: number; readonly length?: undefined } | { readonly length: number; readonly width?: undefined; readonly height?: undefined; readonly format?: undefined };
+export type Shape = Size & { readonly format: Stored; readonly layers?: number; readonly length?: undefined } | { readonly length: number; readonly width?: undefined; readonly height?: undefined; readonly format?: undefined; readonly layers?: undefined };
 export type Upload = { readonly id: number } & Shape & ({ readonly slot: Slot; readonly data?: undefined } | { readonly slot?: undefined; readonly data: Uint8Array | Float32Array | Uint32Array });
 export interface Canvas {
   readonly context: { readonly canvas: { width: number; height: number }; configure(settings: GPUCanvasConfiguration): void; getCurrentTexture(): GPUTexture };
@@ -38,8 +38,11 @@ export interface Canvas {
   device?: GPUDevice;
 }
 export interface Spill { readonly id: number; readonly slot: Slot }
-export type Ask = Spill & Shape & { readonly onto?: Canvas };
-export interface Order { readonly drop: readonly number[]; readonly spills: readonly Spill[]; readonly uploads: readonly Upload[]; readonly jobs: readonly Job[]; readonly reads: readonly Ask[]; readonly patient: boolean }
+export type Ask = Spill & Shape & { readonly onto?: Canvas; readonly once?: boolean };
+export interface Order {
+  readonly drop: readonly number[]; readonly spills: readonly Spill[]; readonly uploads: readonly Upload[]; readonly jobs: readonly Job[]; readonly reads: readonly Ask[];
+  readonly mipmaps: ReadonlySet<number>; readonly last: readonly number[]; readonly patient: boolean;
+}
 interface Greeting { readonly signals: Int32Array; readonly note: Uint8Array; readonly card: number }
 interface Trial { readonly check: string; readonly slot: Slot }
 type Message = Greeting | Order | Trial | { readonly renew: true };
@@ -51,7 +54,7 @@ export interface Client extends Greeting { readonly pictures: Map<number, Kept>;
 interface Page { readonly item: Item<GPUBuffer>; readonly data: Uint8Array; length: number }
 type Finish = () => unknown;
 export interface Batch {
-  readonly careful: boolean; encoder: GPUCommandEncoder; readonly commands: GPUCommandBuffer[]; pages: Page[]; spent: (Item | undefined)[];
+  readonly careful: boolean; readonly mipmaps: ReadonlySet<number>; encoder: GPUCommandEncoder; readonly commands: GPUCommandBuffer[]; pages: Page[]; spent: (Item | undefined)[];
   readonly shared: Map<string, Thing>; readonly after: Finish[];
 }
 type Kept = Sheet | List | Broken;
@@ -59,7 +62,7 @@ type Known<T extends Works> = { readonly made: T; readonly fault?: undefined } |
 export type Tools = ReturnType<typeof toolsOf>;
 interface Conversion { readonly level?: number; readonly height?: number; readonly top?: number }
 const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
-const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB;
+const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB, large = 16 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r16float: 2, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
 const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize"] as const;
@@ -132,7 +135,7 @@ function once<K, V>(map: { get(key: K): V | undefined; set(key: K, value: V): un
   return made;
 }
 
-const cached = (map: Views, make: (thing: GPUTexture, view: GPUTextureViewDescriptor) => GPUTextureView) => (thing: GPUTexture, level = -1, layer = 0) => once(once(map, thing, () => new Map()), `${level} ${layer}`, () =>
+const cached = (map: Views, make: (thing: GPUTexture, view: GPUTextureViewDescriptor) => GPUTextureView) => (thing: GPUTexture, level = 0, layer = 0) => once(once(map, thing, () => new Map()), `${level} ${layer}`, () =>
   make(thing, level < 0 ? {} : { baseMipLevel: level, mipLevelCount: 1, dimension: "2d", baseArrayLayer: layer, arrayLayerCount: 1 }));
 const look = cached(looks, (thing, view) => thing.createView({ ...view, swizzle: swizzles[thing.format.replace(/\d.*/, "")] }));
 const face = cached(faces, (thing, view) => thing.createView(view));
@@ -430,8 +433,8 @@ const painting = (view: GPUTextureView) => ({ colorAttachments: [{ view, loadOp:
 
 async function convert(batch: Batch, name: keyof typeof tools, from: GPUTexture, to: GPUTexture, { level = 0, height = to.height, top = 0 }: Conversion = {}) {
   const made = await ready(tool(name, to.format)), room = await numbers(batch, Float32Array.of(to.width, height, top, 0));
-  const run = batch.encoder.beginRenderPass(painting(level ? face(to, level) : face(to)));
-  bind(run, made, [level ? look(from, level - 1) : look(from), room]);
+  const run = batch.encoder.beginRenderPass(painting(face(to, level)));
+  bind(run, made, [look(from, Math.max(0, level - 1)), room]);
   run.draw(3);
   run.end();
 }
@@ -440,21 +443,32 @@ const bound = ({ thing }: Item<GPUBuffer>, { length }: { readonly length: number
 
 function forget({ pictures }: Client, id: number) {
   const picture = pictures.get(id);
-  if (picture) give(picture.item, picture.pyramid);
+  if (picture) give(picture.item);
+  if (picture?.before) freed(picture);
   pictures.delete(id);
+}
+function freed(picture: Sheet) {
+  give(picture.before);
+  picture.before = undefined;
 }
 const flat = (picture: Kept | undefined) => picture?.item && !picture.binding ? picture : null;
 
+const mipsOf = ({ width, height }: Size) => 1 + Math.floor(Math.log2(Math.max(width, height)));
+const mipsFor = ({ mipmaps }: Batch, id: number, size: Size) => mipmaps.has(id) ? mipsOf(size) : 1;
+async function shrink(batch: Batch, thing: GPUTexture) {
+  for (let level = 1; level < thing.mipLevelCount; level++) await convert(batch, "halve", thing, thing, { level });
+}
+
 async function filtered(batch: Batch, picture: Sheet) {
-  const { item: { thing: source } } = picture, { width, height, format } = source;
-  if (!picture.pyramid) {
-    const mips = 1 + Math.floor(Math.log2(Math.max(width, height)));
-    picture.pyramid = await surface(width, height, format, { mips });
-    const { thing } = picture.pyramid;
-    batch.encoder.copyTextureToTexture({ texture: source }, { texture: thing }, [width, height]);
-    for (let i = 1; i < mips; i++) await convert(batch, "halve", thing, thing, { level: i });
+  const { item } = picture, { thing } = item, { width, height, format } = thing, mips = mipsOf(thing);
+  if (thing.mipLevelCount < mips) {
+    const whole = await surface(width, height, format, { mips });
+    batch.encoder.copyTextureToTexture({ texture: thing }, { texture: whole.thing }, [width, height]);
+    await shrink(batch, whole.thing);
+    Object.assign(picture, { item: whole, before: item });
+    batch.after.push(() => freed(picture));
   }
-  return picture.pyramid.thing;
+  return look(picture.item.thing, -1);
 }
 
 function columnUse() {
@@ -479,7 +493,7 @@ async function upload(batch: Batch, { spills, pictures }: Client, { id, width, h
     pictures.set(id, await filled(data, columnUse()));
     return;
   }
-  const direct = load.slot || !format.startsWith("rgba"), item = await surface(width, height, storage[format]);
+  const direct = load.slot || !format.startsWith("rgba"), item = await surface(width, height, storage[format], { mips: mipsFor(batch, id, { width, height }) });
   const raw = direct ? item : await surface(width, height, storage[format]);
   const line = data.byteLength / height, rows = portioned(line, height);
   for (let top = 0; top < height; top += rows) {
@@ -489,7 +503,12 @@ async function upload(batch: Batch, { spills, pictures }: Client, { id, width, h
   if (!direct) {
     await convert(batch, "join", raw.thing, item.thing);
     batch.spent.push(raw);
+    if (raw.bytes >= large) {
+      cut(batch);
+      back(batch, [raw.thing]);
+    }
   }
+  await shrink(batch, item.thing);
   pictures.set(id, { item });
 }
 
@@ -516,8 +535,9 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
       pictures.delete(past);
       taken.push(old);
     }
-    for (const { format } of job.targets) targets.push(old ?? await surface(width, height, storage[format], layers ? { layers, mips: nearestLevels } : {}));
+    for (const { id, format } of job.targets) targets.push(old ?? await surface(width, height, storage[format], layers ? { layers, mips: nearestLevels } : { mips: mipsFor(batch, id, job) }));
     await drawMeshes(toolsOf(live()), batch, client, job, targets, !!old);
+    if (!layers) for (const { thing } of targets) await shrink(batch, thing);
     return targets.map(item => ({ item }));
   }
 
@@ -525,7 +545,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
     const views = [];
     for (const id of job.inputs) {
       const from = id === null ? null : flat(pictures.get(id));
-      views.push(look(!from ? blank : mipmaps ? await filtered(batch, from) : from.item.thing));
+      views.push(!from ? look(blank) : mipmaps ? await filtered(batch, from) : look(from.item.thing));
     }
     return views;
   }
@@ -550,7 +570,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
   const { width, height } = job;
   const laid = async (computed: boolean) => {
     const lists: GPUBufferBinding[] = [];
-    for (const { format } of job.targets) targets.push(await surface(width, height, storage[format], { computed }));
+    for (const { id, format } of job.targets) targets.push(await surface(width, height, storage[format], { computed, mips: mipsFor(batch, id, job) }));
     for (const data of job.buffers) {
       const { item, binding } = await filled(data, usage.STORAGE);
       batch.spent.push(item);
@@ -565,6 +585,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
     bind(run, made, [...lists, ...targets.map(({ thing }) => face(thing)), ...(job.mipmaps || job.smooth ? [smoothly] : []), ...views]);
     run.dispatchWorkgroups(Math.ceil(width / 8), Math.ceil(height / 8));
     run.end();
+    for (const { thing } of targets) await shrink(batch, thing);
     return targets.map(item => ({ item }));
   }
   const made = await ready(pipeline(job), job.program), views = await viewsOf(), lists = await laid(false), values = await numbers(batch, job.numbers), blocks = [];
@@ -573,6 +594,7 @@ async function draw(batch: Batch, client: Client, job: Job): Promise<readonly Ke
   bind(run, made, [values, smoothly, ...views, ...blocks, ...lists]);
   run.draw(job.corners);
   run.end();
+  for (const { thing } of targets) await shrink(batch, thing);
   return targets.map(item => ({ item }));
 }
 
@@ -704,14 +726,14 @@ async function spill(batch: Batch, { pictures, spills }: Client, { id, slot }: S
   const picture = pictures.get(id);
   pictures.delete(id);
   if (!picture?.item) return () => settle(slot, -4);
-  batch.spent.push(picture.item, picture.pyramid);
+  batch.spent.push(picture.item);
   const finish = await (picture.binding ? copyList(batch, picture.item.thing, slot) : copy(batch, picture.item.thing, slot));
   return () => { spills.set(id, finish().then(() => spills.delete(id))); };
 }
 
-function begin(careful: boolean): Batch {
+function begin(careful: boolean, { mipmaps }: Order): Batch {
   taken = [];
-  return { careful, encoder: live().createCommandEncoder(), commands: [], pages: [], spent: [], shared: new Map(), after: [] };
+  return { careful, mipmaps, encoder: live().createCommandEncoder(), commands: [], pages: [], spent: [], shared: new Map(), after: [] };
 }
 
 function submit({ commands, pages }: Pick<Batch, "commands" | "pages">) {
@@ -734,8 +756,9 @@ function undo(batch: Batch, { pictures }: Client, start = 0) {
   batch.pages = batch.pages.filter(({ item }) => !items.has(item));
   for (const [key, thing] of batch.shared) if (things.has(thing)) batch.shared.delete(key);
   for (const [id, picture] of pictures) {
-    if (picture.pyramid && items.has(picture.pyramid)) picture.pyramid = undefined;
-    if (picture.item && items.has(picture.item)) pictures.delete(id);
+    if (!picture.item || !items.has(picture.item)) continue;
+    if (picture.before && !items.has(picture.before)) Object.assign(picture, { item: picture.before, before: undefined });
+    else pictures.delete(id);
   }
 }
 
@@ -763,10 +786,18 @@ async function step<T>(batch: Batch, client: Client, id: number, run: () => Prom
 }
 
 async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Order) {
-  const { pictures } = client;
-  for (const item of uploads)
-    await step(batch, client, item.id, () => upload(batch, client, item), fault => pictures.set(item.id, { fault }));
+  const { pictures } = client, later = new Map(uploads.map(item => [item.id, item]));
+  async function bring(ids: Iterable<number | null>) {
+    for (const id of ids) {
+      const item = id === null ? undefined : later.get(id);
+      if (!item) continue;
+      later.delete(item.id);
+      await step(batch, client, item.id, () => upload(batch, client, item), fault => pictures.set(item.id, { fault }));
+    }
+  }
+  await bring(uploads.flatMap(({ id, width }) => width === undefined ? id : []));
   for (const job of jobs) {
+    await bring(job.inputs);
     let fault = [...job.inputs, ...job.needs].map(id => id === null ? undefined : pictures.get(id)?.fault).find(Boolean);
     const made = fault ? null : await step(batch, client, job.targets[0].id, () => draw(batch, client, job), error => { fault = error; });
     job.targets.forEach(({ id }, i) => {
@@ -777,6 +808,7 @@ async function work(batch: Batch, client: Client, { uploads, jobs, reads }: Orde
     cut(batch);
     for (const id of job.drop) forget(client, id);
   }
+  await bring(later.keys());
   await copies(batch, client, reads, read);
 }
 
@@ -797,11 +829,11 @@ async function perform(client: Client, message: Order) {
     return;
   }
   if (message.spills.length) {
-    const batch = begin(true);
+    const batch = begin(true, message);
     await copies(batch, client, message.spills, spill);
     send(batch);
   }
-  let batch = begin(false);
+  let batch = begin(false, message);
   try {
     batch.commands.push(await checked(async () => {
       await work(batch, client, message);
@@ -809,10 +841,12 @@ async function perform(client: Client, message: Order) {
     }));
   } catch {
     undo(batch, client);
-    batch = begin(true);
+    batch = begin(true, message);
     await work(batch, client, message);
   }
-  return send(batch);
+  const reads = send(batch);
+  for (const id of message.last) forget(client, id);
+  return reads;
 }
 
 async function judge({ check: code, slot }: Trial) {
@@ -828,9 +862,8 @@ async function judge({ check: code, slot }: Trial) {
 
 function count() {
   tell(HELD, Math.round(allocated / MB));
-  const pyramids = [...clients].flatMap(({ pictures }) => [...pictures.values()]).reduce((sum, { pyramid }) => sum + (pyramid?.bytes ?? 0), 0);
   const { free, total } = room();
-  tell(ROOM, Math.max(few, allocated + free - margin - share(total) - passing - pyramids) / MB);
+  tell(ROOM, Math.max(few, allocated + free - margin - share(total) - passing) / MB);
 }
 
 async function answer(client: Client, message: Order) {

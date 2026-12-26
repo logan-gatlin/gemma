@@ -6,7 +6,7 @@ import { isAmbient, type Light, type Shader } from "./shapes.ts";
 import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { seenIn } from "./seen.ts";
 import { hazeOf } from "./sky.ts";
-import { arrange, lit, type Arranged, type Objects, type Part } from "./things.ts";
+import { arrange, lit, paintsOf, type Arranged, type Objects, type Part } from "./things.ts";
 import { depthMatrix, scaleAt, type Camera } from "./view.ts";
 import { gather, measuring } from "./wgsl.ts";
 import { geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
@@ -37,23 +37,28 @@ export function matrixOf(camera: Camera, { span: [low, high], guessed }: Pick<Ar
 
 const stored = memo((numbers: Numbers) => Float32Array.from(numbers));
 
-const lookOf = (thing: Solid | null | undefined) => thing ? placedOf(thing).material : undefined;
-function picturesOf(thing: Solid | null | undefined) {
-  const { image, normalMap, heightMap, roughness, metal, shader } = lookOf(thing) ?? {};
-  return [image, normalMap, heightMap, roughness, metal, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => typeof picture === "object");
+function paintsIn(thing: Solid | null | undefined) {
+  const material = thing && placedOf(thing).material;
+  return material ? paintsOf(material) : [];
 }
 function sourceOf(thing: Solid) {
   const geometry = geometryOf(thing);
   return isMesh(geometry) ? originOf(recipeOf(geometry)?.base ?? geometry) : geometry;
 }
 export function arrived(objects: Objects): Objects {
-  const waits = onTheirWay(objects.flatMap(picturesOf));
+  const waits = onTheirWay(objects.flatMap(paintsIn));
   if (!waits.size) return objects;
+  const known = looks.last ?? [], sources = new Map<object, Map<unknown, Solid>>();
+  for (const item of known) if (item) {
+    const source = sourceOf(item), { placement } = placedOf(item), own = sources.get(source) ?? new Map<unknown, Solid>();
+    if (!own.has(placement)) own.set(placement, item);
+    sources.set(source, own);
+  }
   return objects.map((thing, i) => {
-    if (!thing || !picturesOf(thing).some(picture => waits.has(picture))) return thing;
-    const { placement } = placedOf(thing), known = looks.last ?? [], own = known.filter(item => !!item).filter(item => sourceOf(item) === sourceOf(thing));
-    const last = own.find(item => placedOf(item).placement === placement) ?? own.find(item => item === known[i]) ?? own[0];
-    return last && picturesOf(last).every(isThere) ? { ...placedOf(thing), material: lookOf(last) } : null;
+    if (!thing || !paintsIn(thing).some(picture => waits.has(picture))) return thing;
+    const source = sourceOf(thing), own = sources.get(source), same = known[i];
+    const last = own?.get(placedOf(thing).placement) ?? (same && sourceOf(same) === source ? same : own?.values().next().value);
+    return last && paintsIn(last).every(isThere) ? { ...placedOf(thing), material: placedOf(last).material } : null;
   });
 }
 

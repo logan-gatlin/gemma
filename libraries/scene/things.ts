@@ -1,4 +1,4 @@
-import { clamp, light, transforms, vectors, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { clamp, light, memo, transforms, vectors, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { longestOf, simplified, type Level } from "./coarse.ts";
 import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
 import { dotsOf } from "./dots.ts";
@@ -58,6 +58,10 @@ function bodyOf(geometry: Geometry, last: Geometry | null): Body & { closed?(): 
 const pictureIn = (value: number | Picture | undefined) => typeof value === "object" ? value : undefined;
 const bumpsOf = ({ normalMap, heightMap, roughness, metal, repeat }: Partial<Material> = {}) => ({
   fine: fineOf(normalMap, pictureIn(roughness)), relief: (repeat ? tiledReliefOf : reliefOf)(heightMap, pictureIn(metal)),
+});
+export const paintsOf = memo((material: Material) => {
+  const { fine, relief } = bumpsOf(material), { image, shader } = material;
+  return [image, fine, relief, ...shader?.images.map(({ picture }) => picture) ?? []].filter(picture => !!picture);
 });
 function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geometry | null, material: Material | undefined, usual: Shader, called: (index: number) => string, index: number) {
   let known = groups.get(geometry);

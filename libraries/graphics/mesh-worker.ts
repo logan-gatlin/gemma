@@ -163,7 +163,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     const views = [];
     for (const place of places) {
       const id = place === null ? null : inputs[place], from = id === null ? null : flat(pictures.get(id));
-      views.push(look(!from ? blank : sharp ? from.item.thing : await filtered(batch, from)));
+      views.push(!from ? look(blank) : sharp ? look(from.item.thing) : await filtered(batch, from));
     }
     return views;
   }

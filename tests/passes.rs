@@ -282,6 +282,26 @@ const HEAP: &str = "
         },
     };";
 
+const LARGE: &str = "
+    import { budget, compute } from 'ROOT/libraries/graphics/pass.ts';
+    const photo = () => createTexture({ width: 2048, height: 2048 }, new Uint8Array(16 << 20).fill(255)), [drawn, merged] = [photo(), photo()];
+    const code = value => `@group(0) @binding(0) var seen: texture_storage_2d<r32float, write>;
+        ${value}
+        @compute @workgroup_size(8, 8) fn main() { textureStore(seen, vec2u(0), seenAt()); }`;
+    const small = code(`@group(0) @binding(1) var smoothly: sampler;
+        @group(0) @binding(2) var photo: texture_2d<f32>;
+        fn seenAt() -> vec4f { return textureSampleLevel(photo, smoothly, vec2f(0.5), 5.0); }`);
+    const plain = code(`@group(0) @binding(1) var photo: texture_2d<f32>;
+        fn seenAt() -> vec4f { return textureLoad(photo, vec2u(9), 0) / f32(textureNumLevels(photo)); }`);
+    const seen = (image, code, more) => readBuffer(compute({ width: 8, height: 8, images: [image], targets: { seen: 'r32f' }, code, ...more }).seen, 'r32f')[0];
+    export default {
+        outputs: { seen: array(number()), taken: number() },
+        execute() {
+            const first = seen(drawn, small, { mipmaps: true }), { taken } = budget;
+            return { taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] };
+        },
+    };";
+
 async fn library(kinds: &[&str]) -> Option<Engine> {
     if !graphics() {
         return None;
@@ -813,6 +833,19 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
         let all = (waiting.as_array().unwrap()).ends_with(&[2, 1, 0].map(Value::from));
         if all { Ok(()) } else { Err(waiting) }
     });
+}
+
+#[tokio::test]
+async fn a_large_picture_is_on_the_card_once_and_comes_back_when_it_is_needed_again() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let large = LARGE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("large", large).await.unwrap();
+    let nodes = graph(json!([{"id": "large", "kind": "large"}]), &[]);
+    let made = engine.compile(&nodes).unwrap().run().unwrap();
+    assert_eq!(made["large"]["seen"], json!([1, 1, 1, 1, 1, 1, 1]));
+    assert!(made["large"]["taken"].as_f64().unwrap() < 40.);
 }
 
 #[tokio::test]
