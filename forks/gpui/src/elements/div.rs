@@ -2679,6 +2679,10 @@ impl Interactivity {
                                                 global_id, hitbox, &style, window, cx,
                                             );
 
+                                            if self.hover_style.is_some() {
+                                                window.next_frame.hover_styles.push(hitbox.id);
+                                            }
+
                                             if let Some(drag) = cx.active_drag.as_ref() {
                                                 if let Some(mouse_cursor) = drag.cursor_style {
                                                     window.set_window_cursor_style(mouse_cursor);

@@ -1071,6 +1071,7 @@ pub(crate) struct Frame {
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
     pub(crate) tooltip_requests: Vec<Option<TooltipRequest>>,
     pub(crate) cursor_styles: Vec<CursorStyleRequest>,
+    pub(crate) hover_styles: Vec<HitboxId>,
     pub(crate) painted_images: Vec<RenderImageParams>,
     #[cfg(any(test, feature = "test-support"))]
     pub(crate) debug_bounds: FxHashMap<String, Bounds<Pixels>>,
@@ -1101,6 +1102,7 @@ pub(crate) struct PaintIndex {
     mouse_listeners_index: usize,
     input_handlers_index: usize,
     cursor_styles_index: usize,
+    hover_styles_index: usize,
     accessed_element_states_index: usize,
     tab_handle_index: usize,
     line_layout_index: LineLayoutIndex,
@@ -1129,6 +1131,7 @@ impl Frame {
             input_handlers: Vec::new(),
             tooltip_requests: Vec::new(),
             cursor_styles: Vec::new(),
+            hover_styles: Vec::new(),
             painted_images: Vec::new(),
 
             #[cfg(any(test, feature = "test-support"))]
@@ -1154,6 +1157,7 @@ impl Frame {
         self.input_handlers.clear();
         self.tooltip_requests.clear();
         self.cursor_styles.clear();
+        self.hover_styles.clear();
         self.painted_images.clear();
         self.hitboxes.clear();
         self.window_control_hitboxes.clear();
@@ -4966,6 +4970,7 @@ impl Window {
             mouse_listeners_index: self.next_frame.mouse_listeners.len(),
             input_handlers_index: self.next_frame.input_handlers.len(),
             cursor_styles_index: self.next_frame.cursor_styles.len(),
+            hover_styles_index: self.next_frame.hover_styles.len(),
             accessed_element_states_index: self.next_frame.accessed_element_states.len(),
             tab_handle_index: self.next_frame.tab_stops.paint_index(),
             line_layout_index: self.text_system.layout_index(),
@@ -4987,6 +4992,10 @@ impl Window {
                 [range.start.cursor_styles_index..range.end.cursor_styles_index]
                 .iter()
                 .cloned(),
+        );
+        self.next_frame.hover_styles.extend_from_slice(
+            &self.rendered_frame.hover_styles
+                [range.start.hover_styles_index..range.end.hover_styles_index],
         );
         self.next_frame.input_handlers.extend(
             self.rendered_frame.input_handlers
@@ -5061,6 +5070,17 @@ impl Window {
             hitbox_id: None,
             style,
         })
+    }
+
+    /// Whether something in the last frame shows its hover style.
+    pub fn shows_hover_style(&self) -> bool {
+        let styles = &self.rendered_frame.hover_styles;
+        styles.iter().any(|id| id.is_hovered(self))
+    }
+
+    /// The cursor that the last frame asks for at the place of the mouse.
+    pub fn cursor_style(&self) -> Option<CursorStyle> {
+        self.rendered_frame.cursor_style(self)
     }
 
     /// Sets a tooltip to be rendered for the upcoming frame. This method should only be called

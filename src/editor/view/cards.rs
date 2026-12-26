@@ -433,6 +433,9 @@ pub(in crate::editor) struct Canvas {
     due: bool,
     asking: bool,
     drawn: Option<Instant>,
+    travel: Travel,
+    cursor: Option<CursorStyle>,
+    rest: Option<Task<()>>,
     clock: Clock,
     label: Option<Task<()>>,
     digits: Option<Task<()>>,
@@ -475,6 +478,9 @@ impl Canvas {
             due: true,
             asking: false,
             drawn: None,
+            travel: Travel::default(),
+            cursor: None,
+            rest: None,
             clock: Clock::default(),
             label: None,
             digits: None,
@@ -540,6 +546,25 @@ impl Canvas {
         self.late.extend(self.owed.drain());
         self.late.extend(self.stale.drain().map(|(id, _)| id));
         self.touched.clear();
+    }
+}
+
+#[derive(Default)]
+struct Travel {
+    camera: Option<Camera>,
+    moved: Option<Instant>,
+}
+
+impl Travel {
+    const REST: Duration = Duration::from_millis(100);
+
+    fn rests_in(&mut self, camera: Camera, held: bool, now: Instant) -> Option<Duration> {
+        let last = self.camera.replace(camera);
+        if held || last.is_some_and(|last| last != camera) {
+            self.moved = Some(now);
+        }
+        self.moved = self.moved.filter(|&moved| now < moved + Self::REST);
+        self.moved.map(|moved| moved + Self::REST - now)
     }
 }
 
@@ -820,6 +845,11 @@ impl Editor {
         let scale = self.camera.scale();
         let now = Instant::now();
         let turns = self.turns(&old, now);
+        let held = matches!(self.drag, Some(Drag::Pan { still: false, .. }));
+        let rests = self.canvas.travel.rests_in(self.camera, held, now);
+        if rests.is_none() {
+            self.canvas.cursor = None;
+        }
         let mut stale = std::mem::take(&mut self.canvas.stale);
         let [mut resting, mut floating] = [Layer::default(), Layer::default()];
         let mut plugs = vec![];
@@ -838,18 +868,21 @@ impl Editor {
                 self.blames(id),
                 self.hauls_to(id),
             ];
-            let live = !self.canvas.opening && (self.touches(card) || self.in_use(id));
             let stand = Stand {
                 room: self.layouts[id].bounds.size,
                 scale,
                 legend: layout::PRINT.opacity(scale),
             };
-            if live {
-                touched.push(id.clone());
-            }
             let new = !old.contains_key(id);
             let shown = old.remove(id).or_else(|| self.canvas.away.take(id));
             let mut shown = shown.unwrap_or_default();
+            let used = !self.canvas.opening && self.in_use(id);
+            let near = !self.canvas.opening && self.touches(card);
+            if used || near {
+                touched.push(id.clone());
+            }
+            let hovered = shown.live.is_some() && window.shows_hover_style();
+            let live = used || near && (rests.is_none() || hovered || self.canvas.resent);
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
             let owed = self.canvas.owed.contains(id);
@@ -900,7 +933,9 @@ impl Editor {
                 let card = spot.child(slot.show(same, true)).into_any_element();
                 layer.cards.push(card);
             } else {
-                shown.live = None;
+                if shown.live.take().is_some() && near {
+                    self.canvas.cursor = window.cursor_style();
+                }
                 let bare = !afloat && tied.contains(id);
                 let spot = |id: &String| Spot {
                     id: id.clone(),
@@ -919,6 +954,10 @@ impl Editor {
         away.put(left, |id| owed.contains(id) || stale.contains_key(id));
         self.canvas.owed.clear();
         self.canvas.all = false;
+        let printed = touched
+            .iter()
+            .any(|id| self.canvas.cards[id].live.is_none());
+        self.canvas.rest = Self::redraw_after(rests.filter(|_| printed && !held), cx);
         self.canvas.touched = touched;
         let waits = !self.canvas.stale.is_empty();
         self.canvas.drawn = waits.then_some(now);
@@ -1048,6 +1087,7 @@ impl Editor {
 
     fn printed(&self, spots: Vec<Spot>, sheets: Sheets, cx: &mut Context<Self>) -> AnyElement {
         let (editor, covered) = (cx.weak_entity(), cx.weak_entity());
+        let cursor = self.canvas.cursor;
         let prints = canvas(
             move |bounds, window, cx| set(&editor, spots, sheets, bounds.origin, window, cx),
             move |_, (drawn, covers), window, cx| {
@@ -1061,6 +1101,11 @@ impl Editor {
                         Drawn::Element(mut element) => {
                             window.with_free_size(|window| element.paint(window, cx));
                         }
+                    }
+                }
+                if let Some(cursor) = cursor {
+                    for cover in &covers {
+                        window.set_cursor_style(cursor, cover);
                     }
                 }
                 Self::cover(covered, covers, window);
@@ -1094,8 +1139,8 @@ impl Editor {
             let press = gpui::PlatformInput::MouseDown(e.clone());
             let editor = editor.clone();
             window.defer(cx, move |window, cx| {
-                window.draw(cx).clear(cx);
                 let _ = editor.update(cx, |this, _| this.canvas.resent = true);
+                window.draw(cx).clear(cx);
                 window.dispatch_event(press, cx);
                 let _ = editor.update(cx, |this, _| this.canvas.resent = false);
             });
@@ -1228,6 +1273,32 @@ mod tests {
         assert!(!face.contains(&camera.unproject(press)));
         assert!(seat(camera, face, 1.).contains(&press));
         assert!(covers(camera, &card, press, 1.));
+    }
+
+    #[test]
+    fn the_view_rests_a_while_after_it_moved_or_was_held() {
+        let start = Instant::now();
+        let mut travel = Travel::default();
+        let mut rests = |pan, held, ms| {
+            let camera = Camera {
+                pan: pos(pan, 0.),
+                log_zoom: 0.,
+            };
+            let rests = travel.rests_in(camera, held, start + Duration::from_millis(ms));
+            rests.map(|rest| rest.as_millis())
+        };
+        let steps = [
+            (5., false, 0, None),
+            (6., false, 10, Some(100)),
+            (6., false, 70, Some(40)),
+            (6., false, 110, None),
+            (6., true, 500, Some(100)),
+            (6., false, 550, Some(50)),
+            (6., false, 600, None),
+        ];
+        for (pan, held, ms, expected) in steps {
+            assert_eq!(rests(pan, held, ms), expected, "after {ms} ms");
+        }
     }
 
     #[test]
