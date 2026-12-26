@@ -121,10 +121,11 @@ class Scene {
   }
 
   async frame(now) {
-    const { world } = this, passed = this.last === null ? 0 : (now - this.last) / 1000, start = wall();
-    this.last = this.near === SEEN ? now : null;
-    this.touched = false;
-    if (!this.still) {
+    const { world } = this, start = wall(), behind = world.hanging, passed = this.last === null ? 0 : (now - this.last) / 1000;
+    if (!this.still && !(behind && this.ahead)) {
+      this.last = this.near === SEEN ? now : null;
+      this.touched = false;
+      this.ahead = behind;
       this.time = this.went(passed);
       const went = await world.advance(this.time, this.shown ? patience : undefined);
       if (this.closed) return;

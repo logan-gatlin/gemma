@@ -135,11 +135,14 @@ export default (api) => {
     if (each(steps, visit)) each(steps.filter(({ id, timeout }) => timeout && timeout !== samples.get(id)?.timeout), visit);
   }
 
-  function runTick(steps, state, clock, strict, force) {
-    const { samples, delays, edited, observed: previews = state.previews } = state;
+  const isHeld = ({ id, storage, spread }, samples) => !!samples.get(id)?.passing?.trouble && !(storage && spread.length);
+
+  function runTick(steps, state, clock, strict, force, hold) {
+    const { samples, delays, edited, observed: previews = state.previews, held } = state;
     begin(clock);
-    delays.deliver(clock.tick, samples);
-    run(steps, samples, step => {
+    if (!held) delays.deliver(clock.tick, samples);
+    state.held = undefined;
+    const visit = step => {
       const old = samples.get(step.id);
       const always = !waits(old) && ((step.def.everyTick && !old?.rest) || (force && !step.def.background));
       if (!always && !changed(step, samples, clock.tick, old)) return;
@@ -151,6 +154,11 @@ export default (api) => {
       const sample = evaluate(step, read(step, samples), old, clock, strict, { edited, ticking: true, force, full: delays.full });
       sample.waits?.forEach((lanes, due) => delays.store(step.id, due, lanes));
       samples.set(step.id, sample);
+    };
+    run(steps, samples, step => {
+      if (state.held || step.index < held?.index) return;
+      visit(step);
+      if (hold && isHeld(step, samples)) state.held = step;
     });
   }
 
@@ -247,11 +255,12 @@ export default (api) => {
       return groups.reverse();
     }
 
-    observe(state, strict, groups) {
+    observe(state, strict, groups, hold) {
       const samples = new Map(state.samples);
       const clock = clockAt(Math.max(0, state.tick), this.hz, this.began);
       begin(clock);
       const { edited } = state;
+      let held = false;
       run(groups.flat(), samples, step => {
         const committed = samples.get(step.id);
         const bypass = step.delaySource && committed?.previous?.state?.ticks === 0 && !step.def.everyTick && !step.def.remembers
@@ -266,14 +275,16 @@ export default (api) => {
         }
         const before = state.before?.get(step.id), taken = committed?.came && !committed.raw && before?.came === committed.came;
         const old = (state.observed ?? state.previews)?.get(step.id) ?? (taken ? before : committed ?? before);
-        if (changed(step, samples, clock.tick, old)) {
+        if (!held && changed(step, samples, clock.tick, old)) {
           samples.set(step.id, evaluate(step, read(step, samples), old, clock, strict, { edited }));
         } else if (old !== committed) {
           samples.set(step.id, old);
         }
+        held ||= !!hold && isHeld(step, samples);
       });
       state.observed = samples;
       state.previews = state.before = undefined;
+      return held;
     }
 
     continuous(groups, samples) {
@@ -293,7 +304,7 @@ export default (api) => {
     }
 
     advance(seconds, { requested, strict = false, limit = Infinity, skip = false, leap = false,
-      observe = false, awake: shown = false, incoming, committed } = {}) {
+      observe = false, hold = false, awake: shown = false, incoming, committed } = {}) {
       const { hz } = this;
       const nextTick = this.state.tick + 1;
       if (seconds == null && !Number.isSafeInteger(nextTick)) throw RangeError("Simulation time range exceeded");
@@ -318,10 +329,11 @@ export default (api) => {
         state[seen] = new Map(state[seen]);
         for (const id of late) state[seen].delete(id);
       }
-      while (state.tick < target && steps < limit) {
-        const clock = clockAt(++state.tick, hz, this.began, ticks);
-        incoming?.(state.samples);
-        runTick(order, state, clock, strict, strict && seconds == null);
+      while ((state.held || state.tick < target) && steps < limit) {
+        const clock = clockAt(state.held ? state.tick : ++state.tick, hz, this.began, ticks);
+        if (!state.held) incoming?.(state.samples);
+        runTick(order, state, clock, strict, strict && seconds == null, hold);
+        if (state.held) break;
         state.edited = false;
         tidy(this, state);
         steps++;
@@ -331,12 +343,13 @@ export default (api) => {
         state.before = observe ? state.observed ?? state.previews ?? state.before : undefined;
         state.observed = state.previews = undefined;
       }
-      if ((observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)
-        this.observe(state, strict, groups);
+      let { held } = state;
+      if (!held && (observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)
+        held = this.observe(state, strict, groups, hold);
       const active = shown || state.delays.size || state.tick < 0 || (state.edited && this.history.length) ||
         this.continuous(groups, state.observed ?? state.samples);
       return { state, groups, progress: {
-        reached: state.tick === target, tick: state.tick < 0 ? null : state.tick,
+        reached: state.tick === target && !held, held: !!held, tick: state.tick < 0 ? null : state.tick,
         time: Math.max(0, state.tick) / hz, next: active ? (state.tick + 1) / hz : null,
         steps, queued: state.delays.size,
       } };

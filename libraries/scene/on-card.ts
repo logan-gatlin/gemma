@@ -118,34 +118,30 @@ export function linksOnCard([from, to, opacity]: Ends, points: number, count: nu
 const using = (tables: Names, columns: Names, body: string, also = "") => `${settings(["count", "points", "fading", "corners"])}
 ${bindings(["starts", "ends", "fades", ...tables], columns)}
 ${also}
-var<workgroup> marks: array<atomic<u32>, ${group / 32}>;
-var<workgroup> before: atomic<u32>;
 fn used(i: u32) -> bool {
   if (i >= u32(settings.count)) { return false; }
   let link = vec2f(starts[i], ends[i]);
   let there = all(link >= vec2f(0)) && all(link < vec2f(settings.points)) && all(link == floor(link));
   return there && link.x != link.y && (settings.fading == 0 || fades[i] > 0);
 }
-fn marked(end: u32) -> u32 {
+@compute @workgroup_size(1)
+fn main(@builtin(global_invocation_id) id: vec3u) {
+  let first = id.x * ${group}u;
   var sum = 0u;
-  for (var k = 0u; k < ${group / 32}u; k++) { sum += countOneBits(atomicLoad(&marks[k]) & select((1u << (end - min(end, 32u * k))) - 1u, ${2 ** 32 - 1}u, end >= 32u * (k + 1u))); }
-  return sum;
-}
-@compute @workgroup_size(${group})
-fn main(@builtin(global_invocation_id) id: vec3u, @builtin(local_invocation_index) own: u32, @builtin(workgroup_id) at: vec3u) {
-  let here = used(id.x);
-  if (here) { atomicOr(&marks[own / 32u], 1u << (own % 32u)); }
 ${body}
 }`;
-const tally = using([], ["sums"], `  workgroupBarrier();
-  if (own == 0u) { sums[at.x] = f32(marked(${group}u)); }`);
-const listing = using(["sums"], ["rows"], `  for (var k = own; k < at.x; k += ${group}u) { atomicAdd(&before, u32(sums[k])); }
-  workgroupBarrier();
-  let start = atomicLoad(&before);
-  if (here) { rows[start + marked(own)] = f32(id.x); }
-  if (own == 0u && at.x == arrayLength(&sums) - 1u) {
+const tally = using([], ["sums"], `  for (var k = 0u; k < ${group}u; k++) { sum += u32(used(first + k)); }
+  sums[id.x] = f32(sum);`);
+const listing = using(["sums"], ["rows"], `  for (var k = 0u; k < id.x; k++) { sum += u32(sums[k]); }
+  for (var k = 0u; k < ${group}u; k++) {
+    if (used(first + k)) {
+      rows[sum] = f32(first + k);
+      sum++;
+    }
+  }
+  if (id.x + 1u == arrayLength(&sums)) {
     args[0] = u32(settings.corners);
-    args[1] = start + marked(${group}u);
+    args[1] = sum;
   }`, "@group(0) @binding(6) var<storage, read_write> args: array<u32>;");
 export function usedOnCard([from, to, opacity]: Ends, points: number) {
   const count = from.length, given = [points, Number(!!opacity), 6], tables = [from, to, opacity];

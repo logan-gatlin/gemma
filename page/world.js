@@ -1,9 +1,9 @@
 import { engine, names, shared as base, words } from "gemma:parts";
-import { AsyncLocalStorage, Atoms, Buffer, Bun, channel, makeProcess, realmOf, scopeOf, settled, sources } from "./shims.js";
+import { AsyncLocalStorage, Atoms, Buffer, Bun, channel, makeProcess, realmOf, scopeOf, settled, sources, stirred } from "./shims.js";
 import { stand } from "./stand.js";
 import { weaver } from "./weaver.js";
 
-const VALUE = "Page value ", FACTS = ["Page area", "Pointer", "Preferences", "Scroll"];
+const VALUE = "Page value ", FACTS = ["Page area", "Pointer", "Preferences", "Scroll"], longest = 1500, wall = performance.now.bind(performance);
 const denied = {
   openFilm: "A web page can't play films yet", openLive: "A web page can't show cameras and screens yet",
   openSound: "A web page can't hear sounds yet", listen: "A web page can't hear sounds yet",
@@ -17,7 +17,7 @@ export function worlds(shared, decode, webgpu) {
     const [all, home] = /^\/at\/(\d+)\//.exec(path) ?? [];
     return all ? homes.get(Number(home))?.(path.slice(all.length), whole) : shared(path);
   };
-  const realm = globalThis, wall = performance.now.bind(performance), builtin = sources({ asset, webgpu }), process = makeProcess(builtin), far = new Map();
+  const realm = globalThis, builtin = sources({ asset, webgpu }), process = makeProcess(builtin), far = new Map();
   const given = (outer, self, require = builtin) => [outer, self, Memory, Bun, process, Buffer, Atoms, require];
   const { clock, telling } = base(...given(realm, realm)), clocks = clock(AsyncLocalStorage), told = telling({ budget: () => 2000, here: () => "/gemma/" });
 
@@ -71,7 +71,7 @@ export function worlds(shared, decode, webgpu) {
       return file.startsWith("/") ? file : `/at/${home}/${file}`;
     } };
     homes.set(home, own.asset);
-    const { ask, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, null, kind]), own), hung = { handle: null, ticket: null, lit: false }, now = new Map();
+    const { ask, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, null, kind]), own), hung = { handle: null, ticket: null, waits: false, lit: false }, now = new Map();
     let ready = false;
     const offer = controls => {
       const news = controls.flatMap(control => now.has(control) ? [[control, now.get(control), null]] : FACTS.includes(control) || control.startsWith(VALUE) ? [] : [[control, null, refusal(control)]]);
@@ -104,14 +104,15 @@ export function worlds(shared, decode, webgpu) {
         if (ready) offer([control]);
       },
       async advance(time, patience) {
-        const until = wall() + (patience ?? Infinity);
+        const start = wall();
         for (;;) {
           await settled(patience && 250);
           if (!ready) await this.listen();
-          const went = JSON.parse(ask(["advance", time, { limit: 1, observe: true }]));
+          const went = JSON.parse(ask(["advance", time, { limit: 1, observe: true, hold: wall() - start < longest }]));
           if (went.watched) hear(went.watched);
           for (const said of went.driven) drive(said);
-          if (went.reached || wall() >= until) return went;
+          if (went.held) await stirred(16);
+          else if (went.reached || wall() - start >= (patience ?? Infinity)) return went;
         }
       },
       restart() {
@@ -119,16 +120,19 @@ export function worlds(shared, decode, webgpu) {
         ask(["reset"]);
       },
       hang(onto) {
-        const done = hung.ticket ? hung.ticket() : true;
-        if (done === undefined) return false;
-        if (hung.ticket) hung.lit = done;
-        if (!done) hung.handle = null;
-        hung.ticket = null;
+        if (this.hanging && hung.ticket) return false;
         const { handle, ticket } = ask(["hang", ...shown, onto, hung.handle]);
+        hung.waits = !!handle;
         if (ticket) Object.assign(hung, { handle, ticket });
         return !handle;
       },
-      dim() { Object.assign(hung, { handle: null, ticket: null, lit: false }); },
+      get hanging() {
+        const done = hung.ticket?.();
+        if (done === undefined) return hung.waits;
+        Object.assign(hung, { ticket: null, waits: false, lit: done, handle: done ? hung.handle : null });
+        return false;
+      },
+      dim() { Object.assign(hung, { handle: null, ticket: null, waits: false, lit: false }); },
       rest() { ask(["rest"]); },
       get lit() { return hung.lit; },
       get held() { return ask(["held"]); },

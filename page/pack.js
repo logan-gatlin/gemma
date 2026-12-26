@@ -127,7 +127,7 @@ import { worlds } from ${quoted(join(here, "world.js"))};
 ${needed()}
 export const rehearse = async (asset, weave, decode, scene, recorded) => {
   async function play(webgpu, onto) {
-    const world = worlds(() => null, decode, webgpu)(structuredClone(scene), { asset, recorded, parts: { nodes, helpers, weave } });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, webgpu)(structuredClone(scene), { asset, recorded, parts: { nodes, helpers, weave } });
     for (let tick = 0; tick < 12; tick++) {
       await world.advance((tick + 0.5) / world.hz, onto && 1);
       if (onto) world.hang(onto);

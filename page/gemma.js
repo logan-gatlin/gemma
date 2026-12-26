@@ -63,7 +63,7 @@ function moved() {
 addEventListener("scroll", moved, { capture: true, passive: true });
 addEventListener("resize", moved);
 for (const wish of [night, calm]) wish.addEventListener("change", moved);
-new MutationObserver(moved).observe(document.documentElement, { attributes: true });
+const styled = new MutationObserver(moved), laid = new ResizeObserver(moved);
 
 const holds = ({ left, right, top, bottom }, { x, y }) => x >= left && x <= right && y >= top && y <= bottom;
 function point(event) {
@@ -98,6 +98,8 @@ class GemmaScene extends HTMLElement {
   }
 
   connectedCallback() {
+    for (const part of [document.documentElement, document.body]) styled.observe(part, { attributes: true });
+    laid.observe(document.body);
     this.#still.src = this.getAttribute("src").replace(/\.json$/, ".svg");
     if (!navigator.gpu) {
       if (!this.failed) setTimeout(() => this.#fail(none));

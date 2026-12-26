@@ -33,58 +33,54 @@ fn before(row: u32, age: f32) -> vec3f {
   let low = min(u32(at), last);
   return mix(placed(row, low), placed(row, min(low + 1u, last)), fract(at));
 }
-${each(`  let known = rows[2u * i] >= 0;
-  let row = u32(max(0.0, rows[2u * i]));
-  let lives = i < u32(settings.live);
-  var head = vec3f();
-  if (lives) { head = ${threeOf("position", "3u * i")}; } else { head = placed(row, 0u); }
-  for (var k = 0u; k < u32(settings.each); k++) {
-    let age = ageOf(k);
-    var place = head;
-    if (known && age > 0) {
-      if (age < settings.ticks) { place = mix(head, placed(row, 0u), age / settings.ticks); } else { place = before(row, age - settings.ticks); }
-    }
-    let at = 3u * (i * u32(settings.each) + k);
-    for (var n = 0u; n < 3u; n++) { next[at + n] = place[n]; }
+${each(`  let own = i / u32(settings.each);
+  let k = i % u32(settings.each);
+  let known = rows[2u * own] >= 0;
+  let row = u32(max(0.0, rows[2u * own]));
+  let lives = own < u32(settings.live);
+  let age = ageOf(k);
+  var place = vec3f();
+  if (lives) { place = ${threeOf("position", "3u * own")}; } else { place = placed(row, 0u); }
+  if (known && age > 0) {
+    if (age < settings.ticks) { place = mix(place, placed(row, 0u), age / settings.ticks); } else { place = before(row, age - settings.ticks); }
   }
+  for (var n = 0u; n < 3u; n++) { next[3u * i + n] = place[n]; }
+  if (k > 0u) { return; }
   for (var n = 0u; n < ${wide}u; n++) {
     var look = 1.0;
     if (!lives) { look = looks[${wide}u * row + n]; }
-    else if (n == 0u) { if (settings.sized > 0) { look = sizes[i]; } }
-    else if (settings.painted > 0) { look = paints[4u * i + n - 1u]; }
-    nextLooks[${wide}u * i + n] = look;
+    else if (n == 0u) { if (settings.sized > 0) { look = sizes[own]; } }
+    else if (settings.painted > 0) { look = paints[4u * own + n - 1u]; }
+    nextLooks[${wide}u * own + n] = look;
   }`)}`;
 
 const drawing = `${settings(["count", "each", "step", "phase", "span", "a", "b", "c"])}
 ${bindings(["past", "looks", "rows"], ["position", "scale", "color", "opacity"])}
 ${aging}
 fn placed(at: u32) -> vec3f { return ${threeOf("past", "3u * at")}; }
-${each(`  let first = i * u32(settings.each);
+${each(`  let own = i / u32(settings.each);
+  let k = i % u32(settings.each);
+  let first = own * u32(settings.each);
   let end = 1u + u32(ceil(max(0.0, settings.span - settings.phase) / settings.step));
   let tip = mix(placed(first + end - 1u), placed(first + end), (settings.span - ageOf(end - 1u)) / (ageOf(end) - ageOf(end - 1u)));
-  for (var k = 0u; k < u32(settings.each); k++) {
-    let at = first + k;
-    let place = select(placed(at), tip, k >= end);
-    for (var n = 0u; n < 3u; n++) {
-      position[3u * at + n] = place[n];
-      color[4u * at + n] = looks[${wide}u * i + 1u + n];
-    }
-    color[4u * at + 3u] = 1.0;
-    opacity[at] = looks[${wide}u * i + 4u];
-    scale[at] = looks[${wide}u * i] * saturate(1 - max(ageOf(k), rows[2u * i + 1u]) / settings.span);
-  }`)}`;
+  let place = select(placed(i), tip, k >= end);
+  for (var n = 0u; n < 3u; n++) {
+    position[3u * i + n] = place[n];
+    color[4u * i + n] = looks[${wide}u * own + 1u + n];
+  }
+  color[4u * i + 3u] = 1.0;
+  opacity[i] = looks[${wide}u * own + 4u];
+  scale[i] = looks[${wide}u * own] * saturate(1 - max(ageOf(k), rows[2u * own + 1u]) / settings.span);`)}`;
 
 const linking = `${settings(["count", "each", "a", "b"])}
 ${bindings([], ["one", "two"])}
-${each(`  for (var k = 0u; k + 1u < u32(settings.each); k++) {
-    let at = i * (u32(settings.each) - 1u) + k;
-    one[at] = f32(i * u32(settings.each) + k);
-    two[at] = f32(i * u32(settings.each) + k + 1u);
-  }`)}`;
+${each(`  let start = i + i / (u32(settings.each) - 1u);
+  one[i] = f32(start);
+  two[i] = f32(start + 1u);`)}`;
 function linksFor(old: Linked | null, count: number, each: number): Linked {
   const room = 2 ** ceil(log2(count)), length = room * (each - 1);
   if (old?.length === length && old.each === each) return old;
-  const { one, two } = computeColumns({ code: linking, groups: ceil(room / group), numbers: Float32Array.of(room, each, 0, 0), tables: [], columns: { one: length, two: length } });
+  const { one, two } = computeColumns({ code: linking, groups: ceil(length / group), numbers: Float32Array.of(length, each, 0, 0), tables: [], columns: { one: length, two: length } });
   return { each, length, links: createPoints({ from: number(), to: number() }, { from: one, to: two }, length) };
 }
 
@@ -120,15 +116,15 @@ export function trailed(elements: Places, state: Tail, { span, width, ticks }: {
   atMost(live, most, "points");
   const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
   if (!count) return { state: { ...bare, tick }, lines: { points: dressed(), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
-  const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, groups = ceil(count / group);
+  const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, length = each * count, groups = ceil(length / group);
   const kept = computeColumns({
-    code: keeping, groups, numbers: Float32Array.of(count, live, each, step, phase, state.each ?? 1, 1 / (state.step ?? 1), state.phase ?? 1, ticks, table.sizes ? 1 : 0, table.paints ? 1 : 0, 0),
+    code: keeping, groups, numbers: Float32Array.of(length, live, each, step, phase, state.each ?? 1, 1 / (state.step ?? 1), state.phase ?? 1, ticks, table.sizes ? 1 : 0, table.paints ? 1 : 0, 0),
     tables: [past ? columnOf(past, "past") as Column : none, looks ? columnOf(looks, "looks") as Column : none, rows, live ? table.position : none, table.sizes ?? none, table.paints ?? none],
-    columns: { next: 3 * each * count, nextLooks: wide * count },
+    columns: { next: 3 * length, nextLooks: wide * count },
   });
   const drawn = computeColumns({
-    code: drawing, groups, numbers: Float32Array.of(count, each, step, phase, span, 0, 0, 0), tables: [kept.next, kept.nextLooks, rows],
-    columns: { position: 3 * each * count, scale: each * count, color: 4 * each * count, opacity: each * count },
+    code: drawing, groups, numbers: Float32Array.of(length, each, step, phase, span, 0, 0, 0), tables: [kept.next, kept.nextLooks, rows],
+    columns: { position: 3 * length, scale: length, color: 4 * length, opacity: length },
   });
   const faint = table.faint || !!state.faint && count > live, widest = max(live ? table.widest : 0, count > live ? state.widest ?? 0 : 0);
   told(drawn.scale, { least: 0, widest });
@@ -137,8 +133,8 @@ export function trailed(elements: Places, state: Tail, { span, width, ticks }: {
   return {
     state: {
       tick, live, each, step, phase, faint, widest, links, box, rows: names,
-      past: createPoints({ past: vector(3) }, { past: kept.next }, each * count), looks: createPoints({ looks: vector(wide) }, { looks: kept.nextLooks }, count),
+      past: createPoints({ past: vector(3) }, { past: kept.next }, length), looks: createPoints({ looks: vector(wide) }, { looks: kept.nextLooks }, count),
     },
-    lines: { points: dressed(drawn, each * count, { box: around(box?.map(({ box }) => box) ?? []) ?? undefined }), links: links.links, width },
+    lines: { points: dressed(drawn, length, { box: around(box?.map(({ box }) => box) ?? []) ?? undefined }), links: links.links, width },
   };
 }

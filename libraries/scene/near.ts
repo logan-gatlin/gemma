@@ -8,7 +8,9 @@ const { ceil, max } = Math, block = 512, digits = 256, least = 24;
 
 const whole = (tables: Names, columns: Names) => bindings(tables, columns).replaceAll("array<f32>", "array<u32>");
 
-const cells = `fn gemmaCell(p: vec3f, wide: f32) -> vec3i { return vec3i(clamp(floor(p / wide), vec3f(-1e9), vec3f(1e9))); }
+const cells = `fn gemmaCell(p: vec3f, wide: f32) -> vec3i {
+  return select(vec3i(clamp(floor(p / wide), vec3f(-1e9), vec3f(1e9))), bitcast<vec3i>(select(p, vec3f(0), p == vec3f(0))), wide == 0);
+}
 fn gemmaKey(cell: vec3i, cells: u32) -> u32 {
   let n = bitcast<vec3u>(cell) * vec3u(0x9e3779b1u, 0x85ebca6bu, 0xc2b2ae35u);
   var mixed = n.x ^ (n.y >> 7u) ^ (n.y << 25u) ^ (n.z >> 15u) ^ (n.z << 17u);
@@ -46,24 +48,19 @@ ${perBlock(`  var sum = 0u;
   sums[id.x] = sum;`)}`;
 const joining = `${settings(["count"])}
 ${whole(["sums"], ["starts"])}
-@compute @workgroup_size(1)
-fn main() {
-  var sum = 0u;
-  for (var i = 0u; i < u32(settings.count); i++) {
-    starts[i] = sum;
-    sum += sums[i];
-  }
-}`;
+${each(`  var sum = 0u;
+  for (var k = 0u; k < i; k++) { sum += sums[k]; }
+  starts[i] = sum;`)}`;
 const running = `${settings(["count"])}
 ${whole(["list", "starts"], ["before"])}
 ${perBlock(`  var sum = starts[id.x];
-  for (var i = first; i < end; i++) {
-    before[i] = sum;
-    sum += list[i];
+  for (var k = 0u; k < ${block}u && first + k < end; k++) {
+    before[first + k] = sum;
+    sum += list[first + k];
   }`)}`;
 function before(list: Data, count: number) {
   const blocks = ceil(count / block), { sums } = run(summing, blocks, [count], [list], { sums: blocks });
-  const { starts } = run(joining, 1, [blocks], [sums], { starts: blocks });
+  const { starts } = run(joining, ceil(blocks / group), [blocks], [sums], { starts: blocks });
   return run(running, blocks, [count], [list, starts], { before: count }).before;
 }
 
@@ -72,7 +69,8 @@ ${whole(["oldKeys", "oldOrder", "starts"], ["keys", "order"])}
 ${perBlock(`  let blocks = (u32(settings.count) + ${block - 1}u) / ${block}u;
   var next = array<u32, ${digits}>();
   for (var k = 0u; k < ${digits}u; k++) { next[k] = starts[k * blocks + id.x]; }
-  for (var i = first; i < end; i++) {
+  for (var n = 0u; n < ${block}u && first + n < end; n++) {
+    let i = first + n;
     let digit = (oldKeys[i] >> u32(settings.shift)) & ${digits - 1}u;
     keys[next[digit]] = oldKeys[i];
     order[next[digit]] = oldOrder[i];
@@ -138,7 +136,7 @@ ${visiting({ at: "at", wide: "settings.wide", cells: "settings.cells", seen: "se
       how[k] = far;
       who[k] = j;
       found = min(found + 1u, ${most}u);`)}
-  for (var k = 0u; k < found; k++) {
+  for (var k = 0u; k < ${most}u && k < found; k++) {
     one[${most}u * i + k] = f32(i);
     two[${most}u * i + k] = f32(who[k]);
     opacity[${most}u * i + k] = 1 - how[k] / settings.wide;

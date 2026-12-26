@@ -7,7 +7,7 @@ import { real, row, threeOf } from "./on-card.ts";
 import { finest, marks } from "./things.ts";
 import type { Program } from "@gemma/graphics/program.ts";
 
-const tiny = 3, bumpy = marks.fine + marks.relief, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
+const ranks = [0, 1, 2, 3], tiny = 3, bumpy = marks.fine + marks.relief, whole = "0.999", taps = "array<vec2f, 4>(vec2f(-0.125, -0.375), vec2f(0.375, -0.125), vec2f(-0.375, 0.125), vec2f(0.125, 0.375))";
 
 const past = `@group(1) @binding(2) var<storage, read> gemmaPast: array<f32>;
 @group(1) @binding(3) var<storage, read> gemmaFrom: array<f32>;
@@ -315,6 +315,8 @@ struct GemmaLined { @location(0) color: vec4f, @builtin(sample_mask) mask: u32, 
   return GemmaLined(vec4f(gemmaShade(form, vec4f(1), ${stages.whole}u), 1), mask, z);
 }
 struct GemmaVeil { color: vec2u, depth: f32, next: u32 }
+struct GemmaSheer { a: f32, taps: u32, art: vec4f }
+struct GemmaFine { a: f32, taps: u32, at: vec4f, form: GemmaForm }
 @group(3) @binding(0) var<storage, read_write> gemmaHeads: array<atomic<u32>>;
 @group(3) @binding(1) var<storage, read_write> gemmaVeils: array<GemmaVeil>;
 @group(3) @binding(2) var gemmaFloor: texture_depth_multisampled_2d;
@@ -329,34 +331,75 @@ fn gemmaAbove(at: vec4f, slope: vec2f, covered: u32) -> u32 {
 fn gemmaStack(at: vec4f, color: vec4f, seen: u32) {
   let i = atomicAdd(&gemmaHeads[0], 1u);
   if (i >= arrayLength(&gemmaVeils)) { return; }
-  let next = atomicExchange(&gemmaHeads[1u + u32(at.y) * u32(gemmaView.across) + u32(at.x)], i + 1u);
+  let next = atomicExchange(&gemmaHeads[1u + u32(at.y) * u32(gemmaView.size.x) + u32(at.x)], i + 1u);
   gemmaVeils[i] = GemmaVeil(vec2u(pack2x16float(color.rg), pack2x16float(color.ba)), at.z, next | (seen << 28u));
 }
-@fragment fn gemmaLay(p: GemmaPoint, @builtin(front_facing) front: bool, @builtin(sample_mask) covered: u32) {
+fn gemmaSheerOf(p: GemmaPoint, front: bool) -> GemmaSheer {
   let art = gemmaLook(p);
   let holes = gemmaHoles(p);
-  let slope = vec2f(dpdx(p.at.z), dpdy(p.at.z));
   let soft = gemmaIs(p, ${marks.soft}u);
   let fine = p.hidden == ${tiny}u;
   let wide = 2.0 * p.radius / gemmaPixel(p.position);
   let near = clamp(vec2f(0.5 * wide + 0.5) - abs(4.0 * p.middle - 2.0), vec2f(0), vec2f(min(1.0, wide)));
   let a = p.color.a * select(1.0, art.a, soft || fine) * select(1.0, 0.7854 * near.x * near.y, fine);
-  if (a <= 0.0 || a >= ${whole} || p.hidden == select(1u, 2u, front)) { return; }
-  let seen = gemmaAbove(p.at, slope, covered & select(holes, 15u, soft));
-  if (seen == 0u) { return; }
-  gemmaStack(p.at, vec4f(gemmaShade(gemmaFormOf(p, front), art, ${stages.apart}u), 1) * a, seen);
+  return GemmaSheer(select(a, 0.0, a >= ${whole} || p.hidden == select(1u, 2u, front)), select(holes, 15u, soft), art);
 }
-@fragment fn gemmaLayLine(l: GemmaLine, @builtin(sample_mask) covered: u32) {
+fn gemmaFineOf(l: GemmaLine) -> GemmaFine {
   let fine = l.fine == 1u;
   let along = gemmaAlong(l.pixel, l.ends, l.radii);
   let near = gemmaThin(l, 2.0 * mix(l.radii.x, l.radii.y, along)) * f32(fine && gemmaOwns(l, l.pixel, 1.0));
   let form = gemmaTube(l, false);
   let at = vec4f(l.at.xy, gemmaSeen(form.position).zz);
   let a = form.color.a * select(1.0, near, fine);
-  if (a <= 0.0 || (a >= ${whole} && !fine) || at.z > 1.0) { return; }
-  let seen = gemmaAbove(at, vec2f(0), covered & select(gemmaTaps(l, false), 15u, fine));
+  return GemmaFine(select(a, 0.0, (a >= ${whole} && !fine) || at.z > 1.0), select(gemmaTaps(l, false), 15u, fine), at, form);
+}
+@fragment fn gemmaLay(p: GemmaPoint, @builtin(front_facing) front: bool, @builtin(sample_mask) covered: u32) {
+  let slope = vec2f(dpdx(p.at.z), dpdy(p.at.z));
+  let sheer = gemmaSheerOf(p, front);
+  if (sheer.a <= 0.0) { return; }
+  let seen = gemmaAbove(p.at, slope, covered & sheer.taps);
   if (seen == 0u) { return; }
-  gemmaStack(at, vec4f(gemmaShade(form, vec4f(1), ${stages.apart}u), 1) * a, seen);
+  gemmaStack(p.at, vec4f(gemmaShade(gemmaFormOf(p, front), sheer.art, ${stages.apart}u), 1) * sheer.a, seen);
+}
+@fragment fn gemmaLayLine(l: GemmaLine, @builtin(sample_mask) covered: u32) {
+  let fine = gemmaFineOf(l);
+  if (fine.a <= 0.0) { return; }
+  let seen = gemmaAbove(fine.at, vec2f(0), covered & fine.taps);
+  if (seen == 0u) { return; }
+  gemmaStack(fine.at, vec4f(gemmaShade(fine.form, vec4f(1), ${stages.apart}u), 1) * fine.a, seen);
+}
+struct GemmaBlend { @location(0) color: vec4f, @builtin(frag_depth) z: f32 }
+@group(3) @binding(0) var<uniform> gemmaRank: vec4u;
+@group(3) @binding(1) var gemmaUnder: texture_depth_multisampled_2d;
+${ranks.map(k => `@group(3) @binding(${k + 2}) var gemmaPeel${k}: texture_depth_2d;`).join("\n")}
+fn gemmaInTurn(at: vec4f) -> bool {
+  let z = at.z * 1.000001 + 1e-7;
+  var nearer = 0u;
+${ranks.map(k => `  nearer += u32(textureLoad(gemmaPeel${k}, min(vec2u(at.xy), textureDimensions(gemmaPeel${k}) - 1u), 0) > z);`).join("\n")}
+  return nearer == gemmaRank.x;
+}
+fn gemmaPeeled(at: vec4f, a: f32, taps: u32) -> f32 {
+  if (a <= 0.0 || taps == 0u || !gemmaInTurn(at) || at.z <= textureLoad(gemmaUnder, vec2u(at.xy), 0)) { discard; }
+  return at.z;
+}
+@fragment fn gemmaPeel(p: GemmaPoint, @builtin(front_facing) front: bool) -> @builtin(frag_depth) f32 {
+  let sheer = gemmaSheerOf(p, front);
+  return gemmaPeeled(p.at, sheer.a, sheer.taps);
+}
+@fragment fn gemmaPeelLine(l: GemmaLine) -> @builtin(frag_depth) f32 {
+  let fine = gemmaFineOf(l);
+  return gemmaPeeled(fine.at, fine.a, fine.taps);
+}
+@fragment fn gemmaBlend(p: GemmaPoint, @builtin(front_facing) front: bool) -> @location(0) vec4f {
+  let sheer = gemmaSheerOf(p, front);
+  let form = gemmaFormOf(p, front);
+  if (sheer.a <= 0.0 || sheer.taps == 0u || !gemmaInTurn(p.at)) { discard; }
+  return vec4f(gemmaShade(form, sheer.art, ${stages.apart}u), 1) * sheer.a * f32(countOneBits(sheer.taps)) / 4.0;
+}
+@fragment fn gemmaBlendLine(l: GemmaLine) -> GemmaBlend {
+  let fine = gemmaFineOf(l);
+  if (fine.a <= 0.0 || fine.taps == 0u || !gemmaInTurn(fine.at)) { discard; }
+  return GemmaBlend(vec4f(gemmaShade(fine.form, vec4f(1), ${stages.apart}u), 1) * fine.a * f32(countOneBits(fine.taps)) / 4.0, fine.at.z);
 }`;
 
 export const gather = `struct Veil { color: vec2u, depth: f32, next: u32 }

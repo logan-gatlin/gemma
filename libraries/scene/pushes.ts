@@ -117,8 +117,7 @@ ${each(`  let kept = u32(settings.kept);
   let a = ${wide}u * old;
   let place = ${near(`${threeOf("places", "3u * old")} + settings.step * ${threeOf("motions", "a")}`)};
   for (var k = 0u; k < 3; k++) { position[3u * i + k] = place[k]; }
-  for (var k = 0u; k < ${wide}; k++) { motion[${wide}u * i + k] = motions[a + k]; }
-  motion[${wide}u * i + 3u] += settings.step * motions[a + 4u];`)}`;
+  for (var k = 0u; k < ${wide}; k++) { motion[${wide}u * i + k] = motions[a + k] + select(0.0, settings.step * motions[a + 4u], k == 3u); }`)}`;
 
 export function moved(living: { readonly position: Data; readonly motion: Data } | null | undefined, gone: Numbers, births: Float32Array, count: number, seconds: number) {
   const born = births.length / 8;

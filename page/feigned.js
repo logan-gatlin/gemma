@@ -11,7 +11,7 @@ const globals = {
 const limits = { maxTextureDimension2D: 8192, maxBufferSize: 2 ** 28, maxStorageBufferBindingSize: 2 ** 27 };
 
 export function feigned() {
-  const told = { wish: {}, features: [], codes: [], pipes: [] };
+  const told = { wish: {}, features: [], limits: [], codes: [], pipes: [] };
   const device = still({
     limits,
     lost: new Promise(() => {}), queue: still({ onSubmittedWorkDone: async () => {} }), popErrorScope: async () => null,
@@ -23,8 +23,9 @@ export function feigned() {
     told.pipes.push([kind, JSON.parse(said)]);
     told.codes = [...codes.keys()];
   });
-  const adapter = { info: {}, limits, requestDevice: async ({ requiredFeatures }) => {
+  const adapter = { info: {}, limits, requestDevice: async ({ requiredFeatures, requiredLimits }) => {
     told.features = requiredFeatures;
+    told.limits = Object.keys(requiredLimits);
     return device;
   } };
   return {

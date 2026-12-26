@@ -62,7 +62,7 @@ const [DONE, LOST, KIND, HELD, WAITS, ROOM, SIDE] = [0, 1, 2, 3, 4, 5, 6];
 const MB = 1 << 20, pause = 2000, rounds = 240, page = 65536, most = 1024, portion = 128 * MB;
 const few = 512 * MB, lent = 1024 * MB, margin = 256 * MB, patience = 300_000, nap = 200, short = 8, unknown = { free: Infinity, total: Infinity };
 const depths: Table<number> = { "rgba8unorm-srgb": 4, rgba8unorm: 4, "bgra8unorm-srgb": 4, r8unorm: 1, r32float: 4, rg32float: 8, rgba16float: 8, depth32float: 4 };
-const reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize"] as const;
+const swizzles: Table<string> = { r: "rrr1", rg: "rg01" }, reaches = ["maxTextureDimension2D", "maxBufferSize", "maxStorageBufferBindingSize"] as const;
 const features = ["float32-filterable", "texture-component-swizzle"] as const;
 const programs = new Map<string, Promise<Known<Works>>>(), clients = new Set<Client>(), free: Item[] = [];
 let gpu: GPU | undefined, device: GPUDevice | undefined, flags!: Flags, refusal = "", smoothly!: GPUSampler, blank!: GPUTexture, driver: (() => { readonly free: number; readonly total: number }) | undefined, model = "", kind = 0, card = 0, side = 0;
@@ -134,7 +134,7 @@ function once<K, V>(map: { get(key: K): V | undefined; set(key: K, value: V): un
 
 const cached = (map: Views, make: (thing: GPUTexture, view: GPUTextureViewDescriptor) => GPUTextureView) => (thing: GPUTexture, level = -1, layer = 0) => once(once(map, thing, () => new Map()), `${level} ${layer}`, () =>
   make(thing, level < 0 ? {} : { baseMipLevel: level, mipLevelCount: 1, dimension: "2d", baseArrayLayer: layer, arrayLayerCount: 1 }));
-const look = cached(looks, (thing, view) => thing.createView(/^r\d/.test(thing.format) ? { ...view, swizzle: "rrr1" } : view));
+const look = cached(looks, (thing, view) => thing.createView({ ...view, swizzle: swizzles[thing.format.replace(/\d.*/, "")] }));
 const face = cached(faces, (thing, view) => thing.createView(view));
 const mark = (thing: object) => once(marks, thing, () => ++marked);
 

@@ -69,7 +69,7 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
     parts: scene.parts.map(part => ({
       ...drawn(seen, part), code: at(codes, part.shader.source), own: at(shaders, part.shader), images: [part.art, part.fine, part.relief].map(placed),
       ...(!part.clear && { solid: part.bare ? "gemmaPaintShadow" : stageOf(part, "gemmaPaint"), ...((corners || sheet && !part.cut) && !part.wires && { ahead: part.cut ? "gemmaAheadCut" : null }) }),
-      ...((part.faint || part.soft && part.art) && { layer: part.wires ? "gemmaLayLine" : "gemmaLay" }),
+      ...((part.faint || part.soft && part.art) && Object.fromEntries(["Lay", "Peel", "Blend"].map(stage => [stage.toLowerCase(), `gemma${stage}${part.wires ? "Line" : ""}`]))),
     })),
     codes: codes.map(code => shaded(program(code))),
     own: shaders.map(({ numbers, images, lists }) =>

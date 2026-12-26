@@ -1,7 +1,9 @@
 import { atMost, memo, type Mesh, type Points, type Table } from "@gemma/core";
-import { columnOf, computeColumns, isColumn, lateMesh, type Column } from "@gemma/graphics/pass.ts";
+import { columnOf, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { lookup, sorted } from "./near.ts";
+import { each, group, settings, threeOf } from "./on-card.ts";
 
-const { ceil, log2, max } = Math, origins = new WeakMap<Mesh, Mesh>(), shared = new WeakMap<Mesh, Column>(), grains = new WeakMap<Mesh, Float32Array>(), span = 256;
+const { ceil } = Math, origins = new WeakMap<Mesh, Mesh>(), shared = new WeakMap<Mesh, Column>(), grains = new WeakMap<Mesh, Float32Array>(), span = 256;
 const most = 3_600_000;
 
 export function numbersOf(table: Mesh, name: string): Float32Array;
@@ -55,71 +57,36 @@ export const boxAround = memo((position: Column) => {
   return points;
 });
 
-const meeting = `@group(0) @binding(0) var<uniform> settings: vec4f;
+const sharing = `${settings(["count", "cells"])}
 @group(0) @binding(1) var<storage, read> position: array<f32>;
-fn point(i: u32) -> vec3f { return vec3f(position[3u * i], position[3u * i + 1u], position[3u * i + 2u]); }
-fn slotOf(p: vec3f) -> u32 {
-  let n = bitcast<vec3u>(select(p, vec3f(0), p == vec3f(0)));
-  var mixed = 0u;
-  for (var k = 0u; k < 3u; k++) {
-    mixed = (mixed ^ n[k]) * 0x9e3779b1u;
-    mixed ^= mixed >> 15u;
-  }
-  return mixed & (arrayLength(&slots) - 1u);
-}`;
-const gathering = `${meeting}
 @group(0) @binding(2) var<storage, read> normal: array<f32>;
-@group(0) @binding(3) var<storage, read_write> slots: array<atomic<u32>>;
-@group(0) @binding(4) var<storage, read_write> sums: array<atomic<i32>>;
-@compute @workgroup_size(${span})
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
-  if (i >= u32(settings.x)) { return; }
-  let p = point(i);
-  let a = point(i - i % 3u + (i + 1u) % 3u) - p;
-  let b = point(i - i % 3u + (i + 2u) % 3u) - p;
-  let long = length(a) * length(b);
-  let angle = acos(clamp(dot(a, b) / max(long, 1e-30), -1, 1));
-  var slot = slotOf(p);
-  var first = i;
-  loop {
-    let found = atomicCompareExchangeWeak(&slots[slot], 0u, i + 1u);
-    if (found.exchanged) { break; }
-    if (found.old_value == 0u) { continue; }
-    if (all(point(found.old_value - 1u) == p)) {
-      first = found.old_value - 1u;
-      break;
-    }
-    slot = (slot + 1u) & (arrayLength(&slots) - 1u);
+@group(0) @binding(3) var<storage, read> before: array<f32>;
+${lookup(4)}
+@group(0) @binding(6) var<storage, read_write> out: array<f32>;
+${each(`  let p = ${threeOf("position", "3u * i")};
+  let was = ${threeOf("before", "3u * i")};
+  let span = gemmaSpans[gemmaKey(gemmaCell(was, 0), u32(settings.cells))];
+  var sum = vec3f(0);
+  for (var s = span.x; s < span.y; s++) {
+    let row = gemmaRows[s];
+    let j = bitcast<u32>(row.w);
+    if (any(row.xyz != was) || any(${threeOf("position", "3u * j")} != p)) { continue; }
+    let first = j - j % 3u;
+    let a = ${threeOf("position", "3u * (first + (j + 1u) % 3u)")} - p;
+    let b = ${threeOf("position", "3u * (first + (j + 2u) % 3u)")} - p;
+    let long = length(a) * length(b);
+    if (long > 0) { sum += acos(clamp(dot(a, b) / long, -1, 1)) * ${threeOf("normal", "3u * j")}; }
   }
-  if (long <= 0) { return; }
-  for (var k = 0u; k < 3u; k++) { atomicAdd(&sums[3u * first + k], i32(round(262144 * angle * normal[3u * i + k]))); }
-}`;
-const sharing = `${meeting}
-@group(0) @binding(2) var<storage, read> normal: array<f32>;
-@group(0) @binding(3) var<storage, read> slots: array<u32>;
-@group(0) @binding(4) var<storage, read> sums: array<i32>;
-@group(0) @binding(5) var<storage, read_write> out: array<f32>;
-@compute @workgroup_size(${span})
-fn main(@builtin(global_invocation_id) id: vec3u) {
-  let i = id.x;
-  if (i >= u32(settings.x)) { return; }
-  let p = point(i);
-  var slot = slotOf(p);
-  while (slots[slot] != 0u && any(point(slots[slot] - 1u) != p)) { slot = (slot + 1u) & (arrayLength(&slots) - 1u); }
-  let first = max(slots[slot], 1u) - 1u;
-  let sum = vec3f(vec3i(sums[3u * first], sums[3u * first + 1u], sums[3u * first + 2u]));
-  let way = select(vec3f(normal[3u * i], normal[3u * i + 1u], normal[3u * i + 2u]), sum / max(length(sum), 1), length(sum) > 64);
-  for (var k = 0u; k < 3u; k++) { out[3u * i + k] = way[k]; }
-}`;
+  let way = select(${threeOf("normal", "3u * i")}, sum / max(length(sum), 1e-30), length(sum) > 2e-4);
+  for (var k = 0u; k < 3u; k++) { out[3u * i + k] = way[k]; }`)}`;
 
+const meeting = memo((position: Data) => sorted(position, 0));
 export function outOf(mesh: Mesh) {
   const known = shared.get(mesh);
   if (known) return known;
-  const count = mesh.vertices, tables = [columnOf(mesh, "position"), columnOf(mesh, "normal")];
-  const given = { groups: ceil(count / span), numbers: Float32Array.of(count, 0, 0, 0) };
-  const { slots, sums } = computeColumns({ ...given, code: gathering, tables, brief: { slots: 2 ** ceil(log2(2 * max(count, 128))), sums: 3 * count } });
-  const { out } = computeColumns({ ...given, code: sharing, tables: [...tables, slots, sums], columns: { out: 3 * count } });
+  const before = columnOf(originOf(mesh), "position"), { count, cells, rows, spans } = meeting(before);
+  const { out } = computeColumns({ code: sharing, groups: ceil(count / group), numbers: Float32Array.of(count, cells, 0, 0),
+    tables: [columnOf(mesh, "position"), columnOf(mesh, "normal"), before, rows, spans], columns: { out: 3 * count } });
   shared.set(mesh, out);
   return out;
 }

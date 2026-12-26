@@ -303,9 +303,13 @@ function commit(work: Work) {
 }
 
 function trust({ uses }: Work) {
-  for (const item of uses.values()) {
-    item.sure = true;
-    if (item.program) item.program.good = true;
+  const proven = new Set(uses.values().flatMap(({ sure, picture }) => sure || !picture ? [] : [picture]));
+  for (const { id, recipe } of proven) {
+    const item = uses.get(id) ?? held.get(id), program = item?.program ?? recipe?.program;
+    if (item?.sure) continue;
+    if (item) item.sure = true;
+    if (program) program.good = true;
+    if (recipe) needsOf(recipe).forEach(need => proven.add(need));
   }
 }
 
@@ -504,7 +508,7 @@ export function pictureOf(handle: Handle) {
 export function hang(handle: Picture, onto: Canvas) {
   start();
   if (Atomics.load(signals, KIND) < 0) throw card.words(note);
-  if (!Atomics.load(signals, KIND) || sent - Atomics.load(signals, DONE) >= ahead) return null;
+  if (!Atomics.load(signals, KIND)) return null;
   const picture = pictureOf(handle), work = plan(picture);
   commit(work);
   const slot = picture.ask(work, { ...picture.shape, onto }, 0);

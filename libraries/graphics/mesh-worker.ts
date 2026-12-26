@@ -5,7 +5,7 @@ import type { Batch, Client, Item, Painting, Placing, Tools } from "./pass-worke
 
 export interface View { readonly values: Float32Array; readonly area?: Vector4; readonly layer?: number; readonly levels?: number; readonly kept?: boolean }
 export type Run = readonly [first: number, many: number, coarse?: number];
-interface Stages { readonly ahead?: string | null; readonly solid?: string | null; readonly layer?: string | null }
+interface Stages { readonly ahead?: string | null; readonly solid?: string | null; readonly lay?: string | null; readonly peel?: string | null; readonly blend?: string | null }
 export interface Part<C = number> extends Stages {
   readonly code: number; readonly vertex: string; readonly constants?: Table<number>; readonly own?: number;
   readonly columns: readonly (C | null)[]; readonly levels?: readonly { readonly index: C; readonly count: number }[]; readonly spots?: C | null; readonly args?: C | null; readonly wires?: readonly (C | null)[] | null;
@@ -31,6 +31,7 @@ const largest = 4096 * 2400, smallest = 2 ** 20, rim = 2, weights = { plain: 48,
 const { ceil, floor, log2, max, min } = Math, kits = new WeakMap<GPUDevice, ReturnType<typeof makeKit>>(), serials = new WeakMap<GPUShaderModule, number>(), sheets = new WeakMap<GPUTexture, GPUTextureView>();
 let serial = 0, room = least;
 export const nearestLevels = 10;
+const ranks = 4, over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" };
 const nearestCode = `${corner}@group(0) @binding(0) var above: texture_depth_2d;
 @fragment fn nearest(@builtin(position) at: vec4f) -> @builtin(frag_depth) f32 {
   let p = 2u * vec2u(at.xy);
@@ -48,12 +49,14 @@ function makeKit({ device, flags }: Tools) {
       { sampler: {} }, { sampler: { type: "comparison" } }, { texture: { sampleType: "depth", viewDimension: "2d-array" } }, { sampler: {} }, { texture: {} }, { texture: {} }, { texture: { sampleType: "unfilterable-float" } }),
     skin: layout({ texture: {} }, ...Array.from({ length: 1 + wires }, () => ({ visibility: VERTEX, ...read })), { texture: {} }, { texture: {} }),
     layers: layout(write, write, { texture: { sampleType: "depth", multisampled: true } }),
+    peels: layout({ buffer: { type: "uniform" } }, { texture: { sampleType: "depth", multisampled: true } }, ...Array.from({ length: ranks }, (): Spec => ({ texture: { sampleType: "depth" } }))),
     level: layout({ texture: { sampleType: "depth" } }),
     gather: layout({ buffer: { type: "uniform" } }, read, read, { texture: { sampleType: "depth", multisampled: true } }),
     smooth: layout({ texture: { sampleType: "unfilterable-float", multisampled: true } }, { texture: { sampleType: "depth", multisampled: true } }, { buffer: { type: "uniform" } }),
     samplers: [device.createSampler(fine), device.createSampler({ compare: "greater-equal", magFilter: "linear", minFilter: "linear" })],
     tiled: device.createSampler({ ...fine, addressModeU: "repeat", addressModeV: "repeat" }),
     open: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView({ dimension: "2d-array" }),
+    unpeeled: device.createTexture({ size: [1, 1], format, usage: use.TEXTURE_BINDING | use.RENDER_ATTACHMENT }).createView(),
     zeros: device.createBuffer({ size: 16, usage: usage.VERTEX }),
     ones: device.createBuffer({ size: 16, usage: usage.VERTEX | usage.STORAGE | usage.COPY_DST }),
     still: device.createBuffer({ size: 80, usage: usage.STORAGE | usage.COPY_DST }),
@@ -95,7 +98,8 @@ export function tilesOf(width: number, height: number, most: number) {
 export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client, job: Placing & Painting & Meshing, targets: readonly Item<GPUTexture>[], again: boolean) {
   const { device, flags, known, ready, surface, memory, filled, numbers, filtered, flat, look, face, group, fit, blank, cut, back, full, tight } = card, kit = kitOf(card);
   const { width, height, inputs, views, parts, samples, gather = "", corners: cornering } = job, { MAP_READ, COPY_DST, COPY_SRC, STORAGE, VERTEX } = flags.GPUBufferUsage;
-  const many = samples > 1, hazy = parts.some(part => "layer" in part && part.runs.some(([, many]) => many));
+  const listed = device.limits.maxStorageBuffersInFragmentStage !== 0, stages = ["ahead", "solid", ...listed ? ["lay"] as const : ["peel", "blend"] as const] as const;
+  const many = samples > 1, hazy = parts.some(part => "lay" in part && part.runs.some(([, many]) => many));
   let share = many ? largest : Infinity;
   while (many && share > smallest && tight(weights[hazy ? "hazy" : "plain"] * min(share, width * height))) share /= 2;
   const { wide, high, tiles } = tilesOf(width, height, share), tiled = tiles.length > 1;
@@ -114,26 +118,26 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
   }
 
   function pipeOf(part: Part, module: GPUShaderModule, stage: keyof Stages) {
-    const entry = part[stage], layered = stage === "layer", biased = early && stage === "solid";
-    const formats = stage === "solid" ? colors.map(({ format }) => ({ format })) : [];
+    const entry = part[stage], count = stage === "peel" ? 1 : samples, writes = stage !== "lay" && stage !== "blend", biased = early && stage === "solid";
+    const formats = stage === "solid" ? colors.map(({ format }) => ({ format })) : stage === "blend" ? [{ format: tint, blend: { color: over, alpha: over } }] : [];
     const buffers = columns.map(([format, arrayStride], shaderLocation): GPUVertexBufferLayout => {
       const [kind, stride] = part.wide && shaderLocation === tints ? ["float32x4", 16] as const : [format, arrayStride];
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
-    const key = ["mesh", serials.get(module), part.vertex, entry, samples, layered, biased, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
+    const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, biased, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
     return made(key.join(), () => device.createRenderPipelineAsync({
-      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(layered ? [kit.layers] : [])] }),
+      layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(stage === "lay" ? [kit.layers] : stage === "peel" || stage === "blend" ? [kit.peels] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers, constants },
       ...(entry && { fragment: { module, entryPoint: entry, targets: formats, constants } }),
-      multisample: { count: samples },
-      depthStencil: { format, depthWriteEnabled: !layered, depthCompare: layered ? "always" : "greater", depthBias: Number(biased) },
+      multisample: { count },
+      depthStencil: { format, depthWriteEnabled: writes, depthCompare: stage === "lay" ? "always" : "greater", depthBias: Number(biased) },
     }));
   }
 
   const modules = await Promise.all(job.codes.map(moduleOf)), skins = new Map<string, GPUBindGroup>(), pipes = new Map<string, Promise<GPURenderPipeline>>(), { format: tint } = goals[0];
   const nameOf = (part: Part, stage: keyof Stages) => [part.code, stage, part.vertex, part[stage], part.wide, part.copied, ...part.columns.map(Boolean)].join();
-  for (const stage of ["ahead", "solid", "layer"] as const) for (const part of parts) {
+  for (const stage of stages) for (const part of parts) {
     const name = nameOf(part, stage);
     if (stage in part && !pipes.has(name)) pipes.set(name, pipeOf(part, modules[part.code], stage));
   }
@@ -148,11 +152,11 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
       fragment: { module, entryPoint, targets: [{ format: tint, ...target }] }, ...rest,
     }));
   }
-  const over: GPUBlendComponent = { srcFactor: "one", dstFactor: "one-minus-src-alpha" }, softer = () => sheetOf(smoothing, "soften", kit.smooth);
+  const softer = () => sheetOf(smoothing, "soften", kit.smooth);
   const laying = (entry: string, depthWriteEnabled: boolean, depthCompare: GPUCompareFunction) => sheetOf(corner + gather, entry, kit.gather, { blend: { color: over, alpha: over } },
     { multisample: { count: samples }, depthStencil: { format, depthWriteEnabled, depthCompare } });
   const evenly = () => laying("gather", true, "always"), each = () => laying("gatherEach", false, "equal");
-  Promise.allSettled([...pipes.values(), ...(cornering ? ["deepen", "darken", "calm"].map(cornerOf) : []), ...(many ? [softer()] : []), ...(parts.some(part => "layer" in part) ? [evenly(), each()] : [])]);
+  Promise.allSettled([...pipes.values(), ...(cornering ? ["deepen", "darken", "calm"].map(cornerOf) : []), ...(many ? [softer()] : []), ...(listed && parts.some(part => "lay" in part) ? [evenly(), each()] : [])]);
   async function viewsOf(places: readonly (number | null)[], sharp = false) {
     const views = [];
     for (const place of places) {
@@ -210,7 +214,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
     const left = max(0, floor(x)), top = max(0, floor(y));
     return [left, top, min(width, ceil(x + w)) - left, min(height, ceil(y + h)) - top];
   }
-  function run(pass: GPURenderPassEncoder, { scenes, left, top }: Tile, steps: readonly Step[], { from = 0, rows = high, shown = [0] }: { readonly from?: number; readonly rows?: number; readonly shown?: readonly number[] } = {}) {
+  function trace(pass: GPURenderPassEncoder, { scenes, left, top }: Tile, steps: readonly Step[], { from = 0, rows = high, shown = [0] }: { readonly from?: number; readonly rows?: number; readonly shown?: readonly number[] } = {}) {
     for (const at of shown) {
       const { area, scene } = scenes[at], port: Vector4 = area ?? [-left, -top, width, height], clip: Vector4 = area ? within(area) : [0, from, wide, rows];
       pass.setBindGroup(0, scene);
@@ -231,6 +235,9 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
         else pass.draw(count, times);
       }
     }
+  }
+  function run(pass: GPURenderPassEncoder, ...given: [Tile, readonly Step[], Parameters<typeof trace>[3]?]) {
+    trace(pass, ...given);
     pass.end();
   }
 
@@ -276,7 +283,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
 
   const solids = await stepsOf("solid");
   if (job.layers) return castViews();
-  const veils = await stepsOf("layer"), heralds = await stepsOf("ahead");
+  const veils = await stepsOf(listed ? "lay" : "blend"), heralds = await stepsOf("ahead");
   const own = (format: GPUTextureFormat, sampleCount?: number) => shared([format, wide, high, sampleCount].join(), () => surface(wide, high, format, { sampleCount }));
   const drawn = many ? [await own(colors[0].format, samples)] : colors, depth = await own(format, samples);
   const ahead = (tile: Tile) => run(batch.encoder.beginRenderPass({ colorAttachments: [],
@@ -354,7 +361,26 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
       if (found < room / 4) room = max(least, room / 2);
     };
   }
-  const lay = hazy ? await overlay() : null;
+  async function peeling() {
+    const outlines = await stepsOf("peel"), turns: GPUBufferBinding[] = [], peels: GPUTextureView[] = [];
+    for (let rank = 0; rank <= ranks; rank++) turns.push(await numbers(batch, Uint32Array.of(rank, 0, 0, 0)));
+    for (let rank = 0; rank < ranks; rank++) peels.push(face(await shared(["peel", rank, wide, high].join(), () => surface(wide, high, format))));
+    const turn = (rank: number, known: number) => group(kit.peels, [turns[rank], face(depth), ...peels.map((peel, k) => k < known ? peel : kit.unpeeled)]);
+    return (tile: Tile) => {
+      peels.forEach((view, rank) => {
+        const pass = batch.encoder.beginRenderPass({ colorAttachments: [], depthStencilAttachment: { view, depthClearValue: 0, depthLoadOp: "clear", depthStoreOp: "store" } });
+        pass.setBindGroup(3, turn(rank, rank));
+        run(pass, tile, outlines);
+      });
+      const pass = batch.encoder.beginRenderPass({ colorAttachments: [{ view: face(drawn[0]), loadOp: "load", storeOp: "store" }], depthStencilAttachment: { view: face(depth), depthReadOnly: true } });
+      for (let rank = ranks; rank >= 0; rank--) {
+        pass.setBindGroup(3, turn(rank, ranks));
+        trace(pass, tile, veils);
+      }
+      pass.end();
+    };
+  }
+  const lay = hazy ? await (listed ? overlay : peeling)() : null;
   for (const tile of tiles) {
     if (early && (tiled || !cornering)) ahead(tile);
     fill(tile);

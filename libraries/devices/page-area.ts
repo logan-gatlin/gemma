@@ -1,6 +1,6 @@
 import { clamp, filled, gp, instruments, node, output, ui, vector, type Align, type Vector2 } from "@gemma/core";
 
-const { amber, low, mint } = instruments, width = 236, height = 164, edge = 12, bar = 18, most = 8192, center = [width / 2, (height + bar) / 2];
+const { amber, low, mint } = instruments, width = 236, height = 164, edge = 12, bar = 18, most = 32768, center = [width / 2, (height + bar) / 2];
 const sides = (key: string) => ui.ports(ui.row(["Width", "Height"].map((label, i) => ui.number(key, { path: [i], label, min: 1, max: most, step: 1 })), { gap: "joined" }), { output: key });
 const scaleOf = ({ window: [wide, high] }: { readonly window: Vector2 }) => Math.min((width - 2 * edge) / wide, (height - bar - 2 * edge) / high);
 
