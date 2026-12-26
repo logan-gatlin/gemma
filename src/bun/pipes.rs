@@ -25,10 +25,10 @@ impl Pipes {
         scripts: &Scripts,
         beat: Option<PathBuf>,
     ) -> Result<(Option<Child>, Self), String> {
-        let start = format!("require({})", json!(scripts.program()?));
         let mut child = bun_command()
             .current_dir(root)
-            .args(["--no-install", "--eval", &start])
+            .arg("--no-install")
+            .arg(scripts.program()?)
             .args(beat)
             .envs(
                 STAYS
