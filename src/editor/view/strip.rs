@@ -60,8 +60,12 @@ impl Editor {
     }
 
     pub(super) fn state_of_things(&self, broad: bool, cx: &mut Context<Self>) -> Div {
-        if self.file().is_none() || self.authoring.editing() {
+        if self.authoring.editing() {
             return row();
+        }
+        if self.file().is_none() {
+            let state = |bar: &mut FileBar, cx: &mut Context<FileBar>| bar.state(INK, cx);
+            return row().children(self.file_bar.update(cx, state));
         }
         let status = &self.worker.status;
         let paused = !status.running && status.fault.is_none();

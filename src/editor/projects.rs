@@ -38,6 +38,7 @@ pub(super) struct Project {
     pub path: PathBuf,
     pub title: String,
     pub origin: Option<String>,
+    pub real: PathBuf,
 }
 
 #[derive(Clone, Default, Deserialize, PartialEq, Serialize)]
@@ -218,6 +219,8 @@ struct Search {
     folders: usize,
     end: Instant,
     all: bool,
+    whole: bool,
+    cut: bool,
 }
 
 impl Search {
@@ -228,11 +231,15 @@ impl Search {
             folders: 0,
             end: Instant::now() + TIME,
             all: false,
+            whole: false,
+            cut: false,
         }
     }
 
-    fn over(&self) -> bool {
-        self.folders >= FOLDERS || self.found.len() >= FILES || Instant::now() > self.end
+    fn over(&mut self) -> bool {
+        let many = self.folders >= FOLDERS || self.found.len() >= FILES;
+        self.cut |= !self.whole && (many || Instant::now() > self.end);
+        self.cut
     }
 
     fn folder(&mut self, root: &Path, depth: usize) {
@@ -251,7 +258,8 @@ impl Search {
                 let Ok(entries) = fs::read_dir(&folder) else {
                     continue;
                 };
-                for entry in entries.flatten().take(4 * FOLDERS) {
+                let most = if self.whole { usize::MAX } else { 4 * FOLDERS };
+                for entry in entries.flatten().take(most) {
                     if self.over() {
                         return;
                     }
@@ -313,17 +321,19 @@ fn near(file: Option<&Path>, start: &Path) -> Vec<PathBuf> {
     search.found
 }
 
-fn stored() -> Vec<PathBuf> {
+fn stored(whole: bool) -> Search {
     let mut search = Search::new();
-    search.all = true;
+    (search.all, search.whole) = (true, whole);
     if let Some(folder) = home::folder() {
         search.folder(&folder, DEPTH);
     }
-    search.found
+    search
 }
 
-pub(super) fn find(open: Option<&Path>, start: &Path) -> Vec<Project> {
-    list(recent(), stored(), near(open, start))
+pub(super) fn find(open: Option<&Path>, start: &Path, whole: bool) -> (Vec<Project>, bool) {
+    let stored = stored(whole);
+    let found = list(recent(), stored.found, near(open, start));
+    (found, stored.cut)
 }
 
 fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) -> Vec<Project> {
@@ -333,9 +343,13 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     let recent = recent.into_iter().zip(there);
     let recent = recent.filter_map(|(path, there)| there?.then_some(path));
     let mut seen = HashSet::new();
-    let mut new = |path: &PathBuf| seen.insert(path.real().unwrap_or(path.clone()));
-    let mut paths: Vec<PathBuf> = recent.filter(&mut new).take(RECENT).collect();
-    paths.extend(stored.into_iter().chain(near).filter(&mut new));
+    let mut new = |path: PathBuf| {
+        let real = path.real().unwrap_or_else(|_| path.clone());
+        seen.insert(real.clone()).then_some((path, real))
+    };
+    let mut known: Vec<_> = recent.filter_map(&mut new).take(RECENT).collect();
+    known.extend(stored.into_iter().chain(near).filter_map(&mut new));
+    let (paths, reals): (Vec<_>, Vec<_>) = known.into_iter().unzip();
     let titles: Vec<_> = paths.iter().map(|path| title(path)).collect();
     let mut twins: BTreeMap<&str, Vec<usize>> = BTreeMap::new();
     for (at, title) in titles.iter().enumerate() {
@@ -350,10 +364,12 @@ fn list(recent: Vec<PathBuf>, mut stored: Vec<PathBuf>, mut near: Vec<PathBuf>) 
     }
     let named = paths.into_iter().zip(titles).zip(names);
     named
-        .map(|((path, title), origin)| Project {
+        .zip(reals)
+        .map(|(((path, title), origin), real)| Project {
             path,
             title,
             origin,
+            real,
         })
         .collect()
 }
@@ -715,7 +731,11 @@ mod tests {
         let mut search = Search::new();
         search.end += Duration::from_secs(60);
         search.folder(&root, 1);
-        assert_eq!(search.found.len(), FILES);
+        assert_eq!((search.found.len(), search.cut), (FILES, true));
+        let mut search = Search::new();
+        search.whole = true;
+        search.folder(&root, 1);
+        assert_eq!((search.found.len(), search.cut), (FILES + 41, false));
         let mut search = Search::new();
         search.end = Instant::now();
         search.folder(&root, 1);

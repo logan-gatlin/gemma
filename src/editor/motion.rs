@@ -139,17 +139,17 @@ pub struct Chase {
     from: f32,
     pace: f32,
     to: f32,
+    haste: f32,
     start: Instant,
 }
 
 impl Chase {
-    const HASTE: f32 = 50.;
-
-    pub fn new(from: f32, now: Instant) -> Self {
+    pub fn new(from: f32, haste: f32, now: Instant) -> Self {
         Self {
             from,
             pace: 0.,
             to: from,
+            haste,
             start: now,
         }
     }
@@ -161,16 +161,17 @@ impl Chase {
             pace,
             to,
             start: now,
+            ..*self
         };
     }
 
     fn state(&self, now: Instant) -> (f32, f32) {
         let passed = now.saturating_duration_since(self.start).as_secs_f32();
         let far = self.from - self.to;
-        let push = self.pace + Self::HASTE * far;
+        let push = self.pace + self.haste * far;
         let left = far + push * passed;
-        let fade = (-Self::HASTE * passed).exp();
-        (self.to + left * fade, (push - Self::HASTE * left) * fade)
+        let fade = (-self.haste * passed).exp();
+        (self.to + left * fade, (push - self.haste * left) * fade)
     }
 
     pub fn at(&self, now: Instant) -> Option<f32> {
@@ -180,6 +181,83 @@ impl Chase {
 
     pub fn end(&self) -> f32 {
         self.to
+    }
+}
+
+#[derive(Clone, Copy, Debug)]
+pub struct Glide {
+    from: f32,
+    pace: f32,
+    to: f32,
+    start: Instant,
+    span: f32,
+}
+
+impl Glide {
+    const HASTE: f32 = 6.4;
+
+    pub fn rest(at: f32) -> Self {
+        Self {
+            from: at,
+            pace: 0.,
+            to: at,
+            start: Instant::now(),
+            span: 0.,
+        }
+    }
+
+    fn state(&self, now: Instant) -> (f32, f32) {
+        let passed = now.saturating_duration_since(self.start).as_secs_f32();
+        if passed >= self.span {
+            return (self.to, 0.);
+        }
+        let part = passed / self.span;
+        if part <= 0. {
+            return (self.from, self.pace);
+        }
+        let haste = Self::HASTE;
+        let far = self.from - self.to;
+        let push = self.pace * self.span + haste * far;
+        let (left, fade) = (far + push * part, (-haste * part).exp());
+        let last = (far + push) * (-haste).exp();
+        let pace = fade * (push - haste * left) - 3. * last * part * part;
+        (
+            self.to + left * fade - last * part.powi(3),
+            pace / self.span,
+        )
+    }
+
+    pub fn go(&mut self, to: f32, span: f32, wait: f32, now: Instant) {
+        const STILL: f32 = 20.;
+        let (from, pace) = self.state(now);
+        let wait = if pace.abs() > STILL { 0. } else { wait };
+        *self = Self {
+            from,
+            pace,
+            to,
+            start: now + Duration::from_secs_f32(wait / 1000.),
+            span: span / 1000.,
+        };
+    }
+
+    pub fn beside(self, by: f32) -> Self {
+        Self {
+            from: self.from + by,
+            to: self.to + by,
+            ..self
+        }
+    }
+
+    pub fn at(&self, now: Instant) -> f32 {
+        self.state(now).0
+    }
+
+    pub fn end(&self) -> f32 {
+        self.to
+    }
+
+    pub fn moving(&self, now: Instant) -> bool {
+        now.saturating_duration_since(self.start).as_secs_f32() < self.span
     }
 }
 
@@ -224,10 +302,26 @@ mod tests {
     }
 
     #[test]
+    fn a_glide_turns_round_with_its_speed_and_lands() {
+        let start = Instant::now();
+        let at = |ms| start + Duration::from_millis(ms);
+        let mut glide = Glide::rest(0.);
+        glide.go(100., 480., 0., at(0));
+        assert!((glide.at(at(120)) - 47.5).abs() < 0.5);
+        let (place, pace) = glide.state(at(120));
+        glide.go(0., 480., 100., at(120));
+        let (same, still) = glide.state(at(120));
+        assert!((same - place).abs() < 1e-3 && (still - pace).abs() < 1.);
+        assert!(glide.at(at(130)) > place && glide.at(at(400)) < 10.);
+        assert!(glide.moving(at(599)) && !glide.moving(at(601)));
+        assert_eq!((glide.at(at(601)), glide.end()), (0., 0.));
+    }
+
+    #[test]
     fn a_chase_takes_in_new_goals_without_a_jolt_or_going_too_far() {
         let start = Instant::now();
         let at = |ms| start + Duration::from_millis(ms);
-        let mut chase = Chase::new(0., start);
+        let mut chase = Chase::new(0., 50., start);
         let (mut last, mut fastest) = (0., 0_f32);
         for ms in 0..500 {
             if ms < 200 && ms % 40 == 0 {

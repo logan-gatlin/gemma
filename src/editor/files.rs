@@ -1,6 +1,6 @@
 use super::{
     Editor, projects,
-    worker::{Arrival, Fate, Reply, Worker},
+    worker::{Arrival, Fate, Reply, Worker, close},
     workspace::Layout,
 };
 use futures::channel::mpsc::UnboundedReceiver;
@@ -119,6 +119,7 @@ impl Files {
 
     pub fn arrive(&mut self, number: u64, result: Result<Arrival, String>) -> Option<Arrival> {
         if number != self.asked {
+            close(result);
             return None;
         }
         let file = result.as_ref().map(|arrival| arrival.file.clone());
@@ -126,7 +127,16 @@ impl Files {
         result.ok()
     }
 
-    pub fn advance(&mut self, worker: &mut Worker, layout: impl FnOnce() -> Layout) {
+    pub fn advance(&mut self, worker: &mut Worker, mut layout: impl FnMut() -> Layout) {
+        if worker.stands_fast() {
+            worker.stand_fast();
+            if worker.behind() && worker.can_save() {
+                worker.save_workspace(layout());
+            }
+        }
+        if self.running.is_some() || worker.astray() {
+            worker.press_on();
+        }
         match std::mem::take(&mut self.step) {
             Step::Idle => {}
             Step::Save(change) => match change.map(|change| worker.fate(change)) {
@@ -237,7 +247,8 @@ impl Editor {
 
 impl Editor {
     pub(super) fn advance_files(&mut self, cx: &mut Context<Self>) {
-        if self.files.running.is_none() {
+        let waits = self.worker.stands_fast() || self.worker.astray();
+        if self.files.running.is_none() && !waits {
             return;
         }
         let goal = self.destination();
@@ -271,7 +282,11 @@ impl Editor {
         self.canvas.open();
         self.popup = None;
         self.showroom.outdate();
-        self.focus.focus(window, cx);
+        if self.hidden {
+            self.worker.retire();
+        } else {
+            self.focus.focus(window, cx);
+        }
         let change = self.receive(kinds, cx);
         self.show(change, false, window, cx);
         events
@@ -371,6 +386,7 @@ mod tests {
             }
             let _ = self.worker.receive(reply);
             if save {
+                self.worker.worked();
                 self.worker.save_workspace(self.layout.clone());
             }
             self.advance();
@@ -378,7 +394,7 @@ mod tests {
 
         fn advance(&mut self) {
             let layout = self.layout.clone();
-            self.files.advance(&mut self.worker, move || layout);
+            self.files.advance(&mut self.worker, || layout.clone());
         }
 
         async fn settle(&mut self) {
@@ -811,6 +827,18 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn a_project_with_a_change_is_never_turned_away() {
+        let (_folder, root) = project("One");
+        let mut desk = Desk::start(&root).await;
+        assert!(desk.worker.untouched());
+        protect(&root.join("workspace.json"), true);
+        desk.set(2);
+        assert!(!desk.worker.untouched());
+        desk.settle().await;
+        assert!(!desk.worker.untouched());
+    }
+
+    #[tokio::test]
     async fn an_open_file_takes_another_name_and_goes_on_under_it() {
         let (_folder, root) = project("One");
         let [old, taken, new] =
@@ -1041,7 +1069,7 @@ mod tests {
         assert_eq!((desk.value(), value(&second)), (3, 3));
         assert!(!desk.worker.unsaved());
 
-        for (path, theirs, shown) in [(&missing, 40, 40), (&first, 50, 45)] {
+        for (path, theirs) in [(&missing, 40), (&first, 50)] {
             write(&second, theirs);
             let news = loop {
                 match desk.next().await {
@@ -1055,7 +1083,7 @@ mod tests {
             desk.take(answer);
             assert_eq!(desk.outcome().await.is_ok(), path == &first);
             desk.rest().await;
-            assert_eq!((desk.value(), value(&second)), (shown, theirs));
+            assert_eq!((desk.value(), value(&second)), (45, theirs));
         }
         assert_eq!((desk.worker.file(), value(&first)), (Some(&*first), 45));
 
@@ -1408,6 +1436,41 @@ mod tests {
         assert_eq!(value(&active), 3);
         write(&active, 4);
         desk.until(|desk| desk.value() == 4).await;
+    }
+
+    #[tokio::test]
+    async fn what_is_not_saved_stays_when_the_file_comes_back_or_is_another() {
+        let (_folder, root) = project("One");
+        let [active, aside] = ["workspace.json", "aside.json"].map(|name| root.join(name));
+        let mut desk = Desk::start(&root).await;
+        protect(&active, true);
+        desk.set(2);
+        desk.settle().await;
+        fs::rename(&active, &aside).unwrap();
+        desk.until(|desk| desk.worker.removed()).await;
+        fs::rename(&aside, &active).unwrap();
+        desk.until(|desk| desk.worker.workspace_error.is_none())
+            .await;
+        desk.settle().await;
+        assert_eq!((desk.value(), value(&active)), (2, 1));
+        assert!(desk.worker.stake().is_some());
+        protect(&active, false);
+        desk.until(|desk| !desk.worker.unsaved()).await;
+        assert_eq!((desk.worker.stake(), value(&active)), (None, 2));
+
+        protect(&active, true);
+        desk.set(3);
+        desk.settle().await;
+        write(&aside, 50);
+        fs::rename(&aside, &active).unwrap();
+        desk.until(|desk| desk.worker.clashes()).await;
+        desk.rest().await;
+        assert_eq!((desk.value(), value(&active)), (3, 50));
+        assert!(desk.worker.stake().is_some());
+        let exists = Err(Failure::Exists(active.clone()));
+        assert_eq!(desk.save().await, exists);
+        assert_eq!(desk.save_as(&active, true).await, Ok(active.clone()));
+        assert_eq!((desk.worker.stake(), value(&active)), (None, 3));
     }
 
     #[tokio::test]

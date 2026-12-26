@@ -8,7 +8,7 @@ mod colors;
 mod controls;
 mod device;
 mod diagnostics;
-mod files;
+pub(super) mod files;
 mod flower;
 pub(super) mod frame;
 mod front;
@@ -18,7 +18,10 @@ mod hands;
 mod haul;
 mod instruments;
 mod kit;
+pub(super) mod leaf;
+mod lettering;
 mod library;
+pub(super) mod look;
 mod marks;
 mod menu;
 mod nine;
@@ -54,7 +57,7 @@ pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use files::{Browser, CEL, Command, Errand, Exit, FileBar, Gallery};
+pub(super) use files::{Browser, CEL, Command, Errand, FileBar, Gallery, Stakes};
 pub use front::Front;
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
@@ -878,7 +881,11 @@ impl Editor {
             move |_, _, window, _| {
                 window.on_mouse_event(move |e: &MouseMoveEvent, phase, window, cx| {
                     if phase.capture() {
-                        let _ = editor.update(cx, |this, cx| this.motion(e, window, cx));
+                        let _ = editor.update(cx, |this, cx| {
+                            if !this.hidden {
+                                this.motion(e, window, cx);
+                            }
+                        });
                     }
                 });
                 window.on_mouse_event(move |_: &gpui::MouseExitEvent, phase, _, cx| {
@@ -889,6 +896,9 @@ impl Editor {
                 window.on_mouse_event(move |e: &MouseDownEvent, phase, _, cx| {
                     if phase.capture() {
                         let _ = pressed.update(cx, |this, cx| {
+                            if this.hidden {
+                                return;
+                            }
                             this.act_at(e.position);
                             this.begin_step();
                             this.dismiss_remark(cx);
@@ -966,12 +976,19 @@ impl Editor {
 
     fn canvas_shown(&self, cx: &gpui::App) -> bool {
         let files = self.file_bar.read(cx);
-        self.picker.is_none() && !self.authoring.editing() && !files.filing() && !files.gallery()
+        self.picker.is_none()
+            && !self.authoring.editing()
+            && !files.filing()
+            && !self.at_home()
+            && !self.opening()
     }
 
     fn raised(&self, now: Instant, cx: &gpui::App) -> f32 {
-        let gallery = self.gallery.read(cx).travel(now);
-        gallery.max(self.browser.read(cx).travel(now))
+        if self.at_home() {
+            1.
+        } else {
+            self.browser.read(cx).travel(now)
+        }
     }
 
     pub(crate) fn bind_keys(cx: &mut gpui::App) {
@@ -987,6 +1004,22 @@ impl Editor {
             KeyBinding::new("shift-tab", PreviousField, typing),
             KeyBinding::new("ctrl-shift-z", Redo, Some("Input")),
         ]);
+    }
+
+    fn stays(&self) -> bool {
+        !self.at_home() && self.film.is_none() && !self.alone
+    }
+
+    fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.alone {
+            self.sync_files(window, cx);
+        }
+        self.shoot_new_cel(window, cx);
+        self.take_back_cel(cx);
+        if let Some(channel) = self.unnamed.take() {
+            let at = self.place.unwrap_or(self.pointer);
+            self.name_channel(Ask::Name, &channel, at, window, cx);
+        }
     }
 
     fn canvas_free(&self) -> bool {
@@ -1016,14 +1049,8 @@ impl Render for Editor {
             self.canvas.owe(groups);
             self.update_hover();
         }
-        if !self.alone {
-            self.sync_files(window, cx);
-        }
-        self.shoot_new_cel(window, cx);
-        self.take_back_cel(cx);
-        if let Some(channel) = self.unnamed.take() {
-            let at = self.place.unwrap_or(self.pointer);
-            self.name_channel(Ask::Name, &channel, at, window, cx);
+        if !self.hidden {
+            self.catch_up(window, cx);
         }
         let view = window.viewport_size();
         self.foresee_ends(cx);
@@ -1221,7 +1248,7 @@ impl Render for Editor {
                 Self::library_shortcuts(s, cx)
             })
             .when(self.popup.is_some(), |s| Self::popup_shortcuts(s, cx))
-            .bg(rgb(palette::INK))
+            .when(!self.sheer, |s| s.bg(rgb(palette::INK)))
             .text_color(rgb(palette::CHALK))
             .text_size(px(14.))
             .on_action(cx.listener(Self::asked_to_write))
@@ -1294,7 +1321,6 @@ impl Render for Editor {
             .children(first)
             .child(workspace)
             .children(layer.flatten())
-            .children((!self.alone).then(|| under_bar(Some(self.under(cx)))))
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
@@ -1313,8 +1339,11 @@ impl Render for Editor {
             .children(library)
             .children(gallery)
             .children(browser)
-            .when(self.file().is_some() && !files, |s| {
+            .when(self.stays() && !files, |s| {
                 s.children(self.leave_button(now, cx))
+            })
+            .when(self.opening(), |s| {
+                s.child(div().absolute().inset_0().occlude())
             })
             .children(flying)
             .children(self.remark(view, cx))

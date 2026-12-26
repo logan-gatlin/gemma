@@ -14,7 +14,7 @@ use schemars::JsonSchema;
 use serde::{Deserialize, Serialize};
 
 use crate::{
-    Bounds, DevicePixels, Hsla, Pixels, PlatformTextSystem, Point, Result, SharedString, Size,
+    Bounds, DevicePixels, GlyphStep, Hsla, Pixels, PlatformTextSystem, Point, Result, SharedString, Size,
     StrikethroughStyle, TextRenderingMode, UnderlineStyle, px,
 };
 use anyhow::Context as _;
@@ -382,6 +382,11 @@ impl TextSystem {
     /// in the font. superimposed over one another.
     pub fn bounding_box(&self, font_id: FontId, font_size: Pixels) -> Bounds<Pixels> {
         self.read_metrics(font_id, |metrics| metrics.bounding_box(font_size))
+    }
+
+    /// The outline of a glyph for a font size of 1, or `None` if it is a picture.
+    pub fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> Option<Vec<GlyphStep>> {
+        self.platform_text_system.glyph_outline(font_id, glyph_id)
     }
 
     /// Get the typographic bounds for the given character, in the given font and size.

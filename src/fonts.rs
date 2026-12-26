@@ -10,15 +10,19 @@ pub const TITLE: &str = "Noto Sans";
 pub const SLAB: &str = "Besley";
 pub const CODE: &str = "Cascadia Mono";
 
+pub const LABEL: FontWeight = FontWeight::BOLD;
+pub const NAME: FontWeight = FontWeight::EXTRA_BOLD;
+
 pub static DIGITS: LazyLock<Font> = LazyLock::new(|| Font {
     features: gpui::FontFeatures(Arc::new(vec![("tnum".into(), 1)])),
     ..font(TEXT)
 });
 
-const FILES: [&[u8]; 6] = [
+const FILES: [&[u8]; 7] = [
     include_bytes!("../assets/fonts/AdwaitaSans-Regular.ttf"),
     include_bytes!("../assets/fonts/CascadiaMono.ttf"),
     include_bytes!("../assets/fonts/Besley-Title.ttf"),
+    include_bytes!("../assets/fonts/Besley-Name.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Regular.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Medium.ttf"),
     include_bytes!("../libraries/graphics/fonts/NotoSans-Bold.ttf"),
@@ -33,12 +37,13 @@ pub fn warm(text: &TextSystem) {
         weight,
         ..font(TITLE)
     };
-    let slab = Font {
-        weight: FontWeight::BOLD,
+    let slab = |weight| Font {
+        weight,
         ..font(SLAB)
     };
     let fonts = [
-        slab,
+        slab(LABEL),
+        slab(NAME),
         font(TEXT),
         title(FontWeight::MEDIUM),
         title(FontWeight::BOLD),

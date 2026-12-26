@@ -6,7 +6,7 @@ use cosmic_text::{
 };
 use gpui::{
     Bounds, DevicePixels, FallbackFontClass, Font, FontFallbacks, FontFeatures, FontId,
-    FontMetrics, FontRun, GlyphId, IsZero as _, LineLayout, MissingGlyph, MissingGlyphSink, Pixels,
+    FontMetrics, FontRun, GlyphId, GlyphStep, IsZero as _, LineLayout, MissingGlyph, MissingGlyphSink, Pixels,
     PlatformTextSystem, RenderGlyphParams, SUBPIXEL_VARIANTS_X, SUBPIXEL_VARIANTS_Y, ShapedGlyph,
     ShapedRun, SharedString, Size, TextRenderingMode, point, size,
 };
@@ -18,7 +18,7 @@ use smallvec::SmallVec;
 use std::{borrow::Cow, ops::Range, sync::Arc};
 use swash::{
     scale::{Render, ScaleContext, Source, StrikeWith},
-    zeno::{Format, Vector},
+    zeno::{Format, Vector, Verb},
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -259,6 +259,10 @@ impl PlatformTextSystem for CosmicTextSystem {
         self.0.read().glyph_for_char(font_id, ch)
     }
 
+    fn glyph_outline(&self, font_id: FontId, glyph_id: GlyphId) -> Option<Vec<GlyphStep>> {
+        self.0.write().outline(font_id, glyph_id)
+    }
+
     fn glyph_raster_bounds(&self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {
         self.0.write().raster_bounds(params)
     }
@@ -461,6 +465,34 @@ impl CosmicTextSystemState {
         } else {
             Some(GlyphId(glyph_id.into()))
         }
+    }
+
+    fn outline(&mut self, font_id: FontId, glyph_id: GlyphId) -> Option<Vec<GlyphStep>> {
+        const FINE: f32 = 1024.;
+        let loaded = self.loaded_fonts.get(font_id.0)?;
+        if loaded.has_color_glyphs {
+            return None;
+        }
+        let scaler = self.swash_scale_context.builder(loaded.font.as_swash());
+        let mut scaler = scaler.size(FINE).hint(false).build();
+        let Some(outline) = scaler.scale_outline(glyph_id.0.try_into().ok()?) else {
+            return Some(vec![]);
+        };
+        let mut points = outline.points().iter();
+        let mut next = || {
+            let at = points.next()?;
+            Some(point(at.x / FINE, -at.y / FINE))
+        };
+        let steps = outline.verbs().iter().map(|verb| {
+            Some(match verb {
+                Verb::MoveTo => GlyphStep::MoveTo(next()?),
+                Verb::LineTo => GlyphStep::LineTo(next()?),
+                Verb::QuadTo => GlyphStep::QuadTo(next()?, next()?),
+                Verb::CurveTo => GlyphStep::CubicTo(next()?, next()?, next()?),
+                Verb::Close => GlyphStep::Close,
+            })
+        });
+        steps.collect()
     }
 
     fn raster_bounds(&mut self, params: &RenderGlyphParams) -> Result<Bounds<DevicePixels>> {

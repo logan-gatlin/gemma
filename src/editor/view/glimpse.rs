@@ -28,18 +28,39 @@ pub(super) static BRACKETS: LazyLock<Option<Arc<RenderImage>>> = LazyLock::new(|
     crate::icons::node(std::str::from_utf8(&icon).ok()?, IVORY).ok()
 });
 
+#[derive(Clone)]
 struct Face {
     size: gpui::Size<Pixels>,
     accent: u32,
     icon: Arc<RenderImage>,
 }
 
-#[derive(Default)]
+impl PartialEq for Face {
+    fn eq(&self, other: &Self) -> bool {
+        (self.size, self.accent) == (other.size, other.accent)
+            && Arc::ptr_eq(&self.icon, &other.icon)
+    }
+}
+
+#[derive(Clone, Default)]
 pub(in crate::editor) struct Faces(HashMap<String, Face>);
 
 impl Faces {
     pub fn known(&self) -> bool {
         !self.0.is_empty()
+    }
+
+    pub fn learn(self: &mut Arc<Self>, more: &Self) -> bool {
+        let new = |(kind, face): &(&String, &Face)| self.0.get(*kind) != Some(*face);
+        let new: Vec<_> = more.0.iter().filter(new).collect();
+        let learns = !new.is_empty();
+        if learns {
+            let new = new
+                .into_iter()
+                .map(|(kind, face)| (kind.clone(), face.clone()));
+            Arc::make_mut(self).0.extend(new);
+        }
+        learns
     }
 }
 
@@ -217,11 +238,13 @@ impl Glimpse {
 
     pub(super) fn show(self: &Arc<Self>) -> Part<gpui::Canvas<()>> {
         let map = self.clone();
-        drawing(1., move |bounds, _, pen| {
-            let scale = (bounds.size.width / px(SHEET.0)).min(bounds.size.height / px(SHEET.1));
-            let corner = bounds.center() - pos(SHEET.0, SHEET.1) * (scale / 2.);
-            map.paint(corner, scale, LEAST_BADGE / scale, pen);
-        })
+        drawing(1., move |bounds, _, pen| map.fill(bounds, pen))
+    }
+
+    pub(super) fn fill(&self, bounds: Bounds<Pixels>, pen: &mut Pen) {
+        let scale = (bounds.size.width / px(SHEET.0)).min(bounds.size.height / px(SHEET.1));
+        let corner = bounds.center() - pos(SHEET.0, SHEET.1) * (scale / 2.);
+        self.paint(corner, scale, LEAST_BADGE / scale, pen);
     }
 }
 
@@ -237,6 +260,7 @@ impl Editor {
             Some((kind.stem.clone(), face))
         });
         self.faces = Arc::new(Faces(faces.collect()));
+        self.shows_faces = true;
     }
 }
 

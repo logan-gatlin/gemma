@@ -30,7 +30,7 @@ use crate::{
     WindowVisibility, point,
     prelude::*,
     px, rems,
-    scene::{Claim, Parts},
+    scene::{Claim, Parts, Placing},
     size, transparent_black,
 };
 
@@ -292,6 +292,10 @@ impl WindowInvalidator {
             matches!(self.inner.borrow().draw_phase, DrawPhase::Paint),
             "this method can only be called during paint"
         );
+    }
+
+    fn prepaints(&self) -> bool {
+        self.inner.borrow().draw_phase == DrawPhase::Prepaint
     }
 
     #[track_caller]
@@ -1066,6 +1070,7 @@ pub(crate) struct Frame {
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
+    reaches: Vec<(Range<usize>, Bounds<Pixels>)>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -1126,6 +1131,7 @@ impl Frame {
             dispatch_tree,
             scene: Scene::default(),
             hitboxes: Vec::new(),
+            reaches: Vec::new(),
             window_control_hitboxes: Vec::new(),
             deferred_draws: Vec::new(),
             input_handlers: Vec::new(),
@@ -1160,6 +1166,7 @@ impl Frame {
         self.hover_styles.clear();
         self.painted_images.clear();
         self.hitboxes.clear();
+        self.reaches.clear();
         self.window_control_hitboxes.clear();
         self.deferred_draws.clear();
         self.tab_stops.clear();
@@ -1196,9 +1203,14 @@ impl Frame {
     pub(crate) fn hit_test(&self, position: Point<Pixels>) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
-        for hitbox in self.hitboxes.iter().rev() {
+        let outside = self
+            .reaches
+            .iter()
+            .filter(|(_, reach)| !reach.contains(&position));
+        let outside: SmallVec<[_; 4]> = outside.map(|(range, _)| range).collect();
+        for (index, hitbox) in self.hitboxes.iter().enumerate().rev() {
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            if bounds.contains(&position) {
+            if bounds.contains(&position) && !outside.iter().any(|range| range.contains(&index)) {
                 hit_test.ids.push(hitbox.id);
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
@@ -5164,6 +5176,36 @@ impl Window {
         result
     }
 
+    pub fn with_placing<R>(
+        &mut self,
+        scale: f32,
+        by: Point<Pixels>,
+        clip: Bounds<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint_or_prepaint();
+        if self.invalidator.prepaints() {
+            let start = self.next_frame.hitboxes.len();
+            let result = f(self);
+            let end = self.next_frame.hitboxes.len();
+            self.next_frame.reaches.push((start..end, clip));
+            return result;
+        }
+        let scale_factor = self.scale_factor();
+        let mut by = by.scale(scale_factor);
+        if scale == 1. {
+            by = by.map(|v| v.round());
+        }
+        let clip = self.cover_bounds(clip);
+        let outer = self
+            .next_frame
+            .scene
+            .begin_placing(Placing { scale, by, clip });
+        let result = f(self);
+        self.next_frame.scene.end_placing(outer);
+        result
+    }
+
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects
     /// of prepaints can be discarded before prepainting again. This is used to support autoscroll
     /// where we need to prepaint children to detect the autoscroll bounds, then adjust the
@@ -5464,7 +5506,7 @@ impl Window {
     }
 
     pub fn places_stencils(&self) -> bool {
-        self.free_size && self.sprite_atlas.places_stencils()
+        self.free_size && self.sprite_atlas.places_stencils() && !self.next_frame.scene.grows()
     }
 
     pub fn paint_stencil(
@@ -7103,7 +7145,9 @@ impl Window {
         let old_modality = self.last_input_modality;
         self.last_input_modality = match &event {
             PlatformInput::KeyDown(_) => InputModality::Keyboard,
-            PlatformInput::MouseMove(_) | PlatformInput::MouseDown(_) => InputModality::Mouse,
+            PlatformInput::MouseMove(_)
+            | PlatformInput::MouseDown(_)
+            | PlatformInput::FileDrop(_) => InputModality::Mouse,
             PlatformInput::Touch(_) => InputModality::Touch,
             _ => self.last_input_modality,
         };

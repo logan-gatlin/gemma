@@ -132,8 +132,7 @@ impl Editor {
             self.browser
                 .update(cx, |browser, cx| browser.focus(window, cx));
         } else if self.file_bar.read(cx).browsing() {
-            self.gallery
-                .update(cx, |gallery, cx| gallery.focus(window, cx));
+            self.focus_gallery(window, cx);
         } else if self.picker.is_some() {
             self.focus_search(window, cx);
         } else {

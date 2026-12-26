@@ -28,6 +28,11 @@ pub(super) struct File {
     written: u64,
     answered: u64,
     overtaken: u64,
+    worked: u64,
+    held: Option<Arc<str>>,
+    comes: Option<Arc<str>>,
+    refused: bool,
+    copied: bool,
     next: Option<Next>,
     moved: Option<Result<(), Failure>>,
     away: bool,
@@ -55,6 +60,11 @@ impl File {
             written: 0,
             answered: 0,
             overtaken: 0,
+            worked: 0,
+            held: None,
+            comes: revision.text(),
+            refused: false,
+            copied: false,
             next: None,
             moved: None,
             away: false,
@@ -66,13 +76,8 @@ impl File {
         &self.path
     }
 
-    pub fn root(&self) -> &Path {
-        &self.root
-    }
-
-    pub fn find_project(&mut self, revision: &Revision, paths: &mut Paths) -> Option<String> {
-        let named = revision.project()?;
-        if let Some(root) = Paths::named(&self.path, &named) {
+    fn find_project(&mut self, named: &Path, paths: &mut Paths) -> Option<String> {
+        if let Some(root) = Paths::named(&self.path, named) {
             self.root.clone_from(&root);
             paths.root = root;
             return None;
@@ -87,6 +92,38 @@ impl File {
     pub fn restored(&mut self) {
         self.loaded = true;
         self.written = self.changes;
+        self.held.clone_from(&self.comes);
+    }
+
+    pub fn refused(&mut self) {
+        self.refused = true;
+    }
+}
+
+pub const FOREIGN: &str = "Something else has changed this file.";
+
+pub(super) struct Loaded {
+    pub file: File,
+    pub revision: Revision,
+    pub workspace: Option<Workspace>,
+    pub paths: Paths,
+    pub lost_project: Option<String>,
+}
+
+impl Loaded {
+    pub fn of(path: PathBuf, mut paths: Paths, replies: &Replies) -> Self {
+        let (mut file, revision) = File::start(path, paths.root.clone(), replies);
+        let workspace = revision.parse().ok().flatten();
+        let named = workspace.as_ref().and_then(|own| own.project.as_deref());
+        let lost_project = named.and_then(|named| file.find_project(named, &mut paths));
+        paths.root.clone_from(&file.root);
+        Self {
+            file,
+            revision,
+            workspace,
+            paths,
+            lost_project,
+        }
     }
 }
 
@@ -99,8 +136,23 @@ pub enum Fate {
 
 pub struct Arrival {
     pub file: PathBuf,
-    pub(super) paths: Paths,
-    pub(super) cards: Option<Arc<Cards>>,
+    loaded: Loaded,
+    replies: Replies,
+    events: asynchronous::UnboundedReceiver<Reply>,
+    cards: Option<Arc<Cards>>,
+}
+
+impl Arrival {
+    pub(super) fn new(file: PathBuf, paths: Paths, cards: Option<Arc<Cards>>) -> Self {
+        let (replies, events) = asynchronous::unbounded();
+        Self {
+            loaded: Loaded::of(file.clone(), paths, &replies),
+            file,
+            replies,
+            events,
+            cards,
+        }
+    }
 }
 
 pub fn close<T: Send + 'static>(old: T) {
@@ -111,16 +163,23 @@ pub fn close<T: Send + 'static>(old: T) {
 
 impl Worker {
     pub fn take(&mut self, arrival: Arrival) -> (asynchronous::UnboundedReceiver<Reply>, Reply) {
-        let Arrival { file, paths, cards } = arrival;
+        let Arrival {
+            loaded,
+            replies,
+            events,
+            cards,
+            ..
+        } = arrival;
+        let root = &loaded.paths.root;
         self.interrupt = None;
         let old = &mut self.snapshot.project;
         let project = if old.root.as_os_str().is_empty() {
             Project {
-                root: paths.root.clone(),
+                root: root.clone(),
                 ..Project::default()
             }
         } else {
-            old.moved(&old.root, &paths.root)
+            old.moved(&old.root, root)
         };
         let kinds = Kinds {
             library: std::mem::take(&mut self.library),
@@ -128,16 +187,15 @@ impl Worker {
             project: project.into(),
             cards,
         };
-        let origin = Origin::File(file);
-        let (worker, events) = if self.stopped() {
-            Self::start_with(paths, origin)
+        let origin = Origin::File(Box::new(loaded));
+        *self = if self.stopped() {
+            Self::start_with(origin, replies)
         } else {
-            let (worker, turn, events) =
-                Self::with(paths, origin, self.jobs.clone(), self.devices.clone());
+            let (jobs, devices) = (self.jobs.clone(), self.devices.clone());
+            let (worker, turn) = Self::with(origin, replies, jobs, devices);
             let _ = self.jobs.send(Job::Take(Box::new(turn)));
-            (worker, events)
+            worker
         };
-        *self = worker;
         (events, Reply::Kinds(Box::new(kinds)))
     }
 
@@ -154,6 +212,7 @@ impl Worker {
         let file = self.file.take();
         let engine = self.interrupt.take();
         self.jobs = mpsc::channel().0.into();
+        self.state = State::Resting;
         move || {
             let path = file.as_ref().filter(|_| goes);
             let path = path.map(|file| file.path.clone());
@@ -239,6 +298,108 @@ impl Worker {
         let waiting = || self.pending.iter().any(|(_, edit)| edit.lasts());
         let edits = self.state != State::Stopped && (self.editing || waiting());
         self.behind() || self.file.is_some() && edits
+    }
+
+    pub fn untouched(&self) -> bool {
+        self.pending.is_empty() && !self.editing && !self.unsaved()
+    }
+
+    fn strays(&self) -> bool {
+        let edits = self.editing || self.pending.iter().any(|(_, edit)| edit.lasts());
+        self.file.as_ref().is_some_and(|file| {
+            edits
+                || if file.loaded {
+                    file.worked > file.written
+                } else {
+                    self.behind()
+                }
+        })
+    }
+
+    fn returned(&self) -> bool {
+        let text = self.revision.text();
+        let held = self.file.as_ref().and_then(|file| file.held.as_ref());
+        text.is_some() && text.as_ref() == held
+    }
+
+    fn keeps(&self) -> bool {
+        self.returned() || self.strays() && self.revision.loads()
+    }
+
+    pub(super) fn gives_way(&self) -> bool {
+        self.restore && !self.moving() && !self.keeps()
+    }
+
+    pub fn astray(&self) -> bool {
+        self.gives_way() && self.strays()
+    }
+
+    pub(super) fn takes(&mut self) {
+        self.restore = false;
+        if let Some(file) = &mut self.file {
+            file.comes = self.revision.text();
+        }
+    }
+
+    pub fn stands_fast(&self) -> bool {
+        let free = self.pending.is_empty() && !self.editing && !self.moving();
+        self.restore && free && self.state != State::Restoring && self.keeps()
+    }
+
+    pub fn stand_fast(&mut self) {
+        self.restore = false;
+        if self.returned() {
+            self.workspace_error = None;
+        } else if self.file.as_ref().is_some_and(|file| !file.refused) {
+            self.workspace_error = Some(FOREIGN.into());
+        }
+    }
+
+    pub fn clashes(&self) -> bool {
+        self.workspace_error.as_deref() == Some(FOREIGN)
+    }
+
+    pub fn stake(&self) -> Option<u64> {
+        let file = self.file.as_ref()?;
+        let lost = if self.restore && file.loaded {
+            self.strays()
+        } else {
+            let astray = file.loaded && self.workspace_error.is_some();
+            self.unsaved() || astray && self.state != State::Stopped
+        };
+        lost.then_some(self.deeds)
+    }
+
+    pub fn copied(&self) -> bool {
+        self.file.as_ref().is_some_and(|file| file.copied)
+    }
+
+    pub fn went(&mut self, path: PathBuf) {
+        if let Some(file) = &mut self.file {
+            file.path = path;
+        }
+    }
+
+    pub fn press_on(&mut self) {
+        if self.retired() && !self.quiet() {
+            if std::mem::take(&mut self.asleep) {
+                let _ = self.jobs.send(Job::Wake);
+            }
+            self.request(vec![], None);
+        }
+    }
+
+    pub fn toiled(&mut self) {
+        self.deeds += 1;
+        self.worked();
+    }
+
+    pub fn worked(&mut self) {
+        if self.ready()
+            && let Some(file) = &mut self.file
+        {
+            file.worked = file.changes + 1;
+        }
     }
 
     pub fn changed(&mut self) {
@@ -403,11 +564,14 @@ impl Worker {
                         self.moved = Some((from, to));
                     }
                     file.path = made.path;
+                    file.copied = made.copied;
+                    file.held = made.revision.text();
                     self.project_warning = None;
                     file.loaded = true;
                     file.number = number;
                     file.written = next.change;
                     self.revision = made.revision;
+                    self.draft = None;
                     self.restore = false;
                     self.workspace_error = None;
                     self.save_error = None;
@@ -421,16 +585,21 @@ impl Worker {
             Event::Changed(revision) => {
                 self.project_warning = None;
                 file.overtaken = file.changes;
+                file.refused = false;
                 self.revision = revision;
-                self.restore = true;
+                self.draft = None;
                 self.save_error = None;
+                self.restore = true;
             }
-            Event::Saved(change, error) => {
+            Event::Saved(change, result) => {
                 file.answered = change;
-                if error.is_none() {
-                    file.written = change;
-                }
-                self.save_error = error;
+                self.save_error = match result {
+                    Ok(text) => {
+                        (file.written, file.held) = (change, text);
+                        None
+                    }
+                    Err(error) => Some(error),
+                };
             }
         }
     }
@@ -463,5 +632,5 @@ fn load(path: &Path) -> Result<Arrival, String> {
     let file = path.real().map_err(|e| e.to_string())?;
     let paths = Paths::of(&file, workspace.project.as_deref());
     let cards = last(&file, &workspace.graph).map(Arc::new);
-    Ok(Arrival { file, paths, cards })
+    Ok(Arrival::new(file, paths, cards))
 }

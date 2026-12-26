@@ -769,7 +769,9 @@ impl Editor {
     pub(super) fn sample(&mut self, visible: Vec<String>, cx: &mut Context<Self>) {
         self.canvas.due = false;
         self.canvas.sampled = visible;
-        self.request_samples(cx);
+        if !self.hidden {
+            self.request_samples(cx);
+        }
     }
 
     pub(super) fn await_label(&mut self, wait: Option<Duration>, cx: &mut Context<Self>) {

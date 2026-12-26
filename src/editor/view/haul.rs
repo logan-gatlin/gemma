@@ -5,8 +5,10 @@ use crate::editor::{
     controls::Target,
     disk::{PATIENCE, each},
     document::Refusal,
+    projects::USUAL,
     surface::Press,
-    workspace::{MISSING, Workspace, visit_presses},
+    tabs::TabEvent,
+    workspace::{MISSING, NO_PROJECT, Workspace, visit_presses},
 };
 use gemma::words;
 use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent};
@@ -19,7 +21,9 @@ const CUT_SHORT: &str = "Not all files arrived. Drop fewer at once, or their fol
 
 #[derive(Default)]
 pub(in crate::editor) struct Haul {
+    paths: Vec<PathBuf>,
     files: Vec<Item>,
+    project: Option<PathBuf>,
     missing: bool,
     card: Option<String>,
 }
@@ -33,12 +37,15 @@ impl Haul {
     fn of(paths: Vec<PathBuf>) -> Self {
         let look = |path: &PathBuf| path.metadata().map(|found| found.is_dir()).ok();
         let seen = each(paths.clone(), PATIENCE, look, || true);
-        let known = paths.into_iter().zip(seen);
+        let known = paths.iter().cloned().zip(seen);
         let files: Vec<_> = known.map(|(path, seen)| Some((path, seen??))).collect();
         let missing = files.iter().any(Option::is_none);
         let files = files.into_iter().flatten();
+        let files: Vec<_> = files.map(|(path, folder)| Item { path, folder }).collect();
         Self {
-            files: files.map(|(path, folder)| Item { path, folder }).collect(),
+            paths,
+            project: files.iter().find_map(Item::project),
+            files,
             missing,
             card: None,
         }
@@ -95,6 +102,15 @@ fn listed(text: &str) -> Option<Vec<PathBuf>> {
 }
 
 impl Item {
+    fn project(&self) -> Option<PathBuf> {
+        if self.folder {
+            let within = self.path.join(USUAL);
+            return within.is_file().then_some(within);
+        }
+        let ending = self.path.extension()?;
+        (ending == "json").then(|| self.path.clone())
+    }
+
     fn key(&self, kind: &NodeKind) -> Option<(usize, String)> {
         let presses = presses(kind);
         let keys = presses.iter().filter_map(|press| {
@@ -135,19 +151,38 @@ impl Editor {
             .size_full()
             .on_drag_move(
                 cx.listener(|this, e: &DragMoveEvent<ExternalPaths>, _, cx| {
-                    let paths = this.haul.is_none().then(|| e.drag(cx).0.to_vec());
-                    this.haul_over(paths, e.event.position, cx);
+                    if !this.hidden && !ways::lead(cx) {
+                        let paths = e.drag(cx).0.to_vec();
+                        this.haul_over(paths, e.event.position, cx);
+                    }
                 }),
             )
-            .on_drop(cx.listener(|this, _: &ExternalPaths, window, cx| {
+            .on_drop(cx.listener(|this, dropped: &ExternalPaths, window, cx| {
+                if ways::lead(cx) {
+                    return this.let_haul_go(cx);
+                }
+                this.keep_haul(dropped.0.to_vec());
                 this.drop_haul(window, cx);
             }))
             .on_file_drop_exit(cx.listener(|this, _: &FileDropEvent, _, cx| {
-                if this.haul.take().is_some() {
-                    this.drop_remark();
-                    cx.notify();
-                }
+                this.let_haul_go(cx);
             }))
+    }
+
+    fn let_haul_go(&mut self, cx: &mut Context<Self>) {
+        if self.haul.take().is_some() {
+            self.drop_remark();
+            cx.notify();
+        }
+    }
+
+    fn keep_haul(&mut self, paths: Vec<PathBuf>) -> bool {
+        let known = self.haul.as_ref();
+        let anew = known.is_none_or(|haul| haul.paths != paths);
+        if anew {
+            self.haul = Some(Haul::of(paths));
+        }
+        anew
     }
 
     pub(super) fn hauls_to(&self, id: &str) -> bool {
@@ -163,13 +198,22 @@ impl Editor {
             && self.raised(Instant::now(), cx) == 0.
     }
 
-    fn haul_over(&mut self, paths: Option<Vec<PathBuf>>, at: Pos, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn brings_project(&self) -> bool {
+        let haul = self.haul.as_ref();
+        self.at_home() && haul.is_some_and(|haul| haul.project.is_some())
+    }
+
+    fn haul_over(&mut self, paths: Vec<PathBuf>, at: Pos, cx: &mut Context<Self>) {
+        if self.at_home() {
+            if self.keep_haul(paths) {
+                cx.notify();
+            }
+            return;
+        }
         if !self.takes_files(cx) {
             return;
         }
-        if let Some(paths) = paths {
-            self.haul = Some(Haul::of(paths));
-        }
+        self.keep_haul(paths);
         self.pointer = at;
         let found = self.slot_at(at);
         let (card, refusal) = match found {
@@ -255,6 +299,13 @@ impl Editor {
             return;
         };
         cx.notify();
+        if self.at_home() {
+            match haul.project {
+                Some(path) => cx.emit(TabEvent::Goes(path)),
+                None => self.refuse_at(at, NO_PROJECT),
+            }
+            return;
+        }
         if !self.takes_files(cx) {
             return;
         }

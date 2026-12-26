@@ -343,19 +343,21 @@ impl Catalog {
         Self::open_showing(sources, |_| {})
     }
 
+    pub fn recalled(sources: &Sources) -> Option<Kinds> {
+        let (library, port_cap) = Shelf::new(sources, gemma::SHIPPED_CORE).recalled()?;
+        Some(Kinds {
+            library,
+            port_cap,
+            project: sources.project.clone(),
+            cards: None,
+        })
+    }
+
     pub fn open_showing(
         sources: Sources,
         show: impl Fn(Kinds),
     ) -> Result<(Document, Self), String> {
-        let kinds = |(library, port_cap): (&Library, &Arc<Drawing>)| Kinds {
-            library: library.clone(),
-            port_cap: port_cap.clone(),
-            project: sources.project.clone(),
-            cards: None,
-        };
-        if let Some((library, port_cap)) = Shelf::new(&sources, gemma::SHIPPED_CORE).recalled() {
-            show(kinds((&library, &port_cap)));
-        }
+        Self::recalled(&sources).into_iter().for_each(&show);
         let live = sources.engine()?;
         let mut shelf = Shelf::new(&sources, live.core());
         let port_cap = shelf.port_cap()?;
@@ -364,7 +366,12 @@ impl Catalog {
         for (kind, source) in &sources.nodes {
             entries.insert(kind.clone(), shelf.node(kind, source)?);
             if shown.elapsed() > SHOWING {
-                show(kinds((&entries, &port_cap)));
+                show(Kinds {
+                    library: entries.clone(),
+                    port_cap: port_cap.clone(),
+                    project: sources.project.clone(),
+                    cards: None,
+                });
                 shown = Instant::now();
             }
         }

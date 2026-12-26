@@ -188,9 +188,7 @@ impl Render for Front {
         front
             .child(Self::fingers(cx))
             .child(self.editor.clone())
-            .when(bar, |s| {
-                s.child(under_bar(None)).child(self.row(window, cx))
-            })
+            .when(bar, |s| s.child(under_bar()).child(self.row(window, cx)))
             .children(rims(window))
     }
 }

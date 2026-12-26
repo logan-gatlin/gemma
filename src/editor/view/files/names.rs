@@ -65,13 +65,6 @@ pub fn full(path: &Path, home: Option<&Path>) -> String {
     }
 }
 
-pub fn halves(path: &str) -> (String, String) {
-    let ends = path.rmatch_indices(std::path::is_separator);
-    let at = ends.map(|(at, _)| at).nth(1).unwrap_or(0);
-    let (above, end) = path.split_at(at);
-    (above.to_owned(), end.to_owned())
-}
-
 pub fn name(path: &Path) -> String {
     let name = path.file_name().unwrap_or_default();
     name.to_string_lossy().into_owned()
@@ -130,19 +123,6 @@ mod tests {
         for wrong in ["", "s", "0", "-3", "1:x", "1:2:3:4", "nan", "inf"] {
             assert_eq!(super::seconds(wrong), None, "{wrong}");
         }
-    }
-
-    #[test]
-    fn a_long_path_keeps_its_last_two_names() {
-        let halves = |text| {
-            let text = String::from(text).replace('/', std::path::MAIN_SEPARATOR_STR);
-            let (above, end) = halves(&text);
-            assert_eq!(above.clone() + &end, text);
-            end.replace(std::path::MAIN_SEPARATOR, "/")
-        };
-        assert_eq!(halves("~/gemma/examples/lens"), "/examples/lens");
-        assert_eq!(halves("~/lens"), "~/lens");
-        assert_eq!(halves("/lens"), "/lens");
     }
 
     #[cfg(unix)]

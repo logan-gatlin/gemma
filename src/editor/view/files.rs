@@ -4,25 +4,28 @@ mod field;
 mod flow;
 mod gallery;
 mod names;
+mod poster;
 mod seam;
 mod takes;
 
-use super::palette::{CREASE, FIELD, INK, YELLOW};
+use super::palette::{CREASE, INK, YELLOW};
 use super::strip::{Cure, Lasting};
 use super::{
-    super::{projects::home, workspace::UNLOADED},
+    super::{projects::home, worker::FOREIGN, workspace::UNLOADED},
     *,
 };
 pub(in crate::editor) use browser::Browser;
 use browser::{BrowserEvent, Start, Wish};
-pub(in crate::editor) use flow::{Command, Errand, Exit};
-use flow::{FOREIGN, Next, Question, Step, Way};
-use flow::{Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
-pub(in crate::editor) use gallery::Gallery;
+pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
+pub(in crate::editor) use flow::{Command, Errand, Stakes};
+use flow::{Exit, Failure, Request, Risk, SAVE, SAVE_AS, Trouble};
+use flow::{Next, Question, Step, Way};
+pub(super) use gallery::NameSeat;
+pub(in crate::editor) use gallery::{Gallery, Scene};
 use gallery::{GalleryEvent, Stage};
 use gpui::{Animation, AnimationExt, Entity, EventEmitter, Task};
 use gpui_component::input::InputState;
-pub(super) use names::known;
+pub(in crate::editor) use poster::margin;
 use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::CEL;
 use wall::SEARCH;
@@ -42,8 +45,8 @@ pub(super) struct Status {
 
 impl Status {
     fn rescue(&self) -> Option<Command> {
-        let ways = self.trouble.as_ref()?.ways;
-        ways.last().copied().filter(|way| *way != Command::Again)
+        let ways = self.trouble.as_ref()?.ways.iter().rev().copied();
+        ways.into_iter().find(|way| *way != Command::Again)
     }
 }
 
@@ -70,8 +73,6 @@ pub(super) enum Verdict {
 pub(in crate::editor) struct FileBar {
     status: Status,
     flow: flow::Flow,
-    making: Option<Task<()>>,
-    fresh: Option<PathBuf>,
     said: Option<Task<()>>,
     wait: Option<Task<()>>,
     long: bool,
@@ -80,12 +81,6 @@ pub(in crate::editor) struct FileBar {
 }
 
 impl EventEmitter<FileEvent> for FileBar {}
-
-impl Editor {
-    pub(super) fn under(&self, cx: &gpui::App) -> Gap {
-        self.file_bar.read(cx).gap.clone()
-    }
-}
 
 fn user_folder() -> Option<PathBuf> {
     dirs::home_dir()
@@ -104,16 +99,12 @@ impl FileBar {
         self.flow.errand().is_some()
     }
 
-    pub(super) fn choosing(&self) -> bool {
+    pub(in crate::editor) fn choosing(&self) -> bool {
         matches!(self.flow.step, Step::Choosing(_))
     }
 
     pub(super) fn choosing_package(&self) -> bool {
         self.flow.step == Step::Choosing(Errand::Package)
-    }
-
-    pub(super) fn gallery(&self) -> bool {
-        self.flow.gallery()
     }
 
     pub(super) fn browsing(&self) -> bool {
@@ -156,13 +147,30 @@ impl FileBar {
         }
     }
 
-    pub(super) fn update(&mut self, status: Status, window: &mut Window, cx: &mut Context<Self>) {
-        self.sync_status(status);
+    pub(super) fn running(&self) -> Option<&Request> {
+        self.flow.running()
+    }
+
+    pub(super) fn leaving(&self) -> bool {
+        self.flow.leaving()
+    }
+
+    pub(super) fn making(&self) -> bool {
+        self.flow.step == Step::Making
+    }
+
+    pub(super) fn learn(&mut self, status: Status, cx: &mut Context<Self>) {
+        self.status = status;
         self.mind(cx);
+    }
+
+    pub(super) fn update(&mut self, status: Status, window: &mut Window, cx: &mut Context<Self>) {
+        self.learn(status, cx);
         let title = if self.flow.homeless {
             "Gemma".into()
         } else {
-            format!("{} — Gemma", names::known(&self.status.path))
+            let path = self.flow.opened().unwrap_or(&self.status.path);
+            format!("{} — Gemma", names::known(path))
         };
         if self.title != title {
             window.set_window_title(&title);
@@ -177,11 +185,6 @@ impl FileBar {
     pub(in crate::editor) fn begin_home(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.flow.homeless = true;
         self.command(Command::Open, window, cx);
-    }
-
-    fn sync_status(&mut self, status: Status) {
-        self.status = status;
-        self.flow.homeless = self.status.path.as_os_str().is_empty();
     }
 
     pub(super) fn trouble(&self) -> Option<Lasting> {
@@ -269,6 +272,11 @@ impl FileBar {
         self.flow.closing(risk, exit, &self.status.path)
     }
 
+    pub(super) fn again(&mut self, code: bool, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.flow.again(code);
+        self.follow(next, window, cx);
+    }
+
     pub(in crate::editor) fn film_over(&mut self, cx: &mut Context<Self>) {
         self.flow.film_over();
         cx.notify();
@@ -292,14 +300,19 @@ impl FileBar {
                     home::share();
                     made
                 });
-                self.making = Some(cx.spawn_in(window, async move |this, cx| {
+                cx.spawn_in(window, async move |this, cx| {
                     let made = made.await.map_err(|error| error.to_string());
                     let _ = this.update_in(cx, |this, window, cx| {
-                        this.fresh = made.as_ref().ok().cloned();
+                        let fresh = made.as_ref().ok().cloned();
                         let next = this.flow.made(made);
+                        if let (Next::Nothing, Some(fresh)) = (&next, fresh) {
+                            cx.background_spawn(async move { home::sweep(&fresh) })
+                                .detach();
+                        }
                         this.follow(next, window, cx);
                     });
-                }));
+                })
+                .detach();
             }
             Next::Choose(errand) => cx.emit(FileEvent::Choose(errand)),
             Next::Failed(trouble) => cx.emit(FileEvent::Failed(trouble)),
@@ -317,12 +330,6 @@ impl FileBar {
                 }));
             }
         }
-        if let Some(fresh) = self.fresh.take_if(|fresh| !self.flow.wants(fresh))
-            && fresh != self.status.path
-        {
-            cx.background_spawn(async move { home::sweep(&fresh) })
-                .detach();
-        }
         self.mind(cx);
         cx.emit(FileEvent::Moved);
         cx.notify();
@@ -330,6 +337,11 @@ impl FileBar {
 
     fn pick(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.flow.picked(path);
+        self.follow(next, window, cx);
+    }
+
+    pub(super) fn open(&mut self, path: PathBuf, window: &mut Window, cx: &mut Context<Self>) {
+        let next = self.flow.open_at_once(path);
         self.follow(next, window, cx);
     }
 
@@ -342,8 +354,7 @@ impl FileBar {
         self.follow(next, window, cx);
     }
 
-    fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.making = None;
+    pub(in crate::editor) fn cancel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let next = self.flow.cancel();
         self.follow(next, window, cx);
     }
@@ -387,6 +398,7 @@ impl FileBar {
             Step::Making | Step::Running(Request::Open(_)) if !self.long => return None,
             Step::Making => ("Making a project".into(), None),
             Step::Running(Request::Open(path)) => opening(path),
+            Step::Running(Request::Rename) => ("Renaming".into(), None),
             Step::Running(_) => ("Saving".into(), None),
             _ if self.said.is_some() => ("Saved".into(), Some(palette::GREEN)),
             _ if self.status.loading && self.long => opening(&self.status.path),
@@ -415,6 +427,7 @@ impl FileBar {
                     Request::Open(path) => ("Opening", path),
                     Request::SaveAs { path, .. } | Request::Export { path, .. } => ("Saving", path),
                     Request::Save | Request::Stop => ("Saving", &self.status.path),
+                    Request::Rename => ("Renaming", &self.status.path),
                 };
                 self.wait(format!("{verb} {}", names::known(path)), cx)
             }
@@ -426,7 +439,7 @@ impl FileBar {
                 this.cancel(window, cx);
             })
         };
-        let covering = self.status.editing || self.gallery() || self.filing();
+        let covering = self.status.editing || self.flow.homeless || self.filing();
         let beside = div()
             .absolute()
             .inset_0()
@@ -447,7 +460,10 @@ impl FileBar {
         const CODE: &str = "The code editor has changes that are not applied.";
         let present = names::known(&self.status.path);
         let close = format!("Close {present} and lose changes?");
-        let lost = |reason: &str| format!("{present} does not hold your last changes. {reason}");
+        let lost = |reason: &str| {
+            let lost = format!("{present} does not hold your last changes. {reason}");
+            lost.trim_end().to_owned()
+        };
         let exports = self.flow.errand().is_some_and(Errand::exports);
         let thing = if exports { "file" } else { "project" };
         let film = self.flow.film.as_ref();
@@ -485,12 +501,21 @@ impl FileBar {
                 let notes = code.into_iter().chain(file).chain(rolls);
                 (close, notes.chain(refused).collect(), "Lose changes")
             }
+            Question::Again { code } => (
+                format!("Open {present} again and lose changes?"),
+                code.then(|| CODE.into())
+                    .into_iter()
+                    .chain([lost("")])
+                    .collect(),
+                "Lose changes",
+            ),
             Question::Hurry { request, code } => {
-                let name = match request {
-                    Request::SaveAs { path, .. } => names::known(path),
-                    _ => present,
+                let saves = |name| format!("Your last changes are still being saved to {name}.");
+                let note = match request {
+                    Request::SaveAs { path, .. } => saves(names::known(path)),
+                    Request::Rename => format!("{present} is still being renamed."),
+                    _ => saves(present.clone()),
                 };
-                let note = format!("Your last changes are still being saved to {name}.");
                 let code = code.then(|| CODE.into());
                 (
                     close,
@@ -519,25 +544,5 @@ impl FileBar {
         let slip = kit::question(message, [], [button("Cancel", CREASE, cx, Self::cancel)]);
         let late = |slip: Div, time| slip.opacity(if time < 1. { 0. } else { 1. });
         div().child(slip.with_animation("wait", Animation::new(PATIENCE), late))
-    }
-
-    fn aside(&self, new: u32, cx: &Context<Self>) -> Div {
-        if self.flow.busy()
-            && let Some(state) = self.state(INK, cx)
-        {
-            return state;
-        }
-        let way = |command: Command| {
-            move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
-                this.command(command, window, cx);
-            }
-        };
-        let browse = quiet_button("Browse…", cx, way(Command::Open));
-        let new = button(Command::New.name(), new, cx, way(Command::New));
-        row()
-            .flex_none()
-            .gap(px(8.))
-            .child(browse.h(px(FIELD)))
-            .child(new.h(px(FIELD)))
     }
 }

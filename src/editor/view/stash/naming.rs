@@ -1,5 +1,5 @@
 use super::{
-    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, LOW, SMALL_WORD, WORD, YELLOW},
+    palette::{ASH, CREAM, CREASE, FADED, FIELD, INK, SMALL_WORD, WORD, YELLOW},
     *,
 };
 use crate::editor::document::channel_name;
@@ -10,9 +10,9 @@ use crate::editor::stash::{
     rename, save, title,
 };
 use crate::editor::tabs::{self, TabEvent};
-use crate::editor::view::{popup::Face, radio::Ask};
+use crate::editor::view::{files::NameSeat, popup::Face, radio::Ask};
 use gpui::Entity;
-use gpui_component::input::{InputEvent, InputState};
+use gpui_component::input::{Input, InputEvent, InputState};
 use std::{fs, io::ErrorKind};
 
 const ROWS: f32 = 5.5;
@@ -48,7 +48,7 @@ pub(in crate::editor::view) struct Naming {
     work: Option<Task<()>>,
     scroll: ScrollHandle,
     hint: &'static str,
-    over: Option<Bounds<Pixels>>,
+    over: Option<NameSeat>,
 }
 
 impl Naming {
@@ -135,12 +135,13 @@ impl Editor {
             return;
         };
         let over = match &thing {
-            Thing::Project(path) if self.file_bar.read(cx).browsing() => {
-                self.gallery.read(cx).name_place(path)
+            Thing::Project(path) => {
+                let gallery = self.gallery.as_ref();
+                gallery.and_then(|gallery| gallery.read(cx).name_seat(path))
             }
             _ => None,
         };
-        let at = over.map_or(at, |over| over.origin);
+        let at = over.map_or(at, |over| over.bounds.origin);
         self.open_naming(Goal::Rename(thing), name, at, window, cx);
         if let Some(naming) = self.naming() {
             naming.over = over;
@@ -337,9 +338,14 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor::view) fn renames_in_place(&self) -> bool {
-        let face = self.popup.as_ref().map(|popup| &popup.face);
-        matches!(face, Some(Face::Naming(naming)) if naming.over.is_some())
+    pub(in crate::editor::view) fn renames_in_place(&self) -> Option<&Path> {
+        let Face::Naming(naming) = &self.popup.as_ref()?.face else {
+            return None;
+        };
+        match &naming.goal {
+            Goal::Rename(Thing::Project(path)) if naming.over.is_some() => Some(path),
+            _ => None,
+        }
     }
 
     pub(in crate::editor::view) fn popup_busy(&self) -> bool {
@@ -604,8 +610,9 @@ impl Editor {
             let goal = self.naming().map(|naming| &naming.goal);
             if let Some(Goal::Rename(Thing::Project(former))) = goal {
                 let former = former.clone();
-                self.gallery
-                    .update(cx, |gallery, _| gallery.renamed(&former, project));
+                if let Some(gallery) = &self.gallery {
+                    gallery.update(cx, |gallery, _| gallery.renamed(&former, project));
+                }
             }
         }
         self.look_again(cx);
@@ -695,13 +702,23 @@ impl Editor {
     ) -> gpui::AnyElement {
         let busy = naming.work.is_some();
         if let Some(over) = naming.over {
-            return field(&naming.field, naming.hint, true, cx)
+            let high = over.bounds.size.height;
+            let look = |line: Input| {
+                let line = line.p_0().text_size(px(over.size));
+                line.line_height(high).min_h(high).text_color(rgb(INK))
+            };
+            let line = written_line(&naming.field, look);
+            return div()
+                .relative()
                 .flex_none()
-                .w(over.size.width)
-                .h(over.size.height)
-                .px(px(8.))
-                .bg(rgb(CREAM))
-                .shadow(cast(LOW))
+                .w(over.bounds.size.width)
+                .h(high)
+                .rounded(px((f32::from(high) / 5.).clamp(4., 10.)))
+                .bg(rgb(over.tint))
+                .text_color(rgb(INK))
+                .font_family(fonts::SLAB)
+                .font_weight(fonts::NAME)
+                .child(line.absolute().top_0().left(over.inset).right_0())
                 .id("naming")
                 .into_any_element();
         }

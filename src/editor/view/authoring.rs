@@ -13,7 +13,6 @@ use crate::editor::{
     display::{Blank, Language, Page, Piece},
     layout::{PREVIEW_FOOTER, PREVIEW_LINE_HEIGHT, PREVIEW_PADDING, SHEET_STACK},
     sources::path_of,
-    tabs::TabEvent,
 };
 use draft::{Draft, DraftEvent, Title, on_disk};
 use gpui::{App, Entity, Focusable, StyledText};
@@ -169,6 +168,9 @@ fn field_preview(value: &str, language: Language, rows: usize) -> Option<String>
 
 impl Editor {
     pub(super) fn restore_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden {
+            return;
+        }
         self.show_published(window, cx);
         self.meet_copy(window, cx);
         if std::mem::take(&mut self.authoring.restore) {
@@ -179,8 +181,7 @@ impl Editor {
                 return;
             }
             if bar.browsing() {
-                self.gallery
-                    .update(cx, |gallery, cx| gallery.focus(window, cx));
+                self.focus_gallery(window, cx);
                 return;
             }
             if bar.covers() {
@@ -219,13 +220,7 @@ impl Editor {
                     }
                     DraftEvent::Quit => {
                         let given = this.authoring.unapplied(cx);
-                        let exit = Exit {
-                            given,
-                            ..Default::default()
-                        };
-                        if this.asked_to_close(exit, window, cx) {
-                            cx.emit(TabEvent::Gone);
-                        }
+                        this.leave_code(given, window, cx);
                     }
                     DraftEvent::Menu(at) => {
                         this.open_writing(Writing::Code, *at, window, cx);
@@ -651,7 +646,7 @@ impl Editor {
             if !self.browser_key(&e.keystroke, window, cx) {
                 return;
             }
-        } else if self.file_bar.read(cx).gallery() {
+        } else if self.at_home() {
             if !self.gallery_key(key, window, cx) {
                 return;
             }

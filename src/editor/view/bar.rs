@@ -2,94 +2,46 @@ use super::{
     super::{
         Tabs,
         project_preview::{contents, preview},
+        projects,
         tabs::{Naming, Tab},
+        ways::{Pose, Seen, Stage, bar_name},
     },
     art::{Art, picture},
-    frame::{bare_bar, window_bar},
+    files::margin,
+    frame::{grip, keys_width, window_keys},
     kit::written_line,
-    palette::{CREAM, INK, ORANGE, SKY},
+    lettering::Name,
+    look::{Face, INSET, LABEL, Look, SMALL, START},
+    palette::{CREAM, INK, ORANGE, RED, ROYAL, SKY, VIOLET, YELLOW},
     pictures::{Likeness, Pictures, likeness},
     *,
 };
-use gpui::{ContentMask, Entity, PathBuilder, SharedString, TextRun};
+use gpui::{App, ContentMask, Entity, Stateful};
 use gpui_component::input::Input;
 use std::path::Path;
 
-const TAB: f32 = 220.;
-const OPEN: f32 = 176.;
-const LEAST: f32 = 14.;
-const NARROW: f32 = 84.;
-const LETTERS: f32 = 30.;
-const GAP: f32 = 6.;
 pub(super) const DROP: f32 = 7.;
-const TALL: f32 = 34.;
-const INSET: f32 = 5.;
-const PHOTO: gpui::Size<f32> = gpui::Size {
-    width: 36.,
-    height: 24.,
-};
 pub(super) const TEXT: f32 = 15.;
-const FADE: usize = 7;
 pub(super) const PATCH: u32 = 0xead9b8;
 const PRESSED: u32 = 0xdfcb9f;
+const TALL: f32 = 34.;
 const BROAD: f32 = 1100.;
-const RIM: f32 = 17.;
+const SLIM: f32 = 640.;
+const WHITE: u32 = 0xffffff;
+const CROSS: f32 = 24.;
+const LETTERS: f32 = 1.6;
+const SHADES: [u32; 2] = [0x7d5512, 0x020c1f];
+const KEY: f32 = 142.;
+const MOST: f32 = 220.;
+
+type Tool = Stateful<gpui::Div>;
 
 pub(super) fn broad(window: &Window) -> bool {
     window.viewport_size().width >= px(BROAD)
 }
 
-fn font(weight: FontWeight) -> gpui::Font {
-    gpui::Font {
-        weight,
-        ..gpui::font(fonts::TITLE)
-    }
-}
-
-fn fading(text: String, weight: FontWeight, ink: u32) -> Div {
-    let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut gpui::App| {
-        let line = |clear: f32, window: &Window| {
-            let run = TextRun {
-                len: text.len(),
-                font: font(weight),
-                color: gpui::Hsla::from(rgb(ink)).opacity(clear),
-                background_color: None,
-                underline: None,
-                strikethrough: None,
-            };
-            let text = SharedString::from(text.clone());
-            let system = window.text_system();
-            system.shape_line(text, px(TEXT), &[run], None)
-        };
-        let whole = line(1., window);
-        let mut show = |line: gpui::ShapedLine, mask, window: &mut Window| {
-            window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
-                let left = gpui::TextAlign::Left;
-                let _ = line.paint(bounds.origin, bounds.size.height, left, None, window, cx);
-            });
-        };
-        if whole.width <= bounds.size.width {
-            return show(whole, bounds.dilate(px(4.)), window);
-        }
-        if bounds.size.width < px(LETTERS) {
-            return;
-        }
-        let step = px(2.);
-        let clear = (bounds.size.width - step * FADE as f32).max(px(0.));
-        let mut mask = bounds;
-        mask.size.width = clear;
-        show(whole, mask, window);
-        for at in 0..FADE {
-            let part = line(1. - (at as f32 + 0.5) / FADE as f32, window);
-            let from = point(bounds.left() + clear + step * at as f32, bounds.top());
-            show(
-                part,
-                Bounds::new(from, size(step, bounds.size.height)),
-                window,
-            );
-        }
-    };
-    div().child(canvas(|_, _, _| (), paint).size_full())
+fn slim(window: &Window) -> bool {
+    window.viewport_size().width < px(SLIM)
 }
 
 pub(super) fn key(
@@ -118,79 +70,13 @@ pub(super) fn key(
         ))
 }
 
-fn hole(front: Entity<Editor>, cut: Gap) -> Div {
-    let paint = move |bounds: Bounds<Pixels>, _, window: &mut Window, cx: &mut gpui::App| {
-        let ends = [bounds.origin, bounds.bottom_right()];
-        let [from, to] = ends.map(|at| cards::whole(at, window));
-        let bounds = Bounds::from_corners(from, to);
-        window.with_content_mask(Some(ContentMask { bounds }), |window| {
-            front.read(cx).ground(bounds, window);
-        });
-        let round = px(9.);
-        for (corner, way) in [(bounds.origin, 1.), (bounds.top_right(), -1.)] {
-            let mut path = PathBuilder::fill();
-            path.move_to(corner);
-            path.line_to(corner + point(round * way, px(0.)));
-            let near = pos(0., 0.448 * 9.);
-            path.cubic_bezier_to(
-                corner + point(px(0.), round),
-                corner + point(near.y * way, px(0.)),
-                corner + near,
-            );
-            path.close();
-            if let Ok(path) = path.build() {
-                window.paint_path(path, rgb(CREAM));
-            }
-        }
-    };
-    let place = move |bounds: Bounds<Pixels>, _: &mut Window, _: &mut gpui::App| cut.set(bounds);
-    let paper = canvas(place, paint).size_full();
-    let hole = div().absolute().left_0().right_0().bottom_0();
-    hole.top(px(DROP)).child(paper)
-}
-
-#[derive(Clone, Copy, PartialEq)]
-enum Lies {
-    Under,
-    Front,
-    Covered,
-    Takes,
-}
-
-impl Lies {
-    fn ink(self) -> u32 {
-        match self {
-            Self::Front => CREAM,
-            Self::Under | Self::Covered | Self::Takes => INK,
-        }
-    }
-}
-
-fn cell(width: f32, front: bool) -> Div {
-    let mut cell = div()
-        .relative()
-        .h_full()
-        .min_w(px(if front { OPEN } else { LEAST } * width))
-        .mr(px(GAP * width));
-    let style = cell.style();
-    style.flex_grow = Some(0.);
-    style.flex_shrink = Some(1.);
-    style.flex_basis = Some(px(TAB * width).into());
-    cell
-}
-
-fn patch(face: u32) -> Div {
-    let patch = div().absolute().left_0().right_0().top(px(DROP));
-    patch.h(px(TALL)).rounded(px(DROP)).bg(rgb(face))
-}
-
 impl Editor {
-    fn covered(&self, cx: &gpui::App) -> bool {
+    fn covered(&self, cx: &App) -> bool {
         self.file_bar.read(cx).filing() || self.authoring.editing()
     }
 
-    fn ground(&self, bounds: Bounds<Pixels>, window: &mut Window) {
-        let pan = cards::whole(self.camera.pan, window) - bounds.origin;
+    fn ground(&self, bounds: Bounds<Pixels>, by: Pos, window: &mut Window) {
+        let pan = cards::whole(self.camera.pan + by, window) - bounds.origin;
         let inside = self.open_group().is_some();
         paper::paint(pan, self.camera.scale(), inside, bounds, window);
         let library = self.library_travel(Instant::now());
@@ -203,146 +89,270 @@ fn small(path: &Path, faces: &Faces, room: (u32, u32)) -> Option<Likeness> {
     likeness(preview(path), || contents(path), faces, room, 1.)
 }
 
+struct Label {
+    look: Look,
+    face: Face,
+    short: bool,
+}
+
+impl Label {
+    fn paint(&self, ink: u32, window: &mut Window, cx: &mut App) {
+        self.face.paint(self.look.picture, window, cx);
+        if ink == WHITE && self.face.bare() {
+            let ring = fill(self.look.picture, rgb(WHITE).opacity(0.)).corner_radii(px(3.));
+            window.paint_quad(ring.border_widths(px(1.)).border_color(rgba(0xffffff70)));
+        }
+        self.look.write(rgb(ink).into(), window, cx);
+    }
+}
+
+fn measured(seat: Gap) -> impl IntoElement {
+    let measure = move |bounds: Bounds<Pixels>, window: &mut Window, _: &mut App| {
+        if seat.replace(bounds) != bounds {
+            window.on_next_frame(|window, _| window.refresh());
+        }
+    };
+    canvas(measure, |_, (), _, _| ()).absolute().inset_0()
+}
+
+fn squares() -> impl IntoElement {
+    let paint = |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+        let unit = bounds.size.width / 18.;
+        for (at, color) in [ROYAL, RED, YELLOW, VIOLET].into_iter().enumerate() {
+            let corner = point(
+                unit * (9.8 * (at % 2) as f32),
+                unit * (9.8 * (at / 2) as f32),
+            );
+            let side = Bounds::new(bounds.origin + corner, size(unit * 8.2, unit * 8.2));
+            window.paint_quad(fill(side, rgb(color)).corner_radii(unit * 2.));
+        }
+    };
+    canvas(|_, _, _| (), paint).size(px(20.))
+}
+
+fn cross(ink: u32, paper: u32) -> Div {
+    row()
+        .group("close")
+        .absolute()
+        .top(px((BAR - CROSS) / 2.))
+        .size(px(CROSS))
+        .justify_center()
+        .rounded(px(INSET))
+        .cursor_pointer()
+        .hover(move |s| s.bg(rgb(ink)))
+        .child(
+            symbol("close.svg", px(10.), ink)
+                .group_hover("close", move |s| s.text_color(rgb(paper))),
+        )
+}
+
 impl Tabs {
-    fn narrow(&self) -> bool {
-        let room = self.room.get();
-        room > px(0.) && room < px(NARROW)
-    }
-
-    fn photo(&self, path: &Path, front: bool) -> Div {
-        let likeness = self.pictures.get(path).and_then(|(likeness, _)| likeness);
-        let photo = match likeness {
-            Some(Likeness::Picture(picture)) => {
-                let print = image(&picture.image).flex_none();
-                let print = print.w(px(PHOTO.width)).h(px(PHOTO.height));
-                let print = row().absolute().inset_0().justify_center().child(print);
-                print.into_any_element()
+    pub(in crate::editor) fn goals(&self, window: &Window, cx: &App) -> Vec<(usize, [f32; 2])> {
+        let slim = slim(window);
+        let edge = margin(window.viewport_size().width.into());
+        let from = edge + KEY + if slim { 12. } else { 22. };
+        let gap = if slim { 8. } else { 10. };
+        let count = self.open.len() as f32;
+        let whole = (self.till(window, cx) - from - gap * (count - 1.)).max(0.);
+        let front = |whole: f32, count: f32| {
+            if slim {
+                whole.min(74.).max((whole - 46. * (count - 1.)).min(190.))
+            } else {
+                (whole - 52. * (count - 1.))
+                    .min(150.)
+                    .max(whole / count)
+                    .min(MOST)
             }
-            Some(Likeness::Map(map)) => {
-                let map = map.show().flex_none().w(px(PHOTO.width));
-                let paper = row().absolute().inset_0().justify_center();
-                let paper = paper.bg(rgb(palette::PATCH));
-                paper.child(map.h_full()).into_any_element()
+        };
+        let most = if slim { 46. } else { MOST };
+        let share = |whole: f32, front: f32, count: f32| {
+            ((whole - front) / (count - 1.).max(1.)).clamp(0., most)
+        };
+        let named = self.naming.as_ref().map(|naming| naming.id);
+        let named = self.open.iter().find(|tab| Some(tab.id) == named);
+        let line = named.map(|tab| (tab.id, whole.min(if slim { 170. } else { MOST })));
+        let (front, other) = match line {
+            Some((_, line)) if named.is_some_and(|tab| self.shows(tab)) => {
+                (line, share(whole, line, count))
             }
-            None => paper::scrap().into_any_element(),
+            Some((_, line)) if count > 1. => {
+                let (whole, count) = (whole - line, count - 1.);
+                let front = front(whole, count);
+                (front, share(whole, front, count))
+            }
+            _ => {
+                let front = front(whole, count);
+                (front, share(whole, front, count))
+            }
         };
-        div()
-            .absolute()
-            .left(px(INSET))
-            .right(px(INSET))
-            .top(px(DROP + INSET))
-            .max_w(px(PHOTO.width))
-            .h(px(PHOTO.height))
-            .rounded(px(3.))
-            .overflow_hidden()
-            .child(photo)
-            .when(front && likeness.is_none(), |s| {
-                let ring = div().absolute().inset_0().rounded(px(3.));
-                s.child(ring.border_1().border_color(rgba(0xffffff60)))
-            })
+        let mut left = from;
+        let goals = self.open.iter().map(|tab| {
+            let wide = match line {
+                Some((id, line)) if id == tab.id => line,
+                _ if self.shows(tab) => front,
+                _ => other,
+            };
+            let goal = [left, wide];
+            left += wide + gap;
+            (tab.id, goal)
+        });
+        goals.collect()
     }
 
-    fn name(&self, text: String, lies: Lies, room: f32) -> Div {
-        let weight = match lies {
-            Lies::Front | Lies::Covered => FontWeight::BOLD,
-            _ => FontWeight::MEDIUM,
-        };
-        fading(text, weight, lies.ink())
-            .absolute()
-            .left(px(2. * INSET + PHOTO.width + 4.))
-            .right(px(room))
-            .top(px(DROP))
-            .h(px(TALL))
-            .overflow_hidden()
+    fn side(window: &Window, cx: &App) -> f32 {
+        let edge = margin(window.viewport_size().width.into());
+        if window.is_bare() {
+            keys_width(window, cx) + 6.
+        } else {
+            edge
+        }
     }
 
-    fn tab(
+    fn till(&self, window: &Window, cx: &App) -> f32 {
+        let end = self.end.get();
+        let wide = f32::from(window.viewport_size().width);
+        let known = end.size.width > px(0.)
+            && (f32::from(end.right()) + Self::side(window, cx) - wide).abs() < 1.;
+        let left = if known {
+            f32::from(end.left())
+        } else {
+            wide - Self::side(window, cx) - 28.
+        };
+        left - 18.
+    }
+
+    pub(in crate::editor) fn photo(&self, path: &Path, cx: &App) -> Face {
+        if let Some((Some(likeness), _)) = self.pictures.get(path) {
+            return Face::of(Some(likeness));
+        }
+        match self.gallery(cx).map(|gallery| gallery.read(cx).face(path)) {
+            Some(Face::Coming) | None => Face::Blank,
+            Some(face) => face,
+        }
+    }
+
+    fn gone(&self, tab: &Tab) -> bool {
+        self.ghosts.iter().any(|ghost| ghost.id == tab.id)
+    }
+
+    fn label(
         &self,
         tab: &Tab,
-        front: bool,
-        now: Instant,
-        cx: &mut Context<Self>,
-    ) -> Part<gpui::Stateful<gpui::Div>> {
-        let id = tab.id;
-        let room = self.room.get();
-        let narrow = self.narrow();
-        let naming = self.naming.as_ref().filter(|naming| naming.id == id);
-        let lies = match front {
-            true if self.front.read(cx).covered(cx) => Lies::Covered,
-            true => Lies::Front,
-            false if self.takes(id) => Lies::Takes,
-            false => Lies::Under,
-        };
-        let under = self.under == Some(id) && lies != Lies::Takes;
-        let face = match lies {
-            Lies::Takes => SKY,
-            Lies::Covered => PRESSED,
-            _ if under => PRESSED,
-            _ => PATCH,
-        };
-        let close = (naming.is_none() && (front || under && !narrow)).then(|| {
-            let (face, ink) = match lies {
-                Lies::Front => (CREAM, INK),
-                _ => (INK, CREAM),
-            };
-            row()
-                .group("close")
-                .absolute()
-                .right(px(INSET))
-                .top(px(DROP + INSET))
-                .size(px(PHOTO.height))
-                .justify_center()
-                .rounded(px(INSET))
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(face)))
-                .child(
-                    symbol("close.svg", px(10.), lies.ink())
-                        .group_hover("close", |s| s.text_color(rgb(ink))),
-                )
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.close_tab(id, window, cx);
-                    }),
-                )
-        });
-        let name = files::known(&tab.path);
-        let spare = if close.is_some() {
-            INSET + PHOTO.height + 4.
+        [left, wide]: [f32; 2],
+        closes: bool,
+        window: &Window,
+        cx: &App,
+    ) -> Label {
+        let wide = if self.gone(tab) { MOST } else { wide };
+        let gallery = self.gallery(cx).map(|gallery| gallery.read(cx));
+        let known = gallery.and_then(|gallery| gallery.known(&tab.path));
+        let origin = known.and_then(|project| project.origin.as_deref());
+        let name = Name::of(&projects::title(&tab.path), origin, window);
+        let till = wide - if closes { 32. } else { 10. };
+        let room = (till - START) / LABEL;
+        let row = if room > LETTERS {
+            name.set(room, 1, window).pop().unwrap_or_default()
         } else {
-            2. * INSET
+            vec![]
         };
-        let typography = &self.front.read(cx).typography;
-        let own = typography.line(&name, TEXT, font(FontWeight::MEDIUM));
-        let hint = (narrow || own + px(70.) > room).then(|| {
+        let said = row.into_iter().map(|(word, x)| {
+            let at = pos(left + START + x * LABEL, look::BASE);
+            (word, at, LABEL)
+        });
+        let picture = size(
+            px(SMALL.width.min(wide - 2. * INSET).max(0.)),
+            px(SMALL.height),
+        );
+        Label {
+            look: Look {
+                picture: Bounds::new(pos(left + INSET, (BAR - SMALL.height) / 2.), picture),
+                said: said.collect(),
+                patch: None,
+                till: left + wide,
+                below: false,
+            },
+            face: self.photo(&tab.path, cx),
+            short: name.width() > room,
+        }
+    }
+
+    fn close_key(&self, id: usize, ink: u32, paper: u32, cx: &mut Context<Self>) -> Div {
+        cross(ink, paper).on_mouse_down(
+            MouseButton::Left,
+            cx.listener(move |this, _, window, cx| {
+                cx.stop_propagation();
+                this.close_tab(id, window, cx);
+            }),
+        )
+    }
+
+    fn tab(&self, tab: &Tab, seat: [f32; 2], window: &Window, cx: &mut Context<Self>) -> Tool {
+        let (id, [left, wide]) = (tab.id, seat);
+        let front = self.shows(tab);
+        let named = self.naming.as_ref().filter(|naming| naming.id == id);
+        let covered = front && self.front.read(cx).covered(cx);
+        let takes = self.takes(id);
+        let over = self.under == Some(id) && !takes;
+        let leaf = front && !covered && !self.at_home();
+        let rests = self.ways.stage() == Stage::Work;
+        let flown = self.ways.flies(id);
+        let face = match () {
+            () if takes => SKY,
+            () if covered || over => PRESSED,
+            () => PATCH,
+        };
+        let closes = named.is_none() && (front || over) && wide > 60.;
+        let label = self.label(tab, seat, closes, window, cx);
+        let short = label.short;
+        let written = named.is_none() || leaf;
+        let calls = tab.calls;
+        let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
+            let by = bounds.origin - pos(left, 0.);
+            if flown || leaf && rests {
+                return;
+            }
+            let area = Bounds::new(pos(left, DROP), size(px(wide), px(TALL))) + by;
+            window.paint_quad(fill(area, rgb(face)).corner_radii(px(DROP)));
+            window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                let look = label.look.moved(by);
+                let label = Label { look, ..label };
+                match written {
+                    true => label.paint(INK, window, cx),
+                    false => label.face.paint(label.look.picture, window, cx),
+                }
+            });
+            if calls {
+                let at = area.origin + pos(3., 1.);
+                let dot = Bounds::centered_at(at, size(px(11.), px(11.)));
+                let dot = fill(dot, rgb(ORANGE)).corner_radii(px(5.5));
+                window.paint_quad(dot.border_widths(px(2.)).border_color(rgb(CREAM)));
+            }
+        };
+        let hint = (short && named.is_none()).then(|| {
             let area = div().absolute().inset_0();
-            tipped(area, format!("tab:{id}"), &name)
+            tipped(area, format!("tab:{id}"), &projects::title(&tab.path))
         });
-        let calls = tab.calls.then(|| {
-            let mark = dot(ORANGE).absolute().left(px(1.)).top(px(DROP - 3.));
-            mark.size(px(11.)).border_2().border_color(rgb(CREAM))
-        });
-        let text = match naming {
-            Some(naming) => Self::naming(naming),
-            None => self.name(name, lies, spare),
-        };
-        cell(tab.width.at(now), front || naming.is_some())
-            .map(|s| match lies {
-                Lies::Front => s.child(hole(self.front.clone(), self.cut.clone())),
-                _ => s.child(patch(face)),
-            })
-            .child(self.photo(&tab.path, front))
-            .child(text)
-            .children(calls)
-            .children(hint)
-            .children(close)
+        let cross = (closes && !leaf).then(|| self.close_key(id, INK, CREAM, cx).right(px(6.)));
+        let field = named.filter(|_| !leaf).map(Self::naming);
+        let place = gpui::div()
             .id(("tab", id))
-            .left(room * tab.shift.at(now))
+            .absolute()
+            .top_0()
+            .left(px(left))
+            .w(px(wide))
+            .h(px(BAR))
+            .child(canvas(|_, _, _| (), paint).absolute().size_full());
+        if self.gone(tab) {
+            return place;
+        }
+        place
+            .children(hint)
+            .children(cross)
+            .children(field)
             .on_hover(cx.listener(move |this, enters, window, cx| {
                 this.hover(id, *enters, window, cx);
             }))
-            .when(naming.is_none(), |s| s.cursor_pointer())
+            .when(named.is_none(), |s| s.cursor_pointer())
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, window, cx| {
@@ -363,7 +373,11 @@ impl Tabs {
     }
 
     fn naming(naming: &Naming) -> Div {
-        let look = |line: Input| line.pl_0().pr_0().text_size(px(TEXT)).text_color(rgb(INK));
+        let high = px(SMALL.height + 2.);
+        let look = |line: Input| {
+            let line = line.p_0().text_size(px(LABEL)).text_color(rgb(INK));
+            line.line_height(high).min_h(high)
+        };
         let line = written_line(&naming.field, look);
         let trouble = naming.trouble.clone().map(|text| {
             let place = div().absolute().left_0().top(px(BAR - DROP));
@@ -371,41 +385,72 @@ impl Tabs {
         });
         row()
             .absolute()
-            .left(px(2. * INSET + PHOTO.width))
+            .left(px(START - 5.))
             .right(px(INSET))
-            .top(px(DROP + INSET))
-            .h(px(PHOTO.height))
-            .px(px(4.))
+            .top(px((BAR - SMALL.height) / 2. - 1.))
+            .h(high)
+            .px(px(5.))
             .rounded(px(3.))
             .bg(rgb(CREAM))
             .text_color(rgb(INK))
-            .font_family(fonts::TITLE)
-            .font_weight(FontWeight::MEDIUM)
+            .font_family(fonts::SLAB)
+            .font_weight(fonts::NAME)
             .child(line.flex_1().min_w_0())
             .children(trouble)
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
     }
 
-    fn home_key(&self, whole: bool, cx: &mut Context<Self>) -> impl IntoElement + use<> {
+    fn front_tools(&self, cx: &mut Context<Self>) -> Option<Div> {
+        let tab = self.open.iter().find(|tab| self.shows(tab))?;
+        let [left, wide] = self.ways.seat(tab.id)?;
+        let place = div()
+            .absolute()
+            .top_0()
+            .left(px(left))
+            .w(px(wide))
+            .h(px(BAR));
+        let naming = self.naming.as_ref().filter(|naming| naming.id == tab.id);
+        Some(match naming {
+            Some(naming) => place.child(Self::naming(naming)),
+            None => place.child(self.close_key(tab.id, WHITE, INK, cx).right(px(6.))),
+        })
+    }
+
+    fn home_key(
+        &self,
+        pose: &Pose,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> impl IntoElement + use<> {
         let here = self.at_home();
-        let word = whole.then(|| {
-            let word = div().font_family(fonts::SLAB).text_size(px(23.));
-            word.font_weight(FontWeight::BOLD).child("Gemma")
-        });
-        row()
+        let edge = margin(window.viewport_size().width.into());
+        let name = bar_name(window.viewport_size());
+        let folders = self
+            .gallery(cx)
+            .and_then(|gallery| gallery.read(cx).folders());
+        let (top, stands) = (pose.top, pose.name.is_none());
+        let word = move |_: Bounds<Pixels>, (), window: &mut Window, _: &mut App| {
+            if let Some(folders) = folders.filter(|_| stands) {
+                let mut name = name;
+                name.at.y += px(top);
+                folders.paint_name(name, f32::MAX, window);
+            }
+        };
+        div()
             .id("home")
-            .flex_none()
+            .absolute()
+            .left(px(edge - 10.))
+            .top(px(6.))
+            .w(px(KEY + 10.))
             .h(px(36.))
-            .px(px(10.))
-            .gap(px(4.))
             .rounded(px(DROP))
             .when(!here, |s| s.cursor_pointer().hover(|s| s.bg(rgb(PATCH))))
-            .child(picture(Art::Home, 33.))
-            .children(word)
+            .child(div().absolute().left(px(10.)).top(px(8.)).child(squares()))
+            .child(canvas(|_, _, _| (), word).absolute().inset_0())
             .on_mouse_down(
                 MouseButton::Left,
-                cx.listener(|this, _, window, cx| this.show_home(window, cx)),
+                cx.listener(|this, _, window, cx| this.press_home(window, cx)),
             )
             .on_mouse_down(
                 MouseButton::Right,
@@ -418,7 +463,7 @@ impl Tabs {
 
     fn panel_key(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
         let front = self.front.read(cx);
-        if front.file().is_none() || front.authoring.editing() || front.film.is_some() {
+        if front.at_home() || front.authoring.editing() || front.film.is_some() {
             return None;
         }
         let up = front.panel_up();
@@ -427,23 +472,21 @@ impl Tabs {
             let front = this.front.clone();
             front.update(cx, |front, cx| front.press_panel(window, cx));
         });
-        Some(key("panel", Art::Panel, up, hint).on_mouse_down(MouseButton::Left, press))
+        let key = key("panel", Art::Panel, up, hint).mr(px(-6.));
+        Some(key.on_mouse_down(MouseButton::Left, press))
     }
 
     fn develop(&mut self, window: &Window, cx: &mut Context<Self>) {
-        let faces = &self.front.read(cx).faces;
-        if !self.faces.known() && faces.known() {
-            self.faces = faces.clone();
-        }
-        let wanted: Vec<_> = (self.open.iter())
-            .map(|tab| (tab.path.clone(), tab.edition(cx)))
-            .collect();
         let pixels = window.scale_factor();
         let side = |side: f32| (side * pixels).round() as u32;
-        let room = (side(PHOTO.width), side(PHOTO.height));
+        let room = (side(SMALL.width), side(SMALL.height));
+        let wanted = self.open.iter();
+        let wanted: Vec<_> = wanted
+            .map(|tab| (tab.path.clone(), tab.edition(cx), room))
+            .collect();
         let faces = self.faces.clone();
         self.pictures
-            .develop(&wanted, room, &faces, small, Self::developed, cx);
+            .develop(&wanted, &faces, small, Self::developed, cx);
     }
 
     fn developed<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Pictures<u64> {
@@ -451,117 +494,278 @@ impl Tabs {
         &mut this.pictures
     }
 
-    fn uncovered(&self, window: &mut Window, cx: &mut Context<Self>) -> gpui::AnyElement {
-        let offer = self.offer(true, cx);
-        let open = offer.read(cx).is_open();
+    pub(in crate::editor) fn uncovered(
+        &self,
+        alone: bool,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let offer = alone.then(|| self.offer(true, cx));
+        let open = offer.as_ref().is_some_and(|offer| offer.read(cx).is_open());
         let layer = || div().absolute().inset_0();
-        let layer = layer().children(open.then(|| layer().occlude()));
-        if window.is_bare() {
-            let after = vec![offer.into_any_element()];
-            let bar = bare_bar(after, Self::quit, window, cx);
-            return layer.child(bar).into_any_element();
-        }
-        let place = div().absolute().top_0().right_0().child(offer);
-        layer.child(place).into_any_element()
+        let bare = window.is_bare();
+        let keys = window_keys(CREAM, window, cx, Self::quit);
+        let bar = row().absolute().top_0().left_0().right_0().h(px(BAR));
+        let bar = bar
+            .when(bare, |s| s.child(grip(None, window, cx)))
+            .when(!bare, |s| s.justify_end())
+            .children(offer)
+            .children(keys);
+        let shade = open.then(|| layer().occlude());
+        layer().children(shade).child(bar).into_any_element()
     }
 
     pub(in crate::editor) fn bar(
         &mut self,
+        pose: &Pose,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let now = Instant::now();
-        self.ghosts.retain(|ghost| ghost.width.moving(now));
-        let slides = |tab: &Tab| tab.width.moving(now) || tab.shift.moving(now);
-        let moving = !self.ghosts.is_empty() || self.open.iter().any(slides);
-        if moving {
-            cx.on_next_frame(window, |_, _, cx| cx.notify());
-        }
-        if !self.has_bar(cx) {
-            return self.uncovered(window, cx);
-        }
         self.develop(window, cx);
-        let own = self.cut.take().size.width;
-        let wide = f32::from(window.viewport_size().width);
-        let broad = broad(window);
-        let slim = wide < 640.;
-        let crowded = self.open.len() as f32 * (PHOTO.width + 2. * INSET + GAP) > wide - 480.;
-        let home = self.home_key(broad || !crowded, cx);
-        let mut lifted = None;
-        let mut tabs = Vec::with_capacity(self.open.len());
-        for (at, open) in self.open.iter().enumerate() {
-            let front = self.shows(open);
-            let shape = self.tab(open, front, now, cx);
-            if self.lifts(open, now) {
-                let (room, shift) = (self.room.get(), open.shift.at(now));
-                let shape = shape.absolute().w(own.max(px(LEAST)));
-                lifted = Some(shape.left(room * (at as f32 + shift)));
-                tabs.push(cell(1., front).into_any_element());
-            } else {
-                tabs.push(shape.into_any_element());
-            }
-        }
-        let mut front = self.open.iter().position(|open| self.shows(open));
-        for ghost in self.ghosts.iter().rev() {
-            let shape = cell(ghost.width.at(now), false);
-            let shape = shape.child(patch(PATCH));
-            let at = ghost.at.min(tabs.len());
-            tabs.insert(at, shape.into_any_element());
-            front = front.map(|front| front + usize::from(front >= at));
-        }
-        let widths = self.open.iter().map(|open| open.width.at(now));
-        let widths = widths.chain(self.ghosts.iter().map(|ghost| ghost.width.at(now)));
-        let full = widths.sum::<f32>() * (TAB + GAP);
-        let (room, count) = (self.room.clone(), tabs.len());
-        let tabs = gpui::div()
-            .flex()
-            .relative()
-            .h_full()
-            .w(px(full))
-            .min_w_0()
-            .ml(px(if slim { 10. } else { 20. }))
-            .on_children_prepainted(move |tabs, _, _| {
-                let tabs = tabs.iter().enumerate().take(count);
-                let tabs = tabs.filter(|(at, _)| count < 2 || Some(*at) != front);
-                let widths = tabs.map(|(_, tab)| tab.size.width + px(GAP));
-                room.set(widths.fold(px(0.), Pixels::max));
+        let home = self.at_home();
+        let (broad, side) = (broad(window), Self::side(window, cx));
+        let drum = pose.drum;
+        let gallery = self.gallery(cx);
+        let scrolled = pose.stage == Stage::Home
+            && gallery
+                .as_ref()
+                .is_some_and(|gallery| gallery.read(cx).scrolled());
+        let state = |this: &Self, editor: &Entity<Editor>, cx: &mut Context<Self>| {
+            let cut = this.cut.clone();
+            editor.clone().update(cx, |editor, cx| {
+                editor.file_bar.update(cx, |bar, _| bar.gap = cut);
+                editor.state_of_things(broad, cx)
             })
-            .children(tabs)
-            .children(lifted);
-        let edge = if slim {
-            18.
-        } else {
-            (wide * 0.025).clamp(24., 56.)
         };
-        let side = px(edge - RIM);
-        let before = vec![
-            div().flex_none().w(side).into_any_element(),
-            home.into_any_element(),
-            tabs.into_any_element(),
-        ];
-        let cut = self.cut.clone();
-        let notes = self.front.clone().update(cx, |front, cx| {
-            front.file_bar.update(cx, |bar, _| bar.gap = cut);
-            front.state_of_things(broad, cx)
+        let line = || row().absolute().right(px(side)).h(px(BAR)).gap(px(18.));
+        let rest = (drum < 1.).then(|| {
+            let seat = gallery.filter(|_| home);
+            let seat = seat.and_then(|gallery| gallery.read(cx).seat(slim(window)));
+            let seat = seat.map(|(wide, seat)| {
+                let place = div().relative().flex_none().w(px(wide)).h(px(TALL));
+                place.child(measured(seat))
+            });
+            line()
+                .top(px(-BAR * drum))
+                .children(home.then(|| state(self, &self.front, cx)))
+                .children(home.then(|| self.offer(false, cx)))
+                .children(seat)
         });
-        let notes = notes.flex_none().max_w(gpui::relative(0.5));
-        let mut after = vec![
-            notes.into_any_element(),
-            self.offer(false, cx).into_any_element(),
-        ];
-        after.extend(self.panel_key(cx).map(IntoElement::into_any_element));
-        let margin = if window.is_bare() {
-            px(0.)
-        } else {
-            px(edge - 6.)
-        };
-        after.push(div().flex_none().w(margin).into_any_element());
-        window_bar(None, [before, after], Self::quit, window, cx)
-            .opacity(self.bar_shows(cx))
+        let tools = (drum > 0.).then(|| {
+            let ghosts = self
+                .ghosts
+                .iter()
+                .map(|tab| self.tab(tab, self.ways.seat(tab.id).unwrap_or_default(), window, cx));
+            let ghosts: Vec<_> = ghosts.collect();
+            let tabs = self
+                .open
+                .iter()
+                .filter_map(|tab| Some((tab, self.ways.seat(tab.id)?)));
+            let held = |tab: &&(&Tab, [f32; 2])| self.lifts(tab.0);
+            let tabs: Vec<_> = tabs.collect();
+            let last = tabs.iter().find(held);
+            let first = tabs.iter().filter(|tab| !held(tab));
+            let tabs = first
+                .chain(last)
+                .map(|(tab, seat)| self.tab(tab, *seat, window, cx));
+            let tabs: Vec<_> = tabs.collect();
+            let end = (!home).then(|| {
+                let notes = state(self, &self.front, cx).flex_none();
+                line()
+                    .child(notes)
+                    .child(self.offer(false, cx))
+                    .children(self.panel_key(cx))
+                    .child(measured(self.end.clone()))
+            });
+            div()
+                .absolute()
+                .left_0()
+                .right_0()
+                .top(px(BAR * (1. - drum)))
+                .h(px(BAR))
+                .children(ghosts)
+                .children(tabs)
+                .children(end)
+        });
+        let keys = window_keys(INK, window, cx, Self::quit);
+        let mark = div().absolute().left_0().right_0().top(px(BAR)).h(px(2.));
+        div()
+            .absolute()
+            .top(px(pose.top))
+            .left_0()
+            .right_0()
+            .h(px(BAR))
+            .bg(rgb(CREAM))
+            .text_color(rgb(INK))
             .font_family(fonts::TITLE)
             .font_weight(FontWeight::MEDIUM)
             .text_size(px(TEXT))
+            .occlude()
+            .when(0. < drum && drum < 1., |s| s.overflow_hidden())
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
+            .child(row().absolute().inset_0().child(grip(None, window, cx)))
+            .child(self.home_key(pose, window, cx))
+            .children(rest)
+            .children(tools)
+            .children(keys.map(|keys| keys.absolute().right_0().top_0()))
+            .when(scrolled, |s| s.child(mark.bg(rgb(INK))))
             .into_any_element()
+    }
+
+    fn labels(&self, pose: &Pose, window: &Window, cx: &App) -> Vec<Label> {
+        let turns = pose.stage == Stage::Way && self.ways.turns();
+        let named = self.naming.as_ref().map(|naming| naming.id);
+        let gone = self.ghosts.iter().filter(|_| turns);
+        let tabs = self.open.iter().filter(|tab| {
+            let shown = turns || self.shows(tab);
+            shown && !self.ways.flies(tab.id)
+        });
+        let labels = gone.chain(tabs).filter_map(|tab| {
+            let seat = self.ways.seat(tab.id)?;
+            let closes = self.shows(tab) && seat[1] > 60.;
+            let mut label = self.label(tab, seat, closes, window, cx);
+            if named == Some(tab.id) {
+                label.look.said.clear();
+            }
+            label.look.till = seat[0] + seat[1];
+            Some(label)
+        });
+        labels.collect()
+    }
+
+    fn papers(&self) -> Vec<Seen> {
+        let desks = self.ways.desks();
+        let last = |seen: &Seen| seen.editor == self.front;
+        let (last, first): (Vec<_>, Vec<_>) = desks.into_iter().partition(last);
+        first.into_iter().chain(last).collect()
+    }
+
+    pub(in crate::editor) fn under_leaf(&self, pose: &Pose, cx: &App) -> gpui::AnyElement {
+        let gallery = self.gallery(cx);
+        let folders = gallery.and_then(|gallery| gallery.read(cx).folders());
+        let (leaf, stack, slid) = (pose.leaf, pose.stack, pos(0., pose.slid));
+        let (high, under, sheet) = (pose.high, pose.under, pose.sheet);
+        let files = self.files(cx);
+        let (flights, papers) = (self.ways.flights(), self.papers());
+        let paint = move |view: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
+            for flown in &flights {
+                let mut mask = view;
+                mask.size.width = px(flown.look.till);
+                window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                    if let Some(bounds) = flown.look.patch {
+                        let round = (f32::from(bounds.size.height) / 5.).clamp(4., 10.);
+                        window.paint_quad(fill(bounds, rgb(flown.tint)).corner_radii(px(round)));
+                    }
+                    flown.face.paint(flown.look.picture, window, cx);
+                    flown.look.write(rgb(INK).into(), window, cx);
+                });
+            }
+            if let Some(folders) = folders {
+                if under {
+                    folders.paint(0..1, &stack, window, cx);
+                }
+                if high > 0.01 && leaf.open() {
+                    let page = !files && sheet > -f32::from(view.size.height);
+                    let dark = SHADES[usize::from(!page)];
+                    leaf.cast(dark, folders.plan.tall * 0.3 * high, window);
+                }
+            }
+            if !leaf.open() {
+                return;
+            }
+            let cx = &*cx;
+            let paper = |bounds: Bounds<Pixels>, window: &mut Window| {
+                for (at, seen) in papers.iter().enumerate() {
+                    let clear = if at == 0 { 1. } else { seen.clear };
+                    window.with_element_opacity(Some(clear), |window| {
+                        seen.editor.read(cx).ground(bounds, slid, window);
+                    });
+                }
+            };
+            leaf.lay(true, &paper, window);
+        };
+        canvas(|_, _, _| (), paint)
+            .absolute()
+            .inset_0()
+            .into_any_element()
+    }
+
+    pub(in crate::editor) fn on_leaf(
+        &self,
+        pose: &Pose,
+        window: &Window,
+        cx: &mut Context<Self>,
+    ) -> Vec<gpui::AnyElement> {
+        let way = pose.stage == Stage::Way;
+        if !way && self.front.read(cx).covered(cx) {
+            return vec![];
+        }
+        let (leaf, near) = (pose.leaf, pose.near);
+        let labels = self.labels(pose, window, cx);
+        let flights = self.ways.flights();
+        let front = self.front.clone();
+        let paint = move |view: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
+            if !leaf.open() {
+                return;
+            }
+            if !way {
+                let app = &*cx;
+                let paper = |bounds: Bounds<Pixels>, window: &mut Window| {
+                    front.read(app).ground(bounds, Pos::default(), window);
+                };
+                leaf.lay(false, &paper, window);
+            }
+            leaf.rim(near, window);
+            let tab = ContentMask { bounds: leaf.tab() };
+            if leaf.stands() {
+                window.with_content_mask(Some(tab), |window| {
+                    for label in &labels {
+                        let mut bounds = view;
+                        bounds.size.width = px(label.look.till);
+                        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                            label.paint(WHITE, window, cx);
+                        });
+                    }
+                });
+            }
+            let band = ContentMask {
+                bounds: leaf.band(view.size.width.into()),
+            };
+            for mask in [tab, band] {
+                window.with_content_mask(Some(mask), |window| {
+                    for flown in &flights {
+                        let mut mask = view;
+                        mask.size.width = px(flown.look.till);
+                        window.with_content_mask(Some(ContentMask { bounds: mask }), |window| {
+                            flown.face.paint(flown.look.picture, window, cx);
+                            flown.look.write(rgb(WHITE).into(), window, cx);
+                        });
+                    }
+                });
+            }
+        };
+        let canvas = canvas(|_, _, _| (), paint).absolute().inset_0();
+        let mut layers = vec![canvas.into_any_element()];
+        if !way {
+            layers.extend(self.front_tools(cx).map(IntoElement::into_any_element));
+        }
+        layers
+    }
+
+    pub(in crate::editor) fn over_leaf(&self, pose: &Pose, cx: &App) -> Option<gpui::AnyElement> {
+        let folders = self.gallery(cx)?.read(cx).folders()?;
+        let (stack, name, line) = (pose.stack, pose.name, pose.line);
+        let from = match pose.stage {
+            Stage::Way => usize::from(pose.under),
+            _ => 3,
+        };
+        let paint = move |_: Bounds<Pixels>, (), window: &mut Window, cx: &mut App| {
+            folders.paint(from..3, &stack, window, cx);
+            if let Some(name) = name {
+                folders.paint_name(name, line, window);
+            }
+        };
+        let canvas = canvas(|_, _, _| (), paint).absolute().inset_0();
+        Some(canvas.into_any_element())
     }
 }

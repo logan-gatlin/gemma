@@ -25,7 +25,7 @@ use crate::editor::{
     plugs,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
-    tabs::{self, Deed, TabEvent},
+    tabs::{Deed, TabEvent},
 };
 use crate::release;
 use gpui::Keystroke;
@@ -1216,10 +1216,7 @@ impl Editor {
             Item::Take(kind) => self.take_from_library(&kind, at, cx),
             Item::Rename(thing) => self.rename_thing(thing, at, window, cx),
             Item::Copy(project) => self.copy_project(project, at, cx),
-            Item::Export(project) if tabs::is_open(&project, cx) => {
-                cx.emit(TabEvent::Exports(project));
-            }
-            Item::Export(project) => self.open_to_export(project, window, cx),
+            Item::Export(project) => cx.emit(TabEvent::Exports(project)),
             Item::Folder(path) => cx.reveal_path(&path),
             Item::Remove(thing) => self.throw_away(thing, at, cx),
             Item::Device(target, name) => {

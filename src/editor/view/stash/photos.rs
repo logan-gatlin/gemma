@@ -22,10 +22,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let wanted = wanted.iter();
-        let wanted = wanted.map(|saved| (saved.path.clone(), saved.stamps.clone()));
+        let wanted = wanted.map(|saved| (saved.path.clone(), saved.stamps.clone(), room));
         let wanted: Vec<_> = wanted.collect();
         let photos = &mut self.stash.photos;
-        photos.develop(&wanted, room, &self.faces, load, Self::photo_arrived, cx);
+        photos.develop(&wanted, &self.faces, load, Self::photo_arrived, cx);
     }
 
     fn photo_arrived<'a>(this: &'a mut Self, cx: &mut Context<Self>) -> &'a mut Photos {

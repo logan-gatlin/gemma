@@ -1,0 +1,256 @@
+use super::*;
+use gpui::{App, CutPath, FontWeight, GlyphStep, Hsla, PathBuilder, SharedString, TextRun};
+use std::cell::RefCell;
+
+pub(super) const RISE: f32 = 1.25;
+pub(super) const FALL: f32 = 0.425;
+const FINE: f32 = 200.;
+const FIRST: f32 = 9.;
+const STEP: f32 = 1.3;
+const KEPT: usize = 4000;
+
+thread_local! {
+    static WORDS: RefCell<HashMap<(String, u32), Rc<Word>>> = RefCell::default();
+}
+
+pub(in crate::editor) struct Word {
+    text: SharedString,
+    weight: FontWeight,
+    pub width: f32,
+    steps: Vec<GlyphStep>,
+    drawn: bool,
+    cuts: RefCell<HashMap<i32, Option<CutPath>>>,
+}
+
+fn run(text: &str, weight: FontWeight, ink: Hsla) -> TextRun {
+    TextRun {
+        len: text.len(),
+        font: gpui::Font {
+            weight,
+            ..gpui::font(fonts::SLAB)
+        },
+        color: ink,
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    }
+}
+
+impl Word {
+    pub fn of(text: &str, weight: FontWeight, window: &Window) -> Rc<Self> {
+        let key = (text.to_owned(), weight.0 as u32);
+        if let Some(word) = WORDS.with_borrow(|words| words.get(&key).cloned()) {
+            return word;
+        }
+        let word = Rc::new(Self::shaped(text, weight, window));
+        WORDS.with_borrow_mut(|words| {
+            if words.len() >= KEPT {
+                words.clear();
+            }
+            words.insert(key, word.clone());
+        });
+        word
+    }
+
+    fn shaped(text: &str, weight: FontWeight, window: &Window) -> Self {
+        let (text, system) = (SharedString::from(text.to_owned()), window.text_system());
+        let runs = [run(&text, weight, rgb(palette::INK).into())];
+        let line = system.shape_line(text.clone(), px(FINE), &runs, None);
+        let (mut steps, mut drawn) = (vec![], true);
+        for run in &line.runs {
+            for glyph in run.glyphs.iter() {
+                let Some(outline) = system.glyph_outline(run.font_id, glyph.id) else {
+                    drawn = false;
+                    continue;
+                };
+                let by = glyph.position.map(|v| f32::from(v) / FINE);
+                steps.extend(outline.into_iter().map(|step| match step {
+                    GlyphStep::MoveTo(a) => GlyphStep::MoveTo(a + by),
+                    GlyphStep::LineTo(a) => GlyphStep::LineTo(a + by),
+                    GlyphStep::QuadTo(a, b) => GlyphStep::QuadTo(a + by, b + by),
+                    GlyphStep::CubicTo(a, b, c) => GlyphStep::CubicTo(a + by, b + by, c + by),
+                    GlyphStep::Close => GlyphStep::Close,
+                }));
+            }
+        }
+        Self {
+            text,
+            weight,
+            width: f32::from(line.width) / FINE,
+            steps,
+            drawn,
+            cuts: RefCell::default(),
+        }
+    }
+
+    fn cut(&self, size: f32) -> Option<CutPath> {
+        let mut pen = PathBuilder::fill();
+        let at = |at: gpui::Point<f32>| at.map(|v| px(v * size));
+        for step in &self.steps {
+            match *step {
+                GlyphStep::MoveTo(to) => pen.move_to(at(to)),
+                GlyphStep::LineTo(to) => pen.line_to(at(to)),
+                GlyphStep::QuadTo(by, to) => pen.curve_to(at(to), at(by)),
+                GlyphStep::CubicTo(a, b, to) => pen.cubic_bezier_to(at(to), at(a), at(b)),
+                GlyphStep::Close => pen.close(),
+            }
+        }
+        Some(pen.build().ok()?.cut(1.))
+    }
+
+    pub fn aside(&self) -> bool {
+        self.weight == fonts::LABEL
+    }
+
+    pub fn paint(&self, at: Pos, size: f32, ink: Hsla, window: &mut Window, cx: &mut App) {
+        if !self.drawn {
+            return self.write(at, size, ink, window, cx);
+        }
+        let size = size * window.scale_factor();
+        let level = (size / FIRST).log(STEP).ceil();
+        let own = FIRST * STEP.powf(level);
+        let mut cuts = self.cuts.borrow_mut();
+        let cut = cuts.entry(level as i32).or_insert_with(|| self.cut(own));
+        if let Some(cut) = cut {
+            window.paint_cut_path(cut, at, size / own, ink);
+        }
+    }
+
+    fn write(&self, at: Pos, size: f32, ink: Hsla, window: &mut Window, cx: &mut App) {
+        let runs = [run(&self.text, self.weight, ink)];
+        let system = window.text_system();
+        let line = system.shape_line(self.text.clone(), px(size), &runs, None);
+        let high = line.ascent + line.descent;
+        let corner = cards::whole(at - point(px(0.), line.ascent), window);
+        let left = gpui::TextAlign::Left;
+        let _ = line.paint(corner, high, left, None, window, cx);
+    }
+}
+
+pub(super) struct Name {
+    words: Vec<Rc<Word>>,
+    gap: f32,
+}
+
+pub(super) type Row = Vec<(Rc<Word>, f32)>;
+
+impl Name {
+    pub fn of(text: &str, origin: Option<&str>, window: &Window) -> Self {
+        let word = |text: &str| Word::of(text, fonts::NAME, window);
+        let origin = origin
+            .into_iter()
+            .flat_map(|origin| origin.split(['/', '\\', ' ']));
+        let origin = origin.filter(|part| !part.is_empty());
+        let origin = origin.map(|part| Word::of(part, fonts::LABEL, window));
+        Self {
+            words: text.split_whitespace().map(word).chain(origin).collect(),
+            gap: word("a a").width - 2. * word("a").width,
+        }
+    }
+
+    pub fn width(&self) -> f32 {
+        let gaps = self.words.len().saturating_sub(1) as f32 * self.gap;
+        self.words.iter().map(|word| word.width).sum::<f32>() + gaps
+    }
+
+    pub fn hangs(&self) -> bool {
+        let mut words = self.words.iter();
+        words.any(|word| word.text.contains(['g', 'j', 'p', 'q', 'y', 'Q']))
+    }
+
+    pub fn lines(&self, room: f32) -> Option<usize> {
+        if self.words.iter().any(|word| word.width > room) {
+            return None;
+        }
+        Some(self.broken(room).len().max(1))
+    }
+
+    fn broken(&self, room: f32) -> Vec<Row> {
+        let mut rows: Vec<Row> = vec![];
+        let mut end = 0.;
+        for word in &self.words {
+            match rows.last_mut() {
+                Some(row) if end + self.gap + word.width <= room => {
+                    row.push((word.clone(), end + self.gap));
+                    end += self.gap + word.width;
+                }
+                _ => {
+                    rows.push(vec![(word.clone(), 0.)]);
+                    end = word.width;
+                }
+            }
+        }
+        rows
+    }
+
+    pub fn slim(&self, room: f32) -> f32 {
+        let Some(lines) = self.lines(room) else {
+            return room;
+        };
+        let (mut least, mut most) = (0., room);
+        for _ in 0..12 {
+            let middle = (least + most) / 2.;
+            if self.lines(middle).is_some_and(|own| own <= lines) {
+                most = middle;
+            } else {
+                least = middle;
+            }
+        }
+        most
+    }
+
+    pub fn set(&self, room: f32, most: usize, window: &Window) -> Vec<Row> {
+        if self.lines(room).is_some_and(|lines| lines <= most) {
+            return self.broken(self.slim(room));
+        }
+        let mut rows = self.cut_to(room, window).broken(room);
+        if rows.len() <= most {
+            return rows;
+        }
+        rows.truncate(most);
+        let dots = Word::of("…", fonts::NAME, window);
+        let Some(row) = rows.last_mut() else {
+            return rows;
+        };
+        while let Some((word, start)) = row.pop() {
+            let left = room - start - dots.width;
+            let mut text = word.text.to_string();
+            while !text.is_empty() {
+                let part = Word::of(&text, word.weight, window);
+                if part.width <= left {
+                    let end = start + part.width;
+                    row.extend([(part, start), (dots, end)]);
+                    return rows;
+                }
+                text.pop();
+            }
+        }
+        row.push((dots, 0.));
+        rows
+    }
+
+    fn cut_to(&self, room: f32, window: &Window) -> Self {
+        let mut words = vec![];
+        for word in &self.words {
+            if word.width <= room {
+                words.push(word.clone());
+                continue;
+            }
+            let mut part = String::new();
+            for letter in word.text.chars() {
+                part.push(letter);
+                let long = Word::of(&part, word.weight, window).width > room;
+                if long && part.chars().count() > 1 {
+                    part.pop();
+                    words.push(Word::of(&part, word.weight, window));
+                    part = letter.into();
+                }
+            }
+            words.push(Word::of(&part, word.weight, window));
+        }
+        Self {
+            words,
+            gap: self.gap,
+        }
+    }
+}

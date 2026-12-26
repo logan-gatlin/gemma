@@ -2,7 +2,10 @@ use super::{Faces, Glimpse};
 use crate::editor::{disk::apart, workspace::Workspace};
 use futures::future::{Either, select};
 use gpui::{Context, RenderImage, Task};
-use image::ImageDecoder as _;
+use image::{
+    ImageDecoder as _,
+    metadata::Orientation::{Rotate90, Rotate90FlipH, Rotate270, Rotate270FlipH},
+};
 use resvg::{tiny_skia, usvg};
 use std::{
     collections::HashMap,
@@ -20,6 +23,8 @@ const PLAIN: u8 = 12;
 const PAPER: [u8; 3] = [0xdc, 0xde, 0xdb];
 const SLATE: [u8; 3] = [0x5c, 0x64, 0x6b];
 const BRIGHT: f32 = 0.72;
+const SMALLEST: u32 = 80;
+const TINTS: [u32; 6] = [0x8bd7f3, 0xff5638, 0xffc52e, 0xb79cff, 0x43c08c, 0xff932e];
 
 type Extent = (u32, u32);
 
@@ -28,6 +33,58 @@ pub struct Picture {
     pub image: Arc<RenderImage>,
     pub extent: Extent,
     pub mat: Option<u32>,
+    pub less: Vec<Arc<RenderImage>>,
+    pub tint: Option<u32>,
+}
+
+impl Picture {
+    pub fn near(&self, wide: f32) -> &Arc<RenderImage> {
+        let fits = |image: &&Arc<RenderImage>| image.size(0).width.0 as f32 >= wide;
+        self.less.iter().rev().find(fits).unwrap_or(&self.image)
+    }
+
+    pub fn lessen(&mut self) {
+        let bytes = self.image.as_bytes(0).unwrap_or_default().to_vec();
+        let (wide, high) = self.extent;
+        let Some(mut picture) = image::RgbaImage::from_raw(wide, high, bytes) else {
+            return;
+        };
+        while picture.width() > SMALLEST && picture.height() > 2 {
+            let (wide, high) = (picture.width() / 2, picture.height() / 2);
+            picture = image::imageops::thumbnail(&picture, wide, high);
+            let frame = image::Frame::new(picture.clone());
+            self.less.push(Arc::new(RenderImage::new(vec![frame])));
+        }
+        self.tint = tint(&picture);
+    }
+}
+
+fn tint(picture: &image::RgbaImage) -> Option<u32> {
+    let mut shares = [0.; TINTS.len()];
+    for image::Rgba([b, g, r, _]) in picture.pixels() {
+        let [r, g, b] = [r, g, b].map(|v| f32::from(*v) / 255.);
+        let (most, least) = (r.max(g).max(b), r.min(g).min(b));
+        let strong = (most - least) * most;
+        let near = |paint: &u32| {
+            let [_, pr, pg, pb] = paint.to_be_bytes().map(|v| f32::from(v) / 255.);
+            let turn = |r: f32, g: f32, b: f32| {
+                let (x, y) = (r - (g + b) / 2., (g - b) * 0.866);
+                y.atan2(x)
+            };
+            let far = (turn(r, g, b) - turn(pr, pg, pb)).abs();
+            far.min(std::f32::consts::TAU - far)
+        };
+        let nearest = (0..TINTS.len()).min_by(|a, b| near(&TINTS[*a]).total_cmp(&near(&TINTS[*b])));
+        shares[nearest?] += strong;
+    }
+    let most = (0..TINTS.len()).max_by(|a, b| shares[*a].total_cmp(&shares[*b]))?;
+    (shares[most] > 0.02 * (picture.width() * picture.height()) as f32).then_some(TINTS[most])
+}
+
+pub fn tinted(path: &Path) -> u32 {
+    let text = path.as_os_str().as_encoded_bytes().iter();
+    let sum = text.fold(7_u32, |sum, byte| sum.wrapping_mul(31) ^ u32::from(*byte));
+    TINTS[(sum >> 3) as usize % TINTS.len()]
 }
 
 pub enum Likeness {
@@ -102,6 +159,12 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
         self.coming.clear();
     }
 
+    pub fn renamed(&mut self, former: &Path, path: &Path) {
+        if let Some(print) = self.prints.remove(former) {
+            self.prints.insert(path.to_owned(), print);
+        }
+    }
+
     fn put(&mut self, path: PathBuf, mut print: Print<V>) {
         self.coming.remove(&path);
         let old = self.prints.remove(&path);
@@ -111,31 +174,32 @@ impl<V: Clone + PartialEq + 'static> Pictures<V> {
         self.prints.insert(path, print);
     }
 
-    fn forget(&mut self, wanted: &[(PathBuf, V)]) {
+    fn forget(&mut self, wanted: &[(PathBuf, V, Extent)]) {
         if self.prints.len() <= KEPT + wanted.len() {
             return;
         }
         self.prints
-            .retain(|path, _| wanted.iter().any(|(near, _)| near == path));
+            .retain(|path, _| wanted.iter().any(|(near, ..)| near == path));
     }
 
     pub fn develop<T: 'static>(
         &mut self,
-        wanted: &[(PathBuf, V)],
-        room: Extent,
+        wanted: &[(PathBuf, V, Extent)],
         faces: &Arc<Faces>,
         load: fn(&Path, &Faces, Extent) -> Option<Likeness>,
         arrive: for<'t> fn(&'t mut T, &mut Context<T>) -> &'t mut Self,
         cx: &mut Context<T>,
     ) {
         self.forget(wanted);
-        for (path, version) in wanted {
+        for (path, version, room) in wanted {
+            let room = *room;
             if self.coming.values().filter(|coming| !coming.late).count() >= AT_ONCE {
                 return;
             }
             let known = self.prints.get(path).is_some_and(|print| {
                 let same = print.room == room && print.version == *version;
-                same && Arc::ptr_eq(&print.faces, faces)
+                let own = matches!(print.likeness, Some(Likeness::Picture(_)));
+                same && (own || Arc::ptr_eq(&print.faces, faces))
             });
             if known || self.coming.contains_key(path) {
                 continue;
@@ -191,18 +255,22 @@ fn cut(bytes: Vec<u8>, room: Extent, spare: f32) -> Option<Picture> {
     let mut decoder = reader.into_decoder().ok()?;
     let turned = decoder.orientation().ok()?;
     let mut source = image::DynamicImage::from_decoder(decoder).ok()?;
-    let (width, height) = (2 * room.0, 2 * room.1);
-    if source.width() > width || source.height() > height {
-        source = source.thumbnail(width, height);
-    }
-    source.apply_orientation(turned);
+    let (wide, high) = match turned {
+        Rotate90 | Rotate270 | Rotate90FlipH | Rotate270FlipH => (room.1, room.0),
+        _ => room,
+    };
     let own = [source.width(), source.height()];
-    let share = own[0] as f32 * room.1 as f32 / (own[1] as f32 * room.0 as f32);
+    let share = own[0] as f32 * high as f32 / (own[1] as f32 * wide as f32);
     if share.min(1. / share) >= 1. - spare {
         let kept = [share.recip().min(1.), share.min(1.)];
         let [width, height] = [0, 1].map(|i| (own[i] as f32 * kept[i]).round().max(1.) as u32);
         source = source.crop_imm((own[0] - width) / 2, (own[1] - height) / 2, width, height);
     }
+    let (width, height) = (2 * wide, 2 * high);
+    if source.width() > width || source.height() > height {
+        source = source.thumbnail(width, height);
+    }
+    source.apply_orientation(turned);
     Some(developed(source, room))
 }
 
@@ -247,6 +315,8 @@ pub fn developed(source: image::DynamicImage, room: Extent) -> Picture {
         image: Arc::new(image),
         extent,
         mat,
+        less: vec![],
+        tint: None,
     }
 }
 

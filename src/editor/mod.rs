@@ -46,6 +46,7 @@ mod tabs;
 mod trace;
 mod typing;
 mod view;
+mod ways;
 mod web;
 mod widget;
 mod windows;
@@ -442,7 +443,7 @@ pub struct Editor {
     laid: Option<Pos>,
     pressed_paper: Option<std::time::Instant>,
     file_bar: gpui::Entity<view::FileBar>,
-    gallery: gpui::Entity<view::Gallery>,
+    gallery: Option<gpui::Entity<view::Gallery>>,
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
     unnamed: Option<String>,
@@ -457,6 +458,8 @@ pub struct Editor {
     files: files::Files,
     saving: Option<gpui::Task<()>>,
     remembered: Option<std::path::PathBuf>,
+    asked: view::Stakes,
+    given: view::Stakes,
     exports: Option<Pos>,
     lasting: Option<f64>,
     pointer: Pos,
@@ -471,16 +474,26 @@ pub struct Editor {
     ship: Option<ship::Ship>,
     album: project_preview::Camera,
     faces: Arc<view::Faces>,
+    shows_faces: bool,
     hidden: bool,
+    sheer: bool,
     alone: bool,
     hand: Option<clipboard::Handful>,
 }
 
 impl Editor {
     fn home(window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let mut editor = Self::with_worker(Worker::start_home(), window, cx);
+        let mut editor = Self::with_worker(Worker::rest(), window, cx);
+        editor.gallery = Some(Self::new_gallery(window, cx));
         editor.hidden = true;
         editor.browse(window, cx);
+        editor.recall_library(cx);
+        editor
+    }
+
+    fn warm(window: &mut Window, cx: &mut Context<Self>) -> Self {
+        let mut editor = Self::with_worker(Worker::start_spare(), window, cx);
+        editor.hidden = true;
         editor
     }
 
@@ -495,25 +508,46 @@ impl Editor {
         editor
     }
 
-    fn homeless(&self) -> bool {
-        self.file().is_none()
+    fn at_home(&self) -> bool {
+        self.gallery.is_some()
+    }
+
+    fn opening(&self) -> bool {
+        matches!(self.files.running, Some(files::Operation::Open(_)))
+    }
+
+    fn waiting(&self) -> bool {
+        self.hidden && self.file().is_none() && !self.opening()
     }
 
     fn starting(&self) -> bool {
-        self.worker.starting()
+        self.worker.starting() || self.opening()
     }
 
     fn stopped(&self) -> bool {
         self.worker.stopped()
     }
 
-    fn part(&mut self, goes: bool, cx: &mut Context<Self>) -> (std::path::PathBuf, gpui::Task<()>) {
-        let path = self.file().map(std::path::Path::to_owned);
+    fn leaves_nothing(&self, path: &std::path::Path) -> bool {
+        let graph = &self.worker.snapshot.graph;
+        graph.nodes.is_empty() && graph.groups.is_empty() && projects::home::unnamed(path)
+    }
+
+    fn part(
+        &mut self,
+        path: &std::path::Path,
+        goes: bool,
+        cx: &mut Context<Self>,
+    ) -> gpui::Task<()> {
+        let unread = (goes && self.file().is_none()).then(|| path.to_owned());
         self.part_with_picture(cx);
-        let done = cx
-            .background_executor()
-            .spawn(disk::apart(self.worker.leave(goes)).map(drop));
-        (path.unwrap_or_default(), done)
+        self.hidden = true;
+        let leave = self.worker.leave(goes);
+        let leave = move || {
+            leave();
+            unread.iter().for_each(|path| projects::home::sweep(path));
+        };
+        cx.background_executor().spawn(disk::apart(leave).map(drop))
     }
 
     pub fn filming(scenes: Scenes, window: &mut Window, cx: &mut Context<Self>) -> Self {
@@ -570,6 +604,13 @@ impl Editor {
         .detach();
         cx.spawn_in(window, async move |this, cx| {
             while let Some(reply) = events.next().await {
+                let held = |this: &gpui::WeakEntity<Self>, cx: &gpui::AsyncWindowContext| {
+                    let held = this.read_with(cx, |editor, cx| editor.waiting() && ways::lead(cx));
+                    held.unwrap_or_default()
+                };
+                while held(&this, cx) {
+                    cx.background_executor().timer(ways::FRAME).await;
+                }
                 match this
                     .update_in(cx, |editor, window, cx| {
                         let reply = match reply {
@@ -592,7 +633,8 @@ impl Editor {
                             editor.worker.sleep();
                         }
                         editor.advance_files(cx);
-                        editor.answer_rename(cx);
+                        editor.answer_rename(window, cx);
+                        editor.answer_unseen(window, cx);
                         None
                     }) {
                     Ok(None) => (),
@@ -657,7 +699,7 @@ impl Editor {
             laid: None,
             pressed_paper: None,
             file_bar: Self::new_file_bar(window, cx),
-            gallery: Self::new_gallery(window, cx),
+            gallery: None,
             browser: Self::new_browser(window, cx),
             picker: None,
             unnamed: None,
@@ -672,6 +714,8 @@ impl Editor {
             files: Default::default(),
             saving: None,
             remembered: None,
+            asked: Default::default(),
+            given: Default::default(),
             exports: None,
             lasting: None,
             pointer: Pos::default(),
@@ -686,7 +730,9 @@ impl Editor {
             ship: None,
             album: Default::default(),
             faces: Default::default(),
+            shows_faces: false,
             hidden: false,
+            sheer: false,
             alone: false,
             hand: None,
         }
@@ -806,11 +852,13 @@ impl Editor {
             let before = state(self);
             let _ = self.worker.receive(reply);
             self.picture_later(cx);
-            return if state(self) == before {
-                Change::Nothing
-            } else {
-                Change::Bars
-            };
+            if state(self) == before {
+                return Change::Nothing;
+            }
+            if self.hidden {
+                cx.notify();
+            }
+            return Change::Bars;
         }
         if matches!(
             reply,
@@ -892,6 +940,7 @@ impl Editor {
             Reply::Edited(edited) => edited.layout.is_none() && edited.error.is_none(),
             _ => first_run || early,
         };
+        let works = matches!(reply, Reply::Edited(_)) && !self.worker.reloading();
         let library_changed = match &reply {
             Reply::Edited(edited) => edited.library.is_some(),
             reply => matches!(reply, Reply::Ready { .. } | Reply::Ui { .. }),
@@ -1196,7 +1245,10 @@ impl Editor {
         }
         self.meet_entry();
         if save && (!package || library_changed) {
-            self.save_workspace(cx);
+            if works {
+                self.worker.worked();
+            }
+            self.save_as_it_is(cx);
         }
         if full_layout || !changed.is_empty() {
             self.update_hover();
@@ -1225,6 +1277,28 @@ impl Editor {
         self.update_hover();
         cx.notify();
         Change::All
+    }
+
+    fn new_faces(&mut self) -> Option<Arc<view::Faces>> {
+        std::mem::take(&mut self.shows_faces).then(|| self.faces.clone())
+    }
+
+    fn recall_library(&self, cx: &mut Context<Self>) {
+        let known = disk::apart(|| {
+            let files = sources::Paths::bare_home().read().ok()?;
+            catalog::Catalog::recalled(&files)
+        });
+        cx.spawn(async move |this, cx| {
+            let Some(kinds) = known.await.flatten() else {
+                return;
+            };
+            let _ = this.update(cx, |this, cx| {
+                this.worker.sketch(kinds);
+                this.meet_library();
+                cx.notify();
+            });
+        })
+        .detach();
     }
 
     fn measured(&self) -> Measured {

@@ -128,6 +128,9 @@ impl Editor {
             Thing::Saved(saved) => self.work(at, cx, move || {
                 Ok(Some(Note::in_trash(&saved.name, remove(&saved.path)?)))
             }),
+            Thing::Project(path) if !self.may_remove(&path, cx) => {
+                self.refuse_at(at, "This project is open.");
+            }
             Thing::Project(path) => self.work(at, cx, move || {
                 let name = projects::title(&path);
                 Ok(Some(Note::in_trash(&name, home::remove(&path)?)))
@@ -172,7 +175,10 @@ impl Editor {
     }
 
     pub(super) fn may_remove(&self, project: &Path, cx: &gpui::App) -> bool {
-        let shares = |own: PathBuf| self.gallery.read(cx).shares(&own, project);
+        let shares = |own: PathBuf| {
+            let gallery = self.gallery.as_ref();
+            gallery.is_some_and(|gallery| gallery.read(cx).shares(&own, project))
+        };
         tabs::may_rename(project, cx)
             && !tabs::is_open(project, cx)
             && !home::own(project).is_some_and(shares)
@@ -180,8 +186,8 @@ impl Editor {
 
     pub(super) fn look_again(&mut self, cx: &mut Context<Self>) {
         self.rescan_stash(cx);
-        if self.file_bar.read(cx).gallery() {
-            self.gallery.update(cx, |gallery, cx| gallery.look(cx));
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, Gallery::look);
         }
     }
 

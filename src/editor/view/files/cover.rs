@@ -1,24 +1,28 @@
 use super::{
-    gallery::{Gallery, GalleryEvent},
+    lettering::{FALL, RISE, Word},
+    look::Said,
     palette::{INK, RED, SKY, YELLOW},
     *,
 };
-use crate::editor::motion::{self, QUICK, Slide};
-use gpui::{App, ContentMask, CutPath, PathBuilder, Transform, WindowTextSystem};
+use gpui::{App, ContentMask, CutPath, PathBuilder, Transform};
 use resvg::{tiny_skia::PathSegment, usvg};
-use std::sync::LazyLock;
+use std::{cell::RefCell, sync::LazyLock};
 
-const GROUND: u32 = 0x12335a;
+pub(super) const GROUND: u32 = 0x12335a;
 const MILK: u32 = 0xf9f8eb;
 const WORDS: [&str; 2] = ["Open a file", "New project"];
 const RIMS: [u32; 3] = [0x0e3a62, 0x8a5200, 0x8c1500];
 const DARKS: [u32; 3] = [0x02031f, 0x0a3b62, 0x7a3000];
+const SOFT: u32 = 0x7d5512;
 const FACES: [u32; 3] = [SKY, YELLOW, RED];
 const COATS: usize = 12;
 const COAT: f32 = 0.042;
 const WIDE: f32 = 8865.;
 const BASE: f32 = 1540.;
 const HIGH: f32 = 0.176;
+const EM: f32 = 2000.;
+const WORD: f32 = 23.;
+const LEAST: f32 = 0.78;
 
 static NAME: LazyLock<Vec<PathSegment>> = LazyLock::new(|| {
     let drawn = include_str!("../../../../assets/name.svg");
@@ -32,19 +36,22 @@ static NAME: LazyLock<Vec<PathSegment>> = LazyLock::new(|| {
     shapes.flatten().collect()
 });
 
-#[derive(Clone, Copy, PartialEq)]
-struct Tab {
-    edge: f32,
-    from: f32,
-    till: f32,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::editor) struct Tab {
+    pub edge: f32,
+    pub from: f32,
+    pub till: f32,
 }
 
-#[derive(PartialEq)]
-struct Plan {
-    view: gpui::Size<Pixels>,
-    tabs: [Tab; 3],
-    tall: f32,
-    word: f32,
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(in crate::editor) struct Plan {
+    pub view: gpui::Size<Pixels>,
+    pub tabs: [Tab; 3],
+    pub tall: f32,
+    pub word: f32,
+    pub step: f32,
+    pub low: f32,
+    pub foot: f32,
     side: f32,
     line: f32,
 }
@@ -55,40 +62,34 @@ struct Folder {
     face: CutPath,
 }
 
-struct Cut {
-    plan: Plan,
+pub(in crate::editor) struct Folders {
+    pub plan: Plan,
     pixels: f32,
-    folders: [Folder; 3],
-    name: CutPath,
+    cuts: [Folder; 3],
+    words: [Vec<Said>; 2],
+    names: RefCell<HashMap<i32, Option<CutPath>>>,
 }
 
-pub(super) struct Cover {
-    cut: Option<Rc<Cut>>,
-    lifts: [Slide; 2],
-    over: Option<usize>,
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::editor) struct Stack {
+    pub edges: [f32; 3],
+    pub page: f32,
 }
 
-fn slab() -> gpui::Font {
-    gpui::Font {
-        weight: FontWeight::BOLD,
-        ..gpui::font(fonts::SLAB)
-    }
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub(in crate::editor) struct NamePlace {
+    pub at: Pos,
+    pub scale: f32,
 }
 
-fn written(text: &'static str, size: f32, system: &WindowTextSystem) -> gpui::ShapedLine {
-    let run = gpui::TextRun {
-        len: text.len(),
-        font: slab(),
-        color: rgb(INK).into(),
-        background_color: None,
-        underline: None,
-        strikethrough: None,
-    };
-    system.shape_line(text.into(), px(size), &[run], None)
+pub(in crate::editor) const BAR_NAME: f32 = WORD / EM;
+
+pub(in crate::editor) fn name_top() -> f32 {
+    24. + (RISE - FALL) / 2. * WORD - BASE * BAR_NAME
 }
 
 impl Plan {
-    fn new(view: gpui::Size<Pixels>, system: &WindowTextSystem) -> Self {
+    fn new(view: gpui::Size<Pixels>, window: &Window) -> Self {
         let [wide, high] = [view.width, view.height].map(f32::from);
         let slim = wide < 700.;
         let side = if slim { 22. } else { (wide * 0.08).round() };
@@ -104,7 +105,7 @@ impl Plan {
         let step = step.round();
         let lean = tall * 0.6;
         let [file, new] = WORDS.map(|text| {
-            let own = f32::from(written(text, word, system).width);
+            let own = label(text, window).1 * word;
             (1.015 * own + 0.9 * tall).round()
         });
         let cover = side + (wide * 0.1).min(160.);
@@ -116,6 +117,7 @@ impl Plan {
         };
         let tab = |edge, from, till| Tab { edge, from, till };
         let name = wide - 2. * side;
+        let meet = from + new + 2. * lean > next && next + file + 2. * lean > from;
         Self {
             view,
             tabs: [
@@ -125,41 +127,86 @@ impl Plan {
             ],
             tall,
             word,
+            step,
+            low: if meet {
+                tall + 4.
+            } else {
+                (tall * 0.22).round()
+            },
+            foot: (tall * 0.14).round(),
             side,
             line: red + (high - red + name * HIGH) / 2.,
         }
     }
 
-    fn over(&self, at: Pos) -> Option<usize> {
-        let (x, y) = (f32::from(at.x), f32::from(at.y));
-        let on = |tab: &Tab| {
-            let beside = tab.from - 20. < x && x < tab.till + 20.;
-            y > tab.edge || beside && y > tab.edge - self.tall - 8.
-        };
-        (0..2).rev().find(|&which| on(&self.tabs[which]))
+    pub fn need(&self) -> f32 {
+        self.tall + self.low + self.foot
     }
 
-    fn names(&self, at: Pos) -> bool {
+    pub fn lean(&self) -> f32 {
+        self.tall * 0.6
+    }
+
+    pub fn round(&self) -> f32 {
+        self.tall * 0.24
+    }
+
+    pub fn rise(&self) -> f32 {
+        (self.tall * 0.24).round()
+    }
+
+    pub fn tops(&self) -> [f32; 3] {
+        self.tabs.map(|tab| tab.edge)
+    }
+
+    pub fn seats(&self, under: f32) -> [f32; 3] {
+        let high = f32::from(self.view.height);
+        let spare = (high - under - self.need()).max(0.);
+        let apart = self.step.min(self.low + spare * 0.25);
+        let begin = under + spare * 0.32 + self.tall;
+        let file = begin.min(high - self.foot - apart).round();
+        [file, file + apart.round(), self.sunk()]
+    }
+
+    fn sunk(&self) -> f32 {
+        f32::from(self.view.height) + 2. * self.tall + 60.
+    }
+
+    pub fn over(&self, edges: [f32; 3], at: Pos) -> Option<usize> {
+        let (x, y) = (f32::from(at.x), f32::from(at.y));
+        let on = |which: usize| {
+            let (tab, edge) = (&self.tabs[which], edges[which]);
+            let beside = tab.from - 20. < x && x < tab.till + 20.;
+            y > edge || beside && y > edge - self.tall - 8.
+        };
+        (0..3).rev().find(|&which| on(which))
+    }
+
+    pub fn names(&self, at: Pos) -> bool {
         let (x, y) = (f32::from(at.x), f32::from(at.y));
         let wide = f32::from(self.view.width) - 2. * self.side;
         let across = self.side < x && x < self.side + wide;
         across && self.line - wide * HIGH < y && y < self.line
     }
 
-    fn rise(&self) -> f32 {
-        (self.tall * 0.24).round()
+    pub fn name(&self) -> NamePlace {
+        let scale = (f32::from(self.view.width) - 2. * self.side) / WIDE;
+        NamePlace {
+            at: pos(self.side, self.line - BASE * scale),
+            scale,
+        }
     }
 
     fn trace(&self, tab: &Tab, mut pen: PathBuilder) -> PathBuilder {
         let [wide, high] = [self.view.width, self.view.height].map(f32::from);
-        let (lean, top) = (self.tall * 0.6, tab.edge - self.tall);
+        let (lean, top) = (self.lean(), -self.tall);
         let line = [
-            (-40., tab.edge),
-            (tab.from - lean, tab.edge),
+            (-40., 0.),
+            (tab.from - lean, 0.),
             (tab.from, top),
             (tab.till, top),
-            (tab.till + lean, tab.edge),
-            (wide + 40., tab.edge),
+            (tab.till + lean, 0.),
+            (wide + 40., 0.),
         ];
         pen.move_to(pos(line[0].0, line[0].1));
         for part in line.windows(3) {
@@ -167,13 +214,13 @@ impl Plan {
             let toward = |(x, y): (f32, f32)| {
                 let (dx, dy) = (x - corner.0, y - corner.1);
                 let far = dx.hypot(dy);
-                let by = (self.tall * 0.24).min(far / 2.) / far;
+                let by = self.round().min(far / 2.) / far;
                 pos(corner.0 + dx * by, corner.1 + dy * by)
             };
             pen.line_to(toward(before));
             pen.curve_to(toward(after), pos(corner.0, corner.1));
         }
-        pen.line_to(pos(wide + 40., tab.edge));
+        pen.line_to(pos(wide + 40., 0.));
         pen.line_to(pos(wide + 40., high + 60.));
         pen.line_to(pos(-40., high + 60.));
         pen.close();
@@ -202,168 +249,160 @@ impl Plan {
             face: cut(self.trace(tab, PathBuilder::fill()), Pos::default())?,
         })
     }
-
-    fn name(&self, pixels: f32) -> Option<CutPath> {
-        let mut pen = PathBuilder::fill();
-        let at = |at: resvg::tiny_skia::Point| pos(at.x, at.y);
-        for part in NAME.iter() {
-            match *part {
-                PathSegment::MoveTo(to) => pen.move_to(at(to)),
-                PathSegment::LineTo(to) => pen.line_to(at(to)),
-                PathSegment::QuadTo(by, to) => pen.curve_to(at(to), at(by)),
-                PathSegment::CubicTo(a, b, to) => pen.cubic_bezier_to(at(to), at(a), at(b)),
-                PathSegment::Close => pen.close(),
-            }
-        }
-        let scale = (f32::from(self.view.width) - 2. * self.side) / WIDE;
-        pen.transform(Transform::scale(scale, scale));
-        pen.translate(pos(self.side, self.line - BASE * scale));
-        Some(pen.build().ok()?.cut(pixels))
-    }
 }
 
-impl Cut {
-    fn paint(&self, lifts: [f32; 2], bounds: Bounds<Pixels>, window: &mut Window, cx: &mut App) {
-        let plan = &self.plan;
-        window.paint_quad(fill(bounds, rgb(GROUND)));
-        for (at, folder) in self.folders.iter().enumerate() {
-            let lift = lifts.get(at).copied().unwrap_or(0.);
-            let by = cards::whole(pos(0., -lift * plan.rise()), window);
-            let (tab, origin) = (&plan.tabs[at], bounds.origin + by);
-            let strip = Bounds::from_corners(
-                origin + pos(0., tab.edge - 1.6 * plan.tall),
-                origin + point(plan.view.width, px(tab.edge + 2.)),
-            );
-            window.with_content_mask(Some(ContentMask { bounds: strip }), |window| {
-                let dark = gpui::Hsla::from(rgb(DARKS[at])).opacity(COAT);
-                for coat in &folder.shade {
-                    window.paint_cut_path(coat, origin, 1., dark);
-                }
-            });
-            window.paint_cut_path(&folder.rim, origin, 1., rgb(RIMS[at]));
-            window.paint_cut_path(&folder.face, origin, 1., rgb(FACES[at]));
-            if let Some(text) = WORDS.get(at) {
-                let line = written(text, plan.word, window.text_system());
-                let high = px(plan.tall + 4.);
-                let middle = px((tab.from + tab.till) / 2.) - line.width / 2.;
-                let at = origin + point(middle, px(tab.edge - plan.tall));
-                let left = gpui::TextAlign::Left;
-                let _ = line.paint(cards::whole(at, window), high, left, None, window, cx);
-            }
-        }
-        window.paint_cut_path(&self.name, bounds.origin, 1., rgb(MILK));
-    }
+fn label(text: &str, window: &Window) -> (Vec<(Rc<Word>, f32)>, f32) {
+    let word = |text: &str| Word::of(text, fonts::LABEL, window);
+    let gap = word("a a").width - 2. * word("a").width;
+    let mut end = 0.;
+    let words = text.split(' ').map(|text| {
+        let (own, start) = (word(text), end);
+        end += own.width + gap;
+        (own, start)
+    });
+    let words = words.collect();
+    (words, end - gap)
 }
 
-impl Default for Cover {
-    fn default() -> Self {
-        Self {
-            cut: None,
-            lifts: [Slide::rest(0.); 2],
-            over: None,
-        }
-    }
-}
-
-impl Cover {
-    pub fn moving(&self, now: Instant) -> bool {
-        self.lifts.iter().any(|lift| lift.moving(now))
-    }
-
-    fn lift(&mut self, over: Option<usize>) -> bool {
-        let changed = std::mem::replace(&mut self.over, over) != over;
-        for (at, lift) in self.lifts.iter_mut().enumerate() {
-            let up = f32::from(u8::from(over == Some(at)));
-            lift.go(up, motion::span(QUICK), Instant::now());
-        }
-        changed
-    }
-
-    fn fit(&mut self, view: gpui::Size<Pixels>, window: &Window) -> Option<Rc<Cut>> {
+impl Folders {
+    pub fn fit(
+        known: &mut Option<Rc<Self>>,
+        view: gpui::Size<Pixels>,
+        window: &Window,
+    ) -> Option<Rc<Self>> {
         let pixels = window.scale_factor();
-        let same = |cut: &&Rc<Cut>| cut.plan.view == view && cut.pixels == pixels;
-        if let Some(cut) = self.cut.as_ref().filter(same) {
-            return Some(cut.clone());
+        let same = |own: &&Rc<Self>| own.plan.view == view && own.pixels == pixels;
+        if let Some(own) = known.as_ref().filter(same) {
+            return Some(own.clone());
         }
-        let plan = Plan::new(view, window.text_system());
+        let plan = Plan::new(view, window);
         let folder = |at: usize| plan.folder(&plan.tabs[at], pixels);
-        let folders = [folder(0)?, folder(1)?, folder(2)?];
-        let name = plan.name(pixels)?;
-        let cut = Rc::new(Cut {
+        let cuts = [folder(0)?, folder(1)?, folder(2)?];
+        let words = [0, 1].map(|at| {
+            let (tab, (words, own)) = (&plan.tabs[at], label(WORDS[at], window));
+            let start = (tab.from + tab.till - own * plan.word) / 2.;
+            let base = -plan.tall / 2. + 2. + (RISE - FALL) / 2. * plan.word;
+            let said = words.into_iter().map(|(word, x)| {
+                let place = pos(start + x * plan.word, base);
+                (word, place, plan.word)
+            });
+            said.collect()
+        });
+        let own = Rc::new(Self {
             plan,
             pixels,
-            folders,
-            name,
+            cuts,
+            words,
+            names: RefCell::default(),
         });
-        self.cut = Some(cut.clone());
-        Some(cut)
+        *known = Some(own.clone());
+        Some(own)
     }
 
-    pub fn layer(
-        &mut self,
-        view: gpui::Size<Pixels>,
-        now: Instant,
-        live: bool,
-        window: &Window,
-        cx: &Context<Gallery>,
-    ) -> Option<Div> {
-        let cut = self.fit(view, window)?;
-        if !live {
-            self.lift(None);
-        }
-        let lifts = self.lifts.map(|lift| lift.at(now));
-        let paint = {
-            let cut = cut.clone();
-            move |bounds, (), window: &mut Window, cx: &mut App| {
-                cut.paint(lifts, bounds, window, cx);
-            }
-        };
-        let layer = div()
-            .absolute()
-            .inset_0()
-            .overflow_hidden()
-            .child(canvas(|_, _, _| (), paint).size_full());
-        if !live {
-            return Some(layer);
-        }
-        let press = cut.clone();
-        let area = div()
-            .id("cover")
-            .absolute()
-            .inset_0()
-            .when(self.over.is_some(), |s| s.cursor_pointer())
-            .on_hover(cx.listener(|this, inside: &bool, _, cx| {
-                if !inside && this.cover.lift(None) {
-                    cx.notify();
-                }
-            }))
-            .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, _, cx| {
-                if this.cover.lift(cut.plan.over(e.position)) {
-                    cx.notify();
-                }
-            }))
-            .on_click(cx.listener({
-                let cut = press.clone();
-                move |_, e: &gpui::ClickEvent, _, cx| match cut.plan.over(e.position()) {
-                    Some(0) => cx.emit(GalleryEvent::Open),
-                    Some(_) => cx.emit(GalleryEvent::New),
-                    None => {}
-                }
-            }))
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, _, cx| {
-                    cx.stop_propagation();
-                    this.cover.lift(None);
-                    let at = e.position;
-                    cx.emit(if press.plan.names(at) {
-                        GalleryEvent::Name(at)
-                    } else {
-                        GalleryEvent::Ground(at)
-                    });
-                    cx.notify();
-                }),
-            );
-        Some(layer.occlude().child(area))
+    fn origin(&self, stack: &Stack, at: usize) -> Option<Pos> {
+        let edge = stack.edges[at];
+        let seen = edge < f32::from(self.plan.view.height) + self.plan.tall + 30.;
+        seen.then(|| pos(0., edge))
     }
+
+    fn shade(&self, at: usize, ink: u32, stack: &Stack, clip: [f32; 2], window: &mut Window) {
+        let (Some(origin), tall) = (self.origin(stack, at), self.plan.tall) else {
+            return;
+        };
+        let top = (stack.edges[at] - 1.6 * tall).max(clip[0]);
+        let foot = (stack.edges[at] + 2.).min(clip[1]);
+        if top >= foot {
+            return;
+        }
+        let wide = f32::from(self.plan.view.width);
+        let bounds = Bounds::from_corners(pos(0., top), pos(wide, foot));
+        let ink = rgb(ink).opacity(COAT);
+        window.with_content_mask(Some(ContentMask { bounds }), |window| {
+            for coat in &self.cuts[at].shade {
+                window.paint_cut_path(coat, origin, 1., ink);
+            }
+        });
+    }
+
+    pub fn soft(&self, stack: &Stack, window: &mut Window) {
+        for at in 0..2 {
+            self.shade(at, SOFT, stack, [0., stack.page], window);
+        }
+    }
+
+    pub fn paint(
+        &self,
+        which: std::ops::Range<usize>,
+        stack: &Stack,
+        window: &mut Window,
+        cx: &mut App,
+    ) {
+        for at in which {
+            let Some(origin) = self.origin(stack, at) else {
+                continue;
+            };
+            let from = match at {
+                0 => stack.page,
+                1 => stack.edges[0].min(stack.page),
+                _ => -f32::from(self.plan.view.height),
+            };
+            self.shade(at, DARKS[at], stack, [from, f32::MAX], window);
+            let folder = &self.cuts[at];
+            window.paint_cut_path(&folder.rim, origin, 1., rgb(RIMS[at]));
+            window.paint_cut_path(&folder.face, origin, 1., rgb(FACES[at]));
+            for (word, place, size) in self.words.get(at).into_iter().flatten() {
+                word.paint(origin + *place, *size, rgb(INK).into(), window, cx);
+            }
+        }
+    }
+
+    pub fn underline(&self, which: usize, stack: &Stack, window: &mut Window) {
+        let Some(origin) = self.origin(stack, which) else {
+            return;
+        };
+        let words = self
+            .words
+            .get(which)
+            .and_then(|words| words.first().zip(words.last()));
+        let Some((first, last)) = words else { return };
+        let end = last.1 + pos(last.0.width * last.2, 0.);
+        let line = Bounds::from_corners(first.1 + pos(0., 5.), end + pos(0., 8.));
+        window.paint_quad(fill(line + origin, rgb(INK)));
+    }
+
+    pub fn paint_name(&self, place: NamePlace, line: f32, window: &mut Window) {
+        let size = place.scale * self.pixels;
+        let level = size.log(LEAST).floor();
+        let own = LEAST.powf(level);
+        let mut names = self.names.borrow_mut();
+        let Some(cut) = names.entry(level as i32).or_insert_with(|| drawn_name(own)) else {
+            return;
+        };
+        let view = self.plan.view;
+        let parts = [(0., line, INK), (line, view.height.into(), MILK)];
+        for (from, till, ink) in parts {
+            let bounds = Bounds::from_corners(pos(0., from), point(view.width, px(till)));
+            if till > from {
+                window.with_content_mask(Some(ContentMask { bounds }), |window| {
+                    window.paint_cut_path(cut, place.at, size / own, rgb(ink));
+                });
+            }
+        }
+    }
+}
+
+fn drawn_name(scale: f32) -> Option<CutPath> {
+    let mut pen = PathBuilder::fill();
+    let at = |at: resvg::tiny_skia::Point| pos(at.x, at.y);
+    for part in NAME.iter() {
+        match *part {
+            PathSegment::MoveTo(to) => pen.move_to(at(to)),
+            PathSegment::LineTo(to) => pen.line_to(at(to)),
+            PathSegment::QuadTo(by, to) => pen.curve_to(at(to), at(by)),
+            PathSegment::CubicTo(a, b, to) => pen.cubic_bezier_to(at(to), at(a), at(b)),
+            PathSegment::Close => pen.close(),
+        }
+    }
+    pen.transform(Transform::scale(scale, scale));
+    Some(pen.build().ok()?.cut(1.))
 }

@@ -15,6 +15,7 @@ const FARTHEST: f32 = 2.;
 const LARGEST_GLIMPSE: f32 = 0.3;
 const GLIMPSE_MARGIN: f32 = 9.;
 const AISLE: f32 = 4. * GRID;
+const HASTE: f32 = 50.;
 
 struct Level {
     group: String,
@@ -588,7 +589,7 @@ impl Editor {
         }
         let (now, from) = (Instant::now(), self.camera.log_zoom);
         let glide = &mut self.levels.glide;
-        let glide = glide.get_or_insert_with(|| Chase::new(from, now));
+        let glide = glide.get_or_insert_with(|| Chase::new(from, HASTE, now));
         glide.go(goal.log_zoom, now);
     }
 

@@ -3,7 +3,8 @@ use crate::{
     AtlasTextureId, AtlasTextureKind, AtlasTile, Background, BorderStyle, Bounds, BoxShadow,
     ContentMask, Corners, CutPath, DevicePixels, DrawOrder, Edges, FontId, GlyphId, Hsla,
     MonochromeSprite, PaintQuad, PathPaint, Pixels, Point, PrimitiveKind, Quad, ScaledPixels,
-    Shadow, SpriteAnimationId, TileId, TransformationMatrix, Window, point, size,
+    Shadow, SpriteAnimationId, TileId, TransformationMatrix, Window, point,
+    scene::Placing, size,
 };
 use smallvec::SmallVec;
 use std::{
@@ -31,11 +32,13 @@ pub struct Pose {
 }
 
 impl Pose {
-    pub(crate) fn shift(&mut self, by: Point<ScaledPixels>, outside: Bounds<ScaledPixels>) {
-        self.whole += by.map(|v| v.0);
-        for bounds in [&mut self.mask, &mut self.clip] {
-            *bounds = (*bounds + by).intersect(&outside);
-        }
+    pub(crate) fn place(&mut self, placing: &Placing) {
+        let corner = placing.place((self.whole + self.part).map(ScaledPixels));
+        self.whole = corner.map(|v| v.0.floor());
+        self.part = corner.map(|v| v.0) - self.whole;
+        self.mask = placing.mask(self.mask);
+        self.clip = placing.mask(self.clip);
+        self.scale *= placing.scale;
     }
 }
 

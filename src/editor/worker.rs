@@ -54,7 +54,7 @@ use super::{
     windows::Windows,
     workspace::{self, EMPTY, Layout, Revision, Workspace, left_behind},
 };
-pub(super) use file::{Arrival, Fate};
+pub(super) use file::{Arrival, FOREIGN, Fate, close};
 
 #[derive(Default)]
 pub struct Snapshot {
@@ -734,9 +734,9 @@ type Replies = asynchronous::UnboundedSender<Reply>;
 const MAX_PENDING: usize = 4096;
 
 enum Origin {
-    Scene(String),
-    Show(String),
-    File(PathBuf),
+    Scene(Paths, String),
+    Show(Paths, String),
+    File(Box<file::Loaded>),
 }
 
 type Stage = (Document, Catalog);
@@ -1670,6 +1670,7 @@ enum State {
     Cancelling,
     Validating,
     Rendering,
+    Resting,
     Stopped,
 }
 
@@ -1835,6 +1836,7 @@ pub struct Worker {
     replies: Replies,
     file: Option<file::File>,
     revision: Revision,
+    draft: Option<Workspace>,
     sketched: bool,
     cards: Option<Arc<Cards>>,
     restore: bool,
@@ -1842,6 +1844,7 @@ pub struct Worker {
     pub save_error: Option<String>,
     pending: VecDeque<(Stamp, Edit)>,
     step: u64,
+    deeds: u64,
     trace: Trace,
     pub status: Status,
     idle_frame: Option<FrameRequest>,
@@ -1859,19 +1862,34 @@ impl Worker {
         spec.map_or(name, |spec| spec.title(name))
     }
 
-    pub fn start_home() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        Self::start_with(Paths::bare_home(), Origin::Scene(EMPTY.into()))
+    pub fn rest() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        let origin = Origin::Scene(Paths::bare_home(), EMPTY.into());
+        let devices = Devices::new(false);
+        let (replies, events) = asynchronous::unbounded();
+        let (mut worker, _) = Self::with(origin, replies, line().0, devices);
+        worker.state = State::Resting;
+        (worker, events)
+    }
+
+    pub fn start_spare() -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+        let (replies, events) = asynchronous::unbounded();
+        let origin = Origin::Scene(Paths::bare_home(), EMPTY.into());
+        (Self::start_with(origin, replies), events)
     }
 
     pub fn start_scene(workspace: String) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        Self::start_with(Paths::local(), Origin::Scene(workspace))
+        let (replies, events) = asynchronous::unbounded();
+        let origin = Origin::Scene(Paths::local(), workspace);
+        (Self::start_with(origin, replies), events)
     }
 
     pub fn start_show(
         paths: Paths,
         workspace: String,
     ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        Self::start_with(paths, Origin::Show(workspace))
+        let (replies, events) = asynchronous::unbounded();
+        let origin = Origin::Show(paths, workspace);
+        (Self::start_with(origin, replies), events)
     }
 
     #[cfg(test)]
@@ -1885,43 +1903,43 @@ impl Worker {
         file: PathBuf,
     ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let file = workspace::place(&file).unwrap_or(file);
-        Self::start_with(paths, Origin::File(file))
+        let (replies, events) = asynchronous::unbounded();
+        let origin = Origin::File(Box::new(file::Loaded::of(file, paths, &replies)));
+        (Self::start_with(origin, replies), events)
     }
 
-    fn start_with(paths: Paths, origin: Origin) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
+    fn start_with(origin: Origin, replies: Replies) -> Self {
         let (jobs, requests) = line();
         let devices = Devices::new(!cfg!(test));
-        let (worker, turn, events) = Self::with(paths, origin, jobs, devices);
+        let (worker, turn) = Self::with(origin, replies, jobs, devices);
         thread::Builder::new()
             .name("gemma-js".into())
             .spawn(move || live(Some((None, turn)), &requests))
             .expect("start JavaScript worker");
-        (worker, events)
+        worker
     }
 
     fn with(
-        mut paths: Paths,
         origin: Origin,
+        replies: Replies,
         jobs: Arc<mpsc::Sender<Job>>,
         devices: Devices,
-    ) -> (Self, Turn, asynchronous::UnboundedReceiver<Reply>) {
+    ) -> (Self, Turn) {
         let (watch, stop) = mpsc::channel();
-        let (replies, events) = asynchronous::unbounded();
         let now = Instant::now();
-        let mut lost_project = None;
-        let shows = !matches!(origin, Origin::Scene(_));
-        let (mut clock, file, revision) = match origin {
-            Origin::Show(text) => {
+        let (mut lost_project, mut draft) = (None, None);
+        let shows = !matches!(origin, Origin::Scene(..));
+        let (mut clock, paths, file, revision) = match origin {
+            Origin::Show(paths, text) => {
                 let mut clock = Playback::new(now);
                 clock.alone = true;
-                (clock, None, Revision::scene(text))
+                (clock, paths, None, Revision::scene(text))
             }
-            Origin::Scene(text) => (Playback::held(now), None, Revision::scene(text)),
-            Origin::File(path) => {
-                let (mut file, revision) = file::File::start(path, paths.root.clone(), &replies);
-                lost_project = file.find_project(&revision, &mut paths);
-                paths.root = file.root().to_owned();
-                (Playback::opening(now), Some(file), revision)
+            Origin::Scene(paths, text) => (Playback::held(now), paths, None, Revision::scene(text)),
+            Origin::File(loaded) => {
+                (lost_project, draft) = (loaded.lost_project, loaded.workspace);
+                let clock = Playback::opening(now);
+                (clock, loaded.paths, Some(loaded.file), loaded.revision)
             }
         };
         let windows = Windows::new(!cfg!(test) && shows);
@@ -1987,6 +2005,7 @@ impl Worker {
                 replies,
                 file,
                 revision,
+                draft,
                 sketched: false,
                 cards: None,
                 restore: false,
@@ -1994,6 +2013,7 @@ impl Worker {
                 save_error: None,
                 pending: VecDeque::new(),
                 step: 0,
+                deeds: 0,
                 trace: Trace::None,
                 status,
                 idle_frame: None,
@@ -2003,12 +2023,12 @@ impl Worker {
                 lead: ahead::Lead::default(),
             },
             turn,
-            events,
         )
     }
 
     pub fn sketch(&mut self, mut kinds: Kinds) -> Option<Layout> {
-        let named = self.file.as_ref().and_then(|_| self.revision.parse().ok()?);
+        let draft = || self.draft.clone().or_else(|| self.revision.parse().ok()?);
+        let named = self.file.as_ref().and_then(|_| draft());
         kinds.cards = kinds.cards.take().or(self.cards.take());
         self.cards.clone_from(&kinds.cards);
         let layout = named.and_then(|Workspace { graph, layout, .. }| {
@@ -2045,12 +2065,20 @@ impl Worker {
         !self.restore
             && !matches!(
                 self.state,
-                State::Starting | State::Restoring | State::Reloading | State::Stopped
+                State::Starting
+                    | State::Restoring
+                    | State::Reloading
+                    | State::Resting
+                    | State::Stopped
             )
     }
 
     pub fn starting(&self) -> bool {
         self.state == State::Starting
+    }
+
+    pub fn reloading(&self) -> bool {
+        self.state == State::Reloading
     }
 
     pub fn code_trouble(&self) -> Option<Notice> {
@@ -2216,6 +2244,7 @@ impl Worker {
             self.idle_frame = None;
         }
         let step = self.step;
+        self.deeds += u64::from(edit.lasts());
         self.pending.push_back((Stamp { at, step }, edit));
         self.dispatch_controls();
     }
@@ -2375,6 +2404,7 @@ impl Worker {
         {
             stamp.at = Instant::now();
             *unsent = event;
+            self.deeds += 1;
             return true;
         }
         if self.pending.len() >= MAX_PENDING {
@@ -2454,6 +2484,7 @@ impl Worker {
             stamp.at = Instant::now();
             Arc::make_mut(spec).config.extend(values.clone());
             *last = values;
+            self.deeds += 1;
             return;
         }
         if !matches!(source, Submission::Release) && self.pending.len() >= MAX_PENDING {
@@ -2694,8 +2725,8 @@ impl Worker {
         } else if let Some(checks) = self.dirty.take() {
             self.state = State::Reloading;
             Job::Reload(checks)
-        } else if self.restore && !self.moving() {
-            self.restore = false;
+        } else if self.gives_way() {
+            self.takes();
             self.state = State::Restoring;
             Job::Restore(self.revision.clone(), self.file().map(Path::to_owned))
         } else if self.needs_layout {
@@ -2846,7 +2877,10 @@ impl Worker {
                 self.file.iter_mut().for_each(file::File::restored);
                 self.reconcile_config();
             }
-            Reply::RestoreFailed(error) => self.workspace_error = Some(error),
+            Reply::RestoreFailed(error) => {
+                self.workspace_error = Some(error);
+                self.file.iter_mut().for_each(file::File::refused);
+            }
             Reply::ReloadStatus(error) => self.reload_error = error,
             Reply::ReloadAgain => self.dirty = Some(Checks::new()),
             Reply::Ui {
@@ -2885,7 +2919,7 @@ impl Worker {
                 interrupt,
                 ..
             } => {
-                self.sketched = false;
+                (self.sketched, self.draft) = (false, None);
                 *self.snapshot = snapshot;
                 self.interrupt = Some(interrupt);
                 let cards = self.cards.take();
@@ -4022,14 +4056,12 @@ mod tests {
     async fn a_project_takes_edits_before_the_engine_of_the_start_page_has_come_over() {
         let start = tempfile::tempdir_in("target").unwrap();
         let root = start.path().to_owned();
-        let (mut worker, _early) = Worker::start_with(Paths { root }, Origin::Scene(EMPTY.into()));
+        let origin = Origin::Scene(Paths { root }, EMPTY.into());
+        let (replies, _early) = asynchronous::unbounded();
+        let mut worker = Worker::start_with(origin, replies);
         let (folder, paths) = Paths::fixture();
         let file = folder.path().join("workspace.json");
-        let (mut events, kinds) = worker.take(Arrival {
-            file: file.clone(),
-            paths,
-            cards: None,
-        });
+        let (mut events, kinds) = worker.take(Arrival::new(file.clone(), paths, None));
         worker.receive(kinds).unwrap();
         let known = worker.snapshot.graph.nodes.len();
         assert!(worker.starting() && known > 0 && !worker.unsaved());

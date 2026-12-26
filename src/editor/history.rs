@@ -591,6 +591,10 @@ pub struct History {
 }
 
 impl History {
+    pub fn untouched(&self) -> bool {
+        self.past.is_empty() && self.future.is_empty() && self.open.is_none()
+    }
+
     fn state(&self, view: &View) -> State {
         let trip = self.trip.as_ref().map(|trip| &trip.to);
         let steps = self.past.last().or(self.future.last());

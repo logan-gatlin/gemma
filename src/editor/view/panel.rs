@@ -459,8 +459,11 @@ impl Editor {
     }
 
     pub(super) fn press_panel(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.opening() {
+            return;
+        }
         let bar = self.file_bar.read(cx);
-        if bar.gallery() || bar.filing() {
+        if bar.filing() {
             self.file_bar
                 .update(cx, |bar, cx| bar.shut_browser(window, cx));
         }

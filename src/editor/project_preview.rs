@@ -29,6 +29,12 @@ pub(super) fn preview(project: &Path) -> Option<Vec<u8>> {
     Store::open()?.load(&project.real().ok()?)
 }
 
+pub(super) fn extent(project: &Path) -> Option<(u32, u32)> {
+    let head = Store::open()?.start(&project.real().ok()?)?;
+    let side = |at: usize| Some(u32::from_be_bytes(head.get(at..at + 4)?.try_into().ok()?));
+    Some((side(16)?, side(20)?))
+}
+
 fn stores() -> impl Iterator<Item = Store> {
     [Store::open(), Store::cards()].into_iter().flatten()
 }

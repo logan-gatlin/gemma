@@ -33,7 +33,7 @@ use std::{
 
 pub(super) const EMPTY: &str = r#"{"graph":{"nodes":[]}}"#;
 pub(super) const MISSING: &str = "The file does not exist.";
-const NO_PROJECT: &str = "This is not a project.";
+pub const NO_PROJECT: &str = "This is not a project.";
 pub(super) const UNLOADED: &str =
     "This file did not load, so Gemma does not write over it. Save under another name.";
 
@@ -53,7 +53,7 @@ pub(super) struct Look {
     due: Option<Instant>,
 }
 
-#[derive(Serialize, Deserialize)]
+#[derive(Clone, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub(super) struct Workspace {
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -681,6 +681,11 @@ impl Editor {
     }
 
     pub(super) fn save_workspace(&mut self, cx: &mut Context<Self>) {
+        self.worker.toiled();
+        self.save_as_it_is(cx);
+    }
+
+    pub(super) fn save_as_it_is(&mut self, cx: &mut Context<Self>) {
         self.look.due.get_or_insert_with(|| Instant::now() + LATEST);
         self.save_soon(cx);
     }
@@ -931,8 +936,12 @@ impl Revision {
         }
     }
 
-    pub fn project(&self) -> Option<PathBuf> {
-        self.parse().ok()??.project
+    pub fn text(&self) -> Option<Arc<str>> {
+        self.contents.as_ref().ok()?.clone()
+    }
+
+    pub fn loads(&self) -> bool {
+        self.parse().is_ok_and(|workspace| workspace.is_some())
     }
 }
 
@@ -941,13 +950,14 @@ pub(super) struct Created {
     pub path: PathBuf,
     pub revision: Revision,
     pub moves: Option<(PathBuf, PathBuf)>,
+    pub copied: bool,
 }
 
 pub(super) enum Event {
     Created(Result<Created, Failure>),
     Installed(Result<bool, String>),
     Changed(Revision),
-    Saved(u64, Option<String>),
+    Saved(u64, Result<Option<Arc<str>>, String>),
 }
 
 struct Pending {
@@ -1134,17 +1144,16 @@ fn watch(
             {
                 pending.workspace.project.clone_from(&project);
                 let change = pending.change;
-                let known = &mut disk.contents;
                 let result = match trouble {
                     Some(error) => Err(error),
-                    None => save(path, known, &pending.workspace, shared),
+                    None => save(path, &mut disk.contents, &pending.workspace, shared),
                 };
                 previous = disk.contents.clone();
                 let keep = |pending| {
                     shared.pending.lock().unwrap().get_or_insert(pending);
                 };
                 match result {
-                    Ok(true) => notify(Event::Saved(change, None)),
+                    Ok(true) => notify(Event::Saved(change, disk.contents.clone())),
                     Ok(false) => {
                         seen.forget();
                         keep(pending);
@@ -1153,7 +1162,7 @@ fn watch(
                         pending.due = Instant::now() + pending.pause;
                         pending.pause = RETRY[1].min(pending.pause * 2);
                         keep(pending);
-                        notify(Event::Saved(change, Some(error.to_string())));
+                        notify(Event::Saved(change, Err(error.to_string())));
                     }
                 }
             }
@@ -1246,6 +1255,7 @@ fn rename(from: &Path, name: &str, present: &Shared) -> Result<Created, Failure>
     let folders = folder(from).zip(folder(&path));
     Ok(Created {
         moves: folders.filter(|_| path.ends_with("workspace.json")),
+        copied: false,
         path,
         revision: Revision {
             contents,
@@ -1290,6 +1300,7 @@ fn create(
         home::sweep(active);
         return Ok(Created {
             moves,
+            copied: true,
             path,
             revision: revision(json),
         });
@@ -1354,6 +1365,7 @@ fn create(
         path,
         revision: revision(json),
         moves: None,
+        copied: true,
     })
 }
 
@@ -1715,7 +1727,7 @@ mod tests {
 
         fn answer(&self) -> (u64, Option<String>) {
             match arrives(&self.events) {
-                Event::Saved(change, error) => (change, error),
+                Event::Saved(change, result) => (change, result.err()),
                 _ => panic!("nobody else has written the file"),
             }
         }
@@ -1823,7 +1835,7 @@ mod tests {
                     let more = shelf.wait(10);
                     assert!(RETRY[0] * more.len() as u32 <= start.elapsed());
                     for event in more {
-                        let Event::Saved(3, Some(again)) = event else {
+                        let Event::Saved(3, Err(again)) = event else {
                             panic!("{reason}: nobody has changed anything")
                         };
                         assert_eq!(again, error);
@@ -1857,7 +1869,7 @@ mod tests {
                         fs::write(&other, theirs).unwrap();
                         fs::rename(other, &shelf.path).unwrap();
                     }
-                    let saved = |e: &Event| matches!(e, Event::Saved(_, None));
+                    let saved = |e: &Event| matches!(e, Event::Saved(_, Ok(_)));
                     loop {
                         let event = arrives(&shelf.events);
                         assert!(!saved(&event));

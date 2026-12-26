@@ -3,7 +3,6 @@ use crate::editor::{
     disk::is_folder,
     document,
     files::{Operation, Outcome},
-    middle,
     projects::{self, home},
     stash::Refusal,
     tabs::{self, TabEvent},
@@ -34,8 +33,7 @@ impl Editor {
             }
             FileEvent::Browse => {
                 self.leave_picker();
-                self.gallery
-                    .update(cx, |gallery, cx| gallery.begin(window, cx));
+                self.look_for_projects(cx);
             }
             FileEvent::Choose(Errand::Package) => {}
             FileEvent::Choose(errand) => {
@@ -61,7 +59,14 @@ impl Editor {
                 return;
             }
             FileEvent::Shell(command) => return cx.emit(TabEvent::Asks(*command)),
-            FileEvent::Close => return cx.emit(TabEvent::Gone),
+            FileEvent::Close => {
+                self.given = std::mem::take(&mut self.asked);
+                return cx.emit(TabEvent::Gone);
+            }
+            FileEvent::Failed(trouble) if !self.at_home() && self.file().is_none() => {
+                let text = format!("{}. {}", trouble.title, trouble.reason);
+                return cx.emit(TabEvent::Fails(text));
+            }
             FileEvent::Failed(trouble) => {
                 self.exports = None;
                 cx.emit(TabEvent::Calls);
@@ -72,15 +77,13 @@ impl Editor {
                 }
             }
             FileEvent::Send(request) => match request.clone() {
-                Request::Open(path) if tabs::is_open(&path, cx) => {
-                    self.file_bar.update(cx, |bar, cx| bar.cancel(window, cx));
-                    cx.emit(TabEvent::Goes(path));
-                }
+                Request::Open(path) if self.at_home() => return cx.emit(TabEvent::Goes(path)),
                 Request::Open(path) => self.open_file(path, cx),
                 Request::Stop => {
-                    self.exports = None;
                     self.cancel_open(cx);
+                    return cx.emit(TabEvent::Asks(Command::Close));
                 }
+                Request::Rename => {}
                 Request::Save => self.save_file(cx),
                 Request::SaveAs { path, .. }
                     if tabs::is_open(&path, cx) && self.file() != Some(&*path) =>
@@ -144,32 +147,47 @@ impl Editor {
             return;
         };
         self.remember_file(cx);
-        self.answer_rename(cx);
+        self.answer_rename(window, cx);
         self.export_now(window, cx);
-        let outcome = self.files.outcome.take();
         self.file_bar
             .update(cx, |bar, cx| bar.update(status, window, cx));
         self.settle_strip(cx);
-        match outcome {
-            Some(Outcome {
-                operation: Operation::Rename(_),
-                result,
-            }) => match result {
-                Ok(project) => {
-                    let title = projects::title(&project);
-                    self.say(None, format!("The project is called {title} again."), cx);
-                }
-                Err(Failure::Other(reason)) => self.refuse(reason),
-                Err(Failure::Exists(_)) => {}
-            },
-            Some(outcome) => self.file_bar.update(cx, |bar, cx| {
-                bar.answer(outcome.result.map(drop), window, cx);
-            }),
-            None => {}
+        self.answer_files(window, cx);
+    }
+
+    pub(in crate::editor) fn answer_unseen(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.hidden
+            && self.files.outcome.is_some()
+            && let Some(status) = self.file_status()
+        {
+            self.remember_file(cx);
+            self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
+            self.answer_files(window, cx);
         }
     }
 
-    pub(in crate::editor) fn answer_rename(&mut self, cx: &mut Context<Self>) {
+    fn answer_files(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(Outcome { operation, result }) = self.files.outcome.take() else {
+            return;
+        };
+        let renames = matches!(operation, Operation::Rename(_));
+        if renames {
+            match &result {
+                Ok(project) => {
+                    let title = projects::title(project);
+                    self.say(None, format!("The project is called {title} again."), cx);
+                }
+                Err(Failure::Other(reason)) => self.refuse(reason.clone()),
+                Err(Failure::Exists(_)) => {}
+            }
+        }
+        if !renames || self.file_bar.read(cx).running() == Some(&Request::Rename) {
+            self.file_bar
+                .update(cx, |bar, cx| bar.answer(result.map(drop), window, cx));
+        }
+    }
+
+    pub(in crate::editor) fn answer_rename(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let outcome = self
             .files
             .outcome
@@ -184,10 +202,18 @@ impl Editor {
         if let Ok(project) = &result {
             self.record_title(former, projects::title(project));
         }
+        let answer = result.as_ref().map(drop).map_err(Clone::clone);
         cx.emit(TabEvent::Renamed(result.map_err(|failure| match failure {
             Failure::Other(reason) => Refusal::Other(reason),
             Failure::Exists(path) => Refusal::Taken(projects::title(&path)),
         })));
+        if self.file_bar.read(cx).running() == Some(&Request::Rename) {
+            if let Some(status) = self.file_status() {
+                self.file_bar.update(cx, |bar, cx| bar.learn(status, cx));
+            }
+            self.file_bar
+                .update(cx, |bar, cx| bar.answer(answer, window, cx));
+        }
         cx.notify();
     }
 
@@ -340,11 +366,6 @@ impl Editor {
             now,
             live: bar.filing(),
             browsing: bar.choosing(),
-            renaming: false,
-            open: vec![],
-            opening: bar.flow.opened().map(Path::to_owned),
-            covered: false,
-            asks: false,
             faces: self.faces.clone(),
         };
         if !stage.live && self.browser.read(cx).travel(now) <= 0. {
@@ -392,34 +413,21 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let bar = self.file_bar.read(cx);
+        let gallery = self.gallery.clone()?;
         let stage = Stage {
             view,
             now,
-            live: bar.gallery(),
-            browsing: bar.browsing(),
-            renaming: self.renames_in_place(),
-            open: tabs::opened(cx).to_vec(),
-            opening: bar.flow.opened().map(Path::to_owned),
-            covered: self.browser.read(cx).travel(now) >= 1.,
-            asks: self.popup.is_some(),
+            live: true,
+            browsing: self.file_bar.read(cx).browsing(),
             faces: self.faces.clone(),
         };
-        if !stage.live && self.gallery.read(cx).travel(now) <= 0. {
-            self.gallery.update(cx, |gallery, _| gallery.rest());
-            return None;
-        }
-        let new = self.gallery.read(cx).new_face();
-        let aside = self.file_bar.update(cx, |bar, cx| bar.aside(new, cx));
-        let (layer, moving) = self.gallery.update(cx, |gallery, cx| {
-            let moving = gallery.advance(&stage);
-            let layer = gallery.layer(&stage, aside, window, cx);
-            (layer, moving)
-        });
-        if moving || !stage.live {
-            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
-        }
-        layer
+        let renamed = self.renames_in_place().map(Path::to_owned);
+        Some(gallery.update(cx, |gallery, cx| {
+            if gallery.moving(now) {
+                cx.on_next_frame(window, |_, _, cx| cx.notify());
+            }
+            gallery.layer(&stage, renamed.as_deref(), window, cx)
+        }))
     }
 
     pub(in crate::editor::view) fn gallery_key(
@@ -428,6 +436,9 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        let Some(gallery) = self.gallery.clone() else {
+            return false;
+        };
         if !self.file_bar.read(cx).browsing() {
             return true;
         }
@@ -435,7 +446,6 @@ impl Editor {
             return false;
         }
         if key == "escape" {
-            let gallery = self.gallery.clone();
             match gallery.read(cx).escape(self.held_key.repeats, cx) {
                 Escape::Stay => {}
                 Escape::Clear => gallery.update(cx, |gallery, cx| gallery.clear(window, cx)),
@@ -443,8 +453,8 @@ impl Editor {
             }
         } else if self.held_key.repeats {
         } else if matches!(key, "enter" | "return") {
-            self.gallery.update(cx, |gallery, cx| gallery.pick(cx));
-        } else if let Some((path, at)) = self.gallery.read(cx).chosen() {
+            gallery.update(cx, |gallery, cx| gallery.pick(cx));
+        } else if let Some((path, at)) = gallery.read(cx).chosen() {
             let free = tabs::may_rename(&path, cx);
             let thing = Thing::Project(path);
             if key == "f2" && free {
@@ -474,20 +484,9 @@ impl Editor {
         cx.notify();
     }
 
-    pub(in crate::editor::view) fn open_to_export(
-        &mut self,
-        project: PathBuf,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.exports = Some(middle(window));
-        self.file_bar
-            .update(cx, |bar, cx| bar.pick(project, window, cx));
-    }
-
     fn export_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settled = self.worker.ready() && !self.worker.awaits_faces();
-        if !settled || self.homeless() || self.file_bar.read(cx).busy() {
+        if !settled || self.file().is_none() || self.file_bar.read(cx).busy() {
             return;
         }
         if let Some(at) = self.exports.take() {
@@ -495,6 +494,16 @@ impl Editor {
                 this.open_exports(at, window, cx)
             });
         }
+    }
+
+    pub(in crate::editor) fn open_soon(
+        &mut self,
+        project: PathBuf,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.file_bar
+            .update(cx, |bar, cx| bar.open(project, window, cx));
     }
 
     pub(in crate::editor) fn browse(&self, window: &mut Window, cx: &mut Context<Self>) {
@@ -512,20 +521,50 @@ impl Editor {
             .update(cx, |bar, cx| bar.command(command, window, cx));
     }
 
-    pub(in crate::editor) fn mark_left(
-        &mut self,
-        left: PathBuf,
-        done: Task<()>,
-        cx: &mut Context<Self>,
-    ) {
-        self.gallery.update(cx, |gallery, cx| {
-            gallery.keep_mark(left);
+    pub(in crate::editor) fn mark_left(&mut self, done: Task<()>, cx: &mut Context<Self>) {
+        let Some(gallery) = &self.gallery else {
+            return done.detach();
+        };
+        gallery.update(cx, |_, cx| {
             cx.spawn(async move |this, cx| {
                 done.await;
-                let _ = this.update(cx, Gallery::look_anew);
+                let _ = this.update(cx, |this, cx| {
+                    this.leave_out(None, cx);
+                    this.look_anew(cx);
+                });
             })
             .detach();
         });
+    }
+
+    pub(in crate::editor) fn leave_out(&self, project: Option<PathBuf>, cx: &mut Context<Self>) {
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, |gallery, cx| gallery.leave_out(project, cx));
+        }
+    }
+
+    pub(in crate::editor::view) fn focus_gallery(&self, window: &mut Window, cx: &mut gpui::App) {
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, |gallery, cx| gallery.focus(window, cx));
+        }
+    }
+
+    pub(in crate::editor) fn look_for_projects(&self, cx: &mut Context<Self>) {
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, Gallery::look_anew);
+        }
+    }
+
+    pub(in crate::editor) fn out_of_sight(&self, window: &mut Window, cx: &mut Context<Self>) {
+        self.browser.update(cx, |browser, _| browser.rest());
+        self.file_bar.update(cx, |bar, cx| {
+            if !bar.making() {
+                bar.cancel(window, cx);
+            }
+        });
+        if let Some(gallery) = &self.gallery {
+            gallery.update(cx, |gallery, cx| gallery.rest(window, cx));
+        }
     }
 
     pub(in crate::editor) fn retire(&mut self, cx: &mut Context<Self>) {
@@ -539,8 +578,9 @@ impl Editor {
         }
         self.hand = None;
         self.store_workspace();
+        self.haul = None;
         self.hidden = true;
-        if !self.homeless() {
+        if self.file().is_some() {
             self.worker.dispatch_controls();
             self.finish_edits(cx);
             self.part_with_picture(cx);
@@ -549,15 +589,15 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn come_back(&mut self, cx: &mut Context<Self>) {
+    pub(in crate::editor) fn come_back(&mut self, anew: bool, cx: &mut Context<Self>) {
+        if anew {
+            self.look_for_projects(cx);
+        }
         if std::mem::take(&mut self.hidden) {
             self.time_remark(cx);
             self.remembered = None;
             self.worker.wake();
             self.rescan_stash(cx);
-            if self.homeless() {
-                self.gallery.update(cx, |gallery, cx| gallery.look_anew(cx));
-            }
         }
         self.file_bar.update(cx, |bar, _| bar.show_anew());
         self.canvas.owe_all();
@@ -583,6 +623,37 @@ impl Editor {
         })
     }
 
+    pub(in crate::editor) fn untouched(&self, cx: &gpui::App) -> bool {
+        self.history.untouched() && self.worker.untouched() && self.stakes(cx) == Stakes::default()
+    }
+
+    fn stakes(&self, cx: &gpui::App) -> Stakes {
+        let film = self.shoot.as_ref().map(|shoot| shoot.name());
+        let refused = self.remark.as_ref().and_then(|remark| remark.refusal());
+        let running = self.file_bar.read(cx).running().cloned();
+        let renames = self.files.renaming().then_some(Request::Rename);
+        Stakes {
+            work: self.worker.stake(),
+            code: self.authoring.unapplied(cx),
+            entry: self.controls.entry.is_some(),
+            running: running.or(renames),
+            film: film.or_else(|| self.ship.as_ref().map(|ship| ship.name())),
+            refused: refused.map(str::to_owned),
+        }
+    }
+
+    pub(in crate::editor) fn may_go(&self, cx: &gpui::App) -> bool {
+        self.stakes(cx).covered(&self.given)
+    }
+
+    pub(in crate::editor) fn forget_answers(&mut self) {
+        self.given = Stakes::default();
+    }
+
+    pub(in crate::editor) fn leaving(&self, cx: &gpui::App) -> bool {
+        self.file_bar.read(cx).leaving()
+    }
+
     fn may_close(&mut self, exit: Exit, window: &mut Window, cx: &mut Context<Self>) -> bool {
         if self.authoring.checking(cx) {
             self.file_bar
@@ -590,17 +661,15 @@ impl Editor {
             return false;
         }
         self.commit_entry();
-        let refused = self.remark.as_ref().and_then(|remark| remark.refusal());
+        let stakes = self.stakes(cx);
+        self.asked = stakes.clone();
         let risk = Risk {
-            code: self.authoring.unapplied(cx),
-            unsaved: self.unsaved(),
+            code: stakes.code,
+            unsaved: stakes.work.is_some(),
             blocked: None,
-            refused: refused.map(str::to_owned),
-            film: self
-                .shoot
-                .as_ref()
-                .map(|shoot| shoot.name())
-                .or_else(|| self.ship.as_ref().map(|ship| ship.name())),
+            refused: stakes.refused,
+            film: stakes.film,
+            renames: self.files.renaming(),
         };
         let status = self.file_status();
         let verdict = self.file_bar.update(cx, |bar, cx| {
@@ -614,18 +683,65 @@ impl Editor {
         }
         let ask = verdict == Verdict::AskCode;
         self.authoring.ask_before_closing(ask, window, cx);
+        if ask {
+            cx.emit(TabEvent::Calls);
+        }
         cx.notify();
-        verdict == Verdict::Close
+        let goes = verdict == Verdict::Close;
+        if goes {
+            self.given = self.stakes(cx);
+        }
+        goes
     }
 
     pub(in crate::editor) fn asked_to_close(
         &mut self,
-        exit: Exit,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        self.lay_down(cx);
+        self.may_go(cx) || self.may_close(Exit::default(), window, cx)
+    }
+
+    pub(in crate::editor) fn asked_to_open_again(
+        &mut self,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        self.lay_down(cx);
+        self.commit_entry();
+        if self.may_go(cx) {
+            return true;
+        }
+        self.asked = self.stakes(cx);
+        let code = !self.asked.code.is_empty();
+        self.file_bar
+            .update(cx, |bar, cx| bar.again(code, window, cx));
+        false
+    }
+
+    pub(in crate::editor::view) fn leave_code(
+        &mut self,
+        given: flow::Code,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.lay_down(cx);
+        let exit = Exit {
+            given,
+            failed: None,
+        };
+        if self.may_close(exit, window, cx) {
+            cx.emit(TabEvent::Gone);
+        }
+    }
+
+    fn lay_down(&mut self, cx: &mut Context<Self>) {
         self.remark = None;
-        self.may_close(exit, window, cx)
+        if self.drag.is_some() {
+            self.end_drag();
+            self.save_workspace(cx);
+        }
     }
 }
 
@@ -650,6 +766,17 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
             ways: &[Command::Again],
         });
     }
+    if worker.clashes() {
+        return Some(Trouble {
+            title: unsaved,
+            reason: reason.clone(),
+            ways: if worker.never_loaded() {
+                &[Command::SaveAs, Command::Again]
+            } else {
+                &[Command::Save, Command::SaveAs, Command::Again]
+            },
+        });
+    }
     if worker.removed() && worker.unsaved() {
         return Some(Trouble {
             title: unsaved,
@@ -660,14 +787,13 @@ fn trouble(worker: &Worker, name: &str) -> Option<Trouble> {
     let (title, state, ways) = if !worker.never_loaded() {
         (
             format!("{name} does not load"),
-            "Autosave is paused. Once the file loads again, it replaces what is on the canvas.",
+            "Autosave is paused until the file loads again.",
             SAVE_AS,
         )
     } else if worker.unsaved() {
         (
             unsaved,
-            "The file did not load, so Gemma does not write over it. Once it loads, it replaces \
-             what is on the canvas.",
+            "The file did not load, so Gemma does not write over it.",
             SAVE_AS,
         )
     } else {
@@ -786,12 +912,12 @@ mod tests {
 
         fn sync(&mut self) {
             let path = self.worker.file().unwrap().to_owned();
-            self.bar.sync_status(Status {
+            self.bar.status = Status {
                 loading: self.worker.starting(),
                 trouble: trouble(&self.worker, &names::known(&path)),
                 path,
                 editing: false,
-            });
+            };
         }
 
         fn shown(&self) -> (&str, &str, &[Command]) {
@@ -804,7 +930,7 @@ mod tests {
             self.sync();
             let risk = Risk {
                 code: self.code.clone(),
-                unsaved: self.worker.unsaved(),
+                unsaved: self.worker.stake().is_some(),
                 ..Risk::default()
             };
             let next = self.bar.leave(risk, exit);
@@ -945,13 +1071,17 @@ mod tests {
             .await;
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Beat does not load");
-        assert!(reason.starts_with("Autosave is paused. "));
+        assert!(reason.starts_with("Autosave is paused until "));
         assert!(reason.ends_with("The file is damaged: the end is missing."));
         assert_eq!(ways, SAVE_AS);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
         assert!(!desk.closed);
-        assert!(desk.asked().unwrap().starts_with("Autosave is paused. "));
+        assert!(
+            desk.asked()
+                .unwrap()
+                .starts_with("Autosave is paused until ")
+        );
     }
 
     #[tokio::test]
@@ -979,7 +1109,7 @@ mod tests {
         desk.sync();
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Your changes are not saved to Beat");
-        assert!(reason.ends_with("it replaces what is on the canvas. This is not a project."));
+        assert!(reason.ends_with("does not write over it. This is not a project."));
         assert_eq!(ways, SAVE_AS);
         let reason = reason.to_owned();
         desk.until(|desk| desk.worker.quiet()).await;

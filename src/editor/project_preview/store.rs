@@ -50,6 +50,13 @@ impl Store {
         self.dir.join(name + self.ending)
     }
 
+    pub fn start(&self, project: &Path) -> Option<[u8; 24]> {
+        let mut head = [0; 24];
+        let mut file = fs::File::open(self.file(project)).ok()?;
+        file.read_exact(&mut head).ok()?;
+        Some(head)
+    }
+
     pub fn load(&self, project: &Path) -> Option<Vec<u8>> {
         let file = self.file(project);
         let bytes = bounded(&file, self.largest)?;

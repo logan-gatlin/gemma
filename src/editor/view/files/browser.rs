@@ -752,6 +752,12 @@ impl Browser {
         self.open.at(now)
     }
 
+    pub(in crate::editor::view) fn rest(&mut self) {
+        self.open = Slide::rest(0.);
+        self.reading = None;
+        self.unload();
+    }
+
     pub(in crate::editor::view) fn advance(&mut self, stage: &Stage) -> bool {
         let now = stage.now;
         let open = f32::from(u8::from(stage.live));
@@ -816,7 +822,7 @@ impl Browser {
             .when(count == 0, |s| s.children(self.nothing(cx)))
             .when(offset > 0., |s| {
                 s.child(
-                    under_bar(None)
+                    under_bar()
                         .top_0()
                         .left(px(SHAPE.edge))
                         .right(px(ADD_INSET)),
@@ -880,14 +886,14 @@ impl Browser {
     ) {
         let ahead = near.end..(near.end + self.wall.grid.columns).min(self.shown.len());
         let wanted = near.chain(ahead).filter_map(|at| self.entry(at));
+        let room = self.wall.extent(pixels);
         let wanted: Vec<_> = wanted
             .filter(|entry| pictured(entry))
-            .map(|entry| (self.shown_by(entry), entry.changed))
+            .map(|entry| (self.shown_by(entry), entry.changed, room))
             .collect();
         if self.listing.whole {
-            let room = self.wall.extent(pixels);
             let pictures = &mut self.pictures;
-            pictures.develop(&wanted, room, faces, load, Self::drawn, cx);
+            pictures.develop(&wanted, faces, load, Self::drawn, cx);
         }
     }
 
@@ -936,11 +942,7 @@ impl Browser {
         } else {
             wall::print(known, picture, 1. / pixels, bare, now)
         };
-        let opening = stage
-            .opening
-            .as_ref()
-            .is_some_and(|open| open.starts_with(self.folder.join(&entry.name)));
-        let name = if opening { "Opening" } else { &entry.text };
+        let name = &entry.text;
         let long = marked && width(name) > 1.8 * f32::from(bounds.size.width);
         let name = bold(name, WORD)
             .line_height(px(LINE))

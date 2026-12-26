@@ -1,9 +1,9 @@
 use super::{
     kit::{bold, icon_button, one_line, row},
-    palette::{CREAM, INK, WORD},
+    palette::{CREAM, INK, PRESS, WORD},
     print,
 };
-use crate::editor::{BAR, finger::touchable, tabs::set_head};
+use crate::editor::{BAR, Pos, finger::touchable, tabs::set_head};
 use gpui::{
     AnyElement, App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window,
     WindowButton, canvas, div, prelude::*, px, rgb,
@@ -14,8 +14,21 @@ const GRIP: f32 = 48.;
 const RIM: f32 = 5.;
 const CORNER: f32 = 14.;
 
+fn rimmed(window: &Window) -> bool {
+    window.is_bare() && !window.is_maximized() && !window.is_fullscreen()
+}
+
+pub(in crate::editor) fn on_rim(at: Pos, window: &Window) -> bool {
+    let size = window.viewport_size();
+    let near = |far: f32| [at.x < px(far), at.x >= size.width - px(far)];
+    let foot = |far: f32| at.y >= size.height - px(far);
+    let sides = near(RIM).into_iter().any(|near| near) || at.y < px(RIM) || foot(RIM);
+    let corners = foot(CORNER) && near(CORNER).into_iter().any(|near| near);
+    rimmed(window) && (sides || corners)
+}
+
 pub(in crate::editor) fn rims(window: &Window) -> Vec<Div> {
-    if !window.is_bare() || window.is_maximized() || window.is_fullscreen() {
+    if !rimmed(window) {
         return vec![];
     }
     let rim = |edge: ResizeEdge, cursor: CursorStyle| {
@@ -83,24 +96,11 @@ pub(super) fn window_bar<T: 'static>(
         .children(window_keys(INK, window, cx, close))
 }
 
-pub(super) fn bare_bar<T: 'static>(
-    after: Vec<AnyElement>,
-    close: fn(&mut T, &mut Window, &mut Context<T>),
+pub(super) fn grip(
+    name: Option<String>,
     window: &mut Window,
-    cx: &mut Context<T>,
-) -> print::Div {
-    row()
-        .absolute()
-        .top_0()
-        .left_0()
-        .right_0()
-        .h(px(BAR))
-        .child(grip(None, window, cx))
-        .children(after)
-        .children(window_keys(CREAM, window, cx, close))
-}
-
-fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+    cx: &mut App,
+) -> impl IntoElement + use<> {
     let name = name.map(|name| one_line(bold(name, WORD)).pl(px(14.)));
     let bar = row().relative().h_full().flex_1().min_w_0().children(name);
     if !window.is_bare() {
@@ -135,15 +135,7 @@ fn grip(name: Option<String>, window: &mut Window, cx: &mut App) -> impl IntoEle
         .into_any_element()
 }
 
-fn window_keys<T: 'static>(
-    ink: u32,
-    window: &Window,
-    cx: &Context<T>,
-    close: fn(&mut T, &mut Window, &mut Context<T>),
-) -> Option<print::Div> {
-    if !window.is_bare() {
-        return None;
-    }
+fn sizes(window: &Window, cx: &App) -> [bool; 2] {
     let able = window.window_controls();
     let layout = cx.button_layout();
     let wanted = |button| {
@@ -153,8 +145,27 @@ fn window_keys<T: 'static>(
                 .contains(&Some(button))
         })
     };
-    let smaller = able.minimize && wanted(WindowButton::Minimize);
-    let larger = able.maximize && wanted(WindowButton::Maximize);
+    [
+        able.minimize && wanted(WindowButton::Minimize),
+        able.maximize && wanted(WindowButton::Maximize),
+    ]
+}
+
+pub(super) fn keys_width(window: &Window, cx: &App) -> f32 {
+    let more = sizes(window, cx).into_iter().filter(|shown| *shown).count() as f32;
+    14. + PRESS + more * (PRESS + 2.)
+}
+
+pub(super) fn window_keys<T: 'static>(
+    ink: u32,
+    window: &Window,
+    cx: &Context<T>,
+    close: fn(&mut T, &mut Window, &mut Context<T>),
+) -> Option<print::Div> {
+    if !window.is_bare() {
+        return None;
+    }
+    let [smaller, larger] = sizes(window, cx);
     let square = if window.is_maximized() {
         "restore.svg"
     } else {

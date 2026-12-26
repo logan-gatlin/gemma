@@ -139,12 +139,19 @@ pub fn begin() -> io::Result<PathBuf> {
     create(&free(&folder, UNTITLED)?, EMPTY.as_bytes())
 }
 
+pub fn unnamed(project: &Path) -> bool {
+    let place = project.parent().unwrap_or(project);
+    let name = place.file_name().unwrap_or_default();
+    untitled(&name.to_string_lossy())
+        && project.ends_with(USUAL)
+        && place.parent() == folder().as_deref()
+}
+
 pub fn sweep(project: &Path) {
-    let folder = project.parent().unwrap_or(project);
-    let name = folder.file_name().unwrap_or_default();
-    if !untitled(&name.to_string_lossy()) || !project.ends_with(USUAL) {
+    if !unnamed(project) {
         return;
     }
+    let folder = project.parent().unwrap_or(project);
     let bare = |entry: fs::DirEntry| match entry.file_name() {
         name if name == USUAL => true,
         name if name == "nodes" => {
@@ -154,7 +161,7 @@ pub fn sweep(project: &Path) {
     };
     let bare = fs::read_dir(folder).is_ok_and(|mut entries| entries.all(|e| e.is_ok_and(bare)));
     let empty = || Workspace::read(project).is_ok_and(|workspace| workspace.is_empty());
-    if folder.parent() == self::folder().as_deref() && bare && empty() {
+    if bare && empty() {
         let _ = fs::remove_file(project);
         let _ = fs::remove_dir(folder.join("nodes"));
         let _ = fs::remove_dir(folder);

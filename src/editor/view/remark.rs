@@ -69,7 +69,7 @@ impl Editor {
         }
     }
 
-    pub(super) fn offer(&mut self, refusal: String, ways: Vec<Command>) {
+    pub(in crate::editor) fn offer(&mut self, refusal: String, ways: Vec<Command>) {
         self.refuse_at(None, refusal);
         if let Some(remark) = &mut self.remark {
             remark.ways = ways;

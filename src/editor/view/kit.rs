@@ -71,23 +71,14 @@ pub(super) fn cast(depth: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(depth), dark())]
 }
 
-pub(super) fn under_bar(cut: Option<Gap>) -> Div {
-    let paint = move |bounds: Bounds<Pixels>, _, window: &mut Window, _: &mut App| {
-        let cut = cut.as_ref().map(|cut| cut.get());
-        let cut = cut.filter(|cut| cut.size.width > px(0.));
-        let ends = cut.map_or([bounds.right(); 2], |cut| [cut.left(), cut.right()]);
-        let line = px(1.);
-        for (left, right) in [(bounds.left(), ends[0]), (ends[1], bounds.right())] {
-            for (top, bottom, ink) in [(px(0.), line, EDGE), (line, bounds.size.height, BELOW)] {
-                let from = point(left, bounds.top() + top);
-                let to = point(right, bounds.top() + bottom);
-                window.paint_quad(fill(Bounds::from_corners(from, to), rgba(ink)));
-            }
-        }
+pub(super) fn under_bar() -> Div {
+    let line = |top: f32, high: f32, ink: u32| {
+        let line = div().absolute().left_0().right_0().top(px(top)).h(px(high));
+        line.bg(rgba(ink))
     };
     let strip = div().absolute().top(px(BAR)).left_0().right_0();
-    let line = canvas(|_, _, _| (), paint).size_full();
-    strip.h(px(LOW + 1.)).child(line)
+    let strip = strip.h(px(LOW + 1.));
+    strip.child(line(0., 1., EDGE)).child(line(1., LOW, BELOW))
 }
 
 fn pill(text: impl Into<String>) -> Div {
@@ -363,6 +354,15 @@ impl Render for Tip {
 }
 
 pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + use<> {
+    tipped_after(SOON, area, id, text)
+}
+
+pub(super) fn tipped_after(
+    wait: Duration,
+    area: Div,
+    id: String,
+    text: &str,
+) -> impl IntoElement + use<> {
     let text = SharedString::from(text.to_owned());
     area.id(SharedString::from(id))
         .on_hover(|inside, window, _| {
@@ -370,7 +370,7 @@ pub(super) fn tipped(area: Div, id: String, text: &str) -> impl IntoElement + us
                 window.refresh();
             }
         })
-        .tooltip_show_delay(SOON)
+        .tooltip_show_delay(wait)
         .tooltip(move |_, cx| cx.new(|_| Tip(text.clone())).into())
 }
 

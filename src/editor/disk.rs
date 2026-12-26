@@ -1,6 +1,7 @@
+use super::workspace::place;
 use futures::channel::oneshot;
 pub(super) use gemma_shared::Stamp;
-use gemma_shared::{Real as _, system};
+use gemma_shared::system;
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap},
     fs, io,
@@ -29,7 +30,7 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
     {
         return true;
     }
-    a.real().is_ok_and(|a| b.real().is_ok_and(|b| a == b))
+    a == b || place(a).is_ok_and(|a| place(b).is_ok_and(|b| a == b))
 }
 
 fn unfinished(mode: u32) -> tempfile::Builder<'static, 'static> {

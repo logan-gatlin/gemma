@@ -52,13 +52,6 @@ impl Grid {
         Bounds::new(point(px(x), px(y)), size(px(self.width), px(self.height)))
     }
 
-    pub fn edges(&self) -> (Pixels, Pixels) {
-        (
-            self.picture(0).left(),
-            self.picture(self.columns - 1).right(),
-        )
-    }
-
     pub fn tile(&self, at: usize) -> Bounds<Pixels> {
         let mut tile = self.picture(at);
         tile.size.height += px(self.shape.caption);

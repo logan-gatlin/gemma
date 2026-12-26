@@ -1032,7 +1032,7 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let bar = self.file_bar.read(cx);
-        if bar.gallery() || bar.filing() {
+        if bar.filing() {
             self.file_bar
                 .update(cx, |bar, cx| bar.shut_browser(window, cx));
             return;
@@ -1372,7 +1372,7 @@ impl Editor {
     pub(super) fn leave_button(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let bar = self.file_bar.read(cx);
         let shown = self.library_travel(now).max(self.raised(now, cx));
-        let open = self.picker.is_some() || bar.gallery() || bar.filing();
+        let open = self.picker.is_some() || bar.filing();
         let button = row()
             .absolute()
             .left(px(ADD_INSET))
@@ -1437,8 +1437,7 @@ impl Editor {
             .bg(rgb(INSIDE))
             .text_color(rgb(CHALK))
             .child(board)
-            .children(sheet)
-            .child(under_bar(Some(self.under(cx))));
+            .children(sheet);
         if !live {
             let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
             return Some(whole.child(through));
