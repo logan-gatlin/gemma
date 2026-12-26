@@ -17,16 +17,6 @@ pub enum Command {
 }
 
 impl Command {
-    pub const ALL: [Self; 7] = [
-        Self::New,
-        Self::Open,
-        Self::Save,
-        Self::SaveAs,
-        Self::StartPage,
-        Self::Export,
-        Self::Close,
-    ];
-
     pub fn name(self) -> &'static str {
         match self {
             Self::New => "New project",
@@ -38,19 +28,6 @@ impl Command {
             Self::StartPage => "Start page",
             Self::NextTab => "Next tab",
             Self::Again => "Open again",
-        }
-    }
-
-    pub fn keys(self) -> &'static str {
-        match self {
-            Self::New => "Ctrl+N",
-            Self::Open => "Ctrl+O",
-            Self::Save => "Ctrl+S",
-            Self::SaveAs => "Ctrl+Shift+S",
-            Self::Close => "Ctrl+W",
-            Self::StartPage => "Ctrl+T",
-            Self::NextTab => "Ctrl+Tab",
-            Self::Export | Self::Again => "",
         }
     }
 

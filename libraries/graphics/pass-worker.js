@@ -483,6 +483,7 @@ function settle({ cells, note }, status, error) {
   if (error) {
     write(note, said(error));
     Atomics.store(cells, 1, error.program ?? 0);
+    Atomics.store(cells, 2, error.id ?? 0);
   }
   Atomics.store(cells, 0, status);
   Atomics.notify(cells, 0);
@@ -613,18 +614,24 @@ function send(batch) {
   return batch.after.map(finish => finish());
 }
 
-function undo({ pictures }) {
-  const items = new Set(taken);
+function undo(batch, { pictures }, start = 0) {
+  const items = new Set(taken.splice(start)), things = new Set([...items].map(({ thing }) => thing));
   free.splice(0, Infinity, ...free.filter(item => !items.has(item)));
-  give(...items);
+  if (device) give(...items);
+  batch.spent = batch.spent.filter(item => !items.has(item));
+  batch.pages = batch.pages.filter(({ item }) => !items.has(item));
+  for (const [key, thing] of batch.shared) if (things.has(thing)) batch.shared.delete(key);
   for (const [id, picture] of pictures) {
     if (items.has(picture.pyramid)) picture.pyramid = undefined;
     if (items.has(picture.item)) pictures.delete(id);
   }
 }
 
-async function step(batch, run, failed) {
+const faulty = (error, id) => ({ message: said(error), program: error?.program, id: error?.id ?? id });
+
+async function step(batch, client, id, run, failed) {
   if (!batch.careful) return run();
+  const start = taken.length;
   try {
     let result;
     batch.commands.push(await checked(async () => {
@@ -633,7 +640,8 @@ async function step(batch, run, failed) {
     }));
     return result;
   } catch (error) {
-    failed(error);
+    undo(batch, client, start);
+    failed(faulty(error, id));
   } finally {
     batch.encoder = device?.createCommandEncoder();
   }
@@ -642,14 +650,11 @@ async function step(batch, run, failed) {
 async function work(batch, client, { uploads, jobs, reads }) {
   const { pictures } = client;
   for (const item of uploads)
-    await step(batch, () => upload(batch, client, item), error => pictures.set(item.id, { fault: { message: said(error) } }));
+    await step(batch, client, item.id, () => upload(batch, client, item), fault => pictures.set(item.id, { fault }));
   for (const job of jobs) {
     const targets = [];
-    let fault = [...job.inputs, ...job.needs].map(id => pictures.get(id)?.fault).find(fault => fault?.spreads);
-    if (!fault) await step(batch, () => draw(batch, client, job, targets), error => {
-      fault = { message: said(error), program: error?.program, spreads: error !== full };
-      batch.spent.push(...targets);
-    });
+    let fault = [...job.inputs, ...job.needs].map(id => pictures.get(id)?.fault).find(Boolean);
+    if (!fault) await step(batch, client, job.targets[0].id, () => draw(batch, client, job, targets), error => { fault = error; });
     job.targets.forEach((target, i) => {
       forget(client, target.id);
       pictures.set(target.id, fault ? { fault } : { item: targets[i], ...(target.length && { binding: bound(targets[i], target) }) });
@@ -663,7 +668,7 @@ async function work(batch, client, { uploads, jobs, reads }) {
 
 async function copies(batch, client, list, copy) {
   for (const item of list) {
-    const finish = await step(batch, () => copy(batch, client, item), error => settle(item.slot, device ? -1 : -4, error));
+    const finish = await step(batch, client, item.id, () => copy(batch, client, item), fault => settle(item.slot, device ? -1 : -4, fault));
     if (finish) batch.after.push(finish);
   }
 }
@@ -689,7 +694,7 @@ async function perform(client, message) {
       return batch.encoder.finish();
     }));
   } catch {
-    undo(client);
+    undo(batch, client);
     batch = begin(true);
     await work(batch, client, message);
   }
@@ -748,7 +753,7 @@ function listen(port) {
   port.onmessage = ({ data }) => {
     if (data.port) return listen(data.port);
     if (!data.signals) {
-      const work = turn = turn.then(() => data.check ? judge(data) : answer(client, data));
+      const work = turn = turn.then(() => data.renew ? void (over = false) : data.check ? judge(data) : answer(client, data));
       return work.then(reads => reads && Promise.all(reads));
     }
     Object.assign(client, data);

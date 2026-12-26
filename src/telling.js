@@ -24,7 +24,7 @@ export default ({ budget, here }) => {
       if (place) return clean((first ?? error).message + `\n    at ${place.file}:${place.line}:${place.column}`);
       const { message, name, stack } = Object(error);
       const text = typeof error === "string" ? error : typeof message === "string" ? message || name : "The code threw " + error;
-      const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.js"), "ui.js")).split("\n").filter(line => line.startsWith("    at ")) : [];
+      const lines = typeof stack === "string" ? locate(stack.replaceAll(here() + join("src", "ui.ts"), "ui.ts")).split("\n").filter(line => line.startsWith("    at ")) : [];
       const own = lines.filter(line => /[\\/]/.test(line) && !line.includes(here()));
       return clean([text || "Error", ...own.length || error instanceof Refused ? own : lines].join("\n"));
     } catch {

@@ -9,7 +9,7 @@ mod stock;
 
 use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
-    motion::{self, QUICK, Slide},
+    motion::{self, MOVE, QUICK, Slide},
     plugs::Want,
     stash::{Card, Cast, Saved},
 };
@@ -63,6 +63,7 @@ enum On {
 }
 
 type Spot = (On, String);
+type Places = (HashMap<String, Pos>, Vec<(plan::Mark, f32)>);
 type Drawn = Rc<RefCell<HashMap<Spot, Bounds<Pixels>>>>;
 
 struct Press {
@@ -103,7 +104,13 @@ pub(in crate::editor) struct Showroom {
     rail: ScrollHandle,
     standing: Option<String>,
     page: Page,
-    before: Option<(Page, f32)>,
+    told: bool,
+    read: Page,
+    aside: Slide,
+    places: Places,
+    shift: Slide,
+    clicked: Option<(String, Pos)>,
+    before: Option<(Page, bool, f32)>,
     turned: Slide,
     leaf: ScrollHandle,
     travel: Scroll,
@@ -154,6 +161,12 @@ impl Showroom {
             rail: ScrollHandle::new(),
             standing: None,
             page: Page::Cover,
+            told: false,
+            read: Page::Cover,
+            aside: Slide::rest(0.),
+            places: Places::default(),
+            shift: Slide::rest(1.),
+            clicked: None,
             before: None,
             turned: Slide::rest(1.),
             leaf: ScrollHandle::new(),
@@ -201,11 +214,76 @@ impl Showroom {
         }
     }
 
+    fn speaks(&self) -> bool {
+        match &self.page {
+            Page::Node(_) => self.told,
+            Page::Packages | Page::Package(_) => true,
+            Page::Cover | Page::Lost => false,
+        }
+    }
+
+    fn tell(&mut self, key: String) {
+        self.turn_to(Page::Node(key));
+        self.told = true;
+    }
+
+    fn anchor(&self) -> Option<&str> {
+        let offset = self.scroll.end();
+        let read = match (&self.page, &self.read) {
+            (Page::Node(key), _) | (_, Page::Node(key)) => Some(key.as_str()),
+            _ => None,
+        };
+        let kind = |key: &str| key.split('\n').next().map(str::len);
+        let read = read.and_then(|key| {
+            let at = self.plan.find(key);
+            at.or_else(|| self.plan.find(&key[..kind(key)?]))
+        });
+        let seen = read.filter(|at| {
+            let picture = self.plan.tiles[*at].picture;
+            let (top, bottom) = (picture.top().into(), picture.bottom().into());
+            plan::visible(top, bottom, offset, &self.space)
+        });
+        let at = seen.unwrap_or_else(|| self.plan.first_seen(offset));
+        self.plan.tiles.get(at).map(|tile| &*tile.item.key)
+    }
+
+    fn rewrap(&mut self, plan: Plan, space: &Space) {
+        let now = Instant::now();
+        let offset = self.scroll.at(now);
+        let key = self.anchor().map(str::to_owned);
+        let at = |plan: &Plan| {
+            let at = plan.find(key.as_ref()?)?;
+            Some(f32::from(plan.tiles[at].picture.top()))
+        };
+        let moved = at(&plan).zip(at(&self.plan));
+        let moved = moved.map_or(0., |(new, old)| new - old);
+        let left = space.left();
+        let tiles = self.plan.tiles.iter().map(|tile| {
+            let place = tile.picture.origin + pos(left, HEAD - offset);
+            (tile.item.key.clone(), place)
+        });
+        let heads = self.plan.heads.iter();
+        let heads = heads.map(|head| (head.mark, HEAD + head.top - offset));
+        self.places = (tiles.collect(), heads.collect());
+        self.shift = Slide::new(0., 1., motion::span(MOVE), now);
+        self.scroll
+            .rest((offset + moved).clamp(0., plan.most(space)));
+        self.plan = plan;
+        if space.aside
+            && let Some(key) = self.chosen().map(str::to_owned)
+        {
+            self.reveal(&key, true);
+        }
+    }
+
     fn most(&self) -> f32 {
         self.plan.most(&self.space)
     }
 
     fn show(&mut self, page: Page) {
+        if matches!(page, Page::Cover | Page::Lost) {
+            self.told = false;
+        }
         if self.page != page {
             self.page = page;
             self.travel.rest(0.);
@@ -214,8 +292,10 @@ impl Showroom {
 
     fn turn_to(&mut self, page: Page) {
         if self.page != page {
+            let stays = self.space.aside && !matches!(page, Page::Cover | Page::Lost);
             self.show(page);
-            self.turned = Slide::new(0., 1., motion::span(QUICK), Instant::now());
+            let from = if stays { 0. } else { 1. };
+            self.turned = Slide::new(from, 1., motion::span(QUICK), Instant::now());
         }
     }
 
@@ -286,6 +366,11 @@ impl Showroom {
     fn advance(&mut self, open: bool, now: Instant) -> bool {
         let open = f32::from(u8::from(open));
         self.open.go(open, motion::span(QUICK), now);
+        let aside = f32::from(u8::from(self.space.aside));
+        self.aside.go(aside, motion::span(MOVE), now);
+        if self.speaks() {
+            self.read = self.page.clone();
+        }
         let (most, room) = (self.most(), self.space.height);
         self.scroll.turn(most, room, now);
         let leaf = f32::from(self.leaf.max_offset().y);
@@ -294,6 +379,8 @@ impl Showroom {
             self.travel.turn(leaf, room, now);
         }
         self.open.moving(now)
+            || self.aside.moving(now)
+            || self.shift.moving(now)
             || self.turned.moving(now)
             || self.scroll.moving(now)
             || self.travel.moving(now)
@@ -352,6 +439,29 @@ fn filled(picture: &Arc<RenderImage>) -> Div {
     div().absolute().inset_0().child(picture)
 }
 
+fn nothing(query: &str, misfits: bool, near: &[Item]) -> Sign {
+    let query = query.trim();
+    let names = near.iter().map(|item| item.name.clone());
+    let matches = if near.len() == 1 { "matches" } else { "match" };
+    let about = match gemma::words::all(names.collect::<Vec<_>>(), 3) {
+        Some(names) if misfits => {
+            format!("{names} {matches} what you typed, but not the cable.")
+        }
+        _ => "Try a word for what it should do, like glow or random.".into(),
+    };
+    let name = if misfits {
+        format!("No “{query}” fits here")
+    } else {
+        format!("No node for “{query}”")
+    };
+    Sign {
+        package: stock::NONE.into(),
+        name,
+        about,
+        twin: false,
+    }
+}
+
 impl Editor {
     pub(super) fn at_scale<T>(&mut self, scale: f32, draw: impl FnOnce(&mut Self) -> T) -> T {
         let (camera, pointer) = (self.camera, self.pointer);
@@ -400,7 +510,12 @@ impl Editor {
     fn show_library(&mut self, picker: Picker, window: &mut Window, cx: &mut Context<Self>) {
         self.picker = Some(picker);
         let room = &mut self.showroom;
-        room.page = Page::Cover;
+        room.show(Page::Cover);
+        room.read = Page::Cover;
+        room.aside = Slide::rest(0.);
+        room.shift = Slide::rest(1.);
+        room.space.aside = false;
+        room.clicked = None;
         room.before = None;
         room.order = None;
         room.press = None;
@@ -542,8 +657,14 @@ impl Editor {
             } else {
                 "Closest"
             };
-            shelves = vec![more(name.into(), near)];
-            shelves.retain(|shelf| !shelf.rows[0].items.is_empty());
+            let sign = Shelf {
+                sign: Some(nothing(&order.query, misfits, &near)),
+                rows: vec![],
+            };
+            shelves = vec![sign];
+            if !near.is_empty() {
+                shelves.push(more(name.into(), near));
+            }
         } else if !order.blank() {
             let hits = || shelves.iter().flat_map(|shelf| &shelf.rows);
             let hits = || hits().flat_map(|row| &row.items);
@@ -577,12 +698,20 @@ impl Editor {
         let former = room.plan.tiles.first().map(|tile| &*tile.item.key);
         let led = former.is_some() && former == room.chosen();
         let last = room.order.replace(order.clone());
-        room.plan = plan;
+        let turned = last
+            .as_ref()
+            .is_some_and(|last| last.space.aside != order.space.aside && last.query == order.query);
         room.rack = rack;
         room.count = count;
         room.misfits = misfits;
         room.stale = false;
         room.kin = None;
+        if turned {
+            room.rewrap(plan, &order.space);
+        } else {
+            room.plan = plan;
+            room.shift = Slide::rest(1.);
+        }
         if !kept {
             room.show(Page::Cover);
         }
@@ -593,12 +722,12 @@ impl Editor {
             room.show(Page::Node(new.clone()));
             room.reveal(&new, false);
         } else if let Some(lead) = room.lead.take() {
-            room.show(Page::Node(lead.clone()));
+            room.tell(lead.clone());
             room.reveal(&lead, false);
             room.ahead = 2;
         } else if !order.blank() {
             if !asked {
-                room.before = Some((room.page.clone(), room.scroll.end()));
+                room.before = Some((room.page.clone(), room.told, room.scroll.end()));
             }
             if !same || !kept {
                 room.scroll.rest(0.);
@@ -608,9 +737,11 @@ impl Editor {
                 });
             }
         } else if asked {
-            let (page, scroll) = room.before.take().unwrap_or((Page::Cover, 0.));
+            let before = room.before.take();
+            let (page, told, scroll) = before.unwrap_or((Page::Cover, false, 0.));
             room.scroll.rest(scroll);
             room.show(page);
+            room.told = told;
         } else if order.want.is_some() && last.as_ref().is_none_or(|last| last.want != order.want) {
             room.scroll.rest(0.);
             room.show(first.map_or(Page::Cover, Page::Node));
@@ -640,7 +771,8 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.showroom.space = Space::new(view, window.scale_factor());
+        let aside = self.showroom.speaks();
+        self.showroom.space = Space::new(view, window.scale_factor(), aside);
         self.read_demos(cx);
         self.restock(cx);
         let moving = self.showroom.advance(self.picker.is_some(), now);
@@ -841,7 +973,8 @@ impl Editor {
             (*since + HOVER).saturating_duration_since(now)
         });
         let hero = || {
-            let item = find(room.chosen()?).filter(|item| self.hero_shown(item))?;
+            let item = find(room.chosen().filter(|_| room.speaks())?)
+                .filter(|item| self.hero_shown(item))?;
             film(&item, sheet::hero(&room.space))
         };
         let ready = still && due.is_zero();
@@ -1154,7 +1287,7 @@ impl Editor {
     pub(super) fn photo_room(&self) -> Extent {
         let room = &self.showroom;
         let (space, pixels) = (&room.space, room.space.pixels.max(1.));
-        let large = room.chosen().is_some_and(|key| key.contains('\n'));
+        let large = room.chosen().is_some_and(|key| key.contains('\n')) && room.speaks();
         let extent = if large && self.picker.is_some() {
             sheet::hero(space)
         } else {
@@ -1215,8 +1348,12 @@ impl Editor {
             return;
         };
         let key = tile.item.key.clone();
-        self.showroom.show(Page::Node(key.clone()));
-        self.showroom.reveal(&key, true);
+        let room = &mut self.showroom;
+        room.show(Page::Node(key.clone()));
+        room.told = true;
+        if room.space.aside {
+            room.reveal(&key, true);
+        }
         self.redraw(cx);
     }
 
@@ -1283,7 +1420,8 @@ impl Editor {
         }
         self.showroom.wanted.clear();
         let board = self.board(live, now, cx);
-        let sheet = self.sheet(live, now, cx);
+        let sheet = self.showroom.aside.at(now);
+        let sheet = (sheet > 0.).then(|| self.sheet(sheet, live, now, cx));
         let photos = std::mem::take(&mut self.showroom.photos);
         self.develop_photos(&photos, self.photo_room(), cx);
         if let Some(ware) = self.chosen_item().and_then(|item| item.ware) {
@@ -1299,7 +1437,7 @@ impl Editor {
             .bg(rgb(INSIDE))
             .text_color(rgb(CHALK))
             .child(board)
-            .child(sheet)
+            .children(sheet)
             .child(under_bar());
         if !live {
             let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
@@ -1308,6 +1446,7 @@ impl Editor {
         let whole = whole
             .occlude()
             .on_mouse_move(cx.listener(Self::move_in_library))
+            .capture_any_mouse_down(cx.listener(Self::press_again))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press_library))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::ask_library))
             .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go_in_library))
@@ -1334,6 +1473,20 @@ impl Editor {
         }
     }
 
+    fn press_again(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        let clicked = self.showroom.clicked.take();
+        let clicked = clicked.filter(|(_, at)| {
+            let away = e.position - *at;
+            e.click_count == 2
+                && e.button == MouseButton::Left
+                && away.x.abs().max(away.y.abs()) <= px(FAR)
+        });
+        if let Some((key, _)) = clicked {
+            cx.stop_propagation();
+            self.place(&key, None, window, cx);
+        }
+    }
+
     fn press_library(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         self.pointer = e.position;
@@ -1346,9 +1499,6 @@ impl Editor {
             }
             return self.redraw(cx);
         };
-        if e.click_count == 2 && on == On::Wall {
-            return self.place(&key, None, window, cx);
-        }
         let from = self
             .showroom
             .drawn
@@ -1365,9 +1515,13 @@ impl Editor {
     }
 
     fn let_go_in_library(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
-        if let Some(press) = self.showroom.press.take().filter(|press| press.opens) {
-            self.showroom.reveal(&press.key, true);
-            self.showroom.turn_to(Page::Node(press.key));
+        let room = &mut self.showroom;
+        if let Some(press) = room.press.take().filter(|press| press.opens) {
+            if room.space.aside {
+                room.reveal(&press.key, true);
+            }
+            room.clicked = Some((press.key.clone(), press.at));
+            room.tell(press.key);
         }
         self.redraw(cx);
     }

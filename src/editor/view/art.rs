@@ -1,7 +1,6 @@
 use super::{
     palette::{
-        CARDBOARD, CREAM, DUSK, GREEN, INK, ORANGE, PINK, RED, ROYAL, SHADE, SKY, VIOLET, YELLOW,
-        blend, ink,
+        CARDBOARD, CREAM, DUSK, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW, ink,
     },
     *,
 };
@@ -10,11 +9,6 @@ use gpui::PathBuilder;
 const MIDDLE: At = (50., 46.);
 
 type At = (f32, f32);
-
-fn bright(color: u32) -> f32 {
-    let [_, r, g, b] = color.to_be_bytes().map(|part| f32::from(part) / 255.);
-    0.3 * r + 0.59 * g + 0.11 * b
-}
 
 #[derive(Clone, Copy, Default)]
 struct Turn([f32; 6]);
@@ -45,7 +39,6 @@ impl Turn {
 pub(super) struct Sheet {
     turn: Turn,
     on: u32,
-    pale: bool,
     shapes: Vec<(Vec<Pos>, u32)>,
 }
 
@@ -59,11 +52,11 @@ impl Sheet {
         self.add(color, around.map(|(x, y)| middle + pos(x, y)).collect());
     }
 
-    pub fn picture(&mut self, art: Art, middle: Pos, scale: f32, lit: f32, on: (u32, bool)) {
+    pub fn picture(&mut self, art: Art, middle: Pos, scale: f32, lit: f32, on: u32) {
         let (x, y) = (f32::from(middle.x), f32::from(middle.y));
         let corner = (x - scale * MIDDLE.0, y - scale * MIDDLE.1);
         self.turn = Turn([scale, 0., corner.0, 0., scale, corner.1]);
-        (self.on, self.pale) = on;
+        self.on = on;
         art.draw(self, lit);
     }
 
@@ -84,7 +77,6 @@ impl Sheet {
         });
         let points = points.collect();
         let color = match color {
-            _ if self.pale => blend(SHADE, self.on, 0.3 + 0.7 * bright(color)),
             _ if color == self.on => ink(color),
             _ => color,
         };
@@ -168,7 +160,7 @@ pub(super) fn picture(art: Art, size: f32) -> impl IntoElement {
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
         let mut sheet = Sheet::default();
         let middle = bounds.center();
-        sheet.picture(art, middle, size / 100., 0., (CREAM, false));
+        sheet.picture(art, middle, size / 100., 0., CREAM);
         sheet.paint(1., window);
     };
     canvas(|_, _, _| (), paint).flex_none().size(px(size))
@@ -213,17 +205,17 @@ pub(super) enum Art {
     Duplicate,
     Plus,
     Library,
-    Frame,
     Folder,
     Play,
     Pause,
+    Clock,
     Dots,
     Save,
     SaveAs,
     Sheet,
     Open,
-    Back,
-    Close,
+    Cable,
+    Port(u32),
     Rename,
     Film,
     Picture,
@@ -231,6 +223,7 @@ pub(super) enum Art {
     Export,
     Start,
     Step,
+    End(bool),
     Gauge(i8),
     Bars(u8),
     Replace,
@@ -258,7 +251,6 @@ pub(super) enum Art {
     Panel,
     Off,
     Canvas,
-    Gem,
     Card,
     Move,
     Bigger,
@@ -291,23 +283,6 @@ impl Art {
                 );
                 on.disc(INK, (50., 38.), 7.);
             }
-            Self::Gem => on.turned(-6. * h, (50., 78.), |on| {
-                let rim = [12., 37., 63., 88.].map(|x| (x, 40.));
-                let [left, middle, right] = [31., 50., 69.].map(|x| (x, 18.));
-                let tip = (50., 80.);
-                for (color, cut) in [
-                    (VIOLET, [left, rim[0], rim[1]]),
-                    (SKY, [left, middle, rim[1]]),
-                    (PINK, [middle, rim[1], rim[2]]),
-                    (YELLOW, [middle, right, rim[2]]),
-                    (ORANGE, [right, rim[2], rim[3]]),
-                    (ROYAL, [rim[0], rim[1], tip]),
-                    (GREEN, [rim[1], rim[2], tip]),
-                    (RED, [rim[2], rim[3], tip]),
-                ] {
-                    on.shape(color, cut);
-                }
-            }),
             Self::Insert => {
                 on.bar(INK, [12., 42., 76., 8.], 0.);
                 on.bar(ROYAL, [31. - h, 27. - h, 38. + 2. * h, 38. + 2. * h], 6.);
@@ -376,22 +351,6 @@ impl Art {
                     on.disc(CREAM, (67., 34.), 4.5);
                 });
             }
-            Self::Frame => {
-                let m = 4. * h;
-                for (n, at) in [
-                    (20. + m, 14. + m),
-                    (80. - m, 14. + m),
-                    (80. - m, 74. - m),
-                    (20. + m, 74. - m),
-                ]
-                .into_iter()
-                .enumerate()
-                {
-                    let from = 90. * n as f32;
-                    on.slice(YELLOW, at, 24., from, from + 90.);
-                }
-                on.disc(INK, (50., 44.), 13.);
-            }
             Self::Folder => {
                 on.shape(
                     INK,
@@ -434,6 +393,18 @@ impl Art {
             Self::Pause => {
                 on.bar(YELLOW, [26., 17. - 5. * h, 18., 56.], 0.);
                 on.bar(PINK, [56., 17. + 5. * h, 18., 56.], 0.);
+            }
+            Self::Clock => {
+                let middle = (50., 45.);
+                on.disc(INK, middle, 35.);
+                on.disc(YELLOW, middle, 27.);
+                on.turned(120. + 60. * h, middle, |on| {
+                    on.bar(RED, [46., 27., 8., 20.], 4.);
+                });
+                on.turned(360. * h, middle, |on| {
+                    on.bar(INK, [46.5, 22., 7., 25.], 3.5);
+                });
+                on.disc(INK, middle, 5.);
             }
             Self::Dots => {
                 for n in 0..9 {
@@ -506,14 +477,17 @@ impl Art {
                 on.shape(YELLOW, [(60., 10.), (76., 26.), (60., 26.)]);
                 on.turned(90. * h, (51., 51.), |on| on.plus(INK, (51., 51.), 30., 10.));
             }
-            Self::Back => on.moved(-6. * h, 0., |on| {
-                on.shape(CREAM, [(58., 14.), (58., 76.), (20., 45.)]);
-                on.bar(RED, [58., 35., 24., 20.], 0.);
+            Self::Cable => on.turned(-32., MIDDLE, |on| {
+                on.bar(INK, [20., 40., 60., 10.], 0.);
+                for (x, color) in [(16., RED), (84., ROYAL)] {
+                    on.disc(INK, (x, 45.), 17.);
+                    on.disc(color, (x, 45.), 9.);
+                }
             }),
-            Self::Close => on.turned(45. + 90. * h, MIDDLE, |on| {
-                on.bar(RED, [43., 11., 14., 70.], 0.);
-                on.bar(ROYAL, [15., 39., 70., 14.], 0.);
-            }),
+            Self::Port(color) => {
+                on.disc(color, MIDDLE, 36.);
+                on.disc(INK, MIDDLE, 24.);
+            }
             Self::Home => {
                 for (n, color) in [ROYAL, RED, YELLOW, VIOLET].into_iter().enumerate() {
                     let [x, y] = [n % 2, n / 2].map(|n| 2. * n as f32 - 1.);
@@ -562,6 +536,17 @@ impl Art {
                     on.shape(YELLOW, [(18., 18.), (60., 45.), (18., 72.)]);
                 });
                 on.bar(INK, [68., 18., 13., 54.], 0.);
+            }
+            Self::End(last) => {
+                let place = |x: f32, wide: f32| if last { 100. - x - wide } else { x };
+                on.bar(INK, [place(40., 48.), 41., 48., 9.], 0.);
+                on.bar(INK, [place(10., 34.), 16., 34., 59.], 6.);
+                on.bar(CREAM, [place(16., 22.), 29., 22., 40.], 3.);
+                let tip = if last { 1. } else { -1. };
+                on.moved(6. * h * tip, 0., |on| {
+                    let points = [(-14., 0.), (12., -19.), (12., 19.)];
+                    on.shape(RED, points.map(|(x, y)| (50. - (x + 12.) * tip, 45.5 + y)));
+                });
             }
             Self::Gauge(way) => {
                 let middle = (50., 60.);

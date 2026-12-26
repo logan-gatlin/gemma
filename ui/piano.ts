@@ -7,9 +7,9 @@ function pianos() {
   });
   const whites = keys.filter(key => !key.black), half = 0.35;
 
-  const noteName = pitch => names[(pitch % 12 + 12) % 12] + (Math.floor(pitch / 12) - 1);
+  const noteName: Instruments["noteName"] = pitch => names[(pitch % 12 + 12) % 12] + (Math.floor(pitch / 12) - 1);
 
-  function piano(width, lit, { ink = instruments.amber, play, idle } = {}) {
+  const piano: Instruments["piano"] = (width, lit, { ink = instruments.amber, play, idle } = {}) => {
     const key = (width - 2 * rim) / whites.length;
     const face = instruments.face(width, high, p => {
       const { draw } = p;
@@ -22,18 +22,18 @@ function pianos() {
           else draw.rect(rim + at * key + 0.2, 3, key - 0.4, high - 6, { radius: 0.8, fill: on ? ink : "#f2efe2" });
         }
       if (play) for (const { pitch, at, black } of keys) if (lit.has(pitch)) p.ways(rim + (at + (black ? 0 : 0.5)) * key, black ? 14 : 33, half * key, ink);
-      const beyond = [[Math.min(...lit) < least, 9, Math.PI], [Math.max(...lit) > most, width - 9, 0]];
+      const beyond: readonly (readonly [boolean, number, number])[] = [[Math.min(...lit) < least, 9, Math.PI], [Math.max(...lit) > most, width - 9, 0]];
       for (const [seen, x, way] of beyond) if (seen) p.head(x, 33, way, ink);
     });
     if (idle) face.opacity(0.4);
     return ui.fixed(width, high, play ? face.cursor("pointer").onDrag(play, { follows: true }) : face);
-  }
+  };
 
-  function keyAt(x, y, width) {
+  const keyAt: Instruments["keyAt"] = (x, y, width) => {
     const at = (x - rim) / (width - 2 * rim) * whites.length;
-    const black = y < short && keys.find(key => key.black && Math.abs(key.at - at) < half);
-    return (black || whites[Math.max(0, Math.min(whites.length - 1, Math.floor(at)))]).pitch;
-  }
+    const black = y < short ? keys.find(key => key.black && Math.abs(key.at - at) < half) : undefined;
+    return (black ?? whites[Math.max(0, Math.min(whites.length - 1, Math.floor(at)))]).pitch;
+  };
 
   return { piano, keyAt, noteName };
 }

@@ -108,7 +108,7 @@ export interface Points<T = unknown> {
   readonly length: number;
   readonly box?: Bounds;
 }
-export interface Sound { readonly sound: string; readonly voice: number }
+export interface Sound { readonly sound: string; readonly voice: string }
 
 type Sounds = Sound | null | readonly (Sound | null)[];
 type Level = number | null;

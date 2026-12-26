@@ -10,6 +10,6 @@
   },
   "overrides": [
     { "files": ["website/site/**", "website/make/saved.js", "page/**"], "env": { "browser": true } },
-    { "files": ["target/ui.js"], "globals": { "currentMotion": "readonly", "host": "readonly" } }
+    { "files": ["target/ui.ts"], "globals": { "currentMotion": "readonly", "host": "readonly" } }
   ]
 }

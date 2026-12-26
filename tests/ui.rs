@@ -449,29 +449,29 @@ async fn toolkit_diagnostics_name_the_edited_file_and_prior_builders_still_work(
     engine.register("wrong", wrong).await.unwrap();
     let mut live = engine.live(&single("wrong")).unwrap();
     let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
-    let mut lines = include_str!("../ui/layout.js").lines();
+    let mut lines = include_str!("../ui/layout.ts").lines();
     let line = lines
         .position(|line| line.contains("Expected finite limits and a positive step"))
         .unwrap()
         + 1;
-    let place = format!("ui/layout.js:{line}:");
+    let place = format!("ui/layout.ts:{line}:");
     assert!(error.as_str().unwrap().contains(&place), "{error}");
     live.update(&single("custom")).unwrap();
     let script = |s: &str| {
         format!(
-            "{}// @gemma-ui extra.js\nnumberProfiles.extra = {s}",
+            "{}// @gemma-ui extra.ts\nnumberProfiles.extra = {s}",
             embedded_ui()
         )
     };
     let broken = live.install_ui(&script(";")).unwrap_err().to_string();
-    assert!(broken.contains("ui/extra.js"), "{broken}");
+    assert!(broken.contains("ui/extra.ts"), "{broken}");
     live.install_ui(&script(
         "{ ...numberProfiles.default, format() {\n  throw Error('missing color');\n} };",
     ))
     .unwrap();
     let error = &look(&mut live, &["n".into()], None).displays["n"]["error"];
     assert!(
-        error.as_str().unwrap().contains("ui/extra.js:2:"),
+        error.as_str().unwrap().contains("ui/extra.ts:2:"),
         "{error}"
     );
     live.install_ui(&script(

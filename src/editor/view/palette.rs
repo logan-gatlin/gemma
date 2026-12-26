@@ -48,15 +48,11 @@ pub(super) fn tint(package: &str) -> Option<u32> {
     })
 }
 
-pub(super) fn quiet(color: u32) -> u32 {
-    let light = if ink(color) == CREAM { 0.5 } else { 0. };
-    blend(SHADE, blend(color, CREAM, light), 0.75)
-}
-
 pub(super) const HEART: f32 = 47.;
 const HAIR: f32 = 1.6;
 const ROOT: f32 = 24.;
 
+#[derive(Clone, Copy)]
 pub(super) struct Cut {
     pub tip: f32,
     pub word: f32,
@@ -75,9 +71,12 @@ const fn cut(tip: f32, word: f32, [side, bend, broad]: [f32; 3]) -> Cut {
     }
 }
 
-const CUTS: [Cut; 7] = [
-    cut(142., 92., [48., 42., 72.]),
-    cut(144., 94., [70., 46., 72.]),
+const FEW: [Cut; 2] = [
+    cut(154., 99., [88., 40., 40.]),
+    cut(160., 97., [112., 28.5, 28.5]),
+];
+
+const CUTS: [Cut; 5] = [
     cut(146., 95., [88., 38., 64.]),
     cut(150., 97., [98., 32., 56.]),
     cut(154., 101., [106., 28., 50.]),
@@ -85,42 +84,98 @@ const CUTS: [Cut; 7] = [
     cut(170., 115., [122., 24., 37.]),
 ];
 
-pub(super) fn share(petals: usize) -> f32 {
-    PI / petals.max(2) as f32
+pub(super) fn share(petals: f32) -> f32 {
+    PI / petals.max(2.)
+}
+
+fn lobed(petals: f32) -> f32 {
+    (4. - petals).clamp(0., 1.)
+}
+
+pub(super) fn petal(petals: f32, rim: f32) -> Vec<[f32; 2]> {
+    const LOBE: usize = 12;
+    let half = share(petals);
+    let whole = || Cut::among(&CUTS, petals - 4.).lobe(half, [HAIR; 2], 3 * LOBE + 1);
+    let three = || {
+        let cut = Cut::among(&FEW, petals - 2.);
+        let hairs = [[HAIR, 0.], [0., 0.], [0., HAIR]];
+        let lobes = hairs.into_iter().zip([2., 0., -2.]);
+        let lobes = lobes.flat_map(|(hairs, turn)| {
+            let (sin, cos) = (turn * half / 3.).sin_cos();
+            let lobe = cut.lobe(half / 3., hairs, LOBE).into_iter();
+            lobe.map(move |[x, y]| [x * cos - y * sin, x * sin + y * cos])
+        });
+        lobes.collect::<Vec<_>>()
+    };
+    let edge = match lobed(petals) {
+        0. => whole(),
+        1. => three(),
+        part => {
+            let both = whole().into_iter().zip(three());
+            both.map(|(a, b)| [0, 1].map(|i| a[i] + (b[i] - a[i]) * part))
+                .collect()
+        }
+    };
+    let root = side(half, HAIR, ROOT);
+    let ends = [root, [root[0], -root[1]]];
+    let edge: Vec<_> = [ends[0]].into_iter().chain(edge).chain([ends[1]]).collect();
+    if rim == 0. {
+        return edge;
+    }
+    let last = edge.len() - 1;
+    let out = (0..=last).map(|n| {
+        let (a, b) = (edge[n.saturating_sub(1)], edge[(n + 1).min(last)]);
+        let (x, y) = (b[0] - a[0], b[1] - a[1]);
+        let far = x.hypot(y).max(0.01);
+        [edge[n][0] - rim * y / far, edge[n][1] + rim * x / far]
+    });
+    out.collect()
+}
+
+fn side(half: f32, hair: f32, far: f32) -> [f32; 2] {
+    let (sin, cos) = half.sin_cos();
+    [far * cos + hair * sin, far * sin - hair * cos]
 }
 
 impl Cut {
-    pub fn of(petals: usize) -> &'static Self {
-        &CUTS[petals.clamp(2, 8) - 2]
+    pub fn of(petals: f32) -> Self {
+        let few = Self::among(&FEW, petals - 2.);
+        few.toward(&Self::among(&CUTS, petals - 4.), 1. - lobed(petals))
     }
 
-    pub fn petal(&self, petals: usize, rim: f32) -> Vec<[f32; 2]> {
-        const STEPS: usize = 20;
-        let (sin, cos) = share(petals).sin_cos();
-        let side = |far: f32| [far * cos + HAIR * sin, far * sin - HAIR * cos];
-        let (from, over) = (side(self.side), side(self.side + self.bend));
-        let curve = (0..=STEPS).map(|n| {
-            let t = n as f32 / STEPS as f32;
-            let u = 1. - t;
-            [0, 1].map(|i| {
-                let end = [self.tip, 0.][i];
-                let high = [self.tip, self.broad][i];
-                u * u * (u * from[i] + 3. * t * over[i]) + t * t * (3. * u * high + t * end)
-            })
-        });
-        let half: Vec<_> = [side(ROOT)].into_iter().chain(curve).collect();
-        let back = half.iter().rev().skip(1).map(|[x, y]| [*x, -y]);
-        let edge: Vec<_> = half.iter().copied().chain(back).collect();
-        if rim == 0. {
-            return edge;
+    fn among(cuts: &[Self], at: f32) -> Self {
+        let at = at.clamp(0., (cuts.len() - 1) as f32);
+        cuts[at.floor() as usize].toward(&cuts[at.ceil() as usize], at.fract())
+    }
+
+    fn toward(&self, next: &Self, at: f32) -> Self {
+        let part = |from: f32, to: f32| from + (to - from) * at;
+        Self {
+            tip: part(self.tip, next.tip),
+            word: part(self.word, next.word),
+            side: part(self.side, next.side),
+            bend: part(self.bend, next.bend),
+            broad: part(self.broad, next.broad),
         }
-        let last = edge.len() - 1;
-        let out = (0..=last).map(|n| {
-            let (a, b) = (edge[n.saturating_sub(1)], edge[(n + 1).min(last)]);
-            let (x, y) = (b[0] - a[0], b[1] - a[1]);
-            let far = x.hypot(y).max(0.01);
-            [edge[n][0] - rim * y / far, edge[n][1] + rim * x / far]
-        });
-        out.collect()
+    }
+
+    fn lobe(&self, share: f32, hairs: [f32; 2], steps: usize) -> Vec<[f32; 2]> {
+        let half = |hair: f32| -> Vec<[f32; 2]> {
+            let from = side(share, hair, self.side);
+            let over = side(share, hair, self.side + self.bend);
+            let curve = (0..=steps).map(|n| {
+                let t = n as f32 / steps as f32;
+                let u = 1. - t;
+                [0, 1].map(|i| {
+                    let end = [self.tip, 0.][i];
+                    let high = [self.tip, self.broad][i];
+                    u * u * (u * from[i] + 3. * t * over[i]) + t * t * (3. * u * high + t * end)
+                })
+            });
+            curve.collect()
+        };
+        let back = half(hairs[1]).into_iter().rev().skip(1);
+        let there = half(hairs[0]).into_iter();
+        there.chain(back.map(|[x, y]| [x, -y])).collect()
     }
 }

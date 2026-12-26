@@ -1,6 +1,6 @@
 use super::{
     art::Art,
-    flower::{Drawn, Form, HUB, Nine, Pose, Stem, toward},
+    flower::{Form, HUB, Middle, Pose, Stem, TOP, toward},
     menu::{Choice, Choices, Item, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
@@ -10,15 +10,16 @@ use super::{
     popup::Face,
     *,
 };
-use std::array;
+use std::{array, ops::Index, sync::Arc};
 
 const GAP: f32 = 8.;
 const MARGIN: f32 = 10.;
 const FLICK: f32 = 24.;
 const STILL: f32 = 4.;
-const BLIND: Duration = Duration::from_millis(250);
+const HOLD: Duration = Duration::from_millis(250);
 pub(super) const TAP: Duration = Duration::from_millis(180);
 const PAUSE: Duration = Duration::from_millis(260);
+const TWICE: Duration = Duration::from_millis(400);
 const CLEAR: f32 = 24.;
 const EDGE_ROOM: f32 = 34.;
 const BEYOND: f32 = 60.;
@@ -27,10 +28,70 @@ const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
 ];
 const ICON: f32 = 32.;
+const HEART_WORD: f32 = 70.;
 const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 62.,
     height: 40.,
 };
+
+#[derive(Clone, Default)]
+pub(super) enum Emblem {
+    #[default]
+    None,
+    Art(Art),
+    Icon(Arc<gpui::RenderImage>, u32),
+    Count(usize),
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Heart {
+    pub emblem: Emblem,
+    pub word: String,
+}
+
+impl Heart {
+    pub fn new(emblem: Emblem, word: &str) -> Self {
+        let word = word.to_owned();
+        Self { emblem, word }
+    }
+
+    fn of(choice: &Choice) -> Self {
+        let emblem = match &choice.icon {
+            Some(icon) => Emblem::Icon(icon.clone(), INK),
+            None => Emblem::Art(choice.art),
+        };
+        Self::new(emblem, &choice.text)
+    }
+}
+
+#[derive(Clone, Default)]
+pub(super) struct Nine {
+    pub heart: Heart,
+    petals: [Option<Choice>; 9],
+}
+
+impl Index<usize> for Nine {
+    type Output = Option<Choice>;
+
+    fn index(&self, seat: usize) -> &Self::Output {
+        &self.petals[seat]
+    }
+}
+
+impl Nine {
+    pub fn bare(&self) -> bool {
+        self.petals.iter().all(Option::is_none)
+    }
+
+    pub fn renew(&mut self, new: &Self, left: impl Fn(usize) -> bool) {
+        self.heart.clone_from(&new.heart);
+        for (seat, choice) in new.petals.iter().enumerate() {
+            if choice.is_some() || left(seat) {
+                self.petals[seat].clone_from(choice);
+            }
+        }
+    }
+}
 
 #[derive(Default)]
 pub(in crate::editor) struct Flowers {
@@ -38,12 +99,12 @@ pub(in crate::editor) struct Flowers {
 }
 
 struct Fold {
-    levels: Vec<(Nine, Level, Option<usize>)>,
+    levels: Vec<(Level, Option<usize>)>,
     into: Option<usize>,
 }
 
-fn settled(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
-    let whole = Form::of(nine).extent().dilate(px(MARGIN));
+fn settled(at: Pos, view: gpui::Size<Pixels>) -> Pos {
+    let whole = Form::full().extent().dilate(px(MARGIN));
     let along = |at: Pixels, low: Pixels, high: Pixels, room: Pixels| at.min(room - high).max(-low);
     let top = px(BAR);
     let (low, high) = (whole.origin, whole.bottom_right());
@@ -53,19 +114,16 @@ fn settled(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
     )
 }
 
-fn beside(nine: &Nine, at: Pos, view: gpui::Size<Pixels>) -> Pos {
-    let whole = Form::of(nine).extent();
+fn beside(at: Pos, view: gpui::Size<Pixels>) -> Pos {
+    let whole = Form::full().extent();
     let below = at.y + px(CLEAR) - whole.top();
     let fits = below + whole.bottom() + px(MARGIN) <= view.height;
     let above = at.y - px(CLEAR) - whole.bottom();
     point(at.x, if fits { below } else { above })
 }
 
-pub(super) fn step(nine: &Nine, from: Option<usize>, key: &str) -> Option<usize> {
-    let Some(from) = from else {
-        return [HUB].into_iter().chain(ORDER).find(|at| able(nine, *at));
-    };
-    let form = Form::of(nine);
+pub(super) fn step(form: &Form, from: Option<usize>, key: &str) -> Option<usize> {
+    let from = from.unwrap_or(HUB);
     let place = |seat: usize| match seat {
         HUB => Pos::default(),
         _ => toward(form.way(seat), 1.),
@@ -76,7 +134,7 @@ pub(super) fn step(nine: &Nine, from: Option<usize>, key: &str) -> Option<usize>
         "up" => pos(0., -1.),
         _ => pos(0., 1.),
     };
-    let seats = (0..9).filter(|at| *at != from && able(nine, *at));
+    let seats = form.seats.iter().copied().filter(|at| *at != from);
     let near = seats.filter_map(|at| {
         let way = place(at) - place(from);
         let along = f32::from(way.x * f32::from(to.x) + way.y * f32::from(to.y));
@@ -84,24 +142,19 @@ pub(super) fn step(nine: &Nine, from: Option<usize>, key: &str) -> Option<usize>
         (along > 0.3 * far).then(|| (far.powi(3) / along.powi(2), at))
     });
     let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
-    near.map(|(_, at)| at).or(Some(from))
+    near.map(|(_, at)| at)
+        .or(Some(from).filter(|at| *at != HUB))
 }
 
-pub(super) fn able(nine: &Nine, at: usize) -> bool {
-    nine[at].as_ref().is_some_and(|choice| choice.able)
-}
-
-pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Option<(Art, u32)>) -> Nine {
-    let mut nine: Nine = array::from_fn(|_| None);
-    nine[HUB] = heart.map(Choice::back);
+pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
+    let mut nine: [Option<Choice>; 9] = array::from_fn(|_| None);
     let mut loose = vec![];
-    for choice in choices {
+    for choice in choices.into_iter().filter(|choice| choice.able) {
         match choice.seat {
-            Some(at) if nine[at].is_none() => nine[at] = Some(choice),
+            Some(at) if at != HUB && nine[at].is_none() => nine[at] = Some(choice),
             _ => loose.push(choice),
         }
     }
-    nine[HUB].get_or_insert_with(Choice::close);
     let free: Vec<_> = ORDER.into_iter().filter(|at| nine[*at].is_none()).collect();
     if loose.len() > free.len() {
         let room = free.len() - 1;
@@ -117,7 +170,7 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Option<(Art, u32
         let color = COLORS[at];
         nine[at] = Some(Choice { color, ..choice });
     }
-    let ring = Form::of(&nine).seats;
+    let ring = Form::ring(|seat| nine[seat].is_some());
     for (n, seat) in ring.iter().enumerate() {
         let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
         let before = ring[(n + ring.len() - 1) % ring.len()];
@@ -129,29 +182,32 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Option<(Art, u32
             choice.color = free.unwrap_or(choice.color);
         }
     }
-    nine
+    Nine {
+        heart,
+        petals: nine,
+    }
 }
 
 impl Editor {
-    fn painted_flower(&self, nine: &Nine, drawn: Drawn) -> Div {
-        let most = Form::of(nine).lines();
+    fn painted_flower(&self, level: &Level, empty: Option<usize>) -> Div {
+        let nine = &level.seen;
+        let drawn = level.bloom.draw(nine, empty);
+        let most = drawn.lines;
         let labels = drawn.labels.iter().filter(|label| label.clear > 0.);
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
-            let hub = label.seat == HUB;
-            let lines = match (&choice.side, hub) {
-                (Some(_), _) => most - 1,
-                (None, true) => 2,
-                (None, false) => most,
+            let lines = match &choice.side {
+                Some(_) => most - 1,
+                None => most,
             };
             let long =
                 choice.short(most).is_some() || choice.text.split(' ').any(|word| word.len() > 9);
-            let wide = match (long, choice.wraps() && !hub) {
+            let wide = match (long, choice.wraps()) {
                 (true, _) => 82.,
                 (_, true) => 58.,
                 _ => 70.,
             };
-            let small = if hub || long { SMALL_WORD } else { WORD };
+            let small = if long { SMALL_WORD } else { WORD };
             let photo = choice.photo().map(|saved| {
                 let place = Bounds::centered_at(label.picture, PHOTO.map(px));
                 self.photo(saved, PHOTO.map(px))
@@ -159,7 +215,6 @@ impl Editor {
                     .left(place.left())
                     .top(place.top())
                     .rounded(px(5.))
-                    .when(!choice.able, |s| s.opacity(0.4))
             });
             let icon = choice.icon.clone().map(|icon| {
                 let place = Bounds::centered_at(label.picture, size(px(ICON), px(ICON)));
@@ -207,6 +262,8 @@ impl Editor {
                 .child(words)
         });
         let labels: Vec<_> = labels.collect();
+        let heart = drawn.heart.as_ref();
+        let heart = heart.map(|middle| Self::painted_heart(&nine.heart, middle));
         let paint = move |_, (), window: &mut Window, _: &mut gpui::App| {
             drawn.shade.paint(DROP_DARK, window);
             drawn.petals.paint(1., window);
@@ -216,6 +273,55 @@ impl Editor {
             .inset_0()
             .child(canvas(|_, _, _| (), paint).absolute().inset_0())
             .children(labels)
+            .children(heart)
+    }
+
+    fn painted_heart(heart: &Heart, middle: &Middle) -> Div {
+        let Middle { emblem, scale, .. } = *middle;
+        let extent = |n: f32| px(n * scale);
+        let framed = |n: f32| {
+            let place = Bounds::centered_at(emblem, size(extent(n), extent(n)));
+            let whole = row().absolute().justify_center().size(extent(n));
+            whole.left(place.left()).top(place.top())
+        };
+        let emblem = match &heart.emblem {
+            Emblem::None | Emblem::Art(_) => None,
+            Emblem::Icon(icon, ground) => {
+                let icon = gpui::img(icon.clone()).size_full();
+                let whole = framed(66.).p(extent(10.)).rounded(extent(13.));
+                Some(whole.bg(rgb(*ground)).child(icon))
+            }
+            Emblem::Count(count) => {
+                let whole = framed(90.).text_size(extent(66.)).line_height(extent(90.));
+                Some(whole.child(count.to_string()))
+            }
+        };
+        let alone = matches!(heart.emblem, Emblem::None);
+        let (small, line, drop) = match alone {
+            true => (17., 22., -11.),
+            false => (SMALL_WORD, 14., 12.),
+        };
+        let wide = px(if alone { 80. } else { HEART_WORD });
+        let word = div()
+            .absolute()
+            .left(middle.at.x - wide / 2.)
+            .top(middle.at.y + px(drop))
+            .w(wide)
+            .text_center()
+            .truncate()
+            .text_size(px(small))
+            .line_height(px(line))
+            .opacity(middle.word)
+            .child(heart.word.clone());
+        div()
+            .absolute()
+            .inset_0()
+            .opacity(middle.clear)
+            .font_family(fonts::TITLE)
+            .font_weight(gpui::FontWeight::BOLD)
+            .text_color(rgb(INK))
+            .children(emblem)
+            .child(word)
     }
 
     fn painted_stems(&self, stems: Vec<Stem>) -> Div {
@@ -228,14 +334,7 @@ impl Editor {
         div().absolute().inset_0().child(stems)
     }
 
-    pub(super) fn fold(&mut self, into: Option<usize>, cx: &gpui::App) {
-        let Some(choices) = self.choices() else {
-            return;
-        };
-        let levels = choices.stem.iter().chain([&choices.now]);
-        let nines: Vec<_> = levels
-            .map(|level| self.nine_of(choices, level, cx))
-            .collect();
+    pub(super) fn fold(&mut self, into: Option<usize>) {
         let Some(choices) = self.choices_mut() else {
             return;
         };
@@ -247,11 +346,10 @@ impl Editor {
             bloom: level.bloom.again(now),
             ..level
         });
-        let levels: Vec<_> = nines.into_iter().zip(levels).collect();
-        let seats: Vec<_> = levels.iter().map(|(_, level)| level.seat).collect();
+        let levels: Vec<_> = levels.collect();
+        let seats: Vec<_> = levels.iter().map(|level| level.seat).collect();
         let next = seats.into_iter().skip(1).map(Some).chain([None]);
         let levels = levels.into_iter().zip(next);
-        let levels = levels.map(|((nine, level), next)| (nine, level, next));
         self.flowers.fold = Some(Fold {
             levels: levels.collect(),
             into,
@@ -262,7 +360,7 @@ impl Editor {
         let fold = self.flowers.fold.as_mut()?;
         let now = Instant::now();
         let mut open = false;
-        for (_, level, next) in &mut fold.levels {
+        for (level, next) in &mut fold.levels {
             let into = fold.into.filter(|_| next.is_none());
             level.bloom.step(now, level.bloom.at(), Pose::Gone(into));
             open |= !level.bloom.gone();
@@ -274,12 +372,11 @@ impl Editor {
         cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         let fold = self.flowers.fold.as_ref()?;
         let links = fold.levels.iter().zip(fold.levels.iter().skip(1));
-        let links =
-            links.map(|((_, level, _), (_, next, _))| level.bloom.stem(next.seat, &next.bloom));
+        let links = links.map(|((level, _), (next, _))| level.bloom.stem(next.seat, &next.bloom));
         let flowers = fold
             .levels
             .iter()
-            .map(|(nine, level, next)| self.painted_flower(nine, level.bloom.draw(nine, *next)));
+            .map(|(level, next)| self.painted_flower(level, *next));
         let stems = self.painted_stems(links.collect());
         Some(stems.children(flowers.collect::<Vec<_>>()))
     }
@@ -291,26 +388,28 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> Option<Div> {
         let choices = self.choices()?;
-        let nine = self.nine(choices, cx);
-        let form = |level: &Level| Form::of(&self.nine_of(choices, level, cx));
-        let forms: Vec<_> = choices.levels().map(form).collect();
+        let nines = choices
+            .levels()
+            .map(|level| self.nine_of(choices, level, cx));
+        let nines: Vec<_> = nines.collect();
         let choices = self.choices_mut()?;
-        for (level, form) in choices.levels_mut().zip(forms) {
-            level.bloom.form = form;
+        let (mark, now) = (choices.mark, choices.stem.len());
+        for (n, (level, nine)) in choices.levels_mut().zip(&nines).enumerate() {
+            level.fit(nine, mark.filter(|_| n == now));
         }
+        let nine = &nines[now];
         let wish = if choices.aside {
-            beside(&nine, choices.wish, view)
+            beside(choices.wish, view)
         } else {
             choices.wish
         };
-        choices.center = settled(&nine, wish, view);
-        let (mark, center, moved) = (choices.mark, choices.center, choices.moved);
-        let lit = mark.filter(|at| able(&nine, *at));
+        choices.center = settled(wish, view);
+        let (center, moved) = (choices.center, choices.moved);
         let room = Bounds::from_corners(
             pos(EDGE_ROOM, BAR + EDGE_ROOM),
             point(view.width, view.height) - pos(EDGE_ROOM, EDGE_ROOM),
         );
-        if choices.grow(&nine, room, lit) {
+        if choices.grow(room, mark) {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         let choices = self.choices()?;
@@ -326,25 +425,23 @@ impl Editor {
         let levels = levels.chain([(&choices.now, left(depth))]);
         let gone = choices.gone.iter();
         let levels = levels.chain(gone.map(|(at, level)| (level, left(*at))));
-        let flowers = levels.map(|(level, empty)| {
-            let nine = self.nine_of(choices, level, cx);
-            self.painted_flower(&nine, level.bloom.draw(&nine, empty))
-        });
+        let flowers = levels.map(|(level, empty)| self.painted_flower(level, empty));
         let flowers: Vec<_> = flowers.collect();
         let flower = self.painted_stems(choices.stems()).children(flowers);
-        let worn = nine.iter().flatten().filter_map(Choice::photo);
+        let form = choices.now.bloom.form.clone();
+        let worn = nine.petals.iter().flatten().filter_map(Choice::photo);
         let worn: Vec<_> = worn.cloned().collect();
         self.develop_photos(&worn, self.photo_room(), cx);
-        let told = mark.filter(|at| moved || *at != HUB);
-        let form = Form::of(&nine);
-        let hint = told.and_then(|at| nine[at].as_ref()).and_then(|choice| {
+        let whole = (mark == Some(HUB) && moved && nine.heart.word.chars().count() > 10)
+            .then(|| nine.heart.word.clone());
+        let hint = mark.and_then(|at| nine[at].as_ref()).and_then(|choice| {
             match (&choice.under, choice.keys) {
                 (Some(under), _) => Some(under.clone()),
                 (None, "") => choice.short(form.lines()).map(|_| choice.text.clone()),
                 (None, keys) => Some(printed(keys)),
             }
         });
-        let hint = hint.map(|hint| tip().max_w(px(300.)).child(hint));
+        let hint = hint.or(whole).map(|hint| tip().max_w(px(300.)).child(hint));
         let whole = form.extent() + center;
         let beside = self.popup_note(cx).or(hint).map(|beside| {
             let row = row()
@@ -398,21 +495,15 @@ impl Editor {
         let aside = (choices.center - choices.from).magnitude() as f32 > HEART / 2.;
         let still = if aside { 3. * STILL } else { STILL };
         let moved = choices.moved || far > still;
-        let nine = self.nine(choices, cx);
-        let mark = if !moved {
-            choices.mark
-        } else {
-            let blind = held && choices.since.elapsed() < BLIND;
-            let form = Form::of(&nine);
-            match (blind, held) {
-                (true, _) => form.aim(at - choices.from, FLICK, f32::INFINITY),
-                (_, true) => form.aim(at - choices.center, FLICK, f32::INFINITY),
-                _ => form.aim(at - choices.center, HEART, form.cut().tip + BEYOND),
-            }
+        let (form, way) = (&choices.now.bloom.form, at - choices.center);
+        let mark = match held {
+            _ if !moved => choices.mark,
+            true => form.aim(way, FLICK, f32::INFINITY),
+            false => form.aim(way, HEART, form.cut().tip + BEYOND),
         };
         let leads = |at: &usize| {
-            let choice = nine[*at].as_ref();
-            choice.is_some_and(|choice| choice.able && choice.item.leads())
+            let choice = choices.now.seen[*at].as_ref();
+            choice.is_some_and(|choice| choice.item.leads())
         };
         let onward = mark.filter(|at| held && leads(at));
         let rests = choices.rest.as_ref().is_some_and(|(place, seat, _)| {
@@ -444,18 +535,18 @@ impl Editor {
             return;
         };
         let nine = self.nine(choices, cx);
-        let Some(choice) = nine[seat].as_ref().filter(|choice| choice.able) else {
+        let Some(choice) = nine[seat].as_ref() else {
             return;
         };
         let next = match choice.item {
             Item::Turn(page) => (page, 0),
             _ => (choices.now.page, choices.now.turn + 1),
         };
-        let heart = (choice.art, choice.color);
+        let heart = Heart::of(choice);
         if let Some(choices) = self.choices_mut() {
             choices.lead(seat, heart, next, at);
+            choices.mark = None;
         }
-        self.mark_first(cx);
         cx.notify();
     }
 
@@ -466,7 +557,7 @@ impl Editor {
         };
         choices.go_back(level, at, pointer);
         choices.moved = at.is_none();
-        self.mark_first(cx);
+        choices.mark = None;
         if at.is_none() {
             self.point_at_tile(pointer, None, cx);
         }
@@ -490,9 +581,12 @@ impl Editor {
             return;
         };
         let far = (e.position - choices.from).magnitude() as f32;
-        let tap = choices.tap && choices.since.elapsed() < TAP;
-        if choices.held && (far > FLICK || tap) {
-            match choices.mark {
+        let since = choices.since.elapsed();
+        let tap = choices.tap && since < TAP;
+        let chosen = since > HOLD && far > FLICK;
+        let mark = if tap { Some(TOP) } else { choices.mark };
+        if choices.held && (chosen || tap) && mark != Some(HUB) {
+            match mark {
                 Some(mark) => self.take_tile(mark, e.position, window, cx),
                 None => self.shut_popup(window, cx),
             }
@@ -504,6 +598,9 @@ impl Editor {
 
     fn press_tile(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
+        if e.button == MouseButton::Right {
+            return self.shut_popup(window, cx);
+        }
         self.point_at_tile(e.position, None, cx);
         let Some(choices) = self.choices() else {
             return;
@@ -511,16 +608,20 @@ impl Editor {
         if let Some(level) = choices.level_at(e.position) {
             return self.go_back(level, Some(e.position), cx);
         }
-        let depth = choices.stem.len();
-        if e.button == MouseButton::Right && depth > 0 {
-            return self.go_back(depth - 1, None, cx);
+        let inside = (e.position - choices.center).magnitude() < HEART.into();
+        match choices.mark {
+            _ if inside && e.click_count > 1 && choices.since.elapsed() < TWICE => {}
+            _ if inside => self.step_back(window, cx),
+            Some(mark) => self.take_tile(mark, e.position, window, cx),
+            None => self.shut_popup(window, cx),
         }
-        if let Some(mark) = choices.mark {
-            return self.take_tile(mark, e.position, window, cx);
-        }
-        self.shut_popup(window, cx);
-        if e.button == MouseButton::Right && self.canvas_focused(cx) {
-            self.right_click(e, window, cx);
+    }
+
+    pub(super) fn step_back(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let depth = self.choices().map_or(0, |choices| choices.stem.len());
+        match depth.checked_sub(1) {
+            Some(level) => self.go_back(level, None, cx),
+            None => self.shut_popup(window, cx),
         }
     }
 
@@ -535,19 +636,15 @@ impl Editor {
             return;
         };
         let nine = self.nine(choices, cx);
-        let Some(choice) = nine[mark].as_ref().filter(|choice| choice.able) else {
+        let Some(choice) = nine[mark].as_ref() else {
             return;
         };
         let item = choice.item.clone();
         if item.leads() {
             return self.lead_on(mark, pointer, cx);
         }
-        if matches!(item, Item::Turn(_)) {
-            let depth = choices.stem.len();
-            return self.go_back(depth.saturating_sub(1), None, cx);
-        }
         if !self.stays_after(&item) {
-            self.fold(Some(mark), cx);
+            self.fold(Some(mark));
         }
         let fold = self.flowers.fold.take();
         self.take_choice(item, window, cx);
@@ -581,18 +678,25 @@ mod tests {
     fn a_choice_keeps_its_place_and_what_has_none_fills_the_rest() {
         let choice = |text: &str, seat| Choice {
             seat,
-            ..Choice::new(Item::Frame(true), text)
+            ..Choice::new(Item::Tidy, text)
         };
         let names = |nine: &Nine| {
             let name = |choice: &Option<Choice>| choice.as_ref().map_or("", |c| &c.text).to_owned();
-            nine.iter().map(name).collect::<Vec<_>>().join(" ")
+            nine.petals.iter().map(name).collect::<Vec<_>>().join(" ")
         };
-        let heart = Some((Art::More, CREAM));
         let few = || vec![choice("a", None), choice("z", Some(8)), choice("b", None)];
-        assert_eq!(names(&arrange(few(), 0, None)), " a    b   z");
-        assert_eq!(names(&arrange(few(), 0, heart)), " a    b   z");
+        let hub = || {
+            vec![
+                choice("a", None),
+                choice("z", Some(8)),
+                choice("b", Some(HUB)),
+            ]
+        };
+        for list in [few(), hub()] {
+            assert_eq!(names(&arrange(list, 0, Heart::default())), " a    b   z");
+        }
         let many = || (0..20).map(|n| choice(&n.to_string(), None)).collect();
-        let seen = |turn| names(&arrange(many(), turn, heart));
+        let seen = |turn| names(&arrange(many(), turn, Heart::default()));
         let turns = [seen(0), seen(1), seen(2)].join(" ");
         let numbers = turns.split(' ').filter_map(|name| name.parse().ok());
         let mut all: Vec<usize> = numbers.collect();
@@ -604,10 +708,10 @@ mod tests {
     #[test]
     fn the_flower_stays_in_the_window_and_a_direction_finds_its_petal() {
         let choices = (0..8).map(|_| Choice::new(Item::More, "")).collect();
-        let mut nine = arrange(choices, 0, None);
+        let form = Form::of(&arrange(choices, 0, Heart::default()), None);
         let view = size(px(1000.), px(700.));
-        assert_eq!(settled(&nine, pos(500., 300.), view), pos(500., 300.));
-        let corner = Form::of(&nine).extent() + settled(&nine, pos(3., 699.), view);
+        assert_eq!(settled(pos(500., 300.), view), pos(500., 300.));
+        let corner = form.extent() + settled(pos(3., 699.), view);
         assert!(corner.left() >= px(MARGIN));
         assert!(corner.bottom() <= view.height - px(MARGIN));
         for (way, seat) in [
@@ -617,20 +721,19 @@ mod tests {
             (pos(-70., 60.), Some(6)),
             (pos(-70., -8.), Some(3)),
         ] {
-            assert_eq!(Form::of(&nine).aim(way, HEART, f32::INFINITY), seat);
+            assert_eq!(form.aim(way, HEART, f32::INFINITY), seat);
         }
-        assert_eq!(Form::of(&nine).aim(pos(0., -900.), HEART, 230.), None);
-        nine[4].as_mut().unwrap().able = false;
-        assert_eq!(step(&nine, None, "down"), Some(1));
-        assert_eq!(step(&nine, Some(3), "right"), Some(5));
-        assert_eq!(step(&nine, Some(7), "up"), Some(1));
-        assert_eq!(step(&nine, Some(0), "left"), Some(3));
+        assert_eq!(form.aim(pos(0., -900.), HEART, 230.), None);
+        assert_eq!(step(&form, None, "down"), Some(7));
+        assert_eq!(step(&form, Some(3), "right"), Some(5));
+        assert_eq!(step(&form, Some(0), "left"), Some(3));
 
-        let ends = [3, 7, 5].map(|at| Choice::new(Item::More, "").placed(Art::More, CREAM, at));
-        let nine = arrange(ends.into(), 0, None);
-        let form = Form::of(&nine);
+        let ends = [3, 1, 5].map(|at| Choice::new(Item::More, "").placed(Art::More, CREAM, at));
+        let nine = arrange(ends.into(), 0, Heart::default());
+        let form = Form::of(&nine, None);
         assert!(form.way(3).cos() < -0.8 && form.way(5).cos() > 0.8);
+        assert!(form.way(1).sin() < -0.99);
         let color = |at: usize| nine[at].as_ref().map(|choice| choice.color);
-        assert!(color(3) != color(7) && color(7) != color(5) && color(5) != color(3));
+        assert!(color(3) != color(1) && color(1) != color(5) && color(5) != color(3));
     }
 }

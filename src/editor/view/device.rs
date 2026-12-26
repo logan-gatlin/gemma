@@ -97,7 +97,7 @@ impl Editor {
                 }
                 Outlet::Camera | Outlet::Midi | Outlet::Serial => "Not connected",
             };
-            list.push(choice(device, device).unless(Some(trouble.into())));
+            list.push(choice(device, device).under(trouble.into()));
         }
         if of == Outlet::Camera && cfg!(target_os = "linux") {
             if let Some(kind) = screen_kind(device) {

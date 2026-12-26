@@ -3,6 +3,7 @@ use crate::editor::{
     disk::is_folder,
     document,
     files::{Operation, Outcome},
+    middle,
     projects::{self, home},
     stash::Refusal,
     tabs::{self, TabEvent},
@@ -62,7 +63,7 @@ impl Editor {
             FileEvent::Shell(command) => return cx.emit(TabEvent::Asks(*command)),
             FileEvent::Close => return cx.emit(TabEvent::Gone),
             FileEvent::Failed(trouble) => {
-                self.exports = false;
+                self.exports = None;
                 cx.emit(TabEvent::Calls);
                 let bar = bar.read(cx);
                 if trouble.ways != SAVE || !self.reveal_trouble(bar.trouble()) {
@@ -77,7 +78,7 @@ impl Editor {
                 }
                 Request::Open(path) => self.open_file(path, cx),
                 Request::Stop => {
-                    self.exports = false;
+                    self.exports = None;
                     self.cancel_open(cx);
                 }
                 Request::Save => self.save_file(cx),
@@ -143,6 +144,7 @@ impl Editor {
             return;
         };
         self.remember_file(cx);
+        self.answer_rename(cx);
         self.export_now(window, cx);
         let outcome = self.files.outcome.take();
         self.file_bar
@@ -150,9 +152,16 @@ impl Editor {
         self.settle_strip(cx);
         match outcome {
             Some(Outcome {
-                operation: Operation::Rename(former),
+                operation: Operation::Rename(_),
                 result,
-            }) => self.retitled(former, result, window, cx),
+            }) => match result {
+                Ok(project) => {
+                    let title = projects::title(&project);
+                    self.say(None, format!("The project is called {title} again."), cx);
+                }
+                Err(Failure::Other(reason)) => self.refuse(reason),
+                Err(Failure::Exists(_)) => {}
+            },
             Some(outcome) => self.file_bar.update(cx, |bar, cx| {
                 bar.answer(outcome.result.map(drop), window, cx);
             }),
@@ -160,22 +169,11 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor::view) fn retitle(
-        &mut self,
-        name: String,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if self.file().map(projects::title).as_ref() == Some(&name) {
-            return self.shut_popup(window, cx);
-        }
-        self.rename_file(name, true, cx);
-    }
-
     pub(in crate::editor) fn answer_rename(&mut self, cx: &mut Context<Self>) {
-        let outcome = self.files.outcome.take_if(|outcome| {
-            self.hidden && matches!(outcome.operation, Operation::Rename(Some(_)))
-        });
+        let outcome = self
+            .files
+            .outcome
+            .take_if(|outcome| matches!(outcome.operation, Operation::Rename(Some(_))));
         let Some(Outcome {
             operation: Operation::Rename(Some(former)),
             result,
@@ -190,34 +188,6 @@ impl Editor {
             Failure::Other(reason) => Refusal::Other(reason),
             Failure::Exists(path) => Refusal::Taken(projects::title(&path)),
         })));
-        cx.notify();
-    }
-
-    fn retitled(
-        &mut self,
-        former: Option<String>,
-        result: Result<PathBuf, Failure>,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        match result {
-            Ok(project) => {
-                let title = projects::title(&project);
-                match former {
-                    Some(former) => self.record_title(former, title),
-                    None => self.say(None, format!("The project is called {title} again."), cx),
-                }
-                self.gallery
-                    .update(cx, |gallery, _| gallery.keep_mark(project));
-                self.look_again(cx);
-                self.shut_popup(window, cx);
-            }
-            Err(Failure::Other(reason)) => {
-                self.naming_over();
-                self.refuse(reason);
-            }
-            Err(Failure::Exists(_)) => {}
-        }
         cx.notify();
     }
 
@@ -494,8 +464,8 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn export_soon(&mut self, cx: &mut Context<Self>) {
-        self.exports = true;
+    pub(in crate::editor) fn export_soon(&mut self, at: Pos, cx: &mut Context<Self>) {
+        self.exports = Some(at);
         cx.notify();
     }
 
@@ -505,22 +475,21 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.exports = true;
+        self.exports = Some(middle(window));
         self.file_bar
             .update(cx, |bar, cx| bar.pick(project, window, cx));
     }
 
     fn export_now(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let settled = self.worker.ready() && !self.worker.awaits_faces();
-        if !self.exports || !settled || self.homeless() || self.file_bar.read(cx).busy() {
+        if !settled || self.homeless() || self.file_bar.read(cx).busy() {
             return;
         }
-        self.exports = false;
-        let view = window.viewport_size();
-        let middle = point(view.width / 2., view.height / 2.);
-        cx.on_next_frame(window, move |this, window, cx| {
-            this.open_exports(middle, window, cx);
-        });
+        if let Some(at) = self.exports.take() {
+            cx.on_next_frame(window, move |this, window, cx| {
+                this.open_exports(at, window, cx)
+            });
+        }
     }
 
     pub(in crate::editor) fn browse(&self, window: &mut Window, cx: &mut Context<Self>) {

@@ -1,10 +1,11 @@
 use super::{
     art::Art,
     authoring::packages::Want,
-    files::{Command as File, Errand, TOP},
-    flower::{Bloom, HUB, Nine},
+    files::{Command as File, Errand},
+    flower::{Bloom, HUB, TOP},
     library::Ware,
-    palette::{CREAM, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
+    nine::{Emblem, Heart, Nine},
+    palette::{CREAM, FADED, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     panel::Spot,
     plant::Level,
     popup::Face,
@@ -25,11 +26,13 @@ use crate::editor::{
     projects::home,
     stash::{Fit, Goal, Saved},
     surface::Outlet,
-    tabs::{self, TabEvent},
+    tabs::{self, Deed, TabEvent},
 };
-use crate::release;
 use gpui::Keystroke;
-use std::{path::PathBuf, sync::Arc};
+use std::{
+    path::{Path, PathBuf},
+    sync::Arc,
+};
 
 const PETALS: usize = 8;
 const NO_EXPORT: &str = "Needs a picture, a panel or a Virtual Webcam";
@@ -58,6 +61,14 @@ pub(super) enum Whose {
     Text(Writing),
     Channel(String),
     Panel(Spot),
+    Tab(Tab),
+}
+
+pub(in crate::editor) struct Tab {
+    pub id: usize,
+    pub path: PathBuf,
+    pub front: bool,
+    pub ships: bool,
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -65,7 +76,6 @@ pub(super) enum Page {
     First,
     Playback,
     Rate,
-    Project,
     Settings,
     Export,
     Ship,
@@ -91,7 +101,6 @@ pub(super) struct Choices {
     pub moved: bool,
     pub held: bool,
     pub tap: bool,
-    own: bool,
     pastes: bool,
 }
 
@@ -115,7 +124,6 @@ impl Choices {
             moved: false,
             held: true,
             tap: false,
-            own: false,
             pastes: false,
         }
     }
@@ -125,7 +133,6 @@ impl Choices {
 pub(super) enum Item {
     Turn(Page),
     More,
-    Shut,
     Reset,
     Play,
     Step,
@@ -135,8 +142,6 @@ pub(super) enum Item {
     File(File),
     NewNode(Destination),
     Packages,
-    Away,
-    About,
     Package(Action),
     Sure(Action),
     Ask(Want, String),
@@ -146,7 +151,6 @@ pub(super) enum Item {
     Channel(Ask, String),
     Wireless(Vec<Connection>),
     Insert(Connection),
-    Frame(bool),
     Leave,
     Open(String),
     Name(String),
@@ -192,6 +196,7 @@ pub(super) enum Item {
     Card(String),
     Clear(Target),
     Tidy,
+    Tab(usize, Deed),
 }
 
 impl Item {
@@ -211,10 +216,7 @@ impl Item {
     }
 
     pub fn leads(&self) -> bool {
-        match self {
-            Self::Turn(page) => *page != Page::First,
-            item => matches!(item, Self::More),
-        }
+        matches!(self, Self::Turn(_) | Self::More)
     }
 
     fn look(&self) -> (Art, u32, Option<usize>) {
@@ -222,68 +224,61 @@ impl Item {
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
             Self::Reset => (Art::Start, SKY, 0),
-            Self::File(File::SaveAs) => (Art::SaveAs, GREEN, 0),
             Self::Factory(_) => (Art::Factory, ORANGE, 0),
-            Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 1),
-            Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 1),
+            Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 5),
+            Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 5),
             Self::Play => (Art::Play, VIOLET, 1),
-            Self::Save(_) => (Art::Save, GREEN, 1),
+            Self::Save(_) => (Art::Save, GREEN, 2),
             Self::Travel(Way::Redo) => (Art::Redo, PINK, 2),
             Self::Step => (Art::Step, GREEN, 2),
-            Self::File(File::New) => (Art::Sheet, RED, 2),
             Self::Replace => (Art::Replace, PINK, 2),
-            Self::Name(_) => (Art::Rename, PINK, 2),
+            Self::Name(_) => (Art::Rename, PINK, TOP),
             Self::Deselect(_) => (Art::Off, PINK, 2),
-            Self::Leave | Self::Away => (Art::Leave, ROYAL, 3),
-            Self::About => (Art::Gem, CREAM, 7),
+            Self::Leave => (Art::Leave, ROYAL, 3),
             Self::Panel => (Art::Panel, ROYAL, 3),
-            Self::File(File::Open) => (Art::Open, YELLOW, 3),
             Self::Open(_) => (Art::Enter, ROYAL, 3),
             Self::Group => (Art::Group, ROYAL, 3),
             Self::Edit(..) | Self::Code(_) => (Art::Code, ROYAL, 3),
             Self::Order(Errand::Picture, _) | Self::Lay(Errand::Picture, _) => {
-                (Art::Picture, SKY, 3)
+                (Art::Picture, SKY, TOP)
             }
-            Self::Turn(Page::First) => (Art::Back, INK, HUB),
-            Self::Shut => (Art::Close, INK, HUB),
-            Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, HUB),
-            Self::Place(_) => (Art::Plus, VIOLET, HUB),
-            Self::Mount(_) => (Art::Panel, CREAM, HUB),
-            Self::Unmount(_) => (Art::Off, CREAM, HUB),
+            Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, TOP),
+            Self::Place(_) => (Art::Plus, VIOLET, TOP),
+            Self::Mount(_) => (Art::Panel, CREAM, 0),
+            Self::Unmount(_) => (Art::Off, CREAM, 0),
             Self::Print(..) => (Art::Rename, PINK, 1),
             Self::Lift(_) => (Art::Move, YELLOW, 3),
             Self::Card(_) => (Art::Card, SKY, 7),
             Self::Clear(_) => (Art::Off, CREAM, 7),
             Self::Tidy => (Art::Tidy, GREEN, 5),
+            Self::Duplicate => (Art::Duplicate, VIOLET, TOP),
             Self::Copy(_) => (Art::Duplicate, VIOLET, 3),
-            Self::Duplicate => (Art::Duplicate, VIOLET, HUB),
-            Self::Frame(_) => (Art::Frame, GREEN, 5),
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
-            Self::Click(_) => (Art::Plug, VIOLET, HUB),
+            Self::Click(_) => (Art::Plug, VIOLET, TOP),
             Self::Unplug(_) => (Art::Unplug, RED, 7),
-            Self::Order(Errand::Page, _) | Self::Lay(Errand::Page, _) => (Art::Globe, GREEN, 7),
+            Self::Order(Errand::Page, _) | Self::Lay(Errand::Page, _) => (Art::Globe, GREEN, 3),
             Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
-            Self::Web => (Art::Globe, GREEN, 3),
+            Self::Web => (Art::Globe, GREEN, 7),
             Self::StopFilm => (Art::Stop, RED, 5),
-            Self::Turn(Page::Project) => (Art::Folder, YELLOW, 6),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
-            Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 1),
+            Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 6),
             Self::Turn(Page::Rate) => (Art::Bars(6), CREAM, 6),
             Self::Rename(_) => (Art::Rename, PINK, 6),
-            Self::Turn(Page::Playback) => (Art::Play, VIOLET, 7),
-            Self::File(File::Save) => (Art::Save, ORANGE, 7),
+            Self::Turn(Page::Playback) => (Art::Clock, VIOLET, 7),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
             Self::Channels => (Art::Radio, CREAM, 8),
-            Self::Wireless(_) => (Art::Radio, YELLOW, 1),
+            Self::Wireless(_) => (Art::Radio, YELLOW, 6),
             Self::Insert(_) => (Art::Insert, PINK, 7),
-            Self::File(File::StartPage) => (Art::Home, SKY, 1),
-            Self::File(File::Export) => (Art::Export, VIOLET, 5),
+            Self::File(File::Export) => (Art::Screen, VIOLET, TOP),
+            Self::Tab(_, Deed::Rename) => (Art::Rename, PINK, TOP),
+            Self::Tab(_, Deed::SaveAs) => (Art::SaveAs, GREEN, 3),
+            Self::Tab(_, Deed::Export) => (Art::Export, ORANGE, 5),
             Self::Export(_) => (Art::Export, ORANGE, 2),
-            Self::File(File::Close) => (Art::Close, CREAM, 8),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
-            Self::Turn(Page::Ship) => (Art::Export, VIOLET, 5),
+            Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
+            Self::Packages => (Art::Package, YELLOW, 7),
             other => return (other.art(), CREAM, None),
         };
         (art, color, Some(seat))
@@ -301,7 +296,7 @@ impl Item {
             Self::Ask(Want::File, _) => Art::Sheet,
             Self::Ask(Want::Version, _) => Art::Version,
             Self::Ask(Want::Copy, _) => Art::Duplicate,
-            Self::Packages | Self::Ask(..) => Art::Package,
+            Self::Ask(..) => Art::Package,
             Self::Put(_) => Art::Library,
             Self::Take(_) => Art::Save,
             Self::Screen(_) => Art::Screen,
@@ -311,6 +306,7 @@ impl Item {
     }
 }
 
+#[derive(Clone)]
 pub(super) struct Choice {
     pub item: Item,
     pub text: String,
@@ -343,13 +339,9 @@ impl Choice {
         }
     }
 
-    pub fn back((art, color): (Art, u32)) -> Self {
-        let back = Self::new(Item::Turn(Page::First), "");
-        back.placed(art, color, HUB).under("Back".into())
-    }
-
-    pub fn close() -> Self {
-        Self::new(Item::Shut, "")
+    pub fn seat(self, seat: usize) -> Self {
+        let seat = Some(seat);
+        Self { seat, ..self }
     }
 
     pub fn lines(&self) -> Vec<String> {
@@ -414,14 +406,6 @@ impl Choice {
     pub fn under(self, under: String) -> Self {
         let under = Some(under);
         Self { under, ..self }
-    }
-
-    pub fn unless(self, trouble: Option<String>) -> Self {
-        Self {
-            able: trouble.is_none(),
-            under: trouble,
-            ..self
-        }
     }
 
     pub fn icon(self, icon: Arc<gpui::RenderImage>) -> Self {
@@ -490,6 +474,18 @@ impl Editor {
         }
     }
 
+    pub(in crate::editor) fn open_cable_menu(
+        &mut self,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.drag = None;
+        self.pointer = at;
+        self.laid = Some(self.camera.unproject(at));
+        self.raise_choices(Whose::Canvas, at, window, cx);
+    }
+
     pub(in crate::editor) fn open_panel_menu(
         &mut self,
         spot: Spot,
@@ -528,17 +524,14 @@ impl Editor {
             Ok(socket) => socket,
             Err(wire) => return self.open_choices(Whose::Cable(wire), at, window, cx),
         };
+        let card = socket.endpoint.node.clone();
         self.open_choices(Whose::Port(socket), at, window, cx);
-        let nine = self.choices().map(|choices| self.nine(choices, cx));
-        let tap = nine.is_some_and(|nine| {
-            !matches!(
-                nine[HUB],
-                Some(Choice {
-                    item: Item::Shut,
-                    ..
-                })
-            )
-        });
+        let Some(choices) = self.choices() else {
+            return self.open_card_menu(&card, at, window, cx);
+        };
+        let nine = self.nine(choices, cx);
+        let top = nine[TOP].as_ref();
+        let tap = top.is_some_and(|top| matches!(top.item, Item::Click(_)));
         if let Some(choices) = self.choices_mut() {
             choices.tap = tap;
             choices.now.bloom = Bloom::new(at, choices.since + nine::TAP);
@@ -553,7 +546,7 @@ impl Editor {
         if let Some((does, _)) = click {
             let choice = Choice::new(Item::Click(socket.clone()), words::capital(does));
             list.push(match same {
-                true => choice.placed(Art::Unplug, RED, HUB),
+                true => choice.placed(Art::Unplug, RED, TOP),
                 false => choice,
             });
         }
@@ -562,7 +555,15 @@ impl Editor {
             list.push(unplug.able(wired));
         }
         if !socket.input {
-            list.extend(self.export_choices(std::slice::from_ref(&socket.endpoint.node), at));
+            let cards = std::slice::from_ref(&socket.endpoint.node);
+            let exports = self.export_choices(cards, at).into_iter();
+            let first = list.iter().all(|choice| !choice.able);
+            list.extend(exports.map(|choice| match choice.seat {
+                _ if first => choice,
+                Some(TOP) => choice.seat(3),
+                Some(3) => choice.seat(8),
+                _ => choice,
+            }));
         }
         list
     }
@@ -577,11 +578,11 @@ impl Editor {
         if page == Page::Wireless {
             let count = all.len();
             return vec![
-                Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, 3),
+                Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, TOP),
                 Choice::new(Item::Wireless(all), format!("All {count}")).placed(
                     Art::Radio,
                     ORANGE,
-                    5,
+                    7,
                 ),
             ];
         }
@@ -598,9 +599,9 @@ impl Editor {
             Choice::new(Item::See(id.to_owned()), text).placed(art, color, seat)
         };
         vec![
-            unplug.placed(Art::Unplug, RED, HUB),
-            see(&wire.from.node, "Go to start", Art::Back, SKY, 3),
-            see(&wire.to.node, "Go to end", Art::Step, GREEN, 5),
+            unplug.placed(Art::Unplug, RED, TOP),
+            see(&wire.from.node, "Go to start", Art::End(false), SKY, 3),
+            see(&wire.to.node, "Go to end", Art::End(true), GREEN, 5),
             air,
             Choice::new(Item::Insert(wire.clone()), "Insert node"),
         ]
@@ -629,12 +630,13 @@ impl Editor {
     }
 
     pub(super) fn open_exports(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ship_choices(cx).iter().any(|way| way.able) {
+        if !self.ships(cx) {
             return self.refuse_at(at, NO_EXPORT);
         }
         self.open_choices(Whose::Canvas, at, window, cx);
         if let Some(choices) = self.choices_mut() {
             choices.now.page = Page::Ship;
+            choices.now.heart = Some(Heart::new(Emblem::Art(Art::Export), "Export"));
             choices.mark = None;
         }
     }
@@ -647,7 +649,6 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let mut choices = Choices::new(whose, at);
-        choices.own = self.file().and_then(home::own).is_some();
         choices.control = match &choices.whose {
             Whose::Cards(cards) => {
                 let control = self.control_at(at);
@@ -669,7 +670,13 @@ impl Editor {
         let canvas = matches!(choices.whose, Whose::Canvas);
         choices.pastes = canvas && (self.clipped(cx).is_some() || self.clipped_files(cx).is_some());
         self.open_popup(at, Face::Choices(Box::new(choices)));
-        self.mark_first(cx);
+        if self.choices().is_some_and(|choices| {
+            let nine = self.nine(choices, cx);
+            nine.bare()
+        }) {
+            self.popup = self.popup.take().and_then(|popup| Some(*popup.under?));
+            return;
+        }
         self.focus.focus(window, cx);
         self.rescan_stash(cx);
         cx.notify();
@@ -697,7 +704,6 @@ impl Editor {
         self.drop_all();
         let choices = Choices::new(Whose::Between(wire, end, steps), at);
         self.open_popup(at, Face::Choices(Box::new(choices)));
-        self.mark_first(cx);
         true
     }
 
@@ -766,16 +772,6 @@ impl Editor {
         steps.collect()
     }
 
-    pub(super) fn mark_first(&mut self, cx: &gpui::App) {
-        let mark = self.choices().and_then(|choices| {
-            let nine = self.nine(choices, cx);
-            nine::able(&nine, HUB).then_some(HUB)
-        });
-        if let Some(choices) = self.choices_mut() {
-            choices.mark = mark;
-        }
-    }
-
     pub(super) fn nine(&self, choices: &Choices, cx: &gpui::App) -> Nine {
         self.nine_of(choices, &choices.now, cx)
     }
@@ -786,17 +782,15 @@ impl Editor {
         let list = match (&choices.whose, level.page) {
             (_, Page::Playback) => self.playback_choices(),
             (_, Page::Rate) => self.rate_choices(),
-            (_, Page::Project) => self.project_choices(choices.own, cx),
             (_, Page::Ship) => self.ship_choices(cx).into(),
+            (Whose::Tab(tab), _) => self.tab_choices(tab, cx),
             (Whose::Start, _) => vec![
-                Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, RED, HUB),
-                Choice::new(Item::File(File::Open), "Browse"),
-                Choice::new(Item::About, format!("Gemma {}", release::name())),
+                Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, ORANGE, TOP),
+                Choice::new(Item::File(File::Open), "Open a file").placed(Art::Open, PINK, 7),
             ],
             (Whose::Library, _) => vec![
                 Choice::new(Item::NewNode(Destination::New), "New node"),
                 Choice::new(Item::Packages, "Packages"),
-                Choice::new(Item::Away, "Close library"),
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.pastes),
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
@@ -805,7 +799,7 @@ impl Editor {
             (Whose::Thing(thing), _) => self.thing_choices(thing, cx),
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
             (Whose::Module(path), _) => vec![
-                Choice::new(Item::Code(path.clone()), "Edit code"),
+                Choice::new(Item::Code(path.clone()), "Edit code").seat(TOP),
                 Choice::new(Item::Folder(path.clone()), "Show its folder"),
             ],
             (Whose::Port(socket), _) => self.port_choices(socket, at),
@@ -818,7 +812,77 @@ impl Editor {
             (Whose::Channel(id), _) => self.channel_choices(id),
             (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
         };
-        nine::arrange(list, level.turn, level.heart)
+        let heart = level.heart.clone();
+        nine::arrange(
+            list,
+            level.turn,
+            heart.unwrap_or_else(|| self.heart(choices)),
+        )
+    }
+
+    fn heart(&self, choices: &Choices) -> Heart {
+        let sign = |art, word: &str| Heart::new(Emblem::Art(art), word);
+        let project = |path: &Path| sign(Art::Canvas, &projects::title(path));
+        let card = |id: &str| {
+            let name = self.worker.thing(id).unwrap_or_default();
+            let icon = self.node_kind(id).and_then(|kind| self.kind_emblem(kind));
+            Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &name)
+        };
+        match &choices.whose {
+            Whose::Start => Heart::new(Emblem::None, "Gemma"),
+            Whose::Library => sign(Art::Library, "Library"),
+            Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
+            Whose::Canvas => match (self.open_group(), self.file()) {
+                (Some(group), _) => card(group),
+                (None, file) => file.map_or_else(|| sign(Art::Canvas, ""), project),
+            },
+            Whose::Cards(cards) => match &cards[..] {
+                [one] => card(one),
+                all => Heart::new(Emblem::Count(all.len()), "selected"),
+            },
+            Whose::Thing(Thing::Node(kind)) => {
+                let node = self.worker.library.get(kind);
+                let name = node.map_or("", |node| &node.metadata.name);
+                Heart::new(self.kind_emblem(kind).unwrap_or_default(), name)
+            }
+            Whose::Thing(Thing::Saved(saved)) => {
+                let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
+                let icon = kind.and_then(|kind| self.kind_emblem(kind));
+                Heart::new(icon.unwrap_or(Emblem::Art(Art::Group)), &saved.name)
+            }
+            Whose::Thing(Thing::Project(path)) => project(path),
+            Whose::Tab(tab) => project(&tab.path),
+            Whose::Package(_, name) => sign(Art::Package, &self.package_name(name)),
+            Whose::Module(path) => {
+                let name = path.file_name().unwrap_or_default();
+                sign(Art::Code, &name.to_string_lossy())
+            }
+            Whose::Device(target, ..) => card(&target.node),
+            Whose::Port(Socket { endpoint, input }) => {
+                let spec = self.worker.snapshot.interfaces.get(&endpoint.node);
+                let name = spec.map(|spec| spec.name(*input, &endpoint.port));
+                let ring = match (input, spec) {
+                    (true, Some(spec)) => Ring::input(spec.role(&endpoint.port), false),
+                    _ => Ring::output(false),
+                };
+                let port = Art::Port(ring.color().unwrap_or(FADED));
+                sign(port, &name.unwrap_or_default())
+            }
+            Whose::Cable(_) => sign(Art::Cable, "Cable"),
+            Whose::Between(..) => sign(Art::Insert, "Between"),
+            Whose::Text(Writing::Code) => sign(Art::Code, "Code"),
+            Whose::Text(_) => sign(Art::Letter, "Text"),
+            Whose::Channel(id) => self.channel_heart(id),
+            Whose::Panel(Spot::Ground) => sign(Art::Panel, "Panel"),
+            Whose::Panel(Spot::Piece(target) | Spot::Title(target)) => {
+                sign(Art::Panel, self.panel_name(target))
+            }
+        }
+    }
+
+    fn kind_emblem(&self, kind: &str) -> Option<Emblem> {
+        let node = self.worker.library.get(kind)?;
+        Some(Emblem::Icon(node.icon.clone(), INK))
     }
 
     pub(super) fn way_choices(&self) -> Vec<Choice> {
@@ -831,14 +895,10 @@ impl Editor {
     }
 
     pub(super) fn clock_choice(&self) -> Choice {
-        let clock = Choice::new(Item::Turn(Page::Playback), "Playback");
-        let runs = self.worker.status.runs();
-        let clock = clock.art(if runs { Art::Pause } else { Art::Play });
-        clock.side(Some(self.time()))
+        Choice::new(Item::Turn(Page::Playback), "Playback").side(Some(self.time()))
     }
 
     fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
-        let cards = self.canvas_cards().any(|id| !self.is_end(id));
         let rest = [
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
@@ -848,10 +908,6 @@ impl Editor {
                 Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
                 None => Choice::new(Item::Panel, "Panel"),
             },
-            Choice::new(Item::Frame(false), "Frame all")
-                .keys("Home")
-                .able(cards),
-            Choice::new(Item::Turn(Page::Project), "Project"),
             self.clock_choice(),
             Choice::new(Item::Channels, "Channels"),
         ];
@@ -922,44 +978,46 @@ impl Editor {
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
         let drawn = shapes.any(|shape| matches!(shape, gemma::Shape::Texture { .. }));
-        let way = |item, text, able, fits, needs: &str| {
-            let way = Choice::new(item, text).able(free && able && fits);
-            if fits { way } else { way.under(needs.into()) }
-        };
-        let needs = "Needs a panel, a Screen or a Virtual Webcam";
-        let ready = self.ship.is_none();
+        let ready = self.ship.is_none() && shows;
         [
-            way(Item::File(File::Export), "Program", ready, shows, needs),
-            way(Item::Web, "Web page", true, drawn, "Needs a picture"),
+            Choice::new(Item::File(File::Export), "Program").able(free && ready),
+            Choice::new(Item::Web, "Web page").able(free && drawn),
         ]
     }
 
-    fn project_choices(&self, own: bool, cx: &gpui::App) -> Vec<Choice> {
-        let bar = self.file_bar.read(cx);
-        let files = File::ALL.map(|file| {
-            if file == File::Export {
-                let export = Choice::new(Item::Turn(Page::Ship), "Export");
-                let able = self.ship_choices(cx).iter().any(|way| way.able);
-                let export = export.able(able);
-                return if able {
-                    export
-                } else {
-                    export.under(NO_EXPORT.into())
-                };
-            }
-            let name = file.name().trim_end_matches('…');
-            let name = name.trim_end_matches(" project");
-            let choice = Choice::new(Item::File(file), name);
-            let able = matches!(file, File::StartPage | File::Close) || !bar.busy();
-            choice.keys(file.keys()).able(able)
-        });
-        let (name, folder) = bar.about();
-        let rename = self.file().map(|path| {
-            let rename = Item::Rename(Thing::Project(path.to_owned()));
-            let rename = Choice::new(rename, "Rename").keys("F2").side(Some(name));
-            rename.able(own && !bar.busy()).under(folder)
-        });
-        files.into_iter().chain(rename).collect()
+    pub(in crate::editor) fn ships(&self, cx: &gpui::App) -> bool {
+        self.ship_choices(cx).iter().any(|way| way.able)
+    }
+
+    fn tab_choices(&self, tab: &Tab, cx: &gpui::App) -> Vec<Choice> {
+        let deed = |deed, text: &str, keys| {
+            let choice = Choice::new(Item::Tab(tab.id, deed), text);
+            choice.keys(if tab.front { keys } else { "" })
+        };
+        let export = match tab.front {
+            true => Choice::new(Item::Turn(Page::Ship), "Export").able(self.ships(cx)),
+            false => deed(Deed::Export, "Export", "").able(tab.ships),
+        };
+        vec![
+            deed(Deed::Rename, "Rename", "F2").able(home::own(&tab.path).is_some()),
+            deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
+            Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
+                Art::Folder,
+                YELLOW,
+                7,
+            ),
+            export,
+        ]
+    }
+
+    pub(in crate::editor) fn open_tab_menu(
+        &mut self,
+        tab: Tab,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.open_choices(Whose::Tab(tab), at, window, cx);
     }
 
     pub(super) fn choices_key(
@@ -980,9 +1038,9 @@ impl Editor {
         let deep = !choices.stem.is_empty();
         let plain = !stroke.modifiers.modified();
         match stroke.key.as_str() {
-            "backspace" if first && plain && deep => self.take_tile(HUB, self.pointer, window, cx),
+            "backspace" if first && plain && deep => self.step_back(window, cx),
             "escape" | "f10" | "menu" if first => self.shut_popup(window, cx),
-            key @ ("up" | "down" | "left" | "right") if plain => self.move_mark(key, cx),
+            key @ ("up" | "down" | "left" | "right") if plain => self.move_mark(key),
             key => {
                 let marked = matches!(key, "enter" | "return" | "space") && plain;
                 let keys = pressed(stroke);
@@ -991,7 +1049,10 @@ impl Editor {
                     let choice = nine[*at].as_ref();
                     choice.is_some_and(|choice| choice.keys == keys)
                 };
-                match mark.filter(|_| marked).or_else(|| (0..9).find(called)) {
+                match mark
+                    .filter(|at| marked && *at != HUB)
+                    .or_else(|| (0..9).find(called))
+                {
                     Some(at) if first => {
                         let spot = choices.now.bloom.spot(at);
                         self.take_tile(at, spot, window, cx);
@@ -1004,11 +1065,10 @@ impl Editor {
         true
     }
 
-    pub(super) fn move_mark(&mut self, key: &str, cx: &mut Context<Self>) {
-        let mark = self.choices().and_then(|choices| {
-            let nine = self.nine(choices, cx);
-            nine::step(&nine, choices.mark, key)
-        });
+    pub(super) fn move_mark(&mut self, key: &str) {
+        let mark = self
+            .choices()
+            .and_then(|choices| nine::step(&choices.now.bloom.form, choices.mark, key));
         if let Some(choices) = self.choices_mut() {
             choices.mark = mark;
         }
@@ -1018,12 +1078,16 @@ impl Editor {
         let Some(at) = self.popup.as_ref().map(|popup| popup.at) else {
             return;
         };
+        let held = self.wire_source.is_some() && self.laid.is_some();
         if !self.stays_after(&item) {
             self.shut_popup(window, cx);
         }
+        if held && !matches!(item, Item::AddNode) {
+            self.cancel_wire();
+        }
         let view = window.viewport_size();
         match item {
-            Item::Turn(_) | Item::More | Item::Shut => {}
+            Item::Turn(_) | Item::More => {}
             Item::Leave => self.leave_group(),
             Item::Reset => self.worker.queue(Edit::Transport(Command::Reset)),
             Item::Play => self.worker.play_or_pause(),
@@ -1037,18 +1101,16 @@ impl Editor {
                 .update(cx, |bar, cx| bar.command(command, window, cx)),
             Item::NewNode(home) => self.new_node(home, window, cx),
             Item::Packages => self.open_packages(window, cx),
-            Item::Away => self.shut_library(window, cx),
-            Item::About => super::offer::look(cx),
             Item::Package(action) => self.manage(action),
             Item::Sure(action) => self.ask_package(action, at),
             Item::Ask(want, owner) => self.name_package(want, owner, None, at, window, cx),
+            Item::AddNode if held => self.lay_wire(at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
             Item::Channels => self.open_channels(None, at, window, cx),
             Item::Channel(ask, id) => self.ask_channel(ask, id, at, window, cx),
             Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
             Item::Insert(wire) => self.insert_node(wire, at, window, cx),
-            Item::Frame(selection) => self.frame_cards(selection, view),
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
@@ -1117,6 +1179,7 @@ impl Editor {
             }
             Item::Clear(target) => self.clear_zone(&target, cx),
             Item::Tidy => self.tidy_panel(cx),
+            Item::Tab(id, deed) => cx.emit(TabEvent::Does(id, deed, at)),
         }
         cx.notify();
     }
@@ -1146,11 +1209,7 @@ impl Editor {
             "f10" if !held.modified() && first => self.open_canvas_menu(self.pointer, window, cx),
             "menu" | "f10" if menu && first => self.open_selection_menu(window, cx),
             "f2" if !held.modified() && first && self.selected.is_empty() => {
-                let own = self.file().filter(|path| home::own(path).is_some());
-                if let Some(path) = own.filter(|_| !self.file_bar.read(cx).busy()) {
-                    let thing = Thing::Project(path.to_owned());
-                    self.rename_thing(thing, pos(ADD_INSET, TOP), window, cx);
-                }
+                cx.emit(TabEvent::Names);
             }
             "a" if command && first => self.select_all_cards(),
             "d" if command && first => self.duplicate_cards(),

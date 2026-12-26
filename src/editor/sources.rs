@@ -687,7 +687,7 @@ mod tests {
         write("packages/one/deep/helper.js", "helper");
         write("nodes/own.js", "own");
         write("src/bun.js", "bun");
-        write("ui/order.json", r#"["first.js"]"#);
+        write("ui/order.json", r#"["first.ts"]"#);
         write("modules/deep/shared.js", "shared");
         fs::create_dir_all(root.join("more/two")).unwrap();
 
@@ -729,7 +729,7 @@ mod tests {
             ("a declared node that was missing", &|| {
                 write("packages/one/b.js", "b")
             }),
-            ("the toolkit", &|| write("ui/extra.js", "1;")),
+            ("the toolkit", &|| write("ui/extra.ts", "1;")),
             ("the prelude", &|| write("src/prelude.js", "1;")),
             ("an engine script", &|| write("src/bun.js", "1;")),
             ("a new engine script", &|| write("src/next.js", "1;")),

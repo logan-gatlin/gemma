@@ -19,7 +19,10 @@ pub struct Space {
     pub width: f32,
     pub height: f32,
     pub side: f32,
+    pub aside: bool,
     pub pixels: f32,
+    columns: usize,
+    step: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -33,15 +36,22 @@ const fn text(size: f32, line: f32) -> Text {
 }
 
 impl Space {
-    pub fn new(view: gpui::Size<Pixels>, pixels: f32) -> Self {
+    pub fn new(view: gpui::Size<Pixels>, pixels: f32, aside: bool) -> Self {
         let (width, height) = (f32::from(view.width), f32::from(view.height));
-        let side = (width * 0.405).clamp(400., 860.).min(width * 0.5);
-        Self {
+        let mut space = Self {
             width,
             height: (height - BAR).max(0.),
-            side: side.round(),
             pixels,
-        }
+            ..Self::default()
+        };
+        let wish = if space.large() { 236. } else { 124. };
+        let whole = space.room() + GAP;
+        let left = (whole / (wish + GAP) / 2.).round().max(1.);
+        space.step = whole / left / 2.;
+        space.side = whole / 2.;
+        space.columns = left as usize * if aside { 1 } else { 2 };
+        space.aside = aside;
+        space
     }
 
     pub fn large(&self) -> bool {
@@ -53,7 +63,11 @@ impl Space {
     }
 
     pub fn wall(&self) -> f32 {
-        self.width - self.side
+        self.width - if self.aside { self.side } else { 0. }
+    }
+
+    pub fn pill(&self) -> f32 {
+        self.width - self.side - self.left() - self.right()
     }
 
     pub fn left(&self) -> f32 {
@@ -106,7 +120,7 @@ impl Space {
     }
 
     pub fn wall_grid(&self) -> Grid {
-        self.grid(self.room(), if self.large() { 236. } else { 124. }, 2)
+        Grid::of(self.step, self.columns, self)
     }
 }
 
@@ -121,8 +135,11 @@ pub struct Grid {
 
 impl Grid {
     pub fn new(room: f32, columns: usize, space: &Space) -> Self {
+        Self::of((room + GAP) / columns as f32, columns, space)
+    }
+
+    fn of(step: f32, columns: usize, space: &Space) -> Self {
         let pixels = space.pixels.max(0.1);
-        let step = (room + GAP) / columns as f32;
         let width = ((step - GAP) * pixels).floor().max(1.);
         let height = (width * 2. / 3.).round();
         let picture = size(px(width / pixels), px(height / pixels));
@@ -402,8 +419,9 @@ mod tests {
             items: (0..count).map(|n| item(format!("{name}{n}"))).collect(),
         };
         let shelf = |rows| Shelf { sign: None, rows };
-        for (width, height, pixels) in [(1440., 900., 1.), (2560., 1440., 2.), (900., 600., 1.25)] {
-            let space = Space::new(size(px(width), px(height)), pixels);
+        let views = [(1440., 900., 1.), (2560., 1440., 2.), (900., 600., 1.25)];
+        for ((width, height, pixels), aside) in views.into_iter().zip([false, true, true]) {
+            let space = Space::new(size(px(width), px(height)), pixels, aside);
             let shelves = vec![
                 shelf(vec![row("a", 7), row("b", 2)]),
                 shelf(vec![row("c", 9)]),

@@ -1,7 +1,7 @@
 use super::{
     cards::{Slot, place, whole},
     marks::{Outline, Shape, stroke},
-    menu::{Choice, Item, Page},
+    menu::{Choice, Item},
     wall::Scroll,
     *,
 };
@@ -514,7 +514,7 @@ impl Editor {
         self.panel_view.names = Names { from, names };
     }
 
-    fn panel_name(&self, target: &Target) -> &str {
+    pub(super) fn panel_name(&self, target: &Target) -> &str {
         let name = self.panel_view.names.names.get(target);
         name.map_or("", String::as_str)
     }
@@ -1313,9 +1313,9 @@ impl Editor {
 
     pub(super) fn mount_choice(&self, target: &Target) -> Choice {
         if self.panel.has(&target.node, &target.key) {
-            Choice::new(Item::Unmount(target.clone()), "Off panel")
+            Choice::new(Item::Unmount(target.clone()), "Take off panel")
         } else {
-            Choice::new(Item::Mount(target.clone()), "Panel")
+            Choice::new(Item::Mount(target.clone()), "Put on panel")
         }
     }
 
@@ -1338,9 +1338,9 @@ impl Editor {
         };
         let rename = Choice::new(Item::Print(target.clone(), title), "Rename");
         if title {
-            let clear = Choice::new(Item::Clear(target.clone()), "Off panel");
+            let clear = Choice::new(Item::Clear(target.clone()), "Take off panel");
             return vec![
-                rename.placed(art::Art::Rename, palette::PINK, flower::HUB),
+                rename.placed(art::Art::Rename, palette::PINK, flower::TOP),
                 clear,
             ];
         }
@@ -1356,7 +1356,6 @@ impl Editor {
         };
         let less = wide == 4 && most == 4 || wide == 2 && face.is_some_and(slim);
         let sized = |wide, name| Choice::new(Item::Size(target.clone(), wide), name);
-        let full = |wide| (!self.has_room(target, wide)).then(|| FULL.to_owned());
         let mut list = vec![
             self.mount_choice(target),
             rename,
@@ -1368,7 +1367,7 @@ impl Editor {
         list.extend((wide < most).then(|| {
             let bigger = sized(wide * 2, "Bigger");
             let bigger = bigger.placed(art::Art::Bigger, palette::GREEN, 5);
-            bigger.unless(full(wide * 2))
+            bigger.able(self.has_room(target, wide * 2))
         }));
         list.extend(less.then(|| {
             let smaller = sized(wide / 2, "Smaller");
@@ -1387,15 +1386,8 @@ impl Editor {
         let several = self.panel_view.flow.is_none() && self.panel.controls().nth(1).is_some();
         list.extend(several.then(|| Choice::new(Item::Tidy, "Tidy")));
         list.extend([
-            Choice::new(Item::Panel, "Canvas").placed(
-                art::Art::Canvas,
-                palette::CREAM,
-                flower::HUB,
-            ),
-            Choice::new(Item::AddNode, "New node")
-                .placed(art::Art::Plus, palette::RED, 3)
-                .keys("Tab"),
-            Choice::new(Item::Turn(Page::Project), "Project"),
+            Choice::new(Item::Panel, "Canvas").placed(art::Art::Canvas, palette::CREAM, 3),
+            Choice::new(Item::AddNode, "New node").keys("Tab"),
             self.clock_choice(),
         ]);
         list

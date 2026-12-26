@@ -22,7 +22,7 @@ import simulation from "./simulation.js";
 import sound from "./sound.js";
 import steps from "./steps.js";
 import telling from "./telling.js";
-import toolkit from "./ui.js";
+import toolkit from "./ui.ts";
 import values from "./values.js";
 import { dlopen } from "bun:ffi";
 import { deserialize, serialize } from "bun:jsc";
@@ -371,7 +371,8 @@ async function handle(request) {
         make: { values, kinds, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
         core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, explain, graphics, Retold, Refused, seconds, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, spawn: Bun.isMainThread && spawn,
       });
-      run(() => dispatch(["installUi", arg.ui, !!budget]));
+      const own = await built(arg.ui);
+      run(() => dispatch(["installUi", own, !!budget]));
       if (overlay) {
         if (existsSync(overlay.path)) await import(overlay.path);
         else await load(overlay.module.contents, overlay.path);
@@ -385,10 +386,12 @@ async function handle(request) {
       moves.push([arg, value]);
       process.chdir(moved(process.cwd(), arg, value));
       return dispatch([op, path => moved(path, arg, value)]);
-    case "installUi":
-      run(() => dispatch(request));
+    case "installUi": {
+      const own = await built(arg);
+      run(() => dispatch([op, own]));
       setup[1].ui = arg;
       return;
+    }
     case "register": {
       dispatch(["clearDefinition"]);
       const module = await load(value, extra);
@@ -414,9 +417,26 @@ const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))
 const weaver = { weave: (names, text) => new Function(...names, text) };
 const { LATE, moves, moved, seconds, explain, Retold, Refused } = telling({ budget: () => budget, here });
 
+const inFunction = text => `export default function (currentMotion\n) {\n${text}\n}\n`;
+async function built(text) {
+  if (!text) return null;
+  try {
+    return { text, build: (await load(inFunction(text), join(here(), "src", "ui.ts"))).default };
+  } catch (error) {
+    const [, ...files] = text.split(/^\/\/ @gemma-ui (.*)\n/m), scan = new Bun.Transpiler({ loader: "ts" });
+    for (let i = 0; i < files.length; i += 2) try {
+      scan.transformSync(inFunction(files[i + 1]));
+    } catch (fault) {
+      const { message, position } = fault.errors?.[0] ?? fault;
+      throw new Retold(`${message}\n    at ui/${files[i]}:${position.line - 2}:${position.column}`);
+    }
+    throw error;
+  }
+}
+
 function toolkitText() {
   const { sources, sourcesContent } = JSON.parse(readFileSync(setup[1].file + ".map", "utf8"));
-  return sourcesContent[sources.findIndex(name => name.endsWith("/ui.js"))].split("\n").slice(2).join("\n");
+  return sourcesContent[sources.findIndex(name => name.endsWith("/ui.ts"))].split("\n").slice(2).join("\n");
 }
 
 async function* requests() {

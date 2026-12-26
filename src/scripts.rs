@@ -58,8 +58,9 @@ pub struct Kit {
 }
 
 fn stem(path: &Path, folder: &str) -> Option<String> {
-    let script = path.parent() == Some(Path::new(folder)) && path.extension()? == "js";
-    script.then(|| path.file_stem().unwrap().to_string_lossy().into_owned())
+    let (name, ending) = (path.file_stem()?.to_str()?, path.extension()?);
+    let script = (ending == "js" || ending == "ts") && !name.contains('.');
+    (script && path.parent() == Some(Path::new(folder))).then(|| name.to_owned())
 }
 
 impl Kit {
@@ -107,7 +108,7 @@ impl Kit {
             } else if let Some(name) = stem(path, "page") {
                 kit.page.insert(name, read()?);
             } else if let Some(name) = stem(path, "ui") {
-                kit.toolkit.insert(format!("{name}.js"), read()?);
+                kit.toolkit.insert(format!("{name}.ts"), read()?);
             }
         }
         Ok(kit)

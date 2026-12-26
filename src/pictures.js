@@ -63,7 +63,7 @@ export default (memory) => (api) => {
     const status = wait(cells, 0, 0);
     if (status === DONE) return true;
     if (status === LOST) return false;
-    throw status === CROWDED ? trouble("crowded") : { message: words(note), program: Atomics.load(cells, 1) };
+    throw status === CROWDED ? trouble("crowded") : { message: words(note) };
   }
 
   function formatOf(name) {
@@ -364,8 +364,8 @@ export default (memory) => (api) => {
       }
     } catch (error) {
       if (error?.passing === "late") return undefined;
-      item = { view: { error: trace(error), passing: !!error?.passing } };
-      if (failed?.error === item.view.error) item.view = failed;
+      item = { view: { error: trace(error), passing: !!error?.passing, by: error?.by } };
+      if (failed?.error === item.view.error && failed.by === item.view.by) item.view = failed;
     }
     if (!item) return wait && !known.has(key) ? look(handle, room, wait, carded) : undefined;
     known.set(key, item);
@@ -435,11 +435,15 @@ export default (memory) => (api) => {
   }
 
   function shownIn(id) {
-    const parts = new Map(), places = [...rows.get(id)?.values() ?? []];
+    const parts = new Map(), blames = [], places = [...rows.get(id)?.values() ?? []];
     places.forEach(collect);
-    for (const place of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places])
-      if (!parts.has(place.handle)) parts.set(place.handle, place.shown ?? blank(place.handle));
-    return { parts, list: [...parts.values()] };
+    for (const { handle, shown } of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places]) {
+      if (parts.has(handle)) continue;
+      const other = (shown?.by ?? id) !== id;
+      if (other) blames.push(shown);
+      parts.set(handle, shown && !other ? shown : blank(handle));
+    }
+    return { parts, blames, list: [...parts.values()] };
   }
 
   const late = id => !!rows.get(id)?.values().some(place => !current(place) || stale(place.shown));
@@ -512,7 +516,7 @@ export default (memory) => (api) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === "tick" && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, drawn, wall }), patient(kind) { patience = kind; }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, answer, trouble, words, goOn: quietly => patience === "tick" && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get maker() { return watch.node?.id; }, drawn, wall }), patient(kind) { patience = kind; }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, portrait,
     enlist: desk => desks.add(desk), grow(bytes) { fresh += bytes; }, leave(id) {
       rows.delete(id);
       wishes.delete(id);

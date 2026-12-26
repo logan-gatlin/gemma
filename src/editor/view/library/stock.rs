@@ -25,6 +25,7 @@ const ORDER: [&str; 9] = [
 
 pub const LOST: &str = "?";
 pub const LIKELY: &str = "!";
+pub const NONE: &str = "-";
 const FEW: usize = 9;
 pub const OWN: &str = "Own";
 pub const PROJECT: &str = "Project";

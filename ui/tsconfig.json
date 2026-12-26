@@ -1,0 +1,4 @@
+{
+  "extends": "../libraries/tsconfig.json",
+  "compilerOptions": { "moduleDetection": "legacy" }
+}

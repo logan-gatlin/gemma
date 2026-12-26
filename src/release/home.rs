@@ -5,7 +5,7 @@ use super::{
     full,
     needs::{Note, because, missing},
 };
-use crate::editor::{plain, stage};
+use crate::editor::{plain, stage, unshare};
 use gemma::SHIPPED;
 use gemma_shared::Real as _;
 use gemma_shared::system;
@@ -182,6 +182,7 @@ impl Home {
             let folder = folder.map(|folder| folder.join("gemma"));
             folder.map_or(Ok(()), |folder| gone(fs::remove_dir_all(folder)))?;
         }
+        unshare(&self.0);
         gone(fs::remove_file(self.0.join(CURRENT)))?;
         for version in versions {
             fs::remove_dir_all(self.place(&version))?;

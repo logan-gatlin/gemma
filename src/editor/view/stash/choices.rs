@@ -1,11 +1,11 @@
 use super::*;
 use crate::editor::{
-    catalog::IN_USE,
     controls::Target,
     stash::nodes::{self, Own, Twins},
     view::{
         art::Art,
         files::Errand,
+        flower::TOP,
         menu::{Choice, Item, Page},
         palette::PINK,
     },
@@ -22,7 +22,7 @@ impl Editor {
             _ => "Place",
         };
         let place = Choice::new(Item::Place(thing.clone()), place);
-        let (mut list, mut kept, mut fixed) = (vec![], None, None);
+        let (mut list, mut kept, mut fixed) = (vec![], false, false);
         match thing {
             Thing::Node(kind) => {
                 list.extend([place, self.code_choice(kind, None)]);
@@ -33,14 +33,14 @@ impl Editor {
                     list.extend(self.bond_choices(kind));
                     list.extend(self.move_choices(kind, &own.stem));
                 }
-                kept = self.used_here(kind).then_some(IN_USE);
+                kept = self.used_here(kind);
             }
-            Thing::Saved(saved) => list.push(place.unless(self.kinds().trouble(saved))),
+            Thing::Saved(saved) => list.push(place.able(self.kinds().trouble(saved).is_none())),
             Thing::Project(project) => {
                 list.push(Choice::new(Item::Copy(project.clone()), "Duplicate"));
                 list.push(Choice::new(Item::Export(project.clone()), "Export"));
-                fixed = self.project_lock(project, false, cx);
-                kept = self.project_lock(project, true, cx);
+                fixed = self.project_lock(project, false, cx).is_some();
+                kept = self.project_lock(project, true, cx).is_some();
             }
         }
         let path = self.named_thing(thing).map(|(_, path)| path);
@@ -53,18 +53,14 @@ impl Editor {
         }
         list.extend(folder);
         let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
-        let rename = if project {
-            rename.placed(Art::Rename, PINK, 1)
-        } else {
-            rename
-        };
-        list.push(rename.unless(fixed.map(str::to_owned)));
+        let rename = if project { rename.seat(TOP) } else { rename };
+        list.push(rename.able(!fixed));
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         let remove = match thing {
             Thing::Project(_) => remove,
             _ => remove.keys("Del"),
         };
-        list.push(remove.unless(kept.map(str::to_owned)));
+        list.push(remove.able(!kept));
         list
     }
 
@@ -126,11 +122,7 @@ impl Editor {
                     shoot.name()
                 };
                 let stop = Choice::new(Item::StopFilm, "Stop saving").under(state);
-                let wait = || {
-                    order(Errand::Film, "Save film")
-                        .map(|film| film.unless(Some("One at a time".into())))
-                };
-                if here { Some(stop) } else { wait() }
+                here.then_some(stop)
             }
         };
         let page = order(Errand::Page, "Web page");
@@ -157,13 +149,12 @@ impl Editor {
         }
         let graph = &self.worker.snapshot.graph;
         let mut list = vec![
-            Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
-            Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
             control.map_or_else(
-                || Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
+                || Choice::new(Item::Transfer(Transfer::Cut), "Cut").keys("Ctrl+X"),
                 |control| self.mount_choice(control),
             ),
-            Choice::new(Item::Frame(true), "Frame").keys("F"),
+            Choice::new(Item::Transfer(Transfer::Copy), "Copy").keys("Ctrl+C"),
+            Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
         let settings = Choice::new(Item::Turn(Page::Settings), "Settings");
@@ -238,7 +229,7 @@ impl Editor {
         list.extend(saved.map(|saved| {
             let guests = (saved.guests > 0).then(|| format!("+{}", saved.guests));
             let wear = Choice::new(Item::Wear(id.clone(), saved.clone()), &*saved.name);
-            wear.side(guests).unless(kinds.trouble(saved))
+            wear.side(guests).able(kinds.trouble(saved).is_none())
         }));
         if list.len() > before {
             list.push(Choice::new(

@@ -15,6 +15,7 @@ const ENTRY: &str = "bun.js";
 fn files(engine: &Texts) -> Vec<(PathBuf, String)> {
     let place = |name: &str| match name {
         "core" => "libraries/core/index.ts".into(),
+        "ui" => "src/ui.ts".into(),
         name => format!("src/{name}.js").into(),
     };
     let scripts = engine

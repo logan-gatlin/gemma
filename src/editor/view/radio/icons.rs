@@ -34,12 +34,12 @@ impl Editor {
         };
         let sent = self.worker.snapshot.sent(id).is_some();
         let heard = graph.receivers(id).next().is_some();
-        let wire = ask(Ask::Wire, "Cables again", Art::Plug, GREEN, 1);
+        let wire = ask(Ask::Wire, "Cables again", Art::Cable, GREEN, 8);
         vec![
             wire.able(sent && heard),
             ask(Ask::Category, "Category", Art::Folder, YELLOW, 3),
             ask(Ask::About, "Description", Art::Sheet, SKY, 5),
-            ask(Ask::Name, "Rename", Art::Rename, PINK, HUB),
+            ask(Ask::Name, "Rename", Art::Rename, PINK, TOP),
             ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6),
             ask(Ask::Drop, "Delete", Art::Bin, RED, 7),
         ]

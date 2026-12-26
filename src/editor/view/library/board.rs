@@ -1,9 +1,10 @@
 use gpui_component::input::Input;
 
 use super::{
-    plan::{GAP, Mark, Text, UNDER, visible},
+    plan::{GAP, Mark, Text, UNDER},
     *,
 };
+use crate::editor::catalog::Destination;
 
 const PILL: f32 = 38.;
 const PILL_TOP: f32 = 18.;
@@ -63,7 +64,7 @@ impl Showroom {
 }
 
 fn real(package: &str) -> bool {
-    ![stock::LIKELY, stock::LOST].contains(&package)
+    ![stock::LIKELY, stock::LOST, stock::NONE].contains(&package)
 }
 
 impl Editor {
@@ -73,45 +74,50 @@ impl Editor {
         let whole = |v: f32| (v * space.pixels).round() / space.pixels;
         let offset = whole(room.scroll.at(now));
         let left = space.left();
-        let place = |y: f32| HEAD + y - offset;
-        let seen = |top: f32, bottom: f32| visible(top, bottom, offset, &space);
+        let shift = room.shift.at(now);
+        let (tiles_were, heads_were) = &room.places;
+        let seen = |top: f32, bottom: f32| bottom > 0. && top < space.height;
+        let wide = space.width - space.side * room.aside.at(now);
         let mut heads = vec![];
         for head in &room.plan.heads {
-            if seen(head.top, head.bottom) {
-                let line = self.board_head(head.mark, &space);
-                let line = line
-                    .absolute()
-                    .left(px(left))
-                    .top(px(whole(place(head.top))));
-                heads.push(line.w(px(space.room())));
+            let mut top = HEAD + head.top - offset;
+            let was = heads_were.iter().find(|(mark, _)| *mark == head.mark);
+            if let Some((_, was)) = was.filter(|_| shift < 1.) {
+                top = was + (top - was) * shift;
+            }
+            if seen(top, top + head.bottom - head.top) {
+                let line = self.board_head(head.mark, &space, live, cx);
+                let line = line.absolute().left(px(left)).top(px(whole(top)));
+                heads.push(line.w(px(wide - left - space.right())));
             }
         }
         let name = space.name();
-        let near = room.plan.tiles.iter().filter(|tile| {
-            let picture = tile.picture;
-            seen(
-                f32::from(picture.top()) - GAP,
-                f32::from(picture.bottom()) + GAP + name.line,
-            )
+        let near = room.plan.tiles.iter().filter_map(|tile| {
+            let mut corner = tile.picture.origin + pos(left, HEAD - offset);
+            let was = tiles_were.get(&tile.item.key).filter(|_| shift < 1.);
+            if let Some(was) = was {
+                corner = *was + (corner - *was) * shift;
+            }
+            corner.y = px(whole(corner.y.into()));
+            let bounds = Bounds::new(corner, tile.picture.size);
+            let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
+            seen(top - GAP, bottom + GAP + name.line).then(|| (tile.item.clone(), bounds))
         });
-        let near: Vec<_> = near.map(|tile| (tile.item.clone(), tile.picture)).collect();
+        let near: Vec<_> = near.collect();
         let chosen = room.chosen().map(|key| match room.plan.find(key) {
             Some(_) => key.to_owned(),
             None => key.split('\n').next().unwrap_or(key).to_owned(),
         });
         let mut tiles = vec![];
-        for (item, picture) in near {
-            let corner = pos(left, whole(place(f32::from(picture.top()))));
-            let corner = corner + pos(f32::from(picture.left()), 0.);
-            let bounds = Bounds::new(corner, picture.size);
+        for (item, bounds) in near {
             let spot = (On::Wall, item.key.clone());
             let drawn = bounds + pos(0., BAR);
             self.showroom.drawn.borrow_mut().insert(spot.clone(), drawn);
             let marked = chosen.as_ref() == Some(&item.key);
             let over = self.showroom.over.as_ref();
             let over = live && over.is_some_and(|(over, _)| *over == spot);
-            let shown = self.demo_picture(&spot, &item, picture.size, cx);
-            let ring = Bounds::new(Pos::default(), picture.size).dilate(px(2. * RING));
+            let shown = self.demo_picture(&spot, &item, bounds.size, cx);
+            let ring = Bounds::new(Pos::default(), bounds.size).dilate(px(2. * RING));
             let ring = cards::place(div(), ring);
             let ring = ring.rounded(px(ROUND + 2. * RING)).border(px(RING));
             let tile = cards::place(div(), bounds)
@@ -120,9 +126,9 @@ impl Editor {
                 .child(
                     self.item_name(&item, name)
                         .absolute()
-                        .top(picture.size.height + px(UNDER))
+                        .top(bounds.size.height + px(UNDER))
                         .left_0()
-                        .w(picture.size.width)
+                        .w(bounds.size.width)
                         .text_color(rgb(if marked || over { 0xffffff } else { MIST }))
                         .when(marked, |s| s.font_weight(FontWeight::BOLD)),
                 )
@@ -140,7 +146,7 @@ impl Editor {
             .top(px(BAR))
             .bottom_0()
             .left_0()
-            .w(px(space.wall()))
+            .w(px(wide))
             .overflow_hidden()
             .children(heads)
             .children(tiles)
@@ -175,7 +181,7 @@ impl Editor {
             }))
     }
 
-    fn board_head(&self, mark: Mark, space: &Space) -> Div {
+    fn board_head(&self, mark: Mark, space: &Space, live: bool, cx: &Context<Self>) -> Div {
         let plan = &self.showroom.plan;
         match mark {
             Mark::Sign(shelf) => {
@@ -187,13 +193,28 @@ impl Editor {
                     false => sign.about.clone(),
                 };
                 let Text { size, line } = space.about();
-                column()
+                let words = column()
                     .child(write_line(sign.name.clone(), space.title()))
                     .when(!about.is_empty(), |s| {
                         let about = one_line(div()).child(about);
                         let about = about.text_size(px(size)).line_height(px(line));
                         s.child(about.text_color(rgb(MIST)))
-                    })
+                    });
+                if sign.package != stock::NONE || !live {
+                    return words;
+                }
+                let write_one = button(
+                    "Write this node",
+                    YELLOW,
+                    cx,
+                    |this: &mut Self, window, cx| {
+                        this.new_node(Destination::New, window, cx);
+                    },
+                );
+                row()
+                    .gap(px(24.))
+                    .child(words.flex_1().min_w_0())
+                    .child(write_one.flex_none())
             }
             Mark::Row(shelf, at) => {
                 let name = plan.shelves[shelf].rows[at].name.clone();
@@ -231,7 +252,7 @@ impl Editor {
         let aim = self.aim_words().map(|aim| {
             row()
                 .flex_none()
-                .max_w(px(space.room() * 0.5))
+                .max_w(px(space.pill() * 0.5))
                 .h(px(28.))
                 .ml(px(-9.))
                 .pl(px(12.))
@@ -293,7 +314,7 @@ impl Editor {
                 pill.absolute()
                     .top(px(PILL_TOP))
                     .left(px(space.left()))
-                    .right(px(space.right())),
+                    .w(px(space.pill())),
             )
     }
 

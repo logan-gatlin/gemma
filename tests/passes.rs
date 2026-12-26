@@ -5,7 +5,12 @@ use crate::{
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Presenter, Verdict};
 use gemma_shared::system::{read_at, write_at};
 use serde_json::{Value, json};
-use std::{fs::File, path::Path, task::Poll, time::Duration};
+use std::{
+    fs::{File, write},
+    path::Path,
+    task::Poll,
+    time::Duration,
+};
 
 const FLAT: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.js';
@@ -127,6 +132,62 @@ const VIEW: &str = "
         config: { swaps: false }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: ({ config: { swaps }, inputs: { image } }) => ({ image: image && swaps ? swapped(image) : image }),
         display: ({ ports, outputs }) => ['in ' + text(ports.image.value), 'out ' + text(outputs.image)].map(line => ui.field(gp.text(line))),
+    };";
+const NARROW: &str = "
+    import { readFileSync } from 'node:fs';
+    import { createRequire } from 'node:module';
+    const { GPUDevice: { prototype: device }, GPUTexture: { prototype: texture } } = createRequire('ROOT/libraries/graphics/')('webgpu').globals;
+    const { createTexture, popErrorScope } = device, { destroy } = texture, large = new Set();
+    let refused = false;
+    process.getBuiltinModule = () => null;
+    device.createTexture = function (shape) {
+        const wide = shape.size[0] === 1024;
+        refused = wide && large.size >= Number(readFileSync('DIR/places', 'utf8'));
+        const made = createTexture.call(this, refused ? { ...shape, size: [1, 1] } : shape);
+        if (wide && !refused) large.add(made);
+        return made;
+    };
+    device.popErrorScope = async function () {
+        const found = refused ? { message: 'no place' } : null;
+        refused = false;
+        return await popErrorScope.call(this) ?? found;
+    };
+    texture.destroy = function () { large.delete(this); destroy.call(this); };";
+const DOOR: &str = "
+    const name = Symbol.for('gemma.connect'), connect = globalThis[name];
+    globalThis[name] = url => connect(String(url).endsWith('/pass-worker.js') ? 'file://DIR/worker.js' : url);";
+const PHOTO: &str = "export default {
+    outputs: { image: texture() },
+    execute: () => ({ image: createTexture({ width: 1024, height: 1024 }, Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255)) }),
+};";
+const TURNS: &str = "
+    import 'DIR/door.js';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { budget } from 'ROOT/libraries/graphics/pass.js';
+    budget.card = 40 * 1024 * 1024;
+    const code = 'fn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0).brga; }';
+    export default {
+        config: { times: 1 }, inputs: { image: texture() }, outputs: { image: texture() },
+        execute: ({ config: { times }, inputs }) => ({ image: Array(times).fill().reduce(image => pass({ size: image, inputs: { image }, code }), inputs.image) }),
+        display: ({ outputs: { image } }) => [ui.field(gp.text(image && (mediaError(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
+    };";
+const AGAIN: &str = "
+    import 'DIR/door.js';
+    import { writeFileSync } from 'node:fs';
+    import { pass } from 'ROOT/libraries/graphics/index.js';
+    import { pictureOf } from 'ROOT/libraries/graphics/pass.js';
+    export default {
+        outputs: { text: string() },
+        execute() {
+            const photo = createTexture({ width: 1024, height: 1024 }, new Uint8Array(4 << 20).fill(255)), told = [];
+            for (const places of [1, 9]) {
+                const image = pass({ size: [8, 8], inputs: { photo, places }, code: 'fn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2i(at), 0) + places * 0.0; }' });
+                const ticket = pictureOf(image).glance(8, 8, true);
+                writeFileSync('DIR/places', String(places));
+                try { told.push(ticket.take(true).data[0]); } catch ({ passing }) { told.push(passing); }
+            }
+            return { text: told.join() };
+        },
     };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },
@@ -635,6 +696,103 @@ async fn pictures_that_no_longer_fit_on_the_card_wait_in_main_memory() {
     assert_eq!(dots[2]["position"].to_string(), "[100,100,100]");
     let taken = live.results()["trail"]["taken"].as_u64().unwrap();
     assert!((8 << 20..=16 << 20).contains(&taken), "{taken}");
+}
+
+struct Narrow {
+    folder: tempfile::TempDir,
+    live: LiveGraph,
+    presenter: Presenter,
+}
+
+impl Narrow {
+    async fn new(turns: &[(&str, &str, u32)]) -> Self {
+        let folder = tempfile::tempdir().unwrap();
+        let whole = |text: &str| {
+            text.replace("ROOT", env!("CARGO_MANIFEST_DIR"))
+                .replace("DIR", folder.path().to_str().unwrap())
+        };
+        let worker = "import './narrow.js'; import 'ROOT/libraries/graphics/pass-worker.js';";
+        for (name, text) in [("narrow", NARROW), ("door", DOOR), ("worker", worker)] {
+            let file = folder.path().join(name).with_extension("js");
+            write(file, whole(text)).unwrap();
+        }
+        let mut engine = Engine::new().unwrap();
+        engine.register("photo", PHOTO).await.unwrap();
+        engine.register("turns", whole(TURNS)).await.unwrap();
+        engine.register("again", whole(AGAIN)).await.unwrap();
+        let mut nodes = vec![json!({"id": "photo", "kind": "photo"})];
+        nodes.extend(
+            turns.iter().map(
+                |(id, _, times)| json!({"id": id, "kind": "turns", "config": {"times": times}}),
+            ),
+        );
+        let ends: Vec<_> = (turns.iter())
+            .map(|(id, from, _)| [from, id].map(|node| format!("{node}:image")))
+            .collect();
+        let wires: Vec<_> = ends.iter().map(|[from, to]| (&**from, &**to)).collect();
+        Self {
+            live: engine.live(&graph(json!(nodes), &wires)).unwrap(),
+            presenter: Presenter::default(),
+            folder,
+        }
+    }
+
+    fn shows(&mut self, places: u32, ids: &[&str], texts: Value, errors: Value) {
+        write(self.folder.path().join("places"), places.to_string()).unwrap();
+        let ids: Vec<_> = ids.iter().map(|id| (*id).to_owned()).collect();
+        let (mut shown, wanted) = (json!({}), json!([texts, errors]));
+        until(|| {
+            self.live.step().unwrap();
+            let draw = self.live.prepare_frame(&ids, None, false, None);
+            let frame = draw(&mut self.presenter).unwrap();
+            for (id, card) in &frame.displays {
+                let card: Value = serde_json::from_str(card.get()).unwrap();
+                shown[id] = card["widgets"][0]["root"]["text"].clone();
+            }
+            let now = json!([shown, frame.errors]);
+            if now == wanted { Ok(()) } else { Err(now) }
+        });
+    }
+}
+
+const CROWDED: &str = "The graphics card has too little free memory for this picture.";
+
+#[tokio::test]
+async fn a_picture_without_room_says_so_at_one_node_and_comes_once_there_is_room() {
+    if !graphics() {
+        return;
+    }
+    let mut card = Narrow::new(&[("a", "photo", 1), ("b", "a", 1), ("c", "b", 1)]).await;
+    let (all, nothing) = (["a", "b", "c"], "nothing");
+    let [a, b, c] = ["0,255,0,255", "0,0,255,255", "255,0,0,255"];
+    card.shows(
+        1,
+        &all,
+        json!({"a": CROWDED, "b": nothing, "c": nothing}),
+        json!({}),
+    );
+    card.shows(1, &["c"], json!({"c": nothing}), json!({"a": CROWDED}));
+    card.shows(3, &all, json!({"a": a, "b": b, "c": CROWDED}), json!({}));
+    card.shows(4, &all, json!({"a": a, "b": b, "c": c}), json!({}));
+    let nodes = json!([{"id": "again", "kind": "again"}]);
+    card.live.update(&graph(nodes, &[])).unwrap();
+    card.live.refresh(&["again".into()]).unwrap();
+    assert_eq!(card.live.results()["again"]["text"], "crowded,255");
+}
+
+#[tokio::test]
+async fn a_long_chain_leaves_the_photo_to_the_next_picture() {
+    if !graphics() {
+        return;
+    }
+    let mut card = Narrow::new(&[("long", "photo", 7), ("short", "photo", 1)]).await;
+    let turned = "0,255,0,255";
+    card.shows(
+        99,
+        &["long", "short"],
+        json!({"long": turned, "short": turned}),
+        json!({}),
+    );
 }
 
 #[tokio::test]

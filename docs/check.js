@@ -359,7 +359,7 @@ for (const [name, value] of Object.entries({ ...stand, ...optics })) {
   const worth = JSON.stringify(value).replaceAll(",", ", ");
   if (!cells("scene", row => said(row[0]) === name && said(row.at(-1)) === worth).length) fault("scene.md", 0, `does not say that a camera has the ${name} ${worth}`);
 }
-const step = text("ui/instruments.js").match(/function encoder\([^]*?step = ([\d.]+)/)[1];
+const step = text("ui/instruments.ts").match(/function encoder\([^]*?step = ([\d.]+)/)[1];
 if (!pages.get("instruments").said.includes(`${step} when you say nothing`)) fault("instruments.md", 0, "names another step of the encoder than " + step);
 for (const [source, page] of Object.entries({ "src/shot.rs": "shots", "src/shot/demos.rs": "shots", "src/export.rs": "command-line", "src/profile.rs": "command-line" })) {
   const usage = text(source).match(/USAGE: &str = "([^]*?)";/)[1], told = coded(pages.get(page).parts);

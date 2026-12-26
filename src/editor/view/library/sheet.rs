@@ -4,7 +4,7 @@ use super::{
     *,
 };
 use crate::editor::{
-    catalog::{Destination, Library, NodeKind},
+    catalog::{Library, NodeKind},
     sources::{home_of, split},
     stash::nodes::SHELF,
 };
@@ -20,8 +20,6 @@ const WHOLE: u32 = 720;
 const FOG: f32 = 30.;
 const PORT: f32 = 16.;
 const APART: f32 = 28.;
-const ACROSS: usize = 3;
-const LAST: usize = 2 * ACROSS;
 const WELL: u32 = 0x1b222c;
 
 const PORTS: &str = "Ports";
@@ -88,30 +86,6 @@ fn plus(color: u32) -> Div {
         .size(px(14.))
         .child(bar().left_0().right_0().top(px(5.75)).h(px(2.5)))
         .child(bar().top_0().bottom_0().left(px(5.75)).w(px(2.5)))
-}
-
-fn outlined(
-    cx: &Context<Editor>,
-    press: impl Fn(&mut Editor, &mut Window, &mut Context<Editor>) + 'static,
-) -> Div {
-    row()
-        .flex_none()
-        .h(px(44.))
-        .px(px(18.))
-        .gap(px(10.))
-        .rounded_full()
-        .border_2()
-        .border_color(rgb(INK))
-        .hover(|s| s.bg(thin(0.06)))
-        .cursor_pointer()
-        .on_mouse_down(
-            MouseButton::Left,
-            cx.listener(move |this, _, window, cx| {
-                cx.stop_propagation();
-                press(this, window, cx);
-                cx.notify();
-            }),
-        )
 }
 
 fn circle(color: u32, size: f32) -> Div {
@@ -282,15 +256,25 @@ impl Showroom {
 }
 
 impl Editor {
-    pub(super) fn sheet(&mut self, live: bool, now: Instant, cx: &mut Context<Self>) -> Div {
+    pub(super) fn sheet(
+        &mut self,
+        shown: f32,
+        live: bool,
+        now: Instant,
+        cx: &mut Context<Self>,
+    ) -> Div {
         let space = self.showroom.space;
         let [left, right, _] = sides(&space);
         let offset = (self.showroom.travel.at(now) * space.pixels).round() / space.pixels;
         self.showroom.leaf.set_offset(pos(0., -offset));
         self.showroom.leafed = offset;
         let (mut foot, mut slim) = (None, None);
-        let item = self.chosen_item();
-        let content = match (self.showroom.page.clone(), item) {
+        let page = self.showroom.read.clone();
+        let item = match &page {
+            Page::Node(key) => self.item(key),
+            _ => None,
+        };
+        let content = match (page, item) {
             (Page::Node(_), Some(item)) => {
                 let (page, parts) = self.node_page(&item, cx);
                 foot = Some(self.foot(&item, parts, live, cx));
@@ -302,8 +286,7 @@ impl Editor {
                 self.package_page(&name, cx)
             }
             (Page::Packages, _) => self.package_list(cx),
-            (Page::Lost, _) => self.nothing_found(cx),
-            _ => self.first_page(cx),
+            _ => div(),
         };
         let slim = slim.filter(|_| offset > SLIM).map(|(name, chip)| {
             let shown = ((offset - SLIM) / 16.).min(1.);
@@ -335,8 +318,8 @@ impl Editor {
             .absolute()
             .top(px(BAR + TOP))
             .bottom_0()
-            .left(px(space.wall() + left))
-            .right(px(right))
+            .left(px(space.width - space.side * shown + left))
+            .w(px(space.side - left - right))
             .overflow_hidden()
             .rounded_t(px(CORNER))
             .bg(rgb(CREAM))
@@ -773,40 +756,6 @@ impl Editor {
             )
     }
 
-    fn first_page(&mut self, cx: &mut Context<Self>) -> Div {
-        let space = self.showroom.space;
-        let count = self.showroom.count;
-        let title = match self.laid.is_some() {
-            true => format!("{} fit", gemma::words::count(count, "node")),
-            false => gemma::words::count(count, "node"),
-        };
-        let lines = [
-            "Point at a picture to see it move.",
-            "Click it to read about it here.",
-            "Drag it onto the canvas to place it.",
-        ];
-        let line = |words: &'static str| {
-            div()
-                .py(px(11.))
-                .border_t_2()
-                .border_color(thin(0.15))
-                .text_size(px(if space.small() { 16. } else { 18. }))
-                .line_height(px(25.))
-                .child(words)
-        };
-        let mut last = self.used_last();
-        last.truncate((last.len() / ACROSS * ACROSS).max(ACROSS));
-        let page = self.plain_page().child(write(title, text(56., 60.)));
-        let page = page.child(column().mt(px(18.)).children(lines.map(line)));
-        if last.is_empty() {
-            return page;
-        }
-        let grid = Grid::new(self.plain_room(), ACROSS, &space);
-        let tiles = self.sheet_tiles(last, grid, cx);
-        page.child(write("Used last", text(22., 30.)).mt(px(44.)).mb(px(16.)))
-            .child(tiles)
-    }
-
     pub(super) fn plain_page(&self) -> Div {
         let small = self.showroom.space.small();
         let page = column().pb(px(44.));
@@ -815,61 +764,6 @@ impl Editor {
         } else {
             page.pt(px(40.)).px(px(32.))
         }
-    }
-
-    fn plain_room(&self) -> f32 {
-        let space = &self.showroom.space;
-        room(space) - if space.small() { 4. } else { 0. }
-    }
-
-    fn used_last(&self) -> Vec<Item> {
-        let kinds = self.kinds();
-        let mut last: Vec<Item> = vec![];
-        for node in self.worker.snapshot.graph.nodes.iter().rev() {
-            let key = kinds.tile(&node.kind);
-            if last.len() < LAST
-                && last.iter().all(|item| item.key != key)
-                && stock::listed(&self.worker.library, &kinds, key)
-            {
-                last.push(Item::node(key, &self.worker.library[key]));
-            }
-        }
-        last
-    }
-
-    fn nothing_found(&self, cx: &Context<Self>) -> Div {
-        let query = self.showroom.search.read(cx).value();
-        let near = self.showroom.plan.tiles.iter();
-        let near = near.map(|tile| tile.item.name.clone()).collect::<Vec<_>>();
-        let [matches, are] = match near.len() {
-            1 => ["matches", "It is"],
-            _ => ["match", "They are"],
-        };
-        let help = match gemma::words::all(near, 3) {
-            Some(names) if self.showroom.misfits => {
-                format!("{names} {matches} what you typed, but not the cable.")
-            }
-            Some(names) => format!("Closest: {names}. {are} on the wall."),
-            None => "Try a word for what it should do, like glow or random.".into(),
-        };
-        let title = if self.showroom.misfits {
-            format!("No “{}” fits here", query.trim())
-        } else {
-            format!("No node for “{}”", query.trim())
-        };
-        let write_one = outlined(cx, |this, window, cx| {
-            this.new_node(Destination::New, window, cx);
-        });
-        self.plain_page()
-            .child(write(title, text(34., 40.)))
-            .child(told(help, text(17., 25.)).mt(px(14.)).mb(px(20.)))
-            .child(
-                row().child(
-                    write_one
-                        .child(plus(INK))
-                        .child(bold("Write this node", 15.)),
-                ),
-            )
     }
 
     fn saved_words(&self, saved: &Saved) -> String {

@@ -6,7 +6,7 @@ use super::{
 };
 use crate::release::{self, News, Next, Note};
 use futures::StreamExt as _;
-use gpui::{Entity, EventEmitter, Global, Render, WeakEntity};
+use gpui::{Entity, EventEmitter, Render};
 use std::sync::mpsc::Sender;
 
 const WARNING: &str = "Projects from before may not open in it.";
@@ -14,10 +14,6 @@ const WARNING: &str = "Projects from before may not open in it.";
 pub(in crate::editor) struct Restart(pub Next);
 
 impl EventEmitter<Restart> for Offer {}
-
-struct Seat(WeakEntity<Offer>);
-
-impl Global for Seat {}
 
 #[derive(Clone, Copy, PartialEq)]
 enum Page {
@@ -35,19 +31,8 @@ pub(in crate::editor) struct Offer {
     home: bool,
 }
 
-pub(super) fn look(cx: &mut gpui::App) {
-    let offer = cx.try_global::<Seat>().and_then(|seat| seat.0.upgrade());
-    if let Some(offer) = offer {
-        offer.update(cx, |offer, cx| {
-            offer.open = Some(Page::Version);
-            offer.ask(cx);
-        });
-    }
-}
-
 impl Offer {
     pub fn new(cx: &mut Context<Self>) -> Self {
-        cx.set_global(Seat(cx.weak_entity()));
         let (orders, news) = release::start().unzip();
         if let Some(mut news) = news {
             cx.spawn(async move |this, cx| {

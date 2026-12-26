@@ -265,7 +265,7 @@ pub fn load(
     if let Some(checkout) = around.filter(|dir| dir.join("src/bun.js").is_file()) {
         let script = |path: &Path| {
             path.extension()
-                .is_some_and(|kind| kind == "js" || kind == "json")
+                .is_some_and(|kind| kind == "js" || kind == "ts" || kind == "json")
         };
         for folder in ["src", "ui"] {
             walk(&checkout.join(folder), folder, &script, &mut |to, path| {

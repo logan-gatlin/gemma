@@ -87,7 +87,7 @@ const from = (name, file) => `export { default as ${name} } from ${quoted(join(h
 
 const core = {
   shared: await factory(from("clock", "clock.js") + from("telling", "telling.js")),
-  engine: await factory([...names, "nodes", "lists", "pictures", "ui"].map(name => from(name, name + ".js")).join("") + `export * as core from "@gemma/core";`, { core: true }),
+  engine: await factory([...names, "nodes", "lists", "pictures"].map(name => from(name, name + ".js")).join("") + from("ui", "ui.ts") + `export * as core from "@gemma/core";`, { core: true }),
 };
 const nodes = await factory(["pass", "resize", "develop"].map(name => `import * as ${name} from ${quoted(join(libraries, "graphics", name + ".js"))};\n`).join("") +
   files.map((file, i) => `import kind${i} from ${quoted(file)};\n`).join("") +

@@ -113,13 +113,15 @@ impl Editor {
     }
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.fold(None, cx);
+        self.fold(None);
         if let Some(popup) = self.popup.take() {
             self.popup = popup.under.map(|under| *under);
-            if let Face::Choices(choices) = popup.face
-                && let Whose::Text(writing) = choices.whose
-            {
-                return self.return_to(&writing, window, cx);
+            if let Face::Choices(choices) = popup.face {
+                match choices.whose {
+                    Whose::Text(writing) => return self.return_to(&writing, window, cx),
+                    Whose::Canvas => self.laid = None,
+                    _ => {}
+                }
             }
         }
         if self.channels().is_some() {
@@ -138,6 +140,12 @@ impl Editor {
             self.focus.focus(window, cx);
         }
         cx.notify();
+    }
+
+    pub(in crate::editor) fn shut_choices(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if self.shows_choices() {
+            self.shut_popup(window, cx);
+        }
     }
 
     pub(super) fn popup_key(
@@ -199,7 +207,7 @@ impl Editor {
             Some(Face::Choices(_)) => {
                 let key = gpui::Keystroke::parse(key).expect("a key");
                 if !self.choices_key(&key, window, cx) {
-                    self.move_mark(way, cx);
+                    self.move_mark(way);
                 }
             }
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),

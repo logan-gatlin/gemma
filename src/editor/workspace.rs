@@ -11,7 +11,6 @@ use super::{
     projects::home,
     sources::{Code, Paths},
     surface::Press,
-    view::clear_area,
 };
 use gemma::{Endpoint, Graph, Node, NodeGroup, Values, project, words::misread};
 use gemma_shared::Real as _;
@@ -131,13 +130,6 @@ pub(super) struct Viewport {
     framed: Option<Camera>,
 }
 
-fn framing(cards: &[Bounds<Pixels>], view: Size<Pixels>) -> Option<Camera> {
-    let all = cards.iter().copied().reduce(|a, b| a.union(&b))?;
-    let mut camera = Camera::framing(all, clear_area(view), 1.);
-    camera.keep_visible(cards, view);
-    Some(camera)
-}
-
 impl Viewport {
     pub(super) fn of(size: Size<Pixels>) -> Self {
         Self {
@@ -210,7 +202,10 @@ impl Viewport {
             None => {
                 let goal = self.goal.take();
                 let goal = goal.and_then(|goal| Some((goal.zoom, goal.center?)));
-                self.framed = goal.is_none().then(|| framing(cards, view)).flatten();
+                self.framed = goal
+                    .is_none()
+                    .then(|| Camera::over(cards, view, 1.))
+                    .flatten();
                 *camera = self.framed.unwrap_or_else(|| {
                     let (zoom, [x, y]) = goal.unwrap_or((1., [0., 0.]));
                     let mut camera = Camera {
@@ -231,7 +226,7 @@ impl Viewport {
         cards: impl FnOnce() -> Vec<Bounds<Pixels>>,
     ) -> bool {
         let framed = self.framed.take().is_some_and(|framed| framed == *camera);
-        let next = (self.size.filter(|_| framed)).and_then(|view| framing(&cards(), view));
+        let next = (self.size.filter(|_| framed)).and_then(|view| Camera::over(&cards(), view, 1.));
         next.is_some_and(|next| std::mem::replace(camera, next) != next)
     }
 }
@@ -1477,7 +1472,10 @@ mod tests {
         assert_eq!(layout.positions["solo"], [0., 0.]);
         let center = pos(133., 92.);
         viewport.update(&mut camera, view, &[Bounds::new(center, Size::default())]);
-        assert_eq!(camera.project(center), clear_area(view).center());
+        assert_eq!(
+            camera.project(center),
+            crate::editor::view::clear_area(view).center()
+        );
     }
 
     #[test]

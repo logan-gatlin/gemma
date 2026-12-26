@@ -439,6 +439,7 @@ export default (given) => {
         exposed.clear();
         graph.compiled = undefined;
         pictures.patient("tick");
+        pictures.renew();
         film.patient(false);
         devices.exporting = false;
         return;

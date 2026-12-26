@@ -248,7 +248,7 @@ impl Edit {
             Self::Delete(_) => "delete",
             Self::Connect(..) => "connect",
             Self::Disconnect(_) => "disconnect",
-            Self::Close(_) => "close port",
+            Self::Close(_) => "plug port",
             Self::OpenInput(_) => "add input",
             Self::RemoveInput(_) => "remove input",
             Self::Group(..) => "group",
@@ -4345,7 +4345,7 @@ mod tests {
         let (_folder, paths) = Paths::bare();
         let root = paths.root.clone();
         copy_program(&root);
-        let badge = root.join("ui/badge.js");
+        let badge = root.join("ui/badge.ts");
         let original = r#"numberProfiles.badge = { ...numberProfiles.default,
             format: n => ({ text: "first " + n }) };"#;
         fs::write(&badge, original).unwrap();
@@ -4676,7 +4676,7 @@ mod tests {
             ("src/fresh.js", "globalThis.fresh = 1"),
             ("src/bun.js", &*wired),
             (
-                "ui/fresh.js",
+                "ui/fresh.ts",
                 "numberProfiles.fresh = { ...numberProfiles.default, format: () => ({ text: String(fresh) }) };",
             ),
             (

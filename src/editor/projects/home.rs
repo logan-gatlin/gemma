@@ -51,6 +51,19 @@ pub fn share() {
     });
 }
 
+pub fn unshare(gemma: &Path) {
+    let link = folder().map(|folder| folder.with_file_name(SHARED));
+    let _ = link.map(|link| unlink_at(&link, gemma));
+}
+
+fn unlink_at(link: &Path, gemma: &Path) -> io::Result<()> {
+    if fs::read_link(link)?.starts_with(gemma.real()?) {
+        system::unshare(link)?;
+        link.parent().map_or(Ok(()), fs::remove_dir)?;
+    }
+    Ok(())
+}
+
 fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
     let gemmas = |old: &Path| {
         old.ends_with("libraries") && (!old.exists() || old.join("core/package.json").is_file())
@@ -578,9 +591,11 @@ pub(in crate::editor) mod tests {
             Some(new.clone())
         );
 
-        system::unshare(&link).unwrap();
-        system::share(&other, &link).unwrap();
+        unlink_at(&link, &top.join("new")).unwrap();
+        assert!(!link.parent().unwrap().exists());
+        link_at(&link, &other).unwrap();
         link_at(&link, &new).unwrap();
+        unlink_at(&link, &top.join("new")).unwrap();
         assert_eq!(leads(), Some(other));
         system::unshare(&link).unwrap();
         fs::create_dir(&link).unwrap();

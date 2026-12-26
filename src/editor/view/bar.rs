@@ -1,10 +1,14 @@
 use super::{
-    super::{Tabs, tabs::Tab},
+    super::{
+        Tabs,
+        tabs::{Naming, Tab},
+    },
     art::{Art, picture},
     frame::window_bar,
     palette::{CREAM, CREASE, FADED, INK, ORANGE, SKY, WORD},
     *,
 };
+use gpui_component::input::Input;
 
 const TAB: f32 = 190.;
 const HOME: f32 = BAR + 8.;
@@ -19,6 +23,7 @@ pub(super) enum Lies {
     Under,
     Front,
     Takes,
+    Named,
 }
 
 pub(super) fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::Stateful<gpui::Div>> {
@@ -26,6 +31,7 @@ pub(super) fn piece(id: impl Into<gpui::ElementId>, lies: Lies) -> Part<gpui::St
         Lies::Under => (None, FADED),
         Lies::Front => (Some(INK), CREAM),
         Lies::Takes => (Some(SKY), INK),
+        Lies::Named => (Some(CREASE), INK),
     };
     row()
         .id(id)
@@ -102,13 +108,14 @@ impl Tabs {
         let id = *id;
         let room = self.room.get();
         let narrow = self.narrow();
+        let naming = self.naming.as_ref().filter(|naming| naming.id == id);
         let lies = match front {
             true => Lies::Front,
             false if self.takes(id) => Lies::Takes,
             false => Lies::Under,
         };
         let (face, ink) = match lies {
-            Lies::Under => (CREASE, INK),
+            Lies::Under | Lies::Named => (CREASE, INK),
             Lies::Front => (INK, CREAM),
             Lies::Takes => (SKY, INK),
         };
@@ -157,6 +164,9 @@ impl Tabs {
             let mark = row().absolute().left(px(INSET)).top_0().bottom_0();
             mark.child(dot(ORANGE).size(px(7.)))
         });
+        if let Some(naming) = naming {
+            return self.named(naming, room * shift.at(now));
+        }
         tab(("piece", id), short, width.at(now), narrow, lies, close)
             .children(calls)
             .children(hint)
@@ -176,6 +186,36 @@ impl Tabs {
                 MouseButton::Middle,
                 cx.listener(move |this, _, window, cx| this.close_tab(id, window, cx)),
             )
+            .on_mouse_down(
+                MouseButton::Right,
+                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
+                    cx.stop_propagation();
+                    this.ask_tab(id, e.position, window, cx);
+                }),
+            )
+    }
+
+    fn named(&self, naming: &Naming, left: Pixels) -> Part<gpui::Stateful<gpui::Div>> {
+        let line = Input::new(&naming.field).appearance(false);
+        let line = line.pl_0().pr_0().text_size(px(WORD)).text_color(rgb(INK));
+        let field = piece(("name", naming.id), Lies::Named)
+            .px(px(LOOSE))
+            .font_family(fonts::TITLE)
+            .font_weight(FontWeight::BOLD)
+            .child(div().flex_1().min_w_0().child(line))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation());
+        let trouble = naming.trouble.clone().map(|text| {
+            let place = div().absolute().left(px(INSET / 2.)).top(px(BAR + 6.));
+            place.child(tip().whitespace_nowrap().child(text))
+        });
+        cell()
+            .flex_none()
+            .w(px(TAB))
+            .child(field)
+            .children(trouble)
+            .id((NAME, naming.id))
+            .left(left)
     }
 
     fn panel_key(&self, cx: &mut Context<Self>) -> Option<Div> {

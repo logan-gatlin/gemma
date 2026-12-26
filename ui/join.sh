@@ -2,4 +2,4 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 mkdir -p ../target
-cat $(grep -o '[a-z]*\.js' order.json) > ../target/ui.js
+cat $(grep -o '[a-z]*\.ts' order.json) > ../target/ui.ts

@@ -26,7 +26,6 @@ use std::path::{Path, PathBuf};
 pub(in crate::editor) use takes::CEL;
 use wall::SEARCH;
 
-pub(super) const TOP: f32 = ADD_TOP + ADD_SIZE + 7.;
 const SAID: Duration = Duration::from_secs(2);
 const APART: f32 = 8.;
 const PATIENCE: Duration = Duration::from_millis(300);
@@ -435,19 +434,6 @@ impl FileBar {
             let place = gpui::anchored().position(point(self.hangs, px(BAR + APART)));
             layer.child(place.snap_to_window_with_margin(px(APART)).child(slip))
         })
-    }
-
-    pub(super) fn about(&self) -> (String, String) {
-        let path = &self.status.path;
-        let mut above = path.ancestors().skip(1);
-        if path.ends_with("workspace.json") {
-            above.next();
-        }
-        let folder = above.next().unwrap_or(path);
-        (
-            names::known(path),
-            names::full(folder, user_folder().as_deref()),
-        )
     }
 
     fn question(&self, question: &Question, at: Way, cx: &Context<Self>) -> Div {

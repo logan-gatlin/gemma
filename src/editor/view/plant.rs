@@ -1,8 +1,8 @@
 use super::{
-    art::Art,
-    flower::{Bloom, Form, HUB, Nine, Pose, Stem, apart, toward, way_of},
+    flower::{Bloom, Form, HUB, Pose, Stem, apart, toward, way_of},
     menu::{Choices, Page},
-    palette::{HEART, share},
+    nine::{Heart, Nine},
+    palette::HEART,
     *,
 };
 use std::f32::consts::PI;
@@ -18,9 +18,10 @@ pub(super) struct Level {
     pub page: Page,
     pub turn: usize,
     pub seat: usize,
-    pub heart: Option<(Art, u32)>,
+    pub heart: Option<Heart>,
     pub home: Pos,
     pub bloom: Bloom,
+    pub seen: Nine,
 }
 
 impl Level {
@@ -32,7 +33,14 @@ impl Level {
             heart: None,
             home: at,
             bloom: Bloom::new(at, now),
+            seen: Default::default(),
         }
+    }
+
+    pub fn fit(&mut self, nine: &Nine, mark: Option<usize>) {
+        self.bloom.fit(nine, mark);
+        let bloom = &self.bloom;
+        self.seen.renew(nine, |seat| bloom.left(seat));
     }
 }
 
@@ -40,9 +48,8 @@ fn between(from: Pos, to: Pos) -> f32 {
     (to - from).magnitude() as f32
 }
 
-fn perches(nine: &Nine, center: Pos, ways: &[f32], room: Bounds<Pixels>) -> Vec<Pos> {
-    let form = Form::of(nine);
-    let half = share(form.seats.len()) + 0.01;
+fn perches(form: &Form, center: Pos, ways: &[f32], room: Bounds<Pixels>) -> Vec<Pos> {
+    let half = form.share() + 0.01;
     let spread = |way: f32| {
         let mut seats = form.seats.iter();
         match seats.any(|seat| apart(form.way(*seat), way) < half) {
@@ -87,7 +94,7 @@ impl Choices {
         self.since = Instant::now();
     }
 
-    pub fn lead(&mut self, seat: usize, heart: (Art, u32), (page, turn): (Page, usize), at: Pos) {
+    pub fn lead(&mut self, seat: usize, heart: Heart, (page, turn): (Page, usize), at: Pos) {
         let now = Instant::now();
         let level = self.stem.len() + 1;
         let same = |(at, gone): &(usize, Level)| {
@@ -104,6 +111,7 @@ impl Choices {
             heart: Some(heart),
             home: at,
             bloom,
+            seen: Default::default(),
         };
         self.now.home = self.center;
         self.stem.push(std::mem::replace(&mut self.now, next));
@@ -130,7 +138,7 @@ impl Choices {
         self.stem.iter().position(near)
     }
 
-    pub fn grow(&mut self, nine: &Nine, room: Bounds<Pixels>, lit: Option<usize>) -> bool {
+    pub fn grow(&mut self, room: Bounds<Pixels>, lit: Option<usize>) -> bool {
         let now = Instant::now();
         let over = self.level_at(self.pointer).filter(|_| self.moved);
         let seats = self.seats();
@@ -138,7 +146,7 @@ impl Choices {
         let ways: Vec<_> = ways
             .map(|(level, seat)| level.bloom.form.way(*seat))
             .collect();
-        let perches = perches(nine, self.center, &ways, room);
+        let perches = perches(&self.now.bloom.form, self.center, &ways, room);
         let mut moving =
             self.now
                 .bloom
@@ -206,7 +214,7 @@ mod tests {
     fn earlier_flowers_stay_clear_of_the_new_one_and_in_the_window() {
         let nine = |count| {
             let choices = (0..count).map(|_| Choice::new(Item::More, ""));
-            nine::arrange(choices.collect(), 0, None)
+            Form::of(&nine::arrange(choices.collect(), 0, Heart::default()), None)
         };
         let room = Bounds::from_corners(pos(40., 80.), pos(1140., 660.));
         let full = nine(8);
@@ -217,7 +225,7 @@ mod tests {
                 assert!(between(places[0], places[1]) > NEAR);
                 for place in places {
                     assert!(room.contains(&place));
-                    assert!(between(center, place) > Cut::of(8).tip + BUD);
+                    assert!(between(center, place) > Cut::of(8.).tip + BUD);
                 }
             }
         }

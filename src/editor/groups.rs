@@ -84,6 +84,17 @@ impl Camera {
         }
     }
 
+    pub(super) fn over(
+        cards: &[Bounds<Pixels>],
+        view: gpui::Size<Pixels>,
+        most: f32,
+    ) -> Option<Self> {
+        let all = cards.iter().copied().reduce(|a, b| a.union(&b))?;
+        let mut camera = Self::framing(all, view::clear_area(view), most);
+        camera.keep_visible(cards, view);
+        Some(camera)
+    }
+
     pub(super) fn least_zoom(cards: &[Bounds<Pixels>], view: gpui::Size<Pixels>) -> f32 {
         let all = cards.iter().copied().reduce(|a, b| a.union(&b));
         all.map_or(LEAST_ZOOM, |all| {
@@ -705,14 +716,31 @@ impl Editor {
             .filter(|id| !selection || self.selected.contains(*id))
             .filter_map(|id| self.card_extent(id))
             .collect();
-        let Some(all) = cards.iter().copied().reduce(|a, b| a.union(&b)) else {
+        let most = self.camera.scale().max(1.);
+        let Some(whole) = Camera::over(&cards, view, most) else {
             return;
         };
         self.settle_view();
-        let most = self.camera.scale().max(1.);
-        self.camera = Camera::framing(all, view::clear_area(view), most);
-        self.camera.keep_visible(&cards, view);
+        self.camera = whole;
         self.update_hover();
+    }
+
+    pub(super) fn look_over(&mut self, at: Pos, view: gpui::Size<Pixels>) {
+        let cards = self.canvas_cards().filter_map(|id| self.card_extent(id));
+        let cards: Vec<_> = cards.collect();
+        let Some(whole) = Camera::over(&cards, view, 1.) else {
+            return;
+        };
+        let now = self.destination();
+        let near = (now.pan - whole.pan).magnitude() < 2.;
+        let same = near && (now.log_zoom - whole.log_zoom).abs() < 0.01;
+        self.move_view(match same && whole.scale() < 0.99 {
+            true => Camera {
+                pan: at - now.unproject(at),
+                log_zoom: 0.,
+            },
+            false => whole,
+        });
     }
 
     pub(super) fn look_at(&mut self, ids: &HashSet<String>) {

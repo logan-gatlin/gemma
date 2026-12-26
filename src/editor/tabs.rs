@@ -1,22 +1,25 @@
 use super::{
-    Editor,
+    Editor, Pos,
     disk::same_file,
     finger::{Finger, Touched},
+    middle,
     motion::{self, Slide, TRAVEL},
     projects::{self, home},
     sources::Paths,
     stash::Refusal,
     view::{
-        Command, Exit,
+        AskedTab, Command, Exit,
         frame::{headed, rims},
+        line_input,
         offer::{Offer, Restart},
     },
 };
 use crate::release::{self, Next};
 use gpui::{
-    App, Context, Entity, EntityId, EventEmitter, Global, IntoElement, KeyDownEvent, MouseButton,
-    MouseMoveEvent, Pixels, Render, Task, Window, div, prelude::*, px,
+    App, Context, Entity, EntityId, EventEmitter, Focusable, Global, IntoElement, KeyDownEvent,
+    MouseButton, MouseDownEvent, MouseMoveEvent, Pixels, Render, Task, Window, div, prelude::*, px,
 };
+use gpui_component::input::{InputEvent, InputState};
 use std::{
     cell::Cell,
     collections::HashSet,
@@ -25,7 +28,16 @@ use std::{
     time::{Duration, Instant},
 };
 
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Deed {
+    Rename,
+    SaveAs,
+    Export,
+}
+
 pub(super) enum TabEvent {
+    Does(usize, Deed, Pos),
+    Names,
     Asks(Command),
     Goes(PathBuf),
     Exports(PathBuf),
@@ -79,6 +91,13 @@ pub(super) struct Pull {
     held: bool,
 }
 
+pub(super) struct Naming {
+    pub id: usize,
+    pub field: Entity<InputState>,
+    pub trouble: Option<String>,
+    busy: bool,
+}
+
 pub(super) struct Ghost {
     pub at: usize,
     pub name: String,
@@ -100,6 +119,8 @@ pub struct Tabs {
     pub(super) offer: Entity<Offer>,
     next: Option<Next>,
     finger: Finger,
+    pub(super) naming: Option<Naming>,
+    due: Option<usize>,
 }
 
 const SLACK: Pixels = px(4.);
@@ -196,6 +217,8 @@ impl Tabs {
             offer,
             next: None,
             finger: Finger::default(),
+            naming: None,
+            due: None,
         };
         for path in left.open {
             let shown = left.front.as_ref() == Some(&path);
@@ -234,6 +257,13 @@ impl Tabs {
             editor,
             window,
             |this, editor, event, window, cx| match event {
+                TabEvent::Does(id, deed, at) => this.does(*id, *deed, *at, window, cx),
+                TabEvent::Names => {
+                    let front = this.open.iter().find(|tab| this.shows(tab));
+                    if let Some(id) = front.map(|tab| tab.id) {
+                        this.begin_name(id, window, cx);
+                    }
+                }
                 TabEvent::Asks(command) => this.obey(editor, *command, window, cx),
                 TabEvent::Goes(path) => {
                     if let Some(at) = this.tab_of(path) {
@@ -243,7 +273,8 @@ impl Tabs {
                 TabEvent::Exports(path) => {
                     if let Some(at) = this.tab_of(path) {
                         this.show_at(at, window, cx);
-                        this.front.update(cx, |front, cx| front.export_soon(cx));
+                        this.front
+                            .update(cx, |front, cx| front.export_soon(middle(window), cx));
                     }
                 }
                 TabEvent::Renames(path, name) => this.rename(path, name.clone(), window, cx),
@@ -276,6 +307,7 @@ impl Tabs {
             self.show(&editor, window, cx);
         }
         self.tell(cx);
+        self.pay_due(window, cx);
         if !editor.read(cx).starting()
             && let Some(trouble) = release::arrived()
         {
@@ -678,12 +710,144 @@ impl Tabs {
         cx.notify();
     }
 
+    pub(super) fn ask_tab(
+        &mut self,
+        id: usize,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let front = self.front.clone();
+        if front.read(cx).shows_choices() {
+            return front.update(cx, |front, cx| front.shut_choices(window, cx));
+        }
+        let Some(asked) = self.asked(id, cx) else {
+            return;
+        };
+        self.end_name(window, cx);
+        front.update(cx, |front, cx| front.open_tab_menu(asked, at, window, cx));
+    }
+
+    fn asked(&self, id: usize, cx: &App) -> Option<AskedTab> {
+        let tab = self.open.iter().find(|tab| tab.id == id)?;
+        let editor = tab.editor.as_ref().map(|editor| editor.read(cx));
+        Some(AskedTab {
+            id,
+            path: tab.path.clone(),
+            front: self.shows(tab),
+            ships: editor.is_none_or(|editor| editor.ships(cx)),
+        })
+    }
+
+    fn does(
+        &mut self,
+        id: usize,
+        deed: Deed,
+        at: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        match deed {
+            Deed::Rename => self.begin_name(id, window, cx),
+            Deed::SaveAs => {
+                self.show_tab(id, window, cx);
+                self.due = Some(id);
+                self.pay_due(window, cx);
+            }
+            Deed::Export => {
+                self.show_tab(id, window, cx);
+                self.front.update(cx, |front, cx| front.export_soon(at, cx));
+            }
+        }
+    }
+
+    fn pay_due(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let front = self.front.clone();
+        let due = self.due.take_if(|_| !front.read(cx).starting());
+        if due.is_some_and(|id| self.open.iter().any(|tab| tab.id == id && self.shows(tab))) {
+            front.update(cx, |front, cx| front.command(Command::SaveAs, window, cx));
+        }
+    }
+
+    fn begin_name(&mut self, id: usize, window: &mut Window, cx: &mut Context<Self>) {
+        let mut tabs = self.open.iter();
+        let tab = tabs.find(|tab| tab.id == id && home::own(&tab.path).is_some());
+        let Some(name) = tab.map(|tab| projects::title(&tab.path)) else {
+            return;
+        };
+        let field = cx.new(|cx| line_input(window, cx).default_value(name));
+        field.update(cx, |field, cx| {
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        cx.subscribe_in(&field, window, |this, field, event, window, cx| {
+            let naming = this.naming.as_mut();
+            let Some(naming) = naming.filter(|naming| naming.field == *field) else {
+                return;
+            };
+            match event {
+                InputEvent::Change => naming.trouble = None,
+                InputEvent::PressEnter { .. } | InputEvent::Blur => this.give_name(window, cx),
+                InputEvent::Focus => {}
+            }
+            cx.notify();
+        })
+        .detach();
+        self.naming = Some(Naming {
+            id,
+            field,
+            trouble: None,
+            busy: false,
+        });
+        cx.notify();
+    }
+
+    fn end_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if let Some(naming) = self.naming.take() {
+            if naming.field.focus_handle(cx).is_focused(window) {
+                self.front.update(cx, |front, cx| front.come_back(cx));
+            }
+            cx.notify();
+        }
+    }
+
+    fn give_name(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        let Some(naming) = self.naming.as_mut().filter(|naming| !naming.busy) else {
+            return;
+        };
+        let name = naming.field.read(cx).value().trim().to_owned();
+        let tab = self.open.iter().find(|tab| tab.id == naming.id);
+        let path = tab.map(|tab| tab.path.clone());
+        let path = path.filter(|path| !name.is_empty() && name != projects::title(path));
+        let stays = naming.field.focus_handle(cx).is_focused(window);
+        match path {
+            Some(path) if stays || naming.trouble.is_none() => {
+                naming.busy = true;
+                self.rename(&path, name, window, cx);
+            }
+            _ => self.end_name(window, cx),
+        }
+    }
+
     fn renamed(
         &mut self,
         result: Result<PathBuf, Refusal>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        if self.naming.as_ref().is_some_and(|naming| naming.busy) {
+            match &result {
+                Ok(_) => self.end_name(window, cx),
+                Err(refusal) => {
+                    let naming = self.naming.as_mut().expect("a name");
+                    naming.trouble = Some(refusal.clone().text());
+                    naming.busy = false;
+                    let field = naming.field.clone();
+                    field.update(cx, |field, cx| field.focus(window, cx));
+                }
+            }
+            cx.notify();
+        }
         if let Some(home) = &self.home {
             home.update(cx, |home, cx| home.project_named(result, window, cx));
         }
@@ -745,6 +909,11 @@ impl Tabs {
     }
 
     fn key(&mut self, e: &KeyDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        if e.keystroke.key == "escape" && self.naming.is_some() {
+            cx.stop_propagation();
+            window.prevent_default();
+            return self.end_name(window, cx);
+        }
         let Some(way) = Way::pressed(e, cx) else {
             return;
         };
@@ -778,6 +947,13 @@ impl Render for Tabs {
             .relative()
             .size_full()
             .capture_key_down(cx.listener(Self::key))
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                if e.button == MouseButton::Right && this.front.read(cx).shows_choices() {
+                    cx.stop_propagation();
+                    let front = this.front.clone();
+                    front.update(cx, |front, cx| front.shut_choices(window, cx));
+                }
+            }))
             .child(Self::fingers(cx))
             .child(self.front.clone())
             .map(|s| match self.bar(window, cx) {

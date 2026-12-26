@@ -465,7 +465,7 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
             fs::write(folder.join(place).join(format!("{name}.js")), text)?;
         }
     }
-    fs::write(folder.join("src/ui.js"), toolkit())?;
+    fs::write(folder.join("src/ui.ts"), toolkit())?;
     let mut packer = bun_command()
         .arg(folder.join("page/pack.js"))
         .stdin(Stdio::piped())

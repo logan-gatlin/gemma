@@ -1,7 +1,7 @@
 export default (api) => {
   "use strict";
   const {
-    core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, Retold, graph, enter,
+    core: { isList, plural, ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
     leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, fail, trace,
     reason, plain, mapRecord, Print, snapshot, parted, sentence, printLabels, ruleFor, resolveInputs, tabled, hand, spoiled, localValues, regard, buildPlan,
     pictures, items, Simulation, tidy, sameValue, bulk, definitions, bundler, faultOf, background, wireValue, works, seen, TRACE_SECONDS, excuse, keepLook, mold,
@@ -18,7 +18,7 @@ export default (api) => {
   const locate = stack => toolkit?.locate(stack) ?? stack;
 
   function installUi(source, editor) {
-    const next = compileUi(source);
+    const next = assembled(source);
     if (!next.ui || !next.gp || typeof next.lower !== "function" || typeof next.compose !== "function")
       fail("ui", "invalid toolkit");
     toolkit = next;
@@ -31,41 +31,24 @@ export default (api) => {
 
   const portCap = () => toolkit.portCap();
 
-  function sectionsOf(source) {
+  function placesIn(source) {
     const lines = source.split("\n"), files = [], marker = "// @gemma-ui ";
     lines.forEach((line, i) => {
       if (line.startsWith(marker)) files.push({ name: line.slice(marker.length), start: i + 1 });
     });
-    const locate = stack => stack.replace(/ui\.js(?:, <anonymous>)?:(\d+):/g, (match, n) => {
+    return stack => stack.replace(/(?:gemma:)?ui\.[jt]s(?:\?gemma=\d+)?:(\d+):/g, (match, n) => {
       const line = Number(n) - 2;
       const file = files.findLast(f => f.start < line);
       return file ? "ui/" + file.name + ":" + (line - file.start) + ":" : match;
     });
-    return { lines, files, locate };
   }
 
-  function compileUi(source) {
-    if (source === null) {
-      let sections;
-      const locate = stack => stack.includes("ui.js:") ? (sections ??= sectionsOf(toolkitText())).locate(stack) : stack;
-      return { ...shippedToolkit(() => motionFrame), locate };
-    }
-    const { lines, files, locate } = sectionsOf(source);
+  function assembled(source) {
+    let places;
+    const locate = stack => /ui\.[jt]s[:?]/.test(stack) ? (places ??= placesIn(source?.text ?? toolkitText()))(stack) : stack;
     try {
-      const build = new Function("currentMotion", source + "\n//# sourceURL=ui.js");
-      return { ...build(() => motionFrame), locate };
+      return { ...(source?.build ?? shippedToolkit)(() => motionFrame), locate };
     } catch (error) {
-      if (error instanceof SyntaxError) {
-        for (const [i, file] of files.entries()) {
-          const end = i + 1 < files.length ? files[i + 1].start - 1 : lines.length;
-          try {
-            new Function('"use strict";\n' + lines.slice(file.start, end).join("\n"));
-          } catch (e) {
-            const line = /\(:(\d+)\)/.exec(e.stack)?.[1] - 3;
-            throw new Retold(e.message + (line > 0 ? `\n    at ui/${file.name}:${line}:1` : " in ui/" + file.name));
-          }
-        }
-      }
       if (typeof error?.stack === "string") error.stack = locate(error.stack);
       throw error;
     }
@@ -257,6 +240,8 @@ export default (api) => {
           for (const port in value) if (value[port] !== null) flowing.push(id, port);
         }
       }
+      for (const id of near) for (const { by, error } of pictures.shownIn(id).blames)
+        if (!near.has(by) || !pictures.shownIn(by).list.some(view => view.error)) errors[by] ??= error;
     }
     const steady = layout || sent.flowing?.length === flowing.length && flowing.every((name, i) => name === sent.flowing[i]);
     const held = new Set();

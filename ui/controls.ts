@@ -1,11 +1,11 @@
 const keyPadding = 2, keyBedRadius = corners.control + keyPadding, keyAir = 8, keyGap = 8;
 
-const stretched = (height, paint) => gp.canvas(({ draw }) => paint(draw), { width: 30, height })
+const stretched = (height: number, paint: (draw: Paper) => void) => gp.canvas(({ draw }) => paint(draw), { width: 30, height })
   .width("auto").absolute().left(0).right(0).height(height);
-function choiceFrame(driven) {
+function choiceFrame(driven: boolean) {
   const { linear } = gp, { tint, amber, mint } = instruments, box = () => gp.div().absolute();
   if (driven) return box().inset(0).rounded(corners.control).bg(gp.fade(mint, 0.12)).border(1, gp.fade(mint, 0.45));
-  const ring = (inset, width, color) => box().inset(inset).rounded(keyBedRadius - inset).border(width, color);
+  const ring = (inset: number, width: number, color: string) => box().inset(inset).rounded(keyBedRadius - inset).border(width, color);
   return box().inset(-keyPadding)
     .child(ring(0, 4, tint(amber, -0.68)))
     .child(ring(0.8, 2.4, amber))
@@ -21,18 +21,18 @@ function choiceFrame(driven) {
       }, { width: 15, height: 2.4 }).size(15, 2.4)));
 }
 
-const word = (text, color) => gp.text(text).truncate().fontSize(13).color(color);
-const wordWidth = text => 12 * instruments.measure(text);
-const wordsOf = ({ keys }) => keys.map(({ print }) => wordWidth(print) + keyAir);
-const inRow = group => wordsOf(group).reduce((sum, width) => sum + width, 2 * keyPadding);
-const atLeast = group => Math.max(...wordsOf(group)) + 2 * keyPadding;
-const abreast = (groups, need) => groups.length * Math.max(...groups.map(need)) + (groups.length - 1) * spacing.normal;
-function besides({ label, groups, width }, room) {
+const word = (text: string, color: string) => gp.text(text).truncate().fontSize(13).color(color);
+const wordWidth = (text: string) => 12 * instruments.measure(text);
+const wordsOf = ({ keys }: Group) => keys.map(({ print }) => wordWidth(print) + keyAir);
+const inRow = (group: Group) => wordsOf(group).reduce((sum, width) => sum + width, 2 * keyPadding);
+const atLeast = (group: Group) => Math.max(...wordsOf(group)) + 2 * keyPadding;
+const abreast = (groups: readonly Group[], need: (group: Group) => number) => groups.length * Math.max(...groups.map(need)) + (groups.length - 1) * spacing.normal;
+function besides({ label, groups, width }: Select, room: number) {
   const inset = label ? Math.ceil(wordWidth(label)) + keyGap : 0;
   return inset && inset + abreast(groups, inRow) <= (width ?? room) ? inset : 0;
 }
 
-function seated(groups, left, top, width, high) {
+function seated(groups: readonly Group[], left: number, top: number, width: number, high?: number) {
   const bed = (width - (groups.length - 1) * spacing.normal) / groups.length, room = bed - 2 * keyPadding;
   const single = abreast(groups, inRow) <= width, most = Math.max(...groups.map(({ keys }) => keys.length));
   const least = Math.ceil(most / Math.max(1, Math.floor(room / Math.max(...groups.flatMap(wordsOf)))));
@@ -41,7 +41,7 @@ function seated(groups, left, top, width, high) {
     const words = wordsOf(group), columns = single ? words.length : Math.ceil(most / rows), cell = room / columns;
     const spare = single && cell - Math.max(...words) < 6 && cell - words.reduce((sum, word) => sum + word, 0) / columns;
     const start = left + g * (bed + spacing.normal);
-    let next;
+    let next = 0;
     const seats = group.keys.map((key, i) => {
       const x = i % columns ? next : start + keyPadding, w = spare === false ? cell : words[i] + spare;
       next = x + w;
@@ -52,15 +52,15 @@ function seated(groups, left, top, width, high) {
   return { bed, beds, pitch, height: rows * pitch + 2 * keyPadding };
 }
 
-function keyboard(w, value, driven) {
-  const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width, inset = 0 } = w;
+function keyboard(w: Select, value: unknown, driven: boolean) {
+  const { ink, legend, amber, mint, low, dim } = instruments, { linear } = gp, { binding, label, width = fieldSize.width, inset = 0 } = w;
   const groups = w.groups.length > 1 || inset ? w.groups : [{ ...w.groups[0], label }], top = groups.some(({ label }) => label) ? 21 : 0;
-  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch), height = top + tall, share = n => 100 * n / width + "%";
-  const put = (element, x, y, w, h) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
+  const { bed, beds, pitch, height: tall } = seated(groups, inset, top, width - inset, w.pitch), height = top + tall, share = (n: number): Length => `${100 * n / width}%`;
+  const put = (element: Element, x: number, y: number, w: number, h: number) => element.absolute().left(share(x)).top(y).width(share(w)).height(h);
   const board = gp.div().sizeFull().relative().child(gp.canvas(({ draw }) => {
     let rules = "";
     for (const { x, seats } of beds) {
-      const plate = [x + keyPadding, top + keyPadding, bed - 2 * keyPadding], radius = corners.control;
+      const plate: Vector3 = [x + keyPadding, top + keyPadding, bed - 2 * keyPadding], radius = corners.control;
       draw.rect(x, top, bed, tall, { radius: keyBedRadius, fill: "#202628" });
       draw.rect(...plate, tall - 2 * keyPadding, { radius, fill: driven ? linear("#101a1e", "#243537") : "#f7f3e4" });
       if (!driven) draw.rect(...plate, 8, { radius, fill: linear("#0b101380", "#0b101300") });
@@ -71,7 +71,7 @@ function keyboard(w, value, driven) {
     }
     if (rules) draw.path(rules, { stroke: driven ? dim : "#8c8977a0" });
   }, { width, height }).absolute().inset(0));
-  if (inset) board.child(put(gp.row().child(word(label, legend)), 0, 0, inset - keyGap / 2, height));
+  if (inset) board.child(put(gp.row().child(word(label ?? "", legend)), 0, 0, inset - keyGap / 2, height));
   for (const { label, x } of beds) if (label) board.child(put(gp.row().justifyCenter().child(word(label, legend)), x, 0, bed, 16));
   const seats = beds.flatMap(({ seats }) => seats), chosen = seats.find(({ option }) => option === value);
   for (const seat of seats) {
@@ -81,76 +81,82 @@ function keyboard(w, value, driven) {
     board.child(key);
   }
   const bare = { ...ui.fill({ width, height }, driven ? board.locked() : board), ...(w.unused && { unused: true }) };
-  const framed = (x, y, w) => {
+  const framed = ([x, y, w]: Numbers): Surface => {
     const frame = put(gp.div().child(choiceFrame(driven)), x, y, w, pitch).build(width, height);
-    return { ...bare, root: { ...bare.root, children: [...bare.root.children, frame] } };
+    return { ...bare, root: { ...bare.root, children: [...bare.root.children ?? [], frame] } };
   };
-  return { seats, bare, framed, resting: new Map() };
+  return { seats, bare, framed, resting: new Map<Choice, Surface>() };
 }
 
-const keyboards = new Map();
-function select(w, value, driven) {
+const keyboards = new Map<string, ReturnType<typeof keyboard>>();
+function select(w: Select, value: unknown, driven: boolean): Surface {
   const print = JSON.stringify([w, driven && [value]]);
-  if (!keyboards.has(print)) {
-    if (keyboards.size === 512) keyboards.clear();
-    keyboards.set(print, keyboard(w, value, driven));
-  }
-  const { seats, bare, framed, resting } = keyboards.get(print), chosen = seats.find(({ option }) => option === value);
+  const made = keyboards.get(print) ?? keyboard(w, value, driven);
+  if (keyboards.size === 512 && !keyboards.has(print)) keyboards.clear();
+  keyboards.set(print, made);
+  const { seats, bare, framed, resting } = made, chosen = seats.find(({ option }) => option === value);
   if (!chosen) return bare;
-  const sides = ["x", "y", "w"], at = sides.map(side => instruments.travel(`choice:${w.binding}.${side}`, chosen[side]));
-  if (sides.some((side, i) => at[i] !== chosen[side])) return framed(...at);
-  if (!resting.has(chosen)) resting.set(chosen, framed(...at));
-  return resting.get(chosen);
+  const sides = ["x", "y", "w"] as const, at = sides.map(side => instruments.travel(`choice:${w.binding}.${side}`, chosen[side]));
+  if (sides.some((side, i) => at[i] !== chosen[side])) return framed(at);
+  const still = resting.get(chosen) ?? framed(at);
+  resting.set(chosen, still);
+  return still;
 }
 
-const typedAs = (profile, { edit, unit }) => ({ text: edit, ...profile === "duration" && unit && { unit } });
-function openEdit({ rules, ...edit }, config) {
+const typedAs = (profile: string | undefined, { edit, unit }: Printed) => ({ text: edit, ...profile === "duration" && unit && { unit } });
+function openEdit({ rules = {}, ...edit }: Edited, config: Table<unknown>): Edited {
   const value = rules.from ?? valueAt(config[edit.binding], edit.path), numeric = Object.keys(rules).length > 0 || Number.isFinite(value) && !edit.action;
   if (edit.text !== undefined) return numeric ? { ...edit, rules } : edit;
   if (rules.words) return { ...edit, rules, text: value ?? "" };
   if (value != null && typeof value !== (numeric ? "number" : "string")) throw TypeError("Expected a number or a text to edit");
   if (!numeric) return { ...edit, text: value ?? "" };
-  const print = formatNumber(rules.profile, value, rules);
+  const print = formatNumber(rules.profile, value as number | null, rules);
   return { ...edit, rules, ...typedAs(rules.profile, print) };
 }
 
-function editedNumber({ config, start, binding, path, rules, text, at, pixels, room, fine }) {
+interface Changed {
+  readonly config: Table<unknown>; readonly start: Table<unknown>; readonly binding: string; readonly path: string; readonly rules: Measure; readonly gesture: Hand["gesture"];
+  readonly text: string; readonly at?: number; readonly pixels?: number; readonly room?: number; readonly fine?: number; readonly first?: unknown;
+}
+function editedNumber({ config, start, binding, path, rules, text, at, pixels = NaN, room, fine = 1 }: Omit<Changed, "text"> & { readonly text?: string }) {
   const { from, min = -Infinity, max = Infinity, unit } = rules, name = rules.profile ?? "default", integer = name === "integer";
-  const profile = numberProfiles[name], options = { ...rules, integer }, within = value => Math.min(max, Math.max(min, value)), held = config => {
+  const profile = numberProfiles[name], options = { ...rules, integer }, within = (value: number) => Math.min(max, Math.max(min, value)), held = (config: Table<unknown>) => {
     const value = from ?? valueAt(config[binding], path) ?? 0;
-    return rules.words ? profile?.parse(String(value).replace(",", ".")) : value;
+    return rules.words ? profile?.parse(String(value).replace(",", ".")) : value as number;
   };
   if (!profile || !Number.isFinite(held(config))) throw TypeError("Invalid number binding");
   const typed = text?.trim(), begun = held(start), near = within(begun);
   if (pixels === 0 || (begun - near) * pixels > 0) return begun;
   let value = typed !== undefined ? profile.parse(unit && typed.endsWith(unit) ? typed.slice(0, -unit.length) : typed, held(config))
     : at !== undefined ? placed(at, options, fine)
-    : room !== undefined ? drawn(near, pixels, { ...options, room, fine }, profile.least) : scrubbed(near, pixels, rules.step);
+    : room !== undefined ? drawn(near, pixels, { ...options, room, fine }, profile.least) : scrubbed(near, pixels, rules.step ?? NaN);
   if (!Number.isFinite(value)) throw profile.hint ?? "Enter a number, for example 12.5.";
   if (integer) value = Math.min(Number.MAX_SAFE_INTEGER, Math.max(Number.MIN_SAFE_INTEGER, Math.round(value)));
   return within(value);
 }
-function editedWords(event) {
+function editedWords(event: Changed) {
   if (event.gesture !== "drag") return event.text;
-  const text = String(editedNumber(event)), begun = valueAt(event.start[event.binding], event.path);
+  const text = String(editedNumber(event)), begun = valueAt(event.start[event.binding], event.path) as string;
   return !event.pixels ? begun : begun.includes(",") ? text.replace(".", ",") : text;
 }
-function editSetting(event) {
+function editSetting(event: Changed) {
   const { config, binding, path, rules, text, first } = event, held = valueAt(config[binding], path);
   const clears = first !== undefined && valueAt(first, path) == null;
-  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held, clears)) };
+  return { [binding]: replaceAt(config[binding], path, rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held as Color | null, clears)) };
 }
-function stepSetting({ config, data: { binding, values, by, from } }) {
-  const at = values.includes(config[binding]) ? config[binding] : from, next = by > 0 ? values.find(n => n > at) : values.findLast(n => n < at);
+interface Step { readonly binding: string; readonly values: Numbers; readonly by: number; readonly from: number }
+function stepSetting({ config, data: { binding, values, by, from } }: { readonly config: Table<unknown>; readonly data: Step }) {
+  const held = config[binding] as number, at = values.includes(held) ? held : from, next = by > 0 ? values.find(n => n > at) : values.findLast(n => n < at);
   return next === undefined ? {} : { [binding]: next };
 }
 const settingActions = { "$gemma.color": colors.turn, "$gemma.step": stepSetting };
 
-const tied = (face, { binding, label }) => ({ ...face, binding, ...(label && { label }) });
-function lower(w, env, at) {
+interface Env { readonly config: Table<unknown>; readonly driven: Table<unknown>; readonly read: (source: Source) => unknown; readonly shape: (source: Source) => Kind | undefined }
+const tied = (face: Surface, { binding, label }: Seat): Surface => ({ ...face, binding, ...(label && { label }) });
+function lower(w: Widget, env: Env, at: string): Widget {
   if (w.type === "ports") return { ...w, widget: lower(w.widget, env, at) };
-  if (w.children) return { ...w, children: w.children.map((child, i) => lower(child, env, at + "/" + i)) };
-  const key = w.binding;
+  if (isStack(w)) return { ...w, children: w.children.map((child, i) => lower(child, env, at + "/" + i)) };
+  const key = w.binding ?? "";
   const bound = () =>
     Object.hasOwn(env.driven, key)
       ? env.driven[key]
@@ -163,9 +169,9 @@ function lower(w, env, at) {
       const held = live ? bound() : env.config[key], part = Number.isFinite(held) ? held : valueAt(held, path);
       const cut = path.lastIndexOf("/"), list = rules.from === undefined && cut >= 0 && valueAt(held, path.slice(0, cut));
       const value = rules.from ?? (typeof part === "boolean" ? Number(part) : part), field = live || value === undefined ? null : given({ binding: key, path, rules, action });
-      const unused = w.unused || Array.isArray(list) && path.slice(cut + 1) >= list.length;
+      const unused = w.unused || Array.isArray(list) && Number(path.slice(cut + 1)) >= list.length;
       const peers = Array.isArray(list) && list.length < 5 && list.every(Number.isFinite) ? list : [];
-      return tied(pane(value, field, { ...w, key: at, unused, peers, format: rules.profile, unit: rules.unit }), w);
+      return tied(pane(value, field, { ...w, key: at, unused, peers, format: rules.profile, unit: rules.unit, sign: w.sign as readonly Command[] | undefined }), w);
     }
     case "textLine": {
       const live = Object.hasOwn(env.driven, key);

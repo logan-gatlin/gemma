@@ -1,13 +1,15 @@
 use super::{
     art::Sheet,
     menu::Choice,
-    palette::{CREAM, Cut, DROP, HEART, INK, LOW, RIM, SHADE, ink, quiet, share},
+    nine::{Emblem, Heart, Nine},
+    palette::{self, CREAM, Cut, DROP, HEART, INK, LOW, RIM, ink, share},
     *,
 };
 use crate::editor::motion::{self, Spring};
 use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 pub(super) const HUB: usize = 4;
+pub(super) const TOP: usize = 1;
 
 const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
@@ -20,8 +22,6 @@ const MOVES: (f32, f32) = (420., 37.);
 const SHUTS: (f32, f32) = (700., 53.);
 const OPENS: (f32, f32) = (520., 32.);
 const LIGHTS: (f32, f32) = (620., 33.);
-
-pub(super) type Nine = [Option<Choice>; 9];
 
 fn place(seat: usize) -> f32 {
     let place = AROUND.iter().position(|at| *at == seat);
@@ -48,20 +48,26 @@ pub(super) fn toward(way: f32, far: f32) -> Pos {
     pos(cos * far, sin * far)
 }
 
+fn turn(from: f32, to: f32) -> f32 {
+    (to - from + PI).rem_euclid(TAU) - PI
+}
+
 pub(super) fn apart(a: f32, b: f32) -> f32 {
-    ((a - b + PI).rem_euclid(TAU) - PI).abs()
+    turn(a, b).abs()
 }
 
 #[derive(Clone, Default)]
 pub(super) struct Form {
     pub seats: Vec<usize>,
+    count: f32,
     ways: [f32; 9],
     words: [Pos; 9],
 }
 
 impl Form {
-    pub fn of(nine: &Nine) -> Self {
-        Self::with(|seat| nine[seat].is_some())
+    pub fn of(nine: &Nine, held: Option<(usize, f32)>) -> Self {
+        let holds = |seat| held.is_some_and(|(at, _)| at == seat);
+        Self::with(|seat| nine[seat].is_some() || holds(seat), held)
     }
 
     pub fn lines(&self) -> usize {
@@ -69,12 +75,17 @@ impl Form {
     }
 
     pub fn full() -> Self {
-        Self::with(|_| true)
+        Self::with(|_| true, None)
     }
 
-    fn with(there: impl Fn(usize) -> bool) -> Self {
-        let seats: Vec<_> = AROUND.into_iter().filter(|seat| there(*seat)).collect();
+    pub fn ring(there: impl Fn(usize) -> bool) -> Vec<usize> {
+        AROUND.into_iter().filter(|seat| there(*seat)).collect()
+    }
+
+    fn with(there: impl Fn(usize) -> bool, held: Option<(usize, f32)>) -> Self {
+        let seats = Self::ring(there);
         let step = TAU / seats.len().max(1) as f32;
+        let top = seats.iter().position(|seat| *seat == TOP);
         let off = |start: f32| -> f32 {
             let ways = seats.iter().enumerate();
             let off = ways.map(|(n, seat)| {
@@ -83,14 +94,18 @@ impl Form {
             });
             off.sum()
         };
-        let even = seats.len().is_multiple_of(2);
-        let starts = (0..4 * seats.len())
-            .filter(|n| even || n % 2 == 1)
-            .map(|n| (n % 4) as f32 * FRAC_PI_2 - (n / 4) as f32 * step)
+        let starts = (0..seats.len())
+            .filter(|n| top.is_none_or(|top| top == *n))
+            .map(|n| -FRAC_PI_2 - n as f32 * step)
             .map(|start| (off(start), start));
         let best = starts.reduce(|a, b| if b.0 < a.0 - 0.01 { b } else { a });
         let start = best.map_or(0., |(_, start)| start);
+        let start = held.map_or(start, |(held, way)| {
+            let before = seats.iter().position(|seat| *seat == held);
+            way - before.unwrap_or_default() as f32 * step
+        });
         let mut form = Self {
+            count: seats.len() as f32,
             seats,
             ..Self::default()
         };
@@ -101,8 +116,12 @@ impl Form {
         form
     }
 
-    pub fn cut(&self) -> &'static Cut {
-        Cut::of(self.seats.len())
+    pub fn cut(&self) -> Cut {
+        Cut::of(self.count)
+    }
+
+    pub fn share(&self) -> f32 {
+        share(self.count)
     }
 
     pub fn way(&self, seat: usize) -> f32 {
@@ -110,7 +129,7 @@ impl Form {
     }
 
     pub fn petal(&self, seat: usize, long: f32, turn: f32, rim: f32) -> Vec<Pos> {
-        let edge = self.cut().petal(self.seats.len(), rim).into_iter();
+        let edge = palette::petal(self.count, rim).into_iter();
         let (sin, cos) = (self.ways[seat] + turn).sin_cos();
         edge.map(|[x, y]| pos(x * cos - y * sin, x * sin + y * cos) * long)
             .collect()
@@ -129,8 +148,18 @@ impl Form {
             });
             let ends: Vec<_> = ends.collect();
             let heart = (HEART.powi(2) - y.powi(2)).max(0.).sqrt();
-            let left = ends.iter().copied().fold(f32::INFINITY, f32::min);
-            let right = ends.iter().copied().fold(f32::NEG_INFINITY, f32::max);
+            let middle = f32::from(at.x);
+            let few = self.count < 4.;
+            let left = ends.iter().copied().filter(|x| !few || *x < middle);
+            let right = ends.iter().copied().filter(|x| !few || *x > middle);
+            let left = match few {
+                true => left.fold(f32::NEG_INFINITY, f32::max),
+                false => left.fold(f32::INFINITY, f32::min),
+            };
+            let right = match few {
+                true => right.fold(f32::INFINITY, f32::min),
+                false => right.fold(f32::NEG_INFINITY, f32::max),
+            };
             if left < right {
                 let left = if at.x > px(1.) { left.max(heart) } else { left };
                 let right = if at.x < px(-1.) {
@@ -155,7 +184,7 @@ impl Form {
         let turned = way_of(way);
         let near = |seat: &usize| apart(self.ways[*seat], turned);
         let seats = self.seats.iter().copied().filter(|_| long < far);
-        let seats = seats.filter(|seat| near(seat) < share(self.seats.len()) + 0.01);
+        let seats = seats.filter(|seat| near(seat) < self.share() + 0.01);
         seats.min_by(|a, b| near(a).total_cmp(&near(b)))
     }
 
@@ -178,6 +207,10 @@ pub(super) enum Pose {
 
 pub(super) struct Bloom {
     pub form: Form,
+    shown: Form,
+    there: [bool; 9],
+    ways: [Spring; 9],
+    count: Spring,
     at: [Spring; 2],
     fold: Spring,
     open: [Spring; 9],
@@ -191,6 +224,10 @@ impl Bloom {
     pub fn new(at: Pos, since: Instant) -> Self {
         Self {
             form: Form::default(),
+            shown: Form::default(),
+            there: [true; 9],
+            ways: Default::default(),
+            count: Spring::default(),
             at: far(at).map(Spring::rest),
             fold: Spring::default(),
             open: Default::default(),
@@ -206,6 +243,49 @@ impl Bloom {
         self
     }
 
+    pub fn fit(&mut self, nine: &Nine, mark: Option<usize>) {
+        self.there = std::array::from_fn(|seat| seat == HUB || nine[seat].is_some());
+        let old = &self.form;
+        let new = old.count == 0.;
+        let changed = AROUND
+            .into_iter()
+            .any(|seat| self.there[seat] != old.seats.contains(&seat));
+        if !new && !changed {
+            return;
+        }
+        let held = mark.filter(|seat| old.seats.contains(seat));
+        let held = held.map(|seat| (seat, old.way(seat)));
+        let form = Form::of(nine, held);
+        for seat in &form.seats {
+            if new || !old.seats.contains(seat) {
+                self.ways[*seat] = Spring::rest(form.way(*seat));
+            }
+        }
+        self.form = form;
+        if new {
+            self.count = Spring::rest(self.form.count);
+            self.shown = self.form.clone();
+        }
+    }
+
+    pub fn left(&self, seat: usize) -> bool {
+        self.open[seat].at < 0.04
+    }
+
+    fn shape(&self) -> Form {
+        let mut shown = Form {
+            seats: self.form.seats.clone(),
+            count: self.count.at,
+            ways: self.ways.map(|way| way.at),
+            words: Default::default(),
+        };
+        shown.words = std::array::from_fn(|seat| match seat {
+            HUB => Pos::default(),
+            _ => shown.middle(seat),
+        });
+        shown
+    }
+
     pub fn at(&self) -> Pos {
         pos(self.at[0].at * UNIT, self.at[1].at * UNIT)
     }
@@ -214,7 +294,7 @@ impl Bloom {
         if seat == HUB {
             return self.at();
         }
-        self.at() + self.form.words[seat]
+        self.at() + self.shown.words[seat]
     }
 
     pub fn step(&mut self, now: Instant, to: Pos, pose: Pose) -> bool {
@@ -236,7 +316,12 @@ impl Bloom {
             self.at = far(to).map(Spring::rest);
             self.fold = Spring::rest(fold);
             let open = !matches!(pose, Pose::Gone(_));
-            self.open = [Spring::rest(f32::from(open)); 9];
+            self.open = self
+                .there
+                .map(|there| Spring::rest(f32::from(open && there)));
+            self.count = Spring::rest(self.form.count);
+            self.ways = self.form.ways.map(Spring::rest);
+            self.shown = self.form.clone();
             self.lit = std::array::from_fn(|seat| Spring::rest(lit(seat)));
             self.kept = std::array::from_fn(|seat| Spring::rest(kept(seat, self.kept[seat].at)));
             return false;
@@ -252,10 +337,18 @@ impl Bloom {
         for (at, to) in self.at.iter_mut().zip(far(to)) {
             rests &= at.go(to, MOVES, gone);
         }
+        let mut turns = !self.count.go(self.form.count, MOVES, gone);
+        for seat in &self.form.seats {
+            let way = &mut self.ways[*seat];
+            let goal = way.at + turn(way.at, self.form.way(*seat));
+            turns |= !way.go(goal, MOVES, gone);
+        }
+        self.shown = self.shape();
+        rests &= !turns;
         for seat in 0..9 {
             let open = match pose {
                 Pose::Gone(chosen) => chosen == Some(seat) && passed < LINGER,
-                _ => true,
+                _ => self.there[seat],
             };
             let due = !open || self.open[seat].at > 0. || passed >= late(seat);
             let speed = if open { OPENS } else { SHUTS };
@@ -269,7 +362,7 @@ impl Bloom {
     }
 
     pub fn gone(&self) -> bool {
-        self.open.iter().all(|open| open.at < 0.04)
+        (0..9).all(|seat| self.left(seat))
     }
 
     fn folded(&self, seat: usize) -> f32 {
@@ -284,13 +377,13 @@ impl Bloom {
     fn long(&self, seat: usize) -> f32 {
         let short = 0.9 - 0.7 * self.kept[seat].at;
         let long = self.open[seat].at * (1. - short * self.folded(seat));
-        let bud = BUD / self.form.cut().tip;
+        let bud = BUD / self.shown.cut().tip;
         (bud + (1. - bud) * long) * (1. + 0.06 * self.lit[seat].at.max(0.))
     }
 
     pub fn stem(&self, seat: usize, next: &Self) -> Stem {
-        let reach = self.form.cut().tip * self.long(seat) * self.size();
-        let tip = self.at() + toward(self.form.way(seat), reach - 6.);
+        let reach = self.shown.cut().tip * self.long(seat) * self.size();
+        let tip = self.at() + toward(self.shown.way(seat), reach - 6.);
         let to = next.at();
         let far = (to - tip).magnitude() as f32;
         let from = |at: Pos, way: Pos| {
@@ -315,18 +408,19 @@ impl Bloom {
             shade: Sheet::default(),
             petals: Sheet::default(),
             labels: vec![],
+            heart: None,
+            lines: self.form.lines(),
         };
-        let mut seats: Vec<_> = (0..9)
-            .filter_map(|seat| Some((seat, nine[seat].as_ref()?)))
-            .collect();
-        seats.sort_by_key(|(seat, choice)| (*seat == HUB, self.lit[*seat].at > 0.5, choice.chosen));
+        let seats = (0..9).filter_map(|seat| Some((seat, nine[seat].as_ref()?)));
+        let mut seats: Vec<_> = seats.collect();
+        seats.sort_by_key(|(seat, choice)| (self.lit[*seat].at > 0.5, choice.chosen));
         for (seat, choice) in seats {
             let open = self.open[seat].at;
             if open > 0. {
                 drawn.petal(
                     choice,
                     Petal {
-                        form: &self.form,
+                        form: &self.shown,
                         seat,
                         middle: self.at(),
                         size: self.size(),
@@ -339,6 +433,7 @@ impl Bloom {
                 );
             }
         }
+        drawn.heart(&nine.heart, self);
         drawn
     }
 }
@@ -396,13 +491,49 @@ pub(super) struct Label {
     pub clear: f32,
 }
 
+pub(super) struct Middle {
+    pub at: Pos,
+    pub emblem: Pos,
+    pub scale: f32,
+    pub clear: f32,
+    pub word: f32,
+}
+
 pub(super) struct Drawn {
     pub shade: Sheet,
     pub petals: Sheet,
     pub labels: Vec<Label>,
+    pub heart: Option<Middle>,
+    pub lines: usize,
 }
 
 impl Drawn {
+    fn heart(&mut self, heart: &Heart, bloom: &Bloom) {
+        let (open, lit) = (bloom.open[HUB].at, bloom.lit[HUB].at.max(0.));
+        if open <= 0. {
+            return;
+        }
+        let (at, fold) = (bloom.at(), bloom.folded(HUB));
+        let grown = (0.55 + 0.45 * open) * (1. + 0.06 * lit) * bloom.size();
+        self.petals.round(INK, at, HEART * grown);
+        let rim = RIM * open.min(1.);
+        self.petals.round(CREAM, at, (HEART - rim) * grown);
+        let up = if heart.word.is_empty() { 0. } else { 9. };
+        let emblem = at - pos(0., up * (1. - fold) * bloom.size());
+        let scale = (0.46 + 0.14 * fold) * grown;
+        if let Emblem::Art(art) = &heart.emblem {
+            self.petals.picture(*art, emblem, scale, 0., CREAM);
+        }
+        let clear = (2. * open - 1.).clamp(0., 1.);
+        self.heart = Some(Middle {
+            at,
+            emblem,
+            scale,
+            clear,
+            word: clear * (1. - 3. * fold).max(0.),
+        });
+    }
+
     fn petal(&mut self, choice: &Choice, petal: Petal) {
         let Petal {
             seat,
@@ -413,32 +544,14 @@ impl Drawn {
             fold,
             ..
         } = petal;
-        let pale = !choice.able;
-        let color = if pale {
-            quiet(choice.color)
-        } else {
-            choice.color
-        };
+        let color = choice.color;
         let clear = (2. * open - 1.).clamp(0., 1.);
-        let hub = seat == HUB;
         let worded = !choice.text.is_empty();
-        let (at, scale) = if hub {
-            let least = if worded { 0.3 } else { 0.55 };
-            let grown = (least + (1. - least) * open) * (1. + 0.1 * lit) * size;
-            let rim = RIM * open.min(1.);
-            self.petals.round(INK, middle, HEART * grown);
-            self.petals.round(color, middle, (HEART - rim) * grown);
-            if pale {
-                self.petals
-                    .round(SHADE, middle, (HEART - rim - 1.25) * grown);
-            }
-            let small = if worded { 0.5 + 0.1 * fold } else { 0.6 };
-            (middle, small * grown)
-        } else {
+        let (at, scale) = {
             let shape = petal.shape(0.);
             let shade = shape.iter().map(|at| *at + pos(0., DROP + 4. * lit) * size);
             self.shade.add(0, shade.collect());
-            if choice.color == CREAM {
+            if color == CREAM {
                 self.shade.add(0, petal.shape(LOW / 2.));
             }
             if choice.chosen {
@@ -446,9 +559,6 @@ impl Drawn {
                 self.petals.add(INK, petal.shape(RIM));
             }
             self.petals.add(color, shape);
-            if pale {
-                self.petals.add(SHADE, petal.shape(-1.25));
-            }
             let rest = petal.form.words[seat];
             let far = 20. + (rest.magnitude() as f32 * (1. + 0.06 * lit) - 20.) * open;
             let at = middle + toward(way_of(rest) + petal.turn(), far * size);
@@ -458,21 +568,19 @@ impl Drawn {
         let sided = choice.side.is_some() || choice.wraps();
         let up = match (worded, sided) {
             (false, _) => 0.,
-            (_, true) if !hub => 9. + 7. * choice.lines().len().clamp(2, petal.form.lines()) as f32,
-            _ if !hub => 13.,
-            _ => 8. * (1. - fold),
+            (_, true) => 9. + 7. * choice.lines().len().clamp(2, petal.form.lines()) as f32,
+            _ => 13.,
         };
         let picture = at - pos(0., up * size);
         if !choice.pictured() && !petal.empty && scale > 0. {
-            self.petals
-                .picture(choice.art, picture, scale, lit, (color, pale));
+            self.petals.picture(choice.art, picture, scale, lit, color);
         }
-        let below = if hub { 21. } else { 29. - up + 9. + 3. * lit };
+        let below = 29. - up + 9. + 3. * lit;
         self.labels.push(Label {
             seat,
             picture,
             word: at + pos(0., below - 9.),
-            ink: if pale { color } else { ink(choice.color) },
+            ink: ink(color),
             clear: clear * (1. - 3. * fold).max(0.),
         });
     }

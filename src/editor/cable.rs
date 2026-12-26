@@ -796,7 +796,8 @@ impl Editor {
         let Some((wire, seat)) = seated else {
             return;
         };
-        if self.laid.is_none() || self.picker.is_some() || self.wire_source.as_ref() != Some(wire) {
+        let busy = self.picker.is_some() || self.shows_choices();
+        if self.laid.is_none() || busy || self.wire_source.as_ref() != Some(wire) {
             return;
         }
         let Some(seat) = seat else {

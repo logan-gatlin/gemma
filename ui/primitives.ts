@@ -1,11 +1,37 @@
-function dimensionPx(n, name) {
+type Style = Record<string, unknown>;
+interface Command extends Style { readonly op: string }
+interface Act extends Press { readonly name?: string; readonly binding?: string; readonly path?: string; readonly action?: string; readonly rules?: Measure; readonly data?: unknown; readonly joins?: number; readonly follows?: boolean }
+interface Edited {
+  readonly binding: string; readonly path?: string; readonly below?: string; readonly next?: string; readonly previous?: string; readonly action?: string;
+  readonly text?: unknown; readonly unit?: string; readonly rules?: Measure;
+}
+interface Data {
+  id?: string;
+  style?: Style;
+  text?: string;
+  image?: Size & ({ readonly markup: string } | { readonly columns: number; readonly rows: number; readonly pixels: Print });
+  canvas?: Size & { readonly commands: readonly Command[] };
+  anchors?: Ends[];
+  locked?: boolean;
+  press?: Act;
+  rightPress?: Act;
+  drag?: Act;
+  edit?: Edited;
+  hover?: Style;
+  active?: Style;
+  armed?: Style;
+  sent?: { readonly control?: string; readonly style: Style };
+  children?: readonly Data[];
+}
+
+function dimensionPx(n: number, name: string) {
   if (!Number.isFinite(n) || n <= 0 || n > 16384)
     throw RangeError(name + " must be positive and at most 16384");
   return n;
 }
 
-function length(n) {
-  if (Number.isFinite(n) && Math.abs(n) <= 1e6) return n + "px";
+function length(n: Length) {
+  if (typeof n === "number" && Math.abs(n) <= 1e6) return n + "px";
   if (
     typeof n === "string" &&
     /^(auto|-?\d+(\.\d+)?(px|%|rem))$/.test(n) &&
@@ -15,16 +41,16 @@ function length(n) {
   throw TypeError("Expected a finite length, percentage or auto");
 }
 
-function edges(x, y = x) {
+function edges(x: Length, y = x) {
   return { left: length(x), right: length(x), top: length(y), bottom: length(y) };
 }
 
-function rounding(r) {
+function rounding(r: Length) {
   const radius = length(r);
   return { top_left: radius, top_right: radius, bottom_left: radius, bottom_right: radius };
 }
 
-function addStyle(style, patch) {
+function addStyle(style: Style, patch: Style) {
   for (const key in patch) {
     const value = patch[key];
     if (value === undefined) throw TypeError("Missing style value for " + key);
@@ -34,44 +60,47 @@ function addStyle(style, patch) {
   return style;
 }
 
-function styleOf(look) {
-  const { data, items } = typeof look === "function" ? look(new Element()) ?? {} : {}, { style, ...more } = data ?? {};
-  if (!style || items.length || Object.keys(more).length) throw TypeError("Expected a look, for example look => look.opacity(0.5)");
+function styleOf(look: Look) {
+  const made = typeof look === "function" && look(new Element()), { style, ...more } = isElement(made) ? made.data : {};
+  if (!isElement(made) || !style || made.items.length || Object.keys(more).length) throw TypeError("Expected a look, for example look => look.opacity(0.5)");
   return style;
 }
 
 const elementTag = Symbol.for("gemma.ui.element");
-const isElement = value => value?.[elementTag] === true;
-class Element {
+const isElement = (value: unknown): value is Element => (value as Element | null | undefined)?.[elementTag] === true;
+interface Painting { readonly w?: number; readonly h?: number; readonly paint: (canvas: Size & { readonly draw: Drawing }) => unknown }
+class Element implements Box {
+  data: Data;
+  items: Element[] = [];
+  fresh = false;
+  paint?: Painting;
   get [elementTag]() {
     return true;
   }
-  constructor(data = {}) {
+  constructor(data: Data = {}) {
     this.data = data;
-    this.items = [];
-    this.fresh = false;
   }
-  style(patch) {
+  style(patch: Style) {
     const { data } = this;
-    data.style = addStyle(this.fresh ? data.style : { ...data.style }, patch);
+    data.style = addStyle(this.fresh && data.style || { ...data.style }, patch);
     this.fresh = true;
     return this;
   }
-  id(id) {
+  id(id: string) {
     this.data.id = id;
     return this;
   }
-  child(child) {
+  child(child: Box | string | number) {
     if (typeof child === "string" || typeof child === "number") child = gp.text(child);
     if (!isElement(child)) throw TypeError("Expected a gp element inside a slot");
     this.items.push(child);
     return this;
   }
-  children(children) {
+  children(children: Iterable<Box | string | number>) {
     for (const item of children) this.child(item);
     return this;
   }
-  ports(ports) {
+  ports(ports: Ends) {
     (this.data.anchors ??= []).push({ ...ports });
     return this;
   }
@@ -79,46 +108,46 @@ class Element {
     this.data.locked = true;
     return this;
   }
-  onPress(action, { joins } = {}) {
+  onPress(action: Press | Off, { joins }: { readonly joins?: number } = {}) {
     if (!action) return this.locked();
     this.data.press = joins ? { ...action, joins } : action;
     return this;
   }
-  onRightPress(action) {
+  onRightPress(action: Press) {
     if (action?.type !== "action") throw TypeError("Right presses require a named action");
     this.data.rightPress = action;
     return this;
   }
-  onDrag(action, { follows } = {}) {
+  onDrag(action: Press | Off, { follows }: { readonly follows?: boolean } = {}) {
     if (!action) return this.locked();
     this.data.drag = follows ? { ...action, follows } : action;
     return this;
   }
-  edit(binding, { path, below, next, previous, action, text, ...rules } = {}) {
-    const to = path => path && writePath(path);
+  edit(binding: string, { path, below, next, previous, action, text, ...rules }: Edit = {}) {
+    const to = (path?: Path) => path && writePath(path);
     this.data.edit = given({
       binding: named(binding), path: to(path), below: to(below), next: to(next), previous: to(previous), action, text, rules: numberRules(rules),
     });
     return this;
   }
-  hover(look) {
+  hover(look: Look) {
     this.data.hover = styleOf(look);
     return this;
   }
-  active(look) {
+  active(look: Look) {
     this.data.active = styleOf(look);
     return this;
   }
-  armed(look) {
+  armed(look: Look) {
     this.data.armed = styleOf(look);
     return this;
   }
-  sent(look, control) {
+  sent(look: Look, control?: string) {
     this.data.sent = { ...(control && { control }), style: styleOf(look) };
     return this;
   }
-  cursor(name) {
-    const cursors = {
+  cursor(name: string) {
+    const cursors: Table<string> = {
       pointer: "PointingHand",
       crosshair: "Crosshair",
       grab: "OpenHand",
@@ -150,28 +179,28 @@ class Element {
   center() {
     return this.flex().itemsCenter().justifyCenter();
   }
-  gap(n) {
+  gap(n: Length) {
     return this.style({ gap: { width: length(n), height: length(n) } });
   }
-  width(n) {
+  width(n: Length) {
     return this.style({ size: { width: length(n) } });
   }
-  height(n) {
+  height(n: Length) {
     return this.style({ size: { height: length(n) } });
   }
-  size(w, h = w) {
+  size(w: Length, h = w) {
     return this.width(w).height(h);
   }
   sizeFull() {
     return this.size("100%");
   }
-  minWidth(n) {
+  minWidth(n: Length) {
     return this.style({ min_size: { width: length(n) } });
   }
-  padding(x, y = x) {
+  padding(x: Length, y = x) {
     return this.style({ padding: edges(x, y) });
   }
-  paddingX(n) {
+  paddingX(n: Length) {
     return this.style({ padding: { left: length(n), right: length(n) } });
   }
   absolute() {
@@ -180,49 +209,49 @@ class Element {
   relative() {
     return this.style({ position: "Relative" });
   }
-  inset(n) {
+  inset(n: Length) {
     return this.style({ inset: edges(n) });
   }
-  top(n) {
+  top(n: Length) {
     return this.style({ inset: { top: length(n) } });
   }
-  bottom(n) {
+  bottom(n: Length) {
     return this.style({ inset: { bottom: length(n) } });
   }
-  left(n) {
+  left(n: Length) {
     return this.style({ inset: { left: length(n) } });
   }
-  right(n) {
+  right(n: Length) {
     return this.style({ inset: { right: length(n) } });
   }
-  bg(color) {
+  bg(color: Paint) {
     return this.style({ bg: color });
   }
-  opacity(n) {
+  opacity(n: number) {
     return this.style({ opacity: n });
   }
-  rounded(n) {
+  rounded(n: Length) {
     return this.style({ corner_radii: rounding(n) });
   }
-  border(n, color) {
+  border(n: Length, color: string) {
     return this.style({ border_widths: edges(n), border_color: color });
   }
   overflowHidden() {
     return this.style({ overflow: { x: "Hidden", y: "Hidden" } });
   }
-  color(color) {
+  color(color: string) {
     return this.style({ text: { color } });
   }
-  fontSize(n) {
+  fontSize(n: Length) {
     return this.style({ text: { font_size: length(n) } });
   }
-  fontFamily(name) {
+  fontFamily(name: string) {
     return this.style({ text: { font_family: name } });
   }
   truncate() {
     return this.overflowHidden().style({ text: { white_space: "Nowrap", text_overflow: { Truncate: "…" } } });
   }
-  build(width, height, depth = 0) {
+  build(width: number, height: number, depth = 0): Data {
     if (depth > 32) throw RangeError("UI elements are nested too deeply");
     const data = { ...this.data };
     let { items } = this;
@@ -230,10 +259,10 @@ class Element {
     if (this.paint) {
       const size = { width: this.paint.w ?? width, height: this.paint.h ?? height }, draw = new Drawing();
       const result = this.paint.paint({ draw, ...size });
-      if (result?.then) throw TypeError("Canvas painting must be synchronous");
-      const [commands, ...over] = [...draw.layers, draw.commands];
+      if ((result as { readonly then?: unknown } | undefined)?.then) throw TypeError("Canvas painting must be synchronous");
+      const over = [...draw.layers, draw.commands], commands = over.shift() as Command[];
       data.canvas = { ...size, commands };
-      if (over.length) items = [...over.filter(layer => layer.length !== 0).map(layer => layer instanceof Element ? layer
+      if (over.length) items = [...over.filter(layer => layer instanceof Element || layer.length).map(layer => layer instanceof Element ? layer
         : gp.canvas(({ draw }) => { draw.commands = layer; }, size).absolute().inset(0)), ...items];
     }
     if (items.length) data.children = items.map(child => child.build(width, height, depth + 1));
@@ -241,41 +270,41 @@ class Element {
   }
 }
 
-class Drawing {
-  layers = [];
-  commands = [];
-  rect(x, y, width, height, options = {}) {
+class Drawing implements Paper {
+  layers: (Command[] | Element)[] = [];
+  commands: Command[] = [];
+  rect(x: number, y: number, width: number, height: number, options: object = {}) {
     this.commands.push({ ...options, op: "rect", x, y, width, height });
   }
-  circle(x, y, radius, options = {}) {
+  circle(x: number, y: number, radius: number, options: object = {}) {
     this.rect(x - radius, y - radius, 2 * radius, 2 * radius, { ...options, radius });
   }
-  path(d, options = {}) {
+  path(d: string, options: object = {}) {
     this.commands.push({ ...options, op: "path", d });
   }
-  line(x1, y1, x2, y2, { color = "#ffffff", width = 1, ...options } = {}) {
+  line(x1: number, y1: number, x2: number, y2: number, { color = "#ffffff", width = 1, ...options }: Parameters<Paper["line"]>[4] = {}) {
     this.path("M" + x1 + " " + y1 + "L" + x2 + " " + y2, { stroke: color, strokeWidth: width, ...options });
   }
-  text(value, x, y, options = {}) {
+  text(value: string | number, x: number, y: number, options: object = {}) {
     this.commands.push({ ...options, op: "text", x, y, text: String(value) });
   }
-  checks(x, y, width, height, size, opacity = 1) {
+  checks(x: number, y: number, width: number, height: number, size: number, opacity = 1) {
     if (width <= 0 || height <= 0) return;
     const [light, dark] = host.checks.map(color => gp.fade(color, opacity));
-    const bands = (length, from) => {
-      const all = [];
+    const bands = (length: number, from: number) => {
+      const all: Vector2[] = [];
       for (let at = length / 2 % size + from; at < length; at += 2 * size)
         if (at + size > 0) all.push([Math.max(0, at), Math.min(length, at + size)]);
       return all;
     };
-    const stripes = [
-      ...bands(width, -size).map(([from, to]) => [[from, 0], [to, 0], [to, height], [from, height]]),
-      ...bands(height, 0).map(([from, to]) => [[0, from], [width, from], [width, to], [0, to]]),
+    const stripes: Vector2[][] = [
+      ...bands(width, -size).map(([from, to]): Vector2[] => [[from, 0], [to, 0], [to, height], [from, height]]),
+      ...bands(height, 0).map(([from, to]): Vector2[] => [[0, from], [width, from], [width, to], [0, to]]),
     ];
     this.rect(x, y, width, height, { fill: light });
     this.path(stripes.map(stripe => gp.trail(stripe.map(([a, b]) => [x + a, y + b]), true)).join(""), { fill: dark });
   }
-  image(picture, x, y, width, height, { opacity = 1 } = {}) {
+  image(picture: Picture, x: number, y: number, width: number, height: number, { opacity = 1 }: { readonly opacity?: number } = {}) {
     const near = Math.max(1, 64 / Math.max(width, height));
     const [w, h] = [width, height].map(n => Math.max(1, Math.min(1024, Math.round(n * near))));
     this.layers.push(this.commands,
@@ -284,9 +313,12 @@ class Drawing {
   }
 }
 
-function tinted(numbers, step) {
-  const { display } = globalThis[Symbol.for("gemma.core")].light, out = new Uint8Array(4 * numbers.length / step);
-  const length = i => step === 2 ? Math.hypot(numbers[i], numbers[i + 1]) : Math.abs(numbers[i]);
+const world = (name: string): unknown => Reflect.get(globalThis, Symbol.for("gemma." + name));
+const core = () => world("core") as Core, media = () => world("media") as Media;
+
+function tinted(numbers: ArrayLike<number>, step: number) {
+  const { display } = core().light, out = new Uint8Array(4 * numbers.length / step);
+  const length = (i: number) => step === 2 ? Math.hypot(numbers[i], numbers[i + 1]) : Math.abs(numbers[i]);
   let most = 1;
   for (let i = 0; i < numbers.length; i += step) if (length(i) > most && length(i) < Infinity) most = length(i);
   const top = gp.roundUp(most);
@@ -299,45 +331,46 @@ function tinted(numbers, step) {
   return out;
 }
 
-const shrunk = new WeakMap();
-function shrink(image, columns, rows) {
+interface Small { readonly columns: number; readonly rows: number; readonly pixels: Print }
+const shrunk = new WeakMap<Picture, { readonly wanted: string; readonly small: Small }>();
+function shrink(image: Picture, columns: number, rows: number) {
   const known = shrunk.get(image), wanted = columns + " " + rows;
   if (known?.wanted === wanted) return known.small;
-  const media = globalThis[Symbol.for("gemma.media")], view = media.view(image);
+  const engine = media(), view = engine.view(image);
   if (!view) return null;
   const { width, height, format } = view, close = width < 1.5 * columns && height < 1.5 * rows;
   if (close) [columns, rows] = [width, height];
   let pixels = view.print;
   if (!close || format !== "bgra8") {
-    const numbers = format.endsWith("32f") && (format === "rg32f" ? 2 : 1), seen = media.glance(image, numbers ? format : "rgba8");
+    const numbers = format.endsWith("32f") && (format === "rg32f" ? 2 : 1), seen = engine.glance(image, numbers ? format : "rgba8");
     if (!seen) return null;
-    const { data } = media.shrink(seen, seen.data, columns, rows);
-    pixels = media.print(numbers ? tinted(data, numbers) : data);
+    const { data } = engine.shrink(seen, seen.data, columns, rows);
+    pixels = engine.print(numbers ? tinted(data, numbers) : data);
   }
   const small = { columns, rows, pixels };
   shrunk.set(image, { wanted, small });
   return small;
 }
 
-const byte = n => Math.round(255 * Math.max(0, Math.min(1, n))).toString(16).padStart(2, "0");
-const channel = (color, i) => parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16);
+const byte = (n: number) => Math.round(255 * Math.max(0, Math.min(1, n))).toString(16).padStart(2, "0");
+const channel = (color: string, i: number) => parseInt(color.slice(1 + 2 * i, 3 + 2 * i), 16);
 
 const gp = Object.freeze({
   linear(from, to, angle = 180) {
     if (!Number.isFinite(angle)) throw TypeError("Expected a finite gradient angle");
     return { from, to, angle: angle % 360 };
   },
-  round: n => Math.round(n * 100) / 100,
-  point: ([x, y]) => gp.round(x) + " " + gp.round(y),
-  trail: (points, closed) => "M" + points.map(gp.point).join("L") + (closed === true ? "Z" : ""),
-  oval([x, y], across, up = across) {
-    const half = way => `a${gp.point([across, up])} 0 0 1 ${gp.round(way * across)} 0`;
+  round: (n): number => Math.round(n * 100) / 100,
+  point: ([x, y]): string => gp.round(x) + " " + gp.round(y),
+  trail: (points, closed?): string => "M" + points.map(gp.point).join("L") + (closed === true ? "Z" : ""),
+  oval([x, y], across, up = across): string {
+    const half = (way: number) => `a${gp.point([across, up])} 0 0 1 ${gp.round(way * across)} 0`;
     return `M${gp.point([x - across, y])}${half(2)}${half(-2)}Z`;
   },
-  hex: channels => "#" + channels.map(byte).join(""),
-  fade: (color, share) => color + byte(share),
-  blend: (from, to, share) => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
-  view({ x = 0, y = 0, width, height }, scale, center = [0, 0]) {
+  hex: (channels): string => "#" + (channels as Numbers).map(byte).join(""),
+  fade: (color, share): string => color + byte(share),
+  blend: (from, to, share): string => gp.hex([0, 1, 2].map(i => (channel(from, i) * (1 - share) + channel(to, i) * share) / 255)),
+  view({ x = 0, y = 0, width, height }, scale, center = [0, 0]): View {
     const left = x + width / 2 - center[0] * scale, top = y + height / 2 + center[1] * scale;
     return {
       scale, center, matrix: [scale, 0, 0, -scale, left, top],
@@ -345,8 +378,8 @@ const gp = Object.freeze({
       from: ([across, down]) => [(across - left) / scale, (top - down) / scale],
     };
   },
-  fit(size, room, rim = 0, center) {
-    const sides = Array.isArray(size) ? size : [size.width, size.height], { x = 0, y = 0, width, height } = room;
+  fit(size, room, rim = 0, center?): Frame {
+    const sides = "width" in size ? [size.width, size.height] : size, { x = 0, y = 0, width, height } = room;
     const tight = Math.min((width - 2 * rim) / sides[0], (height - 2 * rim) / sides[1]), scale = tight < Infinity ? tight : 1;
     const [w, h] = sides.map(n => Math.max(1, n * scale));
     return { ...gp.view(room, scale, center), box: [x + (width - w) / 2, y + (height - h) / 2, w, h] };
@@ -359,21 +392,21 @@ const gp = Object.freeze({
   },
   div: () => new Element(),
   row: () => new Element().flex().itemsCenter(),
-  text: text => new Element({ text: String(text ?? "—") }),
-  svg(markup, { width = 212, height = 100 } = {}) {
+  text: (text): Element => new Element({ text: String(text ?? "—") }),
+  svg(markup, { width = 212, height = 100 } = {}): Element {
     if (typeof markup !== "string" || !markup.trim()) throw TypeError("Expected inline SVG markup");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("SVG dimensions must be integers from 1 to 1024");
     return new Element({ image: { markup, width, height } }).size(width, height);
   },
-  image(picture, { width, height } = {}) {
+  image(picture, { width, height }: Size): Element {
     if (!picture?.texture) throw TypeError("Expected a picture");
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
     const small = shrink(picture, Math.min(picture.texture.width, 2 * width), Math.min(picture.texture.height, 2 * height));
     return new Element(small ? { image: { width, height, ...small } } : {}).size(width, height);
   },
-  canvas(paint, { width, height } = {}) {
+  canvas(paint: Painting["paint"], { width, height }: Partial<Size> = {}): Element {
     if (typeof paint !== "function") throw TypeError("Expected a canvas painter");
     if (width !== undefined) dimensionPx(width, "Canvas width");
     if (height !== undefined) dimensionPx(height, "Canvas height");
@@ -381,4 +414,4 @@ const gp = Object.freeze({
     item.paint = { w: width, h: height, paint };
     return item;
   },
-});
+} satisfies Surfaces);

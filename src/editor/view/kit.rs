@@ -181,7 +181,10 @@ pub(super) fn buttons() -> Div {
     row().mt(px(8.)).gap(px(8.))
 }
 
-pub(super) fn line_input(window: &mut Window, cx: &mut Context<InputState>) -> InputState {
+pub(in crate::editor) fn line_input(
+    window: &mut Window,
+    cx: &mut Context<InputState>,
+) -> InputState {
     InputState::new(window, cx).context_menu(false)
 }
 

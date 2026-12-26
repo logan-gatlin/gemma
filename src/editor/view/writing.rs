@@ -1,6 +1,6 @@
 use super::{
     art::Art,
-    flower::HUB,
+    flower::TOP,
     menu::{Choice, Item, Page, Whose},
     palette::{CREAM, GREEN, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     popup::Face,
@@ -23,6 +23,7 @@ pub(super) enum Writing {
 
 pub(super) struct Written {
     marked: bool,
+    whole: bool,
     writes: bool,
     travels: [bool; 2],
 }
@@ -31,6 +32,7 @@ impl Written {
     pub fn new(buffer: &Buffer, writes: bool) -> Self {
         Self {
             marked: !buffer.selection.empty(),
+            whole: buffer.selection.range().len() == buffer.text.len(),
             writes,
             travels: [false, true].map(|redo| buffer.undoes(redo)),
         }
@@ -124,11 +126,16 @@ impl Editor {
                 let entry = self.controls.entry.as_ref()?;
                 Some(Written::new(&entry.buffer, true))
             }
-            Writing::Line(line) => Some(Written {
-                marked: !line.read(cx).selected_range().is_empty(),
-                writes: true,
-                travels: [true; 2],
-            }),
+            Writing::Line(line) => {
+                let line = line.read(cx);
+                let marked = line.selected_range();
+                Some(Written {
+                    marked: !marked.is_empty(),
+                    whole: marked.len() == line.value().len(),
+                    writes: true,
+                    travels: [false; 2],
+                })
+            }
         }
     }
 
@@ -143,6 +150,7 @@ impl Editor {
         };
         let Written {
             marked,
+            whole,
             writes,
             travels: [undoes, redoes],
         } = written;
@@ -154,6 +162,7 @@ impl Editor {
             let choice = Choice::new(Item::Strike(writing.clone(), key), text);
             choice.placed(art, color, seat).keys(keys).able(able)
         };
+        let paste = if marked { 5 } else { TOP };
         let mut list = vec![
             choice(
                 "z",
@@ -164,7 +173,7 @@ impl Editor {
                 0,
                 writes && undoes,
             ),
-            choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, 1, marked),
+            choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, TOP, marked),
             choice(
                 "y",
                 Way::Redo.keys(),
@@ -175,16 +184,15 @@ impl Editor {
                 writes && redoes,
             ),
             choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3, writes && marked),
-            choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, 5, pastes()),
-            choice("a", "Ctrl+A", "Select all", Art::Dots, CREAM, 8, true),
+            choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, paste, pastes()),
         ];
+        let code = matches!(writing, Writing::Code);
+        list.extend((!code).then(|| self.all_choice(writing, 8).able(!whole)));
         list.extend(control.map(|control| self.mount_choice(control)));
-        if matches!(writing, Writing::Code) {
+        if code {
             list.extend([
                 choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6, true),
-                Choice::new(Item::Turn(Page::Line), "Line")
-                    .placed(Art::Line(0), VIOLET, HUB)
-                    .able(writes),
+                Choice::new(Item::Turn(Page::Line), "Lines").placed(Art::Line(0), VIOLET, 8),
                 Choice::new(Item::Turn(Page::Letters), "Letter size").placed(
                     Art::Letter,
                     YELLOW,
@@ -195,13 +203,21 @@ impl Editor {
         list
     }
 
+    fn all_choice(&self, writing: &Writing, seat: usize) -> Choice {
+        let choice = Choice::new(Item::Strike(writing.clone(), "a"), "Select all");
+        choice.placed(Art::Dots, CREAM, seat).keys("Ctrl+A")
+    }
+
     pub(super) fn line_choices(&self, cx: &App) -> Vec<Choice> {
+        let written = self.code_written(cx);
+        let writes = written.as_ref().is_some_and(|written| written.writes);
+        let whole = written.is_some_and(|written| written.whole);
         let choice = |edit, keys, text: &str, art, color, seat| {
             let choice = Choice::new(Item::Line(edit), text);
             choice.placed(art, color, seat).keys(keys)
         };
-        let comment = choice(LineEdit::Comment, "Ctrl+/", "Comment", Art::Code, CREAM, 0);
-        vec![
+        let comment = choice(LineEdit::Comment, "Ctrl+/", "Comment", Art::Code, ORANGE, 0);
+        let edits = [
             comment.able(self.code_comments(cx)),
             choice(
                 LineEdit::MoveUp,
@@ -209,7 +225,7 @@ impl Editor {
                 "Move up",
                 Art::Line(-90),
                 SKY,
-                1,
+                TOP,
             ),
             choice(
                 LineEdit::Duplicate,
@@ -237,7 +253,13 @@ impl Editor {
                 7,
             ),
             choice(LineEdit::Delete, "Ctrl+Shift+K", "Delete", Art::Bin, RED, 8),
-        ]
+        ];
+        let edits = edits.map(|edit| Choice {
+            able: edit.able && writes,
+            ..edit
+        });
+        let all = self.all_choice(&Writing::Code, 6).able(!whole);
+        edits.into_iter().chain([all]).collect()
     }
 
     pub(super) fn letter_choices() -> Vec<Choice> {
@@ -246,7 +268,7 @@ impl Editor {
                 .placed(Art::Smaller, PINK, 3)
                 .keys("Ctrl+-"),
             Choice::new(Item::Letters(0), "Normal")
-                .placed(Art::Letter, YELLOW, 7)
+                .placed(Art::Letter, YELLOW, TOP)
                 .keys("Ctrl+0"),
             Choice::new(Item::Letters(1), "Larger")
                 .placed(Art::Bigger, GREEN, 5)

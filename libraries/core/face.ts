@@ -8,7 +8,7 @@ export type Length = number | `${number}%` | `${number}px` | `${number}rem` | "a
 export type Path = readonly (string | number)[];
 export interface Room extends Size { readonly x?: number; readonly y?: number }
 type Outline = { readonly stroke?: string; readonly strokeWidth?: number };
-type Off = false | null | undefined | "";
+export type Off = false | null | undefined | "";
 
 export interface Drawing {
   rect(x: number, y: number, width: number, height: number, look?: Outline & { readonly fill?: Paint; readonly radius?: number; readonly shadow?: Shadow }): void;
@@ -25,8 +25,9 @@ export interface Drawing {
 export interface Press { readonly type: string }
 export interface Named extends Press { readonly type: "action"; readonly name: string }
 export type Look = (look: Box) => Box;
-interface Rules { readonly format?: "default" | "integer" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
-export interface Edit extends Rules {
+export interface Limits { readonly format?: "default" | "integer" | "percentage" | "duration"; readonly unit?: string; readonly min?: number; readonly max?: number; readonly step?: number; readonly from?: number }
+type Cursor = "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize" | "Arrow" | "DragCopy" | "ResizeUpLeftDownRight" | "ResizeUpRightDownLeft";
+export interface Edit extends Limits {
   readonly path?: Path; readonly text?: string; readonly action?: string; readonly below?: Path; readonly next?: Path; readonly previous?: Path; readonly words?: boolean;
 }
 export interface Box {
@@ -43,7 +44,7 @@ export interface Box {
   active(look: Look): this;
   armed(look: Look): this;
   sent(look: Look, control?: string): this;
-  cursor(name: "pointer" | "crosshair" | "grab" | "grabbing" | "text" | "ew-resize" | "ns-resize"): this;
+  cursor(name: Cursor): this;
   style(style: Table<unknown>): this;
   flex(): this;
   flex1(): this;
@@ -92,7 +93,7 @@ export interface Surfaces {
   point(place: Vector2): string;
   trail(points: readonly Vector2[], closed?: boolean): string;
   oval(middle: Vector2, across: number, up?: number): string;
-  hex(color: readonly number[]): string;
+  hex(color: Color | readonly number[]): string;
   fade(color: string, share: number): string;
   blend(from: string, to: string, share: number): string;
   view(room: Room, scale: number, center?: Vector2): View;
@@ -111,9 +112,9 @@ export interface Part { readonly type: string; readonly width?: number; readonly
 export interface Slot extends Part { readonly width: number; readonly height: number }
 export interface Ends { readonly input?: string; readonly output?: string; readonly at?: number }
 type Gap = "joined" | "tight" | "normal" | "section" | number;
-interface Pane { readonly label?: string; readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly unused?: boolean }
-interface Field extends Pane, Rules { readonly path?: Path; readonly span?: Vector2; readonly note?: string; readonly fault?: string; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
-interface Keys { readonly label?: string; readonly options?: Iterable<string | number | boolean | null>; readonly labels?: readonly string[] }
+export interface Pane { readonly label?: string; readonly width?: number; readonly height?: number; readonly size?: number; readonly inset?: number; readonly unused?: boolean }
+export interface Field extends Pane, Limits { readonly path?: Path; readonly span?: Vector2; readonly note?: string; readonly fault?: string; readonly press?: Press; readonly sign?: (p: Tools, now: { readonly value: number; readonly color: string }) => void }
+export interface Choices { readonly label?: string; readonly options?: Iterable<string | number | boolean | null>; readonly labels?: readonly string[] }
 export interface Widgets {
   fixed(width: number, height: number, drawing: Box): Slot;
   fill(size: Partial<Size>, drawing: Box): Slot;
@@ -130,8 +131,8 @@ export interface Widgets {
   folder(name: string): Press;
   target(name: string, endings: readonly string[]): Press;
   remove(input: string): Press;
-  slide(name: string, rules?: Rules): Press;
-  scrub(name: string, rules?: Rules): Press;
+  slide(name: string, rules?: Limits): Press;
+  scrub(name: string, rules?: Limits): Press;
   action(name: string, data?: unknown): Named;
   again(): Press;
   step(name: string, values: readonly number[], by: 1 | -1, from?: number): Press;
@@ -140,7 +141,7 @@ export interface Widgets {
   vector(name: string, labels: readonly string[], options?: Omit<Field, "from"> & { readonly from?: readonly number[]; readonly used?: number }): Part;
   readout(value: unknown, options: Field & Size & { readonly key?: string }): Slot;
   readout(value: unknown, options?: Field & { readonly key?: string }): Part;
-  select(name: string, options?: Pane & Keys & { readonly groups?: readonly Keys[]; readonly action?: string; readonly pitch?: number }): Part;
+  select(name: string, options?: Pane & Choices & { readonly groups?: readonly Choices[]; readonly action?: string; readonly pitch?: number }): Part;
   textLine(name: string, options?: Pane & { readonly hint?: string; readonly press?: Press }): Part;
   textEditor(name: string, options?: {
     readonly language?: "javascript" | "json" | "wgsl"; readonly help?: readonly (readonly [string, string])[]; readonly label?: string;
@@ -158,7 +159,7 @@ export interface Tools extends Size {
   readonly draw: Drawing;
   text(words: string | number, x: number, y: number, color?: string, size?: number, align?: Align, room?: number, bold?: boolean): void;
   note(words: string | Off, options?: { readonly x?: number; readonly y?: number; readonly room?: number; readonly color?: string }): void;
-  number(value: number | null, options?: Figure & { readonly format?: Rules["format"]; readonly unit?: string; readonly label?: string; readonly align?: Align; readonly peers?: readonly number[] }): void;
+  number(value: number | null, options?: Figure & { readonly format?: Limits["format"]; readonly unit?: string; readonly label?: string; readonly align?: Align; readonly peers?: readonly number[] }): void;
   value(value: unknown, options: Figure & { readonly x: number; readonly y: number; readonly width: number; readonly height?: number; readonly shape?: Kind }): void;
   picture(picture: Picture, x: number, y: number, width: number, height: number, look?: { readonly align?: Align; readonly opacity?: number; readonly backed?: boolean }): void;
   swatch(color: Color, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number; readonly shadow?: Shadow }): void;
@@ -192,8 +193,9 @@ export interface Tools extends Size {
 }
 type Sheet = (p: Tools) => void;
 type Sign = (p: Tools, x: number, y: number, color: string) => void;
+export type Tone = readonly [from: string, to: string, edge: string, side: string, ink: string];
 export type Key = readonly [
-  press: Press | string | Off, label: string | Sign, locked?: boolean, look?: { readonly tone?: "white" | "gray" | "red" | "amber"; readonly down?: boolean; readonly joins?: number },
+  press: Press | string | Off, label: string | Sign, locked?: boolean, look?: { readonly tone?: "white" | "gray" | "red" | "amber" | Tone; readonly down?: boolean; readonly joins?: number },
 ];
 
 export interface Shade { readonly hue: number; readonly saturation: number; readonly value: number }
@@ -238,10 +240,10 @@ export interface Instruments {
   fader(options: { readonly at?: number; readonly text?: string; readonly live?: boolean; readonly off?: boolean; readonly mark?: number; readonly meter?: (p: Tools, track: Required<Room> & { readonly w: number; readonly meter: number }) => void; readonly drag?: Press }): Slot;
   addInput(name: string): Part;
   crossKey(press: Press, width: number, height: number): Box;
-  sendLamp(control?: string): Box;
-  inlay(name: string, value: string | number | null, look: Pane & Rules & { readonly width: number; readonly height: number; readonly hint?: string }): Box;
+  sendLamp(control?: string): Slot;
+  inlay(name: string, value: string | number | null, look: Pane & Limits & { readonly width: number; readonly height: number; readonly hint?: string }): Box;
   ledger(edits: { readonly binding: string; readonly action?: string }, width: number, height: number, look: { readonly strip: Vector4; readonly rules: readonly Vector4[]; readonly paint: Sheet }): Ledger;
-  numberText(value: number | null, options?: { readonly format?: Rules["format"]; readonly unit?: string; readonly places?: number; readonly digits?: number }): string;
+  numberText(value: number | null, options?: { readonly format?: Limits["format"]; readonly unit?: string; readonly places?: number; readonly digits?: number }): string;
   clockText(seconds: number, places?: number, whole?: boolean): string;
   markText(n: number): string;
   key(key: Key, width: number, height: number): Box;
@@ -289,7 +291,7 @@ export interface Instruments {
 interface Ledger {
   readonly whole: Box;
   put(box: Box, x: number, y: number, width: number, height: number): Box;
-  cell(place: Vector4, text: string, edit: Edit, look?: { readonly color?: string; readonly size?: number; readonly side?: "Center" | "Right"; readonly format?: Rules["format"] }): Box;
+  cell(place: Vector4, text: string, edit: Edit, look?: { readonly color?: string; readonly size?: number; readonly side?: "Center" | "Right"; readonly format?: Limits["format"] }): Box;
   name(place: Vector4, name: string, title: string, edit: Edit, look?: object): Box;
   key(place: Vector4, press: Press): Box;
 }

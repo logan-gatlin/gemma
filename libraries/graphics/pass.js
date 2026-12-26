@@ -113,11 +113,14 @@ function slotOf(bytes) {
 
 const isDone = ({ cells }) => Atomics.load(cells, 0) !== 0;
 
-function finish(slot) {
+function finish(slot, picture) {
   try {
     return card.answer(slot);
   } catch (error) {
-    for (const program of programs.values()) if (program.id === error.program) program.error = error.message;
+    if (!isDone(slot)) throw error;
+    const [, wrong, id] = slot.cells;
+    for (const program of programs.values()) if (program.id === wrong) program.error = error.message;
+    error.by = forget(picture, id);
     throw error;
   }
 }
@@ -174,7 +177,7 @@ function load(picture, loads) {
   if (loads.has(id) || stored || lost || find(id)) return;
   loads.set(id, recipe ? null : handle.samples ?? bytesOf(handle));
   if (!recipe) return;
-  if (recipe.program.error) throw recipe.program.error;
+  if (recipe.program.error) throw { message: recipe.program.error, by: recipe.by };
   for (const need of needsOf(recipe)) load(need, loads);
 }
 
@@ -250,6 +253,7 @@ function commit(work) {
   batch.uploads.push(...uploads);
   batch.jobs.push(...jobs);
   if (fresh) restless = true;
+  if (gone) flush();
 }
 
 function trust({ uses }) {
@@ -260,24 +264,37 @@ function trust({ uses }) {
 }
 
 function learn() {
-  trials = trials.filter(({ slot, work }) => {
+  trials = trials.filter(({ slot, work, picture }) => {
     if (!isDone(slot)) return true;
-    try { if (finish(slot)) trust(work); } catch {}
+    try { if (finish(slot, picture)) trust(work); } catch {}
     return false;
   });
 }
 
-function forget({ recipe }) {
-  if (!recipe) return;
-  for (const { id } of recipe.made) {
-    const item = held.get(id);
-    if (item && again(item.picture)) release(id, item);
+function forget(picture, id) {
+  const met = new Map();
+  let by;
+  const spoiled = thing => {
+    if (met.has(thing)) return met.get(thing);
+    const { images = [], tables = [], made = [thing], by: maker } = thing.recipe ?? {}, own = made.some(part => part.id === id);
+    const bad = [...images.filter(Boolean).map(pictureOf), ...tables.map(columnFor)].filter(spoiled);
+    if (own || bad.some(({ id: source, recipe }) => source === id && !recipe)) by ??= maker;
+    met.set(thing, !id || own || bad.length > 0);
+    return met.get(thing);
+  };
+  spoiled(picture);
+  const gone = [...met].flatMap(([{ id, recipe }, bad]) => bad ? recipe?.made.map(({ id }) => id) ?? [id] : []).filter(id => held.has(id) && again(held.get(id).picture));
+  if (gone.length) flush();
+  for (const id of gone) {
+    release(id, held.get(id));
+    batch.drop.set(id, null);
   }
-  needsOf(recipe).forEach(forget);
+  return by;
 }
 
 const desk = Object.freeze({
   flush,
+  renew() { worker?.postMessage({ renew: true }); },
   get restless() { return restless; },
   get waiting() { return Atomics.load(signals, WAITS) > 0; },
   get leaving() { return [batch.uploads, batch.jobs, batch.reads].some(list => list.length > 0); },
@@ -331,16 +348,13 @@ class Picture {
       if (!isDone(this.slot)) flush();
       const { slot } = this;
       try {
-        if (finish(slot)) {
+        if (finish(slot, this)) {
           if (!slot.sent && format) idle = slot;
           if (format === this.shape.format) this.taken(slot.data);
           return slot.data;
         }
         if (tries) throw card.trouble("gone");
         resync();
-      } catch (error) {
-        if (isDone(slot)) forget(this);
-        throw error;
       } finally {
         if (isDone(slot)) this.slot = undefined;
       }
@@ -359,10 +373,9 @@ class Picture {
       const slot = this.ask(work, this.shape, 0);
       flush();
       try {
-        if (!finish(slot)) throw card.trouble("gone");
+        if (!finish(slot, this)) throw card.trouble("gone");
       } catch (error) {
-        if (!isDone(slot)) trials.push({ slot, work });
-        forget(this);
+        if (!isDone(slot)) trials.push({ slot, work, picture: this });
         throw error;
       }
       trust(work);
@@ -381,12 +394,7 @@ class Picture {
   take(work, view, slot, wait) {
     if (wait) flush();
     else if (!isDone(slot)) return;
-    try {
-      if (!finish(slot)) return null;
-    } catch (error) {
-      if (isDone(slot)) forget(this);
-      throw error;
-    }
+    if (!finish(slot, this)) return null;
     trust(work);
     if (slot.place) return { ...view, data: slot.place };
     const { buffer, byteOffset, length } = slot.data;
@@ -429,7 +437,7 @@ export function hang(handle, onto) {
   flush();
   return () => {
     if (!isDone(slot)) return undefined;
-    const good = finish(slot);
+    const good = finish(slot, picture);
     if (good) trust(work);
     return good;
   };
@@ -490,7 +498,7 @@ const idOf = data => data && columnFor(data).id;
 function recipeOf(job, images, tables, targets) {
   const program = programOf(job, targets);
   start();
-  return { images, tables, program, made: [], job: { ...job, targets, program: program.id } };
+  return { images, tables, program, made: [], by: card.maker, job: { ...job, targets, program: program.id } };
 }
 
 function outputs(width, height, job, images, tables, formats, previews = {}) {

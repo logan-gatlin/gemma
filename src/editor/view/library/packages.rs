@@ -70,7 +70,7 @@ impl Editor {
         self.redraw(cx);
     }
 
-    pub(super) fn package_name(&self, name: &str) -> String {
+    pub(in crate::editor::view) fn package_name(&self, name: &str) -> String {
         Sign::new(name, &self.worker.snapshot.project.labels).name
     }
 

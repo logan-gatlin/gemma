@@ -4,9 +4,10 @@ mod list;
 
 use super::{
     art::Art,
-    flower::HUB,
+    flower::TOP,
     instruments::{CONTROL_RADIUS, shadow},
     menu::{Choice, Whose},
+    nine::{Emblem, Heart},
     palette::{
         ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, GREEN, INK, LOW, MIST, PINK, PRESS, RED, SKY,
         SMALL_WORD, VIOLET, WORD, YELLOW, blend, ink,
@@ -134,6 +135,18 @@ impl Editor {
             kinds.find(|kind| kind.stem == channel.icon)
         };
         Some(&kind?.metadata.icon)
+    }
+
+    pub(super) fn channel_heart(&self, id: &str) -> Heart {
+        let Some(channel) = self.worker.snapshot.graph.channel(id) else {
+            return Heart::default();
+        };
+        let icon = self.icon_of(channel).and_then(|icon| badge(icon, INK));
+        let emblem = match icon {
+            Some(icon) => Emblem::Icon(icon, self.tone_of(id)),
+            None => Emblem::Art(Art::Radio),
+        };
+        Heart::new(emblem, &channel.name)
     }
 
     fn tone_of(&self, channel: &str) -> u32 {

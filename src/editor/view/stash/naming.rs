@@ -337,12 +337,6 @@ impl Editor {
         true
     }
 
-    pub(in crate::editor::view) fn naming_over(&mut self) {
-        if let Some(naming) = self.naming() {
-            naming.work = None;
-        }
-    }
-
     pub(in crate::editor::view) fn renames_in_place(&self) -> bool {
         let face = self.popup.as_ref().map(|popup| &popup.face);
         matches!(face, Some(Face::Naming(naming)) if naming.over.is_some())
@@ -464,7 +458,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Result<Option<Work>, String> {
-        let open = self.file().map(Path::to_owned);
         let Some(naming) = self.naming() else {
             return Ok(None);
         };
@@ -495,17 +488,13 @@ impl Editor {
             }
             Goal::Rename(thing) => {
                 let (name, thing) = (name?, thing.clone());
-                if let Thing::Project(project) = &thing {
-                    if open.as_ref() == Some(project) {
-                        naming.work = Some(Task::ready(()));
-                        self.retitle(name, window, cx);
-                        return Ok(None);
-                    }
-                    if name != projects::title(project) && tabs::is_open(project, cx) {
-                        naming.work = Some(Task::ready(()));
-                        cx.emit(TabEvent::Renames(project.clone(), name));
-                        return Ok(None);
-                    }
+                if let Thing::Project(project) = &thing
+                    && name != projects::title(project)
+                    && tabs::is_open(project, cx)
+                {
+                    naming.work = Some(Task::ready(()));
+                    cx.emit(TabEvent::Renames(project.clone(), name));
+                    return Ok(None);
                 }
                 let Some((old, path)) = self.named_thing(&thing) else {
                     self.shut_popup(window, cx);

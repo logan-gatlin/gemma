@@ -1,14 +1,14 @@
 [
-  "primitives.js",
-  "layout.js",
-  "numbers.js",
-  "materials.js",
-  "colors.js",
-  "pictures.js",
-  "reels.js",
-  "piano.js",
-  "goods.js",
-  "keys.js",
-  "instruments.js",
-  "controls.js"
+  "primitives.ts",
+  "layout.ts",
+  "numbers.ts",
+  "materials.ts",
+  "colors.ts",
+  "pictures.ts",
+  "reels.ts",
+  "piano.ts",
+  "goods.ts",
+  "keys.ts",
+  "instruments.ts",
+  "controls.ts"
 ]

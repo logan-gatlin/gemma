@@ -59,7 +59,7 @@ use layout::CardLayout;
 pub use parcel::amount;
 use plan::{Plan, Tracked};
 use ports::*;
-pub use projects::home::share;
+pub use projects::home::{share, unshare};
 use view::Change;
 use wires::{Lane, WirePath};
 
@@ -83,6 +83,11 @@ pub use worker::{Act, Ended, pack, play};
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
 
 type Pos = Point<Pixels>;
+fn middle(window: &Window) -> Pos {
+    let view = window.viewport_size();
+    pos(f32::from(view.width) / 2., f32::from(view.height) / 2.)
+}
+
 fn pos(x: f32, y: f32) -> Pos {
     point(px(x), px(y))
 }
@@ -175,6 +180,7 @@ fn snap_to_grid(p: Pos) -> Pos {
 
 const BAR: f32 = 34.;
 const SLACK: f64 = 24.;
+const TWICE: std::time::Duration = std::time::Duration::from_millis(600);
 const ADD_INSET: f32 = 16.;
 const ADD_TOP: f32 = BAR + ADD_INSET;
 const ADD_SIZE: f32 = 40.;
@@ -430,6 +436,7 @@ pub struct Editor {
     wire_source: Option<WireSource>,
     pulled: Option<u64>,
     laid: Option<Pos>,
+    pressed_paper: Option<std::time::Instant>,
     file_bar: gpui::Entity<view::FileBar>,
     gallery: gpui::Entity<view::Gallery>,
     browser: gpui::Entity<view::Browser>,
@@ -446,7 +453,7 @@ pub struct Editor {
     files: files::Files,
     saving: Option<gpui::Task<()>>,
     remembered: Option<std::path::PathBuf>,
-    exports: bool,
+    exports: Option<Pos>,
     lasting: Option<f64>,
     pointer: Pos,
     place: Option<Pos>,
@@ -643,6 +650,7 @@ impl Editor {
             wire_source: None,
             pulled: None,
             laid: None,
+            pressed_paper: None,
             file_bar: Self::new_file_bar(window, cx),
             gallery: Self::new_gallery(window, cx),
             browser: Self::new_browser(window, cx),
@@ -659,7 +667,7 @@ impl Editor {
             files: Default::default(),
             saving: None,
             remembered: None,
-            exports: false,
+            exports: None,
             lasting: None,
             pointer: Pos::default(),
             place: None,
@@ -1511,7 +1519,7 @@ impl Editor {
             return None;
         }
         if self.controls.closed.contains(socket) {
-            return Some(("open", None));
+            return Some(("unplug", None));
         }
         let wired = socket.wired(snapshot);
         if socket.closes(snapshot) {
@@ -1526,9 +1534,9 @@ impl Editor {
                 }
             });
             return Some(if wired || coming {
-                ("disconnect and close", Some(Edit::Close(socket.clone())))
+                ("disconnect and plug", Some(Edit::Close(socket.clone())))
             } else {
-                ("close", None)
+                ("plug", None)
             });
         }
         let spec = snapshot.interfaces.get(&end.node)?;
@@ -1541,10 +1549,10 @@ impl Editor {
     fn toggle_port(&mut self, socket: Socket, cx: &mut Context<Self>) {
         let mut ports = self.controls.closed.iter();
         if let Some(at) = ports.position(|port| *port == socket) {
-            self.record_step("open port");
+            self.record_step("unplug port");
             self.controls.closed.remove(at);
         } else {
-            self.record_step("close port");
+            self.record_step("plug port");
             self.controls.closed.push(socket);
         }
         self.save_workspace(cx);
@@ -1675,6 +1683,15 @@ impl Editor {
             } else {
                 HashSet::new()
             };
+            let now = std::time::Instant::now();
+            let before = self.pressed_paper.replace(now);
+            let twice = before.is_some_and(|before| now - before < TWICE);
+            if e.click_count == 2 && twice && !e.modifiers.modified() {
+                self.pressed_paper = None;
+                self.look_over(e.position, window.viewport_size());
+                cx.notify();
+                return;
+            }
             self.drag = Some(Drag::Marquee { anchor: p, kept });
         }
         self.update_hover();
@@ -1908,7 +1925,7 @@ impl Editor {
         cx.notify();
     }
 
-    fn set_down(&mut self, e: &MouseUpEvent, window: &mut Window, cx: &mut Context<Self>) {
+    fn set_down(&mut self, e: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(Drag::Wire { again }) = self.drag else {
             return;
         };
@@ -1921,18 +1938,33 @@ impl Editor {
         if self.node_at(at).is_some() || !again && near() == Some(true) {
             return;
         }
-        self.drag = None;
         self.pointer = e.position;
-        self.laid = Some(at);
+        if let Some(WireSource::Move(wire)) = &self.wire_source {
+            let from = wire.from.clone();
+            self.unplug_held();
+            self.wire_source = Some(WireSource::Output(from));
+        }
+        self.cancel_wire();
+        cx.notify();
+    }
+
+    fn unplug_held(&mut self) {
         if let Some(WireSource::Move(wire)) = &self.wire_source {
             let socket = Socket {
                 input: true,
                 endpoint: wire.to.clone(),
             };
-            self.pulled = Some(self.worker.begin_step());
             self.worker.queue(Edit::Disconnect(socket));
         }
-        self.offer_seats(e.position, window, cx);
+    }
+
+    fn lay_wire(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
+        self.laid = Some(self.camera.unproject(at));
+        if matches!(self.wire_source, Some(WireSource::Move(_))) {
+            self.pulled = Some(self.worker.begin_step());
+            self.unplug_held();
+        }
+        self.offer_seats(at, window, cx);
     }
 
     fn right_click(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
@@ -1941,7 +1973,7 @@ impl Editor {
             return;
         }
         if self.wire_source.is_some() && self.laid.is_none() {
-            self.cancel_wire();
+            self.open_cable_menu(e.position, window, cx);
         } else if self.drag.is_some() {
             self.escape(cx);
         } else if self.alone {
