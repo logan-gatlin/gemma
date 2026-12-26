@@ -19,7 +19,7 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
   const pause = () => desk?.pause(PATIENCE);
 
   function gather() {
-    for (const [id, lines, words] of desk?.news() ?? []) {
+    for (const [id, lines, words] of desk?.news<readonly [id: number, lines: readonly string[] | null, words?: string]>() ?? []) {
       const channel = channels.get(id);
       left ||= !id;
       if (lines) channel?.lines.push(...lines);

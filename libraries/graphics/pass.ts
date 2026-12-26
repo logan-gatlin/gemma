@@ -578,6 +578,7 @@ export function onTheirWay<T extends Picture | Inner>(handles: readonly T[]) {
     if (left && (left === portion || picture.size <= left)) {
       left = Math.max(0, left - picture.size);
       commit(plan(picture));
+      owed.now.delete(picture);
     } else owed.now.add(picture);
   }
   for (const [handle, own] of lacks) if (own.some(picture => owed.now.has(picture))) waits.add(handle);

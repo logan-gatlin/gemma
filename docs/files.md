@@ -30,6 +30,32 @@ It works for a folder too. Then the node runs again when a file in the folder co
 
 It is there only in an `async execute`.
 
+### read(address)
+
+What is there now, or `null` until it is known. The node runs again when it changes.
+
+`read("assets/ferry.txt")` gives the bytes of a file, and `.toString()` is their text. `read("assets/")` gives the names in a folder.
+
+It throws when nothing is there: "There is no such file: lost.txt".
+
+### write(address, value)
+
+Puts a text or bytes into a file. A file that is there is written over. It returns whether the value was passed on.
+
+With `?append` behind the address, every call adds its value after the ones before: `write("log.txt?append", line + "\n")`.
+
+### download(address)
+
+Loads a file, and gives the path where it stays. It asks before it loads a large file. `download` is `async`.
+
+### Values that stay
+
+| Call | What it does |
+| --- | --- |
+| `keep(name, value)` | keeps a value on this computer for any later run or project, and `keep(name)` gives it back or `null` |
+
+It is for what took long to load or to work out. The name counts everywhere, so put into it what the value depends on. The oldest goes when there is no room.
+
 ### downloads
 
 Names the large files that a node downloads once and keeps.

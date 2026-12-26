@@ -85,10 +85,8 @@ fn no_device_is_opened_by_registration_previews_or_offline_replay() {
     live.step().unwrap();
     look(&mut live, &[], None);
     drop(live);
-    assert_eq!(
-        fs::read_to_string(&log).unwrap(),
-        "open input close open input close open input close "
-    );
+    let whole = "open input close open input close open input close ";
+    until(|| fs::read_to_string(&log).unwrap() == whole);
 }
 
 #[test]

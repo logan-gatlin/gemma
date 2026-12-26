@@ -152,6 +152,25 @@ impl Files {
         }
     }
 
+    fn find(&self, text: &str) -> (PathBuf, bool) {
+        let plain = text.replace("%3F", "?").replace("%3f", "?");
+        let tries = [(text, false), (text.trim(), false), (&*plain, true)];
+        let mut tries = tries.into_iter().map(|(text, marked)| (told(text), marked));
+        let found = tries.find(|(path, _)| self.root.join(path).exists());
+        found.unwrap_or_else(|| (told(text.trim()), false))
+    }
+
+    fn carry(&mut self, text: &str, real: &Path, marked: bool) -> String {
+        let mut to = self.bring(real);
+        if marked {
+            to = to.replace('?', "%3F");
+        }
+        if text.ends_with('/') && !to.ends_with('/') {
+            to.push('/');
+        }
+        to
+    }
+
     pub fn look(&mut self, nodes: &mut [Node], pick: &Pick) {
         let node = &mut nodes[pick.node];
         let Some(Value::String(text)) = node.config.get_mut(&pick.key) else {
@@ -160,7 +179,7 @@ impl Files {
         if text.trim().is_empty() || text.contains("://") && !text.starts_with("file:") {
             return;
         }
-        let path = told(text.trim());
+        let (path, marked) = self.find(text);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
         if let Picked::Target = pick.kind {
             let place = self.root.join(&path);
@@ -168,7 +187,7 @@ impl Files {
             *text = inner.unwrap_or_else(|| name.into_owned());
             self.made.push(place);
         } else if let Ok(real) = self.root.join(&path).real() {
-            *text = self.bring(&real);
+            *text = self.carry(text, &real, marked);
         } else {
             *text = name.into_owned();
             if !pick.fed {
@@ -186,11 +205,11 @@ impl Files {
             for (key, value) in settings.iter() {
                 let mut new = value.clone();
                 each_text(&mut new, &mut |text| {
-                    let path = told(text.trim());
+                    let (path, marked) = self.find(text);
                     let named = path.is_absolute() || !self.whole && path.extension().is_some();
                     let real = named.then(|| self.root.join(&path).real().ok())??;
                     let known = self.carried.contains_key(&*words(&path));
-                    (real.is_file() && !known).then(|| self.bring(&real))
+                    (real.is_file() && !known).then(|| self.carry(text, &real, marked))
                 });
                 if new != *value {
                     node.config.insert(key.clone(), new);
@@ -316,6 +335,7 @@ impl Files {
         hold.text(hold.own("nodes/.keep"), "")?;
         Ok(Goods {
             own,
+            kept: vec![],
             lacking: self.lacking,
             later: vec![],
         })
@@ -346,6 +366,7 @@ mod tests {
             "scan/a.mtl",
             "scan/skins/b c.png",
             "slides/deep/a.png",
+            "why?.txt",
         ] {
             let path = top.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -366,7 +387,8 @@ mod tests {
             ("one", json!(far("one/a.png")), Some(Picked::File)),
             ("two", json!([far("two/a.png")]), None),
             ("scan", json!(far("scan/a.obj")), Some(Picked::File)),
-            ("slides", json!(far("slides")), Some(Picked::Folder)),
+            ("slides", json!(far("slides/")), Some(Picked::Folder)),
+            ("why", json!(far("why%3F.txt")), Some(Picked::File)),
             ("gone", json!(far("gone.png")), Some(Picked::File)),
             ("web", json!("https://a.b/c.png"), Some(Picked::File)),
             ("save", json!("take.png"), Some(Picked::Target)),
@@ -410,7 +432,8 @@ mod tests {
             "files/a.png",
             ["files/2/a.png"],
             "files/a.obj",
-            "files/slides",
+            "files/slides/",
+            "files/why%3F.txt",
             "gone.png",
             "https://a.b/c.png",
             "take.png",
@@ -436,6 +459,7 @@ mod tests {
             "files/a.png",
             "files/skins/b c.png",
             "files/slides/deep/a.png",
+            "files/why?.txt",
             "in.png",
             "nodes/.keep",
             "nodes/a.js",

@@ -68,7 +68,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function open(path: unknown): Clip | null {
     if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
     if (owner === undefined) fail("openSound", "only execute can open a sound, and not in the background");
-    const file = resolve(path), known = files.get(file), id = owner;
+    const file = resolve(path.trim()), known = files.get(file), id = owner;
     need(() => {
       const by = users.get(file) ?? new Map<string, number>();
       users.set(file, by.set(id, wall()));
@@ -141,7 +141,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
       fixed[name] = value;
     }
     if (fixed.file !== undefined) {
-      fixed.file = resolve(fixed.file);
+      fixed.file = resolve(fixed.file.trim());
       fixed.turn = files.get(fixed.file)?.turn ?? 0;
     }
     const given = rules.one || rules.many ? listOf(from, path + ".from") : [], sources = given.filter(source => source !== null);
@@ -311,7 +311,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     loose = true;
   }
 
-  return { isSound, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
+  return { isSound, asks: () => asked.size > 0, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
     owner = undefined;
     if (!whole) taking();
   } };

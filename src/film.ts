@@ -97,7 +97,7 @@ export default (api: Reels & { readonly program: string }) => {
   function open(path: unknown): Film | null {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
-    const file = resolve(path), reader = use(JSON.stringify([spot, file]), spot[0], file);
+    const file = resolve(path.trim()), reader = use(JSON.stringify([spot, file]), spot[0], file);
     if (patient) until(() => reader.facts || reader.error);
     if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
     if (!reader.face) return null;

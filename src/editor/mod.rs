@@ -843,6 +843,10 @@ impl Editor {
             self.learned(&target, value, asked, cx);
             return Change::Nothing;
         }
+        if let Reply::Asked(loads) = reply {
+            self.worker.asked = loads;
+            return Change::All;
+        }
         if let Reply::Sent(controls) = reply {
             return self.flash(controls, cx);
         }

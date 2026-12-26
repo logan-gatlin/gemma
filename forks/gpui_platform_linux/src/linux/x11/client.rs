@@ -54,7 +54,7 @@ use super::{
 use crate::linux::{
     DEFAULT_CURSOR_ICON_NAME, capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state,
     is_within_click_distance, keystroke_from_xkb, keystroke_underlying_dead_key,
-    log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, open_uri_internal,
+    log_cursor_icon_warning, modifiers_from_xkb, new_xkb_context, note_side, open_uri_internal,
     platform::{DOUBLE_CLICK_INTERVAL, SCROLL_LINES},
     reveal_path_internal,
     xdg_desktop_portal::{Event as XDPEvent, XDPEventSource},
@@ -68,7 +68,7 @@ use gpui::{
     RequestFrameOptions, ScrollDelta, Size, TouchEvent, TouchId, TouchPhase, WindowButtonLayout,
     WindowParams, WindowVisibility, point, px,
 };
-use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext};
+use gpui_renderer_wgpu::{CompositorGpuHint, GpuContext, WgpuRenderer};
 
 /// Value for DeviceId parameters which selects all devices.
 pub(crate) const XINPUT_ALL_DEVICES: xinput::DeviceId = 0;
@@ -1189,6 +1189,7 @@ impl X11Client {
                     let keysym = key_event_state.key_get_one_sym(code);
 
                     if keysym.is_modifier_key() {
+                        note_side(keysym);
                         return Some(());
                     }
 
@@ -2091,33 +2092,37 @@ impl X11ClientState {
         self.loop_handle
             .insert_source(calloop::timer::Timer::immediate(), {
                 let this = self.this.clone();
-                move |mut instant, (), _| {
+                let mut due = Instant::now();
+                move |instant, (), _| {
                     let Some(client) = this.get_client() else {
                         return calloop::timer::TimeoutAction::Drop;
                     };
-                    let xcb_connection = {
-                        let mut state = client.0.borrow_mut();
-                        let xcb_connection = state.xcb_connection.clone();
-                        if let Some(window) = state.windows.get_mut(&x_window) {
-                            let window = window.window.clone();
-                            drop(state);
-                            window.refresh(RequestFrameOptions {
-                                require_presentation: false,
-                                force_render: false,
-                                signal_at: PlatformFrameSignal::capture(|| instant),
-                                signal_source: FrameRequestSource::LocalSchedule,
-                            });
-                        }
-                        xcb_connection
+                    let (xcb_connection, window) = {
+                        let state = client.0.borrow();
+                        let Some(window) = state.windows.get(&x_window) else {
+                            return calloop::timer::TimeoutAction::Drop;
+                        };
+                        (state.xcb_connection.clone(), window.window.clone())
                     };
+                    let refreshed = window.refresh(RequestFrameOptions {
+                        require_presentation: false,
+                        force_render: false,
+                        signal_at: PlatformFrameSignal::capture(|| instant),
+                        signal_source: FrameRequestSource::LocalSchedule,
+                    });
                     client.process_x11_events(&xcb_connection).log_err();
 
+                    if !refreshed {
+                        return calloop::timer::TimeoutAction::ToDuration(
+                            WgpuRenderer::POLL_INTERVAL,
+                        );
+                    }
                     // Take into account that some frames have been skipped
                     let now = Instant::now();
-                    while instant < now {
-                        instant += refresh_rate;
+                    while due < now {
+                        due += refresh_rate;
                     }
-                    calloop::timer::TimeoutAction::ToInstant(instant)
+                    calloop::timer::TimeoutAction::ToInstant(due)
                 }
             })
             .expect("Failed to initialize window refresh timer")

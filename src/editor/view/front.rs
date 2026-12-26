@@ -123,7 +123,7 @@ impl Front {
     fn turn(&mut self, _: &mut Window, cx: &mut Context<Self>) {
         let windows = &self.editor.read(cx).worker.windows;
         if self.shown {
-            windows.close();
+            windows.close_all();
         } else {
             windows.show(self.screens.clone(), None, |_| {});
         }

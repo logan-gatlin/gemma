@@ -1,4 +1,4 @@
-use super::{Response, STAYS};
+use super::{Response, STAYS, Starved};
 use crate::{bun_command, profiler, scripts::Scripts, words};
 use serde_json::json;
 use std::{
@@ -6,9 +6,14 @@ use std::{
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
     process::{Child, ChildStdin, ChildStdout, Stdio},
-    sync::atomic::Ordering,
+    sync::{atomic::Ordering, mpsc},
+    thread,
+    time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
+
+const BLINK: Duration = Duration::from_millis(1);
+const SILENT: Duration = Duration::from_secs(2);
 
 pub(super) struct Pipes {
     input: ChildStdin,
@@ -53,6 +58,39 @@ impl Pipes {
             waits: None,
         };
         Ok((Some(child), pipes))
+    }
+
+    pub fn leave(self, mut child: Child) {
+        let Self {
+            input, mut output, ..
+        } = self;
+        drop(input);
+        let (say, said) = mpsc::channel();
+        let hear = move || {
+            let mut line = Vec::new();
+            while output
+                .read_until(b'\n', &mut line)
+                .is_ok_and(|size| size > 0)
+            {
+                line.clear();
+                let _ = say.send(());
+            }
+        };
+        thread::spawn(hear);
+        let mut starved = Starved::default();
+        let mut end = Instant::now() + SILENT + starved.since(child.id());
+        while !matches!(child.try_wait(), Ok(Some(_))) {
+            if said.try_iter().count() > 0 {
+                end = Instant::now() + SILENT;
+            } else if Instant::now() > end {
+                let more = starved.since(child.id());
+                if more < 10 * BLINK {
+                    let _ = child.kill();
+                }
+                end += more;
+            }
+            thread::sleep(BLINK);
+        }
     }
 
     pub fn send(&mut self, bytes: &[u8], blocks: &[&[u8]]) -> io::Result<Result<Response, String>> {

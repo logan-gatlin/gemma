@@ -21,16 +21,19 @@ const DENSE: f64 = 0.95;
 const SMALL: f64 = 0.25;
 const CLOSER: f64 = 0.8;
 
+#[derive(Clone)]
 pub enum Cargo {
     File(PathBuf),
     Text(Vec<u8>),
     Link(String),
 }
 
+#[derive(Clone)]
 pub struct Piece {
     pub to: String,
     pub cargo: Cargo,
     pub size: u64,
+    pub guess: u64,
     pub runs: bool,
 }
 
@@ -46,12 +49,17 @@ impl Piece {
             Cargo::Text(text) => text.len() as u64,
             Cargo::Link(_) => 0,
         };
-        Ok(Self {
+        let mut piece = Self {
             to,
             cargo,
             size,
+            guess: 0,
             runs,
-        })
+        };
+        let share = piece.share()?;
+        let share = if share > DENSE { 1. } else { share * CLOSER };
+        piece.guess = (size as f64 * share) as u64;
+        Ok(piece)
     }
 
     fn read(&self, at: u64, into: &mut [u8]) -> io::Result<()> {
@@ -84,12 +92,6 @@ impl Piece {
 
     fn dense(&self) -> io::Result<bool> {
         Ok(self.share()? > DENSE)
-    }
-
-    pub fn guess(&self) -> io::Result<u64> {
-        let share = self.share()?;
-        let share = if share > DENSE { 1. } else { share * CLOSER };
-        Ok((self.size as f64 * share) as u64)
     }
 }
 

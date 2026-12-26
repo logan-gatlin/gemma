@@ -1,8 +1,8 @@
-use super::{Kind, Shared, State, absent, part_and_device, taken, towards, unlike};
+use super::{Kind, Shared, State, absent, line, part_and_device, slow, taken, unlike};
 use serde_json::{Value, json};
 use serialport::{ErrorKind, SerialPort, SerialPortType, available_ports};
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, BTreeSet},
     fs::read_to_string,
     io::{ErrorKind as Fault, Read, Write},
     sync::Arc,
@@ -10,6 +10,7 @@ use std::{
 };
 
 pub const LINE: &str = "Line at ";
+const WIRE: &str = "serial:";
 const LOOK: Duration = Duration::from_secs(1);
 const TURN: Duration = Duration::from_millis(4);
 const WAIT: Duration = Duration::from_millis(1);
@@ -36,7 +37,7 @@ pub fn names() -> BTreeMap<String, String> {
     found
 }
 
-pub fn wanted(state: &State) -> BTreeMap<String, u32> {
+pub fn wanted(state: &State) -> BTreeMap<String, BTreeSet<u32>> {
     let watched = state.watched.iter().filter(|_| state.playing);
     let watched = watched.filter_map(|control| {
         let (part, device) = part_and_device(control);
@@ -47,7 +48,26 @@ pub fn wanted(state: &State) -> BTreeMap<String, u32> {
         let speed = part.strip_prefix(LINE)?.parse().ok()?;
         Some((device.to_owned(), speed))
     });
-    lines.collect()
+    let wires = state.watched.iter().filter(|_| state.playing);
+    let wires = wires.filter_map(|control| {
+        let (_, wired) = control.split_once(WIRE)?;
+        let (name, speed) = wire(wired).filter(|_| line(control).is_some())?;
+        Some((name.to_owned(), speed))
+    });
+    let mut wanted = BTreeMap::<_, BTreeSet<_>>::new();
+    for (name, speed) in lines.chain(wires) {
+        wanted.entry(name).or_default().insert(speed);
+    }
+    wanted
+}
+
+pub fn wire(wired: &str) -> Option<(&str, u32)> {
+    let (name, speed) = wired.rsplit_once('?')?;
+    Some((name, speed.parse().ok()?))
+}
+
+fn address(name: &str, speed: u32) -> String {
+    format!("{WIRE}{name}?{speed}")
 }
 
 pub fn read(line: &[u8]) -> Option<Value> {
@@ -72,6 +92,7 @@ struct Line {
     heard: Vec<u8>,
     saying: Vec<u8>,
     said: Option<Value>,
+    full: bool,
 }
 
 impl Line {
@@ -85,10 +106,11 @@ impl Line {
             heard: Vec::new(),
             saying: Vec::new(),
             said: None,
+            full: false,
         }
     }
 
-    fn hear(&mut self) -> std::io::Result<Vec<Value>> {
+    fn hear(&mut self) -> std::io::Result<Vec<u8>> {
         let mut bytes = [0; 4096];
         let size = match self.port.read(&mut bytes) {
             Ok(0) => return Err(Fault::UnexpectedEof.into()),
@@ -96,7 +118,11 @@ impl Line {
             Err(error) if matches!(error.kind(), Fault::TimedOut | Fault::Interrupted) => 0,
             Err(error) => return Err(error),
         };
-        self.heard.extend(&bytes[..size]);
+        Ok(bytes[..size].to_vec())
+    }
+
+    fn values(&mut self, bytes: &[u8]) -> Vec<Value> {
+        self.heard.extend(bytes);
         let mut lines: Vec<_> = self.heard.split(|byte| *byte == b'\n').collect();
         let rest = lines.pop().unwrap_or_default().to_vec();
         let cut = usize::from(self.fresh && self.opened.elapsed() < TALKING);
@@ -111,7 +137,7 @@ impl Line {
         } else {
             Vec::new()
         };
-        Ok(found)
+        found
     }
 
     fn say(&mut self, value: Option<Value>) -> std::io::Result<bool> {
@@ -137,13 +163,20 @@ impl Line {
     }
 }
 
-fn open(name: &str, path: Option<&String>, speed: u32) -> Result<Line, String> {
+fn connect(name: &str, path: Option<&String>, speeds: &BTreeSet<u32>) -> Result<Line, String> {
+    let speed = *speeds.first().unwrap_or(&0);
+    if let Some(other) = speeds.iter().nth(1) {
+        return Err(format!(
+            "{name} runs at one speed, not at {speed} and {other}."
+        ));
+    }
     let lost = || absent(name).unwrap_or_default();
     let port = serialport::new(path.ok_or_else(lost)?, speed).timeout(WAIT);
     match port.open() {
         Ok(port) => Ok(Line::new(port, speed)),
         Err(error) => Err(match error.kind {
             ErrorKind::NoDevice => lost(),
+            ErrorKind::InvalidInput => format!("{name} doesn't run at {speed}."),
             ErrorKind::Io(Fault::PermissionDenied) => {
                 format!("You do not have permission to use {name}.")
             }
@@ -156,8 +189,8 @@ pub fn serve(shared: Arc<Shared>) {
     let mut lines: BTreeMap<String, Line> = BTreeMap::new();
     let mut looked: Option<Instant> = None;
     let trouble = |name: &str, words: Option<String>| {
-        shared.trouble(name, words.clone());
-        shared.trouble(&towards(name), words);
+        shared.trouble(Kind::Serial, name, words.clone());
+        shared.trouble(Kind::SerialOut, name, words);
     };
     let mut busy = false;
     while let Some(need) = shared.needed(Kind::Serial, busy, TURN) {
@@ -168,7 +201,17 @@ pub fn serve(shared: Arc<Shared>) {
             let words = goals.map(|(_, goal, value)| (goal.to_owned(), value.clone()));
             (wanted(&state), words.collect::<BTreeMap<_, _>>())
         };
-        lines.retain(|name, line| wanted.get(name) == Some(&line.speed));
+        let open = |name: &str, speed, open: bool| {
+            let open = open.then(|| json!(true));
+            shared.state().set(&address(name, speed), open);
+        };
+        lines.retain(|name, line| {
+            let stays = wanted.get(name) == Some(&BTreeSet::from([line.speed]));
+            if !stays {
+                open(name, line.speed, false);
+            }
+            stays
+        });
         let missing = wanted.iter().filter(|(name, _)| !lines.contains_key(*name));
         let missing: Vec<_> = missing.collect();
         if missing.is_empty() {
@@ -176,10 +219,11 @@ pub fn serve(shared: Arc<Shared>) {
         } else if looked.is_none_or(|looked| looked.elapsed() > LOOK) {
             looked = Some(Instant::now());
             let found = names();
-            for (name, speed) in missing {
+            for (name, speeds) in missing {
                 let path = found.get(name).or(name.starts_with('/').then_some(name));
-                match open(name, path, *speed) {
+                match connect(name, path, speeds) {
                     Ok(line) => {
+                        open(name, line.speed, true);
                         lines.insert(name.clone(), line);
                         trouble(name, None);
                     }
@@ -189,18 +233,28 @@ pub fn serve(shared: Arc<Shared>) {
         }
         lines.retain(|name, line| {
             let part = format!("{LINE}{}", line.speed);
+            let more = shared.state().waiting(&address(name, line.speed));
+            line.saying.extend(more.into_iter().flatten());
+            line.full = line.saying.len() > LONGEST || line.full && !line.saying.is_empty();
+            let full = slow(name).filter(|_| line.full);
+            shared.trouble(Kind::SerialOut, name, full);
             let said = line.say(words.remove(name));
             if matches!(said, Ok(true)) {
                 shared.state().sent(format!("{part} to {name}"));
             }
             match said.and_then(|_| line.hear()) {
-                Ok(values) => {
-                    for value in values {
+                Ok(bytes) => {
+                    if !bytes.is_empty() {
+                        let mut state = shared.state();
+                        state.came(&address(name, line.speed), &bytes);
+                    }
+                    for value in line.values(&bytes) {
                         shared.touch(name, &part, value);
                     }
                     true
                 }
                 Err(_) => {
+                    open(name, line.speed, false);
                     trouble(name, absent(name));
                     false
                 }

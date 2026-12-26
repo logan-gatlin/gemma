@@ -33,6 +33,7 @@ use places::{Place, around, twins};
 pub(in crate::editor::view) use sleeve::Berth;
 use sleeve::{FOLDED, Flap, HANG, PALE, Pulled, QUIET, Room, idle, key, slab, toggle, written};
 use std::{
+    collections::BTreeSet,
     ffi::{OsStr, OsString},
     hash::{DefaultHasher, Hash as _, Hasher as _},
     io::PipeWriter,
@@ -78,14 +79,16 @@ pub(in crate::editor) enum BrowserEvent {
 
 #[derive(Clone)]
 pub(in crate::editor) enum Goods {
-    Program(Arc<Parcel>),
+    Program(Arc<Parcel>, BTreeSet<String>),
     Page(Arc<Web>),
 }
 
 impl PartialEq for Goods {
     fn eq(&self, other: &Self) -> bool {
         match (self, other) {
-            (Self::Program(own), Self::Program(other)) => Arc::ptr_eq(own, other),
+            (Self::Program(own, left), Self::Program(other, spared)) => {
+                Arc::ptr_eq(own, other) && left == spared
+            }
             (Self::Page(own), Self::Page(other)) => Arc::ptr_eq(own, other),
             _ => false,
         }

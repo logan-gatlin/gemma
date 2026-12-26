@@ -68,7 +68,7 @@ pub(super) fn badges(issues: &[Issue<'_>], scale: f32) -> Div {
 
 impl Editor {
     pub(super) fn trouble(&self, id: &str, issues: &[Issue<'_>]) -> Option<gpui::Hsla> {
-        let blamed = self.blames(id).then_some(AMBER);
+        let blamed = (self.blames(id) || self.asks(id)).then_some(AMBER);
         let ink = blamed.or_else(|| issues.first().map(|issue| issue.badge.color));
         ink.map(|ink| rgb(ink).into())
     }
@@ -92,8 +92,13 @@ impl Editor {
             ..failure(trace, None)
         });
         let ran = self.worker.previews.errors.get(id);
+        let refused = self.left_out(id).filter(|_| ran.is_none());
+        let refused = refused.map(|load| Issue {
+            badge: VALIDATION,
+            ..failure(&load.label, Some("It was not loaded."))
+        });
         let ran = ran.map(|trace| failure(trace, None));
-        let mut list: Vec<_> = misfits.chain(ran).collect();
+        let mut list: Vec<_> = misfits.chain(ran).chain(refused).collect();
         if let Some(display) = self.worker.previews.displays.get(id) {
             let drawn = display.error.as_ref();
             list.extend(display.media_error.iter().map(|trace| failure(trace, None)));
@@ -214,6 +219,7 @@ impl Editor {
             .child(cross(INK, cx, |this: &mut Self, _, _| {
                 this.inspector = None
             }));
+        let loads = self.refused_loads(id, cx);
         let body = column()
             .id(gpui::SharedString::from(format!("trace-{id}")))
             .max_h(px(355.).min(view.height - px(70.)))
@@ -242,7 +248,8 @@ impl Editor {
                     .when(at > 0, |s| s.border_t_1().border_color(rgb(CREASE)))
                     .child(dot(issue.badge.sign).mt(px(5.)))
                     .child(words)
-            }));
+            }))
+            .children(loads.into_iter().map(|load| load.pl(px(35.)).pb(px(14.))));
         Some(
             gpui::anchored()
                 .position(point(x, bounds.top()))

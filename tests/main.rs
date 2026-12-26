@@ -1,3 +1,4 @@
+mod addresses;
 mod attach;
 mod background;
 mod camera;

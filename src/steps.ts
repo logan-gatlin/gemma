@@ -4,12 +4,12 @@ import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Ki
 interface Contexts { new (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft): object }
 interface Runner { readonly def: Instance; readonly Context: Contexts; readonly stands?: Step["stands"] }
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
-interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; readonly force?: boolean; readonly full?: boolean; readonly notes?: (() => void)[] }
+interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; readonly force?: boolean; readonly full?: boolean }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
-    core: { any, array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, wait, definitions, declared, barred,
+    core: { any, array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared, barred,
     sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, common, valued, limited, reading, rowsOf, empties, tabled, hand,
     longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, memberOf, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
@@ -234,12 +234,15 @@ export default (api: Shared & Values & Kinds & Media) => {
       get arrived() { return this[DRAFT].came ?? null; },
     },
     background: {
-      get signal() { return this[DRAFT].signal; },
+      get signal() {
+        outside().heed();
+        return this[DRAFT].signal;
+      },
       get again() { return !!this[DRAFT].again; },
       get watchFile() {
         return (path: string) => {
           if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
-          const files = this[DRAFT].files ??= new Map(), file = resolve(path);
+          const files = this[DRAFT].files ??= new Map(), file = resolve(path.trim());
           if (!files.has(file)) files.set(file, disk.stamp(file));
           return file;
         };
@@ -356,6 +359,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       given.inputs = null;
       if (def.remembers) given.previous = null;
       draft.clock = clock;
+      if (watch.node) watch.node.draft = draft;
       for (const name in base) given[name] = context[name];
       return given;
     };
@@ -544,7 +548,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ proofs, weaver, lists, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
+  const items = make.items({ proofs, weaver, lists, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, outside, clocks });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
@@ -576,8 +580,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
     function act() {
       const acts = notes.splice(0);
-      if (!state.notes) return carry(acts);
-      state.notes.push(...acts);
+      if (!watch.acts) return carry(acts);
+      watch.acts.push(...acts);
       return null;
     }
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force && !step.def.background);
@@ -588,7 +592,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else retry(step, "timeout");
     }
     const { media } = step, before = media.last, frame = media.last = enter(step, raw, { clock, draft });
-    if (!step.def.background) sound.enter(step.id, !!state.notes);
+    if (!step.def.background) sound.enter(step.id, !!watch.acts);
     clocks.enter(tick, clock.simulationHz);
     try {
       if (refused.length) throw refused[0];
@@ -599,6 +603,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
       const trouble = act();
       if (trouble) throw trouble.error;
+      outside().saw(step.id, draft.files);
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
         const points = tracePoints ?? [];
@@ -625,19 +630,21 @@ export default (api: Shared & Values & Kinds & Media) => {
         if (frame.proofs && !(media.checked && frame.proofs.isSubsetOf(media.checked))) media.checked = frame.proofs;
         throw error;
       }
+      if (!troubleOf(error).passing) outside().lost([]);
       act();
+      outside().saw(step.id, draft.files);
       const text = excuse(draft, error, clock);
       return { raw, inputs, previous: troubleOf(error).passing === "gone" ? null : previous, tick, timed: timeout ? timeout.timed : timed, value: emptyOutputs(step.outputs),
         tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
-      sound.leave(!!state.notes);
+      sound.leave(!!watch.acts);
       leave(null);
     }
   }
 
   return {
-    carry, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
+    carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
     resolveValues, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
   };
 };

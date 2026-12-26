@@ -1,15 +1,17 @@
 use super::*;
-use crate::editor::parcel::amount;
+use crate::editor::parcel::{Kept, amount};
+use gpui::PathBuilder;
 
 pub(super) const WIDTH: f32 = 290.;
 pub(in super::super) const PRINT: f32 = WIDTH - 28.;
 const LINE: f32 = 17.;
 
-fn entry(name: &str, size: u64) -> Div {
+fn entry(name: &str, size: Option<u64>) -> Div {
+    let size = size.map_or("Size unknown".into(), amount);
     row()
         .gap(px(12.))
         .child(one_line(div()).flex_1().child(name.to_owned()))
-        .child(div().flex_none().text_color(rgb(QUIET)).child(amount(size)))
+        .child(div().flex_none().text_color(rgb(QUIET)).child(size))
 }
 
 fn trouble(text: String) -> Div {
@@ -19,6 +21,29 @@ fn trouble(text: String) -> Div {
         .gap(px(8.))
         .child(sign)
         .child(div().min_w_0().child(text))
+}
+
+fn coin(goes: bool) -> impl IntoElement {
+    let paint = move |view: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
+        if goes {
+            let mut check = PathBuilder::stroke(px(1.8));
+            check.move_to(view.origin + pos(4.2, 8.2));
+            check.line_to(view.origin + pos(6.9, 10.9));
+            check.line_to(view.origin + pos(11.6, 5.4));
+            if let Ok(check) = check.build() {
+                window.paint_path(check, rgb(INK));
+            }
+        }
+    };
+    div()
+        .flex_none()
+        .size(px(16.))
+        .rounded_full()
+        .map(|s| match goes {
+            true => s.bg(rgb(YELLOW)),
+            false => s.border_2().border_color(rgb(QUIET)),
+        })
+        .child(canvas(|_, _, _| (), paint).size_full())
 }
 
 impl Browser {
@@ -42,7 +67,7 @@ impl Browser {
             .text_size(px(SAYING))
             .line_height(px(LINE))
             .overflow_y_scroll();
-        let parcel = match &self.goods {
+        let (parcel, left) = match &self.goods {
             None => {
                 let late = |text: Div, time| text.opacity(if time < 1. { 0. } else { 1. });
                 let text = div().text_color(rgb(QUIET)).child("Getting it ready");
@@ -50,7 +75,7 @@ impl Browser {
             }
             Some(Err(error)) => return list.child(trouble(error.clone())),
             Some(Ok(Goods::Page(web))) => return list.children(Self::page(web, pixels, now, cx)),
-            Some(Ok(Goods::Program(parcel))) => parcel,
+            Some(Ok(Goods::Program(parcel, left))) => (parcel, left),
         };
         let goods = &parcel.goods;
         let lacking = goods.lacking.iter().map(|lacking| {
@@ -60,14 +85,27 @@ impl Browser {
         });
         let own = goods.own.iter().map(|own| {
             let name = Path::new(&own.name).file_name().unwrap_or_default();
-            entry(&name.to_string_lossy(), own.size)
+            entry(&name.to_string_lossy(), Some(own.size))
         });
         let later = goods.later.iter();
-        let mut later = later.map(|later| entry(&later.name, later.size));
-        list.child(slab(format!("About {}", amount(parcel.size)), 16.))
+        let mut later =
+            later.map(|(name, size)| tipped(entry(name, *size), format!("later-{name}"), name));
+        let kept: Vec<_> = goods
+            .kept
+            .iter()
+            .map(|kept| Self::kept(kept, !left.contains(&kept.inner), cx))
+            .collect();
+        let again =
+            (!left.is_empty()).then_some("What you leave out is loaded or worked out again.");
+        list.child(slab(format!("About {}", amount(parcel.weight(left))), 16.))
             .children(lacking)
             .children(own)
-            .child(entry("Gemma", parcel.rest()))
+            .child(entry("Gemma", Some(parcel.rest())))
+            .when(!kept.is_empty(), |s| {
+                s.child(slab("Kept and loaded", 16.).pt(px(12.)))
+                    .child(column().gap(px(1.)).children(kept))
+                    .children(again.map(|text| div().text_color(rgb(QUIET)).child(text)))
+            })
             .children(later.next().map(|first| {
                 let head = slab("Loaded at the first start", 16.).pt(px(12.));
                 column()
@@ -76,6 +114,34 @@ impl Browser {
                     .child(first)
                     .children(later)
             }))
+    }
+
+    fn kept(kept: &Kept, goes: bool, cx: &Context<Self>) -> Div {
+        let inner = kept.inner.clone();
+        let turn =
+            move |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
+                cx.stop_propagation();
+                let Some(Ok(Goods::Program(_, left))) = &mut this.goods else {
+                    return;
+                };
+                if !left.remove(&inner) {
+                    left.insert(inner.clone());
+                }
+                cx.notify();
+            };
+        let entry = entry(&kept.name, Some(kept.size)).flex_1().min_w_0();
+        row()
+            .mx(px(-8.))
+            .px(px(8.))
+            .py(px(4.))
+            .gap(px(8.))
+            .rounded(px(8.))
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(PALE)))
+            .when(!goes, |s| s.text_color(rgb(QUIET)))
+            .child(coin(goes))
+            .child(tipped(entry, format!("kept-{}", kept.inner), &kept.name))
+            .on_mouse_down(MouseButton::Left, cx.listener(turn))
     }
 
     fn page(web: &Web, pixels: f32, now: Instant, cx: &Context<Self>) -> Vec<Div> {

@@ -3,11 +3,13 @@ import type { Ends, Format, Kind, Mesh, Part, Picture, Samples as Formats, Saver
 import type { Column } from "../libraries/graphics/pass.ts";
 import type { Slot as Crate, Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
+import type addresses from "./addresses.ts";
 import type background from "./background.ts";
 import type cameras from "./cameras.ts";
 import type cards from "./cards.ts";
 import type clock from "./clock.ts";
 import type doors from "./doors.ts";
+import type envoy from "./envoy.ts";
 import type film from "./film.ts";
 import type helper from "./helper.ts";
 import type io from "./io.ts";
@@ -22,6 +24,8 @@ import type pages from "./pages.ts";
 import type pictures from "./pictures.ts";
 import type rows from "./rows.ts";
 import type saver from "./saver.ts";
+import type schemes from "./schemes.ts";
+import type { Held, Piece, Source as Address, Value } from "./schemes.ts";
 import type sharing from "./sharing.ts";
 import type simulation from "./simulation.ts";
 import type { Options } from "./simulation.ts";
@@ -47,6 +51,8 @@ export type Media = ReturnType<typeof media>;
 export type Pages = ReturnType<typeof pages>;
 export type Pictures = ReturnType<ReturnType<typeof pictures>>;
 export type Savers = ReturnType<typeof saver>;
+export type Addresses = ReturnType<typeof addresses>;
+export type Schemes = ReturnType<typeof schemes>;
 export type Sharing = ReturnType<typeof sharing>;
 export type Sheet = ReturnType<Sharing["makeSheet"]>;
 export type Simulation = InstanceType<ReturnType<typeof simulation>>;
@@ -63,9 +69,20 @@ export interface Files {
 export type Graphics = <F extends keyof Files>(file: F) => Files[F];
 export type Fail = (path: string, message: string) => never;
 export type RanAt = (id: string) => number | undefined;
-export type Spot = readonly [id: string, ...rest: (string | number)[]];
+export type Trail = readonly (string | number)[];
+export type Spot = readonly [id: string, ...rest: Trail];
+export type Mode = "live" | "exact" | "rehearsal";
+export interface Outside extends Pick<Core, "read" | "write" | "keep" | "download"> {
+  fits(path: string, stamp: string): boolean; saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>): void; stays(items: Trail, count: number, ids: ArrayLike<unknown> | null): void; lost(items: Trail): void; heed(): void;
+  within<T>(draft: Draft, items: Trail, work: () => T): T;
+}
+export type Told = { readonly path: string; readonly fault?: undefined } | { readonly path?: undefined; readonly fault: string };
+export interface Receipt { readonly value?: boolean; readonly fault?: string; readonly held?: Held; readonly stamp?: string; readonly pieces?: readonly Piece[] }
+export type Asks =
+  | { readonly reads: Address } | { readonly before: string } | { readonly writes: readonly [address: Address, value: Value | null, more: boolean] } | { readonly saw: readonly [path: string, stamp: string] }
+  | { readonly took: readonly [name: string, path: string] } | { readonly loads: string } | { readonly stays: readonly [count: number, ids: ArrayLike<unknown> | null] } | { readonly lost: true } | { readonly heeds: true };
 export interface Office {
-  has(program: string): boolean; news(): Iterable<readonly [id: number, lines: readonly string[] | null, words?: string]>;
+  has(program: string): boolean; news<News extends readonly unknown[]>(): Iterable<News>;
   post(order: string, ...words: readonly unknown[]): void; pause(patience: number): unknown;
 }
 export type Programs = Readonly<Record<"live" | "film" | "save", string>>;
@@ -190,14 +207,14 @@ export interface Draft {
 }
 export type Run = (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft) => Results | Promise<Results>;
 export interface Job {
-  readonly id: string; run?: Errand; last?: Errand; again?: boolean; until?: Until & { readonly from: number }; result?: { readonly late: boolean; readonly value?: undefined; readonly error?: undefined } | { readonly late?: undefined; readonly value: Results; readonly error?: string | null }; late?: string;
+  readonly id: string; run?: Errand; last?: Errand; again?: boolean; due?: number | null; from?: number; result?: { readonly late: boolean; readonly value?: undefined; readonly error?: undefined } | { readonly late?: undefined; readonly value: Results; readonly error?: string | null }; late?: string;
   made?: { readonly step: Step; readonly inputs: Results }; joined?: readonly unknown[]; told?: unknown; limit?: number; owed?: number; previous?: Memory | null;
 }
 export interface Doer { readonly id: string; readonly def: Instance; readonly outputs: Table<Kind>; readonly entry?: Entry; readonly call?: readonly [kind: string, config: Config, given: Results] }
-export interface Wanted<S = Step> { readonly step: S; readonly inputs: Results; readonly tick: number; readonly hz: number }
+export interface Wanted<S = Step> { readonly step: S; readonly inputs: Results; readonly tick: number; readonly hz: number; readonly mode: Mode }
 export interface Errand<S extends Doer = Step> extends Wanted<S> {
   readonly job?: Job; readonly previous?: Memory | null; readonly handles?: readonly object[]; readonly value?: unknown; readonly media?: readonly Parcel[]; readonly fresh?: boolean; again?: boolean;
-  thread?: Thread; posted?: number; report?: unknown; cancelled?: boolean; outdated?: { since: number; readonly starved: () => number };
+  readonly number: number; readonly reads: Map<string, string>; seen: number; heeds?: boolean; wrote?: number; thread?: Thread; posted?: number; report?: unknown; cancelled?: boolean; outdated?: { since: number; readonly starved: () => number };
 }
 export interface Sample {
   readonly value: Results; readonly raw?: readonly unknown[]; readonly inputs?: Results; readonly rows?: readonly Results[]; readonly came?: Results; readonly previous?: Memory | null;
@@ -242,8 +259,9 @@ export type Registering = ["register", kind: string, source: string, path?: stri
 export interface Reply {
   readonly value?: unknown; readonly media?: readonly Parcel[]; error?: string | null; readonly fatal?: boolean; readonly passing?: Passes | boolean; readonly told?: unknown; readonly read?: string; readonly until?: Until | null;
   readonly warned?: readonly (readonly [id: string | undefined, words: string])[]; readonly timed?: boolean; readonly report?: unknown; readonly waits?: boolean; readonly connect?: string; readonly port?: MessagePort; opened?: Opened;
+  readonly asks?: Asks; readonly by?: number; readonly items?: Trail;
 }
-export interface Spawned { readonly port: MessagePort; readonly flag: Int32Array; native(): boolean; waits(): boolean; starved(): () => number; take(): Reply | undefined; stop(): void; connect?(message: Reply): void }
+export interface Spawned { readonly port: MessagePort; readonly flag: Int32Array; native(): boolean; waits(): boolean; starved(): () => number; take(): Reply | undefined; tell(message: object | "abort"): void; stop(): void; connect?(message: Reply): void }
 export interface Thread extends Spawned { readonly id: string; readonly request: Registering; timer?: ReturnType<typeof setTimeout>; run?: Errand<Doer> }
 export type Say = (message: Reply, given?: readonly object[]) => void;
 
@@ -252,7 +270,7 @@ export interface Frame {
   readonly cache?: Seen; draft?: Draft; readonly look?: { readonly basis: readonly unknown[]; readonly made?: unknown }; readonly start: number; inner: number; readonly rested: number; proofs?: Set<object>;
 }
 export interface Watch {
-  node: Frame | null; run?: { proofs?: Set<object>; readonly kept?: ReadonlySet<object> | undefined }; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
+  node: Frame | null; acts?: (() => void)[]; run?: { proofs?: Set<object>; readonly kept?: ReadonlySet<object> | undefined }; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
   rests(on: boolean): void;
   limit<T>(run: () => T, timeout?: number, again?: () => void): T; starving(): () => number; beat(node?: number, wait?: number): void; again(): void; hear(heard: boolean): void;
 }
@@ -288,13 +306,13 @@ export interface Toolkit extends Pick<Core, "ui"> {
   partsOf(widgets: readonly Widget[], facts: object): readonly Titled[];
 }
 export interface Makes {
-  readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly film: typeof film; readonly helper: typeof helper; readonly io: typeof io; readonly items: typeof items;
+  readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly film: typeof film; readonly helper: typeof helper; readonly io: typeof io; readonly items: typeof items;
   readonly kinds: typeof kinds; readonly late: typeof late; readonly live: typeof live; readonly media: typeof media; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
   readonly sound: typeof sound; readonly steps: typeof steps; readonly values: typeof values;
 }
 export interface Given extends Telling {
   readonly make: Makes; readonly core: Core; readonly weaver: Weaver; readonly lists: Lists; readonly toolkit?: typeof toolkit; readonly watch: Watch; readonly serialize: typeof serialize; readonly deserialize: typeof deserialize; readonly probe: Probe; readonly clocks: Clocks;
-  readonly sharing: Sharing; readonly sheet: Sheet; readonly graphics: Graphics; readonly disk: Disk; readonly defaultHz: number; readonly programs: Programs; readonly office: () => Office; readonly denied?: Table<unknown>;
+  readonly sharing: Sharing; readonly sheet: Sheet; readonly graphics: Graphics; readonly disk: Disk; readonly defaultHz: number; readonly mute: boolean; readonly programs: Programs; readonly office: () => Office; readonly denied?: Table<unknown>;
   readonly calm?: boolean; readonly spawn?: false | ((requests: readonly Registering[], closed: () => void) => Spawned);
   toolkitText?(): string; resolve(path: string): string; recording?(id?: string): unknown;
 }
@@ -303,7 +321,7 @@ type Taken<F extends keyof Cards> = Parameters<Cards[F]>;
 type Planned = [order: readonly string[], entries: readonly Entry[], hz: number];
 type Spoken = [rate: number, numbers: readonly number[]];
 export type Order =
-  | Call<"letGo" | "clearBuffers" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "reset" | "listen" | "webcams" | "listens" | "recordings"> | Registering
+  | Call<"letGo" | "clearBuffers" | "rest" | "held" | "faults" | "clearDefinition" | "recoverPorts" | "forget" | "portCap" | "shutdown" | "reset" | "listen" | "webcams" | "listens" | "recordings" | "taken"> | Call<"allow", Parameters<Addresses["allow"]>> | Registering
   | Call<"installUi", Taken<"installUi">> | Call<"uiAction", [id: string, name: string, values: Taken<"act">[2]]> | Call<"check", Taken<"checked">>
   | Call<"draw", Taken<"drawPictures">> | Call<"snapshot", Taken<"previewSnapshot">> | Call<"paintSnapshot" | "paintAhead", Taken<"paintSnapshot">>
   | Call<"disable", [id: string, display: boolean]> | Call<"buffer", [id: string, port: string, format?: string | null]> | Call<"filmed" | "pose" | "feeds", [id: string, port: string]> | Call<"photo", [pose: number]>
@@ -311,12 +329,12 @@ export type Order =
   | Call<"misfits", [kind: string, config: Config]> | Call<"print", [port: string]> | Call<"inputs", Parameters<Kinds["resolveInputs"]>> | Call<"execute", [kind: string, config: Config, given: Results]>
   | Call<"outputs", [kind: string, config: Config, types: Table<Kind>, feedback: boolean, groups: Table<unknown>]>
   | Call<"previewPlan" | "live" | "compile", Planned> | Call<"preview", [entries: readonly Entry[]]> | Call<"refresh", [requested: readonly string[], time: number | null]>
-  | Call<"settle" | "judged", [ms: number]> | Call<"stand", [ms: number, first: boolean]> | Call<"serve", Parameters<Background["serve"]>> | Call<"touch", [news: Parameters<Io["touch"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
+  | Call<"settle" | "judged", [ms: number]> | Call<"stand", [ms: number, first: boolean]> | Call<"serve", [port: MessagePort, say: Say, bell?: Int32Array]> | Call<"touch", [news: Parameters<Io["touch"]>[0]]> | Call<"windows", Parameters<Pages["arrange"]>> | Call<"perform", [value: boolean]>
   | Call<"move", Parameters<Savers["move"]>> | Call<"learn", Parameters<Sounds["learn"]>> | Call<"hear", [...Spoken, blocks: readonly Uint8Array[]]>
   | Call<"advance", [time: number | null, options?: Options]> | Call<"play", [time: number, pace: readonly [slice: number, began: number | null, busy: boolean], awake: boolean, heard?: Spoken, beats?: readonly Uint8Array[]]>
   | Call<"export", [wanted: Source, sound: boolean, shown: Table<Results>]> | Call<"recording", [id: string]>;
 export type Dispatch = ReturnType<typeof nodes>;
 export interface Shared extends Given {
   readonly graph: { live: Simulation; compiled?: Simulation & { wanted?: Source } };
-  isSound(value: unknown): value is Sound; readonly enter: Steps["enter"]; readonly leave: Steps["leave"]; readonly locate: Cards["locate"]; readonly wait: Background["wait"];
+  isSound(value: unknown): value is Sound; outside(): Outside; readonly enter: Steps["enter"]; readonly leave: Steps["leave"]; readonly locate: Cards["locate"]; readonly wait: Background["wait"];
 }

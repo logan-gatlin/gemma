@@ -1,0 +1,691 @@
+use crate::patience::{LONG, until};
+use gemma::{Engine, Graph, LiveGraph, Load, devices::News};
+use gemma_shared::Real as _;
+use serde_json::{Value, json};
+use std::{
+    fs,
+    io::{Read as _, Write as _},
+    net::TcpListener,
+    path::PathBuf,
+    thread,
+    time::{Duration, Instant},
+};
+
+struct Place(tempfile::TempDir);
+
+impl Place {
+    fn new() -> Self {
+        Self(tempfile::tempdir_in("target").unwrap())
+    }
+
+    fn path(&self, name: &str) -> PathBuf {
+        self.0.path().join(name)
+    }
+
+    fn put(&self, name: &str, text: &str) {
+        fs::write(self.path(name), text).unwrap();
+    }
+
+    fn text(&self, name: &str) -> String {
+        fs::read_to_string(self.path(name)).unwrap_or_default()
+    }
+
+    fn engine(&self, nodes: &[(&str, &str)]) -> Engine {
+        let (root, budget) = (self.0.path(), Some(Duration::from_secs(3)));
+        let mut engine =
+            Engine::in_project(root, include_str!("../src/prelude.ts"), budget).unwrap();
+        let cache = json!(root.real().unwrap().join("cache"));
+        for (kind, source) in nodes {
+            let source = format!(
+                "import {{ read, write, keep, download }} from '@gemma/core';
+                for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {cache};
+                export default {{ {source} }};"
+            );
+            engine.register_at(kind, &source, None).unwrap();
+        }
+        engine
+    }
+
+    fn live(&self, nodes: &[(&str, &str)], graph: Value) -> Live {
+        Live(self.engine(nodes).live(&plan(graph)).unwrap(), 0)
+    }
+}
+
+struct Live(LiveGraph, u64);
+
+impl Live {
+    fn update(&mut self, graph: Value) {
+        self.0.update(&plan(graph)).unwrap();
+    }
+
+    fn now(&mut self, id: &str) -> Value {
+        assert!(self.0.settle(LONG).unwrap(), "a run does not end");
+        self.1 += 1;
+        let time = Duration::from_millis(self.1);
+        self.0.advance_to(time, 1).unwrap();
+        self.0.refresh_at(&[id.into()], time).unwrap();
+        match self.0.errors().get(id) {
+            Some(error) => json!(error.lines().next()),
+            None => json!(self.0.results()[id]),
+        }
+    }
+
+    #[track_caller]
+    fn gives(&mut self, id: &str, value: &Value) {
+        until(|| {
+            let now = self.now(id);
+            if now == *value {
+                Ok(())
+            } else {
+                Err((id.to_owned(), now))
+            }
+        });
+    }
+}
+
+fn plan(nodes: Value) -> Graph {
+    serde_json::from_value(json!({"ticks":1000,"nodes":nodes})).unwrap()
+}
+
+const READER: (&str, &str) = (
+    "reader",
+    "settings: { file: setting(string(), '') }, outputs: { told: any() },
+    execute({ config: { file } }) {
+        const found = read(file);
+        return { told: Buffer.isBuffer(found) ? found.toString() : found };
+    }",
+);
+const LATER: (&str, &str) = (
+    "later",
+    "settings: { file: setting(string(), '') }, outputs: { told: any() },
+    async execute({ config: { file } }) {
+        await Bun.sleep(1);
+        const found = read(file);
+        return { told: Buffer.isBuffer(found) ? found.toString() : found };
+    }",
+);
+
+#[test]
+fn a_node_follows_the_file_and_the_folder_that_it_reads() {
+    let place = Place::new();
+    fs::create_dir(place.path("box")).unwrap();
+    for name in ["take 10.txt", "take 2.txt", ".hidden"] {
+        place.put(&format!("box/{name}"), "");
+    }
+    let node = |kind, file| json!({"kind":kind,"settings":{"file":file}});
+    let mut live = place.live(
+        &[READER, LATER],
+        json!({
+            "a":node("reader", "why%3F.txt"), "b":node("later", "why%3F.txt"),
+            "c":node("reader", "box/"), "d":node("later", "box/"),
+            "e":node("reader", "why?.txt"),
+        }),
+    );
+    for id in ["a", "b"] {
+        live.gives(id, &json!("There is no such file: why?.txt"));
+    }
+    for id in ["c", "d"] {
+        live.gives(id, &json!({"told":["take 2.txt","take 10.txt"]}));
+    }
+    let wrong = "A question mark in the name of a file is written %3F: why%3F.txt";
+    live.gives("e", &json!(wrong));
+    place.put("why?.txt", "because");
+    fs::create_dir(place.path("box/more")).unwrap();
+    for id in ["a", "b"] {
+        live.gives(id, &json!({"told":"because"}));
+    }
+    place.put("why?.txt", "why not");
+    for id in ["a", "b"] {
+        live.gives(id, &json!({"told":"why not"}));
+    }
+    for id in ["c", "d"] {
+        live.gives(id, &json!({"told":["more/","take 2.txt","take 10.txt"]}));
+    }
+}
+
+const WRITER: (&str, &str) = (
+    "writer",
+    "settings: { file: setting(string(), ''), text: setting(string(), '') }, outputs: { passed: any() },
+    execute({ config: { file, text } }) {
+        const passed = [write(file, text), write(file, text), write('log.txt?append', text)];
+        if (text === 'wrong') throw 'This is wrong';
+        return { passed };
+    }",
+);
+
+fn writing(nodes: &[(&str, &str, &str)]) -> Value {
+    let nodes = nodes.iter().map(|(id, file, text)| {
+        let node = json!({"kind":"writer","settings":{"file":file,"text":text}});
+        ((*id).to_owned(), node)
+    });
+    Value::Object(nodes.collect())
+}
+
+#[test]
+fn a_file_holds_what_was_written_last_and_nothing_is_written_because_someone_left() {
+    let place = Place::new();
+    let mut live = place.live(&[WRITER], writing(&[("a", "it.txt", "one")]));
+    live.gives("a", &json!({"passed":[true, false, true]}));
+    live.update(writing(&[("a", "it.txt", "one"), ("b", "it.txt", "two")]));
+    live.gives("b", &json!({"passed":[true, false, true]}));
+    live.update(writing(&[("a", "it.txt", "three"), ("b", "it.txt", "two")]));
+    live.gives("a", &json!({"passed":[false, false, true]}));
+    until(|| place.text("log.txt") == "onetwothree");
+    live.update(writing(&[("b", "it.txt?append", "more")]));
+    live.gives("b", &json!({"passed":[true, true, true]}));
+    until(|| place.text("log.txt") == "onetwothreemore" && place.text("it.txt") == "twomoremore");
+    live.update(writing(&[("b", "it.txt", "wrong")]));
+    live.gives("b", &json!("This is wrong"));
+    live.update(writing(&[("a", "it.txt", "four")]));
+    live.gives("a", &json!({"passed":[true, false, true]}));
+    until(|| place.text("it.txt") == "four");
+}
+
+#[cfg(unix)]
+#[test]
+fn nothing_is_added_to_a_file_that_could_not_be_written_anew() {
+    use std::os::unix::fs::PermissionsExt as _;
+    let place = Place::new();
+    let shut = |mode| {
+        let folder = place.path("box");
+        fs::set_permissions(folder, fs::Permissions::from_mode(mode)).unwrap();
+    };
+    fs::create_dir(place.path("box")).unwrap();
+    place.put("box/log.txt", "old");
+    shut(0o555);
+    let logger = "settings: { text: setting(string(), '') }, outputs: { told: any() }, execute({ config: { text } }) {
+        write('box/log.txt', '');
+        return { told: write('box/log.txt?append', text) };
+    }";
+    let log = |text| json!({"a":{"kind":"logger","settings":{"text":text}}});
+    let mut live = place.live(&[("logger", logger)], log("new"));
+    live.gives("a", &json!("Gemma may not write this file: box/log.txt"));
+    assert_eq!(place.text("box/log.txt"), "old");
+    shut(0o755);
+    live.update(log("newer"));
+    live.gives("a", &json!({"told":true}));
+    until(|| place.text("box/log.txt") == "newer");
+}
+
+#[cfg(unix)]
+#[test]
+fn a_write_goes_to_the_very_file_that_its_address_names() {
+    let place = Place::new();
+    place.put("it", "old");
+    std::os::unix::fs::symlink("far.txt", place.path("link")).unwrap();
+    let mut live = place.live(
+        &[WRITER],
+        writing(&[("a", "it ", "new"), ("b", "link", "far"), ("c", ".", "x")]),
+    );
+    live.gives("c", &json!("This is a folder: ."));
+    until(|| place.text("it ") == "new" && place.text("far.txt") == "far");
+    assert_eq!(place.text("it"), "old");
+    assert!(place.path("link").is_symlink());
+}
+
+#[test]
+fn an_exact_run_reads_at_once_and_ends_at_what_cannot_be_written() {
+    let place = Place::new();
+    place.put("it.txt", "there");
+    let mut engine = place.engine(&[
+        READER,
+        LATER,
+        WRITER,
+        (
+            "slow",
+            "outputs: { passed: any() }, async execute() { await Bun.sleep(1); return { passed: write('slow.txt', 'done') }; }",
+        ),
+    ]);
+    let graph = plan(json!({
+        "a":{"kind":"reader","settings":{"file":"it.txt"}},
+        "b":{"kind":"later","settings":{"file":"it.txt"}},
+        "c":{"kind":"writer","settings":{"file":"new.txt","text":"new"}},
+        "d":{"kind":"slow"},
+    }));
+    let mut film = engine.compile(&graph).unwrap();
+    let values = film.run_at(Duration::ZERO).unwrap();
+    assert_eq!(json!(values["a"]), json!({"told":"there"}));
+    assert_eq!(json!(values["b"]), json!({"told":"there"}));
+    assert_eq!(place.text("new.txt") + &place.text("slow.txt"), "newdone");
+    drop(film);
+    let graph = plan(json!({"c":{"kind":"writer","settings":{"file":"no/it.txt","text":"new"}}}));
+    let mut film = engine.compile(&graph).unwrap();
+    let error = film.run_at(Duration::ZERO).unwrap_err().to_string();
+    assert!(error.contains("c: There is no such folder: no"), "{error}");
+}
+
+#[test]
+fn an_exact_run_reads_what_was_written_before() {
+    let place = Place::new();
+    let near = "outputs: { told: any() }, everyTick: true,
+        execute({ tick }) {
+            const before = tick ? read('a.txt').toString() : '';
+            write('a.txt', 'x'.repeat(1e6));
+            write('a.txt', before + tick);
+            write('a.txt?append', '!');
+            return { told: read('a.txt').toString() };
+        }";
+    let far = "inputs: { text: any() }, outputs: { told: any() },
+        async execute({ inputs: { text } }) {
+            write('b.txt', 'x'.repeat(1e6));
+            write('b.txt', read('a.txt'));
+            await Bun.sleep(1);
+            write('b.txt?append', '?');
+            return { told: read('b.txt').toString() };
+        }";
+    let mut engine = place.engine(&[("near", near), ("far", far)]);
+    let graph = plan(json!({"a":{"kind":"near"},"b":{"kind":"far","inputs":{"text":"a.told"}}}));
+    let mut film = engine.compile(&graph).unwrap();
+    for (tick, told) in ["0!", "0!1!", "0!1!2!"].into_iter().enumerate() {
+        let values = film.run_at(Duration::from_millis(tick as u64)).unwrap();
+        assert_eq!(json!(values["a"]), json!({"told":told}));
+        assert_eq!(json!(values["b"]), json!({"told":told.to_owned() + "?"}));
+    }
+}
+
+#[test]
+fn a_line_is_added_once_to_a_tick_that_had_to_be_worked_out_again_for_a_sound() {
+    let place = Place::new();
+    let samples = vec![0_u8; 9600];
+    let (rate, size) = (48_000_u32, samples.len() as u32);
+    let mut clip = [&b"RIFF"[..], &(36 + size).to_le_bytes(), b"WAVEfmt "].concat();
+    for number in [16, 0x0001_0001, rate, 2 * rate, 0x0010_0002] {
+        clip.extend(u32::to_le_bytes(number));
+    }
+    clip.extend([&b"data"[..], &size.to_le_bytes(), &samples].concat());
+    fs::write(place.path("clip.wav"), clip).unwrap();
+    let source = "outputs: { seconds: any() },
+        execute({ openSound }) {
+            write('log?append', 'x');
+            return { seconds: openSound('clip.wav')?.seconds ?? null };
+        }";
+    let mut engine = place.engine(&[("clip", source)]);
+    let mut film = engine.compile(&plan(json!({"a":{"kind":"clip"}}))).unwrap();
+    let values = film.run_at(Duration::ZERO).unwrap();
+    assert_eq!(json!(values["a"]), json!({"seconds":0.1}));
+    drop(film);
+    drop(engine);
+    until(|| place.text("log") == "x");
+}
+
+#[test]
+fn a_run_ends_its_file_after_the_project_was_closed() {
+    let place = Place::new();
+    let source = "outputs: { n: any() },
+        async execute({ signal }) {
+            write('film', '[');
+            await new Promise(done => signal.addEventListener('abort', done));
+            for (let n = 0; n < 20; n++) {
+                await Bun.sleep(30);
+                write('film?append', '.');
+            }
+            write('film?append', ']');
+        }";
+    let mut live = place.live(&[("film", source)], json!({"a":{"kind":"film"}}));
+    live.0.step().unwrap();
+    until(|| place.text("film") == "[");
+    let start = Instant::now();
+    drop(live);
+    let closed = start.elapsed();
+    assert!(closed < Duration::from_millis(500), "{closed:?}");
+    until(|| place.text("film") == format!("[{}]", ".".repeat(20)));
+}
+
+#[test]
+fn a_device_is_heard_tick_by_tick_and_gets_something_while_the_project_plays() {
+    let place = Place::new();
+    let hears = |wait: &str| {
+        format!(
+            "remembers: true, outputs: {{ told: any() }},
+            {wait} execute({{ previous }}) {{
+                const came = read('midi:Desk'), told = previous?.outputs.told ?? [];
+                {}
+                return {{ told: came?.length ? [...told, came.map(([, note]) => note)].flat() : told }};
+            }}",
+            if wait.is_empty() { "" } else { "await Bun.sleep(20);" }
+        )
+    };
+    let plays = "settings: { note: setting(number(), 0) }, outputs: { told: any() },
+        execute: ({ config: { note } }) => ({ told: write('midi:Desk', [Uint8Array.of(144, note, 1)]) })";
+    let graph = |note| {
+        json!({
+            "a":{"kind":"hears"},
+            "b":{"kind":"later"},
+            "c":{"kind":"plays","settings":{"note":note}},
+        })
+    };
+    let nodes = [
+        ("hears", &*hears("")),
+        ("later", &hears("async")),
+        ("plays", plays),
+    ];
+    let mut live = place.live(&nodes, graph(60));
+    let said = |note: u8| [("midi:Desk".to_owned(), vec![vec![144, note, 1]], false)];
+    let news = |line: &str, value, trouble: Option<&str>| {
+        News(line.into(), value, trouble.map(str::to_owned))
+    };
+    live.gives("c", &json!({"told":false}));
+    let watched = live.0.watched().unwrap();
+    assert!(watched.controls.iter().eq(["midi:Desk", "to midi:Desk"]));
+    assert!(live.0.said().is_empty());
+    assert!(live.0.perform(true).unwrap());
+    live.now("c");
+    assert_eq!(live.0.said(), said(60));
+    live.update(graph(61));
+    live.gives("c", &json!({"told":true}));
+    assert_eq!(live.0.said(), said(61));
+    for notes in [&[][..], &[1], &[1], &[], &[2, 3]] {
+        let mut came = vec![news("midi:Desk", json!(true), None)];
+        came.extend(
+            notes
+                .iter()
+                .map(|note| news("midi:Desk", json!([144, note, 1]), None)),
+        );
+        live.0.touch(&came).unwrap();
+        live.now("a");
+    }
+    for id in ["a", "b"] {
+        live.gives(id, &json!({"told":[1, 1, 2, 3]}));
+    }
+    let gone = "Desk is not connected.";
+    let lost = ["midi:Desk", "to midi:Desk"].map(|line| news(line, json!(null), Some(gone)));
+    live.0.touch(&lost).unwrap();
+    for id in ["a", "b", "c"] {
+        live.gives(id, &json!(gone));
+    }
+    assert!(live.0.said().is_empty());
+    let back = [
+        news("midi:Desk", json!(true), None),
+        news("to midi:Desk", json!(null), None),
+    ];
+    live.0.touch(&back).unwrap();
+    live.gives("a", &json!({"told":[1, 1, 2, 3]}));
+    assert_eq!(live.0.said(), said(61));
+}
+
+#[test]
+fn a_serial_line_gives_bytes_and_takes_a_text() {
+    let place = Place::new();
+    let source = "settings: { line: setting(string(), '') }, outputs: { told: any() }, execute({ config: { line } }) {
+        write(line + (line.includes('?') ? '&' : '?') + 'append', 'a');
+        write(line, 'bc');
+        return { told: read(line)?.toString() ?? null };
+    }";
+    let wired = |line| json!({"a":{"kind":"wire","settings":{"line":line}}});
+    let mut live = place.live(&[("wire", source)], wired("serial:/dev/tty"));
+    live.0.perform(true).unwrap();
+    live.gives("a", &json!({"told":null}));
+    let line = "serial:/dev/tty?9600".to_owned();
+    let said = |text: &[u8], more| (line.clone(), vec![text.to_vec()], more);
+    assert_eq!(live.0.said(), [said(b"a", true), said(b"bc", false)]);
+    let news =
+        [json!(true), json!(b"on"), json!(b"e")].map(|bytes| News(line.clone(), bytes, None));
+    live.0.touch(&news).unwrap();
+    live.gives("a", &json!({"told":"one"}));
+    live.gives("a", &json!({"told":""}));
+    live.update(wired("serial:/dev/tty?fast"));
+    let wrong = "The speed of a line is a number: serial:/dev/tty?9600";
+    live.gives("a", &json!(wrong));
+}
+
+#[test]
+fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
+    let source = |wait: &str| {
+        format!(
+            "remembers: true, settings: {{ port: setting(number(), 0), text: setting(string(), '') }}, outputs: {{ told: any() }},
+            {wait} execute({{ previous, config: {{ port, text }} }}) {{
+                globalThis.server ??= Bun.serve({{
+                    port, hostname: '127.0.0.1',
+                    fetch(request, server) {{ server.upgrade(request); }},
+                    websocket: {{
+                        open(line) {{ line.send('hi'); line.send(Uint8Array.of(1, 2)); }},
+                        message(line, text) {{ line.send(text); if (text === 'bye') line.close(); }},
+                    }},
+                }});
+                const address = 'ws://127.0.0.1:' + port, told = [...previous?.outputs.told ?? []];
+                write(address, text);
+                for (const message of read(address) ?? []) told.push(typeof message === 'string' ? message : [...message]);
+                return {{ told: told.slice(-3) }};
+            }}"
+        )
+    };
+    for wait in ["", "async"] {
+        let place = Place::new();
+        let free = TcpListener::bind("127.0.0.1:0").and_then(|line| line.local_addr());
+        let port = free.unwrap().port();
+        let node = |text| json!({"a":{"kind":"chat","settings":{"port":port,"text":text}}});
+        let mut live = place.live(&[("chat", &source(wait))], node("hello"));
+        let gives = |text| json!({"told":["hi", [1, 2], text]});
+        live.gives("a", &json!({"told":[]}));
+        live.0.perform(true).unwrap();
+        live.gives("a", &gives("hello"));
+        live.0.perform(false).unwrap();
+        live.update(node("again"));
+        for _ in 0..2 {
+            live.now("a");
+        }
+        live.0.perform(true).unwrap();
+        live.gives("a", &gives("again"));
+        live.update(node("bye"));
+        live.gives("a", &json!(format!("127.0.0.1:{port} ended the line")));
+        live.update(node("once more"));
+        live.gives("a", &gives("once more"));
+    }
+}
+
+#[test]
+fn a_monitor_shows_a_picture_from_the_first_play_on_until_null() {
+    let place = Place::new();
+    let source = "settings: { on: setting(boolean(), true) }, outputs: { told: any() }, execute({ config: { on } }) {
+        const picture = createTexture({ width: 1, height: 1 }, Uint8Array.of(1, 2, 3, 255));
+        return { told: [write('screen:Left', on ? picture : null), read('screen:')?.length ?? null] };
+    }";
+    let show = |on| json!({"a":{"kind":"show","settings":{"on":on}}});
+    let mut live = place.live(&[("show", source)], show(true));
+    let watched = |live: &mut Live| {
+        live.now("a");
+        let watched = live.0.watched().map(|watched| watched.controls);
+        watched.map(|controls| controls.into_iter().collect::<Vec<_>>())
+    };
+    let news = |line: &str, value, trouble: Option<&str>| {
+        [News(line.into(), value, trouble.map(str::to_owned))]
+    };
+    assert_eq!(watched(&mut live).unwrap(), ["screen:"]);
+    live.0
+        .touch(&news("screen:", json!([{"name":"Left"}]), None))
+        .unwrap();
+    live.gives("a", &json!({"told":[false, 1]}));
+    live.0.perform(true).unwrap();
+    assert_eq!(watched(&mut live).unwrap(), ["screen:", "to screen:Left"]);
+    live.0.perform(false).unwrap();
+    let goal = "to screen:Left";
+    let gone = "Left is not connected.";
+    live.0.touch(&news(goal, json!(false), Some(gone))).unwrap();
+    live.gives("a", &json!(gone));
+    live.0.touch(&news(goal, json!(true), None)).unwrap();
+    live.0.touch(&news("screen:", json!([]), None)).unwrap();
+    live.gives("a", &json!({"told":[true, 0]}));
+    assert_eq!(watched(&mut live), None);
+    live.update(show(false));
+    live.gives("a", &json!({"told":[false, 0]}));
+    assert_eq!(live.0.watched().unwrap().controls.len(), 1);
+}
+
+#[test]
+fn a_short_press_between_two_ticks_is_seen() {
+    let place = Place::new();
+    let source = "remembers: true, outputs: { told: any() }, execute({ previous }) {
+        const pad = read('pad:Pad'), told = previous?.outputs.told ?? '';
+        return { told: told + (pad ? pad.axes[0] + (pad.buttons[0].pressed ? '!' : '') : '?') };
+    }";
+    let node = json!({"kind":"pad"});
+    let mut live = place.live(&[("pad", source)], json!({"a":node}));
+    live.gives("a", &json!({"told":"?"}));
+    let moves = [(1, false), (2, false), (3, true), (4, true), (5, false)];
+    let news = moves.map(|(at, pressed)| {
+        let pad = json!({"axes":[at],"buttons":[{"pressed":pressed}]});
+        News("pad:Pad".into(), pad, None)
+    });
+    live.0.touch(&news).unwrap();
+    live.gives("a", &json!({"told":"?4!"}));
+    live.gives("a", &json!({"told":"?4!5"}));
+    live.now("a");
+    live.gives("a", &json!({"told":"?4!5"}));
+}
+
+#[test]
+fn what_the_wheel_turned_is_told_once() {
+    let place = Place::new();
+    let source = "remembers: true, outputs: { told: any() }, execute({ previous }) {
+        const { x, wheel } = read('pointer:') ?? {}, told = previous?.outputs.told ?? [];
+        return { told: x === undefined ? told : [...told, [x, wheel]].slice(-3) };
+    }";
+    let node = json!({"kind":"turn"});
+    let mut live = place.live(&[("turn", source)], json!({"a":node}));
+    live.now("a");
+    let news = [(1, 0), (1, 2), (2, 0), (2, 1)].map(|(x, wheel)| {
+        let at = json!({"x":x,"y":0,"down":false,"wheel":wheel,"width":9,"height":9});
+        News("pointer:".into(), at, None)
+    });
+    live.0.touch(&news).unwrap();
+    live.gives("a", &json!({"told":[[2, 3]]}));
+    live.gives("a", &json!({"told":[[2, 3], [2, 0]]}));
+    live.now("a");
+    live.gives("a", &json!({"told":[[2, 3], [2, 0]]}));
+}
+
+const KEEPER: (&str, &str) = (
+    "keeper",
+    "outputs: { told: any() },
+    execute() {
+        const known = keep('numbers');
+        keep('numbers', { list: new Float32Array([1, 2, (known?.list[2] ?? 0) + 1]) });
+        return { told: [known && [...known.list], keep('nothing')] };
+    }",
+);
+
+#[test]
+fn what_is_kept_is_there_in_the_next_run_of_gemma() {
+    let place = Place::new();
+    let graph = json!({"a":{"kind":"keeper"}});
+    for told in [json!([null, null]), json!([[1, 2, 1], null])] {
+        let mut live = place.live(&[KEEPER], graph.clone());
+        live.gives("a", &json!({"told":told}));
+        let kept = live.0.kept().unwrap();
+        assert_eq!(kept.len(), 1);
+        assert_eq!(kept[0].0, "numbers");
+    }
+}
+
+#[test]
+fn a_web_address_is_read_and_not_taken_for_a_file() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let host = server.local_addr().unwrap().to_string();
+    thread::spawn(move || {
+        for stream in server.incoming() {
+            let (mut stream, mut asked) = (stream.unwrap(), [0; 4096]);
+            let size = stream.read(&mut asked).unwrap();
+            let asked = String::from_utf8_lossy(&asked[..size]).into_owned();
+            let path = asked.split(' ').nth(1).unwrap();
+            let status = if path == "/no.txt" { 404 } else { 200 };
+            let _ = write!(
+                stream,
+                "HTTP/1.1 {status} -\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{path}",
+                path.len()
+            );
+        }
+    });
+    let place = Place::new();
+    let told = [
+        ("/it.txt?a=1&b=2", json!({"told":"/it.txt?a=1&b=2"})),
+        (
+            "/no.txt",
+            json!(format!("{host} doesn't give no.txt (404)")),
+        ),
+    ];
+    for (path, told) in &told {
+        let address = format!("http://{host}{path}");
+        for kind in ["reader", "later"] {
+            let node = json!({"kind":kind,"settings":{"file":address}});
+            let graph = json!({"a":node});
+            place.live(&[READER, LATER], graph.clone()).gives("a", told);
+            let mut engine = place.engine(&[READER, LATER]);
+            let mut film = engine.compile(&plan(graph)).unwrap();
+            match film.run_at(Duration::ZERO) {
+                Ok(values) => assert_eq!(json!(values["a"]), *told),
+                Err(error) => assert!(error.to_string().contains(told.as_str().unwrap())),
+            }
+        }
+    }
+    let mut live = place.live(
+        &[WRITER],
+        json!({"a":{"kind":"writer","settings":{"file":"https://here/it.txt","text":""}}}),
+    );
+    live.gives(
+        "a",
+        &json!("This address can only be read: https://here/it.txt"),
+    );
+}
+
+#[test]
+fn a_large_file_is_loaded_once_and_only_when_someone_allows_it() {
+    let server = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = format!("http://{}/model.bin", server.local_addr().unwrap());
+    thread::spawn(move || {
+        for stream in server.incoming() {
+            let mut stream = stream.unwrap();
+            thread::spawn(move || {
+                let _ = stream.read(&mut [0; 4096]);
+                let head =
+                    "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: 12000000\r\n\r\n";
+                let _ = stream.write_all(head.as_bytes());
+                let _ = stream.write_all(&vec![7; 12_000_000]);
+            });
+        }
+    });
+    let place = Place::new();
+    let source = "settings: { address: setting(string(), ''), again: setting(number(), 0) }, outputs: { size: any() },
+        async execute({ config: { address } }) {
+            const path = await download(address);
+            return { size: [path.endsWith('model.bin'), Bun.file(path).size] };
+        }";
+    let nodes = [("model", source)];
+    let graph = |again| json!({"a":{"kind":"model","settings":{"address":address,"again":again}}});
+    let asks = |live: &mut Live, refused| {
+        let (host, name) = address[7..].split_once('/').unwrap();
+        let load = Load {
+            address: address.clone(),
+            name: name.into(),
+            from: host.into(),
+            label: format!("{name} from {host}"),
+            size: Some(12_000_000),
+            nodes: vec!["a".into()],
+            refused,
+        };
+        until(|| {
+            live.now("a");
+            live.0.asked() == [load.clone()]
+        });
+    };
+    let refused = json!("model.bin (12 MB) was not loaded");
+    let mut live = place.live(&nodes, graph(0));
+    asks(&mut live, false);
+    live.0.allow(&address, false).unwrap();
+    live.gives("a", &refused);
+    drop(live);
+    let mut live = place.live(&nodes, graph(0));
+    live.gives("a", &refused);
+    asks(&mut live, true);
+    live.0.allow(&address, true).unwrap();
+    live.gives("a", &json!({"size":[true, 12_000_000]}));
+    drop(live);
+    let mut engine = place.engine(&nodes);
+    let mut film = engine.compile(&plan(graph(1))).unwrap();
+    let values = film.run_at(Duration::ZERO).unwrap();
+    assert_eq!(json!(values["a"]), json!({"size":[true, 12_000_000]}));
+    let place = Place::new();
+    let mut live = place.live(&nodes, graph(0));
+    asks(&mut live, false);
+    live.0.allow(&address, true).unwrap();
+    live.gives("a", &json!({"size":[true, 12_000_000]}));
+}

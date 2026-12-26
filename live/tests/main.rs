@@ -11,21 +11,27 @@ use patience::{pause, until};
 use serde_json::json;
 use std::time::{Duration, Instant};
 
-const TELLER: &str = "export default {
+const TELLER: &str = "import { read } from '@gemma/core';
+export default {
     settings: { device: setting(string(), '') }, outputs: { number: number() },
     execute({ config: { device }, openLive }) {
-        const live = openLive(device);
-        if (!live) return null;
-        const bytes = readBuffer(live.picture, 'rgba8'), row = 8 * live.width;
+        const picture = device.startsWith('camera:') ? read(device) : openLive(device)?.picture;
+        if (!picture) return null;
+        const bytes = readBuffer(picture, 'rgba8'), row = 8 * picture.texture.width;
         return { number: Array.from({ length: 16 }, (_, i) => bytes[4 * (row + 4 * i + 2)] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
 
-const PAPER: &str = "import { pass } from 'ROOT/graphics/index.ts';
+const PAPER: &str = "import { write } from '@gemma/core';
+import { pass } from 'ROOT/graphics/index.ts';
 export default {
-    settings: { number: setting(number(), 0) }, outputs: { image: texture() },
-    execute: ({ config }) => pass(`input number: f32;
-        fn draw(at: vec2f) -> vec4f { return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }`, { size: [64, 16], ...config }),
+    settings: { number: setting(number(), 0), on: setting(boolean(), false) }, outputs: { image: texture() },
+    execute({ config: { number, on } }) {
+        const result = pass(`input number: f32;
+            fn draw(at: vec2f) -> vec4f { return vec4f(vec3f(f32((u32(number) >> (u32(at.x) / 4)) & 1)), 1); }`, { size: [64, 16], number });
+        write('camera:Beam', on ? result.image : null);
+        return result;
+    },
 };";
 
 struct Show {
@@ -119,15 +125,15 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
     show.past(0);
     drop(again);
 
-    let mut send = |number: u64, on: bool| {
+    let mut send = |device: &str, number: u64, on: bool| {
         let graph = json!({"nodes":{
-            "paper":{"kind":"paper","settings":{"number":number}},
+            "paper":{"kind":"paper","settings":{"number":number,"on":on}},
             "webcam":{
                 "kind":"webcam",
                 "inputs":{"image":"paper.image"},
                 "settings":{"name":"Paper","on":on}
             },
-            "teller":{"kind":"teller","settings":{"device":"Paper"}}
+            "teller":{"kind":"teller","settings":{"device":device}}
         }});
         show.live
             .update(&serde_json::from_value(graph).unwrap())
@@ -135,11 +141,13 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
         if on {
             show.until(|seen| *seen == Ok(Some(number)));
         } else {
-            show.gone("Paper");
+            show.gone(device.trim_start_matches("camera:"));
         }
     };
-    send(5, false);
-    send(5, true);
-    send(9, true);
-    send(9, false);
+    for device in ["Paper", "camera:Beam"] {
+        send(device, 5, false);
+        send(device, 5, true);
+        send(device, 9, true);
+        send(device, 9, false);
+    }
 }

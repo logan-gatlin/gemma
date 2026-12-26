@@ -1,4 +1,4 @@
-import type { Live } from "../libraries/core/index.ts";
+import type { Live, Picture } from "../libraries/core/index.ts";
 import type { Exposed } from "../libraries/graphics/develop.ts";
 import type { Line } from "./helper.ts";
 import type { Fail, Reels, Viewer } from "./types.ts";
@@ -47,5 +47,10 @@ export default (api: Reels & { readonly viewer: Viewer }) => {
     return reader.shown ?? null;
   }
 
-  return { open, news, flush, reset, play, runs: () => playing && readers.size > 0 };
+  function read(address: string, still: boolean): Picture | null {
+    const [, scheme, name] = /^(.*?):(.*)$/s.exec(address) ?? [], device = scheme === "camera" ? name : `${scheme === "screen" ? "Screen" : "Window"}#${name}`;
+    return (still ? readers.get(device)?.shown : open(device))?.picture ?? null;
+  }
+
+  return { open, read, news, flush, reset, play, runs: () => playing && readers.size > 0 };
 };

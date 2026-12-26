@@ -1,5 +1,6 @@
 use super::helper;
 use crate::windows::{Monitor, Wanted, Word};
+use gemma::devices::{News, Watched};
 use serde::Serialize;
 use serde_json::{Value, json};
 use std::{
@@ -14,9 +15,10 @@ use std::{
 };
 
 const SOON: Duration = Duration::from_secs(5);
+const SCREEN: &str = "screen:";
 
 type Wake = Box<dyn Fn() + Send>;
-type Point = Box<dyn Fn(Value) + Send>;
+type Point = Box<dyn Fn([f64; 2], bool, [f64; 2]) + Send>;
 
 #[derive(Clone, Copy, Serialize)]
 struct Size {
@@ -59,6 +61,10 @@ struct State {
     helper: Option<Helper>,
     monitors: Vec<Monitor>,
     open: BTreeMap<String, Open>,
+    tended: bool,
+    listed: bool,
+    lit: BTreeMap<String, bool>,
+    heard: BTreeMap<String, News>,
     wake: Option<Wake>,
     watch: Option<Wake>,
     point: Option<Point>,
@@ -76,8 +82,12 @@ impl State {
         else {
             return;
         };
+        let open = std::mem::take(&mut self.open).into_iter();
+        let (kept, open): (BTreeMap<_, _>, BTreeMap<_, _>) =
+            open.partition(|(node, _)| self.lit.contains_key(node));
         let free = self.monitors.iter();
         let free = free.filter(|m| spare.is_none_or(|at| !m.holds(at)));
+        let free = free.filter(|m| !kept.values().any(|open| open.monitor == m.id));
         let mut free: Vec<_> = free.map(|m| &m.id).collect();
         let mut places = BTreeMap::new();
         for (node, monitor) in show {
@@ -90,15 +100,43 @@ impl State {
                 places.insert(node, free.remove(0));
             }
         }
-        let open = std::mem::take(&mut self.open).into_values();
+        let open = open.into_values();
         let mut open: BTreeMap<_, _> = open.map(|o| (o.monitor.clone(), o)).collect();
         let places = places.into_iter().map(|(node, monitor)| {
             let open = open.remove(monitor);
             let open = open.unwrap_or_else(|| Open::on(monitor.clone()));
             (node.clone(), open)
         });
-        self.open = places.collect();
+        self.open = places.chain(kept).collect();
         self.send();
+    }
+
+    fn light(&mut self) {
+        let mut lit = false;
+        for (address, over) in &self.lit {
+            let mut monitors = self.monitors.iter().filter(|m| !m.gone);
+            let monitor = monitors.find(|m| address[SCREEN.len()..] == m.name);
+            if let Some(Monitor { id, .. }) = monitor
+                && !over
+                && !self.open.contains_key(address)
+            {
+                self.open.retain(|_, open| open.monitor != *id);
+                self.open.insert(address.clone(), Open::on(id.clone()));
+                lit = true;
+            }
+        }
+        if lit {
+            self.send();
+        }
+    }
+
+    fn state_of(&self, address: &str, over: bool) -> News {
+        let name = &address[SCREEN.len()..];
+        let there = self.monitors.iter().any(|m| !m.gone && m.name == name);
+        let open = self.open.get(address);
+        let open = !over && open.is_some_and(|open| open.size.is_some());
+        let trouble = (!there).then(|| format!("{name} is not connected."));
+        News(format!("to {address}"), json!(open), trouble)
     }
 
     fn end(&mut self, result: Result<(), String>) {
@@ -115,6 +153,9 @@ impl State {
             if show.nodes.is_empty() {
                 self.end(Ok(()));
             }
+        }
+        for (address, over) in &mut self.lit {
+            *over |= self.open.get(address).is_some_and(|o| o.monitor == monitor);
         }
         self.open.retain(|_, open| open.monitor != monitor);
     }
@@ -150,7 +191,10 @@ impl State {
 
     fn hear(&mut self, word: Word) {
         match word {
-            Word::Monitors(monitors) => self.arrange(monitors),
+            Word::Monitors(monitors) => {
+                self.arrange(monitors);
+                self.light();
+            }
             Word::Sized {
                 monitor,
                 width,
@@ -168,7 +212,7 @@ impl State {
             }
             Word::Pointed { at, size, pressed } => {
                 if let Some(point) = &self.point {
-                    point(json!([at[0], at[1], pressed, size[0], size[1]]));
+                    point(at, pressed, size);
                 }
                 return;
             }
@@ -226,7 +270,7 @@ impl Windows {
         self.state().watch = Some(Box::new(watch));
     }
 
-    pub fn on_pointer(&self, point: impl Fn(Value) + Send + 'static) {
+    pub fn on_pointer(&self, point: impl Fn([f64; 2], bool, [f64; 2]) + Send + 'static) {
         self.state().point = Some(Box::new(point));
     }
 
@@ -236,8 +280,11 @@ impl Windows {
         let before = state.open.remove(node);
         if before.is_none_or(|open| open.monitor != monitor) {
             let mut taken = state.open.extract_if(.., |_, open| open.monitor == monitor);
-            let taken = taken.next().map(|(_, open)| open);
-            let open = taken.unwrap_or_else(|| Open::on(monitor.to_owned()));
+            let taken = taken.next();
+            if let Some(over) = taken.as_ref().and_then(|(old, _)| state.lit.get_mut(old)) {
+                *over = true;
+            }
+            let open = taken.map_or_else(|| Open::on(monitor.to_owned()), |(_, open)| open);
             state.open.insert(node.to_owned(), open);
         }
         state.send();
@@ -254,9 +301,82 @@ impl Windows {
     pub fn close(&self) {
         let mut state = self.state();
         state.show = None;
+        let State { open, lit, .. } = &mut *state;
+        if open
+            .extract_if(.., |node, _| !lit.contains_key(node))
+            .count()
+            > 0
+        {
+            state.send();
+        }
+    }
+
+    pub fn close_all(&self) {
+        let mut state = self.state();
+        state.show = None;
+        state.lit.values_mut().for_each(|over| *over = true);
         if !std::mem::take(&mut state.open).is_empty() {
             state.send();
         }
+    }
+
+    pub fn follow(&self, watched: &Watched) {
+        let mut state = self.state();
+        let to = |control: &String| Some(control.strip_prefix("to ")?.to_owned());
+        let lit = watched.controls.iter().filter_map(to);
+        let lit = lit.filter(|address| address.starts_with(SCREEN));
+        let old = std::mem::take(&mut state.lit);
+        state.lit = lit
+            .map(|address| {
+                let over = old.get(&address).copied().unwrap_or_default();
+                (address, over)
+            })
+            .collect();
+        state.listed = watched.controls.contains(SCREEN);
+        state
+            .heard
+            .retain(|control, _| !watched.fresh.contains(control));
+        if old != state.lit {
+            let State { open, lit, .. } = &mut *state;
+            open.retain(|node, _| !old.contains_key(node) || lit.contains_key(node));
+            state.send();
+            state.light();
+        }
+        self.hold(&mut state);
+    }
+
+    pub fn news(&self) -> Vec<News> {
+        let mut state = self.state();
+        if state.monitors.is_empty() {
+            return Vec::new();
+        }
+        let places = state.monitors.iter().filter(|monitor| !monitor.gone);
+        let places: Vec<_> = places
+            .map(
+                |Monitor {
+                     name,
+                     place: [x, y, ..],
+                     width,
+                     height,
+                     ..
+                 }| {
+                    json!({ "name": name, "x": x, "y": y, "width": width, "height": height })
+                },
+            )
+            .collect();
+        let listed = state
+            .listed
+            .then(|| News(SCREEN.into(), json!(places), None));
+        let lit = state
+            .lit
+            .iter()
+            .map(|(address, over)| state.state_of(address, *over));
+        let mut news: Vec<_> = listed.into_iter().chain(lit).collect();
+        news.retain(|news| state.heard.get(&news.0) != Some(news));
+        state
+            .heard
+            .extend(news.iter().map(|news| (news.0.clone(), news.clone())));
+        news
     }
 
     pub fn play(&self) -> bool {
@@ -280,17 +400,21 @@ impl Windows {
     pub fn tend(&self, nodes: &BTreeMap<&str, &str>) {
         let mut state = self.state();
         let before = state.open.len();
-        state
-            .open
-            .retain(|node, _| nodes.contains_key(node.as_str()));
+        let State { open, lit, .. } = &mut *state;
+        open.retain(|node, _| nodes.contains_key(node.as_str()) || lit.contains_key(node));
         if state.open.len() != before {
             state.send();
         }
-        if nodes.is_empty() {
+        state.tended = !nodes.is_empty();
+        self.hold(&mut state);
+    }
+
+    fn hold(&self, state: &mut State) {
+        if !state.tended && !state.listed && state.lit.is_empty() {
             state.helper = None;
             state.monitors.clear();
         } else if state.real && state.helper.is_none() {
-            self.start(&mut state);
+            self.start(state);
         }
     }
 
@@ -318,6 +442,7 @@ impl Windows {
             self.start(&mut state);
         } else {
             state.open.clear();
+            state.lit.values_mut().for_each(|over| *over = true);
             state.end(Err("The windows could not be opened.".into()));
         }
         state.told();
@@ -459,4 +584,60 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     assert!(ended.try_recv().is_err());
     windows.state().hear(Word::Escaped("left".into()));
     assert_eq!(ended.try_recv(), Ok(Ok(())));
+}
+
+#[test]
+fn an_address_opens_a_monitor_until_someone_closes_it() {
+    let windows = Windows::default();
+    let monitors = |ids: &[&str]| {
+        let monitors = ids.iter().map(|id| Monitor {
+            id: (*id).into(),
+            name: (*id).to_uppercase(),
+            place: [0., 0., 50., 25.],
+            width: 100,
+            height: 50,
+            gone: false,
+        });
+        windows.state().hear(Word::Monitors(monitors.collect()));
+    };
+    let follow = |controls: &[&str]| {
+        windows.follow(&Watched {
+            controls: controls.iter().map(|control| (*control).into()).collect(),
+            fresh: Default::default(),
+        });
+        windows.shown()["open"].clone()
+    };
+    let news = |control: &str, value: Value, trouble: Option<&str>| {
+        News(control.into(), value, trouble.map(str::to_owned))
+    };
+    let gone = |control| news(control, json!(false), Some("A is not connected."));
+    follow(&["screen:", "to screen:A", "to midi:Desk"]);
+    assert_eq!(windows.news(), []);
+    monitors(&["b"]);
+    let place = json!([{"name":"B","x":0.,"y":0.,"width":100,"height":50}]);
+    assert_eq!(
+        windows.news(),
+        [news("screen:", place, None), gone("to screen:A")]
+    );
+    windows.tend(&BTreeMap::from([("node", "")]));
+    windows.press("node", "b");
+    assert_eq!(follow(&["to screen:A"]), json!({"node":"b"}));
+    monitors(&["a", "b"]);
+    assert_eq!(windows.news(), [news("to screen:A", json!(false), None)]);
+    windows.state().hear(Word::Sized {
+        monitor: "a".into(),
+        width: 100,
+        height: 50,
+    });
+    assert_eq!(windows.news(), [news("to screen:A", json!(true), None)]);
+    windows.close();
+    assert_eq!(windows.shown()["open"], json!({"screen:A":"a"}));
+    windows.state().hear(Word::Escaped("a".into()));
+    assert_eq!(windows.news(), [news("to screen:A", json!(false), None)]);
+    assert_eq!(
+        follow(&["to screen:A", "to screen:B"]),
+        json!({"screen:B":"b"})
+    );
+    assert_eq!(follow(&["to screen:B"]), json!({"screen:B":"b"}));
+    assert_eq!(follow(&["to screen:A"]), json!({"screen:A":"a"}));
 }

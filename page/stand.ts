@@ -38,7 +38,7 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
       own.onmessage = () => said({ error: telling.explain(error), fatal: true });
     }
     return {
-      port: port as object as MessagePort, flag, native: () => false, waits: () => false, starved: () => () => 0, take: () => undefined,
+      port: port as object as MessagePort, flag, native: () => false, waits: () => false, starved: () => () => 0, take: () => undefined, tell: message => port.postMessage(message),
       stop() {
         port.close();
         if (!thread) return;
@@ -50,7 +50,7 @@ export function stand({ load, parts, core, clocks, telling, wall, toolkit, toolk
   const dispatch = load("nodes")({
     make: { ...Object.fromEntries(parts.map(name => [name, load(name)])), pictures: load("pictures")(2 ** 28) } as Makes,
     core, weaver, lists: load("lists")(weaver), toolkit, toolkitText, watch, serialize: serialize as Given["serialize"], deserialize: deserialize as Given["deserialize"], probe, clocks, sharing, sheet, graphics, ...telling,
-    resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, programs, office, spawn, recording,
+    resolve, denied, disk: { stamp: () => "", look: async () => "" }, defaultHz, mute: true, programs, office, spawn, recording,
   });
   function ask(...request: Parameters<Dispatch>) {
     try { return dispatch(...request); } finally {

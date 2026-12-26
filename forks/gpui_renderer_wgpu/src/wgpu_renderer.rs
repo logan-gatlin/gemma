@@ -22,7 +22,7 @@ use std::num::NonZeroU64;
 use std::ops::Range;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 const MAX_INSTANCE_BUFFER_SIZE: u64 = 256 * 1024 * 1024;
 
@@ -410,6 +410,8 @@ pub struct WgpuRenderer {
     observed_error_generation: u64,
     last_surface_error: Option<String>,
     needs_redraw: bool,
+    drawn: Option<Arc<AtomicBool>>,
+    surface_changed: bool,
 }
 
 impl WgpuRenderer {
@@ -649,6 +651,8 @@ impl WgpuRenderer {
             observed_error_generation: 0,
             last_surface_error: None,
             needs_redraw: false,
+            drawn: None,
+            surface_changed: false,
         })
     }
 }
@@ -1122,8 +1126,17 @@ impl WgpuRendererCore {
 }
 
 impl WgpuRenderer {
-    /// Records the new drawable size and reconfigures the surface when one is present.
-    /// The size is kept even without GPU resources so that recovery restores it.
+    const POLL_FRAMES: bool = cfg!(any(target_os = "linux", target_os = "freebsd"));
+    pub const POLL_INTERVAL: std::time::Duration = std::time::Duration::from_millis(1);
+
+    fn reconfigure(&mut self) {
+        if Self::POLL_FRAMES {
+            self.surface_changed = true;
+        } else if let RendererState::Ready { surface, core } = &self.state {
+            surface.configure(&core.resources.device, &self.surface_config);
+        }
+    }
+
     pub fn update_drawable_size(&mut self, size: Size<DevicePixels>) {
         let width = size.width.0 as u32;
         let height = size.height.0 as u32;
@@ -1143,10 +1156,7 @@ impl WgpuRenderer {
         }
         self.surface_config.width = clamped_width.max(1);
         self.surface_config.height = clamped_height.max(1);
-
-        if let RendererState::Ready { surface, core } = &self.state {
-            surface.configure(&core.resources.device, &self.surface_config);
-        }
+        self.reconfigure();
     }
 
     pub fn set_subpixel_layout(&mut self, is_bgr: bool) {
@@ -1179,9 +1189,7 @@ impl WgpuRenderer {
         };
         core.rebuild_pipelines(format, new_alpha_mode);
 
-        if let RendererState::Ready { surface, core } = &self.state {
-            surface.configure(&core.resources.device, &self.surface_config);
-        }
+        self.reconfigure();
     }
 
     #[allow(dead_code)]
@@ -1259,6 +1267,9 @@ impl WgpuRenderer {
             self.failed_frame_count = 0;
         }
 
+        if std::mem::take(&mut self.surface_changed) {
+            surface.configure(&core.resources.device, &self.surface_config);
+        }
         let frame = match surface.get_current_texture() {
             wgpu::CurrentSurfaceTexture::Success(frame) => frame,
             wgpu::CurrentSurfaceTexture::Suboptimal(frame) => {
@@ -1305,6 +1316,13 @@ impl WgpuRenderer {
         }
 
         core.resources.queue.present(frame);
+        if Self::POLL_FRAMES {
+            let drawn = Arc::new(AtomicBool::new(false));
+            self.drawn = Some(Arc::clone(&drawn));
+            core.resources
+                .queue
+                .on_submitted_work_done(move || drawn.store(true, Ordering::Release));
+        }
         #[cfg(not(target_family = "wasm"))]
         if core.atlas.take_dropped_textures() {
             core.atlas.schedule_reclaim_poll();
@@ -2411,6 +2429,23 @@ impl WgpuRenderer {
     /// Returns true if the GPU device was lost and recovery is needed.
     pub fn device_lost(&self) -> bool {
         self.device_errors.device_lost()
+    }
+
+    pub fn is_drawing(&mut self) -> bool {
+        let Some(drawn) = &self.drawn else {
+            return false;
+        };
+        let drawing = !self.device_lost()
+            && !drawn.load(Ordering::Acquire)
+            && self.core().is_some_and(|core| {
+                let polled = core.resources.device.poll(wgpu::PollType::Poll);
+                matches!(polled, Ok(wgpu::PollStatus::Poll))
+            })
+            && !drawn.load(Ordering::Acquire);
+        if !drawing {
+            self.drawn = None;
+        }
+        drawing
     }
 
     /// Returns true if a redraw is needed because GPU state was cleared.

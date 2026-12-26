@@ -285,6 +285,7 @@ pub struct X11WindowState {
     visibility: WindowVisibility,
     hovered: bool,
     force_render_after_recovery: bool,
+    requires_presentation: bool,
     fullscreen: bool,
     client_side_decorations_supported: bool,
     decorations: WindowDecorations,
@@ -852,6 +853,7 @@ impl X11WindowState {
                 visibility: WindowVisibility::Hidden,
                 hovered: false,
                 force_render_after_recovery: false,
+                requires_presentation: false,
                 fullscreen: false,
                 maximized_vertical: false,
                 maximized_horizontal: false,
@@ -1206,16 +1208,35 @@ impl X11WindowStatePtr {
         }
     }
 
-    pub fn refresh(&self, mut request_frame_options: RequestFrameOptions) {
+    pub fn refresh(&self, mut request_frame_options: RequestFrameOptions) -> bool {
+        let mut state = self.state.borrow_mut();
+        state.requires_presentation |= request_frame_options.require_presentation;
+        if !state.visibility.is_visible() {
+            return true;
+        }
+        if state
+            .renderer
+            .as_mut()
+            .is_some_and(WgpuRenderer::is_drawing)
+        {
+            return false;
+        }
         let callback = self.callbacks.borrow_mut().request_frame.take();
         if let Some(mut fun) = callback {
+            request_frame_options.require_presentation = state.requires_presentation
+                || state
+                    .renderer
+                    .as_ref()
+                    .is_some_and(WgpuRenderer::device_lost);
             // Expose events can present a frame before the refresh timer runs,
             // so every frame request must rebuild stale atlas references after recovery.
             request_frame_options.force_render |=
-                std::mem::take(&mut self.state.borrow_mut().force_render_after_recovery);
+                std::mem::take(&mut state.force_render_after_recovery);
+            drop(state);
             fun(request_frame_options);
             self.callbacks.borrow_mut().request_frame = Some(fun);
         }
+        true
     }
 
     pub fn handle_input(&self, input: PlatformInput) {
@@ -1809,7 +1830,7 @@ impl PlatformWindow for X11Window {
             return;
         }
 
-        renderer.draw(scene);
+        inner.requires_presentation = !renderer.draw(scene);
 
         if renderer.needs_redraw() {
             inner.force_render_after_recovery = true;

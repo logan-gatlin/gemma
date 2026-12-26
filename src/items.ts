@@ -1,6 +1,6 @@
 import { mustMatch } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Clock, Clocks, Config, Copied, Def, Disk, Draft, Everything, Layout, List, Lists, Loose, Memory, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
+import type { Clock, Clocks, Config, Copied, Def, Draft, Everything, Layout, List, Lists, Loose, Memory, Outside, Packed, Pictures, Results, Run, Sounds, Step, Telling, Until, Values, Wants, Weaver } from "./types.ts";
 
 type Ids = Float64Array | readonly unknown[];
 type Kept = Memory | null;
@@ -20,13 +20,13 @@ type Sweeper = (
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
   readonly proofs: { take(): ReadonlySet<object> | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
-  readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
+  readonly lists: Lists; readonly weaver: Weaver; outside(): Outside; readonly clocks: Clocks; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
   excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, proofs, spot, disk, clocks, weaver } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, proofs, spot, outside, clocks, weaver } = api;
   const scalars: Table<Copied | undefined> = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks: readonly number[] = [];
 
@@ -145,7 +145,7 @@ export default (api: Surroundings) => {
   }
 
   const untilOf = ({ files, due }: Pick<Draft, "files" | "due">): Until | undefined => files || due !== undefined ? { files: [...files ?? []], due: due ?? null } : undefined;
-  const over = ({ files, due }: Until, film: Draft["film"]) => due !== null && due <= (film ? film.tick : clocks.now()) || files.some(([path, stamp]) => disk.stamp(path) !== stamp);
+  const over = ({ files, due }: Until, film: Draft["film"]) => due !== null && due <= (film ? film.tick : clocks.now()) || !files.every(([path, stamp]) => outside().fits(path, stamp));
 
   function follow(draft: Draft, { files, due }: Until) {
     for (const [path, stamp] of files) {
@@ -202,7 +202,7 @@ export default (api: Surroundings) => {
             value = execute(context);
             ${keeps || turns ? "keep(i, value);" : ""}
           } catch (error) { fault(i, error); value = null; }
-          if (draft.told !== undefined) told(i);
+          if (draft.told !== undefined || draft.files !== undefined) told(i);
         }
         if (value === null) { ${all(names, k => `outs[${k}].skip(i);`)} continue; }
         if (typeof value !== "object") return i;
@@ -339,6 +339,7 @@ export default (api: Surroundings) => {
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
         const { passing: passes } = troubleOf(error);
+        if (!passes) outside().lost([...spot(depth, (ids ? ids[i] : i) as string | number)]);
         if (passes === "late") {
           give();
           throw error;
@@ -382,12 +383,12 @@ export default (api: Surroundings) => {
         }
         const fault = (i: number, error: unknown) => {
           fail(i, only, error);
-          only.fault = only.passing = undefined;
+          only.fault = only.passing = only.told = only.files = undefined;
           own[i] = null;
         };
         const tell = (i: number) => {
-          told.set(i, only.told);
-          only.told = undefined;
+          note(i, only);
+          only.told = only.files = undefined;
         };
         const given = Object.fromEntries(shared.map(name => [name, hand(step.wants[name], inputs[name])]));
         sweeper ??= sweeperFor() as Sweeper;
@@ -427,6 +428,7 @@ export default (api: Surroundings) => {
         draft.rest = !rests?.includes(false);
         draft.told = told.get(chosen);
         for (const until of untils.values()) follow(draft, until);
+        outside().stays(spot(depth, 0).slice(0, depth), count, ids);
         const value: Record<string, unknown> = {};
         let same = past.length > 0;
         for (let k = 0; k < names.length; k++) {
@@ -443,7 +445,7 @@ export default (api: Surroundings) => {
           if (reuse(i, place)) continue;
           const one = begin(i, place);
           try {
-            finish(i, one, await run(one.inputs ?? base, clock, one.last ?? null, one));
+            finish(i, one, await outside().within(one, [...spot(depth, (ids ? ids[i] : i) as string | number)], () => run(one.inputs ?? base, clock, one.last ?? null, one)));
           } catch (error) { fail(i, one, error); }
           prove(i, i + 1);
         }

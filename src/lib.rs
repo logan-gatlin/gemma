@@ -20,7 +20,7 @@ pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
     Ahead, Basis, Interrupt, Presenter, PreviewFrame, Rooms, SHIPPED_CORE, Starved, bun_command,
-    program, stay,
+    left, program, rehearse, stay,
 };
 
 pub use graph::{
@@ -29,8 +29,8 @@ pub use graph::{
     States, TRANSMITS, View, Zone, node_id, on_air, same_value,
 };
 pub use runtime::{
-    CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, LiveGraph, MediaBuffer, Metadata,
-    Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
+    CompiledGraph, DisplayFrame, Download, Engine, Error, Feeds, Kept, LiveGraph, Load,
+    MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

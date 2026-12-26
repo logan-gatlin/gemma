@@ -228,7 +228,7 @@ export default (api: Surroundings) => {
         return old === undefined || old === value ? null : value;
       },
       start(path: string, setting?: string) {
-        const file = resolve(path);
+        const file = resolve(path.trim());
         [on, begun, refused, name] = [true, true, false, basename(path)];
         note(() => {
           finish(now(saver));

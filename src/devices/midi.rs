@@ -1,22 +1,25 @@
-use super::{Kind, Shared, absent, taken, towards, unlike};
-use midir::{
-    Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputConnection,
-    MidiOutputPort,
-};
+use super::{Kind, MOST, Shared, absent, taken, unlike};
+use midir::{Ignore, MidiInput, MidiInputConnection, MidiInputPort, MidiOutput, MidiOutputPort};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet},
-    sync::Arc,
-    time::Duration,
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering::Relaxed},
+        mpsc,
+    },
+    time::{Duration, Instant},
 };
 
 pub const KNOB: &str = "Knob ";
 pub const ENDLESS: &str = "Endless knob ";
 pub const NOTES: &str = "Notes";
+pub const IN: &str = "midi:";
 const PITCH_BEND: &str = "Pitch bend";
 const KEY_PRESSURE: &str = "Key pressure";
 pub const WHEEL: &str = "Modulation wheel";
 const LOOK: Duration = Duration::from_secs(1);
+const LAST: Duration = Duration::from_millis(250);
 const NAMES: [&str; 12] = [
     "C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B",
 ];
@@ -176,7 +179,7 @@ pub fn outputs() -> Vec<String> {
 
 fn listener() -> Option<MidiInput> {
     let mut input = MidiInput::new(OURS).ok()?;
-    input.ignore(Ignore::All);
+    input.ignore(Ignore::ActiveSense);
     Some(input)
 }
 
@@ -186,8 +189,9 @@ fn connect(
     port: &MidiInputPort,
 ) -> Option<MidiInputConnection<()>> {
     let (shared, device) = (shared.clone(), name.to_owned());
-    let mut keys = Keys::default();
+    let (mut keys, line) = (Keys::default(), format!("{IN}{name}"));
     let listen = move |_, message: &[u8], _: &mut ()| {
+        shared.state().came(&line, message);
         for (part, value) in keys.read(message) {
             shared.touch(&device, &part, value);
         }
@@ -221,6 +225,8 @@ impl Sent {
     }
 }
 
+const PEDAL: u8 = 64;
+const OFF: u8 = 8;
 const NOTE: u8 = 9;
 const TURN: u8 = 11;
 const PRESSURE: u8 = 13;
@@ -263,42 +269,122 @@ fn write(part: &str, value: &Value, now: &mut BTreeMap<(u8, u8), u16>) {
     }
 }
 
+type Line = Box<dyn FnMut(&[u8]) -> bool + Send>;
+
 pub struct Out {
-    line: MidiOutputConnection,
+    line: Line,
     sent: Sent,
+    held: BTreeSet<[u8; 2]>,
+    waiting: Arc<AtomicUsize>,
 }
 
 impl Out {
+    pub fn new(line: Line) -> Self {
+        Self {
+            line,
+            sent: Sent::default(),
+            held: BTreeSet::new(),
+            waiting: Arc::default(),
+        }
+    }
+
+    pub fn say(&mut self, messages: &[Vec<u8>]) -> bool {
+        for message in messages {
+            if !(self.line)(message) {
+                continue;
+            }
+            let [status, first, value] = message[..] else {
+                continue;
+            };
+            let release = match status >> 4 {
+                NOTE => status - 16,
+                OFF => status,
+                TURN if first == PEDAL => status,
+                _ => continue,
+            };
+            if status >> 4 != OFF && value > 0 {
+                self.held.insert([release, first]);
+            } else {
+                self.held.remove(&[release, first]);
+            }
+        }
+        let keeps_up = self.waiting.load(Relaxed) <= MOST;
+        if !keeps_up {
+            self.rest();
+        }
+        keeps_up
+    }
+
+    pub fn rest(&mut self) {
+        for [status, first] in std::mem::take(&mut self.held) {
+            (self.line)(&[status, first, 0]);
+        }
+    }
+
     pub fn show<'a>(&mut self, wanted: impl Iterator<Item = (&'a str, &'a Value)>) -> Vec<String> {
         let mut messages = self.sent.next(wanted);
-        messages.retain(|message| self.line.send(message).is_ok());
+        messages.retain(|message| (self.line)(message));
         messages.iter().map(|message| part_of(message)).collect()
     }
 }
 
 impl Drop for Out {
     fn drop(&mut self) {
+        self.rest();
         self.show(std::iter::empty());
+        let end = Instant::now() + LAST;
+        while self.waiting.load(Relaxed) > 0 && Instant::now() < end {
+            std::thread::sleep(Duration::from_millis(1));
+        }
     }
 }
 
 pub fn serve(shared: Arc<Shared>) {
-    let connect = |name: &str, port: &_| connect(&shared, name, port);
-    let close = |name: &str| shared.release(Some(name));
+    let set = |name: &str, open| shared.state().set(&format!("{IN}{name}"), open);
+    let connect = |name: &str, port: &_| {
+        let line = connect(&shared, name, port)?;
+        set(name, Some(json!(true)));
+        Some(line)
+    };
+    let close = |name: &str| {
+        set(name, None);
+        shared.release(Some((Kind::Midi, name)));
+    };
     attend(&shared, Kind::Midi, listener, ports, connect, close);
 }
 
 pub fn serve_out(shared: Arc<Shared>) {
     let start = || MidiOutput::new(OURS).ok();
     let connect = |name: &str, port: &MidiOutputPort| {
-        let line = start()?.connect(port, "Notes and controls").ok()?;
-        let sent = Sent::default();
-        let mut state = shared.state();
-        state.outs.insert(name.to_owned(), Out { line, sent });
-        state.show();
+        let mut line = start()?.connect(port, "Notes and controls").ok()?;
+        let (send, queue) = mpsc::channel::<Vec<u8>>();
+        let mut out = Out::new(Box::new(|_| true));
+        let (heap, left) = (out.waiting.clone(), out.waiting.clone());
+        out.line = Box::new(move |message| {
+            heap.fetch_add(message.len(), Relaxed);
+            send.send(message.to_vec()).is_ok()
+        });
+        let (around, device) = (shared.clone(), name.to_owned());
+        let play = move || {
+            let mut fell = false;
+            for message in queue {
+                let _ = line.send(&message);
+                fell |= left.load(Relaxed) > MOST;
+                if left.fetch_sub(message.len(), Relaxed) == message.len() && fell {
+                    fell = false;
+                    around.trouble(Kind::MidiOut, &device, None);
+                }
+            }
+        };
+        let thread = std::thread::Builder::new().name("gemma-midi".into());
+        thread.spawn(play).ok()?;
+        shared.state().join(name, out);
         Some(())
     };
-    let close = |name: &str| drop(shared.state().outs.remove(name));
+    let close = |name: &str| {
+        let out = shared.state().outs.remove(name);
+        drop(out);
+    };
     attend(&shared, Kind::MidiOut, start, ports_out, connect, close);
 }
 
@@ -312,14 +398,7 @@ fn attend<S, P, C>(
 ) {
     let mut scout = None;
     let mut open: BTreeMap<String, C> = BTreeMap::new();
-    let trouble = |name: &str, words| {
-        let name = if kind == Kind::MidiOut {
-            towards(name)
-        } else {
-            name.to_owned()
-        };
-        shared.trouble(&name, words);
-    };
+    let trouble = |name: &str, words| shared.trouble(kind, name, words);
     while let Some(need) = shared.needed(kind, scout.is_some(), LOOK) {
         if need.nothing() {
             for (name, _) in std::mem::take(&mut open) {

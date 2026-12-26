@@ -109,12 +109,12 @@ impl Editor {
         graph.channel(self.worker.snapshot.node(id)?.channel()?)
     }
 
-    fn card_of<'a>(&'a self, id: &'a str) -> Option<&'a str> {
+    pub(in crate::editor::view) fn card_of<'a>(&'a self, id: &'a str) -> Option<&'a str> {
         let homes = |id: &&'a str| self.worker.snapshot.routes.home(id);
         std::iter::successors(Some(id), homes).find(|id| self.here(id))
     }
 
-    fn seat_of(&self, id: &str) -> Option<Bounds<Pixels>> {
+    pub(in crate::editor::view) fn seat_of(&self, id: &str) -> Option<Bounds<Pixels>> {
         let card = self.card_of(id)?;
         self.positions.get(card)?;
         self.layouts.get(card)?;

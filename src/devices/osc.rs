@@ -1,4 +1,4 @@
-use super::{Kind, Shared, taken};
+use super::{Kind, Shared, taken, udp::OUT};
 use serde_json::{Value, json};
 use std::{
     collections::BTreeMap,
@@ -103,16 +103,28 @@ impl Drop for Line {
     }
 }
 
+fn address(name: &str) -> String {
+    format!("{OUT}{}", name.trim_start_matches(PORT))
+}
+
 fn listen(shared: &Arc<Shared>, name: &str) -> Option<Line> {
     let number: u16 = name.strip_prefix(PORT)?.parse().ok()?;
     let socket = UdpSocket::bind(("0.0.0.0", number)).ok()?;
     socket.set_read_timeout(Some(TURN)).ok()?;
     let over = Arc::new(AtomicBool::new(false));
     let (shared, name, done) = (shared.clone(), name.to_owned(), over.clone());
+    let line = address(&name);
     let hear = move || {
         let mut packet = vec![0; 65_536];
         while !done.load(Ordering::Relaxed) {
             if let Ok(size) = socket.recv(&mut packet) {
+                let mut state = shared.state();
+                state.came(&line, &packet[..size]);
+                let hears = state.hears(&name, size);
+                drop(state);
+                if !hears {
+                    continue;
+                }
                 read(&packet[..size], 0, &mut |address, value| {
                     shared.touch(&name, address, value);
                 });
@@ -128,7 +140,17 @@ pub fn serve(shared: Arc<Shared>) {
     let mut open: BTreeMap<String, Line> = BTreeMap::new();
     let mut busy = false;
     while let Some(need) = shared.needed(Kind::Osc, busy || !open.is_empty(), LOOK) {
-        open.retain(|name, _| need.is(name));
+        let set = |name: &str, open: bool| {
+            let open = open.then(|| json!(true));
+            shared.state().set(&address(name), open);
+        };
+        open.retain(|name, _| {
+            let stays = need.is(name);
+            if !stays {
+                set(name, false);
+            }
+            stays
+        });
         busy = false;
         for name in &need.devices {
             if open.contains_key(name) {
@@ -136,10 +158,11 @@ pub fn serve(shared: Arc<Shared>) {
             }
             if let Some(line) = listen(&shared, name) {
                 open.insert(name.clone(), line);
-                shared.trouble(name, None);
+                set(name, true);
+                shared.trouble(Kind::Osc, name, None);
             } else {
                 busy = true;
-                shared.trouble(name, Some(taken(&format!("P{}", &name[1..]))));
+                shared.trouble(Kind::Osc, name, Some(taken(&format!("P{}", &name[1..]))));
             }
         }
     }

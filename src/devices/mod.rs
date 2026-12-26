@@ -4,12 +4,14 @@ mod osc;
 mod serial;
 #[cfg(test)]
 mod tests;
+mod udp;
 
 use crate::bun::program;
 use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use std::{
     collections::{BTreeMap, BTreeSet, HashMap, HashSet},
+    net::UdpSocket,
     process::Command,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
     time::{Duration, Instant, SystemTime, UNIX_EPOCH},
@@ -17,6 +19,7 @@ use std::{
 
 const PAGE: &str = "Page value ";
 const FULL: usize = 65_536;
+const MOST: usize = 1 << 24;
 const SURE: f64 = 0.05;
 const ROUNDS: usize = 4;
 const PRESSES: usize = 3;
@@ -40,6 +43,7 @@ impl Watched {
 pub struct News(pub String, pub Value, pub Option<String>);
 
 pub type Driven = BTreeMap<String, Value>;
+pub type Said = (String, Vec<Vec<u8>>, bool);
 
 type Wake = Box<dyn Fn() + Send>;
 type Learned = Box<dyn FnOnce(String) + Send>;
@@ -54,27 +58,31 @@ pub struct Wish {
 struct Learning {
     wish: Wish,
     from: HashMap<String, Value>,
+    bytes: usize,
     presses: HashMap<String, (Instant, usize)>,
     learned: Learned,
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy, Debug, Eq, Hash, PartialEq)]
 enum Kind {
     Midi,
     Gamepad,
     Osc,
     MidiOut,
     Serial,
+    SerialOut,
+    UdpOut,
 }
 
 type Serve = fn(Arc<Shared>);
 
-const KINDS: [(Kind, Serve); 5] = [
+const KINDS: [(Kind, Serve); 6] = [
     (Kind::Midi, midi::serve),
     (Kind::Gamepad, gamepad::serve),
     (Kind::Osc, osc::serve),
     (Kind::MidiOut, midi::serve_out),
     (Kind::Serial, serial::serve),
+    (Kind::UdpOut, udp::serve),
 ];
 
 fn kind(part: &str, device: &str) -> Kind {
@@ -89,6 +97,31 @@ fn kind(part: &str, device: &str) -> Kind {
     }
 }
 
+fn place(control: &str) -> Option<(Kind, String)> {
+    let line = line(control).map(|(kind, name)| match kind {
+        Kind::Serial if control.starts_with(TO) => (Kind::SerialOut, name),
+        kind => (kind, name),
+    });
+    line.or_else(|| {
+        let (part, device) = part_and_device(control);
+        Some((kind(part, device?), device?.to_owned()))
+    })
+}
+
+fn line(control: &str) -> Option<(Kind, String)> {
+    let (scheme, name) = control.split_once(':')?;
+    let kind = match scheme {
+        "midi" => Kind::Midi,
+        "to midi" => Kind::MidiOut,
+        "pad" => Kind::Gamepad,
+        "serial" | "to serial" => return Some((Kind::Serial, serial::wire(name)?.0.to_owned())),
+        "udp" => return Some((Kind::Osc, format!("{}{name}", osc::PORT))),
+        "to udp" => Kind::UdpOut,
+        _ => return None,
+    };
+    Some((kind, name.to_owned()))
+}
+
 #[derive(Default)]
 struct State {
     closed: bool,
@@ -98,8 +131,12 @@ struct State {
     learning: Option<Learning>,
     last: HashMap<String, Value>,
     driven: Driven,
+    held: Vec<String>,
     outs: HashMap<String, midi::Out>,
-    troubles: HashMap<String, String>,
+    sockets: HashMap<String, UdpSocket>,
+    saying: HashMap<String, Vec<(Vec<u8>, bool)>>,
+    heaps: HashMap<String, usize>,
+    troubles: HashMap<(Kind, String), String>,
     told: HashMap<String, (Value, Option<String>)>,
     news: Vec<News>,
     sent: BTreeSet<String>,
@@ -158,11 +195,18 @@ impl State {
     }
 
     fn wants(&self, wanted: Kind) -> Need {
+        let watched = self.watched.iter().filter(|_| self.playing);
+        let lines = watched.clone().filter_map(|control| line(control));
+        let lines = lines.filter(|(kind, _)| *kind == wanted);
+        let lines = lines.map(|(_, name)| name);
         if wanted == Kind::MidiOut {
             let midi = |(part, _, _): &(&str, &str, &Value)| !part.starts_with(serial::LINE);
             let goals = self.goals().filter(midi);
             return Need {
-                devices: goals.map(|(_, goal, _)| goal.to_owned()).collect(),
+                devices: goals
+                    .map(|(_, goal, _)| goal.to_owned())
+                    .chain(lines)
+                    .collect(),
                 all: false,
             };
         }
@@ -172,9 +216,9 @@ impl State {
                 all: false,
             };
         }
-        let watched = self.watched.iter().filter(|_| self.playing);
         let asked = self.learning.as_ref().map(|learning| &learning.wish.device);
         let devices = watched
+            .filter(|control| line(control).is_none())
             .filter_map(|control| {
                 let (part, device) = part_and_device(control);
                 Some((part, device?))
@@ -187,7 +231,10 @@ impl State {
             );
         let devices = devices.filter(|(part, device)| kind(part, device) == wanted);
         Need {
-            devices: devices.map(|(_, device)| device.to_owned()).collect(),
+            devices: devices
+                .map(|(_, device)| device.to_owned())
+                .chain(lines)
+                .collect(),
             all: asked.is_some_and(Option::is_none) && wanted != Kind::Osc,
         }
     }
@@ -198,10 +245,13 @@ impl State {
         } else if self.watched.contains(control) {
             let value = self.last.get(control).cloned().unwrap_or_default();
             (value, self.trouble(control))
-        } else if let Some((_, goal)) =
+        } else if let Some((part, goal)) =
             part_and_goal(control).filter(|_| self.driven.contains_key(control))
         {
-            (Value::Null, self.troubles.get(&towards(goal)).cloned())
+            let serial = part.starts_with(serial::LINE);
+            let kind = [Kind::MidiOut, Kind::SerialOut][usize::from(serial)];
+            let trouble = self.troubles.get(&(kind, goal.to_owned())).cloned();
+            (Value::Null, trouble)
         } else {
             return;
         };
@@ -215,15 +265,131 @@ impl State {
     }
 
     fn trouble(&self, control: &str) -> Option<String> {
-        let (_, device) = part_and_device(control);
-        self.troubles.get(device?).cloned()
+        self.troubles.get(&place(control)?).cloned()
+    }
+
+    fn fault(&mut self, kind: Kind, device: &str, trouble: Option<String>) {
+        let place = (kind, device.to_owned());
+        if self.troubles.get(&place) == trouble.as_ref() {
+            return;
+        }
+        match trouble {
+            Some(trouble) => self.troubles.insert(place, trouble),
+            None => self.troubles.remove(&place),
+        };
+        let mut saying = std::mem::take(&mut self.saying);
+        saying.retain(|address, _| self.trouble(&towards(address)).is_none());
+        self.saying = saying;
+        self.tell_all();
+    }
+
+    fn hears(&mut self, device: &str, bytes: usize) -> bool {
+        if let Some(learning) = &mut self.learning
+            && learning
+                .wish
+                .device
+                .as_deref()
+                .is_none_or(|name| name == device)
+        {
+            if learning.bytes + bytes > MOST {
+                learning.from.retain(|name, _| !name.starts_with('/'));
+                learning.bytes = 0;
+            }
+            learning.bytes += bytes;
+            return true;
+        }
+        self.watched
+            .iter()
+            .any(|name| part_and_device(name).1 == Some(device))
+    }
+
+    fn set(&mut self, line: &str, value: Option<Value>) {
+        if self.last.get(line) == value.as_ref() {
+            return;
+        }
+        match value {
+            Some(value) => self.last.insert(line.to_owned(), value),
+            None => self.last.remove(line),
+        };
+        self.tell(line);
+    }
+
+    fn came(&mut self, line: &str, message: &[u8]) {
+        if !self.playing || !self.watched.contains(line) {
+            return;
+        }
+        let heap = self.heaps.entry(line.to_owned()).or_default();
+        let before = std::mem::replace(heap, *heap + message.len() + 64);
+        if before > MOST {
+            return;
+        }
+        let news = if *heap > MOST {
+            let trouble = format!("More came from {line} than Gemma could keep");
+            News(line.to_owned(), Value::Null, Some(trouble))
+        } else {
+            News(line.to_owned(), json!(message), None)
+        };
+        self.add(news);
+    }
+
+    fn say(&mut self, (address, messages, more): Said) {
+        if !self.playing || self.trouble(&towards(&address)).is_some() {
+            return;
+        }
+        let name = |scheme| address.strip_prefix(scheme).unwrap_or_default();
+        if let Some(out) = self.outs.get_mut(name(midi::IN)) {
+            if !out.say(&messages) {
+                self.fault(Kind::MidiOut, name(midi::IN), slow(name(midi::IN)));
+            }
+        } else if let Some(socket) = self.sockets.get(name(udp::OUT)) {
+            if !udp::send(socket, &messages) {
+                self.sockets.remove(name(udp::OUT));
+            }
+        } else {
+            let waiting = self.saying.entry(address.clone()).or_default();
+            waiting.retain(|(_, event)| more || *event);
+            waiting.extend(messages.into_iter().map(|message| (message, more)));
+            let size: usize = waiting.iter().map(|(message, _)| message.len()).sum();
+            let full = (size > MOST).then_some(address);
+            if let Some((kind, name)) = full.and_then(|address| place(&towards(&address))) {
+                self.fault(kind, &name, slow(&name));
+            }
+        }
+    }
+
+    fn waiting(&mut self, address: &str) -> Vec<Vec<u8>> {
+        let waiting = self.saying.remove(address).unwrap_or_default();
+        waiting.into_iter().map(|(message, _)| message).collect()
+    }
+
+    fn flush(&mut self, address: String) {
+        let waiting = self.waiting(&address);
+        self.say((address, waiting, true));
+    }
+
+    fn join(&mut self, name: &str, out: midi::Out) {
+        self.outs.insert(name.to_owned(), out);
+        self.flush(format!("{}{name}", midi::IN));
+        self.show();
+    }
+
+    fn rest(&mut self) {
+        self.saying.clear();
+        self.outs.values_mut().for_each(midi::Out::rest);
     }
 
     fn report(&mut self, news: News) {
-        let first = self.news.is_empty();
-        if self.news.len() < FULL {
-            self.news.push(news);
+        let full = self.news.len() >= FULL;
+        let mut old = self.news.iter_mut().rev().filter(|_| full);
+        match old.find(|old| old.0 == news.0) {
+            Some(old) => *old = news,
+            None => self.add(news),
         }
+    }
+
+    fn add(&mut self, news: News) {
+        let first = self.news.is_empty();
+        self.news.push(news);
         if first && let Some(wake) = &self.wake {
             wake();
         }
@@ -326,6 +492,9 @@ impl State {
             return;
         }
         self.learn(control, &value);
+        if control.starts_with('/') && !self.watched.contains(control) {
+            return;
+        }
         if step(&value).is_some() {
             if self.playing && self.watched.contains(control) {
                 let trouble = self.trouble(control);
@@ -347,22 +516,15 @@ impl Shared {
         self.state().touch(&format!("{part} on {device}"), value);
     }
 
-    fn trouble(&self, device: &str, trouble: Option<String>) {
-        let mut state = self.state();
-        if state.troubles.get(device) == trouble.as_ref() {
-            return;
-        }
-        match trouble {
-            Some(trouble) => state.troubles.insert(device.to_owned(), trouble),
-            None => state.troubles.remove(device),
-        };
-        state.tell_all();
+    fn trouble(&self, kind: Kind, device: &str, trouble: Option<String>) {
+        self.state().fault(kind, device, trouble);
     }
 
-    fn release(&self, device: Option<&str>) {
+    fn release(&self, device: Option<(Kind, &str)>) {
         let mut state = self.state();
         let held = state.last.iter().filter_map(|(control, value)| {
             let (part, on) = part_and_device(control);
+            let on = on.map(|on| (kind(part, on), on));
             let rest = match value {
                 Value::Number(_) if !stays(part) => json!(0),
                 Value::Array(_) if part.starts_with(midi::NOTES) => json!([]),
@@ -407,8 +569,10 @@ impl Need {
     }
 }
 
+const TO: &str = "to ";
+
 fn towards(goal: &str) -> String {
-    format!("to {goal}")
+    format!("{TO}{goal}")
 }
 
 fn taken(name: &str) -> String {
@@ -417,6 +581,12 @@ fn taken(name: &str) -> String {
 
 fn absent(device: &str) -> Option<String> {
     Some(format!("{device} is not connected."))
+}
+
+fn slow(device: &str) -> Option<String> {
+    Some(format!(
+        "{device} is too slow for all that is written to it."
+    ))
 }
 
 fn unlike(name: String, taken: impl Fn(&str) -> bool) -> String {
@@ -465,17 +635,21 @@ impl Drop for Owner {
     fn drop(&mut self) {
         let mut state = self.shared.state();
         state.closed = true;
-        state.outs.clear();
+        let outs = std::mem::take(&mut state.outs);
         drop(state);
+        drop(outs);
         self.shared.turned.notify_all();
     }
 }
 
-pub const POINTER: &str = "Pointer";
+const POINTER: &str = "Pointer";
+const AT: &str = "pointer:";
+const KEYS: &str = "key:";
 
 impl Devices {
     pub fn new(real: bool) -> Self {
-        let shared = Arc::default();
+        let shared: Arc<Shared> = Arc::default();
+        shared.state().set(KEYS, Some(json!([])));
         Self(Arc::new(Owner { shared, real }))
     }
 
@@ -512,21 +686,31 @@ impl Devices {
         }
         self.change(|state| {
             state.playing = playing;
-            state.news.clear();
+            for News(control, ..) in std::mem::take(&mut state.news) {
+                state.told.remove(&control);
+            }
             state.tell_all();
             state.stale = if state.news.is_empty() { 0 } else { ROUNDS };
             state.show();
+            if !playing {
+                state.rest();
+            }
         });
     }
 
     pub fn watch(&self, watched: Watched) {
         self.change(|state| {
             state.watched = watched.controls;
+            state
+                .last
+                .retain(|name, _| !name.starts_with('/') || state.watched.contains(name));
             let kept = |control: &String| {
                 state.watched.contains(control) && !watched.fresh.contains(control)
                     || state.driven.contains_key(control)
             };
             state.told.retain(|control, _| kept(control));
+            let wanted = |address: &String| state.watched.contains(&towards(address));
+            state.saying.retain(|address, _| wanted(address));
             state.tell_all();
         });
     }
@@ -555,11 +739,21 @@ impl Devices {
         });
     }
 
+    pub fn say(&self, said: Vec<Said>) {
+        let mut state = self.0.shared.state();
+        said.into_iter().for_each(|said| state.say(said));
+    }
+
+    pub fn rest(&self) {
+        self.0.shared.state().rest();
+    }
+
     pub fn learn(&self, wish: Wish, learned: impl FnOnce(String) + Send + 'static) {
         self.change(|state| {
             state.learning = Some(Learning {
                 wish,
                 from: state.last.clone(),
+                bytes: 0,
                 presses: HashMap::new(),
                 learned: Box::new(learned),
             });
@@ -579,7 +773,42 @@ impl Devices {
         self.0.shared.state().touch(control, value);
     }
 
+    pub fn point(&self, [x, y]: [f64; 2], down: bool, [width, height]: [f64; 2]) {
+        let mut state = self.0.shared.state();
+        state.touch(POINTER, json!([x, y, down, width, height]));
+        let at = json!({"x":x,"y":y,"down":down,"wheel":0,"width":width,"height":height});
+        state.set(AT, Some(at));
+    }
+
+    pub fn wheel(&self, by: f64) {
+        let mut state = self.0.shared.state();
+        if state.playing
+            && state.watched.contains(AT)
+            && let Some(mut at) = state.last.get(AT).cloned()
+        {
+            at["wheel"] = json!(by);
+            state.report(News(AT.into(), at, None));
+        }
+    }
+
+    pub fn press(&self, key: &str, down: bool) {
+        let mut state = self.0.shared.state();
+        if state.held.iter().any(|held| held == key) == down {
+            return;
+        }
+        state.held.retain(|held| held != key);
+        if down {
+            state.held.push(key.to_owned());
+        }
+        let held = json!(state.held);
+        state.set(KEYS, Some(held));
+    }
+
     pub fn let_go(&self) {
+        let mut state = self.0.shared.state();
+        state.held.clear();
+        state.set(KEYS, Some(json!([])));
+        drop(state);
         self.0.shared.release(None);
     }
 
@@ -588,7 +817,9 @@ impl Devices {
     }
 
     pub fn news(&self) -> Vec<News> {
-        std::mem::take(&mut self.0.shared.state().news)
+        let mut state = self.0.shared.state();
+        state.heaps.clear();
+        std::mem::take(&mut state.news)
     }
 
     pub fn sent(&self) -> BTreeSet<String> {

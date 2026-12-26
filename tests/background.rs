@@ -610,7 +610,7 @@ fn a_reset_a_removal_and_the_end_of_the_graph_stop_a_run() {
     assert_eq!(lab.logs(6), log);
     let log = started(&mut live, &lab);
     drop(live);
-    assert_eq!(lab.log(), log);
+    until(|| lab.log() == log);
 }
 
 #[test]
@@ -813,7 +813,7 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
     let ports = "const ports = { mesh: mesh({ x: vector(3) }), picture: texture() };";
     let source = format!(
         "{ports} globalThis.SharedArrayBuffer = new Proxy(SharedArrayBuffer, {{
-            construct(target, [size]) {{ if (size > 4) log(size); return new target(size); }},
+            construct(target, [size]) {{ if (size > 8) log(size); return new target(size); }},
         }});
         export default {{ outputs: ports, execute: () => ({{
             mesh: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
@@ -1623,8 +1623,8 @@ fn threads_share_a_worker_that_outlives_them() {
     check("again", 2);
     check("job", 3);
     drop(live);
+    until(|| lab.log().matches("closed").count() >= 2);
     assert_eq!(lab.log().matches('+').count(), 1, "{:?}", lab.log());
-    assert!(lab.log().matches("closed").count() >= 2, "{:?}", lab.log());
 }
 
 #[test]

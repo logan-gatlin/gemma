@@ -1,35 +1,33 @@
+import type { Sent } from "./envoy.ts";
 import type { Options, Progress } from "./simulation.ts";
-import type { Clock, Doer, Draft, Errand, Fault, Given, Io, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
+import type { Addresses, Clock, Doer, Draft, Errand, Fault, Given, Io, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
 
-interface Task extends Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "tick" | "hz" | "value" | "media" | "fresh" | "again"> { readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
-interface File { readonly stamp: string; at: number; readonly since: number; readonly first: number }
-interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "disk" | "watch"> {
-  readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
+interface Task extends Sent, Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "tick" | "hz" | "value" | "media" | "fresh" | "again"> { readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
+interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
+  readonly addresses: Addresses; readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
 }
 type Paired = Pick<Wanted, "step" | "inputs">;
 
 export default (api: Surroundings) => {
   "use strict";
-  const { io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, troubleOf, Retold,
-    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned, stuckAt } = api;
+  const { addresses, io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, troubleOf, Retold,
+    pack, unpack, opening, perform: work, spawn, each, pictures, items, kept, watch, warned, stuckAt } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100, TRIFLE = 10;
   const BUDGET = watch.budget || 2_000;
   const PATIENCE = BUDGET / 2;
   const HANGS = 2.5 * BUDGET;
-  const NATIVE_GRACE = 10_000;
+  const LAST_GRACE = 10_000;
   const LINGER = 60_000, LONGEST = 90_000;
-  const REPORTS = 16;
-  const ROUND = 1_000, SETTLED = 100, RESTLESS = 2_000, GLANCE = 20, BATCH = 64;
+  const REPORTS = 16, GLANCE = 10;
 
   const threads = new Map<string, Thread>();
   const ending = new Set<Thread>();
   const waiting = new Set<Errand>();
   const jobs = new Map<string, Job>();
-  const seen = new Map<string, File>();
-  let steps: readonly Step[] = [], reported = false, looking = false, looked = -Infinity, unsure = false, news = false, moment: number | null | undefined;
+  let steps: readonly Step[] = [], serial = 0, reported = false, moment: number | null | undefined;
 
   function close(thread: Thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
@@ -65,6 +63,7 @@ export default (api: Surroundings) => {
     }) };
     thread.port.onmessage = ({ data }: { readonly data: Reply }) => {
       if (data.connect) return thread.connect?.(data);
+      if (data.asks) return addresses.hear(thread, thread.run, data);
       const { run } = thread;
       if (threads.get(id) !== thread || !run) return;
       if (data.read !== undefined) return (run as Errand).step.media.reads.note(data.read, (run as Errand).step.values[data.read]);
@@ -88,18 +87,19 @@ export default (api: Surroundings) => {
 
   function threadFor(step: Doer) {
     const thread = threads.get(step.id);
-    if (thread?.run || threads.values().filter(thread => thread.run).toArray().length >= THREADS) return;
+    if (thread?.run || threads.values().filter(({ id, run }) => run && !addresses.waits(id)).toArray().length >= THREADS) return;
     if (thread?.request === step.def.request) return thread;
     if (thread) close(thread);
     return launch(step);
   }
 
   function post(thread: Thread, run: Errand<Doer>, patience: Task["patience"] = "still") {
-    const { step, tick, hz, fresh, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, heard: !!watch.waits, fresh, again: run.again });
+    const { step, tick, hz, fresh, value, media, number, mode } = run;
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, value, media, patience, heard: !!watch.waits, fresh, again: run.again, number, mode, stamps: addresses.stampsOf(step.id) } satisfies Task);
     clearTimeout(thread.timer);
     thread.run = run;
-    Object.assign(run, { thread, posted: clocks.wall() });
+    run.seen = run.posted = clocks.wall();
+    run.thread = thread;
   }
 
   function pump() {
@@ -127,6 +127,8 @@ export default (api: Surroundings) => {
     return { value, error, state };
   }
 
+  const stamped = () => ({ number: ++serial, reads: new Map<string, string>(), seen: clocks.wall() });
+
   function start(job: Job, values: Wanted, run: Pick<Errand, "job" | "previous" | "again"> = { job, previous: job.previous }) {
     let packed: Pick<Errand, "value" | "media" | "handles"> & { readonly error?: string; readonly passing?: Passes };
     clocks.enter(values.tick, values.hz);
@@ -136,10 +138,11 @@ export default (api: Surroundings) => {
       packed = { error: trace(error), passing: troubleOf(error).passing };
     }
     clocks.leave();
+    addresses.begun(job.id);
     run.again ||= job.again;
     job.again = false;
-    job.until = undefined;
-    const errand: Errand = job.run = job.last = Object.assign(run, values, packed, { fresh: !!job.made && !job.made.step.media.reads.fits(values.step.values) });
+    job.from = undefined;
+    const errand: Errand = job.run = job.last = Object.assign(run, values, packed, { fresh: !!job.made && !job.made.step.media.reads.fits(values.step.values) }, stamped());
     jobs.set(job.id, job);
     if (!packed.error) return waiting.add(errand);
     waiting.delete(errand);
@@ -155,7 +158,12 @@ export default (api: Surroundings) => {
       job.result = late ? { late } : { value, error };
       job.made = { step, inputs };
       job.joined = reply.opened?.joined;
-      job.until = reply.until && !late ? { ...reply.until, from: clocks.wall() } : undefined;
+      addresses.over(job.id, run.number);
+      if (!late) {
+        addresses.saw(job.id, reply.until?.files);
+        Object.assign(job, { due: reply.until?.due, from: run.seen });
+      }
+      if (reply.error && !reply.passing) addresses.lost(job.id);
       if (!late) job.told = step.spread.length ? state : freezeTree(reply.told ?? null);
       if (reply.passing) repeat(job, run.again);
       if (!late) job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
@@ -176,22 +184,22 @@ export default (api: Surroundings) => {
   }
 
   function cancel(run: Errand) {
-    const { job, thread } = run;
+    const { job, thread } = run, start = clocks.wall();
     run.cancelled = true;
     if (job) {
       job.run = undefined;
       job.again ||= run.again;
     }
     if (waiting.delete(run) || !thread) return;
-    thread.port.postMessage("abort");
+    thread.tell("abort");
     const starved = thread.starved();
     setTimeout(function stop() {
       if (thread.run !== run) return;
-      const more = starved();
+      const more = Math.max(starved(), thread.native() || run.heeds ? Math.max(start, run.wrote ?? 0) + LAST_GRACE - clocks.wall() : 0);
       if (more >= TRIFLE) return setTimeout(stop, more);
       release(thread, true);
       pump();
-    }, thread.native() ? NATIVE_GRACE : GRACE);
+    }, GRACE);
   }
 
   const edited = (a: Step, b: Step) => a !== b && !(a.media.reads.fits(b.values) && sameValue(a.bindings, b.bindings));
@@ -234,59 +242,29 @@ export default (api: Surroundings) => {
     return run?.report ?? (told && step?.spread.length ? items.toldBy(step, told) : told);
   }
 
-  const settled = ({ since, first }: Pick<File, "since" | "first">, now: number) => now - since >= SETTLED || since - first >= RESTLESS;
-
-  async function look(paths: ReadonlySet<string>) {
-    looking = true;
-    for (const path of seen.keys()) if (!paths.has(path)) seen.delete(path);
-    const all = [...paths];
-    for (let i = 0; i < all.length; i += BATCH) await Promise.all(all.slice(i, i + BATCH).map(async path => {
-      const stamp = await disk.look(path), at = clocks.wall(), old = seen.get(path);
-      if (old?.stamp === stamp) old.at = at;
-      else seen.set(path, { stamp, at, since: at, first: old && !settled(old, at) ? old.first : at });
-    }));
-    looked = clocks.wall();
-    looking = false;
-    news = true;
-  }
-
-  function moved({ files, from }: NonNullable<Job["until"]>) {
-    const now = clocks.wall();
-    let found = false;
-    for (const [path, stamp] of files) {
-      const file = seen.get(path);
-      if (!file || file.at <= from || file.stamp === stamp) continue;
-      found ||= settled(file, now);
-      unsure = true;
-    }
-    return found;
-  }
-
   function follow(time: number | null | undefined, progress: Progress) {
-    const plays = time == null || time !== moment, waits: number[] = [], paths = new Set<string>();
+    const plays = time == null || time !== moment;
     moment = time;
-    if (news) unsure = false;
     for (const job of jobs.values()) {
-      const { until } = job;
-      if (!until) continue;
-      if (plays && until.due !== null && until.due <= clocks.now() || news && moved(until)) {
+      const { id, run, due, from } = job, heeds = run?.heeds && run;
+      if (heeds && addresses.moved(id, heeds.seen, heeds.reads)) {
+        cancel(heeds);
+        repeat(job, false);
+        progress.io_changed = true;
+      }
+      if (run || from === undefined) continue;
+      const wait = plays && due != null ? due - clocks.now() : Infinity;
+      if (wait <= 0 || addresses.moved(id, from)) {
+        job.from = undefined;
         repeat(job, false);
         progress.io_changed = true;
         continue;
       }
-      if (plays && until.due !== null) waits.push(until.due - clocks.now());
-      for (const [path] of until.files) paths.add(path);
+      if (wait < Infinity) progress.look = Math.min(progress.look ?? Infinity, wait / 1000);
     }
-    news = false;
-    if (paths.size) {
-      const wait = looked + (unsure ? SETTLED : ROUND) - clocks.wall();
-      if (!looking && wait <= 0) look(paths);
-      waits.push(looking ? GLANCE : wait);
-    }
-    if (waits.length) progress.look = Math.max(0, Math.min(...waits)) / 1000;
   }
 
-  const running = () => jobs.values().reduce((count, job) => count + (job.run ? 1 : 0), 0);
+  const running = () => jobs.values().filter(({ id, run }) => run && !addresses.waits(id)).toArray().length;
   const waits = ({ run, late, owed = -Infinity }: Job) => !!run && (!!run.thread?.waits() || late !== undefined && clocks.wall() - owed < LONGEST);
   const isLate = (job?: Job) => !!job && (job.late !== undefined || waits(job));
   function owes() {
@@ -294,7 +272,7 @@ export default (api: Surroundings) => {
     for (const job of owing) Object.assign(job, { result: undefined, owed: clocks.wall() });
     return owing.length > 0;
   }
-  const unfinished = (busy?: string | null) => jobs.values().filter(({ id, run, result }) => result || run && !(id === busy && run.report != null)).toArray().length;
+  const unfinished = (busy?: string | null) => jobs.values().filter(({ id, run, result }) => result || run && !addresses.waits(id) && !(id === busy && run.report != null)).toArray().length;
 
   function drop(job: Job) {
     jobs.delete(job.id);
@@ -305,12 +283,12 @@ export default (api: Surroundings) => {
     steps = plan ? plan.values().filter(step => step.def.background || step.def.heavy).toArray() : [];
     for (const job of jobs.values()) if (![samples, observed, previews].some(seen => seen?.get(job.id)?.job === job)) drop(job);
     for (const thread of threads.values()) {
-      const free = !thread.run || thread.run.cancelled && thread.native();
+      const free = !thread.run || thread.run.cancelled && thread.native() && !thread.run.heeds;
       if (free && plan?.get(thread.id)?.def.request !== thread.request) close(thread);
     }
   }
 
-  function deliver(live: Simulation, exact?: boolean) {
+  function deliver(live: Simulation, exact: boolean) {
     const done = jobs.values().filter(job => job.result).toArray();
     if (!done.length) return false;
     const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
@@ -339,7 +317,7 @@ export default (api: Surroundings) => {
 
   function advance(live: Simulation, time: number | null | undefined, options: Options) {
     if (!steps.length) return io.advance(live, time, options);
-    const delivered = deliver(live, options.exact);
+    const mode = addresses.mode(), delivered = deliver(live, mode !== "live");
     const batch = io.advance(live, time, {
       ...options,
       committed: samples => steps.some(step => {
@@ -359,7 +337,7 @@ export default (api: Surroundings) => {
         return;
       }
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job }));
-      want(job, { step, inputs: sample.inputs ?? {}, tick, hz: live.hz });
+      want(job, { step, inputs: sample.inputs ?? {}, tick, hz: live.hz, mode });
     });
     pictures.flush();
     pump();
@@ -378,7 +356,7 @@ export default (api: Surroundings) => {
 
   function wait(step: Doer, inputs: Results | null, clock: Clock, draft: Draft, previous?: Memory | null): Results {
     for (const thread of threads.values()) if (thread.run) release(thread, true);
-    const run: Errand<Doer> = { step, inputs: inputs ?? {}, previous, tick: clock.tick, hz: clock.simulationHz, fresh: draft.fresh, cancelled: true, ...pack([inputs, previous], { sends: true }) };
+    const run: Errand<Doer> = { step, inputs: inputs ?? {}, previous, tick: clock.tick, hz: clock.simulationHz, mode: addresses.mode(), fresh: draft.fresh, cancelled: true, ...pack([inputs, previous], { sends: true }), ...stamped() };
     pictures.flush();
     const thread = threadFor(step) as Thread;
     Atomics.store(thread.flag, 0, 0);
@@ -389,11 +367,16 @@ export default (api: Surroundings) => {
     });
     let reply: Reply | undefined;
     while (!reply) {
-      Atomics.wait(thread.flag, 0, 0);
+      Atomics.wait(thread.flag, 0, 0, addresses.working() ? GLANCE : undefined);
       Atomics.store(thread.flag, 0, 0);
-      do reply = thread.take(); while (reply && ("report" in reply || reply.read !== undefined));
+      addresses.gather();
+      do {
+        reply = thread.take();
+        if (reply?.asks) addresses.hear(thread, run, reply);
+      } while (reply?.asks || reply && ("report" in reply || reply.read !== undefined));
     }
     release(thread, reply.fatal);
+    addresses.over(step.id);
     const { value, error, state } = result(run, reply);
     if (reply.passing === "late") throw { message: error ?? "", passing: "late" } satisfies Fault;
     for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
@@ -401,22 +384,24 @@ export default (api: Surroundings) => {
     draft.state = state;
     draft.timed = reply.timed;
     draft.due = reply.until?.due ?? undefined;
+    draft.files = reply.until ? new Map(reply.until.files) : undefined;
     return value;
   }
 
   async function settle(ms: number, done = () => !running()) {
-    for (const end = clocks.wall() + ms; !done() && clocks.wall() < end;) await Bun.sleep(1);
+    for (const end = clocks.wall() + ms; !done() && clocks.wall() < end; addresses.gather()) await Bun.sleep(1);
     return done();
   }
 
   async function shutdown() {
     sync();
+    await settle(Infinity, () => !threads.values().some(({ run }) => run?.heeds));
     const starved = [...threads.values(), ...ending].map(thread => thread.starved());
     for (let ms = GRACE; ms >= TRIFLE; ms = Math.max(0, ...starved.map(more => more())))
       if (await settle(ms, () => !threads.size && !ending.size)) return;
   }
 
-  function serve(port: MessagePort, reply: Say) {
+  function serve(port: MessagePort, reply: Say, hears?: (post: object) => boolean) {
     let run: { readonly controller: AbortController } | undefined, last = false, news: unknown, timer: ReturnType<typeof setTimeout> | undefined, sent = -Infinity;
     function flush() {
       clearTimeout(timer);
@@ -450,6 +435,7 @@ export default (api: Surroundings) => {
         last = true;
         return run || leave();
       }
+      if (hears?.(task)) return;
       const current = run = { controller: new AbortController() };
       let message: Reply, draft: Draft | undefined;
       try {
@@ -469,7 +455,7 @@ export default (api: Surroundings) => {
           },
         };
         clocks.enter(task.tick, task.hz);
-        const returned = await perform(task, freezeTree(inputs), freezeTree(previous), draft);
+        const returned = await work(task, freezeTree(inputs), freezeTree(previous), draft);
         const { value, media } = pack([returned, draft.state, draft.fault ?? null], { known: handles, cuts: true });
         message = { value, media, passing: !!draft.passing };
       } catch (error) {

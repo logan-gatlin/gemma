@@ -94,7 +94,7 @@ use super::{
 use crate::linux::{
     DOUBLE_CLICK_INTERVAL, LinuxCommon, LinuxKeyboardLayout, PIPE_READ_TIMEOUT, SCROLL_LINES,
     capslock_from_xkb, cursor_style_to_icon_names, get_xkb_compose_state, is_within_click_distance,
-    keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context,
+    keystroke_from_xkb, keystroke_underlying_dead_key, modifiers_from_xkb, new_xkb_context, note_side,
     open_uri_internal, read_fd_with_timeout, reveal_path_internal,
     wayland::{
         clipboard::{Clipboard, DataOffer, FILE_LIST_MIME_TYPE, TEXT_MIME_TYPES},
@@ -198,10 +198,6 @@ fn set_ime_cursor_rectangle_after_done(
         set_ime_cursor_rectangle(text_input, ImeCursorRectangle::from(bounds));
     }
 }
-
-/// Pacing for retry ticks: a fixed 60Hz interval. Retries only occur for throttled or
-/// failed-present frames, so matching the output's actual refresh rate wouldn't be observable.
-const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
 
 pub(crate) fn take_startup_activation_token_from_environment() -> Option<String> {
     let token = std::env::var(XDG_ACTIVATION_TOKEN_ENV_VAR)
@@ -661,27 +657,25 @@ impl WaylandClientStatePtr {
         }
     }
 
-    /// Queue a retry tick for `surface_id` one refresh interval from now. An immediate
-    /// retry would spin against the frame-rate throttle that deferred the draw in the
-    /// first place.
-    pub fn schedule_frame_retry(&self, surface_id: &ObjectId) {
+    pub fn schedule_frame_retry(&self, surface_id: &ObjectId, delay: Duration) {
         let client = self.get_client();
         let state = client.borrow();
         let surface_id = surface_id.clone();
         let this = self.clone();
-        if let Err(err) = state.loop_handle.insert_source(
-            Timer::from_duration(FRAME_RETRY_INTERVAL),
-            move |deadline, _, _| {
-                let Some(client) = this.0.upgrade() else {
-                    return TimeoutAction::Drop;
-                };
-                let window = get_window(&mut client.borrow_mut(), &surface_id);
-                if let Some(window) = window {
-                    window.retry_timer_fired(deadline);
-                }
-                TimeoutAction::Drop
-            },
-        ) {
+        if let Err(err) =
+            state
+                .loop_handle
+                .insert_source(Timer::from_duration(delay), move |deadline, _, _| {
+                    let Some(client) = this.0.upgrade() else {
+                        return TimeoutAction::Drop;
+                    };
+                    let window = get_window(&mut client.borrow_mut(), &surface_id);
+                    if let Some(window) = window {
+                        window.retry_timer_fired(deadline);
+                    }
+                    TimeoutAction::Drop
+                })
+        {
             log::error!("Failed to schedule frame retry: {err}");
         }
     }
@@ -2319,7 +2313,8 @@ impl Dispatch<wl_keyboard::WlKeyboard, ()> for WaylandClientStatePtr {
                 let keysym = keymap_state.key_get_one_sym(keycode);
 
                 match key_state {
-                    wl_keyboard::KeyState::Pressed if !keysym.is_modifier_key() => {
+                    wl_keyboard::KeyState::Pressed if keysym.is_modifier_key() => note_side(keysym),
+                    wl_keyboard::KeyState::Pressed => {
                         let mut keystroke =
                             keystroke_from_xkb(keymap_state, state.modifiers, keycode);
                         if let Some(mut compose) = state.compose_state.take() {

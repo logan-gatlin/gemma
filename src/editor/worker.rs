@@ -26,7 +26,7 @@ use futures::channel::mpsc as asynchronous;
 use gemma::{
     Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Rooms, Routes, Values,
     Verdict,
-    devices::{Devices, POINTER, Wish},
+    devices::{Devices, Wish},
     project::moved,
     same_value,
 };
@@ -433,6 +433,7 @@ pub enum Reply {
         asked: bool,
     },
     Sent(Vec<String>),
+    Asked(Vec<gemma::Load>),
     Nudge,
     Transport(Status, Option<Note>),
     Ready {
@@ -867,12 +868,12 @@ fn run(
     } = open(&turn.paths, &turn.revision, stage, show)?;
     let Turn {
         paths,
-        mut clock,
+        clock,
         stop,
         replies,
         ..
     } = turn;
-    doc.windows = std::mem::take(&mut clock.windows);
+    doc.windows = clock.windows.clone();
     let mut painter = painter.unwrap_or_default();
     replies.unbounded_send(Reply::Ready {
         first_run,
@@ -1064,7 +1065,7 @@ fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
     devices.on_news(wake(|| Job::News));
     windows.on_news(wake(|| Job::Windows));
     let devices = devices.clone();
-    windows.on_pointer(move |value| devices.touch(POINTER, value));
+    windows.on_pointer(move |at, down, size| devices.point(at, down, size));
 }
 
 #[derive(Default)]
@@ -1109,6 +1110,7 @@ fn serve(
     mut clock: Playback,
     mut painter: Painter,
 ) -> Next {
+    clock.windows = doc.windows.clone();
     if let Err(error) = doc.live.reset() {
         clock.fault(error.to_string());
     }
@@ -1132,6 +1134,7 @@ fn serve(
     let mut evaluate_plan = true;
     let mut structural_layout = true;
     let mut notified = false;
+    let mut asked = vec![];
     let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
@@ -1221,6 +1224,14 @@ fn serve(
         }
         if clock.alone {
             play::say_webcams(&mut doc.live);
+            for load in doc.live.asked().to_vec() {
+                let _ = doc.live.allow(&load.address, true);
+            }
+        } else if asked != doc.live.asked() {
+            asked = doc.live.asked().to_vec();
+            if replies.unbounded_send(Reply::Asked(asked.clone())).is_err() {
+                break;
+            }
         }
         for (node, key, value) in doc.live.taken() {
             let _ = replies.unbounded_send(Reply::Learned {
@@ -1416,26 +1427,18 @@ fn serve(
         } else if let Job::Wake = job {
             tired = false;
             continue;
-        } else if let Job::News = job {
-            if clock.progress.next.is_none() {
+        } else if let Job::News | Job::Windows = job {
+            let changed = clock.progress.next.is_none() && {
                 let at = clock.target(Instant::now());
-                let changed = clock.advance(&mut doc.live, at).unwrap_or_else(|e| {
+                clock.advance(&mut doc.live, at).unwrap_or_else(|e| {
                     clock.fault(e);
                     true
-                });
-                if changed && !notified {
-                    if replies.unbounded_send(Reply::SimulationDue).is_err() {
-                        break;
-                    }
-                    notified = true;
-                }
-            }
-            continue;
-        } else if let Job::Windows = job {
-            let news = if notified {
-                Reply::Nudge
-            } else {
-                Reply::SimulationDue
+                })
+            };
+            let news = match job {
+                Job::Windows if notified => Reply::Nudge,
+                Job::News if notified || !changed => continue,
+                _ => Reply::SimulationDue,
             };
             if replies.unbounded_send(news).is_err() {
                 break;
@@ -1908,6 +1911,7 @@ pub struct Worker {
     pub library: Library,
     pub snapshot: Tracked<Snapshot>,
     pub previews: Previews,
+    pub asked: Vec<gemma::Load>,
     lead: ahead::Lead,
 }
 
@@ -2079,6 +2083,7 @@ impl Worker {
                 library: Library::new(),
                 snapshot: Default::default(),
                 previews: Previews::default(),
+                asked: vec![],
                 lead: ahead::Lead::default(),
             },
             turn,
@@ -2852,6 +2857,12 @@ impl Worker {
         answer
     }
 
+    pub fn allow(&mut self, address: String, yes: bool) {
+        self.asked.retain(|load| load.address != address);
+        self.ask(move |live| live.allow(&address, yes));
+        let _ = self.jobs.send(Job::News);
+    }
+
     pub fn cast(&self, saved: Arc<Saved>) -> mpsc::Receiver<Box<Cast>> {
         let (cast, answer) = mpsc::channel();
         let _ = self.jobs.send(Job::Cast(saved, cast));
@@ -2976,6 +2987,7 @@ impl Worker {
             | Reply::SimulationDue
             | Reply::Learned { .. }
             | Reply::Sent(..)
+            | Reply::Asked(_)
             | Reply::Nudge => {
                 unreachable!("handled independently of worker jobs")
             }
@@ -3058,6 +3070,7 @@ impl Worker {
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
                     self.interrupt = Some(next.interrupt);
+                    self.asked.clear();
                     self.popup = None;
                 }
                 if let Some(library) = library {

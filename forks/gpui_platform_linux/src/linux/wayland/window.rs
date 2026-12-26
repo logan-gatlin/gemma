@@ -9,7 +9,7 @@ use std::{
     ptr::NonNull,
     rc::Rc,
     sync::Arc,
-    time::Instant,
+    time::{Duration, Instant},
 };
 
 use calloop::ping::Ping;
@@ -810,6 +810,8 @@ mod presentation_state_tests {
     }
 }
 
+const FRAME_RETRY_INTERVAL: Duration = Duration::from_micros(16_667);
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum FrameLoop {
     Unconfigured,
@@ -1002,14 +1004,33 @@ impl WaylandWindowStatePtr {
         state.children.values().any(|&blocking| blocking)
     }
 
+    fn retry_frame(&self, state: &WaylandWindowState, delay: Duration) {
+        self.frame_loop.set(FrameLoop::RetryScheduled);
+        state
+            .client
+            .schedule_frame_retry(&state.surface.id(), delay);
+    }
+
     pub fn frame(&self, signal_at: Option<Instant>, signal_source: FrameRequestSource) {
-        self.frame_loop.set(FrameLoop::Ticking);
         let mut state = self.state.borrow_mut();
+        if state
+            .renderer
+            .as_mut()
+            .is_some_and(WgpuRenderer::is_drawing)
+        {
+            self.retry_frame(&state, WgpuRenderer::POLL_INTERVAL);
+            return;
+        }
+        self.frame_loop.set(FrameLoop::Ticking);
         state.resize_throttle = false;
         // GPUI may throttle this tick without calling draw, so leave the request
         // latched until a draw actually reaches the renderer.
         let force_render = state.redraw_requested;
-        let require_presentation = state.presentation.requires_presentation();
+        let require_presentation = state.presentation.requires_presentation()
+            || state
+                .renderer
+                .as_ref()
+                .is_some_and(WgpuRenderer::device_lost);
         drop(state);
 
         let mut callbacks = self.callbacks.borrow_mut();
@@ -1037,36 +1058,23 @@ impl WaylandWindowStatePtr {
             return;
         }
 
-        if state.presentation.requires_presentation() {
-            // Before the first present, or when throttling skipped draw, a
-            // callback may never arrive. Otherwise let the compositor pace
-            // retries so an occluded window does not keep polling.
-            if frame_loop == FrameLoop::PresentationFailed
-                && state.presentation == PresentationState::RetryAfterPresent
-            {
-                if state.pending_frame_callback.is_none() {
-                    let callback = state.surface.frame(&state.globals.qh, state.surface.id());
-                    state.pending_frame_callback = Some(callback);
-                }
-                state.surface.commit();
-                self.frame_loop.set(FrameLoop::AwaitingCallback);
-                return;
+        if frame_loop == FrameLoop::PresentationFailed
+            && state.presentation == PresentationState::RetryAfterPresent
+        {
+            if state.pending_frame_callback.is_none() {
+                let callback = state.surface.frame(&state.globals.qh, state.surface.id());
+                state.pending_frame_callback = Some(callback);
             }
-
-            self.frame_loop.set(FrameLoop::RetryScheduled);
-            let surface_id = state.surface.id();
-            let client = state.client.clone();
-            drop(state);
-            client.schedule_frame_retry(&surface_id);
+            state.surface.commit();
+            self.frame_loop.set(FrameLoop::AwaitingCallback);
             return;
         }
 
-        if frame_loop == FrameLoop::RescheduleRequested || state.redraw_requested {
-            self.frame_loop.set(FrameLoop::RetryScheduled);
-            let surface_id = state.surface.id();
-            let client = state.client.clone();
-            drop(state);
-            client.schedule_frame_retry(&surface_id);
+        if state.presentation.requires_presentation()
+            || frame_loop == FrameLoop::RescheduleRequested
+            || state.redraw_requested
+        {
+            self.retry_frame(&state, FRAME_RETRY_INTERVAL);
             return;
         }
 

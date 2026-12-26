@@ -10,9 +10,9 @@ use super::{
     stash::nodes,
     workspace::{Pick, Workspace, readable},
 };
-use crate::keeping::{self, Taken};
+use crate::keeping::{Taken, around, put};
 use files::Files;
-use gemma::{Download, Graph, Metadata};
+use gemma::{Download, Graph, LiveGraph, Load, Metadata, Node};
 use gemma_shared::Real as _;
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
@@ -49,7 +49,7 @@ impl Hold {
 
     fn add(&mut self, to: String, cargo: Cargo, runs: bool) -> io::Result<u64> {
         let piece = Piece::new(to.clone(), cargo, runs)?;
-        let size = piece.size;
+        let size = piece.guess;
         self.pieces.insert(to, piece);
         Ok(size)
     }
@@ -65,21 +65,46 @@ pub struct Own {
     pub size: u64,
 }
 
+pub struct Kept {
+    pub name: String,
+    pub size: u64,
+    pub inner: String,
+}
+
 pub struct Goods {
     pub own: Vec<Own>,
+    pub kept: Vec<Kept>,
     pub lacking: Vec<Lacking>,
-    pub later: Vec<Own>,
+    pub later: Vec<(String, Option<u64>)>,
 }
 
 pub const NOTHING: &str = "There is no panel, no Screen and no Virtual Webcam in this project.";
 
 pub fn shows(panel: &Panel, graph: &Graph, library: &Library) -> bool {
-    let mut kinds = graph
-        .nodes
-        .iter()
-        .filter_map(|node| library.get(&node.kind));
-    panel.controls().next().is_some()
-        || kinds.any(|kind| kind.metadata.window.is_some() || kind.metadata.camera)
+    let sees = |node: &Node| {
+        let kind = library.get(&node.kind);
+        kind.is_some_and(|kind| kind.metadata.window.is_some() || kind.metadata.camera)
+            || ["screen:", "camera:"].into_iter().any(|scheme| {
+                names(node, scheme) || kind.is_some_and(|kind| quotes(&kind.source, scheme))
+            })
+    };
+    panel.controls().next().is_some() || graph.nodes.iter().any(sees)
+}
+
+fn quotes(text: &str, scheme: &str) -> bool {
+    let mut found = text.match_indices(scheme);
+    found.any(|(at, _)| text[..at].ends_with(['"', '\'', '`']))
+}
+
+fn names(node: &Node, scheme: &str) -> bool {
+    quotes(&serde_json::json!(node.config).to_string(), scheme)
+}
+
+pub type Stored = (Vec<gemma::Kept>, Vec<Load>);
+
+pub fn stored(live: &mut LiveGraph) -> Result<Stored, String> {
+    let kept = live.kept().map_err(|error| error.to_string())?;
+    Ok((kept, live.asked().to_vec()))
 }
 
 pub fn amount(size: u64) -> String {
@@ -96,13 +121,16 @@ impl Goods {
     fn sort(&mut self) {
         self.own
             .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+        self.kept
+            .sort_by(|a, b| b.size.cmp(&a.size).then_with(|| a.name.cmp(&b.name)));
+        self.later.sort();
     }
 }
 
 pub struct Parcel {
     pub name: String,
     pub goods: Goods,
-    pub size: u64,
+    size: u64,
     place: String,
     pieces: Vec<Piece>,
     cached: Vec<String>,
@@ -126,20 +154,18 @@ struct Lent {
     names: Vec<String>,
 }
 
+fn cached(path: &Path) -> Option<String> {
+    let cache = dirs::cache_dir()?.join("gemma");
+    path.strip_prefix(cache).ok()?.to_str().map(str::to_owned)
+}
+
 fn lend(hold: &mut Hold, node: &Metadata, lent: &mut Lent) -> io::Result<[u64; 2]> {
-    let cache = dirs::cache_dir().map(|dir| dir.join("gemma"));
-    let inner = |path: &Path| {
-        path.strip_prefix(cache.as_ref()?)
-            .ok()?
-            .to_str()
-            .map(str::to_owned)
-    };
     let [mut size, mut later] = [0; 2];
     for Download { file, size: whole } in &node.downloads {
         if !lent.seen.insert(file.clone()) {
             continue;
         }
-        let inner = inner(file).filter(|_| file.exists());
+        let inner = cached(file).filter(|_| file.exists());
         let Some(inner) = inner else {
             later += whole;
             continue;
@@ -166,6 +192,7 @@ impl Parcel {
         library: &Library,
         mut workspace: Workspace,
         picks: &[Pick],
+        (kept, loads): Stored,
     ) -> Result<Self, String> {
         let name = title(file);
         let mut hold = Hold {
@@ -204,68 +231,86 @@ impl Parcel {
         if !whole {
             parts::own(&mut hold, sources, &kinds).map_err(fault)?;
         }
-        parts::load(&mut hold, sources, library, &kinds, whole).map_err(fault)?;
+        parts::load(&mut hold, sources, library, &workspace.graph, &kinds, whole).map_err(fault)?;
         let mut lent = Lent::default();
         for kind in kinds.iter().filter_map(|kind| library.get(*kind)) {
             let [size, later] = lend(&mut hold, &kind.metadata, &mut lent).map_err(fault)?;
-            for (size, list) in [(size, &mut goods.own), (later, &mut goods.later)] {
-                if size > 0 {
-                    let name = kind.metadata.name.clone();
-                    list.push(Own { name, size });
-                }
+            let name = kind.metadata.name.clone();
+            if later > 0 {
+                goods.later.push((name.clone(), Some(later)));
+            }
+            if size > 0 {
+                goods.own.push(Own { name, size });
             }
         }
+        for (name, file, _) in kept {
+            let Some(inner) = cached(&file) else { continue };
+            let size = hold.file(format!("{CACHE}/{inner}"), file).map_err(fault)?;
+            lent.names.push(inner.clone());
+            goods.kept.push(Kept { name, size, inner });
+        }
+        let loads = loads.into_iter().map(|load| (load.label, load.size));
+        goods.later.extend(loads);
         goods.sort();
         let text = workspace.text();
         readable(Workspace::parse(text.as_bytes()).map(drop)).map_err(fault)?;
         hold.text(hold.own("workspace.json"), text).map_err(fault)?;
         let pieces: Vec<_> = hold.pieces.into_values().collect();
-        let size = pieces.iter().map(Piece::guess).sum::<io::Result<u64>>();
         Ok(Self {
             place: place(&name, file),
             name,
             goods,
-            size: size.map_err(fault)?,
+            size: pieces.iter().map(|piece| piece.guess).sum(),
             pieces,
             cached: lent.names,
         })
     }
 
+    pub fn weight(&self, left: &BTreeSet<String>) -> u64 {
+        let kept = self.goods.kept.iter();
+        let left = kept.filter(|kept| left.contains(&kept.inner));
+        self.size.saturating_sub(left.map(|kept| kept.size).sum())
+    }
+
     pub fn rest(&self) -> u64 {
         let own: u64 = self.goods.own.iter().map(|own| own.size).sum();
-        self.size.saturating_sub(own)
+        let kept: u64 = self.goods.kept.iter().map(|kept| kept.size).sum();
+        self.size.saturating_sub(own + kept)
     }
 
     pub fn write(
         &self,
         to: &Path,
-        taken: Taken,
+        taken: &Taken,
+        left: &BTreeSet<String>,
         tell: impl Fn(f32) -> bool,
     ) -> io::Result<(u64, Option<String>)> {
-        let folder = to.parent().unwrap_or(to);
-        let folder = if folder.as_os_str().is_empty() {
-            Path::new(".")
-        } else {
-            folder
-        };
-        let mut fresh = blank(folder)?;
+        let mut fresh = blank(around(to))?;
         let made = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
         let made = made.map_or(0, |time| time.as_millis() as u64);
         let starter = gemma::program("gemma-start");
         let names = [&*self.name, &*self.place];
+        let goes = |inner: &str| !left.contains(inner);
+        let pieces = self.pieces.iter().filter(|piece| {
+            let inner = piece.to.strip_prefix(CACHE);
+            inner.is_none_or(|inner| goes(inner.trim_start_matches('/')))
+        });
+        let pieces: Vec<_> = pieces.cloned().collect();
+        let cached = self.cached.iter().filter(|inner| goes(inner));
+        let cached: Vec<_> = cached.cloned().collect();
         pack(
             &starter,
             names,
             made,
-            &self.pieces,
-            &self.cached,
+            &pieces,
+            &cached,
             fresh.as_file_mut(),
             tell,
         )
         .map_err(plain)?;
         let size = fresh.as_file().metadata()?.len();
-        let fresh = fresh.into_temp_path();
-        let (_, said) = keeping::put(fresh, to, &taken)?;
+        let made = put(fresh.into_temp_path(), to, taken);
+        let (_, said) = made.map_err(|failure| plain(failure.error))?;
         Ok((size, said))
     }
 }
@@ -283,7 +328,14 @@ mod tests {
         std::fs::write(&file, r#"{"nodes":{"a":{"kind":"lamp"}}}"#).unwrap();
         let sources = Paths { root }.read().unwrap();
         let workspace = Workspace::read(&file).unwrap();
-        let plan = Parcel::plan(&file, &sources, &Library::new(), workspace, &[]);
+        let plan = Parcel::plan(
+            &file,
+            &sources,
+            &Library::new(),
+            workspace,
+            &[],
+            Default::default(),
+        );
         let said = "The file of lamp is missing. Put nodes/lamp back to export this project.";
         assert_eq!(plan.err().as_deref(), Some(said));
     }
@@ -325,7 +377,14 @@ mod tests {
         let file = top.join("desk/show.json");
         let workspace = Workspace::read(&file).unwrap();
         let sources = Paths::of(&file, workspace.project.as_deref()).read();
-        let plan = Parcel::plan(&file, &sources.unwrap(), &Library::new(), workspace, &[]);
+        let plan = Parcel::plan(
+            &file,
+            &sources.unwrap(),
+            &Library::new(),
+            workspace,
+            &[],
+            Default::default(),
+        );
         let pieces = plan.ok().unwrap().pieces;
         let own = |piece: &Piece| Some(piece.to.strip_prefix("project/Show/")?.to_owned());
         let expected = [

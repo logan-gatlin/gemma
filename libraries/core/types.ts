@@ -151,6 +151,20 @@ export interface Media {
   equalValues(a: unknown, b: unknown): boolean;
   typeOf(input: string): unknown;
   withGaps<T>(list: readonly (T | null)[]): readonly T[];
+  read(address: "pointer:"): { readonly x: number; readonly y: number; readonly down: boolean; readonly wheel: number; readonly width: number; readonly height: number } | null;
+  read(address: "key:"): readonly string[] | null;
+  read(address: "screen:"): readonly { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] | null;
+  read(address: `pad:${string}`): { readonly axes: readonly number[]; readonly buttons: readonly { readonly pressed: boolean; readonly touched: boolean; readonly value: number }[] } | null;
+  read(address: `${"camera" | "screen" | "window"}:${string}`): Picture | null;
+  read(address: `${"midi" | "udp"}:${string}`): readonly Uint8Array[] | null;
+  read(address: `${"ws" | "wss"}://${string}`): readonly (string | Uint8Array)[] | null;
+  read(address: `${"http" | "https"}://${string}` | `serial:${string}`): Buffer | null;
+  read(address: `${string}/`): readonly string[] | null;
+  read<T = Buffer>(address: string): T | null;
+  write(address: string, value: string | Uint8Array | readonly (string | Uint8Array)[] | Picture | null): boolean;
+  keep<T>(name: string, value: T): T;
+  keep<T = unknown>(name: string): T | null;
+  download(address: string): Promise<string>;
 }
 export interface Glance<F extends Format> extends Size { readonly format: F; readonly data: Samples[F] }
 

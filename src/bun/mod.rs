@@ -12,6 +12,7 @@ use std::{
         Arc, Condvar, Mutex, Weak,
         atomic::{AtomicBool, Ordering},
     },
+    thread::JoinHandle,
     time::{Duration, Instant},
 };
 use tempfile::NamedTempFile;
@@ -53,6 +54,21 @@ impl State {
     fn halted(&self) -> bool {
         self.ended || self.job && self.cancelled
     }
+}
+
+static LEAVING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+
+pub fn left() {
+    let leaving = std::mem::take(&mut *LEAVING.lock().unwrap());
+    for engine in leaving {
+        let _ = engine.join();
+    }
+}
+
+static REHEARSES: AtomicBool = AtomicBool::new(false);
+
+pub fn rehearse() {
+    REHEARSES.store(true, Ordering::Relaxed);
 }
 
 pub const SHIPPED_CORE: &str = "gemma:core";
@@ -202,24 +218,16 @@ impl Interrupt {
         });
     }
 
-    fn close(&self) {
-        let mut state = self.0.0.lock().unwrap();
-        if let Some(mut child) = state.child.take() {
-            drop(state);
-            let mut starved = Starved::default();
-            let mut more = starved.since(child.id()) + Duration::from_millis(150);
-            while more > Duration::from_millis(10) {
-                let end = Instant::now() + more;
-                while Instant::now() < end {
-                    if matches!(child.try_wait(), Ok(Some(_))) {
-                        return;
-                    }
-                    std::thread::sleep(Duration::from_millis(1));
-                }
-                more = starved.since(child.id());
-            }
-            let _ = child.kill();
-            let _ = child.wait();
+    #[cfg(target_family = "wasm")]
+    fn close(&self, _: Option<Pipes>) {}
+
+    #[cfg(not(target_family = "wasm"))]
+    fn close(&self, pipes: Option<Pipes>) {
+        let child = self.0.0.lock().unwrap().child.take();
+        if let Some((child, pipes)) = child.zip(pipes) {
+            let mut leaving = LEAVING.lock().unwrap();
+            leaving.retain(|engine| !engine.is_finished());
+            leaving.push(std::thread::spawn(move || pipes.leave(child)));
         }
     }
 }
@@ -476,6 +484,7 @@ impl Bun {
             "prelude":prelude,
             "ui":toolkit(ui),
             "overlay":overlay,
+            "mute":REHEARSES.load(Ordering::Relaxed),
         }]))?;
         if let Response::Json(core) = core {
             bun.core = serde_json::from_slice(&core).unwrap_or_default();
@@ -707,8 +716,7 @@ impl Bun {
     }
 
     fn stop(&mut self) {
-        self.pipes = None;
-        self.interrupt.close();
+        self.interrupt.close(self.pipes.take());
     }
 }
 

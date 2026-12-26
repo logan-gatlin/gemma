@@ -21,6 +21,7 @@ mod kit;
 pub(super) mod leaf;
 mod lettering;
 mod library;
+mod loads;
 pub(super) mod look;
 mod marks;
 mod menu;
@@ -372,7 +373,7 @@ impl Editor {
             cx.stop_propagation();
             cx.reveal_path(&file);
         };
-        let tick = instruments::tick(self.camera.scale()).relative();
+        let tick = instruments::tick(true, self.camera.scale()).relative();
         let tick = tick.cursor_pointer().child(hint);
         Some(tick.on_mouse_down(MouseButton::Left, show))
     }
@@ -1280,7 +1281,8 @@ impl Render for Editor {
                 this.release_key(&e.keystroke, cx);
                 this.held_key.release(&e.keystroke, Instant::now());
             }))
-            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, _| {
+            .on_modifiers_changed(cx.listener(|this, e: &ModifiersChangedEvent, _, cx| {
+                this.press_modifiers(e.modifiers, cx);
                 this.held_key.modify(e.modifiers);
             }))
             .capture_key_down(cx.listener(Self::authoring_key))
@@ -1333,6 +1335,9 @@ impl Render for Editor {
                 let port = !mechanical && due;
                 s.children(port.then(|| self.port_tooltip(view)).flatten())
                     .children(wire.map(|wire| self.wire_tooltip(wire, view)))
+            })
+            .when(!above && !self.alone, |s| {
+                s.children(self.load_slips(view, panel < 1., cx))
             })
             .when_some(self.issue_slip(view, cx), |s, slip| s.child(slip))
             .when(

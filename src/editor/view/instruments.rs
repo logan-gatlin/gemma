@@ -272,8 +272,11 @@ pub(super) fn ring(share: f32, waits: bool, scale: f32) -> Div {
     })
 }
 
-pub(super) fn tick(scale: f32) -> Div {
-    dial(scale, |middle, scale, pen| {
+pub(super) fn tick(on: bool, scale: f32) -> Div {
+    dial(scale, move |middle, scale, pen| {
+        if !on {
+            return;
+        }
         let (upper, lower) = (
             [(-4.7, -0.4), (-1.1, 1.7), (4.1, -4.1)],
             [(5.4, -2.9), (-1.1, 4.2), (-3.7, 1.0)],

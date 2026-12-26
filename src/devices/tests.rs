@@ -33,15 +33,16 @@ fn a_control_counts_while_it_plays_and_keeps_its_place() {
     }
     assert_eq!(values(&devices), [json!(1), json!(0), json!(1)]);
     assert_eq!(woken.try_iter().count(), 2, "once for each lot");
+    devices.touch("Knob 1 on Box", json!(0.7));
     devices.play(false);
     devices.touch("Key A", json!(0));
     assert!(devices.news().is_empty());
     devices.play(true);
-    assert_eq!(values(&devices), [json!(0)]);
+    assert_eq!(values(&devices), [json!(0), json!(0.7)]);
     devices.watch(watched(&["Knob 1 on Box"], &["Knob 1 on Box"]));
     assert_eq!(
         values(&devices),
-        [json!(0.5)],
+        [json!(0.7)],
         "a new listener hears the last place"
     );
     devices.watch(watched(&["Knob 1 on Box"], &[]));
@@ -57,13 +58,13 @@ fn a_missing_device_is_told_and_held_buttons_are_let_go() {
     shared.touch("Box", "Note C4", json!(1.));
     shared.touch("Box", "Knob 1", json!(0.25));
     devices.news();
-    shared.release(Some("Box"));
-    shared.trouble("Box", absent("Box"));
+    shared.release(Some((Kind::Midi, "Box")));
+    shared.trouble(Kind::Midi, "Box", absent("Box"));
     let news = devices.news();
     assert_eq!(news[0], News("Note C4 on Box".into(), json!(0), None));
     let trouble = Some("Box is not connected.".to_owned());
     assert!(news[1..].contains(&News("Knob 1 on Box".into(), json!(0.25), trouble)));
-    shared.trouble("Box", None);
+    shared.trouble(Kind::Midi, "Box", None);
     assert!(devices.news().iter().all(|news| news.2.is_none()));
 }
 
@@ -216,6 +217,119 @@ fn what_a_project_plays_becomes_midi_and_nothing_hangs() {
 }
 
 #[test]
+fn whole_messages_come_and_go_and_no_note_hangs() {
+    let devices = Devices::new(false);
+    let shared = &devices.0.shared;
+    let (send, sent) = mpsc::channel();
+    let out = midi::Out::new(Box::new(move |message| send.send(message.to_vec()).is_ok()));
+    let say = |messages: &[[u8; 3]]| {
+        let messages = messages.iter().map(|message| message.to_vec());
+        devices.say(vec![("midi:Box".into(), messages.collect(), true)]);
+    };
+    let lines = ["midi:Box", "to midi:Box"];
+    say(&[[0x90, 1, 1]]);
+    devices.watch(watched(&lines, &lines));
+    devices.play(true);
+    shared.state().came("midi:Box", &[0xf0, 1]);
+    shared.state().set("midi:Box", Some(json!(true)));
+    assert_eq!(values(&devices), [json!([0xf0, 1]), json!(true)]);
+    say(&[[0x90, 60, 9], [0x90, 61, 9]]);
+    shared.state().join("Box", out);
+    say(&[[0x91, 60, 9], [0x80, 60, 0], [0xb2, 64, 127]]);
+    assert_eq!(sent.try_iter().count(), 5);
+    devices.play(false);
+    say(&[[0x90, 1, 1]]);
+    let rest = [[0x80, 61, 0], [0x81, 60, 0], [0xb2, 64, 0]];
+    assert!(sent.try_iter().eq(rest));
+}
+
+#[test]
+fn an_address_gives_the_keys_that_are_held_and_the_pointer() {
+    let devices = Devices::new(false);
+    devices.play(true);
+    devices.watch(watched(&["key:", "pointer:"], &["key:", "pointer:"]));
+    for (key, down) in [("KeyA", true), ("KeyB", true), ("KeyA", false)] {
+        devices.press(key, down);
+    }
+    devices.let_go();
+    let held: [&[&str]; 5] = [&[], &["KeyA"], &["KeyA", "KeyB"], &["KeyB"], &[]];
+    assert_eq!(values(&devices), held.map(|held| json!(held)));
+    devices.wheel(1.);
+    devices.point([1.5, -2.], true, [30., 20.]);
+    devices.wheel(1.);
+    let at =
+        |wheel: Value| json!({"x":1.5,"y":-2.,"down":true,"wheel":wheel,"width":30.,"height":20.});
+    assert_eq!(values(&devices), [at(json!(0)), at(json!(1.))]);
+}
+
+#[test]
+fn packets_come_in_and_go_out() {
+    let far = UdpSocket::bind("127.0.0.1:0").unwrap();
+    far.set_read_timeout(Some(crate::patience::LONG)).unwrap();
+    let free = UdpSocket::bind("127.0.0.1:0").unwrap();
+    let port = free.local_addr().unwrap().port();
+    drop(free);
+    let near = format!("udp:{port}");
+    let goal = format!("udp:{}", far.local_addr().unwrap());
+    let lost = "to udp:nowhere.invalid:9".to_owned();
+    let devices = Devices::new(true);
+    let mut told = vec![];
+    let mut hears = |line: &str, value: Value, trouble: Option<&str>| {
+        let news = News(line.into(), value, trouble.map(str::to_owned));
+        crate::patience::until(|| {
+            told.extend(devices.news());
+            told.contains(&news)
+        });
+    };
+    devices.play(true);
+    let lines = [&*near, &towards(&goal), &lost];
+    devices.watch(watched(&lines, &lines));
+    devices.say(vec![(goal, vec![b"one".to_vec(), vec![]], true)]);
+    let mut said = [0; 9];
+    assert_eq!(far.recv(&mut said).unwrap(), 3);
+    assert_eq!(
+        (said[..3].to_vec(), far.recv(&mut said).unwrap()),
+        (b"one".to_vec(), 0)
+    );
+    hears(&near, json!(true), None);
+    far.send_to(b"two", format!("127.0.0.1:{port}")).unwrap();
+    hears(&near, json!(b"two"), None);
+    let trouble = "nowhere.invalid can't be reached.";
+    hears(&lost, Value::Null, Some(trouble));
+}
+
+#[cfg(unix)]
+#[test]
+fn a_serial_line_carries_bytes_both_ways() {
+    use serialport::{SerialPort, TTYPort};
+    use std::io::{Read, Write};
+    let (mut far, near) = TTYPort::pair().unwrap();
+    far.set_timeout(crate::patience::LONG).unwrap();
+    let address = format!("serial:{}?9600", near.name().unwrap());
+    drop(near);
+    let devices = Devices::new(true);
+    let hears = |news: &dyn Fn(&News) -> bool| {
+        crate::patience::until(|| devices.news().iter().any(news));
+    };
+    devices.play(true);
+    let lines = [&*address, &towards(&address)];
+    devices.watch(watched(&lines, &lines));
+    hears(&|news| *news == News(address.clone(), json!(true), None));
+    far.write_all(b"!").unwrap();
+    hears(&|news| *news == News(address.clone(), json!(b"!"), None));
+    devices.say(vec![(
+        address.clone(),
+        vec![b"a".to_vec(), b"b".to_vec()],
+        true,
+    )]);
+    let mut said = [0; 2];
+    far.read_exact(&mut said).unwrap();
+    assert_eq!(said, *b"ab");
+    drop(far);
+    hears(&|News(line, _, trouble)| *line == lines[1] && trouble.is_some());
+}
+
+#[test]
 fn a_project_hears_when_what_it_plays_on_is_missing() {
     let devices = Devices::new(false);
     devices.play(true);
@@ -223,12 +337,12 @@ fn a_project_hears_when_what_it_plays_on_is_missing() {
     devices.drive(driven([0; 0]), 1, true);
     assert!(devices.news().is_empty());
     let shared = &devices.0.shared;
-    shared.trouble("to Box", absent("Box"));
+    shared.trouble(Kind::MidiOut, "Box", absent("Box"));
     let gone = |words| News("Notes to Box".into(), Value::Null, words);
     assert_eq!(devices.news(), [gone(absent("Box"))]);
     devices.drive(driven([1; 0]), 1, true);
     assert!(devices.news().is_empty());
-    shared.trouble("to Box", None);
+    shared.trouble(Kind::MidiOut, "Box", None);
     assert_eq!(devices.news(), [gone(None)]);
 }
 

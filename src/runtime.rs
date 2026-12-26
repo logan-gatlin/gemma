@@ -19,7 +19,7 @@ use thiserror::Error;
 use crate::{
     Config, Connection, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Ports, Shape,
     Values,
-    devices::{Driven, News, Watched},
+    devices::{Driven, News, Said, Watched},
     graph::{InputShapes, Step},
     sound::{self, Beat, FILM, Fact, Offline, Recording, Sample, Scout},
 };
@@ -998,6 +998,7 @@ impl Engine {
             asks: Arc::default(),
             beats: vec![],
             driven: vec![],
+            said: vec![],
             ears: Ears::default(),
             film: None,
             performing: false,
@@ -1005,6 +1006,7 @@ impl Engine {
             watched: None,
             sent: vec![],
             taken: vec![],
+            asked: vec![],
         })
     }
 
@@ -1035,6 +1037,7 @@ pub struct LiveGraph {
     asks: Arc<Mutex<Asks>>,
     beats: Vec<Beat>,
     driven: Vec<Driven>,
+    said: Vec<Said>,
     ears: Ears,
     performing: bool,
     film: Option<Offline>,
@@ -1042,9 +1045,22 @@ pub struct LiveGraph {
     watched: Option<Watched>,
     sent: Vec<String>,
     taken: Vec<TakenFile>,
+    asked: Vec<Load>,
 }
 
 pub type TakenFile = (String, String, String);
+pub type Kept = (String, PathBuf, u64);
+
+#[derive(Clone, Debug, PartialEq, serde::Deserialize)]
+pub struct Load {
+    pub address: String,
+    pub name: String,
+    pub from: String,
+    pub label: String,
+    pub size: Option<u64>,
+    pub nodes: Vec<String>,
+    pub refused: bool,
+}
 
 pub type Rehearsal = (Interfaces, BTreeMap<String, serde_json::Value>);
 
@@ -1076,6 +1092,10 @@ struct Advance {
     sent: Vec<String>,
     #[serde(default)]
     taken: Vec<TakenFile>,
+    #[serde(default)]
+    asked: Vec<Load>,
+    #[serde(default)]
+    said: Vec<Said>,
 }
 
 #[derive(serde::Deserialize)]
@@ -1406,7 +1426,7 @@ impl LiveGraph {
 
     pub fn step(&mut self) -> Result<Progress, Error> {
         self.stand()?;
-        self.advance_inner(None, 1, json!({"exact": true}))
+        self.advance_inner(None, 1, json!({"mode": "exact"}))
     }
 
     fn stand(&mut self) -> Result<(), Error> {
@@ -1431,7 +1451,7 @@ impl LiveGraph {
 
     pub fn leap_to(&mut self, target: Duration) -> Result<Progress, Error> {
         self.stand()?;
-        self.advance_inner(Some(target), 1, json!({"leap": true, "exact": true}))
+        self.advance_inner(Some(target), 1, json!({"leap": true, "mode": "exact"}))
     }
 
     pub fn catch_up_to(&mut self, target: Duration) -> Result<Progress, Error> {
@@ -1478,13 +1498,28 @@ impl LiveGraph {
             self.ears = (FILM, film.listen(&beat));
             film.sound.clear();
         }
-        let mut progress = self.play_from(Some(began), target, REHEARSAL, busy)?;
-        while progress.running > 0 {
+        let progress = self.play_from(Some(began), target, REHEARSAL, busy)?;
+        self.finish(progress, None)
+    }
+
+    pub fn scout(&mut self, patience: Duration) -> Result<bool, Error> {
+        let end = Some(Instant::now() + patience);
+        for _ in 0..2 {
+            let progress = self.step()?;
+            if self.finish(progress, end)?.running > 0 {
+                return Ok(false);
+            }
+        }
+        Ok(true)
+    }
+
+    fn finish(&mut self, mut progress: Progress, end: Option<Instant>) -> Result<Progress, Error> {
+        while progress.running > 0 && end.is_none_or(|end| Instant::now() < end) {
             if self.settle(GLANCE)? {
                 std::thread::sleep(BLINK);
             }
             let time = Duration::from_secs_f64(progress.time);
-            let now = self.advance_inner(Some(time), 1, json!({"exact": true}))?;
+            let now = self.advance_inner(Some(time), 1, json!({"mode": "rehearsal"}))?;
             progress = Progress {
                 reached: progress.reached,
                 steps: progress.steps,
@@ -1505,6 +1540,10 @@ impl LiveGraph {
 
     pub fn driven(&mut self) -> Vec<Driven> {
         std::mem::take(&mut self.driven)
+    }
+
+    pub fn said(&mut self) -> Vec<Said> {
+        std::mem::take(&mut self.said)
     }
 
     pub fn watched(&mut self) -> Option<Watched> {
@@ -1533,6 +1572,20 @@ impl LiveGraph {
                 .request(json!(["listens"]))
                 .map_err(Error::Execution)?,
         )
+    }
+
+    pub fn asked(&self) -> &[Load] {
+        &self.asked
+    }
+
+    pub fn allow(&mut self, address: &str, yes: bool) -> Result<(), Error> {
+        let result = self.engine.request(json!(["allow", address, yes]));
+        result.map(drop).map_err(Error::Execution)
+    }
+
+    pub fn kept(&mut self) -> Result<Vec<Kept>, Error> {
+        let kept = self.engine.request(json!(["taken"]));
+        decode(kept.map_err(Error::Execution)?)
     }
 
     pub fn perform(&mut self, performing: bool) -> Result<bool, Error> {
@@ -1575,11 +1628,15 @@ impl LiveGraph {
             watched,
             sent,
             taken,
+            asked,
+            said,
         } = decode(whole(result)?)?;
         self.beats.extend(beats);
         self.driven.extend(driven);
+        self.said.extend(said);
         self.sent.extend(sent);
         self.taken.extend(taken);
+        self.asked = asked;
         if !wants.is_empty() {
             self.scout.get_or_insert_default().look(wants);
         }

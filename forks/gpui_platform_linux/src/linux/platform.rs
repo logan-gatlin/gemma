@@ -1,3 +1,4 @@
+// Changed for Gemma from gpui_platform_linux 0.3.0.
 use std::{
     cell::RefCell,
     env,
@@ -1463,6 +1464,22 @@ fn guess_ascii(keycode: Keycode, shift: bool) -> Option<char> {
     };
 
     Some(c)
+}
+
+#[cfg(any(feature = "wayland", feature = "x11"))]
+pub(super) fn note_side(keysym: Keysym) {
+    let (key, right) = match keysym {
+        Keysym::Control_L => (0, false),
+        Keysym::Control_R => (0, true),
+        Keysym::Shift_L => (1, false),
+        Keysym::Shift_R => (1, true),
+        Keysym::Alt_L => (2, false),
+        Keysym::Alt_R => (2, true),
+        Keysym::Super_L => (3, false),
+        Keysym::Super_R => (3, true),
+        _ => return,
+    };
+    gpui::RIGHT_SIDE[key].store(right, std::sync::atomic::Ordering::Relaxed);
 }
 
 #[cfg(any(feature = "wayland", feature = "x11"))]

@@ -1,6 +1,7 @@
 use super::{
     Hold,
     files::{shown, walk, words},
+    names, quotes,
 };
 use crate::{
     editor::{
@@ -10,6 +11,7 @@ use crate::{
     },
     release::licenses,
 };
+use gemma::Graph;
 use gemma_shared::Real as _;
 use gemma_start::PROGRAM;
 use regex::Regex;
@@ -123,13 +125,22 @@ impl Packages {
     }
 }
 
-fn helpers(sources: &Sources, library: &Library, kinds: &BTreeSet<&str>) -> [bool; 3] {
+fn helpers(
+    sources: &Sources,
+    library: &Library,
+    graph: &Graph,
+    kinds: &BTreeSet<&str>,
+) -> [bool; 3] {
     let texts: Vec<_> = kinds.iter().flat_map(|kind| sources.whole(kind)).collect();
     let calls = |name| texts.iter().any(|text| text.contains(name));
+    let set = |scheme| graph.nodes.iter().any(|node| names(node, scheme));
+    let speaks = |scheme| texts.iter().any(|text| quotes(text, scheme)) || set(scheme);
     let nodes = || kinds.iter().filter_map(|kind| library.get(*kind));
     [
         calls("openFilm"),
-        calls("openLive") || nodes().any(|kind| kind.metadata.camera),
+        calls("openLive")
+            || nodes().any(|kind| kind.metadata.camera)
+            || ["camera:", "screen:", "window:"].into_iter().any(speaks),
         nodes().any(|kind| kind.metadata.saves),
     ]
 }
@@ -220,6 +231,7 @@ pub fn load(
     hold: &mut Hold,
     sources: &Sources,
     library: &Library,
+    graph: &Graph,
     kinds: &BTreeSet<&str>,
     whole: bool,
 ) -> io::Result<()> {
@@ -287,7 +299,7 @@ pub fn load(
     };
     program("gemma-engine")?;
     let foreign = !packages.placed.keys().all(|to| to.starts_with(MODULES));
-    let [film, live, save] = helpers(sources, library, kinds).map(|used| used || foreign);
+    let [film, live, save] = helpers(sources, library, graph, kinds).map(|used| used || foreign);
     let film = if film { program("gemma-film")? } else { None };
     if live {
         program("gemma-live")?;

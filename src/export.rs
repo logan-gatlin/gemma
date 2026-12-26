@@ -545,7 +545,7 @@ impl Export {
     }
 }
 
-fn refused(file: &Path, error: Failure) -> Failure {
+pub fn refused(file: &Path, error: Failure) -> Failure {
     match error.downcast::<io::Error>() {
         Ok(error) if error.kind() == io::ErrorKind::AlreadyExists => taken(file).into(),
         Ok(error) => error,

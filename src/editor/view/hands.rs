@@ -1,10 +1,35 @@
 use super::{super::controls::Target, *};
-use gemma::devices::{POINTER, Wish};
+use gemma::devices::Wish;
 use gpui::{DispatchPhase, Keystroke, ScrollEvent};
 use serde_json::json;
+use std::sync::atomic::Ordering;
 
 const MOUSE_WHEEL: &str = "Mouse wheel";
 const LINE: f32 = 1. / 60.;
+const NOTCH: f32 = 3.;
+const SIGNS: [(&str, &str); 21] = [
+    ("Digit1", "1!"),
+    ("Digit2", "2@"),
+    ("Digit3", "3#"),
+    ("Digit4", "4$"),
+    ("Digit5", "5%"),
+    ("Digit6", "6^"),
+    ("Digit7", "7&"),
+    ("Digit8", "8*"),
+    ("Digit9", "9("),
+    ("Digit0", "0)"),
+    ("Minus", "-_"),
+    ("Equal", "=+"),
+    ("BracketLeft", "[{"),
+    ("BracketRight", "]}"),
+    ("Backslash", "\\|"),
+    ("Semicolon", ";:"),
+    ("Quote", "'\""),
+    ("Backquote", "`~"),
+    ("Comma", ",<"),
+    ("Period", ".>"),
+    ("Slash", "/?"),
+];
 const BOUNCE: Duration = Duration::from_millis(25);
 
 fn key_name(key: &str) -> Option<String> {
@@ -27,6 +52,26 @@ fn key_name(key: &str) -> Option<String> {
     Some(format!("Key {first}{}", letters.as_str()))
 }
 
+fn key_code(key: &str) -> Option<String> {
+    let mut letters = key.chars();
+    let (first, rest) = (letters.next()?.to_ascii_uppercase(), letters.as_str());
+    if rest.is_empty() && first.is_ascii_alphabetic() {
+        return Some(format!("Key{first}"));
+    }
+    let whole = format!("{first}{rest}");
+    Some(match key {
+        "left" | "right" | "up" | "down" => format!("Arrow{whole}"),
+        "pageup" => "PageUp".into(),
+        "pagedown" => "PageDown".into(),
+        "menu" => "ContextMenu".into(),
+        _ if rest.is_empty() => {
+            let found = SIGNS.iter().find(|(_, signs)| signs.contains(first));
+            found.map(|(name, _)| (*name).to_owned())?
+        }
+        _ => whole,
+    })
+}
+
 fn button_name(button: MouseButton) -> &'static str {
     match button {
         MouseButton::Left => "Left mouse button",
@@ -39,7 +84,7 @@ fn button_name(button: MouseButton) -> &'static str {
 
 #[derive(Default)]
 pub(in crate::editor) struct Hands {
-    at: Option<[f32; 4]>,
+    at: Option<[[f64; 2]; 2]>,
     down: bool,
     released: HashMap<String, gpui::Task<()>>,
 }
@@ -85,9 +130,8 @@ impl Editor {
     }
 
     fn touch_pointer(&self) {
-        if let Some([x, y, width, height]) = self.hands.at {
-            let down = self.hands.down;
-            self.touch(POINTER, json!([x, y, down, width, height]));
+        if let Some([at, size]) = self.hands.at {
+            self.worker.devices.point(at, self.hands.down, size);
         }
     }
 
@@ -98,8 +142,8 @@ impl Editor {
         let room = window.viewport_size();
         let (x, y) = (room.width / 2., room.height / 2.);
         let place = [(at.x - x).clamp(-x, x), (y - at.y).clamp(-y, y)];
-        let [x, y] = place.map(|part| (f32::from(part) * 10.).round() / 10.);
-        self.hands.at = Some([x, y, room.width.into(), room.height.into()]);
+        let exact = |part: Pixels| (f64::from(f32::from(part)) * 10.).round() / 10.;
+        self.hands.at = Some([place, [room.width, room.height]].map(|pair| pair.map(exact)));
         self.touch_pointer();
     }
 
@@ -147,12 +191,13 @@ impl Editor {
     }
 
     pub(super) fn turn_wheel(&mut self, e: &ScrollEvent) -> bool {
-        if e.modifiers.modified() || !self.wheel_at(e.position) {
-            return false;
-        }
         let delta = e.delta;
         let lines = f32::from(delta.pixel_delta(px(1.)).y);
         let lines = if delta.precise() { lines / 28. } else { lines };
+        self.worker.devices.wheel(f64::from(lines / NOTCH));
+        if e.modifiers.modified() || !self.wheel_at(e.position) {
+            return false;
+        }
         self.touch(MOUSE_WHEEL, json!({ "by": f64::from(lines * LINE) }));
         true
     }
@@ -164,38 +209,64 @@ impl Editor {
             cx.stop_propagation();
             return;
         }
+        let name = key_name(&key.key);
+        if !learning
+            && !self.typing(cx)
+            && let Some(code) = key_code(&key.key)
+        {
+            self.hands.released.remove(&key.key);
+            self.worker.devices.press(&code, true);
+        }
         if key.modifiers.modified() {
             return;
         }
         if learning {
             cx.stop_propagation();
         }
-        let Some(name) = key_name(&key.key) else {
+        let Some(name) = name else {
             return;
         };
-        let typing = self.controls.entry.is_some() || !self.canvas_focused(cx);
-        if learning || !typing && self.worker.devices.takes(&name) {
-            self.hands.released.remove(&name);
+        if learning || !self.typing(cx) && self.worker.devices.takes(&name) {
+            self.hands.released.remove(&key.key);
             self.touch(&name, json!(1));
         }
     }
 
-    pub(super) fn release_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) {
-        let Some(name) = key_name(&key.key) else {
-            return;
-        };
-        if self.worker.devices.last(&name) != Some(json!(1)) {
-            return;
+    pub(super) fn press_modifiers(&self, held: gpui::Modifiers, cx: &gpui::App) {
+        let types = self.typing(cx);
+        let held = [held.control, held.shift, held.alt, held.platform];
+        let keys = ["Control", "Shift", "Alt", "Meta"].into_iter().zip(held);
+        for ((key, down), right) in keys.zip(&gpui::RIGHT_SIDE) {
+            let right = right.load(Ordering::Relaxed);
+            for (side, here) in [("Left", !right), ("Right", right)] {
+                let down = down && here && !types;
+                self.worker.devices.press(&format!("{key}{side}"), down);
+            }
         }
-        let control = name.clone();
+    }
+
+    fn typing(&self, cx: &gpui::App) -> bool {
+        self.controls.entry.is_some() || !self.canvas_focused(cx)
+    }
+
+    pub(super) fn release_key(&mut self, key: &Keystroke, cx: &mut Context<Self>) {
+        let down = |name: &String| self.worker.devices.last(name) == Some(json!(1));
+        let name = key_name(&key.key).filter(down);
+        let (code, key) = (key_code(&key.key), key.key.clone());
+        let released = key.clone();
         let release = cx.spawn(async move |this, cx| {
             cx.background_executor().timer(BOUNCE).await;
             let _ = this.update(cx, |this, _| {
-                this.hands.released.remove(&control);
-                this.touch(&control, json!(0));
+                this.hands.released.remove(&released);
+                if let Some(name) = name {
+                    this.touch(&name, json!(0));
+                }
+                if let Some(code) = code {
+                    this.worker.devices.press(&code, false);
+                }
             });
         });
-        self.hands.released.insert(name, release);
+        self.hands.released.insert(key, release);
     }
 
     pub(in crate::editor) fn hands_off(&mut self, cx: &mut Context<Self>) {

@@ -29,7 +29,7 @@ use gpui_component::{
 };
 use gpui_renderer_wgpu::CosmicTextSystem;
 use release::Crash;
-use std::{process::exit, sync::Arc, thread};
+use std::{process, sync::Arc, thread};
 
 enum Shown {
     Tabs,
@@ -89,6 +89,11 @@ impl Shown {
     }
 }
 
+fn exit(code: i32) -> ! {
+    gemma::left();
+    process::exit(code)
+}
+
 fn main() {
     let mut words = std::env::args().skip(1);
     let first = words.next();
@@ -99,6 +104,9 @@ fn main() {
     let leaves = first.as_deref() == Some("remove");
     if !leaves {
         release::hold();
+    }
+    if let Some("pack" | "page" | "demos" | "shot") = first.as_deref() {
+        gemma::rehearse();
     }
     let shown = match first.as_deref() {
         None => {

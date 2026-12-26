@@ -1,6 +1,8 @@
 use super::{Kind, Shared, absent, unlike};
-use gilrs::{Axis, Button, Event, EventType, GamepadId, Gilrs, GilrsBuilder};
-use serde_json::json;
+use gilrs::{
+    Axis, Button, Event, EventType, Gamepad, GamepadId, Gilrs, GilrsBuilder, ev::state::ButtonData,
+};
+use serde_json::{Value, json};
 use std::{collections::HashMap, sync::Arc, time::Duration};
 
 const LOOK: Duration = Duration::from_millis(50);
@@ -16,13 +18,13 @@ const BUTTONS: [(Button, &str); 17] = [
     (Button::RightTrigger2, "Right trigger"),
     (Button::Select, "Select"),
     (Button::Start, "Start"),
-    (Button::Mode, "Home button"),
     (Button::LeftThumb, "Left stick press"),
     (Button::RightThumb, "Right stick press"),
     (Button::DPadUp, "Cross up"),
     (Button::DPadDown, "Cross down"),
     (Button::DPadLeft, "Cross left"),
     (Button::DPadRight, "Cross right"),
+    (Button::Mode, "Home button"),
 ];
 const AXES: [(Axis, &str); 4] = [
     (Axis::LeftStickX, "Left stick sideways"),
@@ -49,6 +51,22 @@ fn read(event: EventType) -> Option<(&'static str, f64)> {
     }
 }
 
+fn whole(pad: &Gamepad) -> Value {
+    let axes = AXES.map(|(axis, _)| {
+        let value = pad.value(axis);
+        if matches!(axis, Axis::LeftStickY | Axis::RightStickY) {
+            0. - value
+        } else {
+            value
+        }
+    });
+    let buttons = BUTTONS.map(|(button, _)| {
+        let value = pad.button_data(button).map_or(0., ButtonData::value);
+        json!({ "pressed": pad.is_pressed(button), "touched": value > 0., "value": value })
+    });
+    json!({ "axes": axes, "buttons": buttons })
+}
+
 type Names = HashMap<GamepadId, String>;
 
 fn meet(gilrs: &Gilrs, names: &mut Names) {
@@ -64,11 +82,13 @@ fn meet(gilrs: &Gilrs, names: &mut Names) {
 pub fn serve(shared: Arc<Shared>) {
     let mut open: Option<Gilrs> = None;
     let mut names = Names::new();
+    let set = |name: &str, pad| shared.state().set(&format!("pad:{name}"), pad);
     while let Some(need) = shared.needed(Kind::Gamepad, open.is_some(), Duration::ZERO) {
         if need.nothing() {
             open = None;
             for name in std::mem::take(&mut names).values() {
-                shared.release(Some(name));
+                shared.release(Some((Kind::Gamepad, name)));
+                set(name, None);
             }
             continue;
         }
@@ -85,24 +105,25 @@ pub fn serve(shared: Arc<Shared>) {
                 meet(gilrs, &mut names);
                 let Some(name) = names.get(&id) else { continue };
                 if event == EventType::Disconnected {
-                    shared.release(Some(name));
+                    shared.release(Some((Kind::Gamepad, name)));
                 } else if let Some((part, value)) = read(event)
                     && need.is(name)
                 {
                     shared.touch(name, part, json!(value));
+                    set(name, Some(whole(&gilrs.gamepad(id))));
                 }
             }
         } else {
             std::thread::sleep(Duration::from_secs(1));
         }
         for name in &need.devices {
-            let there = names.iter().any(|(id, known)| {
-                known == name
-                    && open
-                        .as_ref()
-                        .is_some_and(|gilrs| gilrs.gamepad(*id).is_connected())
-            });
-            shared.trouble(name, if there { None } else { absent(name) });
+            let known = names.iter().find(|(_, known)| *known == name);
+            let pads = open.as_ref().zip(known);
+            let pad = pads.map(|(gilrs, (id, _))| gilrs.gamepad(*id));
+            let pad = pad.filter(Gamepad::is_connected);
+            set(name, pad.as_ref().map(whole));
+            let trouble = absent(name).filter(|_| pad.is_none());
+            shared.trouble(Kind::Gamepad, name, trouble);
         }
     }
 }

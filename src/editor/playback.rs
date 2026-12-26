@@ -205,7 +205,8 @@ impl Playback {
 
     fn touch(&self, live: &mut LiveGraph) -> Result<(), String> {
         live.perform(self.performs()).map_err(|e| e.to_string())?;
-        let news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
+        let mut news = self.devices.as_ref().map(Devices::news).unwrap_or_default();
+        news.extend(self.windows.news());
         if news.is_empty() {
             return Ok(());
         }
@@ -224,11 +225,13 @@ impl Playback {
     pub fn tend(&self, live: &mut LiveGraph) {
         let Some(devices) = &self.devices else { return };
         if let Some(watched) = live.watched() {
+            self.windows.follow(&watched);
             devices.watch(watched);
         }
         let Progress { steps, next, .. } = self.progress;
         devices.drive(live.driven(), steps, next.is_none());
         devices.play(self.performs());
+        devices.say(live.said());
     }
 
     fn speak(&mut self, live: &mut LiveGraph) {
@@ -434,6 +437,7 @@ impl Playback {
     }
 
     pub fn restart(&mut self, now: Instant) {
+        self.devices.iter().for_each(Devices::rest);
         self.progress = Progress::default();
         self.status.fault = None;
         self.status.position = 0.;
@@ -502,6 +506,7 @@ impl Playback {
             Command::Pause => self.status.running = false,
             Command::Step => {
                 self.status.running = false;
+                live.perform(false).map_err(|e| e.to_string())?;
                 match live.step() {
                     Ok(progress) => self.observe(now, progress),
                     Err(Error::Late(why)) => {
@@ -582,6 +587,9 @@ impl Playback {
             progress => progress.map_err(|e| e.to_string())?,
         };
         self.observe(dispatch, progress);
+        if progress.restarted {
+            self.devices.iter().for_each(Devices::rest);
+        }
         if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
             let again = live.advance_to(Duration::from_secs_f64(progress.time), 1);
             self.observe(dispatch, again.map_err(|e| e.to_string())?);

@@ -295,16 +295,12 @@ const BLURS: &str = "
     };";
 
 const HEAP: &str = "
-    import { budget, drawn, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
+    import { budget, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 1 << 30;
     const heap = [0, 1, 2].map(n => createTexture({ width: 2000, height: 1500 }, new Uint8Array(12e6).fill(n)));
     export default {
-        outputs: { waiting: array(number()) },
-        execute() {
-            const { size } = onTheirWay(heap), { last = [] } = drawn;
-            drawn.last = size === last.at(-1) ? last : [...last, size];
-            return { waiting: drawn.last };
-        },
+        outputs: { waiting: number(), heap: array(texture()) },
+        execute: () => ({ waiting: onTheirWay(heap).size, heap }),
     };";
 
 const LARGE: &str = "
@@ -890,7 +886,7 @@ async fn a_long_chain_leaves_the_photo_to_the_next_picture() {
 }
 
 #[tokio::test]
-async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export() {
+async fn the_waiting_count_falls_by_one_live_and_is_zero_in_exports() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
@@ -898,15 +894,19 @@ async fn many_new_pictures_go_to_the_card_one_after_another_but_not_in_an_export
     engine.register("heap", heap).await.unwrap();
     let nodes = graph(json!({"heap":{"kind":"heap"}}), &[]);
     let export = engine.compile(&nodes).unwrap().run().unwrap();
-    assert_eq!(export["heap"]["waiting"], json!([0]));
+    assert_eq!(export["heap"]["waiting"], 0);
     let mut live = engine.live(&nodes).unwrap();
-    live.advance_to(Duration::ZERO, 1).unwrap();
-    until(|| {
-        live.refresh(&["heap".into()]).unwrap();
-        let waiting = live.results()["heap"]["waiting"].clone();
-        let all = (waiting.as_array().unwrap()).ends_with(&[2, 1, 0].map(Value::from));
-        if all { Ok(()) } else { Err(waiting) }
-    });
+    for expected in [2, 1, 0] {
+        until(|| {
+            live.refresh(&["heap".into()]).unwrap();
+            let waiting = &live.results()["heap"]["waiting"];
+            if *waiting == expected + 1 {
+                return false;
+            }
+            assert_eq!(*waiting, expected);
+            true
+        });
+    }
 }
 
 #[tokio::test]

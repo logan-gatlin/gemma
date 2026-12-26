@@ -1,16 +1,22 @@
 use super::{
     Editor,
     disk::apart,
-    document::Refusal,
     files::Put,
-    parcel::{Parcel, amount, shows},
+    parcel::{Parcel, amount, shows, stored},
     sources::Paths,
     workspace::Workspace,
 };
-use crate::export::name;
+use crate::{export::name, keeping::Taken};
 use futures::{StreamExt as _, channel::mpsc};
 use gpui::{Context, Task, Window};
-use std::{path::PathBuf, sync::Arc};
+use std::{collections::BTreeSet, io, path::PathBuf, sync::Arc};
+
+fn said(error: io::Error) -> String {
+    match error.kind() {
+        io::ErrorKind::AlreadyExists => "Another file has this name now.".into(),
+        _ => error.to_string(),
+    }
+}
 
 pub(super) struct Ship {
     file: PathBuf,
@@ -19,15 +25,18 @@ pub(super) struct Ship {
 }
 
 impl Ship {
-    fn start(parcel: Arc<Parcel>, put: Put, cx: &mut Context<Editor>) -> Self {
+    fn start(
+        parcel: Arc<Parcel>,
+        left: BTreeSet<String>,
+        put: Put,
+        cx: &mut Context<Editor>,
+    ) -> Self {
         let (tell, mut news) = mpsc::unbounded();
         let file = put.path.clone();
         let made = apart(move || {
-            parcel.write(
-                &put.path,
-                crate::keeping::Taken::agreed(put.stamp(&put.path)),
-                |share| tell.unbounded_send(share).is_ok(),
-            )
+            let tell = |share| tell.unbounded_send(share).is_ok();
+            let taken = Taken::agreed(put.stamp(&put.path));
+            parcel.write(&put.path, &taken, &left, tell)
         });
         let task = cx.spawn(async move |this, cx| {
             while let Some(share) = news.next().await {
@@ -40,7 +49,7 @@ impl Ship {
             }
             let made = made.await;
             let _ = this.update(cx, |this, cx| {
-                let made = made.map(|made| made.map_err(|error| error.to_string()));
+                let made = made.map(|made| made.map_err(said));
                 let made = made.unwrap_or_else(|| Err("Gemma could not write the file.".into()));
                 this.shipped(made, cx);
             });
@@ -78,39 +87,34 @@ impl Editor {
         let picks = Workspace::picks(graph, &worker.library, displays, title);
         let (workspace, library) = (self.capture(graph), worker.library.clone());
         let root = worker.snapshot.project.root.clone();
+        let kept = worker.ask(stored);
         Some(move || {
             let sources = Paths { root }.read()?;
-            Parcel::plan(&file, &sources, &library, workspace, &picks)
+            let kept = kept.recv().map_err(|_| "Gemma’s engine has stopped.")??;
+            Parcel::plan(&file, &sources, &library, workspace, &picks, kept)
         })
     }
 
     pub(super) fn send_parcel(
         &mut self,
         parcel: Arc<Parcel>,
+        left: BTreeSet<String>,
         put: Put,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.ship = Some(Ship::start(parcel, put, cx));
+        self.ship = Some(Ship::start(parcel, left, put, cx));
         self.answer_put(Ok(()), window, cx);
     }
 
     fn shipped(&mut self, made: Result<(u64, Option<String>), String>, cx: &mut Context<Self>) {
         let Some(ship) = &self.ship else { return };
-        let asked = ship.name();
+        let name = ship.name();
         self.stop_ship(cx);
         match made {
-            Ok((size, said)) => {
-                let text = format!("Exported {asked}. {}", amount(size));
-                self.say(None, text, cx);
-                if let Some(said) = said {
-                    self.warn(said.into());
-                }
-            }
-            Err(error) => self.warn(Refusal {
-                text: format!("Could not export {asked}. {error}"),
-                cards: vec![],
-            }),
+            Ok((_, Some(said))) => self.warn(said.into()),
+            Ok((size, None)) => self.say(None, format!("Exported {name}. {}", amount(size)), cx),
+            Err(error) => self.warn(format!("Could not export {name}. {error}").into()),
         }
         cx.notify();
     }

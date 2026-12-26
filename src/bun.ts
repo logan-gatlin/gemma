@@ -1,9 +1,11 @@
 import * as shipped from "../libraries/core/index.ts";
+import addresses from "./addresses.ts";
 import background from "./background.ts";
 import cameras from "./cameras.ts";
 import cards from "./cards.ts";
 import clock from "./clock.ts";
 import doors from "./doors.ts";
+import envoy from "./envoy.ts";
 import film from "./film.ts";
 import helper from "./helper.ts";
 import io from "./io.ts";
@@ -19,6 +21,7 @@ import pages from "./pages.ts";
 import pictures from "./pictures.ts";
 import rows from "./rows.ts";
 import saver from "./saver.ts";
+import schemes from "./schemes.ts";
 import makeSharing from "./sharing.ts";
 import simulation from "./simulation.ts";
 import sound from "./sound.ts";
@@ -40,7 +43,7 @@ import { Script } from "node:vm";
 interface Source { readonly contents: string; readonly loader: "ts" | "tsx" | "jsx" | "js" }
 interface Shelved { readonly path: string; readonly module: Source }
 interface Loaded { readonly default: unknown }
-interface Setup extends Pick<Given, "defaultHz" | "programs"> {
+interface Setup extends Pick<Given, "defaultHz" | "mute" | "programs"> {
   readonly timeout: number | null; readonly file: string; readonly libraries: string | null; readonly linked: string | null; readonly apart: boolean; readonly prelude: string; readonly overlay: readonly [file: string, source: string] | null;
   ui: string | null;
 }
@@ -331,7 +334,7 @@ function connect({ connect: url, port }: Reply) {
 function openOffice(): Office {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
   const worker = new Worker(URL.createObjectURL(new Blob([office], { type: "application/typescript" })), { smol: true }), { port1: port, port2 } = new MessageChannel(), bell = new Int32Array(new SharedArrayBuffer(4));
-  let heard = 0;
+  let heard = 0, taken = 0;
   worker.unref();
   worker.postMessage({ port: port2, bell }, [port2]);
   return {
@@ -339,18 +342,21 @@ function openOffice(): Office {
     post: (...order: readonly unknown[]) => port.postMessage(order),
     *news() {
       heard = Atomics.load(bell, 0);
-      for (let next; (next = receiveMessageOnPort(port));) yield next.message;
+      for (let next; taken !== heard && (next = receiveMessageOnPort(port));) {
+        taken = taken + 1 | 0;
+        yield next.message;
+      }
     },
     pause: (patience: number) => Atomics.wait(bell, 0, heard, patience),
   };
 }
 
-const FREE = 0, NATIVE = 1, ENDED = 2;
+const FREE = 0, NATIVE = 1, ENDED = 2, ALIVE = 100;
 function spawn(requests: readonly Registering[], closed: () => void): Spawned {
   const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
-  const flag = new Int32Array(new SharedArrayBuffer(4));
+  const flag = new Int32Array(new SharedArrayBuffer(8));
   const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4)), rests = new Int32Array(new SharedArrayBuffer(4));
   worker.addEventListener("close", closed);
   worker.postMessage({ port: port2, flag, code, id, rests, requests: [setup, ...requests] }, [port2]);
@@ -366,6 +372,11 @@ function spawn(requests: readonly Registering[], closed: () => void): Spawned {
         else if (message.waits !== undefined) watch.waits?.(message.waits);
         else return message;
       }
+    },
+    tell(message) {
+      port.postMessage(message);
+      Atomics.add(flag, 1, 1);
+      Atomics.notify(flag, 1);
     },
     stop() {
       if (Atomics.compareExchange(code, 0, FREE, ENDED) === NATIVE) return port.postMessage("end");
@@ -404,8 +415,8 @@ async function handle(request: Request): Promise<Result> {
       Object.defineProperty(globalThis, Symbol.for("gemma.core"), { value: api });
       new Script(new Bun.Transpiler({ loader: "ts" }).transformSync(arg.prelude), { filename: "prelude.ts" }).runInThisContext();
       dispatch = nodes({
-        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
-        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
+        make: { values, kinds, late, media, steps, cards, simulation, io, background, items, sound, helper, addresses, envoy, schemes, film, live, saver, doors, pages, cameras, rows, pictures: pictures(totalmem() / 4) },
+        core: api, weaver, lists: lists(weaver), toolkit, toolkitText, watch, serialize, deserialize, probe, clocks, sharing, sheet, graphics, ...told, resolve: placeOf, disk, defaultHz: arg.defaultHz, mute: arg.mute, programs: arg.programs, office: openOffice, calm: !budget, spawn: Bun.isMainThread && spawn,
       });
       const own = await built(arg.ui);
       run(() => dispatch(["installUi", own, !!budget]));
@@ -452,7 +463,7 @@ async function handle(request: Request): Promise<Result> {
   return run(() => dispatch(request as Order), own) as Result;
 }
 
-const placeOf = (path: string) => resolve(place, /^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path.trim());
+const placeOf = (path: string) => resolve(place, /^\s*file:\/\//i.test(path) ? fileURLToPath(path.trim()) : path);
 
 let home: string | undefined, place = process.cwd();
 const here = () => home ??= setup ? dirname(dirname(realpathSync(setup[1].file))) + sep : "[eval]";
@@ -534,6 +545,9 @@ async function serve() {
       write("e" + readable(JSON.stringify(explain(error))) + "\n");
     }
   }
+  const lives = () => write("x\n");
+  lives();
+  setInterval(lives, ALIVE);
   await dispatch?.(["shutdown"]);
   process.exit(0);
 }
@@ -575,7 +589,7 @@ async function serveThread() {
   } catch {}
   try {
     for (const request of requests) await handle(request);
-    dispatch(["serve", port, reply]);
+    dispatch(["serve", port, reply, flag]);
   } catch (error) {
     port.onmessage = () => reply({ error: explain(error), fatal: true });
   }

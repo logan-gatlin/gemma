@@ -1,0 +1,123 @@
+import type { Dirent } from "node:fs";
+import { cacheFolder, fileFault } from "../libraries/core/internal.ts";
+import type { Picture } from "../libraries/core/index.ts";
+import type { Given, Values } from "./types.ts";
+
+export type Kind = "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight";
+export type Message = Buffer | string;
+export type Value = Buffer | readonly Message[] | Picture;
+export type Piece = readonly [value: Uint8Array | null, more: boolean];
+export type Raw = Uint8Array | readonly Dirent[];
+export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean }
+export interface Held { readonly value?: unknown; readonly fault?: string }
+interface Scheme { readonly kind?: Kind; readonly takes?: boolean; readonly alone?: boolean; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
+
+export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick<Values, "fail">) => {
+  "use strict";
+  const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
+  const { basename, dirname, join } = process.getBuiltinModule("node:path");
+  const schemes: Readonly<Record<string, Scheme | undefined>> = Object.assign(Object.create(null), {
+    http: { kind: "web" }, https: { kind: "web" }, midi: { kind: "news", takes: true }, serial: { kind: "news", takes: true, speed: 9600 }, udp: { kind: "news", takes: true, most: 65_507 },
+    ws: { kind: "news", takes: true, socket: true }, wss: { kind: "news", takes: true, socket: true }, pad: { kind: "state" }, key: { kind: "state", alone: true }, pointer: { kind: "state", alone: true },
+    camera: { kind: "sight", takes: true }, screen: { kind: "sight", takes: true }, window: { kind: "sight" }, channel: {}, page: {}, sound: {},
+  });
+  const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
+
+  const isOne = (...kinds: readonly Kind[]) => ({ kind }: Pick<Source, "kind">) => kinds.includes(kind);
+  const line = isOne("news", "state", "list"), local = isOne("file", "folder", "kept"), sight = isOne("sight");
+  const keyOf = ({ name, kind }: Pick<Source, "name" | "kind">) => local({ kind }) ? kind === "folder" ? join(resolve(name), "/") : resolve(name) : name;
+  const weigh = (value: unknown) => 64 + (typeof value === "string" ? Buffer.byteLength(value) : (value as Partial<Message> | null)?.length ?? 0);
+  const digest = (text: string) => new Bun.CryptoHasher("sha256").update(text).digest("hex");
+  const keptAt = (name: string): Source => ({ name: join(cacheFolder("kept"), digest(name)), kind: "kept", label: name });
+
+  function parse(address: unknown, what: "read" | "write"): Source & { readonly more: boolean } {
+    if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
+    const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[scheme.toLowerCase()], writes = what === "write";
+    const { kind, takes, alone, speed, most, socket } = known ?? {};
+    if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
+    if (known && !takes && writes) throw `This address can only be read: ${address.trim()}`;
+    if (kind && (kind === "web" || socket)) {
+      const plain = writes ? address.trim().replace(/[?&]append$/, "") : address.trim(), name = URL.parse(plain)?.href.split("#")[0];
+      if (!name) throw `This is no web address: ${plain}`;
+      return { name, kind, socket, more: plain !== address.trim() };
+    }
+    const [path, ...ways] = (kind ? rest.trim() : address).split("?"), way = ways.join("?"), words = ways.length ? way.split("&") : [], added = writes && words.includes("append"), head = kind ? begin : "";
+    if (added) words.splice(words.indexOf("append"), 1);
+    if (head === "screen:" && !writes && !path) return { name: head, kind: "list", more: false };
+    if (speed && !words.length) words.push(String(speed));
+    const rate = speed && words.length === 1 && /^[1-9]\d*$/.test(words[0]) ? "?" + words.pop() : "";
+    if (kind && !path !== !!alone) throw alone ? `Nothing stands behind ${head} in an address` : `The name of a device is missing behind ${head}`;
+    if (speed && words.length) throw `The speed of a line is a number: ${head}${path}?${speed}`;
+    if (words.length) throw `A question mark in the name of a ${kind ? "device" : "file"} is written %3F: ${head}${path}%3F${way}`;
+    if (most && !writes && !(Number(path) > 0 && Number(path) < 65_536)) throw `Packets come in at a number: ${head}8000`;
+    if (most && writes && !/^.+:\d+$/.test(path)) throw `Packets go to a computer and a number: ${head}10.0.0.7:8000`;
+    const folder = !kind && path.endsWith("/");
+    if (folder && writes) throw `This is a folder: ${path}`;
+    return { name: head + path.replace(/%3F/gi, "?") + rate, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
+  }
+
+  function cast(source: Source, value: unknown): Value | null {
+    if (value === null) return null;
+    if (sight(source)) return (value as Partial<Picture>).texture ? value as Picture : fail("write", "expected a texture");
+    if (local(source)) {
+      if (typeof value !== "string" && !(value instanceof Uint8Array)) fail("write", "expected a text or bytes for a file");
+      return Buffer.from(value as Uint8Array);
+    }
+    const { whole, socket, most = Infinity } = source, messages = (Array.isArray(value) ? value : [value]).filter(message => message !== null).map(message => whole && typeof message === "string" ? Buffer.from(message) : message);
+    if (!messages.every(message => message instanceof Uint8Array || socket && typeof message === "string")) fail("write", whole ? "expected a text or bytes" : `expected a message as ${socket ? "a text or " : ""}bytes, or a list of them`);
+    if (messages.some(({ length }) => length > most)) throw `A packet holds at most ${most} bytes`;
+    return messages.map(message => typeof message === "string" ? message : Buffer.from(message));
+  }
+
+  function still<T>(value: T): T {
+    if (value === null || typeof value !== "object" || ArrayBuffer.isView(value)) return value;
+    Object.values(value).forEach(still);
+    return Object.freeze(value);
+  }
+
+  function shaped(kind: Kind, raw: Raw): Held {
+    if (kind !== "folder") return { value: raw };
+    const names = (raw as readonly Dirent[]).filter(({ name }) => !name.startsWith(".")).map(entry => entry.name + (entry.isDirectory() ? "/" : ""));
+    return { value: Object.freeze(names.sort(compare)) };
+  }
+
+  const refused = ({ name, kind }: Source, error: unknown): Held => kind === "kept" ? { value: null } : { fault: fileFault(error, name, kind) };
+
+  function laid(held: Held, pieces: readonly Piece[] = []): Held {
+    if (!pieces.length) return held;
+    const from = pieces.findLastIndex(([, more]) => !more), parts = pieces.slice(Math.max(0, from)).map(([value]) => value);
+    if (parts.length === 1 && from >= 0) return { value: parts[0] };
+    return { value: Buffer.concat([...from < 0 && held.value ? [held.value as Buffer] : [], ...parts.filter(part => part !== null)]) };
+  }
+
+  function lent({ kind, whole }: Pick<Source, "kind" | "whole">, value: unknown): unknown {
+    if (kind === "kept") return value && still(deserialize(value as Uint8Array));
+    if (Array.isArray(value) && kind === "news") return whole ? Buffer.concat(value) : Object.freeze(value.map(part => typeof part === "string" ? part : Buffer.from(part)));
+    return value instanceof Uint8Array ? Buffer.from(value) : value;
+  }
+
+  function packed(value: unknown) {
+    if (value === null) return null;
+    try {
+      return Buffer.from(serialize(value) as unknown as Uint8Array);
+    } catch {
+      return fail("keep", "only plain data can be kept");
+    }
+  }
+
+  function labelled(name: unknown) {
+    if (typeof name !== "string" || !name) fail("keep", "expected a name");
+    return keptAt(name);
+  }
+
+  function origin(address: unknown) {
+    const url = typeof address === "string" ? URL.parse(address) : null;
+    if (!url || !/^https?:$/.test(url.protocol)) return fail("download", "expected an address that begins with https://");
+    const name = basename(url.pathname) || url.host, { host } = url, from = (host + dirname(url.pathname)).replace(/\/$/, "");
+    return { address: address as string, name, host, from, label: `${name} from ${from}`, path: join(cacheFolder("downloads"), digest(address as string), name) };
+  }
+
+  const answerTo = (address: string) => keptAt(JSON.stringify([resolve("."), address])).name;
+
+  return { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
+};

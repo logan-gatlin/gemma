@@ -111,7 +111,9 @@ impl Editor {
             |this, (), window, cx| match put.ware.clone() {
                 Ware::Project => unreachable!(),
                 Ware::Picture | Ware::Film(_) => this.save_order(put, window, cx),
-                Ware::Goods(Goods::Program(parcel)) => this.send_parcel(parcel, put, window, cx),
+                Ware::Goods(Goods::Program(parcel, left)) => {
+                    this.send_parcel(parcel, left, put, window, cx)
+                }
                 Ware::Goods(Goods::Page(web)) => this.put_web(web, put, window, cx),
             },
         );
@@ -378,7 +380,8 @@ impl Editor {
                     Start::at(folder, name)
                 };
                 self.browse_files(wish, start, window, cx);
-                let plan = || plan().map(|parcel| Goods::Program(Arc::new(parcel)));
+                let plan =
+                    || plan().map(|parcel| Goods::Program(Arc::new(parcel), Default::default()));
                 self.browser
                     .update(cx, |browser, cx| browser.weigh(plan, None, cx));
             }
