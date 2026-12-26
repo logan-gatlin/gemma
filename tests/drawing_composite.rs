@@ -67,6 +67,7 @@ async fn run(nodes: Value, wires: &[&str]) -> LiveGraph {
     ] {
         engine.register(kind, source).await.unwrap();
     }
+    engine.compile(&graph).unwrap().run().unwrap();
     engine.live(&graph).unwrap()
 }
 

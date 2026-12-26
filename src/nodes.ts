@@ -27,7 +27,7 @@ export default (given: Given) => {
   const { createTexture, createMesh, lateMesh, createPoints, columnOf, bufferFor, readBuffer, pack, opening, unpack, sizeOf, pictures } = media;
   const {
     each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, localValues, resolveValues, regard, buildPlan,
-    evaluate, items,
+    carry, stuckAt, evaluate, items,
   } = steps;
 
   function telling(pixels: Pixels) {
@@ -72,6 +72,15 @@ export default (given: Given) => {
       return work();
     } finally {
       pictures.patient(before);
+    }
+  }
+
+  function reading(id: string, work: () => void) {
+    try {
+      patiently(work);
+    } catch (error) {
+      const { passing, message } = troubleOf(error);
+      throw passing === "late" ? stuckAt((graph.compiled ?? graph.live).plan.get(id), message) : error;
     }
   }
 
@@ -159,7 +168,7 @@ export default (given: Given) => {
 
   const crowded = (count: number, bytes: number) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = make.simulation({
-    evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { watch.moment = clock; }, tidy, troubleOf,
+    evaluate, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), begin(clock) { watch.moment = clock; }, settled: sound.taking, tidy, troubleOf,
   });
   function tidy(sim: Pick<Simulation, "plan">, state: State, waits = false) {
     const sims = [{ plan: sim.plan, state }, ...[graph.live, graph.compiled].filter(sim => !!sim)];
@@ -184,11 +193,12 @@ export default (given: Given) => {
         return { error };
       }
     };
-    return (time: number | null) => withFreshBuffers(() => {
+    return (time: number | null) => orLate(() => withFreshBuffers(() => {
       const sim = exported(), { speakers, wanted } = sim;
       for (;;) {
         const { state, progress, error } = attempt(time), wants = sound.wants();
         film.flush(ranAt(sim));
+        if (troubleOf(error).passing === "late") throw error;
         if (wants.length) return JSON.stringify({ wants, beats: beats.splice(0), warned: warned.splice(0) });
         if (!state || !progress) throw error;
         if (progress.steps) beats.push(...sounds({ state, speakers }));
@@ -205,7 +215,7 @@ export default (given: Given) => {
         sim.state = state;
         if (sound.listens()) return JSON.stringify({ wants, beats: beats.splice(0), warned: warned.splice(0) });
       }
-    });
+    }));
   }
 
   function recordings() {
@@ -320,7 +330,7 @@ export default (given: Given) => {
     const news = film.news().union(eyes.news()).union(savers.news());
     if (news.size) revive(news);
     const work = () => background.advance(graph.live, time, options);
-    const batch = options.exact ? patiently(work) : work(), { state, progress } = batch;
+    const batch = patiently(work, options.exact ? "still" : "tick"), { state, progress } = batch;
     for (const reels of [film, eyes, sound]) reels.flush(ranAt(graph.live));
     const opening = sound.opening() + film.waiting() + (graph.live.began == null ? savers.busy() : 0);
     graph.live.state = state;
@@ -413,7 +423,7 @@ export default (given: Given) => {
   }
 
   const background = make.background({
-    io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned,
+    io, clocks, probe, sameValue, emptyOutputs, portioned, freezeTree, trace, troubleOf, Retold, pack, unpack, opening, spawn, each, pictures, items, disk, kept, watch, warned, stuckAt,
     outputs: received,
     perform: ({ id, entry, call }, inputs, previous, draft) => call ? standalone(...call, draft)
       : (buildPlan([id], entry ? [entry] : []).get(id) ?? fail(id, "unknown node")).run(inputs, null, previous, draft),
@@ -501,12 +511,12 @@ export default (given: Given) => {
         return;
       case "buffer": {
         let buffer = undefined as ReturnType<typeof bufferFor> | undefined;
-        patiently(() => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); }));
+        reading(arg, () => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); }));
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "filmed": {
         let view = null as ReturnType<typeof media.filmed> | null;
-        patiently(() => each([exposed.get(arg)?.get(config)], handle => {
+        reading(arg, () => each([exposed.get(arg)?.get(config)], handle => {
           if (textured(handle)) view = media.filmed(handle);
         }));
         return view && { json: JSON.stringify(view.size), blocks: [view.data] };

@@ -71,7 +71,7 @@ export interface Office {
 export type Programs = Readonly<Record<"live" | "film" | "save", string>>;
 export interface Reels {
   readonly fail: Fail; readonly freezeTree: Lists["freezeTree"]; readonly graphics: Graphics; readonly makeReaders: Helper["makeReaders"];
-  resolve(path: string): string; useDevice(): void; wall(): number; place(): Spot | null | undefined;
+  resolve(path: string): string; useDevice(): void; note(act: () => void): void; need(act: () => void): void; wall(): number; place(): Spot | null | undefined;
 }
 export type Desk = Remote["desk"];
 export type Remote = ReturnType<Files["pass.ts"]["pictureOf"]>;
@@ -218,7 +218,7 @@ export interface Step {
   readonly seen: Record<string, WeakMap<object, { readonly value: unknown; readonly error?: undefined } | { readonly value?: undefined; readonly error: Error }>>; run: Run; readonly stands?: (value: unknown, draft: Draft) => boolean;
   readonly signature: string; readonly sink: boolean; readonly variadic: Table<Group>; readonly config: Config; settings: Config; readonly shapes: Table<Kind>; readonly outputs: Table<Kind>; readonly entry: Entry;
   layout?: Drawing; clockTick?: number; timeout?: Timeout; displayTimeout?: Timeout; past?: { timeout?: Timeout; displayTimeout?: Timeout }; index?: number; storage?: boolean; listed?: readonly (readonly string[])[];
-  readonly media: { timed: boolean; last: Frame | null; proofs?: ReadonlySet<object>; look?: Look; verdicts?: readonly Answer[] };
+  readonly media: { timed: boolean; last: Frame | null; proofs?: ReadonlySet<object>; checked?: ReadonlySet<object>; look?: Look; verdicts?: readonly Answer[] };
 }
 export type Plan = Map<string, Step>;
 export interface Seen extends Sample { readonly busy?: boolean; readonly waits?: boolean; readonly item?: readonly (readonly [at: number, count: number])[]; readonly all?: Everything; readonly report?: unknown; readonly preview?: unknown }
@@ -248,7 +248,7 @@ export interface Frame {
   readonly cache?: Seen; draft?: Draft; readonly look?: { readonly basis: readonly unknown[]; readonly made?: unknown }; readonly start: number; inner: number; readonly rested: number; proofs?: Set<object>;
 }
 export interface Watch {
-  node: Frame | null; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
+  node: Frame | null; run?: { proofs?: Set<object>; readonly kept?: ReadonlySet<object> | undefined }; finished: number; moment?: Clock; budget: number; limited: boolean; starved: number; rested: number; awaited: (() => number) | null; waits: ((waits: boolean) => void) | null;
   rests(on: boolean): void;
   limit<T>(run: () => T, timeout?: number, again?: () => void): T; starving(): () => number; beat(node?: number, wait?: number): void; again(): void; hear(heard: boolean): void;
 }

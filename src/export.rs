@@ -149,11 +149,15 @@ fn close(said: &mut String) {
     }
 }
 
-fn when(error: &gemma::Error, at: f64) -> String {
+fn when(error: &gemma::Error, at: f64) -> Failure {
     let said = error.to_string();
     let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
     let said = said.trim_end_matches('.');
-    format!("{said} (at {at:.2} s){trace}")
+    let text = format!("{said} (at {at:.2} s){trace}");
+    match error {
+        gemma::Error::Late(_) => Trouble { card: None, text }.into(),
+        _ => text.into(),
+    }
 }
 
 fn with(error: Failure, kept: &str) -> Failure {
@@ -339,6 +343,9 @@ impl Export {
     }
 
     fn blame(&self, engine: &Engine, error: Failure) -> Failure {
+        if error.is::<Trouble>() {
+            return error;
+        }
         let said = error.to_string();
         let known = said.split_once(": ");
         let known = known.and_then(|(id, said)| self.said_by(engine, id, said));
@@ -459,7 +466,7 @@ impl Export {
                     pixels,
                 }),
                 Ok(MediaBuffer::F32(_)) => None,
-                Err(error) => return Err(when(&error, at).into()),
+                Err(error) => return Err(when(&error, at)),
             },
             None => None,
         };

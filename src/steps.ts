@@ -3,7 +3,8 @@ import type { Clock, Config, Def, Draft, Entry, Fail, Fault, Frame, Instance, Ki
 
 interface Contexts { new (inputs: Results, clock: Clock | null, previous: Memory | null, draft: Draft): object }
 interface Runner { readonly def: Instance; readonly Context: Contexts; readonly stands?: Step["stands"] }
-interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; readonly force?: boolean; readonly full?: boolean }
+type Proofs = readonly (ReadonlySet<object> | undefined)[];
+interface Ticking { readonly edited?: boolean; readonly ticking?: boolean; readonly force?: boolean; readonly full?: boolean; readonly notes?: (() => void)[] }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
@@ -123,27 +124,44 @@ export default (api: Shared & Values & Kinds & Media) => {
     else act();
   }
 
+  const stuckAt = (step?: Pick<Step, "def" | "kind">, message = "") => ({ message: `${step?.def.title ?? step?.kind}: ${message}`, passing: "late" }) satisfies Fault;
+
+  function carry(acts: readonly (() => void)[]) {
+    let trouble: { readonly error: unknown } | null = null;
+    for (const act of acts) try {
+      act();
+    } catch (error) {
+      trouble ??= { error };
+    }
+    return trouble;
+  }
+
+  function need(act: () => void) {
+    if (graph.compiled) act();
+    else note(act);
+  }
+
   const LIVE = "Live input cannot be saved. Connect a ";
   const warned: (readonly [id: string | undefined, words: string])[] = [];
   const devices = { exporting: false, listens: false };
   function useDevice() {
     if (devices.exporting) throw LIVE + "recording instead";
-    devices.listens = true;
+    note(() => { devices.listens = true; });
   }
 
-  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note });
-  const { makeReaders, channel } = make.helper({ sharing, office, wall: clocks.wall, texture(width, height, data) {
+  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note, need });
+  const { makeReaders, channel } = make.helper({ sharing, office, need, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
   } });
-  const reels = { fail, freezeTree, graphics, resolve, useDevice, wall: clocks.wall, place: sound.place, makeReaders };
+  const reels = { fail, freezeTree, graphics, resolve, useDevice, note, need, wall: clocks.wall, place: sound.place, makeReaders };
   const viewer = {
     name: "live", program: programs.live,
     missing: "PipeWire was not found on this computer",
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film }), eyes = make.live({ ...reels, viewer });
-  const savers = make.saver({ ...reels, channel, note, passes: clocks.note, trace: error => trace(error), copy, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
+  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: sound.isSound, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
 
   function ticksFor(seconds: number, hz: number) {
     const ticks = Math.min(Math.max(0, seconds) * hz, 2 ** 52), nearest = Math.round(ticks);
@@ -509,7 +527,25 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   const TRACE_SECONDS = 4;
 
-  const items = make.items({ weaver, lists, rowsOf, empties, mustMatch, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
+  const proven = new WeakMap<object, Proofs>();
+  let latest: Proofs | undefined;
+  const proofs = {
+    take() {
+      const holder = watch.node ?? watch.run, own = holder?.proofs;
+      if (own) holder.proofs = undefined;
+      return own;
+    },
+    give(own: ReadonlySet<object>) {
+      const holder = watch.node ?? watch.run;
+      if (holder) holder.proofs = holder.proofs?.union(own) ?? new Set(own);
+    },
+    of: (held?: object | null) => watch.run ? latest : held ? proven.get(held) : undefined,
+    keep(held: object, rows: Proofs) {
+      if (watch.run) latest = rows;
+      else proven.set(held, rows);
+    },
+  };
+  const items = make.items({ proofs, weaver, lists, rowsOf, empties, mustMatch, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot: sound.spot, disk, clocks });
 
   function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
     const refused: unknown[] = [], inputs = resolveValues(step, raw, refused);
@@ -520,8 +556,8 @@ export default (api: Shared & Values & Kinds & Media) => {
         pictures.land(inputs);
         sample.rows = step.spread.length ? items.rows(step, inputs) : [inputs];
       } catch (error) {
-        if (strict) throw strictly(step, error);
         if (isLate(error)) throw error;
+        if (strict) throw strictly(step, error);
         sample.error = excuse(sample, error, clock);
       }
       return sample;
@@ -539,7 +575,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     const start = probe.on ? probe.now() : 0;
     const previous = old?.previous ?? null, spread = step.spread.length > 0;
     const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, came: old?.came, drawn: old?.drawn, ticking: state.ticking, rest: false };
-    const act = () => notes.splice(0).forEach(act => act());
+    function act() {
+      const acts = notes.splice(0);
+      if (!state.notes) return carry(acts);
+      state.notes.push(...acts);
+      return null;
+    }
     if (spread) draft.fresh = !!(old?.timed || step.media.timed || state.force && !step.def.background);
     const { tick } = clock;
     let timeout: Timeout | undefined;
@@ -548,7 +589,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else retry(step, "timeout");
     }
     const { media } = step, before = media.last, frame = media.last = enter(step, raw, { clock, draft });
-    if (!step.def.background) sound.enter(step.id);
+    if (!step.def.background) sound.enter(step.id, !!state.notes);
     clocks.enter(tick, clock.simulationHz);
     try {
       if (refused.length) throw refused[0];
@@ -556,8 +597,9 @@ export default (api: Shared & Values & Kinds & Media) => {
       const value = step.def.background ? wait(step, inputs, clock, draft, previous)
         : Object.freeze(kept(step.run(inputs, clock, previous, draft) as Results, old?.value));
       if (strict && draft.fault) throw new Retold(draft.fault);
-      act();
-      if (step.def.saves && !draft.idle) savers.ran(step.id, frame.start);
+      if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
+      const trouble = act();
+      if (trouble) throw trouble.error;
       let tracePoints = old?.traced === items.picks ? old.tracePoints : undefined;
       if (!strict && draft.point) {
         const points = tracePoints ?? [];
@@ -566,7 +608,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         while (first + 1 < points.length && points[first + 1][0] <= left) first++;
         tracePoints = [...points.slice(first), draft.point];
       }
-      media.proofs = frame.proofs;
+      [media.proofs, media.checked] = [frame.proofs, undefined];
       const passing = draft.passing ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
       const taken = spread && draft.inputs || inputs;
       return {
@@ -577,11 +619,11 @@ export default (api: Shared & Values & Kinds & Media) => {
           ? Object.freeze({ inputs: taken, outputs: value, config: step.config, state: draft.state }) : null,
       };
     } catch (error) {
-      if (strict) throw strictly(step, error);
+      if (strict && !isLate(error)) throw strictly(step, error);
       const timed = clocks.leave();
       if (isLate(error)) {
         media.last = before;
-        if (frame.proofs && !(media.proofs && frame.proofs.isSubsetOf(media.proofs))) media.proofs = frame.proofs;
+        if (frame.proofs && !(media.checked && frame.proofs.isSubsetOf(media.checked))) media.checked = frame.proofs;
         throw error;
       }
       act();
@@ -590,13 +632,13 @@ export default (api: Shared & Values & Kinds & Media) => {
         tracePoints: old?.tracePoints, traced: old?.traced, error: timeout?.error ?? text, timeout, passing: draft.passing, drawn: old?.drawn };
     } finally {
       if (probe.on) probe.add("execute", step.id, start);
-      sound.leave();
+      sound.leave(!!state.notes);
       leave(null);
     }
   }
 
   return {
-    enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
+    carry, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, contextOf, runNode, spoiled, localValues,
     resolveValues, regard, buildPlan, excuse, evaluate, items, TRACE_SECONDS, keepLook,
   };
 };

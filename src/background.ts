@@ -4,7 +4,7 @@ import type { Clock, Doer, Draft, Errand, Fault, Given, Io, Items, Job, Media, M
 interface Task extends Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "tick" | "hz" | "value" | "media" | "fresh" | "again"> { readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
 interface File { readonly stamp: string; at: number; readonly since: number; readonly first: number }
 interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "disk" | "watch"> {
-  readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
+  readonly io: Io; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
 }
 type Paired = Pick<Wanted, "step" | "inputs">;
@@ -12,7 +12,7 @@ type Paired = Pick<Wanted, "step" | "inputs">;
 export default (api: Surroundings) => {
   "use strict";
   const { io, clocks, probe, sameValue, emptyOutputs, portioned, outputs, freezeTree, trace, troubleOf, Retold,
-    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned } = api;
+    pack, unpack, opening, perform, spawn, each, pictures, items, disk, kept, watch, warned, stuckAt } = api;
   const THREADS = 8;
   const IDLE = 30_000;
   const GRACE = 100, TRIFLE = 10;
@@ -29,7 +29,7 @@ export default (api: Surroundings) => {
   const waiting = new Set<Errand>();
   const jobs = new Map<string, Job>();
   const seen = new Map<string, File>();
-  let steps: readonly Step[] = [], reported = false, looking = false, looked = -Infinity, unsure = false, news = false, exact = false, moment: number | null | undefined;
+  let steps: readonly Step[] = [], reported = false, looking = false, looked = -Infinity, unsure = false, news = false, moment: number | null | undefined;
 
   function close(thread: Thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
@@ -154,10 +154,10 @@ export default (api: Surroundings) => {
       job.result = late ? { late } : { value, error };
       job.made = { step, inputs };
       job.joined = reply.opened?.joined;
-      job.until = reply.until ? { ...reply.until, from: clocks.wall() } : undefined;
+      job.until = reply.until && !late ? { ...reply.until, from: clocks.wall() } : undefined;
       if (!late) job.told = step.spread.length ? state : freezeTree(reply.told ?? null);
       if (reply.passing) repeat(job, run.again);
-      job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
+      if (!late) job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
       if (!late && (step.def.remembers || step.spread.length) && run.posted)
         job.previous = Object.freeze({ inputs, outputs: value, config: step.config, state });
     }
@@ -309,14 +309,14 @@ export default (api: Surroundings) => {
     }
   }
 
-  function deliver(live: Simulation) {
+  function deliver(live: Simulation, exact?: boolean) {
     const done = jobs.values().filter(job => job.result).toArray();
     if (!done.length) return false;
     const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
     const stuck = done.find(({ late }) => late !== undefined);
     if (exact && stuck) {
       stuck.result = undefined;
-      throw { message: stuck.late ?? "", passing: "late" } satisfies Fault;
+      throw stuckAt(live.plan.get(stuck.id), stuck.late);
     }
     for (const job of done) {
       const { result, made } = job, ports = live.plan.get(job.id)?.outputs;
@@ -338,8 +338,7 @@ export default (api: Surroundings) => {
 
   function advance(live: Simulation, time: number | null | undefined, options: Options) {
     if (!steps.length) return io.advance(live, time, options);
-    exact = !!options.exact;
-    const delivered = deliver(live);
+    const delivered = deliver(live, options.exact);
     const batch = io.advance(live, time, {
       ...options,
       committed: samples => steps.some(step => {
@@ -394,8 +393,9 @@ export default (api: Surroundings) => {
       do reply = thread.take(); while (reply && "report" in reply);
     }
     release(thread, reply.fatal);
-    for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
     const { value, error, state } = result(run, reply);
+    if (reply.passing === "late") throw { message: error ?? "", passing: "late" } satisfies Fault;
+    for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
     if (error) throw new Retold(error);
     draft.state = state;
     draft.timed = reply.timed;
@@ -453,6 +453,7 @@ export default (api: Surroundings) => {
       let message: Reply, draft: Draft | undefined;
       try {
         pictures.patient(task.patience);
+        watch.run = { kept: watch.run?.kept };
         watch.hear(task.heard);
         const { value: given, handles } = unpack(task), [inputs, previous] = given as readonly [Results, Memory | null];
         draft = {
@@ -473,6 +474,8 @@ export default (api: Surroundings) => {
         message = { error: trace(error), passing: troubleOf(error).passing };
       }
       pictures.rest();
+      const { proofs = new Set<object>(), kept = new Set<object>() } = watch.run ?? {};
+      watch.run = { kept: message.passing === "late" ? kept.union(proofs) : proofs };
       if (run === current) end({ ...message, told: draft?.told, until: draft && items.untilOf(draft), warned: warned.splice(0) });
     };
   }

@@ -1,6 +1,7 @@
 import { light, type Fields, type Format, type Kind, type Mesh, type Picture, type Points, type Samples, type Size, type Table } from "@gemma/core";
 import { corner } from "./corner.ts";
 import type { Meshing } from "./mesh-worker.ts";
+import { planOf, type Plan } from "./plan.ts";
 import type { Ask, Canvas, Card, Filling, Job, Painting, Passing, Shape, Slot, Spill, Stored, Upload, Working } from "./pass-worker.ts";
 import type { Place } from "./shared.ts";
 
@@ -102,7 +103,9 @@ function opened(signal: number) {
   start();
   try {
     if (!Atomics.load(signals, KIND)) card.wait(signals, KIND, 0, builds);
-  } catch {}
+  } catch (error) {
+    if (!card.hurried && card.maker) throw error;
+  }
   return Atomics.load(signals, signal);
 }
 export const widest = () => opened(SIDE) || most;
@@ -157,7 +160,9 @@ function flush(uses?: ReadonlyMap<number, Held>, waits = true) {
   start();
   if (waits) try {
     for (let done = Atomics.load(signals, DONE); sent - done > ahead;) done = card.wait(signals, DONE, done, builds);
-  } catch {}
+  } catch (error) {
+    if (!card.hurried && card.maker) throw error;
+  }
   batch = empty();
   worker?.postMessage({ drop: [...drop.keys()], spills, uploads, jobs, reads, mipmaps, last: endings(jobs, reads, uses), ended: ended.splice(0), patient: card.patient });
   sent++;
@@ -580,16 +585,12 @@ export function onTheirWay<T extends Picture | Inner>(handles: readonly T[]) {
 
 export const order = (handle: Picture, format: Stored = handle.texture.format) => pictureOf(handle).fetch(format);
 
-interface Described {
-  readonly code?: string; readonly codes?: readonly (string | undefined)[]; readonly entry?: string; readonly buffers?: readonly unknown[]; readonly groups?: number; readonly tables?: readonly unknown[];
-  readonly mipmaps?: boolean; readonly smooth?: boolean;
-}
 const gone = new FinalizationRegistry<{ readonly key: string; readonly id: number }>(({ key, id }) => {
   ended.push(id);
   if (!programs.get(key)?.deref()) programs.delete(key);
 });
-function programOf({ code, codes = [code], entry, buffers, groups, tables, mipmaps, smooth }: Described, targets: readonly { readonly id: number; readonly format?: Stored }[]) {
-  const key = [entry, buffers?.length, groups && tables?.length, mipmaps, smooth, targets.map(({ format }) => format), ...codes].join("\n");
+function programOf(job: Plan, images: number) {
+  const key = planOf(job, images);
   let program = programs.get(key)?.deref();
   if (!program) {
     programs.set(key, new WeakRef(program = { id: ++serial, proven: -1, error: null }));
@@ -606,7 +607,7 @@ function programOf({ code, codes = [code], entry, buffers, groups, tables, mipma
 const idOf = (data: Data) => columnFor(data).id, idFor = (data: Data | null | undefined) => data ? idOf(data) : null;
 type Bare<J> = J extends { readonly program: number } ? Omit<J, "program"> : never;
 function recipeOf(job: Bare<Task>, images: Recipe["images"], tables: readonly Data[]): Recipe {
-  const program = programOf(job, job.targets);
+  const program = programOf(job, images.length);
   start();
   return { images, tables, program, made: [], by: card.maker, job: { ...job, program: program.id } };
 }
@@ -736,7 +737,7 @@ export async function check(code: string) {
   if (Atomics.load(signals, KIND) < 0) return null;
   const slot = slotOf(0), { cells, note } = slot;
   worker?.postMessage({ check: code, slot });
-  await Atomics.waitAsync(cells, 0, 0).value;
+  await card.stand(cells, 0, 0);
   if (Atomics.load(cells, 0) !== -1) return null;
   const words = card.words(note), places = [...words.matchAll(/:(\d+):(\d+) (?:error|note): /g)];
   return { message: /\berror: ([^\n]+)/.exec(words)?.[1] ?? words, places: places.map(([, line, column]) => [Number(line), Number(column)] as const) };

@@ -12,12 +12,12 @@ type Read = Reader<string> & Seen;
 
 export default (api: Reels & { readonly program: string }) => {
   "use strict";
-  const { freezeTree, graphics, resolve, wall, place, program, makeReaders } = api, fail: Fail = api.fail;
+  const { freezeTree, graphics, resolve, wall, place, need, program, makeReaders } = api, fail: Fail = api.fail;
   const NEAR = 0.001, PATIENCE = 90_000;
   const missing = "FFmpeg 9 was not found on this computer";
   const alone = "Gemma's program for films, gemma-film, is missing";
   let patient = false;
-  const { readers, close, tell, hear, load, use, flush, reset, pause } = makeReaders<string, Seen, News>({
+  const { readers, close, tell, hear, load, use, flush, reset, pause, refused } = makeReaders<string, Seen, News>({
     name: "film", program, missing, alone, broken: "This film makes the program that reads it crash", tries: 2,
     blank: () => ({ facts: null, held: new Map() }),
   });
@@ -75,12 +75,17 @@ export default (api: Reels & { readonly program: string }) => {
     }
   }
 
+  function aim(reader: Read, at: number) {
+    const { wish } = reader, step = at - (wish?.at ?? at);
+    reader.asks ||= !patient && (!wish || step !== 0);
+    reader.wish = { at, back: step ? step < 0 && step > -1 : !!wish?.back };
+  }
+
   function show(reader: Read, seconds: number) {
     if (!Number.isFinite(seconds)) fail("film", "expected a time in seconds");
-    const at = Math.max(0, seconds) + NEAR, { wish } = reader, step = at - (wish?.at ?? at);
-    reader.wish = { at, back: step ? step < 0 && step > -1 : !!wish?.back };
-    if (patient) settle(reader, at, reader.wish);
-    else reader.asks ||= !wish || step !== 0;
+    const at = Math.max(0, seconds) + NEAR;
+    need(() => aim(reader, at));
+    if (patient && reader.wish) settle(reader, at, reader.wish);
     if (reader.error) throw reader.error;
     let best = reader.shown?.span, slot: number | undefined;
     for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best, at)) [slot, best] = [place, span];
@@ -110,7 +115,7 @@ export default (api: Reels & { readonly program: string }) => {
   }
 
   const late = ({ turn, facts, error, wish, shown }: Read) => !error && (!facts || !!wish && (shown?.turn !== turn || !covers(shown.span, wish.at)));
-  const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), 0);
+  const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), refused());
 
   return { open, news, flush: look, waiting, reset, patient(value: boolean) { patient = value; } };
 };

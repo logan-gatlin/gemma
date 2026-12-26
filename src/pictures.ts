@@ -102,7 +102,7 @@ export default (memory: number) => (api: Surroundings) => {
 
   async function stand(cells: Int32Array, cell: number, old: number) {
     const starved = watch.starving();
-    let left = patiences[patience];
+    let left = patiences.still;
     watch.rests(true);
     try {
       while (Atomics.load(cells, cell) === old) {
@@ -666,7 +666,7 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { if (watch.node) (watch.node.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;

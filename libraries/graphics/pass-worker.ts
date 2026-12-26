@@ -2,6 +2,7 @@ import type { Door, Size, Table } from "@gemma/core";
 import { writeSync } from "node:fs";
 import { corner } from "./corner.ts";
 import { drawMeshes, nearestLevels, ownTextures, type Meshing } from "./mesh-worker.ts";
+import { planOf, type Plan } from "./plan.ts";
 import { put, release, type Place } from "./shared.ts";
 import { spare } from "./spare.ts";
 
@@ -25,10 +26,7 @@ export interface Placing { readonly program: number; readonly inputs: readonly (
 export type Painting = Size & { readonly targets: readonly Goal[] };
 export type Filling = Counting & { readonly targets: readonly Row[] };
 export type Job = Placing & (Painting & (Passing | Working | Meshing) | Filling);
-interface Recipe {
-  readonly code: string; readonly entry?: string; readonly groups?: number; readonly buffers?: readonly unknown[]; readonly tables?: readonly unknown[];
-  readonly mipmaps?: boolean; readonly smooth?: boolean; readonly inputs: readonly unknown[]; readonly targets: readonly { readonly id: number; readonly format?: Stored }[];
-}
+interface Recipe extends Plan { readonly code: string; readonly inputs: readonly unknown[] }
 
 export type Shape = Size & { readonly format: Stored; readonly layers?: number; readonly length?: undefined } | { readonly length: number; readonly width?: undefined; readonly height?: undefined; readonly format?: undefined; readonly layers?: undefined };
 export type Upload = { readonly id: number } & Shape & ({ readonly slot: Slot; readonly data?: undefined } | { readonly slot?: undefined; readonly data: Uint8Array | Float32Array | Uint32Array });
@@ -379,8 +377,8 @@ function known<T extends Works>(key: string, make: () => Promise<T> | T): Promis
     keys.add(key);
     users.set(key, (users.get(key) ?? 0) + 1);
     loose.delete(key);
-    trim();
   }
+  trim();
   return program;
 }
 
@@ -398,7 +396,7 @@ function leave({ kept }: Client, id: number) {
     if (left) users.set(key, left);
     else {
       users.delete(key);
-      loose.add(key);
+      if (programs.has(key)) loose.add(key);
     }
   }
   kept.delete(id);
@@ -425,10 +423,10 @@ const tool = (name: keyof typeof tools, format: GPUTextureFormat) => known(name 
 
 function pipeline(job: Recipe & { readonly entry: string }): Promise<Known<GPUComputePipeline>>;
 function pipeline(job: Recipe): Promise<Known<GPURenderPipeline>>;
-function pipeline({ code, entry, groups, buffers = [], tables = [], mipmaps, smooth, inputs, targets }: Recipe) {
-  const key = [entry, buffers.length, groups && tables.length, mipmaps, smooth, inputs.length, ...targets.map(t => t.format ?? "column"), code].join();
+function pipeline(job: Recipe) {
+  const { code, entry, groups, buffers = [], tables = [], mipmaps, smooth, inputs, targets } = job;
   const formats = targets.flatMap(({ format }) => format ? [storage[format]] : []);
-  return known<GPURenderPipeline | GPUComputePipeline>(key, () => {
+  return known<GPURenderPipeline | GPUComputePipeline>(planOf(job, inputs.length), () => {
     const device = live(), module = device.createShaderModule({ code });
     const { VERTEX, FRAGMENT, COMPUTE } = flags.GPUShaderStage, pictures = inputs.map(() => ({ texture: {} }));
     type Spec = Omit<GPUBindGroupLayoutEntry, "binding" | "visibility">;
@@ -910,7 +908,7 @@ async function judge({ check: code, slot }: Trial) {
   if (!device && kind >= 0) await building(open);
   if (!device) return settle(slot, -4);
   try {
-    await checked(() => live().createShaderModule({ code }));
+    await building(() => checked(() => live().createShaderModule({ code })));
     settle(slot, 1);
   } catch (error) {
     settle(slot, device ? -1 : -4, factsOf(error).whole ?? error);

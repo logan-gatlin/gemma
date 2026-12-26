@@ -1,7 +1,7 @@
 import type { Picture, Saver, Sound, Table } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
-import type { Clocks, Helper, Media, RanAt, Reels, Sounds, Values } from "./types.ts";
+import type { Clocks, Fail, Helper, Media, RanAt, Reels, Sounds, Values } from "./types.ts";
 
 interface Slot { readonly number: number; readonly at: number; readonly size: number; busy?: boolean }
 interface Shot { readonly handle: Picture | null; readonly time: number }
@@ -17,13 +17,13 @@ interface Keeper {
 }
 interface News { readonly free?: number; readonly stage?: string; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels {
-  readonly program: string; readonly channel: Helper["channel"]; readonly note: (act: () => void) => void; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
+  readonly program: string; readonly channel: Helper["channel"]; readonly isSound: Sounds["isSound"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
   record(value: Sound, key: object, hear: Parameters<Sounds["record"]>[3]): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { wall, note, passes, place, resolve, program, channel, copy, record, trace } = api;
+  const { wall, note, passes, place, resolve, program, channel, copy, isSound, record, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
@@ -41,8 +41,7 @@ export default (api: Surroundings) => {
     if (take.channel) channel.tell(take.channel, order, ...bytes);
   }
 
-  function write(take: Take, words: string, last: string) {
-    const bytes = Buffer.from(words + last);
+  function write(take: Take, bytes: Buffer, last: string) {
     if (bytes.byteLength) tell(take, { text: [bytes.byteLength, Buffer.byteLength(last)] }, bytes);
   }
 
@@ -246,6 +245,7 @@ export default (api: Surroundings) => {
         });
       },
       sound(value: Sound | null) {
+        if (value && !isSound(value)) fail("saver", "expected a sound");
         note(() => {
           const take = now(saver);
           if (!take) return;
@@ -258,9 +258,10 @@ export default (api: Surroundings) => {
         });
       },
       text(words: string, last = "") {
+        const bytes = Buffer.from(words + last);
         note(() => {
           const take = now(saver);
-          if (take) write(take, words, last);
+          if (take) write(take, bytes, last);
         });
       },
       finish() {
@@ -277,13 +278,9 @@ export default (api: Surroundings) => {
   function here() {
     const spot = quiet ? undefined : place();
     if (!spot) return idle;
-    const key = JSON.stringify(spot);
-    let known = savers.get(key);
-    if (!known) {
-      known = { id: spot[0], takes: new Set(), turn: 0, seen: Object.create(null), film: null, name: null, trouble: null, refused: false, asked: 0, gone: false, complain };
-      savers.set(key, known);
-    }
-    return face(Object.assign(known, { asked: wall(), gone: false }));
+    const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, seen: Object.create(null), film: null, name: null, trouble: null, refused: false, asked: 0, gone: false, complain };
+    note(() => { savers.set(key, Object.assign(known, { asked: wall(), gone: false })); });
+    return face(known);
   }
 
   function ran(id: string, start: number) {

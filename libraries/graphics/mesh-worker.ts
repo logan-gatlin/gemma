@@ -1,5 +1,6 @@
 import type { Table, Vector2, Vector4 } from "@gemma/core";
 import { corner } from "./corner.ts";
+import { sizesOf } from "./plan.ts";
 import { smoothing } from "./smoothing.ts";
 import type { Batch, Client, Item, Painting, Placing, Tools } from "./pass-worker.ts";
 
@@ -63,8 +64,8 @@ function makeKit({ device, flags }: Tools) {
     zeros: device.createBuffer({ size: 16, usage: usage.VERTEX }),
     ones: device.createBuffer({ size: 16, usage: usage.VERTEX | usage.STORAGE | usage.COPY_DST }),
     still: device.createBuffer({ size: 80, usage: usage.STORAGE | usage.COPY_DST }),
-    ownOf({ images, lists }: Own) {
-      const key = images.length + "," + lists.length;
+    ownOf(own: Own) {
+      const key = sizesOf(own), { images, lists } = own;
       let made = owns.get(key);
       if (!made) owns.set(key, made = layout({ buffer: { type: "uniform" } }, ...images.map(() => ({ texture: {} })), ...lists.map(() => read)));
       return made;
@@ -128,7 +129,7 @@ export async function drawMeshes(card: Tools, batch: Batch, { pictures }: Client
       return { arrayStride: part.columns[shaderLocation] ? stride : 0, ...(part.each && { stepMode: "instance" }), attributes: [{ shaderLocation, offset: 0, format: kind }] };
     });
     buffers.push({ arrayStride: part.copied ? 0 : 4, stepMode: "instance", attributes: [{ shaderLocation: columns.length, offset: 0, format: "uint32" }] });
-    const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, biased, part.wide, part.each, ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
+    const key = ["mesh", serials.get(module), part.vertex, entry, count, writes, biased, part.wide, part.each, part.own === undefined ? "" : sizesOf(job.own[part.own]), ...buffers.map(b => b.arrayStride), ...formats.map(f => f.format), JSON.stringify(part.constants)], { constants } = part;
     return made(key.join(), () => device.createRenderPipelineAsync({
       layout: device.createPipelineLayout({ bindGroupLayouts: [kit.view, kit.skin, ...(part.own === undefined ? [] : [kit.ownOf(job.own[part.own])]), ...(stage === "lay" ? [kit.layers] : stage === "peel" || stage === "blend" ? [kit.peels] : [])] }),
       vertex: { module, entryPoint: part.vertex, buffers, constants },

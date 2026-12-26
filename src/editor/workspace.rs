@@ -844,7 +844,7 @@ impl Editor {
         *self.positions = layout.places();
         let seats = self.positions.keys().map(|id| {
             let found = layout.found.contains(id);
-            (id.clone(), if found { Seat::Found } else { Seat::Given })
+            (id.clone(), if found { Seat::Found } else { Seat::Read })
         });
         self.crowd = seats.collect();
         self.controls.closed = layout.sockets();

@@ -1875,7 +1875,7 @@ impl CompiledGraph<'_> {
                 beats,
                 wants,
                 warned,
-            } = decode(result.map_err(Error::Execution)?)?;
+            } = whole(result.map_err(Error::Execution)?).and_then(decode)?;
             self.warned.extend(warned);
             for beat in beats {
                 let film = self

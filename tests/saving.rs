@@ -497,3 +497,52 @@ fn a_run_that_the_card_keeps_waiting_records_nothing() {
     let text = fs::read_to_string(folder.path().join("a.txt")).unwrap();
     assert_eq!(text, "04");
 }
+
+#[test]
+fn a_step_that_was_not_made_writes_nothing() {
+    const WRITER: &str = "export default { saves: true, everyTick: true, outputs: { n: number() }, execute({ tick, saver }) {
+        saver.start('a' + tick + '.txt');
+        saver.text(String(tick));
+        saver.finish();
+        return { n: tick };
+    } }";
+    const SHY: &str = "let tries = 0;
+        export default { inputs: { n: number() }, outputs: { n: number() }, execute({ inputs: { n } }) {
+        const { card } = globalThis[Symbol.for('gemma.media')];
+        if (n === 0 && tries++ < 2) throw card.trouble('late');
+        return { n };
+    } }";
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let prelude = include_str!("../src/prelude.ts");
+    let budget = Some(Duration::from_secs(5));
+    let mut engine = Engine::in_project(folder.path(), prelude, budget).unwrap();
+    engine.register_at("writer", WRITER, None).unwrap();
+    engine.register_at("shy", SHY, None).unwrap();
+    let graph = json!({"nodes": {
+        "writer": {"kind": "writer"},
+        "shy": {"kind": "shy", "inputs": {"n": "writer.n"}}
+    }});
+    let mut live = engine
+        .live(&serde_json::from_value(graph).unwrap())
+        .unwrap();
+    for _ in 0..2 {
+        let late = live.step().unwrap_err().to_string();
+        assert!(
+            late.contains("shy") && late.contains("still at work"),
+            "{late}"
+        );
+    }
+    let ids = ["shy".to_owned()];
+    until(|| {
+        live.step().unwrap();
+        live.refresh(&ids).unwrap();
+        let mut files = files(folder.path());
+        files.retain(|file| file.ends_with(".txt"));
+        files.sort();
+        let there = files.iter().any(|file| file == "a0.txt");
+        there.then_some(()).ok_or(files)
+    });
+    let made = files(folder.path());
+    let first = made.iter().filter(|file| file.starts_with("a0"));
+    assert_eq!(first.count(), 1, "{made:?}");
+}

@@ -14,9 +14,9 @@ interface Beat {
   heard?: Record<string, number[]>; tapped?: number[]; turn?: (readonly [voice: number, i: number, number: Level])[];
 }
 
-export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice"> & { note(act: () => void): void }) => {
+export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "useDevice" | "note" | "need">) => {
   "use strict";
-  const { freezeTree, resolve, wall, useDevice, note } = api, fail: Fail = api.fail;
+  const { freezeTree, resolve, wall, useDevice, note, need } = api, fail: Fail = api.fail;
   const kinds = {
     clip: { fixed: { file: "string" }, numbers: ["position"] },
     tone: { fixed: { tone: ["sine", "triangle", "saw", "square"] }, numbers: ["frequency"] },
@@ -33,16 +33,16 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   const HELD = 1 << 13, KEPT = 3000;
   const inside = new WeakMap<object, Voice>(), voices = new Map<string, Voice>(), taps = new Map<Voice, Tap>();
   const files = new Map<string, Clip>(), users = new Map<string, Map<string, number>>(), asked = new Map<string, boolean>();
-  const trail: (string | number)[] = [], turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>(), silent: Heard = Object.freeze({ rate: 0, samples: new Float32Array(2 * HELD) });
+  const trail: (string | number)[] = [], turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>();
   let owner: string | undefined, count = 0, serial = 0, afresh = true;
   let playing = new Map<Voice, number>(), heard: (readonly [device: string, voice: Voice])[] = [], tapped: Voice[] = [], loose = false;
 
   const isSound = (value: unknown): value is Sound => inside.has(value as object);
 
-  function enter(id: string) {
+  function enter(id: string, whole: boolean) {
     owner = id;
     trail.length = 0;
-    taking();
+    if (!whole) taking();
   }
   function spot(depth: number, place: string | number) {
     trail[depth] = place;
@@ -68,11 +68,12 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function open(path: unknown): Clip | null {
     if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
     if (owner === undefined) fail("openSound", "only execute can open a sound, and not in the background");
-    const file = resolve(path), known = files.get(file);
-    let by = users.get(file);
-    if (!by) users.set(file, by = new Map());
-    by.set(owner, wall());
-    if (!known) asked.set(file, true);
+    const file = resolve(path), known = files.get(file), id = owner;
+    need(() => {
+      const by = users.get(file) ?? new Map<string, number>();
+      users.set(file, by.set(id, wall()));
+      if (!files.has(file)) asked.set(file, true);
+    });
     if (known?.error) throw `${known.error}: ${path}`;
     return known ?? null;
   }
@@ -274,12 +275,11 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return tap;
   }
 
-  function listen(sound: Sound, tick: number) {
-    if (!taps.has(voiceOf(sound))) {
-      note(() => tapOf(sound, tick));
-      return silent;
-    }
-    const tap = tapOf(sound, tick);
+  function listen(sound: Sound, tick: number): Heard {
+    const voice = voiceOf(sound);
+    note(() => tapOf(sound, tick));
+    const tap = taps.get(voice);
+    if (!tap) return Object.freeze({ rate: 0, samples: new Float32Array(2 * HELD) });
     return tap.heard ??= Object.freeze({ rate: tap.rate, samples: tap.ring.subarray(tap.at, tap.at + 2 * HELD) });
   }
 
@@ -311,8 +311,8 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     loose = true;
   }
 
-  return { isSound, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() {
+  return { isSound, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
     owner = undefined;
-    taking();
+    if (!whole) taking();
   } };
 };

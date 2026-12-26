@@ -16,14 +16,16 @@ type Sweeper = (
   again: (i: number, place: number) => Results | undefined, trail: (string | number)[], depth: number, ids: Ids | null, fault: (i: number, error: unknown) => void, told: (i: number) => void, recall: (place: number) => Kept,
   keep: (i: number, value: unknown) => void, chosen: number, past: readonly Packed[] | null, carry: (i: number, place: number) => void, rested?: readonly boolean[] | null,
 ) => number;
+type Proofs = readonly (ReadonlySet<object> | undefined)[];
 interface Surroundings extends Pick<Lists, "freezeTree">, Pick<Telling, "troubleOf">, Pick<Values, "rowsOf" | "empties" | "sameValue" | "emptyOutputs" | "admit" | "valued" | "hand"> {
+  readonly proofs: { take(): ReadonlySet<object> | undefined; give(own: ReadonlySet<object>): void; of(held?: object | null): Proofs | undefined; keep(held: object, rows: Proofs): void };
   readonly lists: Lists; readonly weaver: Weaver; readonly disk: Disk; readonly clocks: Clocks; readonly mustMatch: Core["mustMatch"]; readonly pictures: Pick<Pictures, "hold" | "remember">; readonly spot: Sounds["spot"];
   excuse(draft: Draft, error: unknown, clock: Clock | null, ticks?: number): string | undefined; spoiled(): never;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, spot, disk, clocks, weaver } = api;
+  const { lists: { isPacked, isHoled, pack, again, gather, open, adopt, grow, layoutFor, settle, at, matches }, mustMatch, rowsOf, empties, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, hand, spoiled, pictures, proofs, spot, disk, clocks, weaver } = api;
   const scalars: Table<Copied | undefined> = { number: layoutFor(0), string: layoutFor(""), boolean: layoutFor(false) };
   let picks: readonly number[] = [];
 
@@ -252,7 +254,7 @@ export default (api: Surroundings) => {
       const kept = keeps ? new Array<Kept>(count) : null, rests = def.everyTick ? new Array<boolean>(count) : null;
       const chosen = Math.min(picks[depth] ?? 0, count - 1);
       const faults = new Map<number, string>(), passing: number[] = [], earlier = new Map(old?.faults), base = { ...inputs };
-      const told = new Map<number, unknown>(), spoken = new Map(old?.told), untils = new Map<number, Until>(), waited = new Map(old?.untils), loose: Loose = {};
+      const proved = proofs.of(old), proofsOf: (ReadonlySet<object> | undefined)[] = [], told = new Map<number, unknown>(), spoken = new Map(old?.told), untils = new Map<number, Until>(), waited = new Map(old?.untils), loose: Loose = {};
       let direct = !!plain && lists.every(isPacked), deep = false, since = 0, made: readonly List[] | undefined, states: List | null = null, recall: (place: number) => Kept = () => null;
       const olds = old?.items;
       if (keeps && olds) recall = place => place < 0 ? null : olds[place];
@@ -280,6 +282,8 @@ export default (api: Surroundings) => {
         const fault = earlier.get(place);
         if (fault !== undefined) faults.set(i, fault);
         if (spoken.has(place)) told.set(i, spoken.get(place));
+        const own = proved?.[place];
+        if (own) proofsOf[i] = own;
         return true;
       }
       function begin(i: number, place: number) {
@@ -309,6 +313,11 @@ export default (api: Surroundings) => {
         passing.push(i);
         draft.passing ??= { ...one.passing, error: named(i, one.passing.error) };
       }
+      function prove(from: number, to: number) {
+        const own = proofs.take();
+        for (let i = from; own && i < to; i++) proofsOf[i] ??= own;
+      }
+      const give = () => new Set(proofsOf).forEach(own => own && proofs.give(own));
       function note(i: number, one: Draft) {
         if (one.told !== undefined) told.set(i, one.told);
         const until = untilOf(one);
@@ -329,7 +338,10 @@ export default (api: Surroundings) => {
       function fail(i: number, one: Draft, error: unknown) {
         note(i, one);
         const { passing: passes } = troubleOf(error);
-        if (passes === "late") throw error;
+        if (passes === "late") {
+          give();
+          throw error;
+        }
         for (let k = 0; k < names.length; k++) columns[k][i] = null;
         if (kept) kept[i] = passes === "gone" ? null : one.last ?? null;
         if (rests) rests[i] = false;
@@ -347,7 +359,7 @@ export default (api: Surroundings) => {
         const outs = kinds.flatMap(kind => kind ? grow(kind, count) : []);
         if (outs.some(({ columns: own, layout, skip }, k) => !layout.fill(own, columns[k].slice(0, from), skip))) return from;
         const alike = reusable && packed.every(({ layout }, k) => layout === (before[k] as Packed | null)?.layout) ? before as readonly Packed[] : null;
-        const easy = alike && !looks && !old?.passing.length && !earlier.size && !waited.size && !spoken.size && past.every((list, k) => isPacked(list) && list.layout === kinds[k]);
+        const easy = alike && !looks && !old?.passing.length && !earlier.size && !waited.size && !spoken.size && !proved && past.every((list, k) => isPacked(list) && list.layout === kinds[k]);
         const own = keeps ? new Array<unknown>(count) : [], were = olds ? (place: number) => olds[place]?.state : (place: number) => at(old?.states, place);
         for (let i = 0; kept && i < from; i++) own[i] = kept[i]?.state ?? null;
         function keep(i: number, value: unknown) {
@@ -383,6 +395,7 @@ export default (api: Surroundings) => {
           to = sweeper(def.execute, plain(clock, only), only, packed, given, outs, from, count, alike, placeOf, again, spot(depth, 0), depth, ids, fault, tell, recall, keep, chosen, easy ? past as readonly Packed[] : null, carry, old?.rests);
         } finally { sound = settle(def); }
         if (!sound) spoiled();
+        prove(from, to);
         if (only.point) draft.point = only.point;
         if (to === count) {
           made = outs.map(out => out.done());
@@ -406,6 +419,10 @@ export default (api: Surroundings) => {
         }
         const stale = made && kept ? [...faults.keys()].map(i => [i, kept[i]] as const) : null;
         draft.state = { by: signature, ids, count, items: stale ? null : kept, states, stale, rests, passing, told: [...told], untils: [...untils], faults: [...faults] } satisfies Held;
+        if (proved || proofsOf.length) {
+          proofs.keep(draft.state as Held, proofsOf);
+          give();
+        }
         draft.rest = !rests?.includes(false);
         draft.told = told.get(chosen);
         for (const until of untils.values()) follow(draft, until);
@@ -427,6 +444,7 @@ export default (api: Surroundings) => {
           try {
             finish(i, one, await run(one.inputs ?? base, clock, one.last ?? null, one));
           } catch (error) { fail(i, one, error); }
+          prove(i, i + 1);
         }
         return collect();
       })();
@@ -438,6 +456,7 @@ export default (api: Surroundings) => {
         try {
           finish(i, one, run(one.inputs ?? base, clock, one.last ?? null, one) as Results);
         } catch (error) { fail(i, one, error); }
+        prove(i, i + 1);
       }
       return collect();
     };

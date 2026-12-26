@@ -8,13 +8,13 @@ export interface Progress {
   readonly reached: boolean; readonly held: boolean; readonly tick: number | null; readonly time: number; next: number | null; readonly steps: number;
   listening?: boolean; io_changed?: boolean; running?: number; look?: number;
 }
-interface Surroundings extends Pick<Steps, "evaluate" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake">, Pick<Given, "troubleOf"> {
-  begin(clock: Clock): void; tidy(sim: object, state: object, waits: boolean): void;
+interface Surroundings extends Pick<Steps, "evaluate" | "carry" | "stuckAt" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake">, Pick<Given, "troubleOf"> {
+  begin(clock: Clock): void; settled(): void; tidy(sim: object, state: object, waits: boolean): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { evaluate, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, tidy, troubleOf } = api;
+  const { evaluate, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, settled, tidy, troubleOf } = api;
 
   function tickAt(time: number, hz: number) {
     const nearest = Math.round(time * hz);
@@ -49,7 +49,9 @@ export default (api: Surroundings) => {
     try {
       visit();
     } catch (error) {
-      if (exact || troubleOf(error).passing !== "late") throw error;
+      const { passing, message } = troubleOf(error);
+      if (passing !== "late") throw error;
+      if (exact) throw stuckAt(step, message);
       samples.set(step.id, { ...old ?? { inputs: step.fixed, value: emptyOutputs(step.outputs), previous: null }, passing: { late: true, trouble: error as Fault, until: tick } });
     }
   }
@@ -68,6 +70,7 @@ export default (api: Surroundings) => {
   const isHeld = ({ id }: Step, samples: Samples) => !!samples.get(id)?.passing?.trouble;
 
   function runTick(steps: readonly Step[], state: State, clock: Clock, strict: boolean, force: boolean, hold: boolean, exact: boolean) {
+    const notes: (() => void)[] | undefined = exact ? [] : undefined, before = exact ? steps.map(({ media }) => media.last) : [];
     const { samples, late, edited, observed: previews = state.previews, held } = state;
     begin(clock);
     state.held = undefined;
@@ -80,13 +83,22 @@ export default (api: Surroundings) => {
         samples.set(step.id, preview);
         return;
       }
-      samples.set(step.id, evaluate(step, read(step, samples, late), old, clock, strict, { edited, ticking: true, force }));
+      samples.set(step.id, evaluate(step, read(step, samples, late), old, clock, strict, { edited, ticking: true, force, notes }));
     };
-    run(steps, samples, step => {
-      if (state.held || (step.index ?? 0) < (held?.index ?? 0)) return;
-      attempt(step, samples, samples.get(step.id), clock.tick, exact, () => visit(step));
-      if (hold && isHeld(step, samples)) state.held = step;
-    });
+    try {
+      run(steps, samples, step => {
+        if (state.held || (step.index ?? 0) < (held?.index ?? 0)) return;
+        attempt(step, samples, samples.get(step.id), clock.tick, exact, () => visit(step));
+        if (hold && isHeld(step, samples)) state.held = step;
+      });
+      const trouble = carry(notes ?? []);
+      if (trouble) throw trouble.error;
+    } catch (error) {
+      before.forEach((last, i) => { steps[i].media.last = last; });
+      throw error;
+    } finally {
+      if (exact) settled();
+    }
   }
 
   const deepOf = ({ spread }: Step, name: string) => spread.filter(ports => ports.includes(name)).length;
@@ -168,7 +180,7 @@ export default (api: Surroundings) => {
       return steps.reverse();
     }
 
-    observe(state: State, strict: boolean, steps: readonly Step[], hold = false): boolean {
+    observe(state: State, strict: boolean, steps: readonly Step[], hold = false, exact = strict): boolean {
       const samples = new Map(state.samples), { late } = state;
       const clock = clockAt(Math.max(0, state.tick), this.hz, this.began);
       begin(clock);
@@ -192,7 +204,7 @@ export default (api: Surroundings) => {
       run(steps, samples, step => {
         const committed = samples.get(step.id), before = state.before?.get(step.id), taken = committed?.came && !committed.raw && before?.came === committed.came;
         const old = step.storage ? committed : (state.observed ?? state.previews)?.get(step.id) ?? (taken ? before : committed ?? before);
-        attempt(step, samples, old, clock.tick, strict, () => visit(step, committed, old));
+        attempt(step, samples, old, clock.tick, exact, () => visit(step, committed, old));
         held ||= hold && isHeld(step, samples);
       });
       state.observed = samples;
@@ -258,19 +270,24 @@ export default (api: Surroundings) => {
         steps++;
         if (committed?.(state.samples, state.tick / hz)) break;
       }
-      if (steps) {
+      const owed = exact && !steps && target === state.tick && running.some(step => isHeld(step, state.samples));
+      if (owed) {
+        runTick(running.filter(step => !step.storage || isHeld(step, state.samples)), state, clockAt(target, hz, this.began, ticks), strict, false, hold, exact);
+        state.next = this.heldIn(state.samples);
+      }
+      if (steps || owed) {
         state.before = observe ? state.observed ?? state.previews ?? state.before : undefined;
         state.observed = state.previews = undefined;
       }
       let held = !!state.held;
       if (!held && (observe && state.tick === target || state.edited || (!steps && base.observed)) && state.tick >= 0)
-        held = this.observe(state, strict, wanted, hold);
+        held = this.observe(state, strict, wanted, hold, exact);
       const active = shown || state.tick < 0 || (state.edited && this.history.length) ||
         this.turning(state) || this.continuous(wanted, state.observed ?? state.samples);
       const progress: Progress = {
         reached: state.tick === target && !held, held, tick: state.tick < 0 ? null : state.tick,
         time: Math.max(0, state.tick) / hz, next: active ? (state.tick + 1) / hz : null,
-        steps,
+        steps, ...owed && { io_changed: true },
       };
       return { state, steps: wanted, progress };
     }
