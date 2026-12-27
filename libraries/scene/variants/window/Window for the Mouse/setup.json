@@ -1,0 +1,28 @@
+{
+  "main": "window",
+  "description": "Look around in a scene behind the screen by moving the mouse",
+  "tags": ["pointer", "cursor", "parallax", "look around", "3d", "depth", "hover"],
+  "nodes": {
+    "window": { "kind": "window", "at": [0, 0], "inputs": { "eye": "eye.value" } },
+    "eye": {
+      "kind": "@gemma/basics#list",
+      "at": [-484, 220],
+      "inputs": { "in0": "place.x", "in1": "place.y" },
+      "settings": { "kind": "Vector", "in2": 1000 }
+    },
+    "place": {
+      "kind": "@gemma/data#pick",
+      "at": [-1012, 220],
+      "inputs": { "data": "smooth.result" },
+      "settings": {
+        "picks": [{"port": "x", "path": [0], "type": "number", "lists": 0}, {"port": "y", "path": [1], "type": "number", "lists": 0}]
+      }
+    },
+    "smooth": {
+      "kind": "@gemma/motion#smooth",
+      "at": [-1496, 220],
+      "inputs": { "value": "pointer.position" }
+    },
+    "pointer": { "kind": "@gemma/devices#pointer", "at": [-1936, 220] }
+  }
+}

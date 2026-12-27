@@ -27,6 +27,7 @@ export const lights = {
 };
 export const isAmbient = (light: Light) => !light.toward;
 export const lightFrom = (rotation: number, tilt: number) => transforms.from({ rotation: [-tilt, rotation, 0] }).z;
+export const daylight = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });
 const written = {
   numbers: array(number()), images: array(struct({ picture: optional(texture()) })), lists: array(struct({ numbers: array(number()) })),
 };

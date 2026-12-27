@@ -1,0 +1,63 @@
+{
+  "main": "over",
+  "film": { "from": 2.3 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 258, "saturation": 0.55, "brightness": 0.34 }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "object0": "pose.items" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [520, 430, 1250], "target": [30, -40, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 30, "size": [1020, 680] } },
+    "cloud": {
+      "kind": "point-cloud",
+      "settings": { "file": "libraries/scene/variants/pose/Scan in Waves/files/small garden.ply" }
+    },
+    "toggle": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+    "progress": {
+      "kind": "@gemma/motion#progress",
+      "inputs": { "start": "toggle.on" },
+      "settings": { "duration": 4 }
+    },
+    "reach": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "progress.progress" },
+      "settings": { "op": "Multiply", "b": 750 }
+    },
+    "falloff": {
+      "kind": "@gemma/motion#falloff",
+      "inputs": { "place": "cloud.places", "reach": "reach.result" },
+      "settings": { "shape": "Circle", "mode": "Edge", "position": [0, -180, 0], "fadeWidth": 130 }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "cloud.places", "strength": "falloff.weight" },
+      "settings": { "move": [0, 70, 0], "scale": [1.6, 1.6, 1.6] }
+    }
+  }
+}

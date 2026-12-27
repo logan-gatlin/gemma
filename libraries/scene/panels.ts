@@ -5,7 +5,7 @@ import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
 import { isTable, withoutGaps } from "./places.ts";
 import { program } from "./pushes.ts";
 import type { View } from "./view.ts";
-import type { Force, Wired } from "./shapes.ts";
+import type { Force, Light, Wired } from "./shapes.ts";
 
 export type Mounted = ReturnType<typeof mount>;
 interface Room extends Size { readonly x?: number; readonly y?: number; readonly margin?: number }
@@ -17,6 +17,8 @@ export const countsOf = (rows: Wired) => rows.map(things => {
 });
 export const thingRows = (object: Readonly<Record<string, Wired[number]>>, counts?: readonly (string | null)[] | null) =>
   Object.entries(object).map(([input, value], i) => readout(value && counts?.[i], { color: "cable" }).ports({ input }));
+export const lightRows = (light: Readonly<Record<string, readonly (Light | null)[] | null | undefined>>, limit = "") =>
+  Object.entries(light).map(([input, value]) => readout(value && plural(value.filter(Boolean).length, "light") + limit, { color: "cable" }).ports({ input }));
 
 export const forceRows = (force: Table<readonly (Force | null)[] | null | undefined>) => Object.entries(force).map(([input, forces]) => {
   const title = forces?.filter(force => force !== null).map(({ push }) => program(push).title ?? "Force").join(" · ");

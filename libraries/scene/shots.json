@@ -1017,6 +1017,102 @@
       }
     }
   },
+  "window": {
+    "nodes": {
+      "lamp": { "kind": "lamp", "settings": { "position": [0, 500, 300] } },
+      "box": {
+        "kind": "mesh",
+        "settings": { "width": 420, "height": 420, "depth": 420, "divisions": 1 }
+      },
+      "turn": {
+        "kind": "transform-3d",
+        "settings": { "position": [-380, -120, -500], "rotation": [0, 30, 0] }
+      },
+      "crate": { "kind": "object", "inputs": { "geometry": "box.mesh", "transform": "turn.transform" } },
+      "ball": {
+        "kind": "mesh",
+        "settings": { "shape": "Sphere", "width": 300, "height": 300, "depth": 300 }
+      },
+      "aside": { "kind": "transform-3d", "settings": { "position": [420, 60, -260] } },
+      "globe": {
+        "kind": "object",
+        "inputs": { "geometry": "ball.mesh", "transform": "aside.transform" }
+      },
+      "ring": {
+        "kind": "distribute",
+        "settings": { "plane": "Floor", "count": 9, "rows": 5, "spacing": [160, 160] }
+      }
+    },
+    "aside": {
+      "settings": { "eye": [620, 260, 900] },
+      "inputs": { "object0": "crate.object", "object1": "globe.object" }
+    },
+    "wired": {
+      "inputs": { "object0": "crate.object", "object1": "globe.object", "light0": "lamp.light", "eye": "eye.value" },
+      "nodes": {
+        "eye": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "eye-0.value", "in1": "eye-1.value", "in2": "eye-2.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "eye-0": { "kind": "@gemma/basics#number", "settings": { "value": -540 } },
+        "eye-1": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
+        "eye-2": { "kind": "@gemma/basics#number", "settings": { "value": 1400 } }
+      }
+    },
+    "dots": { "settings": { "eye": [-300, 0, 600] }, "inputs": { "object0": "ring.places" } },
+    "near": {
+      "settings": { "eye": [20, 0, 0], "size": [1600, 900] },
+      "inputs": { "object0": "globe.object" }
+    },
+    "tall": { "settings": { "eye": [0.6, 0.4, 2.5], "size": [1.2, 3.2] } },
+    "side": {
+      "settings": { "eye": [300, 0, 900] },
+      "inputs": { "object0": "crate.object", "object1": "globe.object", "screen": "side.transform" },
+      "nodes": {
+        "side": {
+          "kind": "transform-3d",
+          "settings": { "position": [800, 0, 800], "rotation": [0, -90, 0] }
+        }
+      }
+    },
+    "nobody": {
+      "inputs": { "object0": "globe.object", "eye": "previous.previous" },
+      "nodes": {
+        "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "eye.value" } },
+        "eye": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "eye-0.value", "in1": "eye-1.value", "in2": "eye-2.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "eye-0": { "kind": "@gemma/basics#number", "settings": { "value": -540 } },
+        "eye-1": { "kind": "@gemma/basics#number", "settings": { "value": 180 } },
+        "eye-2": { "kind": "@gemma/basics#number", "settings": { "value": 1400 } }
+      }
+    },
+    "missing": { "inputs": { "object0": "object.object" }, "nodes": { "object": { "kind": "object" } } },
+    "crowd": {
+      "inputs": { "object0": "crate.object", "eye": "eyes.value" },
+      "nodes": {
+        "eyes": { "kind": "@gemma/basics#list", "inputs": { "in0": "one.value", "in1": "two.value" } },
+        "one": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "left.value", "in1": "up.value", "in2": "away.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "two": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "right.value", "in1": "up.value", "in2": "away.value" },
+          "settings": { "kind": "Vector" }
+        },
+        "left": { "kind": "@gemma/basics#number", "settings": { "value": -500 } },
+        "right": { "kind": "@gemma/basics#number", "settings": { "value": 500 } },
+        "up": { "kind": "@gemma/basics#number", "settings": { "value": 100 } },
+        "away": { "kind": "@gemma/basics#number", "settings": { "value": 800 } }
+      }
+    },
+    "fault": { "settings": { "size": [1600, 0] }, "error": "The screen size must be above 0" }
+  },
   "project-point": {
     "nodes": {
       "distribute": {
@@ -4425,6 +4521,12 @@
     "missing": { "settings": { "file": "tests/models/gone.glb" }, "error": "There is no such file" },
     "wrong": { "settings": { "file": "tests/images/cutout.png" }, "error": "This is not a 3D file" },
     "moving": { "settings": { "file": "tests/models/figure.glb" }, "after": 1.5 }
+  },
+  "point-cloud": {
+    "garden": { "settings": { "file": "tests/models/garden.ply" } },
+    "turned": { "settings": { "file": "tests/models/garden.ply", "view": [-40, 60] } },
+    "missing": { "settings": { "file": "tests/models/gone.las" }, "error": "There is no such file" },
+    "wrong": { "settings": { "file": "tests/images/cutout.png" }, "error": "This is not a file of points" }
   },
   "animation": {
     "walk": {

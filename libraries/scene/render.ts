@@ -1,18 +1,16 @@
 import { array, input, node, number, output, texture, optional } from "@gemma/core";
-import { canvas, field, plate, readout } from "@gemma/ui";
+import { canvas, field, plate } from "@gemma/ui";
 import { extent } from "@gemma/graphics/size.ts";
-import { plural } from "@gemma/core/internal.ts";
 import { resample, resampling } from "@gemma/graphics/resample.ts";
 import { foreseePass } from "@gemma/graphics/shading.ts";
-import { countsOf, thingRows } from "./panels.ts";
+import { countsOf, lightRows, thingRows } from "./panels.ts";
 import { foreseePaint, paint } from "./painting.ts";
 import { mostDetail } from "./shadows.ts";
-import { calledIn, isAmbient, lightFrom, light, lights, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
+import { calledIn, daylight, isAmbient, light, lights, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
 import { clearSky } from "./sky.ts";
 import { cameraShape, mapSize, stand, viewOf } from "./view.ts";
 
 const pane = 284, glass = 222;
-const sun = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });
 
 const sky = (intensity: number) => lights.from({ intensity, image: clearSky() });
 const lit = (lights: readonly Light[]) => lights.some(isAmbient) ? lights : [...lights, sky(0.2)];
@@ -46,7 +44,7 @@ export default node({
     const shining = light.flat().filter(lamp => lamp !== null), told = { objects: countsOf(object), shadows: mostDetail(shining) };
     if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return { image: null, depthMap: null, objectMap: null, scene: null, ...told };
     const view = viewOf(camera), size = mapSize(view), rough = mapSize(view, detail);
-    const lamps = light.length ? lit(shining) : [sun, sky(0.35)];
+    const lamps = light.length ? lit(shining) : [daylight, sky(0.35)];
     const objects = thingsOf(object), { image, maps } = paint(view, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made }, ...told };
   },
@@ -61,7 +59,7 @@ export default node({
       screen.ports({ input: "camera", output: "image", at: 0.13 }).ports({ input: "surfaceShader", output: "depthMap", at: 0.37 })
         .ports({ input: "object", output: "objectMap", at: 0.61 }).ports({ input: "light", output: "scene", at: 0.85 }),
       ...thingRows(object, objects),
-      ...Object.entries(light).map(([input, value]) => readout(value && plural(value.filter(Boolean).length, "light") + limit, { color: "cable" }).ports({ input })),
+      ...lightRows(light, limit),
       field("detail"),
     );
   },

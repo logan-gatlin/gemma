@@ -1,0 +1,64 @@
+{
+  "main": "over",
+  "film": { "from": 22.6 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "render.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 212, "saturation": 0.66, "brightness": 0.36 }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "object0": "cloud.places" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "position": "fly.result", "lens": "lens.lens" },
+      "settings": { "target": [0, -50, -40] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 45, "size": [1020, 680] } },
+    "toggle": { "kind": "@gemma/basics#toggle", "settings": { "on": true } },
+    "progress": {
+      "kind": "@gemma/motion#progress",
+      "inputs": { "start": "toggle.on" },
+      "settings": { "duration": 24 }
+    },
+    "path": {
+      "kind": "@gemma/graphics#path",
+      "settings": {
+        "points": [[0, -640], [270, -330], [480, 60], [200, 440], [-260, 430], [-500, 0], [-330, -430]],
+        "ends": "Closed"
+      }
+    },
+    "point-on-path": {
+      "kind": "@gemma/graphics#point-on-path",
+      "inputs": { "path": "path.path", "progress": "progress.progress" }
+    },
+    "height": {
+      "kind": "transform-3d",
+      "settings": { "position": [0, 70, 0], "rotation": [-90, 0, 0] }
+    },
+    "fly": {
+      "kind": "apply-transform",
+      "inputs": { "transform": "height.transform", "point": "point-on-path.position" }
+    },
+    "cloud": { "kind": "point-cloud", "settings": { "file": "tests/models/garden.ply" } }
+  }
+}

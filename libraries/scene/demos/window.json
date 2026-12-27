@@ -1,0 +1,332 @@
+{
+  "main": "over",
+  "film": { "seconds": 6 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "view.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #f9ecd9;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "floor-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 1200, "height": 900, "divisions": 1 }
+    },
+    "floor-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [0, -400.0, -450.0], "rotation": [-90, 0, 0] }
+    },
+    "floor-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "floor": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "floor-mesh.mesh",
+        "transform": "floor-place.transform",
+        "material": "floor-look.material"
+      }
+    },
+    "ceiling-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 1200, "height": 900, "divisions": 1 }
+    },
+    "ceiling-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [0, 400.0, -450.0], "rotation": [90, 0, 0] }
+    },
+    "ceiling-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "ceiling": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "ceiling-mesh.mesh",
+        "transform": "ceiling-place.transform",
+        "material": "ceiling-look.material"
+      }
+    },
+    "back-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 1200, "height": 800, "divisions": 1 }
+    },
+    "back-place": { "kind": "transform-3d", "settings": { "position": [0, 0, -900] } },
+    "back-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "back": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "back-mesh.mesh",
+        "transform": "back-place.transform",
+        "material": "back-look.material"
+      }
+    },
+    "left-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 900, "height": 800, "divisions": 1 }
+    },
+    "left-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [-600.0, 0, -450.0], "rotation": [0, 90, 0] }
+    },
+    "left-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "left": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "left-mesh.mesh",
+        "transform": "left-place.transform",
+        "material": "left-look.material"
+      }
+    },
+    "right-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 900, "height": 800, "divisions": 1 }
+    },
+    "right-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [600.0, 0, -450.0], "rotation": [0, -90, 0] }
+    },
+    "right-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "right": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "right-mesh.mesh",
+        "transform": "right-place.transform",
+        "material": "right-look.material"
+      }
+    },
+    "crate-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 260, "height": 260, "depth": 260, "divisions": 1 }
+    },
+    "crate-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [-230, -270.0, -560], "rotation": [0, 28, 0] }
+    },
+    "crate-look": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "crate": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "crate-mesh.mesh",
+        "transform": "crate-place.transform",
+        "material": "crate-look.material"
+      }
+    },
+    "post-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 120, "height": 520, "depth": 120, "divisions": 1 }
+    },
+    "post-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [290, -140.0, -700], "rotation": [0, -18, 0] }
+    },
+    "post-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "post": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "post-mesh.mesh",
+        "transform": "post-place.transform",
+        "material": "post-look.material"
+      }
+    },
+    "ball-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 190, "height": 190, "depth": 190, "divisions": 64 }
+    },
+    "ball-place": { "kind": "transform-3d", "settings": { "position": [130, -60, -60] } },
+    "ball-look": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "ball": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "ball-mesh.mesh",
+        "transform": "ball-place.transform",
+        "material": "ball-look.material"
+      }
+    },
+    "scene": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "floor.object",
+        "in1": "ceiling.object",
+        "in2": "back.object",
+        "in3": "left.object",
+        "in4": "right.object",
+        "in5": "crate.object",
+        "in6": "post.object",
+        "in7": "ball.object"
+      }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "rotation": -32,
+        "tilt": 42,
+        "intensity": 1,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "sky": { "kind": "ambient-light", "settings": { "intensity": 0.45, "color": [0.86, 0.92, 1] } },
+    "lights": { "kind": "@gemma/basics#list", "inputs": { "in0": "sun.light", "in1": "sky.light" } },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "turn": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Multiply", "b": 60 }
+    },
+    "sine": { "kind": "@gemma/math#trig", "inputs": { "angle": "turn.result" } },
+    "cosine": {
+      "kind": "@gemma/math#trig",
+      "inputs": { "angle": "turn.result" },
+      "settings": { "op": "Cos" }
+    },
+    "across": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "sine.result" },
+      "settings": { "op": "Multiply", "b": 760 }
+    },
+    "up": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "cosine.result" },
+      "settings": { "op": "Multiply", "b": 170 }
+    },
+    "away": { "kind": "@gemma/basics#number", "settings": { "value": 1150 } },
+    "eye": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "across.result", "in1": "up.result", "in2": "away.value" },
+      "settings": { "kind": "Vector" }
+    },
+    "window": {
+      "kind": "window",
+      "inputs": { "object0": "scene.value", "light0": "lights.value", "eye": "eye.value" },
+      "settings": { "size": [1200, 800] }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": {
+        "camera": "window.camera",
+        "object0": "window.objects",
+        "light0": "window.lights"
+      }
+    },
+    "unlit": {
+      "kind": "surface-shader",
+      "settings": { "source": "name Glow;\n\nfn shade(s: Surface) -> vec3f { return s.color; }" }
+    },
+    "screen-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 1200, "height": 800, "divisions": 1 }
+    },
+    "screen-place": { "kind": "transform-3d", "settings": { "position": [0, 0, 0] } },
+    "screen-look": {
+      "kind": "material",
+      "inputs": { "image": "render.image", "shader": "unlit.shader" },
+      "settings": { "tint": [1, 1, 1] }
+    },
+    "screen": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "screen-mesh.mesh",
+        "transform": "screen-place.transform",
+        "material": "screen-look.material"
+      }
+    },
+    "top-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 1280, "height": 40, "depth": 50, "divisions": 1 }
+    },
+    "top-place": { "kind": "transform-3d", "settings": { "position": [0, 420, 5] } },
+    "top-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "top": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "top-mesh.mesh",
+        "transform": "top-place.transform",
+        "material": "top-look.material"
+      }
+    },
+    "bottom-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 1280, "height": 40, "depth": 50, "divisions": 1 }
+    },
+    "bottom-place": { "kind": "transform-3d", "settings": { "position": [0, -420, 5] } },
+    "bottom-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "bottom": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "bottom-mesh.mesh",
+        "transform": "bottom-place.transform",
+        "material": "bottom-look.material"
+      }
+    },
+    "start-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 40, "height": 800, "depth": 50, "divisions": 1 }
+    },
+    "start-place": { "kind": "transform-3d", "settings": { "position": [-620, 0, 5] } },
+    "start-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "start": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "start-mesh.mesh",
+        "transform": "start-place.transform",
+        "material": "start-look.material"
+      }
+    },
+    "end-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 40, "height": 800, "depth": 50, "divisions": 1 }
+    },
+    "end-place": { "kind": "transform-3d", "settings": { "position": [620, 0, 5] } },
+    "end-look": { "kind": "material", "settings": { "tint": [0.067, 0.161, 0.282] } },
+    "end": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "end-mesh.mesh",
+        "transform": "end-place.transform",
+        "material": "end-look.material"
+      }
+    },
+    "wall-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+    },
+    "wall-place": { "kind": "transform-3d", "settings": { "position": [0, 0, -10] } },
+    "wall-look": { "kind": "material", "settings": { "tint": [0.976, 0.925, 0.851] } },
+    "wall": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "wall-mesh.mesh",
+        "transform": "wall-place.transform",
+        "material": "wall-look.material"
+      }
+    },
+    "seen": {
+      "kind": "camera",
+      "inputs": { "position": "eye.value", "lens": "lens.lens" },
+      "settings": { "target": [0, 0, 0] }
+    },
+    "lens": { "kind": "lens", "settings": { "viewAngle": 54, "size": [1020, 680] } },
+    "hanging": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "wall.object",
+        "in1": "screen.object",
+        "in2": "top.object",
+        "in3": "bottom.object",
+        "in4": "start.object",
+        "in5": "end.object"
+      }
+    },
+    "view": {
+      "kind": "render",
+      "inputs": { "camera": "seen.camera", "object0": "hanging.value", "light0": "lights.value" }
+    }
+  }
+}

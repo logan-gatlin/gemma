@@ -1557,3 +1557,142 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
         ])
     );
 }
+
+#[tokio::test]
+async fn a_point_cloud_is_the_same_whatever_the_file_is_written_in() {
+    let folder = tempfile::tempdir().unwrap();
+    let save = |name: &str, bytes: &[u8]| std::fs::write(folder.path().join(name), bytes).unwrap();
+    let corner = [500_000.125, 4_000_000.25, 100.5];
+    let points = [[0., 0., 0.], [200., 0., 0.], [0., 100., 0.], [0., 0., 50.]]
+        .map(|point: [f64; 3]| [0, 1, 2].map(|k| corner[k] + point[k]));
+    let paints: [[u8; 3]; 4] = [[255, 0, 51], [0, 255, 0], [0, 0, 255], [102, 102, 102]];
+    let rows = |more: &dyn Fn(usize) -> String| -> String {
+        let row = |i: usize| {
+            let [x, y, z] = points[i];
+            format!("{x} {y} {z}{}\n", more(i))
+        };
+        (0..4).map(row).collect()
+    };
+    let painted = rows(&|i| paints[i].map(|n| format!(" {n}")).concat());
+    let head = |format: &str, more: &str| {
+        format!(
+            "ply\nformat {format} 1.0\nelement vertex 4\nproperty double x\nproperty double y\nproperty double z\n{more}end_header\n"
+        )
+    };
+    let tints = "property uchar red\nproperty uchar green\nproperty uchar blue\n";
+    let written = head("ascii", tints) + &painted;
+    save("text.ply", written.as_bytes());
+    let short = written.trim_end().rsplit_once('\n').unwrap().0;
+    save("short.ply", short.as_bytes());
+    let packed = |more: &dyn Fn(usize) -> Vec<u8>| -> Vec<u8> {
+        let row = |i: usize| {
+            [
+                points[i].map(f64::to_le_bytes).as_flattened().to_vec(),
+                more(i),
+            ]
+            .concat()
+        };
+        (0..4).flat_map(row).collect()
+    };
+    let binary = "binary_little_endian";
+    save(
+        "binary.ply",
+        &[
+            head(binary, tints).into_bytes(),
+            packed(&|i| paints[i].to_vec()),
+        ]
+        .concat(),
+    );
+    let waves = "property float f_dc_0\nproperty float f_dc_1\nproperty float f_dc_2\nproperty float opacity\n";
+    let wave = |_| [0f32, 1., -9., 0.].map(f32::to_le_bytes).concat();
+    save(
+        "splat.ply",
+        &[head(binary, waves).into_bytes(), packed(&wave)].concat(),
+    );
+    save("plain.xyz", rows(&|_| String::new()).as_bytes());
+    save("painted.xyz", painted.as_bytes());
+    save(
+        "leaning.xyz",
+        rows(&|i| [" 0 0 1", " 0 -1 0"][i % 2].into()).as_bytes(),
+    );
+    save("counted.pts", format!("4\n{painted}").as_bytes());
+    let mut las = vec![0; 227];
+    las[..4].copy_from_slice(b"LASF");
+    las[24..26].copy_from_slice(&[1, 2]);
+    las[96..100].copy_from_slice(&227u32.to_le_bytes());
+    las[104] = 2;
+    las[105..107].copy_from_slice(&26u16.to_le_bytes());
+    las[107..111].copy_from_slice(&4u32.to_le_bytes());
+    for k in 0..3 {
+        las[131 + 8 * k..139 + 8 * k].copy_from_slice(&0.125f64.to_le_bytes());
+        las[155 + 8 * k..163 + 8 * k].copy_from_slice(&corner[k].to_le_bytes());
+    }
+    for i in 0..4 {
+        for k in 0..3 {
+            las.extend((((points[i][k] - corner[k]) * 8.) as i32).to_le_bytes());
+        }
+        las.extend([0; 8]);
+        las.extend(paints[i].iter().flat_map(|n| [*n, *n]));
+    }
+    save("wide.las", &las);
+    save("short.las", &las[..las.len() - 30]);
+    las[104] |= 128;
+    save("packed.las", &las);
+
+    let seen = "import { any, points, string, vector } from '@gemma/core';
+export default {
+    inputs: { places: points({ position: vector(3), color: optional(vector(4)), opacity: optional(number()) }) }, outputs: { text: string() },
+    execute({ places }) {
+        const row = value => value ? Array.from(value).flat().map(n => Math.round(n * 1000) / 1000 + 0) : null;
+        return { text: JSON.stringify([row(places.position), row(places.color), row(places.opacity)]) };
+    },
+}";
+    let mut engine = Engine::new().unwrap();
+    let kind = library_node("point-cloud");
+    engine.register("point-cloud", kind).await.unwrap();
+    engine.register("seen", seen).await.unwrap();
+    let mut read = |name: &str| -> Result<Value, String> {
+        let graph: Graph = serde_json::from_value(json!({"nodes":{
+            "cloud":{"kind":"point-cloud","settings":{"file":folder.path().join(name)}},
+            "seen":{"kind":"seen","inputs":{"places":"cloud.places"}}
+        }}))
+        .unwrap();
+        let results = engine.compile(&graph).unwrap().run();
+        let results = results.map_err(|error| error.to_string())?;
+        Ok(serde_json::from_str(results["seen"]["text"].as_str().unwrap()).unwrap())
+    };
+    let level = json!([
+        -500, -250, -125, 500, -250, -125, -500, 250, -125, -500, -250, 125
+    ]);
+    let risen = json!([
+        -500, -125, 250, 500, -125, 250, -500, -125, -250, -500, 125, 250
+    ]);
+    let tipped = json!([
+        -500, 250, 125, 500, 250, 125, -500, -250, 125, -500, 250, -125
+    ]);
+    let tints = json!([1, 0, 0.2, 1, 0, 1, 0, 1, 0, 0, 1, 1, 0.4, 0.4, 0.4, 1]);
+    for name in ["text.ply", "binary.ply"] {
+        assert_eq!(read(name).unwrap(), json!([level, tints, null]), "{name}");
+    }
+    for name in ["painted.xyz", "counted.pts", "wide.las"] {
+        assert_eq!(read(name).unwrap(), json!([risen, tints, null]), "{name}");
+    }
+    for name in ["plain.xyz", "leaning.xyz"] {
+        assert_eq!(read(name).unwrap(), json!([risen, null, null]), "{name}");
+    }
+    let glow = json!([
+        0.5, 0.782, 0, 1, 0.5, 0.782, 0, 1, 0.5, 0.782, 0, 1, 0.5, 0.782, 0, 1
+    ]);
+    assert_eq!(
+        read("splat.ply").unwrap(),
+        json!([tipped, glow, [0.5, 0.5, 0.5, 0.5]])
+    );
+    for (name, said) in [
+        ("short.ply", "This file ends after 3 of its 4 points"),
+        ("short.las", "This file ends after 2 of its 4 points"),
+        ("packed.las", "Save it as .las"),
+    ] {
+        let error = read(name).unwrap_err();
+        assert!(error.contains(said) && error.contains(name), "{error}");
+    }
+}

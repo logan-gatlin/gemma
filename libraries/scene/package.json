@@ -36,9 +36,9 @@
   "gemma": {
     "name": "Scene",
     "groups": {
-      "Shapes": ["mesh", "model", "extrude", "sweep", "deform"],
+      "Shapes": ["mesh", "model", "point-cloud", "extrude", "sweep", "deform"],
       "Surface": ["material", "wrap-drawing", "surface-shader"],
-      "Camera": ["render", "camera", "lens", "project-point", "pick-object"],
+      "Camera": ["render", "camera", "lens", "window", "project-point", "pick-object"],
       "Light": ["lamp", "sun", "ambient-light"],
       "Move": ["object", "transform-3d", "transform", "parent", "look-at", "animation", "rigid-bodies", "attach-to-surface", "apply-transform", "motion-map"],
       "Many": ["distribute", "instance", "color-from-picture", "pose", "connect"],
@@ -60,6 +60,7 @@
       "look-at": "./look-at.ts",
       "mesh": "./mesh.ts",
       "model": "./model.ts",
+      "point-cloud": "./point-cloud.ts",
       "animation": "./animation.ts",
       "attach-to-surface": "./attach-to-surface.ts",
       "wrap-drawing": "./wrap-drawing.ts",
@@ -74,6 +75,7 @@
       "instance": "./instance.ts",
       "camera": "./camera.ts",
       "lens": "./lens.ts",
+      "window": "./window.ts",
       "project-point": "./project-point.ts",
       "render": "./render.ts",
       "pick-object": "./pick-object.ts",

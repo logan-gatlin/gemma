@@ -2,7 +2,8 @@ import { array, input, mesh, node, optional, output, string, struct, vector, typ
 import { canvas, field, plate, readout, words } from "@gemma/ui";
 import { again, busy, fileName, plural, watchFile } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
-import { readModel, stampOf } from "./model-file.ts";
+import { stampOf } from "./file-stamp.ts";
+import { readModel } from "./model-file.ts";
 import { preview } from "./copies-screen.ts";
 import { viewSetting } from "./orbit.ts";
 import { height, portrait, width } from "./portrait.ts";

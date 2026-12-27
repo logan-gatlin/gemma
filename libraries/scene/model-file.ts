@@ -1,9 +1,9 @@
 import { beside } from "./model-sources.ts";
-import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
 import { texture, type Mesh } from "@gemma/core";
 import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
+import { stampOf } from "./file-stamp.ts";
 import { objects as things } from "./shapes.ts";
 import { readGltf } from "./model-gltf.ts";
 import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.ts";
@@ -11,8 +11,6 @@ import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.
 type Load = () => Promise<Uint8Array>;
 const empty = "This file holds no triangles";
 const readers: Readonly<Partial<Record<string, (bytes: Uint8Array, name: string, help: Help) => Promise<Solid[]> | Solid[]>>> = { ".glb": (bytes, _, help) => readGltf(bytes, help), ".gltf": (bytes, _, help) => readGltf(bytes, help), ".obj": readObj, ".stl": readStl, ".ply": readPly };
-
-export const stampOf = (file: string) => stat(file).then(({ mtimeMs, size }) => mtimeMs + " " + size, () => "");
 
 export async function readModel(path: string, signal: AbortSignal, watchFile: (path: string) => string) {
   const pictures = new Map<string, Promise<unknown>>(), lacks = new Set<unknown>(), files = new Map<string, string>();

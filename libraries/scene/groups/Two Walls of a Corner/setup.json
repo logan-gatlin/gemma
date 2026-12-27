@@ -1,0 +1,105 @@
+{
+  "main": "two-walls-of-a-corner",
+  "description": "Turn two walls that meet in a corner into one window. Scene and Eye are counted from the middle of the corner, and Eye looks at both walls",
+  "tags": ["window", "projection", "cave", "room", "visitor", "perspective", "projector", "mapping", "installation", "screens", "parallax", "illusion"],
+  "nodes": {
+    "two-walls-of-a-corner": {
+      "name": "Two Walls of a Corner",
+      "at": [0, 0],
+      "inputs": { "Scene": null, "Light": null, "Eye": null, "Width": null, "Height": null },
+      "outputs": { "Left": "left-picture.image", "Right": "right-picture.image" },
+      "ends": [[-792, 528], [3080, 528]],
+      "nodes": {
+        "size": {
+          "kind": "@gemma/basics#list",
+          "at": [0, 0],
+          "inputs": { "in0": "in.Width", "in1": "in.Height" },
+          "settings": { "kind": "Vector", "in0": 1600, "in1": 900 }
+        },
+        "half": { "kind": "@gemma/basics#number", "at": [-264, 704], "settings": { "value": 0.5 } },
+        "less": {
+          "kind": "@gemma/basics#number",
+          "at": [-264, 1188],
+          "settings": { "value": -0.5 }
+        },
+        "right-end": {
+          "kind": "@gemma/math#math",
+          "at": [264, 484],
+          "inputs": { "a": "half.value", "b": "in.Width" },
+          "settings": { "op": "Multiply", "b": 1600 }
+        },
+        "left-end": {
+          "kind": "@gemma/math#math",
+          "at": [264, 968],
+          "inputs": { "a": "less.value", "b": "in.Width" },
+          "settings": { "op": "Multiply", "b": 1600 }
+        },
+        "left-middle": {
+          "kind": "@gemma/basics#list",
+          "at": [660, 968],
+          "inputs": { "in0": "left-end.result" },
+          "settings": { "kind": "Vector", "in1": 0, "in2": 0 }
+        },
+        "right-middle": {
+          "kind": "@gemma/basics#list",
+          "at": [660, 484],
+          "inputs": { "in2": "right-end.result" },
+          "settings": { "kind": "Vector", "in0": 0, "in1": 0 }
+        },
+        "left-screen": {
+          "kind": "transform-3d",
+          "at": [1056, 1056],
+          "inputs": { "position": "left-middle.value" }
+        },
+        "right-screen": {
+          "kind": "transform-3d",
+          "at": [1056, 308],
+          "inputs": { "position": "right-middle.value" },
+          "settings": { "rotation": [0, -90, 0] }
+        },
+        "left-window": {
+          "kind": "window",
+          "at": [1848, 792],
+          "inputs": {
+            "object0": "in.Scene",
+            "light0": "in.Light",
+            "screen": "left-screen.transform",
+            "eye": "in.Eye",
+            "size": "size.value"
+          },
+          "settings": { "eye": [-800, 0, 800] }
+        },
+        "right-window": {
+          "kind": "window",
+          "at": [1848, 0],
+          "inputs": {
+            "object0": "in.Scene",
+            "light0": "in.Light",
+            "screen": "right-screen.transform",
+            "eye": "in.Eye",
+            "size": "size.value"
+          },
+          "settings": { "eye": [-800, 0, 800] }
+        },
+        "left-picture": {
+          "kind": "render",
+          "at": [2464, 792],
+          "inputs": {
+            "camera": "left-window.camera",
+            "object0": "left-window.objects",
+            "light0": "left-window.lights"
+          }
+        },
+        "right-picture": {
+          "kind": "render",
+          "at": [2464, 0],
+          "inputs": {
+            "camera": "right-window.camera",
+            "object0": "right-window.objects",
+            "light0": "right-window.lights"
+          }
+        }
+      }
+    }
+  }
+}

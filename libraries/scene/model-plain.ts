@@ -1,6 +1,7 @@
 import { librariesOf, materialLines, objText } from "./model-sources.ts";
 import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
+import { damaged, openPly, type Field } from "./ply.ts";
 import { triangles } from "./triangles.ts";
 import type { Rig } from "./rig.ts";
 import { materials, type Material } from "./shapes.ts";
@@ -13,11 +14,9 @@ export interface Help {
   picture(key: unknown, load: Load, opaque?: boolean): Promise<Picture | null>; pixels<T>(key: string, load: Load, use: (pixels: Pixels) => T): Promise<T | null>;
 }
 export interface Solid { readonly name: string; readonly geometry: Mesh | null; readonly placement?: Transform; readonly material?: Material; readonly rig?: Rig }
-type Tale = readonly [read: "getInt8" | "getUint8" | "getInt16" | "getUint16" | "getInt32" | "getUint32" | "getFloat32" | "getFloat64", size: number];
-interface Field { readonly name: string; readonly size?: Tale; readonly kind?: Tale }
 interface Looked { tint: Vector4; readonly alpha: "Cutout"; readonly repeat: Vector2; roughness?: number | Picture; metal?: number | Picture; image?: Picture; normalMap?: Picture }
 type Triple = readonly [place: number, uv: number, normal: number];
-const damaged = "This file is damaged", empty = "This file holds no triangles";
+const empty = "This file holds no triangles";
 const text = (bytes: Uint8Array) => new TextDecoder().decode(bytes);
 const viewOf = (bytes: Uint8Array) => new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
 
@@ -37,33 +36,17 @@ function written(all: string, name: string) {
   });
 }
 
-const kinds: Readonly<Partial<Record<string, Tale>>> = {
-  char: ["getInt8", 1], int8: ["getInt8", 1], uchar: ["getUint8", 1], uint8: ["getUint8", 1], short: ["getInt16", 2], int16: ["getInt16", 2], ushort: ["getUint16", 2], uint16: ["getUint16", 2],
-  int: ["getInt32", 4], int32: ["getInt32", 4], uint: ["getUint32", 4], uint32: ["getUint32", 4], float: ["getFloat32", 4], float32: ["getFloat32", 4], double: ["getFloat64", 8], float64: ["getFloat64", 8],
-};
-
 export function readPly(bytes: Uint8Array, name: string): Solid[] {
-  const mark = Buffer.from(bytes.buffer, bytes.byteOffset, bytes.byteLength).indexOf("end_header"), from = bytes.indexOf(10, mark) + 1;
-  if (mark < 0 || !from || text(bytes.subarray(0, 3)) !== "ply") throw damaged;
-  const elements: { readonly name: string; readonly count: number; readonly fields: Field[] }[] = [];
-  let format: string | undefined;
-  for (const line of text(bytes.subarray(0, mark)).split(/\r?\n/)) {
-    const [word, a, b, c, d] = line.trim().split(/\s+/);
-    if (word === "format") format = a;
-    if (word === "element") elements.push({ name: a, count: Number(b), fields: [] });
-    if (word === "property") elements[elements.length - 1].fields.push(a === "list" ? { name: d, size: kinds[b], kind: kinds[c] } : { name: b, kind: kinds[a] });
-  }
-  const view = viewOf(bytes), little = format === "binary_little_endian";
+  const { elements, from, written, little } = openPly(bytes), view = viewOf(bytes);
   let at = from, words = 0;
-  const all = format === "ascii" ? text(bytes.subarray(from)).trim().split(/\s+/) : null;
-  const next: (kind: Tale) => number = all ? () => Number(all[words++]) : ([read, size]) => {
+  const all = written ? text(bytes.subarray(from)).trim().split(/\s+/) : null;
+  const next: (kind: Field["kind"]) => number = all ? () => Number(all[words++]) : ([read, size]) => {
     at += size;
     return view[read](at - size, little);
   };
   const columns: Partial<Record<string, Float32Array>> = {}, index: number[] = [];
   try {
     for (const { name, count, fields } of elements) {
-      if (!fields.every((field): field is Field & { readonly kind: Tale } => !!field.kind)) throw damaged;
       const own = name === "vertex" ? fields.map(field => field.size ? null : columns[field.name] = new Float32Array(count)) : [];
       for (let i = 0; i < count; i++) for (let f = 0; f < fields.length; f++) {
         const { name: property, size, kind } = fields[f];
@@ -92,9 +75,9 @@ export function readPly(bytes: Uint8Array, name: string): Solid[] {
   };
   const place = put(["x"], ["y"], ["z"]);
   if (!place) throw damaged;
-  if (!index.length) throw "This file holds only points, no triangles";
+  if (!index.length) throw "This file holds only points, no triangles. Point Cloud reads it";
   const color = put(["red", "r", "diffuse_red"], ["green", "g", "diffuse_green"], ["blue", "b", "diffuse_blue"], ...columns.alpha ? [["alpha"]] : []);
-  const whole = elements.find(({ name }) => name === "vertex")?.fields.find(({ name }) => /^(diffuse_)?r(ed)?$/.test(name))?.kind?.[1] === 1 ? 255 : 1;
+  const whole = elements.find(({ name }) => name === "vertex")?.fields.find(({ name }) => /^(diffuse_)?r(ed)?$/.test(name))?.kind[1] === 1 ? 255 : 1;
   if (color) color.data = color.data.map(n => clamp(n / whole));
   return [{ name, geometry: triangles(index.length, {
     position: place, normal: put(["nx"], ["ny"], ["nz"]), uv: put(["s", "u", "texture_u"], ["t", "v", "texture_v"]), color,

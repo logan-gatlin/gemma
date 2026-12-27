@@ -1,0 +1,249 @@
+{
+  "main": "over",
+  "film": { "seconds": 6 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "dome.Image" },
+      "settings": {
+        "source": "name On Ink;\ninput image: texture;\ninput ground: color = #0b1d35;\n\nfn draw(at: vec2f) -> vec4f {\n  let spot = (at - 0.5 * size) / (0.95 * size.y);\n  let c = look(image, (spot + 0.5) * size) * step(length(spot), 0.5);\n  return c + (1 - c.a) * ground;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "sun": {
+      "kind": "sun",
+      "settings": {
+        "rotation": -32,
+        "tilt": 42,
+        "intensity": 1,
+        "shadows": true,
+        "color": [1, 1, 1]
+      }
+    },
+    "sky": { "kind": "ambient-light", "settings": { "intensity": 1.1, "color": [0.86, 0.92, 1] } },
+    "lights": { "kind": "@gemma/basics#list", "inputs": { "in0": "sun.light", "in1": "sky.light" } },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "spin": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Multiply", "b": 15 }
+    },
+    "zenith": { "kind": "@gemma/basics#number", "settings": { "value": 90 } },
+    "rotation": {
+      "kind": "@gemma/basics#list",
+      "inputs": { "in0": "zenith.value", "in1": "spin.result" },
+      "settings": { "kind": "Vector", "in2": 0 }
+    },
+    "ring": {
+      "kind": "distribute",
+      "settings": { "layout": "Ring", "plane": "Floor", "count": 24, "radius": 1000 }
+    },
+    "tower": {
+      "kind": "mesh",
+      "settings": { "shape": "Box", "width": 130, "height": 900, "depth": 130, "divisions": 1 }
+    },
+    "towers": {
+      "kind": "instance",
+      "inputs": { "original": "tower.mesh", "places": "ring.places" }
+    },
+    "paint": { "kind": "material", "settings": { "tint": [1, 0.773, 0.18] } },
+    "city": {
+      "kind": "object",
+      "inputs": { "geometry": "towers.copies", "material": "paint.material" }
+    },
+    "ring-2": {
+      "kind": "distribute",
+      "settings": { "layout": "Ring", "plane": "Floor", "count": 8, "radius": 520 }
+    },
+    "bead": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 170, "height": 170, "depth": 170, "divisions": 64 }
+    },
+    "beads": {
+      "kind": "instance",
+      "inputs": { "original": "bead.mesh", "places": "ring-2.places" }
+    },
+    "lifted": { "kind": "transform-3d", "settings": { "position": [0, 560, 0] } },
+    "paint-2": { "kind": "material", "settings": { "tint": [1, 0.337, 0.22] } },
+    "necklace": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "beads.copies",
+        "transform": "lifted.transform",
+        "material": "paint-2.material"
+      }
+    },
+    "ground-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Plane", "width": 9000, "height": 9000, "divisions": 1 }
+    },
+    "ground-place": {
+      "kind": "transform-3d",
+      "settings": { "position": [0, -250, 0], "rotation": [-90, 0, 0] }
+    },
+    "ground-look": { "kind": "material", "settings": { "tint": [0.247, 0.447, 0.706] } },
+    "ground": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "ground-mesh.mesh",
+        "transform": "ground-place.transform",
+        "material": "ground-look.material"
+      }
+    },
+    "sky-shell-mesh": {
+      "kind": "mesh",
+      "settings": {
+        "shape": "Sphere",
+        "width": 7000,
+        "height": 7000,
+        "depth": 7000,
+        "divisions": 48
+      }
+    },
+    "sky-shell-place": { "kind": "transform-3d", "settings": { "position": [0, 0, 0] } },
+    "sky-shell-look": { "kind": "material", "settings": { "tint": [0.565, 0.718, 0.878] } },
+    "sky-shell": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "sky-shell-mesh.mesh",
+        "transform": "sky-shell-place.transform",
+        "material": "sky-shell-look.material"
+      }
+    },
+    "moon-mesh": {
+      "kind": "mesh",
+      "settings": { "shape": "Sphere", "width": 260, "height": 260, "depth": 260, "divisions": 64 }
+    },
+    "moon-place": { "kind": "transform-3d", "settings": { "position": [0, 900, 0] } },
+    "moon-look": { "kind": "material", "settings": { "tint": [1, 0.98, 0.95] } },
+    "moon": {
+      "kind": "object",
+      "inputs": {
+        "geometry": "moon-mesh.mesh",
+        "transform": "moon-place.transform",
+        "material": "moon-look.material"
+      }
+    },
+    "scene": {
+      "kind": "@gemma/basics#list",
+      "inputs": {
+        "in0": "ground.object",
+        "in1": "city.object",
+        "in2": "necklace.object",
+        "in3": "sky-shell.object",
+        "in4": "moon.object"
+      }
+    },
+    "round": { "kind": "@gemma/basics#number", "settings": { "value": 1000 } },
+    "angle": { "kind": "@gemma/basics#number", "settings": { "value": 200 } },
+    "dome": {
+      "name": "Dome",
+      "inputs": {
+        "Scene": "scene.value",
+        "Light": "lights.value",
+        "Position": null,
+        "Rotation": "rotation.value",
+        "Size": "round.value",
+        "Angle": "angle.value"
+      },
+      "outputs": { "Image": "fisheye.image" },
+      "nodes": {
+        "middle": {
+          "kind": "transform-3d",
+          "inputs": { "position": "in.Position", "rotation": "in.Rotation" }
+        },
+        "ahead": { "kind": "transform-3d" },
+        "left": { "kind": "transform-3d", "settings": { "rotation": [0, 90, 0] } },
+        "right": { "kind": "transform-3d", "settings": { "rotation": [0, -90, 0] } },
+        "up": { "kind": "transform-3d", "settings": { "rotation": [90, 0, 0] } },
+        "down": { "kind": "transform-3d", "settings": { "rotation": [-90, 0, 0] } },
+        "ways": {
+          "kind": "@gemma/basics#list",
+          "inputs": {
+            "in0": "ahead.transform",
+            "in1": "left.transform",
+            "in2": "right.transform",
+            "in3": "up.transform",
+            "in4": "down.transform"
+          }
+        },
+        "turned": {
+          "kind": "parent",
+          "inputs": { "parent": "middle.transform", "child": "ways.value" }
+        },
+        "cameras": {
+          "kind": "camera",
+          "inputs": { "position": "turned.transform", "lens": "lens.lens" }
+        },
+        "sharp": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
+        "share": {
+          "kind": "@gemma/math#math",
+          "inputs": { "a": "sharp.value", "b": "in.Size" },
+          "settings": { "op": "Multiply", "b": 2048 }
+        },
+        "square": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "share.result", "in1": "share.result" },
+          "settings": { "kind": "Vector" }
+        },
+        "whole": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "in.Size", "in1": "in.Size" },
+          "settings": { "kind": "Vector", "in0": 2048, "in1": 2048 }
+        },
+        "lens": {
+          "kind": "lens",
+          "inputs": { "size": "square.value" },
+          "settings": { "viewAngle": 92 }
+        },
+        "pictures": {
+          "kind": "render",
+          "inputs": { "camera": "cameras.camera", "object0": "in.Scene", "light0": "in.Light" }
+        },
+        "ahead-picture": {
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "pictures.image" },
+          "settings": { "index": 0 }
+        },
+        "left-picture": {
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "pictures.image" },
+          "settings": { "index": 1 }
+        },
+        "right-picture": {
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "pictures.image" },
+          "settings": { "index": 2 }
+        },
+        "up-picture": {
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "pictures.image" },
+          "settings": { "index": 3 }
+        },
+        "down-picture": {
+          "kind": "@gemma/basics#item",
+          "inputs": { "list": "pictures.image" },
+          "settings": { "index": 4 }
+        },
+        "fisheye": {
+          "kind": "@gemma/graphics#shader",
+          "inputs": {
+            "ahead": "ahead-picture.item",
+            "left": "left-picture.item",
+            "right": "right-picture.item",
+            "up": "up-picture.item",
+            "down": "down-picture.item",
+            "angle": "in.Angle",
+            "size": "whole.value"
+          },
+          "settings": {
+            "source": "name Dome;\ninput ahead: texture;\ninput left: texture;\ninput right: texture;\ninput up: texture;\ninput down: texture;\ninput angle: f32 = 180, 10 to 270 °, \"How much of the sky the picture holds, from rim to rim.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let half = 0.5 * min(size.x, size.y);\n  let p = fromMiddle(at) / half;\n  let r = length(p);\n  let a = radians(0.5 * angle) * r;\n  let way = vec3f(sin(a) * p / max(r, 0.000001), cos(a));\n  let far = abs(way);\n  var c: vec4f;\n  if (way.z >= max(far.x, far.y)) { c = look(ahead, on(way.xy / far.z)); }\n  else if (far.x >= far.y && way.x < 0) { c = look(left, on(vec2f(way.z, way.y) / far.x)); }\n  else if (far.x >= far.y) { c = look(right, on(vec2f(-way.z, way.y) / far.x)); }\n  else if (way.y > 0) { c = look(up, on(vec2f(way.x, -way.z) / far.y)); }\n  else { c = look(down, on(vec2f(way.x, way.z) / far.y)); }\n  return c * saturate(half * (1 - r) + 0.5);\n}\n\nconst reach = tan(radians(46.0));\nfn on(spot: vec2f) -> vec2f { return (0.5 + 0.5 / reach * spot * vec2f(1, -1)) * size; }\n",
+            "size": [2048, 2048],
+            "resize": true
+          }
+        }
+      }
+    }
+  }
+}

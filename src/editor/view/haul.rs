@@ -18,7 +18,11 @@ use futures::{
 use gemma::words;
 use gpui::{DragMoveEvent, ExternalPaths, FileDropEvent, Task};
 use serde_json::json;
-use std::path::{Path, PathBuf};
+use std::{
+    fs::File,
+    io::Read as _,
+    path::{Path, PathBuf},
+};
 use url::Url;
 
 const ABREAST: usize = 4;
@@ -41,6 +45,7 @@ struct Item {
     path: PathBuf,
     folder: bool,
     project: Option<PathBuf>,
+    dots: Option<bool>,
 }
 
 impl Found {
@@ -74,6 +79,27 @@ fn presses(kind: &NodeKind) -> Vec<Press> {
         }
     });
     found
+}
+
+fn takes_models(kind: &NodeKind) -> bool {
+    presses(kind).iter().any(|press| match press {
+        Press::File { filters, .. } => filters.iter().any(|(name, _)| name == "Models"),
+        _ => false,
+    })
+}
+
+fn only_dots(path: &Path) -> Option<bool> {
+    path.extension().filter(|e| e.eq_ignore_ascii_case("ply"))?;
+    let mut head = vec![];
+    let file = File::open(path).ok()?;
+    file.take(1 << 16).read_to_end(&mut head).ok()?;
+    let head = String::from_utf8_lossy(&head);
+    let (head, _) = head.split_once("end_header")?;
+    let faces = |line: &str| {
+        let count = line.trim().strip_prefix("element face ");
+        count.is_some_and(|count| count.trim() != "0")
+    };
+    Some(!head.lines().any(faces))
 }
 
 fn wishes(presses: &[Press]) -> Option<String> {
@@ -115,6 +141,7 @@ impl Item {
             path: path.to_owned(),
             folder,
             project,
+            dots: only_dots(path),
         })
     }
 
@@ -133,7 +160,8 @@ impl Item {
             .filter(|(_, kind)| kind.listed && kind.rejected.is_none());
         let takers = kinds.filter_map(|(id, kind)| {
             let (place, key) = self.key(kind)?;
-            Some((place, (id, &**kind, key)))
+            let amiss = self.dots.is_some_and(|dots| dots == takes_models(kind));
+            Some(((amiss, place), (id, &**kind, key)))
         });
         takers
             .min_by_key(|(place, _)| *place)
