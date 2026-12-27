@@ -1,4 +1,4 @@
-import { unpack } from "./facts.ts";
+import { served, unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
 import type { Stream } from "../src/audio.ts";
@@ -22,7 +22,6 @@ interface Went { readonly audio?: readonly Stream[]; readonly separate?: boolean
 interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
-export const served = (control: string) => control === "mouse:" || control.startsWith("page:");
 const longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",

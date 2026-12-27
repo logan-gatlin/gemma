@@ -44,7 +44,7 @@ export default node({
       screen(now.image, { width: 266, height: 154 }).ports({ input: main, output: "image" }),
       ...controls(inputs, main),
       ...outputs.map(({ name }) => readout(extent(now[name]), { color: "cable" }).ports({ output: name })),
-      first && !typeOf("size") && field("resize", { label: "", names: [extent(first), "Own size"] }).ports({ input: "size" }),
+      first && !typeOf("size") && field("resize", { label: "", names: ["Image size", "Own size"] }).ports({ input: "size" }),
       (resize || !first || !!typeOf("size")) && field("size"),
       field("source"),
     );

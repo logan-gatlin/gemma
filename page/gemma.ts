@@ -61,7 +61,7 @@ const sized = new ResizeObserver(all => {
 });
 
 const watching = new Set<GemmaScene>();
-const { facts, moved, news } = follow(watching, scene => scene);
+const { facts, listen, moved, news } = follow(watching, scene => scene);
 const styled = new MutationObserver(moved), laid = new ResizeObserver(moved);
 
 class GemmaScene extends HTMLElement {
@@ -217,7 +217,7 @@ class GemmaScene extends HTMLElement {
 
   hear([, name, given]: Said) {
     if (name === "audible") return this.#listen?.();
-    if (name === "watches") this.#watches = given;
+    if (name === "watches") listen(this.#watches = given);
     if (name === "value") this.#taken.set(given.name, given.value);
     if (name === "live" || name === "dark") {
       this.live = name === "live";

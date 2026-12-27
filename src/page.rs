@@ -980,6 +980,63 @@ mod tests {
     }
 
     #[test]
+    fn the_page_reads_keys_while_it_has_the_focus() {
+        let check = r#"
+            import assert from "node:assert/strict";
+            const heard = new Map(), listens = (type, hear) => heard.set(type, [...heard.get(type) ?? [], hear]);
+            const box = { left: 0, top: 0, width: 1, height: 1 };
+            Object.assign(globalThis, {
+                HTMLElement: class { matches() { return true; } }, matchMedia: () => ({ addEventListener() {} }),
+                addEventListener: listens, document: { addEventListener: listens }, devicePixelRatio: 1,
+            });
+            const { follow, served, unpack } = await import("./page/facts.ts");
+            const told = {}, values = [], scene = { getBoundingClientRect: () => box };
+            const watch = { tell() {
+                for (const [name, value] of Object.entries(news(scene, [1, 1], ["key:"], told))) values.push(unpack(name, value));
+            } };
+            const { listen, news } = follow(new Set([watch]), () => scene);
+            const expect = (...lists) => assert.deepEqual(values.splice(0), lists);
+            const send = (type, code, key = code, on = {}) => heard.get(type).forEach(hear => hear({ type, code, key, composedPath: () => [on] }));
+            assert(served("key:") && !served("pad:"));
+            watch.tell();
+            expect([]);
+            listen(["mouse:"]);
+            assert(!heard.has("keydown"));
+            listen(["key:"]);
+            listen(["key:"]);
+            send("keydown", "ShiftLeft", "Shift");
+            for (const key of ["Z", "Z"]) send("keydown", "KeyY", key);
+            send("keyup", "ShiftLeft", "Shift");
+            send("keyup", "KeyY", "z");
+            expect(["ShiftLeft"], ["ShiftLeft", "KeyZ"], ["KeyZ"], []);
+            for (const [code, key, name] of [["Digit1", "!", "Digit1"], ["Numpad1", "1", "Digit1"], ["NumpadAdd", "+", "Add"], ["Numpad4", "ArrowLeft", "ArrowLeft"], ["Space", " ", "Space"], ["KeyA", "ф", "KeyA"]]) {
+                send("keydown", code, key);
+                send("keyup", code, key);
+                expect([name], []);
+            }
+            send("keydown", "KeyA", "a", new HTMLElement());
+            send("keydown", "CapsLock");
+            expect();
+            for (const type of ["blur", "visibilitychange"]) {
+                send("keydown", "KeyA", "a");
+                send(type);
+                expect(["KeyA"], []);
+            }
+            send("keydown", "MetaLeft", "Meta");
+            send("keydown", "KeyC", "c");
+            send("keyup", "MetaLeft", "Meta");
+            expect(["MetaLeft"], ["MetaLeft", "KeyC"], []);
+        "#;
+        assert!(
+            bun_command()
+                .args(["-e", check])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    #[test]
     fn the_page_takes_the_same_image_with_a_space_and_a_literal_escape() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("Photo");

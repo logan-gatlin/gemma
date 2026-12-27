@@ -63,7 +63,7 @@ const sortOf = (map: Picture) => {
   const kind = kindOf(map);
   return kind === "r8" ? "r32f" : kind === "rg32f" || kind === "r32f" ? kind : "rgba8";
 };
-const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2];
+const face = { width: 284, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2];
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = (map: Picture) => kindOf(map) === "rg32f";
 export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.width, y * height / map.height] : [x, y];
@@ -168,11 +168,16 @@ export default node({
         p.path(net, { stroke: "bright", opacity: 0.8 });
       }
       if (scalar) return;
-      const tip = gp.within(frame.at(far), face, 13), unit = 1 / frame.scale;
+      const tip = gp.within(frame.at(far), face, 26), unit = 1 / frame.scale;
+      const long = Math.hypot(tip[0] - center[0], tip[1] - center[1]);
       guide(p, gp.trail([center, tip]), locked, center);
+      if (long > 14) {
+        const [a, b] = [(tip[0] - center[0]) / long, (tip[1] - center[1]) / long], [x, y] = [tip[0] + 21 * a, tip[1] + 21 * b];
+        p.path(`M${x} ${y}L${x - 12 * a - 7 * b} ${y - 12 * b + 7 * a}L${x - 12 * a + 7 * b} ${y - 12 * b - 7 * a}Z`, { fill: locked ? "cable" : "hand", stroke: "#090f13" });
+      }
       grip(p, tip, { amount: ({ dx, dy }) => typeof amount === "number" ? moved(amount, dx - dy, unit, { stops: [0] })
         : [moved(amount[0], dx, unit, { stops: [0] }), moved(amount[1], -dy, unit, { stops: [0] })] });
     }).ports({ input: "image", at: 0.3 }).ports({ input: "map", at: 0.7 }).ports({ output: "image" });
-    return plate(panel, field("amount", { names: ["Across", "Up"], unit: scalar ? "×" : "px", step: scalar ? 0.01 : 1 }), field("edges", { label: "" }));
+    return plate(panel, field("amount", { names: ["Across", "Up"], unit: scalar ? "×" : "px", step: scalar ? 0.01 : 1 }), field("edges"));
   },
 });

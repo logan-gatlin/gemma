@@ -1,7 +1,8 @@
 import { boolean, node, output, setting, read } from "@gemma/core";
 import { canvas, plate, travel } from "@gemma/ui";
+import { bar, browser } from "./spoken.ts";
 
-const width = 220, height = 96, page = width - 49;
+const width = 220, height = 112, page = width - 49;
 const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground: "#161d2b", line: "#55607a", mark: "#8fb4ff" }];
 
 export default node({
@@ -14,7 +15,7 @@ export default node({
   settings: { dark: setting(boolean(), false), lessMotion: setting(boolean(), false) },
   outputs: {
     dark: output(boolean(), "On when the visitor or the page asks for dark colors."),
-    lessMotion: output(boolean(), "On when the visitor asked for less motion on the screen."),
+    lessMotion: output(boolean(), "On when the visitor asked for less motion on the screen.", { label: "Reduced motion" }),
   },
   execute({ dark, lessMotion }) {
     const page = read("page:Preferences");
@@ -25,12 +26,13 @@ export default node({
     const { ground, line, mark } = inks[Number(dark)], heightOfWave = 26 * travel("wave", still ? 0 : 1);
     return plate(canvas(width, height, p => {
       p.rect(0, 0, page, height, "glass");
-      p.rect(8, 8, page - 16, height - 16, { fill: ground, radius: 4 });
-      p.path(`M17 19h28M17 ${height - 18}H${page - 27}`, { stroke: line, width: 2.4 });
-      p.path(`M17 ${height / 2}` + Array.from({ length: 4 }, (_, i) => `q${(page - 34) / 8} ${i % 2 ? heightOfWave : -heightOfWave} ${(page - 34) / 4} 0`).join(""), { stroke: mark, width: 2.4 });
+      browser(p, 8, 8, page - 16, height - 16);
+      p.rect(9, 8 + bar, page - 18, height - 17 - bar, { fill: ground, radius: 3 });
+      p.path(`M17 ${17 + bar}h28M17 ${height - 17}H${page - 27}`, { stroke: line, width: 2.4 });
+      p.path(`M17 ${(height + bar) / 2}` + Array.from({ length: 4 }, (_, i) => `q${(page - 34) / 8} ${i % 2 ? heightOfWave : -heightOfWave} ${(page - 34) / 4} 0`).join(""), { stroke: mark, width: 2.4 });
       [dark, still].forEach((on, i) => {
         const onPress = i ? { lessMotion: !still } : { dark: !dark };
-        p.show(on, page + 7, 4 + i * height / 2, 42, 40, { fill: on ? "down" : "key", onPress });
+        p.show(on, page + 7, 8 + i * height / 2, 42, 40, { fill: on ? "down" : "key", onPress });
         p.rect(0, i * height / 2, page, height / 2, { onPress });
       });
     }).ports({ output: "dark", at: 0.25 }).ports({ output: "lessMotion", at: 0.75 }));

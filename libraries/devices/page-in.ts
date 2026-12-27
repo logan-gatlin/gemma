@@ -7,7 +7,7 @@ export default node({
     <path d="M5.4 4.2 1.6 9l3.8 4.8M8 9h8.2m-3.2-3.2L16.2 9 13 12.2"/>
   </svg>`,
   accent: "#ffb45c",
-  name: "Page Value", description: "Take a value that the script of a web page sets",
+  name: "Page In", description: "Take a value that the script of a web page sets",
   tags: ["web", "website", "html", "browser", "javascript", "js", "script", "attribute", "parameter", "variable", "receive", "from page", "input"],
   settings: { name: setting(string(), "value") },
   inputs: { otherwise: input(union(any(), array(any())), 0, "What comes out until the page sets a value of the same kind.") },

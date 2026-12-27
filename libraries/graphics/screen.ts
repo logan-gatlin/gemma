@@ -49,9 +49,13 @@ export default node({
         if (live && !gone) {
           if (image) p.show(image, x + 2, y + 2, w - 4, h - 4);
         } else {
-          const color = gone ? "hand" : "bright";
-          p.show(name, x + 4, y + h / 2 - 17, w - 8, 16, { size: 12, color });
-          p.show(gone ? "Disconnected" : `${across} × ${tall}`, x + 4, y + h / 2 - 1, w - 8, 16, { size: 11, color });
+          const color = gone ? "hand" : "bright", low = !gone && h < 62;
+          p.show(name, x + 4, y + h / 2 - (gone ? 17 : low ? 20 : 29), w - 8, 16, { size: 12, color });
+          if (!low) p.show(gone ? "Disconnected" : `${across} × ${tall}`, x + 4, y + h / 2 - (gone ? 1 : 13), w - 8, 16, { size: 11, color });
+        }
+        if (!gone && !live) {
+          const [a, b] = [x + w / 2, y + h - 17];
+          p.path(`M${a - 4} ${b - 4.5}a6 6 0 1 0 8 0M${a} ${b - 7}v6`, { stroke: "bright", width: 1.7 });
         }
         if (!gone && (live || name === addressName(saved))) p.rect(x + 1, y + 1, w - 2, h - 2, { stroke: "hand", width: 2, radius: 4 });
       }

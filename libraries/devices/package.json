@@ -19,7 +19,7 @@
     "name": "Devices",
     "groups": {
       "Receive": ["control", "notes", "osc", "pointer", "serial"],
-      "Web page": ["page-area", "page-out", "page-value", "preferences", "scroll"],
+      "Web page": ["page-area", "page-in", "page-out", "preferences", "scroll"],
       "Send": ["control-out", "lights", "notes-out", "osc-out"]
     },
     "nodes": {
@@ -31,8 +31,8 @@
       "osc": "./osc.ts",
       "osc-out": "./osc-out.ts",
       "page-area": "./page-area.ts",
+      "page-in": "./page-in.ts",
       "page-out": "./page-out.ts",
-      "page-value": "./page-value.ts",
       "pointer": "./pointer.ts",
       "preferences": "./preferences.ts",
       "scroll": "./scroll.ts",

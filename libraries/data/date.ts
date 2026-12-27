@@ -1,5 +1,5 @@
-import { input, node, number, optional, output, string, union } from "@gemma/core";
-import { canvas, plate } from "@gemma/ui";
+import { input, node, number, optional, output, string, typeOf, union } from "@gemma/core";
+import { canvas, plate, readout } from "@gemma/ui";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -44,7 +44,7 @@ export default node({
     if (date === undefined) return partsOf(new Date());
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
-  display(_, { weekday, day, monthName, year, hour, minute, second, time }) {
+  display({ date }, { weekday, day, monthName, year, hour, minute, second, time }) {
     const calendar = canvas(width, height, p => {
       for (const i of [0, 1, 2]) p.rect(i, 9 - i * 3, width - 2 * i, leaf - 9, {
         radius: 4, fill: i === 2 ? ["#fdfbf0", "#efe9d6"] : "#e4ddc8", stroke: "#b9b19a", lift: 1,
@@ -60,9 +60,11 @@ export default node({
       p.show(`${two(hour)}:${two(minute)}`, 4, watch, width - 8, 86, { size: 74, color: "cable" });
       p.show(two(second), 4, 7 * row, width - 8, row, { size: 40, color: "cable" });
       p.show(String(time), 4, 8 * row, width - 8, row, { size: 17, color: "quiet" });
-    }).ports({ input: "date", at: leaf / 2 / height });
+    });
+    const wired = typeOf("date") !== undefined;
+    if (!wired) calendar.ports({ input: "date", at: leaf / 2 / height });
     keys.forEach((output, i) => calendar.ports({ output, at: (i + 0.5) / keys.length }));
-    return plate(calendar);
+    return plate(wired && readout(date).ports({ input: "date" }), calendar);
   },
 
   description: "The day and the time of day, now or of a date in a text",

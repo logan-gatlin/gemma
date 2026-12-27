@@ -1,5 +1,5 @@
 import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf } from "@gemma/core";
-import { column as stack, field, plate, readout, row } from "@gemma/ui";
+import { canvas, column as stack, field, plate, readout, row } from "@gemma/ui";
 import { lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
 import { runSheet, type Plan } from "./run-sheet.ts";
@@ -60,6 +60,23 @@ function progressAt(elapsed: number, start: number, length: number) {
   return elapsed <= start ? 0 : Math.min(1, (elapsed - start) / length);
 }
 
+const rail = { width: 104, height: 41 }, edge = 10;
+const signs = {
+  time: { bars: "M12 11.5h7M12 20.5h20M12 29.5h7", mark: "M23 7.5v26" },
+  delay: { bars: "M12 11.5h9M24 20.5h8", mark: "M10.5 16v17M22.5 25v8M11.5 29.5h10M14 27l-2.5 2.5l2.5 2.5M19 27l2.5 2.5l-2.5 2.5" },
+  each: { bars: "M12 13.5h20", mark: "M10.5 19v12M33.5 19v12M11.5 26h21M14 23.5l-2.5 2.5l2.5 2.5M30 23.5l2.5 2.5l-2.5 2.5" },
+};
+function timed(key: keyof typeof signs, value: number | null) {
+  const wired = key === "time" || !!typeOf(key), { bars, mark } = signs[key], { width, height } = rail;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, wired ? "glass" : "paper");
+    p.path(bars, { stroke: wired ? "cable" : "#1b9579", width: 4, opacity: 0.6 });
+    p.path(mark, { stroke: key === "time" ? "fault" : wired ? "cable" : "bright", width: 1.3 });
+    if (key === "time") p.show(value, 40, 0, width - edge - 40, height, { unit: "s", align: "end", size: 15 });
+    else p.show(value, 40 - edge, 0, width + edge - 40, height, { type: key, fill: "#00000000", size: 15 });
+  }).ports({ input: key });
+}
+
 export default node({
   name: "Stagger", accent: "#ffbc73",
   description: "Start each item of a list a little later than the one before it",
@@ -69,10 +86,10 @@ export default node({
   </svg>`,
   settings: { by: setting(choice(...measures), "Order"), from: setting(choice(...origins), "First") },
   inputs: {
-    time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself."),
+    time: input(optional(number()), null, "The moment of the whole run, in seconds, instead of running by itself.", { label: "Elapsed" }),
     list: input(array(any()), null, "The items to start one after another."),
-    delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds."),
-    each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds."),
+    delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds.", { label: "Delay between" }),
+    each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds.", { label: "Each lasts" }),
   },
   outputs: () => ({
     progress: output(array(number(), lengthOf(typeOf("list"))), "How far each item has come, from 0 to 1."),
@@ -94,11 +111,11 @@ export default node({
     const elapsed = time !== undefined || plan ? wrapped(momentOf(given), plan && plan.total + 1, time === undefined) : null;
     const progress = preview && plan && elapsed !== null
       ? plan.delays.map(start => progressAt(elapsed, start, plan.length)) : last.progress ?? null;
-    const rail = stack(
-      readout(elapsed, { unit: "s" }).width(104).height(41).ports({ input: "time" }),
-      readout(list?.length ?? null).width(104).height(41).ports({ input: "list" }),
-      field("delay").width(104).height(41), field("each").width(104).height(41),
+    const readings = stack(
+      timed("time", elapsed),
+      readout(list?.length ?? null).width(rail.width).height(rail.height).ports({ input: "list" }),
+      timed("delay", delay), timed("each", each),
     );
-    return plate(row(rail, runSheet({ plan, elapsed, progress, delay, preview })), field("by"), field("from"));
+    return plate(row(readings, runSheet({ plan, elapsed, progress, delay, preview })), field("by"), field("from"));
   },
 });

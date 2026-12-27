@@ -1,8 +1,9 @@
 import { node, number, output, vector, setting, read, type Pull } from "@gemma/core";
 import { densityOfPage, clamp } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate } from "@gemma/ui";
+import { bar, browser } from "./spoken.ts";
 
-const width = 236, height = 164, edge = 12, bar = 18, most = 32768, cx = width / 2, cy = (height + bar) / 2;
+const width = 236, height = 164, edge = 12, most = 32768, cx = width / 2, cy = (height + bar) / 2;
 const sides = (key: string) => field(key, { label: "", names: ["Width", "Height"], min: 1, max: most, step: 1 });
 
 export default node({
@@ -32,9 +33,7 @@ export default node({
     const [[from, to], [over, under]] = [x, y].map((n, i) => [-1, 1].map(side => clamp(n + side * size[i] * scale / 2, 8, [width, height][i] - 8)));
     const face = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
-      p.rect(left, top - bar, w, h + bar, { radius: 4, fill: "#2c4345", stroke: "quiet" });
-      p.rect(left, top - bar, w, bar, { radius: 4, fill: "#45595b" });
-      if (w >= 32) for (const i of [0, 1, 2]) p.circle(left + 8 + 8 * i, top - bar / 2, 2.4, "quiet");
+      browser(p, left, top - bar, w, h + bar);
       p.rect(from, over, to - from, under - over, { radius: 2, fill: "#78eacd30", stroke: "cable", width: 1.5 });
       p.path(`M${cx} ${cy - 9}v18M${cx - 9} ${cy}h18`, { stroke: "quiet", width: 1.5 });
       p.circle(clamp(x, 8, width - 8), clamp(y, 8, height - 8), 4, "cable");

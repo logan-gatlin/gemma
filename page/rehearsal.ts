@@ -1,21 +1,23 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
 import { kindsOf } from "../libraries/core/internal.ts";
 import type { Canvas } from "../src/types.ts";
+import { served } from "./facts.ts";
 import { feigned } from "./feigned.ts";
 import { bare, type Told } from "./gpu.ts";
 import type sound from "../src/sound.ts";
 import type { Asset } from "./shims.ts";
-import { served, worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
+import { worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
 
 type Port = readonly [node: string, port: string];
 interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
 const inputs: Table<string> = {
   "sound:": "a sound input", "camera:": "a camera", "midi:": "a MIDI input", "serial:": "a serial port",
-  "key:": "the keyboard", "pad:": "a gamepad", "screen:": "a screen capture", "window:": "a window capture",
+  "pad:": "a gamepad", "screen:": "a screen capture", "window:": "a window capture",
   "udp:": "a UDP port", "ws:": "a WebSocket", "wss:": "a WebSocket",
 };
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
+const keys = ["Space", "Enter", ...["Up", "Down", "Left", "Right"].map(way => `Arrow${way}`), ...[..."ABCDEFGHIJKLMNOPQRSTUVWXYZ"].map(letter => `Key${letter}`), ...Array.from({ length: 10 }, (_, i) => `Digit${i}`)];
 function isPicture(type: Kind) {
   const kinds = kindsOf(type);
   return kinds.length > 0 && kinds.every(({ type }) => type === "texture");
@@ -54,6 +56,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
         if (tick >= 24 && areas[tick / 12 - 2]) world.touch("page:Area", areas[tick / 12 - 2]);
         if (tick >= 432 && tick < 480) world.touch("page:Preferences", [tick % 24 === 0, tick < 456]);
         if (tick === 420) world.touch("mouse:", [0, 0, 1, 1000, 1000, 0]);
+        if (tick === 420 || tick === 432) world.touch("key:", tick === 420 ? keys : []);
       }
       await world.advance((tick + 0.5) / world.hz, true);
       if (!whole) world.hang(onto);

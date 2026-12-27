@@ -1,4 +1,4 @@
-import { input, node, number, output, typeOf, type Vector2, type Vector4 } from "@gemma/core";
+import { input, node, number, output, typeOf, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { field, moved, plate, steady, travel, type Pen } from "@gemma/ui";
 import { dense } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
@@ -26,17 +26,16 @@ function along({ right, up, scale }: Sight) {
   return long < 0.15 ? null : { way, unit: long * scale };
 }
 
-function caliper(look: Sight, [left, bottom, width, height]: Vector4, depth: number): Ruler | null {
+function caliper(look: Sight, { x, y }: { readonly x: Numbers; readonly y: Numbers }, depth: number): Ruler | null {
   const axis = along(look);
-  if (!axis) return null;
-  const { at, toward } = look, edges: (readonly [Vector2, Vector2])[] = [];
-  for (const [a, x] of [[-1, left], [1, left + width]]) for (const [b, y] of [[-1, bottom], [1, bottom + height]])
-    if (a * toward[0] > 0 !== b * toward[1] > 0) edges.push([at([x, y, -depth / 2]), at([x, y, depth / 2])]);
-  if (!edges.length) return null;
-  const [back, front] = edges.reduce((low, edge) => edge[0][1] + edge[1][1] > low[0][1] + low[1][1] ? edge : low);
-  const { way } = axis, [cx, cy] = at([left + width / 2, bottom + height / 2, 0]);
-  let out: Vector2 = [way[1], -way[0]];
-  if (out[0] * (back[0] + front[0] - 2 * cx) + out[1] * (back[1] + front[1] - 2 * cy) < 0) out = [-out[0], -out[1]];
+  if (!axis || !x.length) return null;
+  const { at } = look, { way } = axis, out: Vector2 = way[0] > 0 ? [-way[1], way[0]] : [way[1], -way[0]];
+  let far = -Infinity, edge = 0;
+  for (let i = 0; i < x.length; i++) {
+    const [a, b] = at([x[i], y[i], 0]), reach = a * out[0] + b * out[1];
+    if (reach > far) [far, edge] = [reach, i];
+  }
+  const [back, front] = [-depth / 2, depth / 2].map(z => at([x[edge], y[edge], z]));
   const beside = ([x, y]: Vector2, far: number, on = 0): Vector2 => [x + out[0] * far + way[0] * on, y + out[1] * far + way[1] * on];
   return { back, front, beside, ends: [beside(back, 9, -11), beside(front, 9, 11)] };
 }
@@ -73,7 +72,7 @@ export default node({
     const deep = depth ?? 0, drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
     const note = !path || depth === null ? "—" : box ? null : "The area is 0";
     const need = box && reachOf(box, deep), look = need && box ? lookAt(view, box, travel("reach", steady(need, old => old >= need))) : null;
-    const ruler = look && box && caliper(look, box, deep), axis = look && along(look);
+    const ruler = look && box && drawn && caliper(look, drawn, deep), axis = look && along(look);
     const glass = solidGlass({ view, preview, mesh, error, scale: look?.scale, note }, p => {
       if (!look || !drawn) return;
       const { x, y } = drawn;
@@ -84,7 +83,7 @@ export default node({
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, onDrag: { depth: ({ dx, dy }) =>
+    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, way: axis.way.map(n => end ? n : -n) as unknown as Vector2, onDrag: { depth: ({ dx, dy }) =>
       moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } })) : [], p => { if (ruler) measured(p, ruler); });
     return plate(glass, field("depth"), field("curveSteps"));
   },

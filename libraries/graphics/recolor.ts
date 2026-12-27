@@ -30,12 +30,12 @@ export default node({
   settings: { stops: stopsSetting },
   inputs: {
     image: input(optional(texture()), null, "The picture to recolor."),
-    place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last."),
+    place: input(number(), 0.5, "Where to pick a color: 0 is the first, 1 the last.", { label: "Number" }),
     color: (i, count) => input(i < 2 ? color() : optional(color()), fresh(i), "A new color; the first replaces the dark parts, the last the bright ones.", { label: i === 0 ? "Dark" : i === count - 1 ? "Bright" : "Color " + i }),
   },
   outputs: {
     image: output(texture(), "The recolored picture."),
-    placeColor: output(rgbaColor, "The color at the place.", { label: "Color" }),
+    placeColor: output(rgbaColor, "The color at the place.", { label: "Number's color" }),
   },
   execute({ image, place, color, stops }) {
     foreseePass(() => tonesOf(colored).map(code));
@@ -68,9 +68,12 @@ export default node({
       };
       if (place !== null) {
         const at = x(clamp(place)), limits = { min: 0, max: 1 };
-        p.path([[at, 19], [at, bar + 20]], { stroke: "bright", width: 1.6 });
+        const onDrag: Sets = { place: ({ dx }) => dx ? moved(clamp(place), dx, 1 / span, limits) : place };
+        p.path(`M${at - 3.5} 22h7V${bar - 8}l-2 5h-3l-2 -5Z`, { fill: colorAt(points, clamp(place)), stroke: "bright", width: 1.4 });
+        p.rect(at - 7.5, 18, 15, 5, { fill: "steel", radius: 1.5 });
+        p.rect(at - 5, 6, 10, 12, { fill: "#ffb45c", radius: 4.5, lift: 2 });
         p.rect(0, 0, width, bar - 4, { cursor: "ew-resize", onDrag: { place: ({ from, dx }) => moved(0, from.x - rim + dx, 1 / span, limits) } });
-        grip(at, 19, "hand", { place: ({ dx }) => dx ? moved(clamp(place), dx, 1 / span, limits) : place });
+        p.rect(at - 11, 0, 22, bar + 3, { cursor: "ew-resize", onDrag });
       }
       positions.forEach((at, i) => grip(x(at), bar + 10, colors[i].slice(0, 3), { stops: ({ dx }) => {
         if (!dx) return stops;

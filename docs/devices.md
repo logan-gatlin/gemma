@@ -94,6 +94,8 @@ Hold the left button in the middle of the window. Point should be near `[0, 0]` 
 
 `buttons` lists the mouse buttons held down. Test for `"Left"`, `"Middle"`, `"Right"`, `"Back"` or `"Forward"` with `includes`. On a [web page](web.md#follow-the-visitor), a finger counts as `"Left"`.
 
+`key:` names a letter by what it types, so `"KeyZ"` is the key marked Z on a German keyboard too. Left and right are separate, as in `"ShiftLeft"`. On a web page, keys count [while the page has the focus](web.md#follow-the-visitor).
+
 ## Devices in a film
 
 Devices receive values only during playback. What a live device supplies during an [exact run](time.md#exact-runs) is unspecified. For a repeatable film, use a recording as the source and connect it to [Save](sound.md#record-sound).

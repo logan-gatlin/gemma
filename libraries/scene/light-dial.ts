@@ -30,7 +30,7 @@ function aim(at: Vector2, rotation: number, elevation: number): Sets {
   return { tilt: p => under(p).tilt, rotation: p => under(p).rotation };
 }
 
-const rgb = (color: Color, level: number) => gp.hex(three(k => rules.display(Math.min(1, rules.linear(Math.max(0, color[k] ?? 0)) * level))));
+export const rgb = (color: Color, level: number) => gp.hex(three(k => rules.display(Math.min(1, rules.linear(Math.max(0, color[k] ?? 0)) * level))));
 
 export function sphere(draw: Pen, [cx, cy]: Vector2, ball: number, [x, y, z]: Vector3, shade: (level: number) => string) {
   const steps = 86, side = z < 0 ? -1 : 1, flat = Math.max(1e-9, Math.hypot(x, y)), depth = Math.abs(z);

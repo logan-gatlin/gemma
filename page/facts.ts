@@ -1,5 +1,20 @@
 type Watch = (scene: HTMLElement, own: DOMRect, size: readonly number[]) => readonly unknown[] | null;
 
+const devices = ["mouse:", "key:"] as const;
+export const served = (control: string) => devices.some(device => device === control) || control.startsWith("page:");
+const fields = `textarea, input${["button", "checkbox", "color", "file", "image", "radio", "range", "reset", "submit"].map(type => `:not([type=${type}])`).join("")}`;
+const signs = Object.entries({
+  Digit1: "1!", Digit2: "2@", Digit3: "3#", Digit4: "4$", Digit5: "5%", Digit6: "6^", Digit7: "7&", Digit8: "8*", Digit9: "9(", Digit0: "0)",
+  Minus: "-_", Equal: "=+", BracketLeft: "[{", BracketRight: "]}", Backslash: "\\|", Semicolon: ";:", Quote: "'\"", Backquote: "`~", Comma: ",<", Period: ".>", Slash: "/?",
+});
+
+function named({ key, code }: KeyboardEvent) {
+  if (["AltGraph", "CapsLock", "NumLock"].includes(key)) return "";
+  if (/^[a-z]$/i.test(key)) return `Key${key.toUpperCase()}`;
+  if (code.startsWith("Numpad") && !/^\d$/.test(key)) return key.length > 1 ? key : code.slice(6);
+  return signs.find(([, typed]) => key.length === 1 && typed.includes(key))?.[0] ?? code;
+}
+
 export function unpack(control: string, value: unknown) {
   if (control.startsWith("page:") && Array.isArray(value)) {
     if (control === "page:Area") {
@@ -45,15 +60,19 @@ export function follow<T extends { tell(wheel?: number): void }>(watching: Set<T
     const real = devicePixelRatio;
     return [real * (hand.x - left - width / 2), real * (top + height / 2 - hand.y), hand.on && element(hand.on) === scene ? hand.buttons : 0, size[0] ?? width * real, size[1] ?? height * real, 0];
   }
-  const facts: Readonly<Record<string, Watch | undefined>> = { "page:Scroll": scrolled, "page:Area": place, "mouse:": pointed, "page:Preferences": wishes };
+  const held = new Map<string, string>();
+  const facts: Readonly<Record<string, Watch | undefined> & Record<(typeof devices)[number], Watch>> = {
+    "page:Scroll": scrolled, "page:Area": place, "mouse:": pointed, "key:": () => [...new Set(held.values())], "page:Preferences": wishes,
+  };
 
+  const tell = () => { for (const scene of watching) scene.tell(); };
   let soon = false;
   function moved() {
     if (soon || !watching.size) return;
     soon = true;
     requestAnimationFrame(() => {
       soon = false;
-      for (const scene of watching) scene.tell();
+      tell();
     });
   }
   addEventListener("scroll", moved, { capture: true, passive: true });
@@ -87,15 +106,41 @@ export function follow<T extends { tell(wheel?: number): void }>(watching: Set<T
   }, { capture: true, passive: true });
   for (const type of ["pointermove", "pointerdown", "pointerup", "pointercancel"] as const) addEventListener(type, point, { capture: true, passive: true });
 
+  function press(event: KeyboardEvent) {
+    const { type, key, code } = event, [on] = event.composedPath();
+    if (type === "keydown") {
+      if (held.has(code) || on instanceof HTMLElement && (on.isContentEditable || on.matches(fields))) return;
+      const name = named(event);
+      if (!name) return;
+      held.set(code, name);
+    } else if (key === "Meta") {
+      for (const other of [...held.keys()]) if (other === code || !/^(Alt|Control|Meta|Shift)/.test(other)) held.delete(other);
+    } else if (!held.delete(code)) return;
+    tell();
+  }
+  function release() {
+    if (!held.size) return;
+    held.clear();
+    tell();
+  }
+  let hears = false;
+  function listen(watches: readonly string[]) {
+    if (hears || !watches.includes("key:")) return;
+    hears = true;
+    for (const type of ["keydown", "keyup"] as const) addEventListener(type, press, { capture: true, passive: true });
+    addEventListener("blur", release);
+    document.addEventListener("visibilitychange", release);
+  }
+
   function news(scene: HTMLElement, size: readonly number[], watches: readonly string[], told: Record<string, readonly unknown[]>, wheel = 0) {
     const own = scene.getBoundingClientRect(), changes: Record<string, readonly unknown[]> = {};
     for (const name of watches) {
       const value = facts[name]?.(scene, own, size), old = told[name];
-      if (value && !value.every((n, i) => n === old?.[i])) changes[name] = told[name] = value;
+      if (value && (value.length !== old?.length || value.some((n, i) => n !== old[i]))) changes[name] = told[name] = value;
     }
     const mouse = told["mouse:"];
     if (wheel && mouse && watches.includes("mouse:")) changes["mouse:"] = [...mouse.slice(0, 5), wheel];
     return changes;
   }
-  return { facts, moved, news };
+  return { facts, listen, moved, news };
 }

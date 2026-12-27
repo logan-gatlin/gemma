@@ -39,8 +39,11 @@ export default node({
       readout(transform?.origin.map(n => words(n)).join("   ")).ports({ input: "transform" }),
       (material ? canvas(232, 38, p => {
         p.rect(0, 0, 232, 38, "glass");
-        p.show(material.image ?? material.tint, 5, 5, 80, 28);
-        p.show(material.alpha, 96, 0, 126, 38, { align: "end", color: "cable" });
+        p.circle(116, 19, 15, material.tint, () => {
+          if (material.image) p.show(material.image, 101, 4, 30, 30);
+        });
+        p.circle(116, 19, 15, ["#ffffff50", "#00000090", 45]);
+        if (material.alpha !== "Cutout") p.show(material.alpha, 138, 0, 84, 38, { align: "end", color: "cable" });
       }) : readout(null)).ports({ input: "material" }),
     );
   },

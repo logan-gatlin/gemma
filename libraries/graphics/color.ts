@@ -1,4 +1,4 @@
-import { boolean, color, gp, input, node, number, output, setting, type Pull, type Shade, type Vector2, type Vector4 } from "@gemma/core";
+import { boolean, color, gp, input, node, number, output, setting, typeOf, type Pull, type Shade, type Vector2, type Vector4 } from "@gemma/core";
 import { shades } from "@gemma/core/internal.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 import { rgbaColor } from "./stops.ts";
@@ -38,6 +38,7 @@ export default node({
       const [r, g, b, opacity] = read(value), shade = settings(split([r, g, b]));
       return part === "opacity" ? opacity : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
     };
+    const wired = (["hue", "saturation", "brightness", ...alpha ? ["opacity"] : []]).every(key => typeOf(key));
     return plate(
       canvas(252, side, p => {
         p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: { hue: pull => under(pull).hue, saturation: pull => under(pull).saturation } });
@@ -50,7 +51,10 @@ export default node({
       }),
       row(
         canvas(166, bar, p => p.show(color, 0, 0, 166, bar, "glass")),
-        gp.text(color && gp.hex(color).toUpperCase()).center().size(79, bar).rounded(5).bg("#fffdf3")
+        wired ? canvas(79, bar, p => {
+          p.rect(0, 0, 79, bar, "glass");
+          p.show(color && gp.hex(color).toUpperCase(), 0, 0, 79, bar, { color: "cable", size: 12 });
+        }) : gp.text(color && gp.hex(color).toUpperCase()).center().size(79, bar).rounded(5).bg("#fffdf3")
           .edit("color").onPress({ hue: typed("hue"), saturation: typed("saturation"), brightness: typed("brightness"), alpha: ({ value }) => alpha || read(value).length > 3, ...alpha ? { opacity: typed("opacity") } : { color: ({ value }) => read(value) } }),
       ).ports({ output: "color" }),
       field("alpha", { label: "", names: ["Opaque", "Alpha"] }), alpha && fader("opacity"),

@@ -14,13 +14,13 @@ input amount: vec3f = 0, -980, 0, "How strongly and which way they are pulled.";
 fn push(p: Particle) -> vec3f {
   return amount;
 }`;
-const paper = { width: 264, height: 150 }, pitch = 26, columns = 10, rows = 6, count = columns * rows, middle: Vector2 = [paper.width / 2, paper.height / 2], warm = "#c05a2a";
+const paper = { width: 264, height: 150 }, pitch = 26, columns = 10, rows = 6, count = columns * rows, others: readonly Vector2[] = [[67, 49], [197, 62], [119, 114]], warm = "#c05a2a";
 const spots = Array.from({ length: count }, (_, i): Vector2 => [15 + pitch * (i % columns), 10 + pitch * Math.floor(i / columns)]);
 
 function arrows(force: Pushing, square: number): Pushed {
-  const { from } = view({ ...paper, square }), reach = reachOf(program(force.push), dense(force.numbers)), all = reach === null ? spots : [...spots, middle];
+  const { from } = view({ ...paper, square }), reach = reachOf(program(force.push), dense(force.numbers)), all = reach === null ? spots : [...spots, ...others];
   const position = Float32Array.from(all.flatMap(spot => [...from(spot), 0])), motions = new Float32Array(5 * all.length);
-  if (reach !== null) motions[5 * count] = square;
+  if (reach !== null) others.forEach((_, i) => motions[5 * (count + i)] = square);
   const made = pushed(position, motions, [force], count, 1, true), motion = isColumn(made) ? made.read() : made;
   return { ways: spots.map((_, i): Vector2 => [motion[5 * i], -motion[5 * i + 1]]), reach };
 }
@@ -28,9 +28,10 @@ function arrows(force: Pushing, square: number): Pushed {
 function drawn(p: Pen, { ways, reach }: Pushed, square: number) {
   const { hypot, min, max, sqrt } = Math, most = max(...ways.map(([u, v]) => hypot(u, v)), 1e-9), ink = "#2b6a5e";
   if (reach !== null) {
-    const [x, y] = middle;
-    p.circle(x, y, min(1000, max(0, reach) * view({ ...paper, square }).scale), { stroke: warm + "80", width: 1.2 });
-    ["", "80", "50", "30", "18"].forEach((share, i) => p.circle(x - 7 * i, y, 4 - 0.5 * i, { fill: warm + share }));
+    for (const [x, y] of others) {
+      p.circle(x, y, min(1000, max(0, reach) * view({ ...paper, square }).scale), { stroke: warm + "80", width: 1.2 });
+      ["", "80", "50", "30", "18"].forEach((share, i) => p.circle(x - 7 * i, y, 4 - 0.5 * i, { fill: warm + share }));
+    }
   }
   spots.forEach(([x, y], i) => {
     const [u, v] = ways[i], long = hypot(u, v), size = 9 * sqrt(long / most), h = min(4.5, size);

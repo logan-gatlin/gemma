@@ -1,14 +1,14 @@
 import { choice, color, gp, input, node, number, output, vector, type Color, type Pull, type Table, type Vector2, type Vector4, type View, setting, optional, typeOf } from "@gemma/core";
-import { dense, memo, plural } from "@gemma/core/internal.ts";
-import { column, field, moved, plate, readout, row, type Pen } from "@gemma/ui";
-import { clip, fitBoard, glass, picture, plot, squareRule, view } from "./board.ts";
+import { dense, memo } from "@gemma/core/internal.ts";
+import { column, canvas, field, moved, plate, row, type Pen } from "@gemma/ui";
+import { around, clip, fitBoard, glass, hairline, picture, plot, squareRule, view } from "./board.ts";
 import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { ellipse } from "./outlines.ts";
 import { grabbed, places, ramp, rgba, stopsSetting, tint } from "./stops.ts";
 
 const { abs, hypot, max, round } = Math;
-const sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
+const sample = { width: 212, height: 36 }, sheet = { width: 264, height: 154 }, accent = "#ff9f6b";
 const example = ellipse({ width: 440, height: 440 });
 const parts = (n: number) => round(1000 * n) / 1000;
 interface Brush {
@@ -72,6 +72,16 @@ function gradient(p: Pen, brush: Brush, path: Path, view: View, { used, colors, 
   });
 }
 
+function shapeOf(path: Path | null) {
+  const strip = canvas(sample.width, sample.height, p => {
+    p.rect(0, 0, sample.width, sample.height, "glass");
+    if (!path) p.show(null, 8, 0, sample.width - 16, sample.height, { align: "end" });
+  });
+  const face = gp.div().relative().child(strip);
+  return path ? face.child(gp.canvas(surface => hairline(surface, path, around(boxOf(path), sample, 5), sample,
+    { stroke: "#7ff5d0", ...closed(path) && { fill: "#7ff5d050" } }), sample).absolute().inset(0)) : face;
+}
+
 export default node({
   name: "Paint",
   description: "Fill and stroke a path",
@@ -114,11 +124,10 @@ export default node({
       if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: "#e2e6e7", opacity: 0.55 });
       if (shade) gradient(p, given, path, at, shade);
     });
-    const count = !preview && path ? path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour") : null;
     const dashed = typeOf("dash") !== undefined || !!given.dash && given.dash[1] > 0;
     return plate(row(
       column(
-        readout(count, { color: "cable" }).ports({ input: "path" }),
+        shapeOf(preview ? null : path).ports({ input: "path" }),
         field("fill").opacity(open ? 0.55 : 1),
         field("stroke"),
         field("thickness", { step: 1 }), field("dash", { names: ["Length", "Gap"], step: 1 }),

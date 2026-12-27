@@ -18,18 +18,14 @@ export default node({
   execute: ({ a, b }) => ({ result: equalValues(a, b) }),
   display: ({ a, b }, { result }) => plate(
     canvas(width, height, p => {
-      p.path(`M102 ${top}H117V${height - top}H102M117 ${y}H134`, { stroke: "quiet", width: 2 });
+      p.rect(0, 0, width, height, "glass");
       for (const [value, at] of [[a, top], [b, height - top]] as const) {
-        p.rect(0, at - 17, 106, 34, "glass");
-        p.show(value, 8, at - 12, 90, 24, { size: 15 });
+        p.show(value, 10, at - 12, 116, 24, { size: 16 });
       }
-      p.rect(129, y - 23, 83, 46, { fill: "hole", radius: 10, lift: 1.5 });
-      for (const [x, same, ink] of [[151, true, "cable"], [190, false, "fault"]] as const) {
-        const lit = result === same;
-        p.circle(x, y, 17, "glass");
-        p.path(`M${x - 7} ${y - 4}h14m-14 8h14` + (same ? "" : `M${x - 4} ${y + 8}l8 -16`),
-          { stroke: lit ? ink : "faint", width: 3, glow: lit ? 6 : 0 });
-      }
+      const lit = typeof result === "boolean", x = 168;
+      p.path(`M130 ${top - 8}h5V${height - top + 8}h-5`, { stroke: "quiet", width: 1.6 });
+      p.path(`M${x - 11} ${y - 6}h22m-22 12h22` + (result === false ? `M${x - 6} ${y + 13}l12 -26` : ""),
+        { stroke: !lit ? "faint" : result ? "cable" : "fault", width: 4, glow: lit ? 6 : 0 });
     }).ports({ input: "a", at: top / height }).ports({ input: "b", at: 1 - top / height }).ports({ output: "result" }),
   ),
 });

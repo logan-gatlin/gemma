@@ -44,11 +44,9 @@ If the project reads [stored results](files.md#keep), choose which ones go with 
 
 ## Device warnings
 
-An exported scene can read `mouse:` and `page:` addresses. For each node the page keeps, the export lists any inputs it tried to read during the trial that the page can’t use.
+An exported scene can read `mouse:`, `key:` and `page:` addresses. For each node the page keeps, the export lists any inputs it tried to read during the trial that the page can’t use.
 
-Look for warnings about sound and MIDI inputs, cameras, the keyboard, gamepads, serial ports, screen and window capture, UDP and WebSockets (`ws:` or `wss:`).
-
-To pass a keystroke to the scene, handle it in the page’s JavaScript and call [`scene.set`](#scene-set), for example `scene.set("key", event.code)`. In the node, read `page:key`.
+Look for warnings about sound and MIDI inputs, cameras, gamepads, serial ports, screen and window capture, UDP and WebSockets (`ws:` or `wss:`).
 
 ## Play sound
 
@@ -92,3 +90,5 @@ Gemma reserves three names. Use [`read`](files.md#read) with the exact capitaliz
 | `page:Preferences` | `dark` for a preference for dark colors and `calm` for reduced motion. |
 
 Use [`read("mouse:")`](devices.md#mouse-keyboard-and-gamepad) for a position measured from the center of the scene. A finger on the scene puts `"Left"` in `buttons`, so Drag point also follows a touch.
+
+Use [`read("key:")`](devices.md#mouse-keyboard-and-gamepad) for the keys the visitor holds down. It works while the page has the focus. When the visitor leaves the page, no key stays held. The scene doesn’t get what a visitor types into a text field, and keys still do what they normally do in the browser.

@@ -60,7 +60,7 @@ export default node({
     object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects that fall and bump."),
     obstacle: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects they bump into, which don't move by themselves."),
     force: () => input(optional(array(forceShape)), null, "What pushes them, from Force; with nothing connected, they fall as on earth."),
-    floor: input(number(), -200, "How high the invisible floor lies."),
+    floor: input(number(), -200, "How high the invisible floor lies.", { label: "Floor height" }),
     bounce: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.3, "How high they jump back after a hit, from 0 to 1."),
     friction: input(number({ min: 0, span: [0, 1], unit: "%" }), 0.5, "How much they grip when they slide, from 0 to 1."),
     reset: input(optional(boolean()), null, "Puts the objects back to where they started while this is on."),

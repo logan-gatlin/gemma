@@ -174,7 +174,7 @@
       }
     }
   },
-  "page-value": {
+  "page-in": {
     "named": { "settings": { "name": "camera distance", "otherwise": 420 } },
     "wired": {
       "inputs": { "otherwise": "color.color" },

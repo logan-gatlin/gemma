@@ -50,9 +50,15 @@ export default node({
       if (!path) return;
       const color = waiting ? "hand" : failed ? "fault" : "cable";
       p.show(waiting || !!failed || text != null, 6, y, 22, 31, { color });
+      const watch = width - 20, moment = old || !failed ? at : since, saved = moment ? new Date(moment) : null;
       const time = old ? "from " + clock(at, now) : failed && since ? "since " + clock(since, now) : at ? clock(at, now) : "";
       if (old) p.show(trouble, 30, y + 1, width - 41, 16, { align: "start", color, size: 12 });
-      p.show(time, 30, old ? y + 15 : y, width - 41, old ? 15 : 31, { align: "end", color, size: 13 });
+      const hour = saved && (saved.getHours() + saved.getMinutes() / 60) * Math.PI / 6, minute = saved && saved.getMinutes() * Math.PI / 30;
+      if (hour !== null && minute !== null) {
+        p.circle(watch, y + 15.5, 8.5, { fill: "#f4efe0", stroke: "quiet", width: 1.5 });
+        p.path([hour, minute].map((turn, i) => `M${watch} ${y + 15.5}l${(4 + 2 * i) * Math.sin(turn)} ${-(4 + 2 * i) * Math.cos(turn)}`).join(""), { stroke: "#1b2224", width: 1.5 });
+      }
+      p.show(time, 30, old ? y + 15 : y, watch - 43, old ? 15 : 31, { align: "end", color, size: 13 });
     });
     const warning = !wired && holdsKey(path) && canvas(width, 28, p => {
       p.rect(0, 0, width, 28, "glass");
