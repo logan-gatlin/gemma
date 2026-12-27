@@ -1,6 +1,7 @@
-import { boolean, input, instruments, node, string, texture, ui, write } from "@gemma/core";
-
-const camera = (name?: string | null) => `camera:${(name?.trim() || "Gemma").replaceAll("?", "%3F")}`;
+import { address, boolean, input, node, texture, write } from "@gemma/core";
+import { sendLamp } from "@gemma/core/internal.ts";
+import { field, plate, row } from "@gemma/ui";
+import { videoPanel } from "./video-panel.ts";
 
 export default node({
   name: "Virtual Webcam",
@@ -12,21 +13,16 @@ export default node({
   </svg>`,
   inputs: {
     image: input(texture(), null, "The picture to show."),
-    name: input(string(), "Gemma", "The name other programs see in their list of cameras."),
+    name: input(address("camera:", { save: true }), "camera:Gemma", "The name other programs see in their list of cameras."),
     on: input(boolean(), false, "Shows the picture to other programs while this is on."),
   },
   outputs: {},
   execute({ image, name, on }, last) {
-    const address = camera(name);
-    if (last.on && camera(last.name) !== address) write(camera(last.name), null);
-    write(address, on ? image : null);
+    if (last.on && last.name && last.name !== name) write(last.name, null);
+    if (name) write(name, on ? image : null);
     return {};
   },
-  display({ ports: { image }, error }) {
-    return [
-      ui.ports(instruments.picturePanel(image.value, { sized: true, fault: image.value ? error || instruments.faultOf(image.value) : null }), { input: "image" }),
-      ui.textLine("name"),
-      ui.row([ui.select("on"), instruments.sendLamp()]),
-    ];
+  display({ image }) {
+    return plate(videoPanel(image).ports({ input: "image" }), field("name"), row(field("on", { label: "" }), sendLamp()));
   },
 });

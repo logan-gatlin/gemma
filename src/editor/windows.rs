@@ -85,19 +85,22 @@ impl State {
         let open = std::mem::take(&mut self.open).into_iter();
         let (kept, open): (BTreeMap<_, _>, BTreeMap<_, _>) =
             open.partition(|(node, _)| self.lit.contains_key(node));
-        let free = self.monitors.iter();
+        let free = self.monitors.iter().filter(|m| !m.gone);
         let free = free.filter(|m| spare.is_none_or(|at| !m.holds(at)));
         let free = free.filter(|m| !kept.values().any(|open| open.monitor == m.id));
-        let mut free: Vec<_> = free.map(|m| &m.id).collect();
+        let mut free: Vec<_> = free.collect();
         let mut places = BTreeMap::new();
         for (node, monitor) in show {
-            if let Some(at) = free.iter().position(|id| *id == monitor) {
-                places.insert(node, free.remove(at));
+            if let Some(at) = free
+                .iter()
+                .position(|m| gemma::address::of(SCREEN, &m.name) == *monitor)
+            {
+                places.insert(node, &free.remove(at).id);
             }
         }
         for node in show.keys() {
             if !free.is_empty() && !places.contains_key(node) {
-                places.insert(node, free.remove(0));
+                places.insert(node, &free.remove(0).id);
             }
         }
         let open = open.into_values();
@@ -279,8 +282,29 @@ impl Windows {
         self.state().point = Some(Box::new(point));
     }
 
-    pub fn press(&self, node: &str, monitor: &str) {
+    pub fn monitors(&self) -> Vec<Monitor> {
+        let state = self.state();
+        if !state.real || !state.monitors.is_empty() {
+            return state.monitors.clone();
+        }
+        drop(state);
+        let Ok((mut child, mut words)) = helper::start::<Word>(&["windows"], Stdio::piped()) else {
+            return vec![];
+        };
+        let first = words.next();
+        let _ = child.wait();
+        match first {
+            Some(Ok(Word::Monitors(monitors))) => monitors,
+            _ => vec![],
+        }
+    }
+
+    pub fn press(&self, node: &str, monitor: &str) -> String {
         let mut state = self.state();
+        let name = state.monitors.iter().find(|m| m.id == monitor);
+        let address = name
+            .map(|m| gemma::address::of(SCREEN, &m.name))
+            .unwrap_or_default();
         state.show = None;
         let before = state.open.remove(node);
         if before.is_none_or(|open| open.monitor != monitor) {
@@ -293,6 +317,7 @@ impl Windows {
             state.open.insert(node.to_owned(), open);
         }
         state.send();
+        address
     }
 
     pub fn pose(&self, node: &str, monitors: Vec<Monitor>, open: Option<String>) {
@@ -382,6 +407,10 @@ impl Windows {
             .heard
             .extend(news.iter().map(|news| (news.0.clone(), news.clone())));
         news
+    }
+
+    pub fn end(&self, result: Result<(), String>) {
+        self.state().end(result);
     }
 
     pub fn play(&self) -> bool {
@@ -586,7 +615,7 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     };
     let (told, ended) = std::sync::mpsc::channel();
     let nodes = [("a", "gone"), ("b", "left"), ("c", "right")];
-    let nodes = nodes.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
+    let nodes = nodes.map(|(node, monitor)| (node.to_owned(), format!("screen:{monitor}")));
     windows.show(nodes.into(), None, move |end| told.send(end).unwrap());
     assert_eq!(places(&["left"]), json!({"b": "left"}));
     assert_eq!(places(&["right"]), json!({"c": "right"}));

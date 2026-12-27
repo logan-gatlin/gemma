@@ -1,6 +1,6 @@
 import { gp, transforms, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { clamp, spaces, vectors } from "@gemma/core/internal.ts";
-import { blank, handle, kept, pitch, plot, scaleFor, scaleHeight } from "@gemma/graphics/board.ts";
+import { blank, gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { moved, type Pen } from "@gemma/ui";
 import { orbit } from "./orbit.ts";
@@ -107,10 +107,9 @@ export function stage({ square: chosen, position, rotation, scale, pivot }: Give
       spots.push(v);
       grips.push(() => {
         if (square) {
-          p.rect(v[0] - 6, v[1] - 6, 12, 12, { fill: "handle", radius: 2, onDrag });
+          p.rect(v[0] - 6, v[1] - 6, 12, 12, gripLook(11, { radius: 2, onDrag }));
           p.circle(...v, 2.5, dot);
         } else handle(p, v, { onDrag, dot });
-        p.circle(...v, 11, { onDrag, cursor: "grab" });
       });
     };
     hoops.forEach((hoop, i) => {
@@ -143,6 +142,5 @@ export function stage({ square: chosen, position, rotation, scale, pivot }: Give
     const onDrag = slide(position, pivot, board.square, 1);
     p.circle(...hub, 9, { fill: "brass", lift: 1 });
     handle(p, hub, { cross: true, onDrag });
-    p.circle(...hub, 11, { onDrag, cursor: "grab" });
   }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });
 }

@@ -1,9 +1,8 @@
-import { boolean, gp, instruments, node, output, ui, setting, read } from "@gemma/core";
+import { boolean, node, output, setting, read } from "@gemma/core";
+import { canvas, plate, travel } from "@gemma/ui";
 
-const { jack } = instruments, width = 236, height = 2 * jack, left = 12, page = width - 4 * left, top = 8, tall = height - 2 * top;
+const width = 220, height = 96, page = width - 49;
 const inks = [{ ground: "#f2efe4", line: "#a9a697", mark: "#3c6fd1" }, { ground: "#161d2b", line: "#55607a", mark: "#8fb4ff" }];
-
-const wave = (x: number, y: number, long: number, high: number, still: boolean) => still ? `M${x} ${y}h${long}` : `M${x} ${y}` + Array.from({ length: 4 }, (_, i) => `q${long / 8} ${i % 2 ? high : -high} ${long / 4} 0`).join("");
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -21,18 +20,19 @@ export default node({
     const page = read("page:Preferences");
     return page ? { dark: page.dark, lessMotion: page.calm } : { dark, lessMotion };
   },
-  display({ config, outputs }) {
-    const rows = ["dark", "lessMotion"] as const, [dark, still] = rows.map(name => outputs[name] ?? config[name]);
-    const { ground, line, mark } = inks[Number(dark)], calm = instruments.travel("calm", still ? 0 : 1);
-    const face = instruments.face(width, height, p => {
-      p.well(0, 0, width, height);
-      p.draw.rect(left, top, page, tall, { radius: 4, fill: ground });
-      p.line(left + 8, top + 10, left + 34, top + 10, line, 2.4);
-      p.path(wave(left + 8, top + tall / 2 + 3, page - 16, 26 * calm, still && !calm), mark, 2.4);
-      p.line(left + 8, top + tall - 8, left + page - 18, top + tall - 8, line, 2.4);
-      [dark, still].forEach((on, i) => p.lamp(on, width - 16, (i + 0.5) * jack, 7));
-    });
-    const press = rows.map((name, i) => gp.div().absolute().left(0).top(i * jack).size(width, jack).cursor("pointer").onPress(ui.flip(name)));
-    return [instruments.mount(ui.fixed(width, height, gp.div().relative().size(width, height).children([face, ...press])), {}, Object.fromEntries(rows.map((name, i) => [name, (i + 0.5) * jack])))];
+  display(given, outputs) {
+    const dark = outputs.dark ?? given.dark, still = outputs.lessMotion ?? given.lessMotion;
+    const { ground, line, mark } = inks[Number(dark)], heightOfWave = 26 * travel("wave", still ? 0 : 1);
+    return plate(canvas(width, height, p => {
+      p.rect(0, 0, page, height, "glass");
+      p.rect(8, 8, page - 16, height - 16, { fill: ground, radius: 4 });
+      p.path(`M17 19h28M17 ${height - 18}H${page - 27}`, { stroke: line, width: 2.4 });
+      p.path(`M17 ${height / 2}` + Array.from({ length: 4 }, (_, i) => `q${(page - 34) / 8} ${i % 2 ? heightOfWave : -heightOfWave} ${(page - 34) / 4} 0`).join(""), { stroke: mark, width: 2.4 });
+      [dark, still].forEach((on, i) => {
+        const onPress = i ? { lessMotion: !still } : { dark: !dark };
+        p.show(on, page + 7, 4 + i * height / 2, 42, 40, { fill: on ? "down" : "key", onPress });
+        p.rect(0, i * height / 2, page, height / 2, { onPress });
+      });
+    }).ports({ output: "dark", at: 0.25 }).ports({ output: "lessMotion", at: 0.75 }));
   },
 });

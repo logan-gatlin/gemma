@@ -1,8 +1,8 @@
 import { follow } from "./facts.ts";
-import type { Order, Said, State } from "./worker.ts";
+import type { Order, Plan, Said, State } from "./worker.ts";
 
 interface Screen extends HTMLCanvasElement { host?: GemmaScene }
-const engine = new URL("$engine", import.meta.url), scenes = new Map<number, GemmaScene>(), idle = 5000;
+const engines = new Map<string, Engine>(), idle = 5000;
 const look = new CSSStyleSheet();
 look.replaceSync(`:host { display: block; position: relative; object-fit: cover; }
 canvas, img, ::slotted(img) { display: block; width: 100%; height: 100%; }
@@ -11,32 +11,41 @@ canvas { position: absolute; inset: 0; }
 canvas:not(.live), canvas.live ~ slot { visibility: hidden; }`);
 const none = "This browser can't draw in the background, so this scene is a still picture.";
 const valued = (name: string) => `page:${name}`;
-let worker: Worker | undefined, ready = false, count = 0, ending: ReturnType<typeof setTimeout> | undefined;
+let count = 0;
 
-function broken(why: string) {
-  worker?.terminate();
-  worker = undefined;
-  for (const scene of [...scenes.values()]) scene.hear([0, "fault", `The engine could not be started, so this scene is a still picture. ${why}`.trim()]);
-}
-function begun() {
-  ready = false;
-  try {
-    const own = new Worker(engine, { type: "module" }), fails = (why = "") => { if (worker === own && !ready) broken(why); };
-    own.onmessage = ({ data }: MessageEvent<Said>) => {
-      ready = true;
-      scenes.get(data[0])?.hear(data);
+class Engine {
+  readonly url: string;
+  readonly worker: Worker;
+  readonly scenes = new Map<number, GemmaScene>();
+  ending?: ReturnType<typeof setTimeout>;
+
+  constructor(url: string) {
+    this.url = url;
+    const worker = this.worker = new Worker(url, { type: "module" });
+    const fails = (why = "") => {
+      this.stop();
+      for (const scene of this.scenes.values()) scene.hear([0, "fault", `The engine could not be started, so this scene is a still picture. ${why}`.trim()]);
     };
-    own.onerror = ({ message }) => fails(message);
-    own.onmessageerror = () => fails();
-    return own;
-  } catch (error) {
-    setTimeout(() => broken(String(error)));
+    worker.onmessage = ({ data }: MessageEvent<Said>) => {
+      worker.onerror = worker.onmessageerror = null;
+      this.scenes.get(data[0])?.hear(data);
+    };
+    worker.onerror = ({ message }) => fails(message);
+    worker.onmessageerror = () => fails();
+    engines.set(url, this);
   }
-}
-function tell(message: Order, moved: Transferable[] = []) {
-  clearTimeout(ending);
-  if (message[0] === "open") worker ??= begun();
-  worker?.postMessage(message, moved);
+
+  tell(message: Order, moved: Transferable[] = []) {
+    clearTimeout(this.ending);
+    this.worker.postMessage(message, moved);
+    if (message[0] === "close" && this.scenes.delete(message[1]) && !this.scenes.size && engines.get(this.url) === this)
+      this.ending = setTimeout(() => this.stop(), idle);
+  }
+
+  stop() {
+    if (engines.get(this.url) === this) engines.delete(this.url);
+    this.worker.terminate();
+  }
 }
 
 const [FAR, NEAR, SEEN] = [0, 1, 2];
@@ -58,6 +67,7 @@ class GemmaScene extends HTMLElement {
   #watches: readonly string[] = [];
   #told: Record<string, readonly unknown[]> = {};
   #id?: number;
+  #engine?: Engine;
   #size?: readonly number[];
   readonly #within = new Set<number>();
   readonly #given = new Map<string, readonly unknown[]>();
@@ -107,33 +117,38 @@ class GemmaScene extends HTMLElement {
 
   #end() {
     if (!this.#id) return;
-    tell(["close", this.#id]);
+    this.#engine?.tell(["close", this.#id]);
     watching.delete(this);
-    scenes.delete(this.#id);
-    this.#id = undefined;
+    this.#engine = this.#id = undefined;
     for (const answer of this.#asked.splice(0)) answer(this.#why);
-    if (!scenes.size) ending = setTimeout(() => {
-      worker?.terminate();
-      worker = undefined;
-    }, idle);
   }
 
-  #begin() {
+  async #begin() {
     if (this.#id || !this.#canvas || !this.#within.size || !this.#size || this.failed) return;
-    const canvas = this.#canvas.transferControlToOffscreen();
-    this.#watches = Object.keys(facts);
-    this.#told = {};
     const id = this.#id = ++count;
-    scenes.set(id, this);
-    tell(["open", id, new URL(this.#src, document.baseURI).href, canvas, { ...this.#news(), ...Object.fromEntries(this.#given) }], [canvas]);
-    this.#look(id);
+    try {
+      const url = new URL(this.#src, document.baseURI).href, answer = await fetch(url);
+      if (!answer.ok) throw new Error(`${url} could not be loaded: ${answer.status}`);
+      const plan: Plan = await answer.json(), base = answer.url || url;
+      if (this.#id !== id) return;
+      const file = new URL(plan.engine, base).href, engine = this.#engine = engines.get(file) ?? new Engine(file);
+      engine.scenes.set(id, this);
+      const canvas = this.#canvas.transferControlToOffscreen();
+      this.#watches = Object.keys(facts);
+      this.#told = {};
+      engine.tell(["open", id, base, plan, canvas, { ...this.#news(), ...Object.fromEntries(this.#given) }], [canvas]);
+      this.#look(id);
+      this.#asked.forEach(() => engine.tell(["state", id]));
+    } catch (error) {
+      if (this.#id === id) this.hear([id, "fault", String(error)]);
+    }
   }
 
   #look(id: number) {
     const near = Math.max(FAR, ...this.#within);
     if (near === SEEN) watching.add(this); else watching.delete(this);
     if (near) this.tell();
-    tell(["look", id, near]);
+    this.#engine?.tell(["look", id, near]);
   }
 
   #news(wheel = 0) {
@@ -142,7 +157,7 @@ class GemmaScene extends HTMLElement {
 
   tell(wheel = 0) {
     const news = this.#news(wheel);
-    if (this.#id && Object.keys(news).length) tell(["touch", this.#id, news]);
+    if (this.#id && Object.keys(news).length) this.#engine?.tell(["touch", this.#id, news]);
   }
 
   look(near: number, within: boolean) {
@@ -162,19 +177,19 @@ class GemmaScene extends HTMLElement {
     const control = valued(name), given = [value], said = JSON.stringify(given);
     if (said === JSON.stringify(this.#given.get(control) ?? [null])) return;
     this.#given.set(control, structuredClone(given));
-    if (this.#id) tell(["touch", this.#id, { [control]: given }]);
+    if (this.#id) this.#engine?.tell(["touch", this.#id, { [control]: given }]);
   }
 
   get(name: string) { return this.#taken.get(name) ?? null; }
 
   async state() {
     if (!this.#id) return this.#why;
-    tell(["state", this.#id]);
+    this.#engine?.tell(["state", this.#id]);
     return new Promise<State | null>(done => this.#asked.push(done));
   }
 
   restart() {
-    if (this.#id) tell(["restart", this.#id]);
+    if (this.#id) this.#engine?.tell(["restart", this.#id]);
   }
 
   hear([, name, given]: Said) {

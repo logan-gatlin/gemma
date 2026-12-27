@@ -1,3 +1,4 @@
+import { fileName } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Film } from "../libraries/core/internal.ts";
 import type { Exposed } from "../libraries/graphics/develop.ts";
@@ -98,7 +99,7 @@ export default (api: Reels & { readonly program: string }) => {
   function open(path: unknown): Film | null {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
-    const file = resolve(path.trim()), reader = use(JSON.stringify([spot, file]), spot[0], file);
+    const file = resolve(fileName(path)), reader = use(JSON.stringify([spot, file]), spot[0], file);
     if (patient) until(() => reader.facts || reader.error);
     if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
     if (!reader.face) return null;
@@ -118,5 +119,5 @@ export default (api: Reels & { readonly program: string }) => {
   const late = ({ turn, facts, error, wish, shown }: Read) => !error && (!facts || !!wish && (shown?.turn !== turn || !covers(shown.span, wish.at)));
   const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), refused());
 
-  return { open, news, flush: look, waiting, reset, patient(value: boolean) { patient = value; } };
+  return { open, news, flush: look, waiting, reset, used: () => readers.size > 0, patient(value: boolean) { patient = value; } };
 };

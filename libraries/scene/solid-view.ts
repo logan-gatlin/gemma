@@ -1,7 +1,7 @@
 import { gp, type Drawing, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { canvas, type Pen } from "@gemma/ui";
-import { handle } from "@gemma/graphics/board.ts";
+import { gripLook, handle } from "@gemma/graphics/board.ts";
 import { behind, measures, orbit, shade, spin } from "./orbit.ts";
 import { digits } from "./viewer.ts";
 import type { Cap, Section, Spot, Wall } from "./section.ts";
@@ -268,9 +268,8 @@ export function solidGlass({ view, preview, mesh, scale, note, error }: Glass, p
       if (way) {
         const head = gp.trail([[10, 0], [-6, 7], [-3, 0], [-6, -7]]
           .map(([far, side]): Vector2 => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
-        p.path(head, { fill: "handle", stroke: "#ffb45c", color: "#ffb45c", width: 1.3, onDrag });
+        p.path(head, gripLook(11, { stroke: "#ffb45c", color: "#ffb45c", width: 1.3, onDrag }, [x, y]));
       } else handle(p, [x, y], { dot: "hand", onDrag });
-      p.circle(x, y, 11, { onDrag, cursor: "grab" });
     }
   });
   return board.child(glass.absolute().inset(0)).ports({ input: "path", at: 0.3 }).ports({ output: "mesh" });

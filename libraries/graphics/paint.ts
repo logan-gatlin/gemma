@@ -104,7 +104,7 @@ export default node({
     return path && { drawing: painted(dense(path), given, { ...given, fill: Object.values(fill) }, Object.keys(fill)) };
   },
   display(given, last) {
-    const { fill, square } = given, preview = !typeOf("path"), path = preview ? example : dense(given.path);
+    const { fill, square } = given, preview = !typeOf("path") && given.path === null, path = preview ? example : dense(given.path);
     const names = Object.keys(fill), values = Object.values(fill), open = !!path && !closed(path);
     const size = fitBoard(sheet, path && boxOf(path), square), at = view(size);
     const result = preview ? painted(example, given, { ...given, fill: values, dashOffset: given.dashOffset ?? undefined }, names) : dense(last.drawing ?? null);

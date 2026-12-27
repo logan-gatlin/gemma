@@ -96,13 +96,18 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor::view) fn export_choices(&self, cards: &[String], at: Pos) -> Vec<Choice> {
+    pub(in crate::editor::view) fn export_choices(
+        &self,
+        cards: &[String],
+        at: Pos,
+        hit: Option<&str>,
+    ) -> Vec<Choice> {
         let [card] = cards else {
             return vec![];
         };
         let drawing = || self.drawing_given(card);
         let given = self
-            .picture_given(card, at)
+            .picture_given(card, at, hit)
             .or_else(|| Some((self.sheet_of(&drawing()?)?, None)));
         let order = |errand, text: &str| {
             if let Some((from, name)) = given.clone() {
@@ -171,7 +176,7 @@ impl Editor {
             all => door.able(all > 0),
         });
         let export = Choice::new(Item::Turn(Page::Export), "Export");
-        let export = export.able(!self.export_choices(cards, at).is_empty());
+        let export = export.able(!self.export_choices(cards, at, None).is_empty());
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {

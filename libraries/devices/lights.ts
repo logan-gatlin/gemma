@@ -1,8 +1,8 @@
-import { array, input, instruments, node, number, ui, union } from "@gemma/core";
+import { array, input, node, number, union } from "@gemma/core";
 import { clamp, plural } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 import { host, send, sendTo } from "./network.ts";
 
-const { amber, low } = instruments;
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
 const port = 6454, room = 512, pace = 25, again = 800;
 
@@ -43,30 +43,23 @@ export default node({
     const frames = packets(levels.flat().map(level => level ?? 0), Math.floor(universe), sequence);
     return { error: send(host, port, frames), then: now, sequence, pending: false };
   },
-  display({ ports }) {
-    const levels = ports.levels.value?.flat() ?? [];
-    const board = instruments.face(width, height, p => {
-      p.well(0, 0, width, height);
-      if (!levels.length) return p.note("—");
-      const across = width - left - edge, wide = across / Math.max(levels.length, 12), tall = height - edge - foot;
-      const columns = Math.min(levels.length, across), each = levels.length / columns;
+  display({ levels, sendTo: host }) {
+    const values = levels?.flat() ?? [], count = values.length;
+    const board = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!count) return void p.show(null, 0, 0, width, height);
+      const across = width - left - edge, columns = Math.min(count, across), tall = height - edge - foot;
+      const step = across / Math.max(columns, 12), wide = step > 4 ? step - 2 : step;
       for (let i = 0; i < columns; i++) {
-        const level = clamp(Math.max(...levels.slice(Math.floor(i * each), Math.max(Math.floor(i * each) + 1, Math.floor((i + 1) * each)))));
-        const step = Math.max(wide, 1), gap = step > 4 ? 2 : 0, x = left + i * step, size = tall * level;
-        if (step > 4) p.draw.rect(x, edge, step - gap, tall, { radius: 1.5, fill: "#2b3d4170" });
-        if (size) p.draw.rect(x, edge + tall - size, step - gap, size, { radius: Math.min(1.5, size / 2), fill: amber });
+        let level = 0;
+        for (let j = Math.floor(i * count / columns); j < Math.floor((i + 1) * count / columns); j++) level = Math.max(level, values[j] ?? 0);
+        const x = left + i * step, size = tall * clamp(level);
+        if (step > 4) p.rect(x, edge, wide, tall, { radius: 1.5, fill: "faint", opacity: 0.2 });
+        if (size) p.rect(x, edge + tall - size, wide, size, { radius: Math.min(1.5, size / 2), fill: "hand" });
       }
-      for (const level of [0, 1]) {
-        const y = edge + tall * (1 - level);
-        p.line(left - 6, y, left - 2, y, low, 1);
-        p.text(String(level), left - 9, y + 4, low, 11, "end");
-      }
-      p.text(plural(levels.length, "channel"), left, height - 6, low, 11, "start");
+      for (const level of [0, 1]) p.show(level, 4, edge + tall * (1 - level) - 8, 16, 16, { color: "quiet", size: 11 });
+      p.show(plural(count, "channel"), left, height - foot, across, foot, { color: "quiet", size: 12, align: "start" });
     });
-    return [
-      ui.ports(ui.fixed(width, height, board), { input: "levels" }),
-      sendTo(ports.sendTo.value),
-      ui.number("universe"),
-    ];
+    return plate(board.ports({ input: "levels" }), sendTo(host), field("universe"));
   },
 });

@@ -90,7 +90,7 @@ export default node({
     };
   },
   execute(given, { tape }: { readonly tape?: State }) {
-    const { recordPressed, trim, value = null, record, time, progress } = given, file = given.file?.trim() ?? "", saver = openSaver();
+    const { recordPressed, trim, value = null, record, time, progress } = given, file = given.file ?? "", saver = openSaver();
     const key = saver.turned("key", recordPressed), cable = saver.turned("record", record === true), state = { ...tape ?? fresh };
     const awake = !!file || !!state.reel || !!state.held || key || cable, now = awake ? performance.now() / 1000 : 0, hz = state.hz = awake ? Math.max(state.hz, Math.round(1 / delta())) : state.hz;
     const ticks = awake ? Math.round(delta() * hz) : 1;

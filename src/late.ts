@@ -11,11 +11,16 @@ export default (api: Surroundings) => {
   const pairOf = ({ both, whole, at, outer }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
 
   const making = new Set<object>();
-  let preparing = false;
+  let preparing = false, previewing = false;
   watch.interrupted = () => {
     making.clear();
-    preparing = false;
+    preparing = previewing = false;
   };
+  function forFace<T>(work: () => T) {
+    const before = previewing;
+    previewing = true;
+    try { return work(); } finally { previewing = before; }
+  }
   function prepare<T>(work: () => T) {
     const before = preparing;
     preparing = true;
@@ -30,6 +35,7 @@ export default (api: Surroundings) => {
   }
 
   function notice(error: InstanceType<typeof Retold>) {
+    if (previewing) return;
     if (watch.blame) watch.blame(error, preparing);
     else if (watch.run) {
       if (!preparing) watch.run.readFault ??= { by: error.by, message: error.message };
@@ -76,7 +82,7 @@ export default (api: Surroundings) => {
         if (own) watch.finished++;
         return result;
       } catch (error) {
-        if (frame && !this.remote && !troubleOf(error).passing) {
+        if (frame && !previewing && !this.remote && !troubleOf(error).passing) {
           this.failed = error instanceof Retold && error.by ? error : new Retold(trace(error), frame.id, this);
           this.#shut();
           return this.#fault();
@@ -171,5 +177,5 @@ export default (api: Surroundings) => {
   const isLate = <T extends object>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
   const isUnmade = (data: unknown): data is Unmade => data instanceof Unmade;
 
-  return { prepare, Undrawn, Unmade, isLate, isUnmade, pairOf };
+  return { prepare, forFace, Undrawn, Unmade, isLate, isUnmade, pairOf };
 };

@@ -79,26 +79,50 @@ fn meet(gilrs: &Gilrs, names: &mut Names) {
     }
 }
 
+fn start() -> Option<Gilrs> {
+    GilrsBuilder::new().with_force_feedback(false).build().ok()
+}
+
+fn connected(gilrs: &Gilrs, names: &Names) -> Vec<String> {
+    gilrs
+        .gamepads()
+        .filter_map(|(id, _)| names.get(&id).cloned())
+        .collect()
+}
+
+pub fn names() -> Vec<String> {
+    let Some(gilrs) = start() else { return vec![] };
+    let mut names = Names::new();
+    meet(&gilrs, &mut names);
+    connected(&gilrs, &names)
+}
+
 pub fn serve(shared: Arc<Shared>) {
     let mut open = None;
-    let start = || GilrsBuilder::new().with_force_feedback(false).build().ok();
     let mut names = Names::new();
     let set = |name: &str, pad| shared.state().set(&format!("pad:{name}"), pad);
     for need in shared.requests(Kind::Gamepad, Duration::ZERO) {
         need.scout(&mut open, start);
         if need.nothing() {
+            shared.state().pads = None;
             for name in std::mem::take(&mut names).values() {
                 shared.release(Some((Kind::Gamepad, name)));
                 set(name, None);
             }
         } else if let Some(gilrs) = &mut open {
-            meet(gilrs, &mut names);
+            if names.is_empty() {
+                meet(gilrs, &mut names);
+                shared.state().pads = Some(connected(gilrs, &names));
+            }
             let mut wait = Some(LOOK);
             while let Some(Event { id, event, .. }) = match wait.take() {
                 Some(wait) => gilrs.next_event_blocking(Some(wait)),
                 None => gilrs.next_event(),
             } {
-                meet(gilrs, &mut names);
+                if matches!(event, EventType::Connected | EventType::Disconnected) {
+                    meet(gilrs, &mut names);
+                    shared.state().pads = Some(connected(gilrs, &names));
+                }
                 let Some(name) = names.get(&id) else { continue };
                 if event == EventType::Disconnected {
                     shared.release(Some((Kind::Gamepad, name)));

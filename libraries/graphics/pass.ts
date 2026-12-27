@@ -42,7 +42,7 @@ interface Engine {
   about(mesh: Mesh): Built;
   about<T>(points: Points<T>): Listed<T>;
   about(value: unknown): object | undefined;
-  lateMesh(attributes: Table<Kind>, columns: () => Table<Raw | Column>, vertices: number, options?: { readonly faces?: Mesh["faces"]; readonly box?: Mesh["box"]; readonly closed?: boolean; outlives?(): readonly object[] }): Mesh;
+  lateMesh(attributes: Table<Kind>, columns: () => Table<Raw | Column>, vertices: number, options?: { readonly faces?: Mesh["faces"]; readonly box?: Mesh["box"]; readonly closed?: boolean; outlives?(): readonly object[]; preview?(mesh: Mesh): Picture | null }): Mesh;
   fromCard(texture: Size & { readonly format: Stored; readonly layers?: number }, picture: Sheet): Picture;
   lateTexture(size: Size, from: { readonly desk: typeof desk; readonly sources: readonly Picture[]; make(): Picture | Inner }): Picture;
   take<T>(kind: Kind<T>, value: unknown, path: string): T;

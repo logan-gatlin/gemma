@@ -14,7 +14,7 @@ export default (api: Shared & Values & Kinds) => {
     checkedValue, closures, snapshot, sameValue, extent, shape, trace, record, exactKeys, widthOf, roomOf, bulk,
   } = api, { freezeTree, isFar, own, owned: stored } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
 
-  const { prepare, Undrawn, Unmade, isLate, isUnmade, pairOf } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
+  const { prepare, forFace, Undrawn, Unmade, isLate, isUnmade, pairOf } = make.late({ clocks, enter, fail, graph, leave, probe, Retold, trace, troubleOf, watch, grow: bytes => pictures.grow(bytes), hold: value => pictures.hold(value), isPlain: value => pictures.isPlain(value) });
   const contents = <T extends Pixels | Columns>(data: Late<T> | T | undefined): T => isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
 
   function filmed(given: Picture) {
@@ -220,7 +220,8 @@ export default (api: Shared & Values & Kinds) => {
     return finite(owned(column as ArrayLike<number>, Float32Array), path);
   }
 
-  function lateMesh(attributes: Table<Kind>, columns: () => Table<unknown>, vertices: number, { outlives, faces = [], box, closed }: Shaped & { outlives?(): readonly object[] } = {}) {
+  const models = new WeakMap<object, Picture>();
+  function lateMesh(attributes: Table<Kind>, columns: () => Table<unknown>, vertices: number, { outlives, preview, faces = [], box, closed }: Shaped & { outlives?(): readonly object[]; preview?(mesh: Mesh): Picture | null } = {}) {
     extent(vertices, "vertices", 0, Number.MAX_SAFE_INTEGER);
     const kinds = shape(mesh(attributes), "mesh").mesh ?? {}, size = Object.values(kinds).reduce((sum, attr) => sum + roomOf(attr), 0) * Float32Array.BYTES_PER_ELEMENT;
     const build = () => {
@@ -232,7 +233,12 @@ export default (api: Shared & Values & Kinds) => {
         return [key, values];
       }));
     };
-    return resource({ mesh: kinds, vertices, faces, ...box && { box }, ...closed !== undefined && { closed } }, new Undrawn(build, vertices * size, null, null, outlives));
+    const made = resource({ mesh: kinds, vertices, faces, ...box && { box }, ...closed !== undefined && { closed } }, new Undrawn(build, vertices * size, null, null, outlives));
+    if (preview) {
+      const texture = { format: "rgba8" as const, width: 1, height: 1 };
+      models.set(made, resource({ texture }, new Unmade(() => preview(made) ?? resource({ texture }, new Uint8Array(4)))));
+    }
+    return made;
   }
 
   function columnOf(handle: Picture | Mesh | Columnar, attribute = ""): Pixels | Strip {
@@ -458,7 +464,7 @@ export default (api: Shared & Values & Kinds) => {
 
   function mold(handle: Picture | Mesh | Far) {
     if (isFar(handle)) try { handle.read(); } catch {}
-    else if (!pictures.isPicture(handle)) try { columnsOf(contents(buffers.get(handle))); } catch {}
+    else if (!pictures.isPicture(handle) && !models.has(handle)) try { forFace(() => columnsOf(contents(buffers.get(handle)))); } catch {}
   }
 
   function brief(value: unknown): unknown {
@@ -498,10 +504,10 @@ export default (api: Shared & Values & Kinds) => {
     set last(value) { if (watch.node?.draft) (watch.node.draft.effects ??= {}).drawn = value; },
   };
 
-  const pictures: Pictures = make.pictures({ lists, buffers, about, sheet, watch, wall: clocks.wall, isSound, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
+  const pictures: Pictures = make.pictures({ forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isSound, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
-    Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
-    written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold,
+    forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,
+    written, spelled, spell, posted, unposted, settleAll, settle, pack, opening, unpack, sizeOf, pictures, mold, models,
   };
 };

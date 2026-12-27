@@ -1,7 +1,7 @@
 import { readFileSync, statSync } from "node:fs";
 import { resolve } from "node:path";
 import type { Numbers, Vector2 } from "@gemma/core";
-import { fileFault } from "@gemma/core/internal.ts";
+import { fileFault, fileName } from "@gemma/core/internal.ts";
 
 const idle = 10_000, columns = 190, lanes = 4;
 type Lanes = readonly Vector2[];
@@ -96,7 +96,7 @@ function read(file: string, path: string): Take {
 }
 
 export function open(path: string) {
-  const file = resolve(path), now = performance.now();
+  const file = resolve(fileName(path)), now = performance.now();
   let about;
   try {
     about = statSync(file);

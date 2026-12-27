@@ -1,18 +1,19 @@
-import { array, color, gp, input, instruments, node, number, output, points, struct, transforms, ui, union, vector, type Gappy, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Numbers, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { canvas, column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
 import { clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, spaces, vectors } from "@gemma/core/internal.ts";
+import { rgba } from "@gemma/graphics/stops.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
-import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.ts";
+import { around, blank, hairline, handle, picture, plot } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/drawing.ts";
-import { solidScreen } from "./copies-screen.ts";
+import { preview } from "./copies-screen.ts";
 import { copied, reachOf } from "./copies.ts";
 import { markerFor } from "./marker.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
-import { glass } from "./rows.ts";
 
 type Piece = ValueOf<typeof piece>;
 type Item = Drawing | Piece;
@@ -86,7 +87,7 @@ const outlineOf = memo(silhouette);
 const boxesOf = memo((from: readonly Piece[]) => from.map(({ position: [x, y], drawing }) => ({ x, y, box: boxOf(drawing) })));
 
 const rim = 34;
-function stage(from: readonly Piece[], by: Change, still = (back: number) => back) {
+function stage(from: readonly Piece[], by: Change) {
   const boxes = boxesOf(from), turn = transforms.from(by), rest = boxAround(boxes.flatMap(({ x, y, box: [l, b, r, t] }): Vector2[] => [[x + l, y + b], [x + r, y + t]]));
   const at = around(from.length ? [rest[0][0], rest[1][0], rest[0][1], rest[1][1]] : null, sheet, rim);
   const far = boxes.flatMap(({ x, y, box: [l, b, r, t] }) => ([[l, b], [r, b], [r, t], [l, t]] as const).map(corner => {
@@ -94,31 +95,27 @@ function stage(from: readonly Piece[], by: Change, still = (back: number) => bac
     return max(...[x + u, y + v].map((n, axis) => Math.abs(n - at.center[axis]) * at.scale / ([width, height][axis] / 2 - 10)));
   }));
   const back = min(64, 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1))));
-  return { boxes, at: gp.view(sheet, at.scale / still(back), at.center) };
+  return { boxes, at: gp.view(sheet, at.scale / travel("back", steady(back, old => old >= back)), at.center) };
 }
 
-const swatches = (colors: Tints, wide: number, tall: number) => glass(draw => {
-  const count = min(colors.length, 120), step = (wide - 16) / count;
-  for (let i = 0; i < count; i++) {
-    const fill = instruments.colorHex(colors[floor(i * colors.length / count)]);
-    if (fill) draw.rect(8 + i * step, 6, step + (i < count - 1 ? 0.3 : 0), tall - 12, { fill });
-  }
-});
-const bars = (amounts: Numbers, wide: number, tall: number) => glass(draw => {
-  const top = max(1, rangeOf(amounts)[1]), count = min(amounts.length, 120), step = (wide - 16) / count;
-  let d = "";
-  for (let i = 0; i < count; i++) {
-    const high = max(1, (tall - 10) * max(0, amounts[floor(i * amounts.length / count)]) / top), x = 8 + i * step;
-    d += `M${x.toFixed(2)} ${tall - 5}V${(tall - 5 - high).toFixed(2)}H${(x + step - min(1.4, step * 0.3)).toFixed(2)}V${tall - 5}Z`;
-  }
-  if (d) draw.path(d, { fill: instruments.mint });
-});
+function strip(values: readonly (Color | number | null)[]) {
+  return canvas(wide, 30, p => {
+    p.rect(0, 0, wide, 30, "glass");
+    const top = values.reduce<number>((top, n) => typeof n === "number" ? max(top, n) : top, 1);
+    const count = min(values.length, 120), step = (wide - 16) / count;
+    for (let i = 0; i < count; i++) {
+      const value = values[floor(i * values.length / count)], x = 8 + i * step;
+      if (typeof value === "number") {
+        const h = max(1, 20 * max(0, value) / top);
+        p.rect(x, 25 - h, step - min(1.4, step * 0.3), h, "cable");
+      } else if (value) p.rect(x, 6, step + (i < count - 1 ? 0.3 : 0), 18, rgba(value));
+    }
+  });
+}
 
-function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, { veiled, locked, keep }: Pick<Face, "keep"> & { readonly veiled: boolean; readonly locked: boolean }) {
-  const still = (back: number) => instruments.travel("back", keep(back, old => old >= back));
-  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] }), still), last = from?.[from.length - 1], note = !last && "—";
-  const rod = last && by ? [last.position, vectors.plus(last.position, by.position)].map(([x, y]) => at.at([x, y])) : [];
-  const base = (p: Tools, size: Size) => {
+function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault?: string }, strength: Strength | null, veiled: boolean) {
+  const { boxes, at } = stage(from ?? [], by ?? placeOf({ position: [0, 0] })), last = from?.[from.length - 1];
+  const base = (p: { draw: Draw }, size: Size) => {
     blank(p, size);
     if (from) hairline(p, outlineOf(from), at, sheet);
     if (!from || strength === null || typeof strength === "number") return;
@@ -130,14 +127,25 @@ function flat({ from, by, drawing, fault }: Partial<Arranged> & { readonly fault
     }).join("");
     if (boxes.length) p.draw.path(track(() => 1), { fill: "#6cc9a750" }), p.draw.path(track(i => clamp(strength[i] ?? 0)), { fill: "#3fae88" });
   };
-  return board({ ...sheet, note, fault, sheet: base, picture: drawing && picture([drawing], sheet, at) }, p => {
-    if (veiled) p.veil({ ground: instruments.paper });
-    if (!last || !by) return;
-    for (const [i, dx, dy] of [[0, 15, 0], [1, 0, -15]]) p.line(width - 26, height - 14, width - 26 + dx, height - 14 + dy, instruments.axisInk[i], 2);
-    hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
-    p.rod(...rod[0], ...rod[1], 3);
-    pin(p, rod[1], { locked });
-  }, note ? [] : [instruments.grip(rod[1], !locked && "move")]);
+  return plot({ ...sheet, sheet: base, picture: drawing && picture([drawing], sheet, at), lines: p => {
+    if (last && by) hairline(p, silhouette([posed(last, turned({ ...by, opacity: 1 }))]), at, sheet, { stroke: "#1a2023a0", fill: "#1a202318" });
+  } }, p => {
+    if (!last || !by) return void p.show(fault ?? null, 10, 0, width - 20, height, { color: "fault" });
+    if (veiled) p.rect(0, 0, width, height, "#f4efdc99");
+    p.path([[width - 26, height - 14], [width - 11, height - 14]], { stroke: "x", width: 2 });
+    p.path([[width - 26, height - 14], [width - 26, height - 29]], { stroke: "y", width: 2 });
+    const [a, b] = [last.position, vectors.plus(last.position, by.position)].map(([x, y]) => at.at([x, y]));
+    const onDrag: Sets = { move: ({ dx, dy }) => {
+      if (!dx && !dy) return;
+      const move = [dx, -dy].map((delta, i) => {
+        const half = ([width, height][i] / 2 - 8) / at.scale, center = at.center[i] - last.position[i];
+        return drag(by.position[i], delta, 1 / at.scale, { min: center - half, max: center + half });
+      });
+      return [...move, by.position[2]];
+    } };
+    p.path([a, b], { stroke: "steel", width: 3 });
+    handle(p, b, { onDrag, dot: typeOf("move") ? "cable" : "bright" });
+  });
 }
 
 function solid(places: Settled, { items, strength, ...change }: Setting & { readonly items: Places }, view: Vector2) {
@@ -193,41 +201,28 @@ export default node({
       },
     };
   },
-  actions: {
-    look: lookAround,
-    move({ start, connected, dx, dy, settled }) {
-      const given = connected.includes("items") ? start.items : specimen();
-      if (!given || !dx && !dy || !ready(start, connected)) return {};
-      const from = stacked([piecesOf(given as Items)]), { at } = stage(from, changeOf(start)), own = from[from.length - 1]?.position ?? [0, 0], unit = 1 / at.scale;
-      const old = start.move, [x, y] = [dx, -dy].map((way, axis) => {
-        const half = ([width, height][axis] / 2 - 8) * unit, low = at.center[axis] - half - own[axis];
-        return way ? settled(max(low, min(low + 2 * half, old[axis] + way * unit)), unit) : old[axis];
-      });
-      const move: Vector3 = [x, y, old[2] ?? 0];
-      return { move };
-    },
-  },
-  display(context, { picture }) {
-    const { ports, error } = context, veiled = !ports.items.connected, given = veiled ? specimen() : ports.items.value;
-    const values = instruments.samples(context, settings), { strength } = values;
-    const drawn = veiled || isDrawn(ports.items.shape), list = drawn && given && !("layers" in given) ? drawingsOf(given as Items) : null;
-    const made = !given || !drawn || !ready(values, settings.filter(key => ports[key].connected)) ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
-    const told = veiled || !given ? null : "layers" in given ? "Drawing"
-      : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(given as Places).length, "place");
-    const axes = ["X", "Y", "Z"], used = !veiled && drawn ? 2 : 3;
-    return [ui.row([
-      ui.column([
-        ui.ports(ui.readout(told, { width: wide }), { input: "items" }),
-        strength === null || typeof strength === "number" ? ui.number("strength")
-          : ui.ports(ui.fixed(wide, 28, bars(strength.map(share => share ?? 0), wide, 28)), { input: "strength" }),
-        ui.vector("move", axes, { step: 1, used }),
-        ui.vector("rotation", axes, { step: 1, from: typeof values.rotation === "number" ? [0, 0, values.rotation] : [] }),
-        ui.vector("scale", axes, { used }),
-        ui.ports(several(values.color) ? ui.fixed(wide, 28, swatches(values.color, wide, 28)) : instruments.colorField(context, "color", { width: wide }), { input: "color" }),
-        ui.number("opacity"),
-      ]),
-      instruments.mount(drawn ? flat(made, strength, { veiled, locked: ports.move.connected, keep: context.keep }) : solidScreen(picture, { error }),
-        {}, ports.items.shape?.fields?.layers ? { drawing: height / 2 } : drawn ? { drawing: (height - instruments.jack) / 2, items: (height + instruments.jack) / 2 } : { items: height / 2 }),
-    ], { gap: "section", align: "start" })];
+  display(given, { picture, error }) {
+    const { items, strength, color } = given, kind = typeOf("items"), drawn = !kind || isDrawn(kind), single = kind?.fields?.layers;
+    const input = kind ? items : specimen(), list = drawn && input && !("layers" in input) ? drawingsOf(input as Items) : null;
+    const told = !kind || !input ? null : "layers" in input ? "Drawing"
+      : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(input as Places).length, "place");
+    let made: Partial<Arranged> & { fault?: string } = {};
+    if (drawn && input && ready(given, settings.filter(key => typeOf(key)))) {
+      try { made = arrange({ ...given, items: input }, true); } catch (e) { made = { fault: String(e) }; }
+    }
+    const view = drawn ? flat(made, strength, !kind) : preview(picture, false, error);
+    if (drawn) view.ports({ output: "drawing", at: single ? 0.5 : 0.4 });
+    if (!single) view.ports({ output: "items", at: drawn ? 0.6 : 0.5 });
+    const vector = (name: "move" | "scale", step: number) => kind && drawn && Array.isArray(given[name]) && given[name].length > 2
+      ? row(...["X", "Y"].map((label, i) => field(name + "." + i, { label, step }).width((wide - 7) / 2))).height(40).ports({ input: name })
+      : field(name, { step, label: "" });
+    return plate(row(
+      column(
+        readout(told, { color: "cable" }).width(wide).ports({ input: "items" }),
+        strength === null || typeof strength === "number" ? field("strength", { label: "" }) : strip(strength).ports({ input: "strength" }),
+        vector("move", 1), field("rotation", { step: 1, label: "" }), vector("scale", 0.01),
+        several(color) ? strip(color).ports({ input: "color" }) : field("color", { label: "" }), field("opacity", { label: "" }),
+      ), view,
+    ));
   },
 });

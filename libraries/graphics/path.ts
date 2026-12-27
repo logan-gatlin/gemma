@@ -188,12 +188,10 @@ export default node({
       for (const [place, i] of pins.toSorted(([, a], [, b]) => Number(a === selected) - Number(b === selected))) {
         const held = all || i === selected;
         if (held) p.circle(...place, 9.4, { fill: "brass", lift: 1 });
-        handle(p, place, { r: held ? 6.2 : 5.5, onDrag: wired ? { points: onDrag.points } : onDrag });
-        p.circle(...place, 11, { onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
+        handle(p, place, { r: held ? 6.2 : 5.5, driven: wired, onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
       }
       for (const hand of hands) if (inside(hand)) {
-        handle(p, hand, { r: 5, dot: "#00000000", onDrag });
-        p.circle(...hand, 10, { onDrag, cursor: "grab" });
+        handle(p, hand, { r: 5, hitRadius: 10, dot: "#00000000", onDrag });
       }
     });
     const bend = own.bends[max(0, selected)] ?? config.bend, mixed = all && own.bends.some(other => other !== bend);

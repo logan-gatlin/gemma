@@ -515,6 +515,42 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
 }
 
 #[test]
+fn rehearsal_notes_the_direction_of_picture_addresses_without_opening_any_output() {
+    let place = Place::new();
+    let source = "settings: { show: setting(boolean(), false) }, outputs: { text: string() },
+        execute({ show }) {
+            read('window:Notes');
+            read('camera:Desk');
+            if (show) {
+                const image = { width: 1, height: 1, data: () => Uint8Array.of(1, 2, 3, 255) };
+                write('SCREEN:Left', image);
+                write('camera:Out', image);
+                write('midi:Desk', new Uint8Array([1]));
+                write('out.txt', 'forbidden');
+            }
+            return { text: 'screen:Right' };
+        }";
+    let graph = |show| json!({"a":{"kind":"desk","settings":{"show":show}}});
+    let mut live = place.live(&[("desk", source)], graph(false));
+    for show in [false, true] {
+        live.update(graph(show));
+        let progress = live.0.rehearse_to(Duration::ZERO, None).unwrap();
+        assert_eq!(progress.presents, show);
+        let used = live.0.inventory().unwrap();
+        assert_eq!(used.captures, ["window:Notes", "camera:Desk"]);
+        if show {
+            assert_eq!(used.presents, ["screen:Left", "camera:Out"]);
+        } else {
+            assert!(used.presents.is_empty());
+        }
+        assert!(live.0.watched().is_none_or(|w| w.controls.is_empty()));
+        assert!(live.0.webcams().unwrap().is_empty());
+        assert!(live.0.said().is_empty());
+        assert!(!place.path("out.txt").exists());
+    }
+}
+
+#[test]
 fn a_monitor_shows_a_picture_from_the_first_play_on_until_null() {
     let place = Place::new();
     let source = "settings: { on: setting(boolean(), true) }, outputs: { told: any() }, execute({ on }) {

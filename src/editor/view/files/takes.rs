@@ -7,7 +7,7 @@ use crate::editor::{
     projects,
     shoot::{Film, Inserted, Photo, Shot},
 };
-use gemma::{Endpoint, Shape};
+use gemma::Endpoint;
 use std::sync::{Arc, LazyLock};
 
 const USUAL: f64 = 10.;
@@ -20,20 +20,24 @@ impl Editor {
         &self,
         card: &str,
         at: Pos,
+        hit: Option<&str>,
     ) -> Option<(Endpoint, Option<String>)> {
         let layout = self.layouts.get(card)?;
         let spec = self.worker.snapshot.interfaces.get(card)?;
         let outputs = spec.outputs.iter().enumerate();
-        let pictures = outputs.filter(|(_, (_, shape))| matches!(shape, Shape::Texture));
-        let pictures: Vec<_> = pictures.map(|(row, (port, _))| (row, port)).collect();
+        let pictures = outputs.filter(|(_, (_, shape))| shape.is_picture());
         let local = self.camera.unproject(at) - *self.positions.get(card)?;
-        let aimed = pictures.iter().find(|(row, _)| {
-            let far = local - layout.ports.offset(false, *row);
-            far.y.abs() < px(0.5 * PORT_STEP)
-        });
-        let (_, port) = aimed.or(pictures.first())?;
-        let several = pictures.len() > 1;
-        let name = several.then(|| spec.label(false, port).to_owned());
+        let pictures: Vec<_> = pictures.map(|(row, (port, _))| (row, port)).collect();
+        let aimed = pictures.iter().find(|(_, port)| hit == Some(port.as_str()));
+        let near = || {
+            let distance = |row| (local - layout.ports.offset(false, row)).magnitude();
+            pictures
+                .iter()
+                .filter(|(row, _)| distance(*row) < f64::from(0.5 * PORT_STEP))
+                .min_by(|a, b| distance(a.0).total_cmp(&distance(b.0)))
+        };
+        let (_, port) = aimed.or_else(near).or(pictures.first())?;
+        let name = (pictures.len() > 1).then(|| spec.label(false, port).to_owned());
         let from = Endpoint {
             node: card.to_owned(),
             port: (*port).clone(),

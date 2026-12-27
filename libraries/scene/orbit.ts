@@ -24,6 +24,7 @@ export function lookAround({ start: { view }, dx, dy, fine = 1, settled }: Pick<
 }
 
 export const light: Vector3 = [-0.4, 0.75, 0.53];
+export const axisGlow = ["#ff7a66", "#5fdc92", "#6fb4ff"] as const;
 export const behind = "#1d3435";
 export function shade(way: Numbers) {
   const lit = dot(way, light) / (hypot(...way) || 1);
@@ -45,13 +46,13 @@ export function spin([around, above]: Vector2): Sets {
   } };
 }
 
-export function measures(p: Pen, width: number, height: number, scale?: number, mesh?: Mesh | null) {
+export function measures(p: Pen, width: number, height: number, scale?: number, mesh?: Mesh | null, color = "#b1c4c4") {
   if (scale) {
     const length = roundUp(20 / scale);
-    p.path(`M12 ${height - 16}v5h${gp.round(length * scale)}v-5`, { stroke: "#b1c4c4", width: 1.4 });
-    p.show(length, 12, height - 34, 72, 17, { color: "#b1c4c4", size: 11, align: "start" });
+    p.path(`M12 ${height - 16}v5h${gp.round(length * scale)}v-5`, { stroke: color, width: 1.4 });
+    p.show(length, 12, height - 34, 72, 17, { color, size: 11, align: "start" });
   }
   if (!mesh) return;
   const { vertices, faces } = about(mesh);
-  p.show(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, 86, height - 24, width - 98, 20, { color: "#b1c4c4", size: 11, align: "end" });
+  p.show(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, 86, height - 24, width - 98, 20, { color, size: 11, align: "end" });
 }

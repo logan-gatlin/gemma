@@ -1,6 +1,6 @@
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
-import { cacheFolder, fileFault, unescapeName } from "../libraries/core/internal.ts";
+import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
 import type { Outlet, Picture } from "../libraries/core/index.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
@@ -29,12 +29,12 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     "udp:": { kind: "news", read: "line", write: "line", most: 65_507 },
     "ws:": { kind: "news", read: "line", write: "line", socket: true },
     "wss:": { kind: "news", read: "line", write: "line", socket: true },
-    "pad:": { kind: "state", read: "line", write: null },
+    "pad:": { kind: "state", read: "pad", write: null },
     "key:": { kind: "state", read: "single", write: null },
     "mouse:": { kind: "state", read: "single", write: null },
-    "camera:": { kind: "sight", read: "camera", write: "camera" },
-    "screen:": { kind: "sight", read: "line", write: "line" },
-    "window:": { kind: "sight", read: "line", write: null },
+    "camera:": { kind: "sight", read: "camera", write: "line" },
+    "screen:": { kind: "sight", read: "screen", write: "screenOutput" },
+    "window:": { kind: "sight", read: "window", write: null },
     "channel:": { kind: "channel", read: "channel", write: "channel" },
     "page:": { kind: "page", read: "line", write: "line" },
     "sound:": { read: "microphone", write: "sound" },
@@ -46,14 +46,16 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
   }
 
   function entered(prefix: string, text: string) {
+    if (!prefix.endsWith(":")) return /^[a-z]+:\/\//i.test(text) ? text : fileAddress(text, prefix === "/");
     const scheme = schemes[prefix], name = text.trim();
     if (!name) return "";
     if (scheme?.kind === "web" || scheme?.socket) return name.startsWith(prefix) ? name : prefix + (name.startsWith("//") ? "" : "//") + name;
     if (scheme?.read === "single") return prefix;
-    return prefix + name.replaceAll("%", "%25").replaceAll("?", "%3F");
+    return prefix + escapeName(name);
   }
 
-  function printed(address: string) {
+  function printed(address: string, file = false) {
+    if (file) return /^[a-z]+:\/\//i.test(address) ? address : unescapeName(address);
     const prefix = address.slice(0, address.indexOf(":") + 1), scheme = schemes[prefix];
     if (!scheme) return address;
     if (scheme.kind === "web" || scheme.socket) return address.slice(prefix.length + 2);
@@ -75,7 +77,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
     const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
     const { kind, write, speed, most, socket } = known ?? {}, alone = known?.read === "single";
-    if (mode === "rehearsal" && kind !== "channel" && !(kind === "page" && api.inputs)) return null;
+    if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
     if (known && !write && writes) throw `This address can only be read: ${address.trim()}`;
     if (kind && (kind === "web" || socket)) {
@@ -97,7 +99,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (kind === "page" && !writes) api.using?.(id);
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
-    const name = /^file:\/\//i.test(path) && !head ? path : head + (kind ? unescapeName(path) : path.replace(/%3F/gi, "?")) + rate, inside = !kind && !writes && !folder && carried?.[digest(name)];
+    const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && !folder && carried?.[digest(name)];
     return { name: inside || name, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
   }
 

@@ -1,6 +1,7 @@
 import { input, node, number, output } from "@gemma/core";
+import { plate } from "@gemma/ui";
 import { filled } from "@gemma/core/internal.ts";
-import { aim, beam, lit, panel } from "./light-dial.ts";
+import { beam, lit, panel } from "./light-dial.ts";
 import { light } from "./shapes.ts";
 
 export default node({
@@ -14,6 +15,5 @@ export default node({
   inputs: ({ shadows }) => ({ ...lit(!!shadows), size: input(number({ min: 0, max: 90, unit: "°" }), 3, "How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges.") }),
   outputs: { light: output(light(), "The light, for Render.") },
   execute: given => filled(given) ? { light: beam(given) } : null,
-  actions: { aim: event => aim(event) },
-  display: context => panel(context),
+  display: given => plate(...panel(given)),
 });

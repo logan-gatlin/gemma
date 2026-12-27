@@ -98,38 +98,18 @@ pub(super) fn tabs() -> MutexGuard<'static, Arc<Occupied>> {
     OPEN.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-pub(super) fn restore(
-    mut bar: projects::Bar,
-    asked: Option<PathBuf>,
-) -> (projects::Bar, Option<String>) {
-    use io::ErrorKind::{IsADirectory, NotFound};
-    let extra = asked.as_ref().filter(|p| !bar.open.contains(p));
-    bar.open.extend(extra.cloned());
-    let mut ids = each(bar.open.clone(), PATIENCE, Identity::of).into_iter();
-    let mut seen = Vec::<(Identity, PathBuf)>::new();
-    let mut trouble = None;
-    let mut front = asked.clone().or(bar.front);
-    bar.open.retain(|path| {
-        let id = match ids.next().flatten() {
-            Some(Ok(id)) if id.stamp.is_some() || Some(path) == asked.as_ref() => id,
-            Some(Ok(_)) => return false,
-            Some(Err(e)) if matches!(e.kind(), NotFound | IsADirectory) => return false,
-            _ => {
-                trouble = Some(SILENT.to_owned());
-                return Some(path) != extra;
-            }
-        };
-        if let Some((_, first)) = seen.iter().find(|(other, _)| id.is(other)) {
-            if front.as_ref() == Some(path) {
-                front = Some(first.clone());
-            }
-            return false;
+pub(super) async fn with_tabs<T: Send + 'static>(
+    executor: &gpui::BackgroundExecutor,
+    work: impl FnOnce(&Occupied) -> T + Clone + Send + 'static,
+) -> Option<T> {
+    loop {
+        let before = tabs().clone();
+        let (snapshot, check) = (before.clone(), work.clone());
+        let result = read(executor, move || check(&snapshot)).await?;
+        if Arc::ptr_eq(&before, &tabs()) {
+            return Some(result);
         }
-        seen.push((id, path.clone()));
-        trouble.is_none() || Some(path) != extra
-    });
-    bar.front = front.filter(|p| bar.open.contains(p));
-    (bar, trouble)
+    }
 }
 
 struct Identity {
@@ -173,6 +153,62 @@ pub(super) fn same_file(a: &Path, b: &Path) -> bool {
 }
 
 impl Occupied {
+    fn paths(
+        &self,
+        except: Option<&Path>,
+        own: Option<usize>,
+    ) -> impl Iterator<Item = (&PathBuf, bool)> + Clone {
+        let writes = self
+            .writing
+            .iter()
+            .filter_map(move |(p, id)| (Some(*id) != own).then_some((p, true)));
+        let known = self.open.iter().chain(&self.moving);
+        let others = known.filter(move |p| Some(p.as_path()) != except);
+        writes.chain(others.map(|p| (p, false)))
+    }
+
+    pub fn restore(&self, mut bar: projects::Bar) -> projects::Bar {
+        let live = self.paths(None, None).map(|(path, _)| path);
+        bar.open.retain(|path| !self.open.contains(path));
+        if bar.open.is_empty() {
+            bar.front = None;
+            return bar;
+        }
+        let paths = live.clone().chain(&bar.open).cloned().collect();
+        let mut ids = each(paths, PATIENCE, Identity::of).into_iter();
+        let mut seen = vec![];
+        let mut certain = true;
+        for path in live {
+            match ids.next().flatten() {
+                Some(Ok(id)) => seen.push((id, path.clone())),
+                _ => certain = false,
+            }
+        }
+        bar.open.retain(|path| {
+            let id = match ids.next().flatten() {
+                Some(Ok(id)) if id.stamp.is_none() => return false,
+                Some(Err(e)) if e.kind() == io::ErrorKind::IsADirectory => return false,
+                Some(Ok(id)) if certain => id,
+                _ => {
+                    if !bar.waiting.contains(path) {
+                        bar.waiting.push(path.clone());
+                    }
+                    return false;
+                }
+            };
+            if let Some((_, first)) = seen.iter().find(|(other, _)| id.is(other)) {
+                if bar.front.as_ref() == Some(path) {
+                    bar.front = Some(first.clone());
+                }
+                return false;
+            }
+            seen.push((id, path.clone()));
+            true
+        });
+        bar.front = bar.front.filter(|p| bar.open.contains(p));
+        bar
+    }
+
     pub fn find(
         &self,
         path: &Path,
@@ -180,16 +216,7 @@ impl Occupied {
         folder: Option<&Path>,
         own: Option<usize>,
     ) -> Result<Option<PathBuf>, String> {
-        let writes = self
-            .writing
-            .iter()
-            .filter_map(|(p, id)| (Some(*id) != own).then_some(p));
-        let known = self
-            .open
-            .iter()
-            .chain(&self.moving)
-            .filter(|p| Some(p.as_path()) != except);
-        let all = writes.map(|p| (p, true)).chain(known.map(|p| (p, false)));
+        let all = self.paths(except, own);
         let paths = std::iter::once(path.to_owned()).chain(all.clone().map(|(p, _)| p.clone()));
         let found = each(paths.collect(), PATIENCE, Identity::of);
         let mut ids = found.into_iter().map(|id| id.and_then(Result::ok));
@@ -559,15 +586,16 @@ mod tests {
         tabs.open.push(a.clone());
         let check = |folder| tabs.find(&link, None, folder, None);
         assert_eq!(check(None), Ok(Some(a.clone())));
-        let (bar, _) = restore(
-            projects::Bar {
-                open: vec![a.clone(), b.clone(), link.clone()],
-                front: Some(link.clone()),
-            },
-            None,
-        );
+        let left = projects::Bar {
+            open: vec![a.clone(), b.clone(), link.clone()],
+            front: Some(link.clone()),
+            ..Default::default()
+        };
+        let bar = Occupied::default().restore(left.clone());
         assert_eq!(bar.open, std::slice::from_ref(&a));
         assert_eq!(bar.front, Some(a.clone()));
+        let merged = tabs.restore(left);
+        assert!(merged.open.is_empty() && merged.waiting.is_empty());
         fs::remove_file(&b).unwrap();
         fs::write(&b, "b").unwrap();
         assert_eq!(check(None), Ok(None));
@@ -596,6 +624,22 @@ mod tests {
         let done = each(own, Duration::from_secs(9), |_| ());
         assert_eq!(done, [None, Some(())]);
         assert!(begun.elapsed() < Duration::from_secs(5));
+        let folder = tempfile::tempdir_in("target").unwrap();
+        let [asked, other] = ["asked", "other"].map(|name| folder.path().join(name));
+        fs::write(&asked, "").unwrap();
+        fs::write(&other, "").unwrap();
+        let mut live = Occupied::default();
+        live.open.push(asked.clone());
+        let silent = PathBuf::from("silent/b");
+        let left = live.restore(projects::Bar {
+            open: vec![silent.clone(), asked.clone(), other.clone()],
+            front: Some(silent.clone()),
+            ..Default::default()
+        });
+        assert_eq!(left.open, std::slice::from_ref(&other));
+        assert_eq!(left.waiting, [silent]);
+        assert_eq!(left.front, None);
+        assert_eq!(live.find(&other, None, None, None), Ok(None));
         drop(hold);
         let done = each(
             (0..9).map(|n| format!("dead/{n}").into()).collect(),

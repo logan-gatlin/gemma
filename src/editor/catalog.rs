@@ -346,6 +346,7 @@ impl Kinds {
                 port.or_insert(gemma::Shape::Any);
             }
             if let Some(to) = nodes.get_mut(&*wire.to.node) {
+                to.vacant.remove(&wire.to.port);
                 let port = to.inputs.entry(wire.to.port.clone());
                 port.or_insert(gemma::Shape::Any);
             }
@@ -1118,6 +1119,28 @@ mod tests {
     use super::*;
     use crate::shown::look;
     use std::fs;
+
+    #[test]
+    fn the_first_layout_has_a_seat_for_an_input_missing_from_the_sample() {
+        let graph: gemma::Graph = serde_json::from_str(
+            r#"{"nodes":{"a":{"kind":"n"},"b":{"kind":"n","inputs":{"extra":"a.out"}}}}"#,
+        )
+        .unwrap();
+        let mut kind = NodeKind::unknown("n");
+        kind.interface
+            .inputs
+            .insert("extra".into(), gemma::Shape::Any);
+        kind.interface.vacant.insert("extra".into());
+        let kinds = Kinds {
+            library: Library::from([("n".into(), kind.into())]),
+            port_cap: Default::default(),
+            project: Default::default(),
+            cards: None,
+        };
+        let specs = kinds.interfaces(&graph);
+        let layout = crate::editor::CardLayout::new(&specs["b"], &[]);
+        assert!(layout.ports.seat(true, 0).is_some());
+    }
 
     #[test]
     fn the_toolkit_and_a_node_can_change_a_name_in_the_same_save() {

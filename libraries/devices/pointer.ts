@@ -1,8 +1,8 @@
-import { boolean, instruments, node, output, ui, vector, read, type Tools, type Vector2, setting } from "@gemma/core";
+import { boolean, node, output, vector, read, type Vector2, setting } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
+import { canvas, plate, readout } from "@gemma/ui";
 
-const { dim, low, mint } = instruments;
-const width = 212, height = 126, foot = 20, edge = 8, field: Vector2 = [width - 2 * edge, height - 2 * edge], screen: Vector2 = [1920, 1080];
+const width = 216, height = 130, edge = 10, w = width - 2 * edge, h = height - 2 * edge, screen: Vector2 = [1920, 1080];
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -21,35 +21,27 @@ export default node({
     const at = read("mouse:");
     return at ? { position: [at.x, at.y], size: [at.width, at.height], pressed: at.buttons.includes("Left") } : { position, size: screen, pressed: false };
   },
-  actions: {
-    move({ x, y }) {
-      const to = (n: number, i: 0 | 1) => Math.round(clamp(n / field[i], -0.5, 0.5) * screen[i]);
-      return { position: [to(x - width / 2, 0), to(height / 2 - y, 1)] };
-    },
-  },
-  display({ config, outputs }) {
-    const [x, y] = outputs.position ?? config.position, pressed = outputs.pressed;
-    const size = outputs.size ?? screen;
-    const at: Vector2 = [width / 2 + clamp(x / size[0], -0.5, 0.5) * field[0], height / 2 - clamp(y / size[1], -0.5, 0.5) * field[1]];
-    const pad = instruments.face(width, height + foot, p => {
-      p.well(0, 0, width, height + foot);
-      p.graticule(edge, edge, width - edge, height - edge, 8, 4);
-      p.line(at[0], edge, at[0], height - edge, dim, 1);
-      p.line(edge, at[1], width - edge, at[1], dim, 1);
-      p.draw.circle(...at, pressed ? 9 : 5, { fill: mint });
-      ["X", "Y"].forEach((name, i) => {
-        p.text(name, edge + 100 * i, height + 13, low, 12, "start");
-        p.text(String(Math.round([x, y][i])), edge + 100 * i + 18, height + 13, mint, 12, "start");
+  display(given, outputs) {
+    const [x, y] = outputs.position ?? given.position, [wide, high] = outputs.size ?? screen;
+    const cx = width / 2 + clamp(x / wide, -0.5, 0.5) * w, cy = height / 2 - clamp(y / high, -0.5, 0.5) * h;
+    const pad = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      for (let i = 0; i <= 8; i++) p.path(`M${edge + w * i / 8} ${edge}v${h}`, { stroke: "faint", opacity: 0.45 });
+      for (let i = 0; i <= 4; i++) p.path(`M${edge} ${edge + h * i / 4}h${w}`, { stroke: "faint", opacity: 0.45 });
+      p.path(`M${cx} ${edge}v${h}M${edge} ${cy}h${w}`, { stroke: "cable", opacity: 0.65 });
+      p.circle(cx, cy, outputs.pressed ? 8 : 6, "cable");
+    }).cursor("crosshair").onDrag({
+      position: ({ x, y }) => [Math.round(clamp((x - width / 2) / w, -0.5, 0.5) * screen[0]), Math.round(clamp((height / 2 - y) / h, -0.5, 0.5) * screen[1])],
+    }, { follows: true });
+    return plate(pad, canvas(width, 34, p => {
+      p.rect(0, 0, width, 34, "glass");
+      [x, y].forEach((value, i) => {
+        const left = i * width / 2;
+        p.show("XY"[i], left + 8, 0, 16, 34, { color: "quiet" });
+        p.show(value, left + 26, 0, width / 2 - 36, 34, { size: 17, align: "end" });
       });
-    });
-    const row = (output: string, paint: (p: Tools) => void) => ui.ports(ui.fixed(width, 26, instruments.face(width, 26, paint)), { output });
-    return [
-      ui.ports(ui.fixed(width, height + foot, pad.cursor("crosshair").onDrag(ui.action("move"), { follows: true })), { output: "position" }),
-      row("size", p => {
-        p.well(0, 0, width, 26);
-        p.text(size.map(Math.round).join(" × "), width / 2, 17.5, low, 12, "middle");
-      }),
-      row("pressed", p => p.lamp(pressed, width - 10, 13, 7)),
-    ];
+    }).ports({ output: "position" }),
+    readout(`${wide} × ${high}`, { align: "center" }).ports({ output: "size" }),
+    canvas(width, 28, p => p.show(outputs.pressed ?? false, width - 28, 0, 28, 28)).ports({ output: "pressed" }));
   },
 });

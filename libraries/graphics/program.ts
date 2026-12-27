@@ -1,4 +1,4 @@
-import { array, boolean, color, gp, input, instruments, number, string, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
+import { array, boolean, color, gp, input, number, string, texture, vector, type Color, type Input, type Kind, type Limits, type Numbers, type Picture, type Table, type Vector2, optional } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
 import { rgba } from "./stops.ts";
 import { field } from "@gemma/ui";
@@ -250,8 +250,6 @@ export function language({ hint, words, ...tongue }: Omit<Tongue, "most"> & Part
       if (places[0]?.[0] !== lines.length + 1) throw { message: hint + " — " + message };
       throw { message, place: [lines.length, bytes(lines[lines.length - 1]) + 1] };
     },
-    page: () => ui.textEditor("source", { language: "wgsl", help,
-      page: { width: 264, size: 12, monospace: true, wrap: false, footer: false, rows: 4, hint: "Edit code…" } }),
   };
 }
 
@@ -301,14 +299,3 @@ export const structOf = (name: string, fields: readonly string[]) => `struct ${n
 
 export const controls = (inputs: readonly Entry[], main?: string) =>
   inputs.filter(({ name }) => name !== main).map(({ name, options }) => field(name, options));
-
-export function row(context: Face<Table<unknown>, Table<Port>>, { name, type, value: start, options, parts = types[type].parts }: Entry & { readonly parts?: readonly string[] }) {
-  const port = context.ports[name], { read } = types[type];
-  if (!read || isTexture({ type })) {
-    const value = port.value as Picture | readonly Worth[] | null;
-    return ui.readout(value && "length" in value ? String(value.length) : instruments.extent(value, levels.has(type)) ?? (port.connected ? undefined : start?.toString()));
-  }
-  if (type === "bool") return ui.select(name);
-  if (type === "color") return instruments.colorField(context, name, { width: 264 });
-  return parts ? ui.row(parts.map((label, i) => ui.number(name, { ...options, path: [i], label })), { gap: "joined" }) : ui.number(name, options);
-}

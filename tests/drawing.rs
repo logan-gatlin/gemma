@@ -896,13 +896,6 @@ async fn what_a_layer_leaves_out_has_its_usual_value() {
     assert_eq!(result[0], result[1]);
 }
 
-const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.ts';
-    const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
-    export default {
-        settings: { open: setting(boolean(), false) }, outputs: { path: path() },
-        execute: ({ open }) => ({ path: polyline(open ? box.slice(0, 2) : box, !open) }),
-    };";
-
 struct Board {
     hand: Hand,
     middle: [f64; 2],
@@ -928,7 +921,16 @@ impl Board {
             Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(2)).unwrap();
         for kind in kinds {
             let source = match *kind {
-                "outline" => OUTLINE.replace("ROOT", env!("CARGO_MANIFEST_DIR")),
+                "paint" => format!(
+                    "import paint from {:?};
+                    import {{ path, polyline }} from '@gemma/graphics';
+                    const box = [[-200, -150], [200, -150], [200, 150], [-200, 150]];
+                    export default {{
+                        ...paint, settings: {{ ...paint.settings, open: setting(boolean(), false) }},
+                        inputs: given => ({{ ...paint.inputs(given), path: input(path(), polyline(given.open ? box.slice(0, 2) : box, !given.open)) }}),
+                    }};",
+                    crate::common::node_file("paint"),
+                ),
                 kind => library_node(kind),
             };
             engine.register(kind, source).await.unwrap();
@@ -945,9 +947,7 @@ impl Board {
     }
 
     fn pin(&mut self, i: usize, by: [f64; 2]) -> Value {
-        let mut pins = self.grips("drag");
-        pins.dedup_by_key(|(_, spot)| *spot);
-        let (name, at) = &pins[i];
+        let (name, at) = &self.grips("drag")[i];
         self.pull(name, *at, by)
     }
 
@@ -1173,14 +1173,10 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
 
 #[tokio::test]
 async fn a_gradient_is_set_on_the_picture() {
-    let graph = json!({"nodes":{
-        "n":{"kind":"paint","inputs":{"path":"s.path","fill0":"red.color","fill1":"green.color","fill2":"blue.color"}},
-        "s":{"kind":"outline"},
-        "red":{"kind":"tint","settings":{"color":[1, 0, 0]}},
-        "green":{"kind":"tint","settings":{"color":[0, 1, 0]}},
-        "blue":{"kind":"tint","settings":{"color":[0, 0, 1]}}
-    }});
-    let kinds = ["paint", "outline", "tint"];
+    let graph = json!({"nodes":{"n":{"kind":"paint","settings":{
+        "fill0":[1, 0, 0],"fill1":[0, 1, 0],"fill2":[0, 0, 1]
+    }}}});
+    let kinds = ["paint"];
     let sheet = [132., 77.];
     let mut hand = Board::new(&kinds, graph.clone(), sheet).await;
     let fill = |hand: &Board| hand.output("drawing")["layers"][0]["fill"].clone();
@@ -1189,43 +1185,39 @@ async fn a_gradient_is_set_on_the_picture() {
         json!({"gradient":"Linear","from":[-200,0],"to":[200,0],
             "stops":[[0,1,0,0,1],[0.5,0,1,0,1],[1,0,0,1,1]]})
     );
-    let grade = |hand: &mut Board, i: usize, by| {
-        let (name, at) = &hand.grips("drag")[i];
-        hand.pull(name, *at, by)
-    };
-    let moved = grade(&mut hand, 2, [-100., 75.]);
+    let moved = hand.pin(2, [-100., 75.]);
     assert_eq!(moved, json!({"linear":[-1, 0, 0.5, 0.5]}));
     assert_eq!(fill(&hand)["to"], json!([100, 75]));
-    let caught = grade(&mut hand, 2, [-94., 70.]);
+    let caught = hand.pin(2, [-94., 70.]);
     assert_eq!(caught, json!({"linear":[-1, 0, 0, 1]}));
     hand.set(json!({"linear":[-1, 0, 1, 0]}));
-    let slid = grade(&mut hand, 1, [100., 60.]);
+    let slid = hand.pin(1, [100., 60.]);
     assert_eq!(slid, json!({"stops":{"fill1":0.75}}));
     assert_eq!(fill(&hand)["stops"][1], json!([0.75, 0, 1, 0, 1]));
-    let far = grade(&mut hand, 1, [900., 0.]);
+    let far = hand.pin(1, [900., 0.]);
     assert_eq!(far, json!({"stops":{"fill1":1}}));
-    let off = grade(&mut hand, 2, [-100., 20.]);
+    let off = hand.pin(2, [-100., 20.]);
     assert_eq!(off, json!({"stops":{"fill1":0.75}}));
     hand.set(json!({"stops":{"fill1":1}}));
-    let out = grade(&mut hand, 2, [60., 0.]);
+    let out = hand.pin(2, [60., 0.]);
     assert_eq!(out, json!({"linear":[-1, 0, 1.3, 0]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":0}}));
-    let off = grade(&mut hand, 0, [100., 0.]);
+    let off = hand.pin(0, [100., 0.]);
     assert_eq!(off, json!({"stops":{"fill1":0.25}}));
     hand.set(json!({"linear":[0, 0, 0, 0]}));
-    let apart = grade(&mut hand, 2, [100., 75.]);
+    let apart = hand.pin(2, [100., 75.]);
     assert_eq!(apart, json!({"linear":[0, 0, 0.5, 0.5]}));
     hand.set(json!({"linear":[-1, 0, 1, 0], "stops":{"fill1":1}}));
     hand.set(json!({"gradient":"Radial"}));
-    let round = grade(&mut hand, 0, [-60., 30.]);
+    let round = hand.pin(0, [-60., 30.]);
     assert_eq!(round, json!({"radial":[-0.3, 0.2, 0.7, 0.2]}));
 
     let mut flat = graph;
-    flat["nodes"]["n"]["inputs"] = json!({"path":"s.path","fill0":"red.color"});
+    flat["nodes"]["n"]["settings"] = json!({"fill0":[1, 0, 0]});
     let mut hand = Board::new(&kinds, flat.clone(), sheet).await;
     assert_eq!(fill(&hand), json!([1, 0, 0, 1]));
     assert!(hand.grips("drag").is_empty());
-    flat["nodes"]["s"]["settings"] = json!({"open":true});
+    flat["nodes"]["n"]["settings"]["open"] = json!(true);
     let hand = Board::new(&kinds, flat, sheet).await;
     assert_eq!(fill(&hand), Value::Null);
     let stroke = &hand.output("drawing")["layers"][0]["stroke"];

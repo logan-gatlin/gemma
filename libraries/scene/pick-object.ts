@@ -1,4 +1,5 @@
-import { boolean, gp, input, instruments, node, number, output, ui, vector, type Picture, type Table, type Vector2, type Vector3, optional, delta } from "@gemma/core";
+import { boolean, gp, input, node, number, output, vector, typeOf, type Table, type Vector2, type Vector3, optional, delta } from "@gemma/core";
+import { canvas, field, moved, plate } from "@gemma/ui";
 import { clamp } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { countsOf, mount, thingRows } from "./panels.ts";
@@ -9,7 +10,7 @@ import { calledIn, lightFrom, lights, standard, thingsOf, thingsShape, type Wire
 import { cameraShape, stand, viewOf, type Camera, type View } from "./view.ts";
 import { picking } from "./wgsl.ts";
 
-const pane = 284, glass = 176, line = instruments.jack;
+const pane = 284, glass = 176;
 const lamps = [lights.from({ toward: lightFrom(-20, 50), intensity: 0.8 }), lights.from({ intensity: 0.2 })];
 const lit: Vector3 = [0.02, 0.6, 0.35], missed: { readonly [K in keyof Hit]: K extends "over" ? boolean : Hit[K] | null } = { objectNumber: null, item: null, copy: null, position: null, over: false };
 
@@ -65,37 +66,32 @@ export default node({
     if (anew) delta();
     return { ...hit ?? missed, seen: anew ? { spot, asked: isWithin(camera, spot) ? pick(camera, things, spot, calledIn(things, 0)) : null } : { spot, hit }, rows, picture };
   },
-  actions: {
-    aim({ inputs, x, y, settled }) {
-      const camera = viewOf(inputs.camera ?? stand), { left, top, w, h } = mounted(camera);
-      const [wide, high] = roomOf(camera, inputs.size), place = (way: number, long: number, room: number) => settled(clamp(way, -long / 2, long / 2) * room / long, room / long, [0]);
-      const position: Vector2 = [place(x - left - w / 2, w, wide), place(top + h / 2 - y, h, high)];
-      return { position };
-    },
-  },
-  display(context, { picture: view = null, rows }) {
-    const { ports, outputs, error } = context, given = ports.camera.connected ? ports.camera.value : stand, camera = given && viewOf(given), size = ports.size.value;
-    const free = !ports.position.connected, position = instruments.sample(context, "position"), hit = outputs.over;
-    const picture = camera && view as Picture | null, fault = error ?? (picture && instruments.faultOf(picture));
-    const face = instruments.face(pane, glass, p => {
-      p.well(0, 0, pane, glass);
-      if (fault) return instruments.complain(p, fault);
-      if (!picture) return p.note("—");
-      const { left, top, w, h, at } = mounted(camera);
-      p.picture(picture, left, top, w, h, { backed: true });
+  display({ camera: given = stand, object, size, position }, { picture, over, rows, error }) {
+    const camera = given && viewOf(given), wired = !!typeOf("position");
+    const screen = canvas(pane, glass, p => {
+      p.rect(0, 0, pane, glass, "glass");
+      if (!camera || !picture || error) return void p.show(null, 0, 0, pane, glass);
+      const { left, top, w, h, at } = mounted(camera), [wide, high] = roomOf(camera, size);
+      p.show(picture, left, top, w, h);
+      const place = (way: number, long: number, room: number) => moved(0, clamp(way, -long / 2, long / 2), room / long, { stops: [0] });
+      p.rect(0, 0, pane, glass, { cursor: "crosshair", onDrag: { position: ({ from, dx, dy }) =>
+        [place(from.x + dx - left - w / 2, w, wide), place(top + h / 2 - from.y - dy, h, high)] } });
       if (!position) return;
-      const [x, y] = at(spotOf(camera, position, size)), color = free ? instruments.amber : instruments.mint, gap = 7;
-      if (x < left || x > left + w || y < top || y > top + h) return;
+      const [x, y] = at(spotOf(camera, position, size)), gap = 7;
+      if (!(x >= left && x <= left + w && y >= top && y <= top + h)) return;
       const cross = `M${left} ${y}H${Math.max(left, x - gap)}M${Math.min(left + w, x + gap)} ${y}H${left + w}M${x} ${top}V${Math.max(top, y - gap)}M${x} ${Math.min(top + h, y + gap)}V${top + h}`;
-      p.guide(cross, color, 1.2);
-      p.guide(gp.oval([x, y], gap), hit ? instruments.mint : color, 1.8);
-      if (hit) p.draw.circle(x, y, 2.4, { fill: instruments.mint, stroke: "#0b1013b0" });
+      for (const [d, stroke, width] of [[cross, wired ? "cable" : "hand", 1.2], [gp.oval([x, y], gap), over || wired ? "cable" : "hand", 1.8]] as const) {
+        p.path(d, { stroke: "#0b1013c0", width: width + 2 });
+        p.path(d, { stroke, width });
+      }
+      if (over) p.circle(x, y, 2.4, { fill: "cable", stroke: "#0b1013b0" });
     });
-    if (picture && !fault) face.cursor("crosshair").onDrag(free && ui.action("aim"), { follows: true });
-    return [
-      instruments.mount(ui.fixed(pane, glass, face), Object.fromEntries(["camera", "position", "size"].map((name, i) => [name, glass / 2 + (i - 1) * line])), { position: glass / 2 }),
-      thingRows(ports.object, rows),
-      ui.column((["objectNumber", "item", "copy", "over"] as const).map(name => ui.ports(ui.readout(outputs[name], { format: "integer" }), { output: name })), { gap: "joined" }),
-    ];
+    return plate(
+      screen.ports({ input: "camera", at: 0.2 }).ports({ input: "size" }).ports({ input: "object", at: 0.8 }),
+      field("position", { label: "" }),
+      ...thingRows(object, rows),
+      field(">position", { label: "" }).ports({ output: "position" }),
+      field(">objectNumber"), field(">item"), field(">copy"), field(">over"),
+    );
   },
 });

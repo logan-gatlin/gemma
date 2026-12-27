@@ -357,7 +357,12 @@ impl Editor {
         self.focus.focus(window, cx);
         match slot {
             Err(refusal) => self.refuse(refusal),
-            Ok(Some(target)) => self.set_path(target, found.files[0].path.clone(), cx),
+            Ok(Some(target)) => self.set_path(
+                target,
+                found.files[0].path.clone(),
+                found.files[0].folder,
+                cx,
+            ),
             Ok(None) if self.panel_up() => {}
             Ok(None) => self.add_files(found, Some(at), window.viewport_size()),
         }
@@ -387,7 +392,11 @@ impl Editor {
             let room = room.unwrap_or_default();
             let place = at - room.origin;
             let place = [f32::from(place.x), f32::from(place.y)];
-            let path = file.path.to_string_lossy();
+            let Some(name) = file.path.to_str() else {
+                left.push(file);
+                continue;
+            };
+            let path = gemma::address::file(name, file.folder);
             nodes.insert(
                 nodes.len().to_string(),
                 json!({"kind": kind.stem, "at": place, "settings": {key: path}}),

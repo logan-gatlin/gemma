@@ -1048,6 +1048,9 @@ pub type Kept = (String, PathBuf, u64);
 
 #[derive(Default, serde::Deserialize)]
 pub struct Inventory {
+    pub film: bool,
+    pub captures: Vec<String>,
+    pub presents: Vec<String>,
     pub kept: Vec<Kept>,
     pub read: Vec<(String, PathBuf, String)>,
 }
@@ -1109,6 +1112,8 @@ struct Ran {
 
 #[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
 pub struct Progress {
+    #[serde(default)]
+    pub presents: bool,
     pub reached: bool,
     pub time: f64,
     pub tick: Option<u64>,

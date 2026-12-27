@@ -284,7 +284,11 @@ impl Editor {
                     if let Some(Errand::File | Errand::Folder | Errand::Target) =
                         bar.read(cx).flow.errand() =>
                 {
-                    this.set_file(path.clone(), cx);
+                    this.set_file(
+                        path.clone(),
+                        bar.read(cx).flow.errand() == Some(Errand::Folder),
+                        cx,
+                    );
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
                 BrowserEvent::Pick(path) if bar.read(cx).flow.errand() == Some(Errand::Package) => {

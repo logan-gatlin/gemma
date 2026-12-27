@@ -29,9 +29,17 @@ impl Editor {
             },
             _ => unreachable!(),
         };
-        if let Some(current) = self.address_setting(&target).map(str::to_owned)
-            && self.browse_files(wish, current, None, window, cx)
-        {
+        let Some(address) = self.address_setting(&target) else {
+            return;
+        };
+        let current = crate::editor::workspace::local(address).unwrap_or_default();
+        if self.browse_files(
+            wish,
+            current.to_string_lossy().into_owned(),
+            None,
+            window,
+            cx,
+        ) {
             self.controls.wanting = Some(target);
         }
     }
@@ -46,9 +54,9 @@ impl Editor {
         self.browse_files(wish, current, None, window, cx);
     }
 
-    pub(super) fn set_file(&mut self, path: PathBuf, cx: &mut Context<Self>) {
+    pub(super) fn set_file(&mut self, path: PathBuf, folder: bool, cx: &mut Context<Self>) {
         if let Some(target) = self.controls.wanting.take() {
-            self.set_path(target, path, cx);
+            self.set_path(target, path, folder, cx);
         }
     }
 
@@ -56,11 +64,12 @@ impl Editor {
         &mut self,
         target: Target,
         path: PathBuf,
+        folder: bool,
         cx: &mut Context<Self>,
     ) {
         let root = self.worker.snapshot.project.root.clone();
         let answer = read(cx.background_executor(), move || {
-            let text = home::within(&root, &path);
+            let text = home::within(&root, &path).map(|path| gemma::address::file(&path, folder));
             (root, path, text)
         });
         let before = self.address_setting(&target).map(str::to_owned);
@@ -74,7 +83,7 @@ impl Editor {
                 }
                 match answer {
                     Some((root, path, _)) if this.worker.snapshot.project.root != root => {
-                        this.set_path(target, path, cx)
+                        this.set_path(target, path, folder, cx)
                     }
                     Some((_, _, Ok(text))) if before.is_some() => {
                         this.worker

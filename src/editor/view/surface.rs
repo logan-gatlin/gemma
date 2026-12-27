@@ -452,8 +452,8 @@ impl<'a> Tree<'a> {
                         this.choose_channel(target.clone(), window, cx);
                         return;
                     }
-                    if let Press::Device { of, prefix, .. } = &action {
-                        this.choose_device(target.clone(), *of, prefix.clone(), window, cx);
+                    if let Press::Device { choices, .. } = &action {
+                        this.choose_device(target.clone(), choices.clone(), window, cx);
                         return;
                     }
                     let next = match &action {
@@ -467,8 +467,7 @@ impl<'a> Tree<'a> {
                             true.into()
                         }
                         Press::Window { monitor, .. } => {
-                            this.worker.windows.press(&target.node, monitor);
-                            monitor.clone().into()
+                            this.worker.windows.press(&target.node, monitor).into()
                         }
                         Press::File { .. }
                         | Press::Folder { .. }

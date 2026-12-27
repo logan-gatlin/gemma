@@ -152,8 +152,7 @@ export default node({
         const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : undefined };
         const remove = points.length > 2 ? { [key]: points.toSpliced(i, 1), selected: i > chosen ? chosen : max(0, chosen - 1) } : {};
         if (i === chosen) p.circle(x, y, 11, { stroke: locked ? "cable" : "hand", width: 2 });
-        handle(p, [x, y], { r: 8, onDrag, dot: i === chosen ? "hand" : "bright" });
-        p.circle(x, y, 12, { onDrag, cursor: "grab", onRightPress: !locked && remove });
+        handle(p, [x, y], { r: 8, hitRadius: 12, onDrag, onRightPress: !locked && remove, dot: i === chosen ? "hand" : "bright" });
       });
     });
     const choices = canvas(rail, graph.height, p => p.show(channel, 0, 0, rail, graph.height,

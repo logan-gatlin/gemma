@@ -1,6 +1,7 @@
-import { choice, input, instruments, node, number, ui, setting, string, write } from "@gemma/core";
-import { midi, small } from "./midi.ts";
-import { channelField, channelInput, chosen, onChannel } from "./learn.ts";
+import { address, choice, input, node, number, setting, write } from "@gemma/core";
+import { field, knob, plate, readout, row } from "@gemma/ui";
+import { small } from "./midi.ts";
+import { channelInput, destination, onChannel } from "./learn.ts";
 
 const kinds = ["Knob", "Pitch bend", "Key pressure"], short = ["Knob", "Bend", "Pressure"];
 function part(kind: string, knob: number | null | undefined, channel: number | null) {
@@ -15,7 +16,7 @@ export default node({
   accent: "#ffb45c",
   name: "Control Out", description: "Turn a knob of a synthesizer or another program",
   tags: ["cc", "midi", "pitch bend", "controller", "fader", "aftertouch", "synth", "send", "automation", "output"],
-  settings: { device: setting(string(), ""), kind: setting(choice(...kinds), "Knob") },
+  settings: { device: setting(address("midi:", { save: true }), ""), kind: setting(choice(...kinds), "Knob") },
   inputs: ({ kind }) => ({
     value: input(number({ min: kind === "Pitch bend" ? -1 : 0, max: 1, unit: "%" }), 0, "How far to turn it, from 0 to 1, or from -1 to 1 for pitch bend."),
     ...kind === "Knob" && { number: input(number({ min: 0, max: 127, step: 1 }), 1, "Which knob to turn, by its MIDI number.") },
@@ -23,7 +24,7 @@ export default node({
   }),
   outputs: {},
   execute({ value, number: knob, channel, device, kind }, last) {
-    const wire = device ? midi(device) : null;
+    const wire = device || null;
     if (last.wire && last.wire !== wire) write(last.wire, null);
     let message = null;
     if (channel !== null && value !== null) {
@@ -37,14 +38,12 @@ export default node({
     if (wire) write(wire, message);
     return { wire };
   },
-  display(context) {
-    const { device, kind } = context.config, { number: knob, channel } = instruments.samples(context, ["number", "channel"]);
-    return [
-      ui.ports(instruments.encoder(context, "value"), { input: "value" }),
-      ui.select("kind", { labels: short }),
-      ui.number("number"),
-      channelField(),
-      chosen(device, "midi", part(kind, knob, channel)),
-    ];
+  display({ device, kind, number: id, channel }) {
+    return plate(
+      row(knob("value"), field("value", { label: "" }).width(123).height(43).fontSize(22)),
+      field("kind", { label: "", names: short }),
+      kind === "Knob" ? field("number") : readout(null, { fill: "idle", align: "center" }).ports({ input: "number" }),
+      field("channel"), destination(device, part(kind, id, channel)),
+    );
   },
 });

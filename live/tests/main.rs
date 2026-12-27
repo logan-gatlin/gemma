@@ -131,7 +131,7 @@ fn cameras_are_read_and_pictures_are_sent_while_the_project_plays() {
             "webcam":{
                 "kind":"webcam",
                 "inputs":{"image":"paper.image"},
-                "settings":{"name":"Paper","on":on}
+                "settings":{"name":"camera:Paper","on":on}
             },
             "teller":{"kind":"teller","settings":{"device":device}}
         }});

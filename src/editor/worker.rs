@@ -1121,6 +1121,7 @@ fn serve(
         .expect("start preview renderer");
     let mut ticks = doc.live.ticks();
     let mut evaluate_plan = true;
+    let mut check_show = clock.alone;
     let mut structural_layout = true;
     let mut notified = false;
     let mut asked = vec![];
@@ -1210,6 +1211,19 @@ fn serve(
                 clock.fault(error);
             }
             evaluate_plan = false;
+        }
+        if check_show && clock.progress.tick.is_some() {
+            check_show = false;
+            let show = super::parcel::presentation(
+                &catalog.sources.project,
+                &doc.graph,
+                false,
+                clock.progress.presents,
+            );
+            if let Err(message) = show.check("play") {
+                doc.windows.end(Err(message.into()));
+                break;
+            }
         }
         if clock.alone {
             play::say_webcams(&mut doc.live);

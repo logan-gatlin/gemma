@@ -1,18 +1,19 @@
-import { array, choice, input, instruments, mesh, node, output, ui, union, vector, setting, typeOf, type Vector3 } from "@gemma/core";
+import { array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3 } from "@gemma/core";
+import { field, plate, readout } from "@gemma/ui";
 import { dense, plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, geometryOf, holds, isMesh, type Geometry, type Solid } from "./copies.ts";
-import { flatScreen, solidScreen } from "./copies-screen.ts";
+import { flatScreen, preview } from "./copies-screen.ts";
 import { markerFor } from "./marker.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { isFrames, placesOf, spotsShape, withoutGaps, type Frames, type Places } from "./places.ts";
 import { portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
 import { linesShape, objectShape, placement } from "./shapes.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
 
-type Original = Drawing | Solid | readonly (Solid | null)[];
+type Original = Gappy<Drawing> | Solid | readonly (Solid | null)[];
 const sampleGrid = Array.from({ length: 9 }, (_, i): Vector3 => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
 
 const spotsOf = (places: Places | Frames) => isFrames(places) ? placesOf(places.filter(place => place !== null).map(({ origin }) => origin)) : withoutGaps(places);
@@ -50,17 +51,15 @@ export default node({
       return shown && !("layers" in shown) ? portrait(solidsIn(shown), view) : null;
     },
   }),
-  actions: { look: lookAround },
-  display({ config: { held }, ports, error }, { picture }) {
-    const veiled = !ports.original.connected && !ports.places.connected;
-    const flat = !!ports.original.shape?.fields?.layers, original = ports.original.value, places = ports.places.value, drawn = original && "layers" in original ? original : null;
-
-    return [ui.column([
-      ui.ports(ui.readout(original && kindOf(original)), { input: "original" }),
-      ui.ports(ui.readout(places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"))), { input: "places" }),
-      ui.ports(flat ? flatScreen(!drawn ? {} : places ? instruments.attempt(() => copied(drawn, places, held)) : { copies: drawn, extent: boxOf(drawn) })
-        : solidScreen(picture, { veiled, error }), { output: "copies" }),
-      ui.select("held", { label: "Held at" }),
-    ])];
+  display({ original, places, held }, { picture, error, copies }) {
+    const veiled = !typeOf("original") && !typeOf("places"), drawing = original && "layers" in original ? dense(original) : null;
+    const flat = drawing && !error && places && copies ? copied(drawing, places, held) : null;
+    const count = places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"));
+    return plate(
+      readout(original && kindOf(original), { color: "cable" }).ports({ input: "original" }),
+      readout(count, { color: "cable" }).ports({ input: "places" }),
+      (drawing ? flatScreen(flat?.copies ?? (error ? null : drawing), flat?.extent ?? boxOf(drawing)) : preview(picture, veiled, error)).ports({ output: "copies" }),
+      field("held", { label: "Held at" }),
+    );
   },
 });

@@ -1,5 +1,5 @@
 import { input, instruments, node, output, texture, ui, address } from "@gemma/core";
-import { signal, watchFile } from "@gemma/core/internal.ts";
+import { fileName, signal, watchFile } from "@gemma/core/internal.ts";
 import { readImage } from "./image-file.ts";
 
 const height = 148;
@@ -11,7 +11,7 @@ export default node({
   outputs: { image: output(texture(), "The picture in the file.") },
   async execute({ file }) {
     if (!file?.trim()) return null;
-    const { brightest = 1, ...image } = await readImage(watchFile(file), signal(), file.trim());
+    const { brightest = 1, ...image } = await readImage(watchFile(fileName(file)), signal(), file.trim());
     return { image, brightest };
   },
   display(context, { brightest = 1 }: { readonly brightest?: number }) {

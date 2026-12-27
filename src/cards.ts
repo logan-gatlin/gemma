@@ -1,4 +1,4 @@
-import { keyboard, plural } from "../libraries/core/internal.ts";
+import { keyboard, plural, shades } from "../libraries/core/internal.ts";
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Background, Body, Built, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
@@ -14,7 +14,7 @@ type Lent = readonly [value: null | false | Noted | Mesh, read?: unknown, words?
 type Medium =
   | readonly [handle: null, data: number | null, told?: unknown, late?: boolean]
   | readonly [handle: false, data: number | null, told?: boolean | string, late?: boolean]
-  | readonly [handle: Drawn | Built, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean];
+  | readonly [handle: Drawn | Built, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean, model?: Built];
 interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
 interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
   readonly value: Results | null; readonly memory: Results; readonly wants: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
@@ -58,7 +58,7 @@ export default (api: Surroundings) => {
     core: { ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
     leave, Undrawn, isUnmade, each, retry, buffers, about, formed, withFields, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
     reason, mapRecord, named, Print, settled, snapshot, sentence, resolveInputs, tabled, hand, lookWith, pairOf, limited, declared, resolveOutputs, portsOf, localValues, namesOf, buildPlan, within, saidKind,
-    pictures, sound, items, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold,
+    pictures, sound, items, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold, models,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
   const { freezeTree } = lists;
   let toolkit: Toolkit & { locate(stack: string): string }, editorUi = false, motionFrame: Motion | undefined, cardNow: { at: string; count: number; readonly [fact: string]: unknown } | undefined, handNow: object | undefined, mediaErrors: Set<string> | undefined, cardError: (() => string | null) | undefined, cardWaits: typeof cardError;
@@ -108,7 +108,7 @@ export default (api: Surroundings) => {
     let places: ReturnType<typeof placesIn> | undefined;
     const locate = (stack: string) => /ui\.ts[:?]/.test(stack) ? (places ??= placesIn(source?.text ?? toolkitText?.() ?? ""))(stack) : stack;
     try {
-      return { ...(source?.build ?? shippedToolkit as NonNullable<Shipped["build"]>)(() => ({ keyboard, motion: motionFrame, card: cardNow, hand: handNow })), locate };
+      return { ...(source?.build ?? shippedToolkit as NonNullable<Shipped["build"]>)(() => ({ keyboard, shades, motion: motionFrame, card: cardNow, hand: handNow })), locate };
     } catch (error) {
       if (error instanceof Error && typeof error.stack === "string") error.stack = locate(error.stack);
       throw error;
@@ -126,7 +126,12 @@ export default (api: Surroundings) => {
   function mediaError(handle: Picture | Mesh) {
     if (!mediaErrors) fail("mediaError", "only a display can go on without a picture");
     const error = failureOf(handle);
-    if (error !== null) mediaErrors.add(error);
+    if (error !== null) {
+      const cache = watch.node?.cache;
+      pictures.find([cache?.inputs, cache?.value, cache?.all?.inputs, cache?.all?.outputs], part => {
+        if (part === handle) mediaErrors!.add(error);
+      });
+    }
     return error;
   }
 
@@ -140,7 +145,8 @@ export default (api: Surroundings) => {
   const UNREAD = "unread", learned = new WeakMap<Def, ReadonlySet<string>>(), nothing: Wants = new Set<string>(), everything: Wants = { has: () => true, size: -1, *[Symbol.iterator]() {} }, HELD = "memory.", ALL = "*";
   function wantsOf(step: Step | undefined, whole: boolean | undefined): Wants {
     const kind = step && definitions.get(step.kind);
-    return whole ? everything : kind && learned.get(kind) || nothing;
+    const wants = kind && learned.get(kind) || nothing;
+    return whole ? { ...everything, size: -1 - wants.size, has: name => !name.endsWith(" columns") || wants.has(name) } : wants;
   }
 
   function learn(asked: readonly (readonly [id: string, names: readonly string[]])[]) {
@@ -159,13 +165,13 @@ export default (api: Surroundings) => {
     }
     if ("handle" in value) {
       const { handle, width, height, format, data, error, note = error } = value as Sight & { readonly error?: string; readonly note?: string | null };
-      return [about.get(pictures.known(handle) ?? handle), data ? [width, height, format, bytes(data as Pixels)] : null, note, !!error];
+      return [about.get(pictures.known(handle) ?? handle), data ? [width, height, format, bytes(data as Pixels)] : null, note, !!error, typeof read === "object" ? about.get(read as Mesh) : undefined];
     }
     const samples = (data: Columns) => Object.fromEntries(Object.entries(columnsOf(data)).map(([k,v]) => [k,bytes(v)]));
     const data = buffers.get(value), told = about.get(value);
     if (!read || !data) return [told, null, UNREAD];
     try {
-      return [told, samples(data instanceof Undrawn ? data.read() : data as Columns)];
+      return [told, api.forFace(() => samples(data instanceof Undrawn ? data.read() : data as Columns))];
     } catch (error) {
       if (!(data instanceof Undrawn)) throw error;
       return [told, null, trace(error), troubleOf(error).passing === "late"];
@@ -189,7 +195,7 @@ export default (api: Surroundings) => {
   const checked = (id: string, key: string, text: unknown) => graph.live.plan.get(id)?.judge(key, text) ?? null;
   const refusedBy = ({ entry }: Step) => entry.interface.refused ?? {};
   const savedValue = (step: Step, key: string) => Object.hasOwn(refusedBy(step), key) ? refusedBy(step)[key].value : step.config[key];
-  const complaintOf = (step: Step, sample: Seen | undefined, { list } = pictures.shownIn(step.id)) => sample?.error ?? faultOf(step.id) ?? looksOf(step, sample).find(({ fault }) => fault)?.fault ??
+  const complaintOf = (step: Step, sample: Seen | undefined, { list } = pictures.shownIn(step.id)) => sample?.error ?? faultOf(step.id) ??
     (list.some(view => "error" in view && view.error) ? undefined : Object.values(refusedBy(step))[0]?.message) ?? null;
 
   const SHARE = 1 / 8, PAUSE = 500;
@@ -205,8 +211,7 @@ export default (api: Surroundings) => {
     let fault: string | undefined, timed = false;
     const frame = enter(step, raw, { clock: moment, draft, look, all: pairOf({ both, whole, ...item.reduce<Draft>((outer, [at]) => ({ outer, at }), {}) }) });
     try {
-      const made = clocks.within(moment, make, () => { timed = true; });
-      look.made = made;
+      look.made = api.forFace(() => clocks.within(moment, make, () => { timed = true; }));
     } catch (error) {
       fault = excuse(draft.effects ??= {}, error, moment);
       if (draft.effects.late) look.made = old?.made;
@@ -218,14 +223,15 @@ export default (api: Surroundings) => {
 
   const sidesOf = ({ inputs, value, all }: Partial<Seen>) => [["inputs.", inputs, all?.inputs], ["outputs.", value, all?.outputs], [HELD, undefined, all?.memory]] as const;
   function wantedIn(id: string, wants: Wants, sample: Seen, facts: unknown, room: Vector2) {
-    const wanted: (readonly [path: string, handle: Picture, room: Vector2])[] = [], rooms = new Map<Picture, Vector2>(), sides = sidesOf(sample);
-    const add = (path: string, room: Vector2) => {
+    const wanted: (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[] = [], rooms = new Map<Picture, Vector2>(), sides = sidesOf(sample);
+    const add = (path: string, room: Vector2, local = false) => {
       const seen = new Set<Picture>();
-      return (handle: Picture | Mesh | Far) => {
-        if (!isPicture(handle) || seen.has(handle)) return;
+      return (value: Picture | Mesh | Far) => {
+        const handle = isPicture(value) ? value : models.get(value);
+        if (!handle || seen.has(handle)) return;
         const own = rooms.get(handle) ?? room;
         rooms.set(handle, own);
-        wanted.push([path + seen.size, handle, own]);
+        wanted.push([path + seen.size, handle, own, local || value !== handle]);
         seen.add(handle);
       };
     };
@@ -234,8 +240,8 @@ export default (api: Surroundings) => {
     for (const [side, , every] of sides) for (const port in every) if (wants.has(side + port))
       pictures.find(every[port], add("all " + side + port + " ", pictures.roomFor(every[port].length, room)));
     let count = 0;
-    pictures.find(facts, handle => { if (isPicture(handle)) count++; });
-    pictures.find(facts, add("facts ", pictures.roomFor(count, room)));
+    pictures.find(facts, handle => { if (isPicture(handle) || models.has(handle)) count++; });
+    pictures.find(facts, add("facts ", pictures.roomFor(count, room), true));
     return wanted;
   }
 
@@ -341,7 +347,7 @@ export default (api: Surroundings) => {
       const views = pictures.shownIn(id), memory = heldBy(step, sample, wants), looks = looksOf(step, sample);
       if (step) offered.set(ticket, { step, sample, tick: Math.max(0, state.tick), hz: graph.live.hz, memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
       ticket++;
-      const error = step ? complaintOf(step, sample, views) : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
+      const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
       late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background && !sample?.job;
       if (old && old.looks.length === views.list.length && old.looks.every((view, i) => view === views.list[i]) &&
           old.wants === wants.size && old.busy === busy &&
@@ -354,14 +360,14 @@ export default (api: Surroundings) => {
       ports = new Set(groups.flatMap(group => Object.values(group ?? {})));
       const plain = !told.includes(undefined) && told.every(pictures.isLight) && ports.values().every(pictures.isLight);
       const lent = (part: unknown, ...how: Lent) => lend(part, numbers, () => how);
-      let read = false, pixels = false;
+      let read = false, pixels = false, columns = false;
       const named = new WeakSet<object>();
       const text = JSON.stringify(parts, plain ? undefined : function (this: unknown, key: string, item: unknown) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) {
           const name = (this === inputs || this === all?.inputs ? "inputs." : "outputs.") + key;
-          [read, pixels] = [wants.has(name), wants.has(name + " pixels")];
+          [read, pixels, columns] = [wants.has(name), wants.has(name + " pixels"), wants.has(name + " columns")];
         } else if (this === memory || this === all?.memory) {
-          [read, pixels] = [true, wants.has(HELD + key + " pixels")];
+          [read, pixels, columns] = [true, wants.has(HELD + key + " pixels"), wants.has(HELD + key + " columns")];
           if (item === undefined) return "\0?";
         }
         const pair = named.has(this as object);
@@ -391,9 +397,10 @@ export default (api: Surroundings) => {
           if (!inPieces(item)) return "\0" + lendWhole(item, numbers);
         }
         if (!bulk(item)) return item;
-        if (!isPicture(item)) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
-        const part = read ? views.parts.get(item) ?? pictures.blank(item) : pictures.blank(pictures.known(item) ?? item, UNREAD);
-        return "\0" + lent(part, part, read, undefined, pixels);
+        const picture = isPicture(item) ? item : !columns && models.get(item);
+        if (!picture) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
+        const part = read ? views.parts.get(picture) ?? pictures.blank(picture) : pictures.blank(pictures.known(picture) ?? picture, UNREAD);
+        return "\0" + lent(part, part, picture === item ? read : item, undefined, pixels);
       }).slice(0, -1) + "," + JSON.stringify([busy, item, error, waits]).slice(1);
       next.set(id, { inputs, value, memory, wants: wants.size, busy, item, all, error, waits, plain, text, media: [...numbers], looks: views.list });
     }
@@ -704,7 +711,7 @@ export default (api: Surroundings) => {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"] as const) shown[key].clear();
       shown.dropped = [];
     }
-    for (const [number, [handle, data, height, rgba], first] of media) {
+    for (const [number, [handle, data, height, rgba, model], first] of media) {
       const bytes = (s: number) => blocks[first + s], unread = height === UNREAD, lacks = (path: string, item: object): never => {
         if (unread) pictures.want(item);
         if (rgba || unread) throw pictures.card.trouble("late");
@@ -721,7 +728,8 @@ export default (api: Surroundings) => {
         continue;
       }
       if (textured(handle)) {
-        const seen = data as Exclude<typeof data, Table<number>>, samples = seen && first !== null ? pictures.samplesOf(seen[2], bytes(seen[3])) : null, known = shown.media.get(number) as Picture | undefined;
+        const seen = data as Exclude<typeof data, Table<number>>, samples = seen && first !== null ? pictures.samplesOf(seen[2], bytes(seen[3])) : null;
+        const old = shown.media.get(number) as Picture | Mesh | undefined, known = old && (isPicture(old) ? old : models.get(old));
         if (known) {
           const { view } = buffers.get(known) as unknown as Glimpse;
           if (view) Object.assign(view, { data: samples });
@@ -729,7 +737,15 @@ export default (api: Surroundings) => {
         }
         const item = formed({ ...handle, resourceId: -number }), view = seen && { handle: item, room: "", width: seen[0], height: seen[1], format: seen[2], number, data: samples };
         buffers.set(item, new pictures.Seen(view, unread ? null : height as string | null, !!rgba, unread));
-        shown.media.set(number, item);
+        if (model) {
+          const mesh = formed(model);
+          buffers.set(mesh, new Undrawn<Columns>(() => {
+            pictures.want(mesh);
+            throw pictures.card.trouble("late");
+          }, 0));
+          models.set(mesh, item);
+          shown.media.set(number, mesh);
+        } else shown.media.set(number, item);
         continue;
       }
       const item = formed(handle);
@@ -868,8 +884,10 @@ export default (api: Surroundings) => {
   function asksOf(cache: Seen | undefined) {
     const names = new Set(unmet), { asked } = pictures;
     const search = (name: string, part: unknown) => pictures.find(part ?? null, handle => {
-      if (asked.has(handle)) names.add(name);
-      if (asked.get(handle)) names.add(name + " pixels");
+      const model = models.get(handle);
+      if (model && asked.has(handle)) names.add(name + " columns");
+      if (asked.has(handle) || model && asked.has(model)) names.add(name);
+      if (asked.get(handle) || model && asked.get(model)) names.add(name + " pixels");
     });
     if (cache && asked.size) for (const [side, ports, every] of sidesOf(cache).slice(0, 2)) {
       for (const key in ports) search(side + key, [ports[key], every?.[key]]);

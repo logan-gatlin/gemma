@@ -163,8 +163,9 @@ function editedWords(event: Changed) {
 }
 function editSetting(event: Changed & { readonly kind?: Kind }) {
   const { config, start, binding, path, rules, text, pixels, first, kind } = event, held = valueAt(config[binding], path);
-  const prefix = kindsAt(kind, readPath(path)).find(part => part.address?.endsWith(":"))?.address;
-  if (prefix && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
+  const prefixes = kindsAt(kind, readPath(path)).flatMap(({ address }) => address === undefined ? [] : [address]);
+  const prefix = prefixes.find(prefix => typeof held === "string" && held.startsWith(prefix)) ?? prefixes[0];
+  if (prefix !== undefined && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
   const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
   const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
   const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.typed(text, held as Color | null);

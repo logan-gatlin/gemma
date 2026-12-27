@@ -89,7 +89,6 @@ export default node({
         moved(point[0], dx / u, unit), moved(point[1], (dy - dx / u * v) / sy, unit), point[2] ?? given?.[2] ?? 0,
       ] };
       handle(p, at(point), { dot: "hand", onDrag });
-      p.circle(...at(point), 11, { onDrag, cursor: "grab" });
     });
     const step = vector ? 0.01 : 1;
     return plate(

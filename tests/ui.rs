@@ -1061,6 +1061,44 @@ async fn a_mesh_that_no_face_reads_is_not_worked_out() {
 }
 
 #[tokio::test]
+async fn a_failed_thumbnail_stays_on_the_face_and_leaves_the_mesh_unread() {
+    let mut engine = editor();
+    let source = r#"
+        import { canvas, plate, readout } from "@gemma/ui";
+        const { lateMesh } = globalThis[Symbol.for("gemma.media")], columns = { position: vector(3) };
+        export default {
+            outputs: { shape: mesh(columns), n: number() },
+            execute() {
+                const shape = lateMesh(columns, () => { throw "Read triangles"; }, 3, {
+                    preview() { throw "Picture broke"; },
+                });
+                return { shape, n: 7, still: () => { throw "Still broke"; } };
+            },
+            display(_, { shape, error, still }) {
+                return plate(canvas(200, 80, p => p.show(shape, 0, 0, 200, 80)), readout(error));
+            },
+        }"#;
+    engine.register("n", source).await.unwrap();
+    let mut live = engine.live(&single("n")).unwrap();
+    let ids = ["n".into()];
+    let mut presenter = gemma::Presenter::default();
+    for _ in 0..2 {
+        live.refresh(&ids).unwrap();
+        let frame = arrived(&mut live, &mut presenter, &ids);
+        let mut card = common::face(&frame, "n");
+        complete(&mut card, &frame);
+        let text = card.to_string();
+        assert!(
+            text.contains("Picture broke") && text.contains("Still broke"),
+            "{text}"
+        );
+        assert!(card["error"].is_null() && card["media_error"].is_null());
+        assert!(frame.errors.is_empty() && live.errors().is_empty());
+        assert_eq!(live.results()["n"]["n"], 7);
+    }
+}
+
+#[tokio::test]
 async fn a_face_takes_places_that_are_still_on_the_graphics_card() {
     if !common::graphics() {
         return;
@@ -2048,22 +2086,13 @@ async fn a_growing_card_places_its_inputs_and_keeps_their_values_through_an_edit
 #[tokio::test]
 async fn repeat_labels_show_every_sample_to_three_digits() {
     let mut engine = editor();
-    engine
-        .register("repeat", common::library_node("repeat"))
-        .await
-        .unwrap();
-    engine
-        .register(
-            "list",
-            "export default {settings: { value: setting(array(number()), [0]) },outputs: ({ value }) => ({value:array(number(), value.length)}),execute:({ value })=>({value:value})}",
-        )
-        .await
-        .unwrap();
-    let mut graph: Graph = serde_json::from_value(json!({"nodes":{
-        "v":{"kind":"list"},
-        "r":{"kind":"repeat","inputs":{"list":"v.value"}}
-    }}))
-    .unwrap();
+    let source = format!(
+        "import repeat from {:?};
+        export default {{ ...repeat, inputs: {{ ...repeat.inputs, list: input(array(number()), []) }} }};",
+        common::node_file("repeat"),
+    );
+    engine.register("repeat", source).await.unwrap();
+    let mut graph = single("repeat");
     let mut live = engine.live(&graph).unwrap();
     for (samples, copies, labels) in [
         (json!([10.5, 20.5, 30.5]), 2, ["10.5", "20.5", "30.5"]),
@@ -2071,11 +2100,11 @@ async fn repeat_labels_show_every_sample_to_three_digits() {
         (json!([0.25, 1e300, -4e-9]), 1, ["0.25", "1e300", "-4e-9"]),
         (json!([12345, 1.5, 999]), 1, ["12345", "1.5", "999"]),
     ] {
-        graph.nodes[0].config.insert("value".into(), samples);
-        graph.nodes[1].config.insert("count".into(), json!(copies));
+        graph.nodes[0].config.insert("list".into(), samples);
+        graph.nodes[0].config.insert("count".into(), json!(copies));
         live.update(&graph).unwrap();
         live.advance_to(Duration::ZERO, 1).unwrap();
-        let display = look(&mut live, &["r".into()], None).displays["r"].to_string();
+        let display = look(&mut live, &["n".into()], None).displays["n"].to_string();
         for label in labels {
             let prints = display.matches(&format!(r#""text":"{label}""#)).count();
             assert_eq!(prints, 1 + copies, "{label}: {display}");

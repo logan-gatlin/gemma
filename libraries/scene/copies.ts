@@ -8,7 +8,9 @@ import { isMesh, numbersOf } from "./moved.ts";
 import { drawnAt, isFrames, placesOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
 import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Seats } from "./laid.ts";
 import { row } from "./on-card.ts";
-import { added, merged, transformAt, withCopies } from "./recipe.ts";
+import { home } from "./orbit.ts";
+import { portrait } from "./portrait.ts";
+import { added, merged, recipes, transformAt, withCopies } from "./recipe.ts";
 import { around, meshBox } from "./surface.ts";
 import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -33,7 +35,6 @@ export function copiesOf<T>(shape: Kind<T>): Kind<T> {
   return shape.mesh ? withCopies(shape.mesh) as Kind<T> : shape.items || shape.fields?.geometry || shape.fields?.links ? shape : drawing() as Kind<T>;
 }
 
-const recipes = new WeakMap<object, Recipe<Mesh>>();
 export const recipeOf = (mesh: object) => recipes.get(mesh);
 
 const flatBox = memo((drawing: Drawing): Bounds | null => {
@@ -76,7 +77,10 @@ function meshFrom(attributes: Table<Kind>, recipe: Recipe<Mesh>, made: Making = 
     const columns = merged(recipe);
     made.broken = false;
     return columns;
-  }, about(recipe.base).vertices * recipe.count, { outlives: () => recipe.held });
+  }, about(recipe.base).vertices * recipe.count, {
+    outlives: () => recipe.held,
+    preview: mesh => portrait([mesh], home, { width: 220, height: 150, rim: 6 })?.picture ?? null,
+  });
   recipes.set(copies, recipe);
   return copies;
 }

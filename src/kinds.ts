@@ -497,8 +497,8 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const print = (key: string, label?: string) => label ?? (sentence(key) || key);
 
-  function filesOf(slots: Table<Slot>, saved: Config, names: readonly string[]) {
-    const files: FileSlot[] = [];
+  function resources(slots: Table<Slot>, saved: Config, names: readonly string[]) {
+    const files: FileSlot[] = [], wgsl: [string, string][] = [];
     function visit(key: string, kind: Kind, value: unknown, at = "") {
       const { address, save, items, fields, optional, union } = kind;
       if (address !== undefined) {
@@ -506,7 +506,8 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
         const endings = fileFilters(address).flatMap(([, list]) => list);
         const role = save ? "target" : address === "/" ? "folder" : address === "model/*" ? "model" : "file";
         files.push({ key, at, role, endings, fed: names.includes(key) });
-      } else if (optional) visit(key, optional, value, at);
+      } else if (kind.language === "wgsl") wgsl.push([key, at]);
+      else if (optional) visit(key, optional, value, at);
       else if (items && Array.isArray(value)) value.forEach((item, i) => visit(key, items, item, at + "/" + i));
       else if (fields && value && typeof value === "object") {
         for (const [name, field] of Object.entries(fields)) visit(key, field, own(value as Config, name), at + "/" + name.replaceAll("~", "~0").replaceAll("/", "~1"));
@@ -519,7 +520,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
     }
     for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
-    return files.length ? files : undefined;
+    return { files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 
   function resolveInputs(kind: string, saved: Config, names: readonly string[] = [], open: readonly string[] = [], given: Table<Kind> = {}) {
@@ -541,7 +542,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       roles[name] = "optional";
     }
     const title = within({ ...facts, read: def.heard.types }, () => titled(def, values));
-    return { config, files: filesOf(slots, saved, names), inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
+    return { config, ...resources(slots, saved, names), inputs: { ...wants, ...Object.fromEntries(stray.filter(name => !Object.hasOwn(groups, name)).map(name => [name, taken(ANY)])) }, groups, locals, unused, stray, vacant: unused.filter(name => !names.includes(name)), refused, asked: [...def.heard.types], roles, labels: { title, inputs: labels }, words: { inputs: words }, outputs: {} };
   }
 
   function titled({ name }: Pick<Def, "name">, config: Config) {

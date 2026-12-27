@@ -176,6 +176,7 @@ export interface FileSlot {
 }
 export interface Spec {
   readonly files?: readonly FileSlot[];
+  readonly wgsl?: readonly (readonly [key: string, at: string])[];
   readonly config: Config; readonly inputs: Table<Kind>; readonly outputs: Table<Kind>; readonly groups: Table<Group>;
   readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly vacant?: readonly string[]; readonly stray?: readonly string[]; readonly refused?: Table<Refused>; readonly labels: { readonly title?: string; readonly inputs: Table<string>; readonly outputs?: Table<string> }; readonly words?: object;
 }

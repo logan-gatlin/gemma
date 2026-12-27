@@ -60,8 +60,7 @@ impl Sources {
     }
 
     pub fn ships(&self, stem: &str) -> bool {
-        let libraries = self.project.libraries.as_ref();
-        libraries.is_some_and(|dir| self.path(stem).starts_with(dir))
+        shipped(&self.project, stem)
     }
 
     pub fn doubts(&self, stem: &str) -> bool {
@@ -271,6 +270,13 @@ pub(super) fn split(stem: &str) -> (&str, &str) {
 pub(super) fn editable(project: &Project, owner: &str) -> bool {
     let packages = &project.packages;
     ["", nodes::SHELF].contains(&owner) || packages.get(owner).is_some_and(|p| p.editable)
+}
+
+pub(super) fn shipped(project: &Project, stem: &str) -> bool {
+    project
+        .libraries
+        .as_ref()
+        .is_some_and(|dir| path_of(project, stem).starts_with(dir))
 }
 
 pub(super) fn path_of(project: &Project, stem: &str) -> PathBuf {

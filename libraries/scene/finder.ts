@@ -1,4 +1,4 @@
-import { gp, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { gp, type Picture, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import type { Pen } from "@gemma/ui";
 import { crop } from "./clipping.ts";
@@ -9,7 +9,7 @@ const inner: Vector4 = [3, 3, width - 6, height - 6], margin = 12, { plus, times
 const sides = (([x, y, w, h]) => [([px]: Vector2) => px - x, ([, py]: Vector2) => py - y, ([px]: Vector2) => x + w - px, ([, py]: Vector2) => y + h - py])(inner);
 
 export type Sight = (a: Vector3, b: Vector3) => readonly [Vector2, Vector2] | null;
-export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: Sight) => void) {
+export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: Sight) => void, under?: Picture) {
   p.rect(0, 0, width, height, "glass");
   if (!camera) return void p.show(null, 0, 0, width, height);
   const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { width, height }, margin), seen = ([x, y]: Vector2): Vector2 => [left + x * scale, top + y * scale];
@@ -23,6 +23,7 @@ export function finder(p: Pen, camera: View | null | undefined, scene?: (sight: 
   const floor = side ? crop(corners, [at => side * rise(at) - 1e-9]) : [];
   if (floor.length > 2) p.path(gp.trail(floor, true), "#2b4a47");
 
+  if (under) p.show(under, left, top, w, h);
   const step = gp.roundUp(camera.height / 8), aim = plus(camera.eye, camera.forward, camera.distance), [ox, oz] = [aim[0], aim[2]].map(n => Math.round(n / step) * step);
   let grid = "";
   for (let i = -12; i <= 12; i++) for (const ends of [

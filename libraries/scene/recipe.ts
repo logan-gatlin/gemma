@@ -93,10 +93,19 @@ export function facing({ x, y, z }: Transform<3>) {
   return { mirrored, normal: mirrored ? three(i => times(ways[i], -1)) : ways };
 }
 
-export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base" | "laid" | "each">) {
-  const { mesh: kinds, vertices: count } = about(base), places = rows.length / row, total = count * places, columns: Record<string, Float32Array> = {};
+export const recipes = new WeakMap<object, Recipe<Mesh>>();
+export function needTriangles(mesh: Mesh) {
+  if (recipes.has(mesh)) checkTriangles(about(mesh).vertices);
+}
+
+function checkTriangles(total: number) {
   if (total > 3 * mostTriangles)
     throw `This needs the triangles of every copy, ${(total / 3).toLocaleString("en")} in all. At most ${mostTriangles.toLocaleString("en")} work.`;
+}
+
+export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base" | "laid" | "each">) {
+  const { mesh: kinds, vertices: count } = about(base), places = rows.length / row, total = count * places, columns: Record<string, Float32Array> = {};
+  checkTriangles(total);
   const maps = Array.from({ length: places }, (_, k) => {
     const transform = transformAt(rows, row * k), { mirrored, normal } = facing(transform);
     return { transform, mirrored, position: [transform.x, transform.y, transform.z, transform.origin] as const, normal: [...normal, [0, 0, 0]] as const };

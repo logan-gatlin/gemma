@@ -1,25 +1,37 @@
-import { choice, color, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Tools, setting, optional, typeOf } from "@gemma/core";
+import { choice, color, gp, input, toLight, toScreen, type Color, node, number, output, texture, union, vector, setting, optional, typeOf, type Picture } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
+import { three } from "@gemma/graphics/matrices.ts";
+import { sphere } from "./light-dial.ts";
+import { canvas, field, plate, readout } from "@gemma/ui";
+import { isPicture } from "@gemma/graphics/pass.ts";
+import { extent } from "@gemma/graphics/size.ts";
 import { program } from "./shades.ts";
 import { alphas, material, materials, shaderShape } from "./shapes.ts";
 
 const base = materials.from();
 const wrapped = ["image", "normalMap", "heightMap", "roughness", "metalness"];
-const width = 212, tall = 38, thumb = { x: 6, y: 5, width: 56, height: tall - 10 };
-const isPicture = (value: number | Picture | null): value is Picture => typeof value === "object" && value !== null;
-
-function row({ value, connected }: { readonly value: number | Picture | null; readonly connected: boolean }, note = "—", example?: (p: Tools) => void) {
-  const { x, y, width: wide, height } = thumb, picture = isPicture(value) ? value : null;
-  return ui.fill({ width, height: tall }, instruments.face(width, tall, p => {
-    p.well(0, 0, width, tall);
-    if (picture) p.picture(picture, x, y, wide, height, { align: "start", backed: true });
-    else if (!connected) example?.(p);
-    p.value(picture ? instruments.extent(picture) : connected ? "—" : note, { x: x + wide + 8, y: tall / 2, width: width - x - wide - 18, size: 15, color: picture ? instruments.mint : instruments.low });
-  }));
+function sample(tint: Color, roughness: number, metalness: number) {
+  const metal = clamp(metalness), blur = Math.max(0.03, clamp(roughness) ** 4), color = three(i => toLight(tint[i] ?? 0));
+  return canvas(244, 146, p => {
+    p.rect(0, 0, 244, 146, "glass");
+    p.rect(0, 0, 244, 146, { opacity: tint[3] }, () => sphere(p, [122, 73], 56, [-0.4, 0.48, Math.sqrt(1 - 0.4 ** 2 - 0.48 ** 2)], t => {
+      const shine = blur / (1 + (blur - 1) * t ** 2) ** 2;
+      return gp.hex(three(i => {
+        const reflected = 0.04 + (color[i] - 0.04) * metal, diffuse = color[i] * (1 - metal) * 0.82;
+        return toScreen(clamp(color[i] * 0.09 + diffuse * t + reflected * shine * 0.24));
+      }));
+    }));
+  }).ports({ input: "image", at: 0.16 }).ports({ input: "normalMap" }).ports({ input: "heightMap", at: 0.84 });
 }
-const seat = (color: string) => (p: Tools) => {
-  const { x, y, height: side } = thumb;
-  p.path([0, 11, 22].map(at => `M${x + at} ${y}h6M${x + at} ${y + side}h6M${x} ${y + at}v6M${x + side} ${y + at}v6`).join(""), color, 1.4);
-};
+
+function map(input: string, picture?: Picture | null) {
+  if (!picture) return field(input);
+  return canvas(244, 62, p => {
+    p.rect(0, 0, 244, 62, "glass");
+    p.show(picture, 5, 5, 91, 52);
+    p.show(extent(picture), 100, 6, 134, 50, { color: "cable", size: 15, align: "end" });
+  }).ports({ input });
+}
 
 export default node({
   name: "Material",
@@ -53,21 +65,21 @@ export default node({
       ...([repeat].flat().some(n => n !== 1) && { repeat }),
     }) };
   },
-  display(context) {
-    const { ports } = context, { image, normalMap, heightMap, surfaceShader: shader } = ports;
-    const share = (name: "roughness" | "metalness") => isPicture(ports[name].value) ? ui.ports(row(ports[name]), { input: name })
-      : ui.number(name, { min: 0, max: 1 });
-    return [
-      ui.ports(instruments.colorField(context, "tint"), { input: "tint" }),
-      ui.ports(row(image, "Solid"), { input: "image", output: "material" }),
-      ui.ports(row(normalMap, "Purple picture", seat("#a397ff")), { input: "normalMap" }),
-      ui.ports(row(heightMap, "Gray picture", seat("#b4babb")), { input: "heightMap" }),
-      ui.number("height"),
-      share("roughness"),
-      share("metalness"),
-      ui.vector("repeat"),
-      ui.ports(ui.readout(shader.value && (program(shader.value.source).title ?? "WGSL code"), { note: "Lit by scene" }), { input: "surfaceShader" }),
-      ui.select("alpha"),
-    ];
+  display(given) {
+    const { alpha, tint, image, normalMap, heightMap, surfaceShader: shader, roughness, metalness } = given;
+    const mode = field("alpha", { label: "" }).width(244);
+    if (alpha === "Shadow") return plate(mode.ports({ output: "material" }));
+    const share = (name: "roughness" | "metalness", value: number | Picture | null | undefined) =>
+      isPicture(value) ? map(name, value) : field(name, { min: 0, max: 1 });
+    const plain = !["image", "normalMap", "heightMap"].some(key => typeOf(key)) && tint && typeof roughness === "number" && typeof metalness === "number"
+      ? sample(tint, roughness, metalness) : null;
+    return plate(
+      mode, field("tint").ports({ output: "material" }),
+      ...plain ? [plain] : [map("image", image), map("normalMap", normalMap), map("heightMap", heightMap)],
+      typeOf("heightMap") !== undefined && field("height"),
+      share("roughness", roughness), share("metalness", metalness),
+      wrapped.some(key => typeOf(key) !== undefined) && field("repeat"),
+      shader ? readout(program(shader.source).title ?? "WGSL").ports({ input: "surfaceShader" }) : field("surfaceShader"),
+    );
   },
 });

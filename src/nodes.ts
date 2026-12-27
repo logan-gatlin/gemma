@@ -404,7 +404,7 @@ export default (given: Given) => {
     return ids.length ? ids : undefined;
   }
 
-  const about = () => ({ published: radio.publish(), broadcasts: radio.announce(), wants: sound.wants(), watched: addresses.lines(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)), asked: addresses.asked(), said: addresses.said() });
+  const about = () => ({ published: radio.publish(), broadcasts: radio.announce(), wants: sound.wants(), watched: addresses.lines(), presents: addresses.presents(), sent: sentBy(), taken: savers.taken(ranAt(graph.live)), asked: addresses.asked(), said: addresses.said() });
 
   function wake(ids: Iterable<string>, ...seen: readonly (Samples | undefined)[]) {
     for (const id of ids) for (const samples of seen) {
@@ -494,8 +494,9 @@ export default (given: Given) => {
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
-      ...tools, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate : pace.rate() ?? 60; }, monitor: () => pages.monitor(watch.node?.id ?? ""), delta: clocks.delta,
+      ...tools, densityOfPage: addresses.density, frameRate: () => { clocks.note(); return graph.compiled ? filmRate : pace.rate() ?? 60; }, monitor: () => schemes.entered("screen:", pages.monitor(watch.node?.id ?? "") ?? "") || undefined, delta: clocks.delta,
       take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
+      model: (mesh: Mesh) => media.models.get(mesh),
       view(handle: Picture) {
         const view = pictures.viewOf(forDisplay(handle));
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
@@ -686,7 +687,7 @@ export default (given: Given) => {
       case "recordings": return JSON.stringify(recordings());
       case "recording": return exported().state.samples.get(arg)?.recorded?.();
       case "allow": return addresses.allow(arg, config);
-      case "taken": return addresses.settled().then(() => JSON.stringify(addresses.taken(graph.live.plan)));
+      case "taken": return addresses.settled().then(() => JSON.stringify({ ...addresses.taken(graph.live.plan), film: film.used() }));
       case "compile":
         addresses.clear();
         exposed.clear();

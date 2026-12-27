@@ -149,6 +149,16 @@ pub enum Outlet {
     Midi,
     MidiInput,
     Serial,
+    Pad,
+    Screen,
+    ScreenOutput,
+    Window,
+}
+
+#[derive(Clone, Deserialize, PartialEq)]
+pub struct Device {
+    pub of: Outlet,
+    pub prefix: String,
 }
 
 #[derive(Clone, Deserialize, PartialEq)]
@@ -185,8 +195,7 @@ pub enum Press {
     },
     Device {
         binding: String,
-        of: Outlet,
-        prefix: String,
+        choices: Vec<Device>,
     },
     Window {
         binding: String,

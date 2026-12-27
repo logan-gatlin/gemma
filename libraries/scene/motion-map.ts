@@ -1,8 +1,10 @@
-import { boolean, input, instruments, node, output, texture, ui, optional } from "@gemma/core";
+import { boolean, input, node, output, texture, optional } from "@gemma/core";
+import { canvas, plate, readout } from "@gemma/ui";
+import { extent } from "@gemma/graphics/size.ts";
 import { vectors } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { alike, compute, fromRecord, levelsOf } from "@gemma/graphics/pass.ts";
-import { finder } from "./panels.ts";
+import { finder, width, height } from "./finder.ts";
 import { sceneShape } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
 import { depthMatrix, scaleAt, viewOf, type View } from "./view.ts";
@@ -52,7 +54,6 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
   textureStore(seenBefore, id.xy, vec4f(found.z));
 }`;
 
-const size = { width: 266, height: 154 };
 const side = 64, wheel = fromRecord(texture(), { width: side, height: side, data: () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
@@ -88,17 +89,18 @@ export default node({
     return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });
   },
-  display({ ports, outputs, error }) {
-    const motion = outputs.motionMap, fault = motion ? instruments.faultOf(motion) : error;
-    const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
-      : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
-        finder(p, ports.scene.value && viewOf(ports.scene.value.camera), { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
-        p.picture(wheel, 9, size.height - 39, 30, 30);
-        p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
-      }));
-    return [
-      instruments.mount(screen, { scene: 77 }, { motionMap: 77 }),
-      ui.column([ui.readout({ input: "reset" }), ui.ports(ui.readout(instruments.extent(outputs.seenBefore)), { output: "seenBefore" })]),
-    ];
+  display({ scene, reset }, { motionMap, seenBefore }) {
+    return plate(
+      canvas(width, height, p => {
+        finder(p, scene && motionMap ? viewOf(scene.camera) : null, undefined, motionMap ?? undefined);
+        if (motionMap) p.show(wheel, 9, height - 39, 30, 30, { stroke: "quiet", width: 1 });
+      }).ports({ input: "scene", output: "motionMap" }),
+      readout(reset).ports({ input: "reset" }),
+      (seenBefore ? canvas(width, 64, p => {
+        p.rect(0, 0, width, 64, "glass");
+        p.show(seenBefore, 6, 5, 100, 54);
+        p.show(extent(seenBefore), 110, 0, width - 120, 64, { color: "cable", align: "end" });
+      }) : readout(null)).ports({ output: "seenBefore" }),
+    );
   },
 });

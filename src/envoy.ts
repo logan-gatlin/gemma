@@ -105,6 +105,7 @@ export default (api: Surroundings) => {
       const goal = !run.over && parse(address, run.id, "write", run.mode);
       if (!goal) return false;
       const { more, ...source } = goal;
+      if (run.mode === "rehearsal" && sight(source)) return put(source, null, false);
       if (source.kind === "channel" || source.kind === "page" || sight(source)) {
         const packet = api.pack(sight(source) ? cast(source, value) : value, { sends: true });
         const result = ask({ send: source, packet: { value: packet.value, media: packet.media } });

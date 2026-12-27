@@ -1,43 +1,43 @@
+#[cfg(target_os = "linux")]
+mod titles;
+
 use super::{
-    super::controls::Target,
-    super::surface::Outlet,
+    super::{
+        controls::Target,
+        surface::{Device, Outlet},
+    },
     menu::{Choice, Item, Whose},
     *,
 };
 
-fn found(of: Outlet) -> Vec<String> {
-    match of {
-        Outlet::Sound => gemma::sound::devices(false),
-        Outlet::Microphone => gemma::sound::devices(true),
-        Outlet::Camera => gemma::devices::cameras(),
-        Outlet::Midi => gemma::devices::midi_outputs(),
-        Outlet::MidiInput => gemma::devices::midi_inputs(),
-        Outlet::Serial => gemma::devices::serial_ports(),
-    }
-}
-
-fn screen_kind(device: &str) -> Option<&str> {
-    let (kind, _) = device.split_once('#')?;
-    matches!(kind, "Screen" | "Window").then_some(kind)
-}
+type Position = [i32; 2];
 
 impl Editor {
     pub(super) fn choose_screen(
         &mut self,
         target: Target,
+        address: String,
+        position: Option<Position>,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let project = self.worker.snapshot.project.root.clone();
+        let request = address.clone();
+        let root = project.clone();
         let chosen = cx
             .background_executor()
-            .spawn(async { gemma::devices::choose_screen() });
+            .spawn(async move { gemma::devices::choose_screen(&project, &request, position) });
         self.controls.choosing = Some(cx.spawn_in(window, async move |this, cx| {
             let chosen = chosen.await;
             let _ = this.update(cx, |this, cx| match chosen {
-                Ok(Some(device)) if this.address_setting(&target).is_some() => {
+                Ok(true)
+                    if this.worker.snapshot.project.root == root
+                        && this.address_setting(&target).is_some() =>
+                {
+                    this.worker.devices.shared(&address);
                     this.worker
-                        .set_field(&target.node, &target.key, device.into());
+                        .set_field(&target.node, &target.key, address.into());
                     cx.notify();
                 }
                 Ok(_) => {}
@@ -49,19 +49,108 @@ impl Editor {
     pub(super) fn choose_device(
         &mut self,
         target: Target,
-        of: Outlet,
-        prefix: String,
+        choices: Vec<Device>,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         let at = self.pointer;
-        let found = cx.background_executor().spawn(async move { found(of) });
+        let windows = self.worker.windows.clone();
+        let devices = self.worker.devices.clone();
+        let found = cx.background_executor().spawn(async move {
+            choices
+                .into_iter()
+                .map(|device| {
+                    let mut monitors = Vec::new();
+                    let names = match device.of {
+                        Outlet::Sound => gemma::sound::devices(false),
+                        Outlet::Microphone => gemma::sound::devices(true),
+                        Outlet::Camera => gemma::devices::cameras(),
+                        Outlet::Midi => gemma::devices::midi_outputs(),
+                        Outlet::MidiInput => gemma::devices::midi_inputs(),
+                        Outlet::Serial => gemma::devices::serial_ports(),
+                        Outlet::Pad => devices.gamepads(),
+                        Outlet::Screen | Outlet::ScreenOutput => {
+                            monitors = windows.monitors();
+                            monitors
+                                .iter()
+                                .filter(|m| !m.gone)
+                                .map(|m| m.name.clone())
+                                .collect()
+                        }
+                        #[cfg(target_os = "linux")]
+                        Outlet::Window => titles::list(),
+                        #[cfg(not(target_os = "linux"))]
+                        Outlet::Window => vec![],
+                    };
+                    (device, names, monitors)
+                })
+                .collect::<Vec<_>>()
+        });
         self.controls.choosing = Some(cx.spawn_in(window, async move |this, cx| {
             let found = found.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.address_setting(&target).is_some() {
-                    this.open_choices(Whose::Device(target, of, prefix, found), at, window, cx);
+                let Some(current) = this.address_setting(&target) else {
+                    return;
+                };
+                let mut list = vec![Choice {
+                    chosen: current.is_empty(),
+                    ..Choice::new(Item::Device(target.clone(), String::new()), "No device")
+                }];
+                let mixed = found.len() > 1;
+                for (Device { of, prefix }, names, monitors) in found {
+                    let label = prefix.trim_end_matches(':');
+                    let mut add = |name: &str, text: &str, under: Option<&str>| {
+                        let address = gemma::address::of(&prefix, name);
+                        let chosen = current == address;
+                        let item = if matches!(of, Outlet::Screen | Outlet::Window) {
+                            let position = monitors
+                                .iter()
+                                .find(|m| m.name == name)
+                                .map(|m| [m.place[0] as i32, m.place[1] as i32]);
+                            Item::Screen(target.clone(), address, position)
+                        } else {
+                            Item::Device(target.clone(), address)
+                        };
+                        let under = under.or(mixed.then_some(label)).map(str::to_owned);
+                        list.push(Choice {
+                            chosen,
+                            under,
+                            ..Choice::new(item, text)
+                        });
+                    };
+                    let sound = matches!(of, Outlet::Sound | Outlet::Microphone);
+                    if sound {
+                        add("", "System default", None);
+                    }
+                    let selected = current
+                        .strip_prefix(&prefix)
+                        .map(gemma::address::unescape)
+                        .unwrap_or_default();
+                    if of == Outlet::Window && names.is_empty() && cfg!(target_os = "linux") {
+                        add(
+                            if selected.is_empty() {
+                                "Window"
+                            } else {
+                                &selected
+                            },
+                            "Choose a window",
+                            None,
+                        );
+                        continue;
+                    }
+                    for name in &names {
+                        add(name, name, None);
+                    }
+                    if !selected.is_empty() && !names.iter().any(|name| *name == selected) {
+                        let trouble = if sound {
+                            "Not connected. The system default is used instead"
+                        } else {
+                            "Not connected"
+                        };
+                        add(&selected, &selected, Some(trouble));
+                    }
                 }
+                this.open_choices(Whose::Device(target, list), at, window, cx);
             });
         }));
     }
@@ -72,50 +161,5 @@ impl Editor {
             serde_json::Value::Null => Some(""),
             value => value.as_str(),
         }
-    }
-
-    pub(super) fn device_choices(
-        &self,
-        target: &Target,
-        of: Outlet,
-        prefix: &str,
-        found: &[String],
-    ) -> Vec<Choice> {
-        let address = self.address_setting(target).unwrap_or_default();
-        let name = gemma::address::unescape(address.strip_prefix(prefix).unwrap_or_default());
-        let device = name.as_ref();
-        let choice = |name: &str, text: &str| {
-            let item = Item::Device(target.clone(), gemma::address::of(prefix, name));
-            Choice {
-                chosen: name == device,
-                ..Choice::new(item, text)
-            }
-        };
-        let usual = match of {
-            Outlet::Sound | Outlet::Microphone => "System default",
-            Outlet::Camera | Outlet::Midi | Outlet::MidiInput | Outlet::Serial => "No device",
-        };
-        let mut list = vec![choice("", usual)];
-        list.extend(found.iter().map(|name| choice(name, name)));
-        let screen = of == Outlet::Camera && screen_kind(device).is_some();
-        if !device.is_empty() && !screen && !found.iter().any(|name| name == device) {
-            let trouble = match of {
-                Outlet::Sound | Outlet::Microphone => {
-                    "Not connected. The system default is used instead"
-                }
-                Outlet::Camera | Outlet::Midi | Outlet::MidiInput | Outlet::Serial => {
-                    "Not connected"
-                }
-            };
-            list.push(choice(device, device).under(trouble.into()));
-        }
-        if prefix.is_empty() && of == Outlet::Camera && cfg!(target_os = "linux") {
-            if let Some(kind) = screen_kind(device) {
-                list.push(choice(device, kind));
-            }
-            let item = Item::Screen(target.clone());
-            list.push(Choice::new(item, "Screen or window"));
-        }
-        list
     }
 }

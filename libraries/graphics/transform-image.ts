@@ -1,6 +1,9 @@
-import { choice, gp, input, instruments, node, output, texture, transform, transforms, ui, type Picture, type Transform, type Vector2, setting } from "@gemma/core";
+import { choice, gp, input, node, number, output, setting, texture, transform, transforms, typeOf, type Picture, type Sets, type Transform, type Vector2 } from "@gemma/core";
 import { spaces, vectors } from "@gemma/core/internal.ts";
-import { clip, pin } from "./board.ts";
+import { canvas, field, moved, plate, words } from "@gemma/ui";
+import { clip, handle } from "./board.ts";
+import { face } from "./pins.ts";
+import { grip, guide } from "./ring.ts";
 import { edgeKinds, resample, resampling, taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -34,26 +37,18 @@ function place(image: Picture, through: Transform<2>, edges: Edges) {
   return pass(code(edges), { size, image: copy, across, down, reach: halved.map(n => 2 ** (n % 1)) }).image;
 }
 
-const face = { width: 266, height: 182, foot: 16 }, ring = 34, near = ring + 13, room = { width: face.width, height: face.height - face.foot };
-const inside = (spot: Vector2) => gp.within(spot, room, 10), frameOf = (image: Picture) => gp.fit(image, room, 30);
+const ring = 34, near = ring + 20, inside = (at: Vector2) => gp.within(at, face, 15);
 const flipped = ({ x, y }: Transform<2>) => x[0] * y[1] < x[1] * y[0];
 const angleOf = (through: Transform<2>) => (flipped(through) ? atan2(-through.y[0], through.y[1]) : atan2(through.x[1], through.x[0])) * 180 / PI;
 const tidy = (n: number) => Number(n.toFixed(6)) || 0;
 const tidied = ([x, y]: Vector2): Vector2 => [tidy(x), tidy(y)];
 const shaped = (through: Transform<2>, by: (axis: Vector2) => Vector2) => ({ ...through, x: tidied(by(through.x)), y: tidied(by(through.y)) });
 
-function stage(image: Picture, through: Transform<2>) {
-  const frame = frameOf(image), at = (point: Vector2) => frame.at(spaces.point(through, point)), { width, height } = image;
-  const middle = inside(at([0, 0])), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at([x * width / 2, y * height / 2]));
-  const angle = angleOf(through) * PI / 180;
-  const pins = corners.map(corner => {
-    const away = minus(corner, at([0, 0])), length = hypot(...away) || 1;
-    return inside(plus(middle, away, max(1, near / length)));
-  });
-  const reach = hypot(...minus(corners[0], at([0, 0]))), on = (away: number): Vector2 => [middle[0] + away * cos(angle), middle[1] - away * sin(angle)];
-  const ends = [1, -1].map(way => inside(on(way * ring))), [ahead, behind] = ends.map(end => hypot(...minus(end, middle))), turned = ahead < 24 && ahead < behind;
-  return { frame, middle, corners, pins, small: reach < near, tiny: reach < 24, spoke: on(reach < 24 ? (turned ? -1 : 1) * (reach + 3) : 0), knob: ends[turned ? 1 : 0] };
+function rotated(through: Transform<2>, angle: number) {
+  const by = transforms.from({ rotation: angle - angleOf(through) });
+  return shaped(through, axis => spaces.direction(by, axis));
 }
+const grown = (through: Transform<2>, by: number) => shaped(through, ([x, y]) => [x * by, y * by]);
 
 export default node({
   name: "Transform Image",
@@ -68,7 +63,6 @@ export default node({
     image: input(texture(), null, "The picture to move."),
     transform: input(transform(2), still, "How far to move, turn and scale it."),
   },
-  types: {} as { data: { grow: { readonly i: number } } },
   outputs: { image: output(texture(), "The moved picture, in the same frame.") },
   execute({ image, transform: through, edges }) {
     foreseePass(() => [nothing, code(edges), resampling("tent")]);
@@ -76,65 +70,56 @@ export default node({
     const same = (["x", "y", "origin"] as const).every(key => `${through[key]}` === `${still[key]}`);
     return { image: same ? image : place(image, through, edges) };
   },
-  actions: {
-    move({ start: { image, transform }, dx, dy, moved }) {
-      if (!image || !transform) return {};
-      const unit = 1 / frameOf(image).scale, [x, y] = transform.origin;
-      return { transform: { ...transform, origin: [moved(x, dx, unit, { stops: [0] }), moved(y, -dy, unit, { stops: [0] })] } };
-    },
-    grow({ start: { image, transform }, data: { i }, dx, dy, moved }) {
-      const old = transform ? hypot(...transform.x) : 0;
-      if (!image || !transform || !old || !dx && !dy) return {};
-      const { middle, pins } = stage(image, transform), arm = minus(pins[i], middle), length = hypot(...arm);
-      const size = moved(old, (dx * arm[0] + dy * arm[1]) / length, old / length, { stops: [1], min: 0.01 });
-      return { transform: shaped(transform, ([x, y]) => [x * size / old, y * size / old]) };
-    },
-    turn({ start: { image, transform }, dx, dy, settled }) {
-      if (!image || !transform || !dx && !dy) return {};
-      const { middle, knob } = stage(image, transform), arm = minus(knob, middle), old = angleOf(transform);
-      const [from, to] = [arm, plus(arm, [dx, dy])].map(([x, y]) => atan2(-y, x) * 180 / PI);
-      const by = transforms.from({ rotation: settled(old + to - from, 1, 45) - old });
-      return { transform: shaped(transform, axis => spaces.direction(by, axis)) };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value, result = outputs.image, locked = ports.transform.connected;
-    const through = instruments.sample(context, "transform"), shown = image && through && stage(image, through);
-    const over = shown && gp.div().absolute().inset(4).overflowHidden().child(gp.div().absolute().left(-4).top(-4).size(face.width, face.height)
-      .child(instruments.face(face.width, face.height, p => {
-        const { corners, pins, middle: [x, y], small, tiny, spoke, knob } = shown, { amber, ivory, mint } = instruments, red = "#ff7658", [ink, rail] = locked ? [mint, mint] : [amber, ivory];
-        if (!tiny) for (const line of clip([...corners, corners[0]], face)) p.guide(gp.trail(line), ink);
-        if (small) p.path(pins.map((at, i) => gp.trail([corners[i], at])).join(""), ink + "90", 1);
-        p.guide(gp.oval([x, y], ring) + gp.trail([spoke, knob]), rail);
-        pins.forEach(at => pin(p, at, { r: 5.5, locked, dot: amber }));
-        if (!tiny) pin(p, [x, y], { locked, cross: true });
-        if (!locked) {
-          const at = atan2(knob[1] - y, knob[0] - x), rim = (by: number): Vector2 => [x + ring * cos(at + by), y + ring * sin(at + by)], sweep = `M${gp.point(rim(-0.7))}A${ring} ${ring} 0 0 1 ${gp.point(rim(0.7))}`;
-          p.guide(sweep, red, 2.4);
-          for (const side of [1, -1]) p.head(...rim(0.7 * side), at + side * (0.77 + PI / 2), red);
-        }
-        pin(p, knob, { locked, dot: red });
-      }).absolute().inset(0))
-      .children([
-        gp.div().absolute().inset(0).onDrag(!locked && ui.action("move")),
-        ...shown.pins.map((at, i) => instruments.grip(at, !locked && "grow", { i })),
-        instruments.grip(shown.knob, !locked && "turn"),
-      ]));
-    const panel = instruments.picturePanel(result, {
-      ...face, frame: shown?.frame,
-      paint(p) {
-        if (!shown) return;
-        p.draw.rect(...shown.frame.box, { stroke: instruments.ivory, strokeWidth: 1.4 });
-        const [x, y] = [through.x, through.y].map((axis, i) => (i || !flipped(through) ? 1 : -1) * hypot(...axis)), say = (n: number) => instruments.numberText(n, { digits: 6 });
-        const percent = (n: number) => say(round(1000 * n) / 10), sizes = percent(x) === percent(y) ? percent(x) : percent(x) + " × " + percent(y);
-        const facts = [through.origin.map(n => say(round(n))).join(", ") + " px", say(round(10 * angleOf(through)) / 10) + "°", sizes + " %"];
-        facts.forEach((fact, i) => p.text(fact, [12, face.width / 2, face.width - 12][i], face.height - 9, locked ? instruments.mint : instruments.amber, 12, (["start", "middle", "end"] as const)[i], 100));
-      },
-      grips: over ? [over] : [],
+  display({ transform: through }, { image }) {
+    const locked = !!typeOf("transform"), rotation = through ? angleOf(through) : 0, scale = through ? hypot(...through.x) : 0;
+    const panel = canvas(face.width, face.height, p => {
+      p.rect(0, 0, face.width, face.height, "glass");
+      const frame = p.show(image, 26, 26, face.width - 52, face.height - 52);
+      if (!image || !through) return;
+      const at = (point: Vector2) => frame.at(spaces.point(through, point)), origin = at([0, 0]), middle = inside(origin), unit = 1 / frame.scale;
+      const corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at([x * image.width / 2, y * image.height / 2]));
+      const pins = corners.map(corner => {
+        const away = minus(corner, origin);
+        return inside(plus(middle, away, max(1, near / (hypot(...away) || 1))));
+      });
+      const tiny = hypot(...minus(corners[0], origin)) < 24;
+      const [x, y] = middle, on = (a: number, r = ring): Vector2 => [x + r * cos(a), y - r * sin(a)];
+      const angle = [0, 180, 90, -90].map(n => (rotation + n) * PI / 180).find(a => hypot(...minus(inside(on(a)), middle)) > ring - 1)!;
+      const knob = inside(on(angle)), [u, v] = minus(knob, middle), rail = locked ? "cable" : "bright";
+      const move: Sets = { transform: ({ dx, dy }) => ({ ...through, origin: [moved(through.origin[0], dx, unit, { stops: [0] }), moved(through.origin[1], -dy, unit, { stops: [0] })] }) };
+      const turn: Sets = { transform: ({ dx, dy }) => {
+        const by = atan2(-v - dy, u + dx) - atan2(-v, u);
+        return rotated(through, moved(rotation, by * 180 / PI, 1, { stops: 45 }));
+      } };
+      p.rect(...frame.box, { stroke: "bright", width: 1.3 });
+      p.rect(4, 4, face.width - 8, face.height - 8, { cursor: "grab", onDrag: move }, () => {
+        if (!tiny) for (const edge of clip([...corners, corners[0]], face)) guide(p, gp.trail(edge), locked);
+        const dial = gp.oval(middle, ring) + gp.trail([tiny ? on(angle, hypot(...minus(corners[0], origin)) + 3) : middle, knob]);
+        p.path(dial, { stroke: "#0b1013a0", width: 3.5 });
+        p.path(dial, { stroke: rail, width: 1.5 });
+        pins.forEach((pin, i) => {
+          const [a, b] = minus(pin, middle), reach = hypot(a, b);
+          if (reach < 20 || hypot(...minus(pin, knob)) < 18) return;
+          if (hypot(...minus(corners[i], origin)) < near) p.path([pin, corners[i]], { stroke: rail, opacity: 0.65 });
+          grip(p, pin, { transform: ({ dx, dy }) => scale && (dx || dy)
+            ? grown(through, moved(scale, (dx * a + dy * b) / reach, scale / reach, { stops: [1], min: 0.01 }) / scale) : undefined });
+        });
+        if (!tiny) grip(p, middle, move, true);
+        p.path(`M${gp.point(on(angle + 0.65))}A${ring} ${ring} 0 0 1 ${gp.point(on(angle - 0.65))}`, { stroke: locked ? "cable" : "fault", width: 2.5 });
+        handle(p, knob, { r: 8, hitRadius: 13, dot: locked ? "cable" : "fault", onDrag: turn });
+      });
     });
-    return [
-      instruments.mount(panel, { image: 50, transform: 120 }, { image: room.height / 2 }),
-      ui.select("edges"),
-    ];
+    const measures = canvas(face.width, 30, p => {
+      const angle = through ? round(rotation * 100) / 100 : null;
+      const sizes = through && [scale * (flipped(through) ? -1 : 1), hypot(...through.y)].map(n => round(n * 10000) / 10000);
+      const read = { fill: "glass", color: "cable" };
+      p.show(angle, 0, 0, 130, 30, through && !locked ? { type: number({ unit: "°", step: 1 }), id: "angle", onPress: { transform: ({ value }) => rotated(through, value) } } : { ...read, unit: "°" });
+      if (through && sizes && sizes[0] !== sizes[1]) {
+        p.show(sizes.map(n => words(n, "%")).join(" × "), 136, 0, 130, 30, { ...read, color: locked ? "cable" : "hand" });
+      } else p.show(sizes?.[0], 136, 0, 130, 30, through && !locked && scale ? {
+        type: number({ unit: "%", min: 0.01 }), id: "scale", onPress: { transform: ({ value }) => grown(through, value / scale) },
+      } : { ...read, unit: "%" });
+    });
+    return plate(panel.ports({ input: "image", output: "image" }), field("transform.origin", { label: "", unit: "px", step: 1 }), measures, field("edges", { label: "" }));
   },
 });

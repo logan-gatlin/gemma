@@ -1,5 +1,5 @@
 import { array, gp, input, instruments, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Transform, type Vector2, type Vector3, address } from "@gemma/core";
-import { again, plural, signal, vectors, watchFile } from "@gemma/core/internal.ts";
+import { again, fileName, plural, signal, vectors, watchFile } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { readModel, stampOf } from "./model-file.ts";
 import { lookAround, orbit, scaleBar, viewSetting } from "./orbit.ts";
@@ -29,7 +29,7 @@ export default node({
     if (!file?.trim()) return null;
     const asked = again() || file !== opened, seen = await Promise.all(old.map(([path]) => stampOf(path)));
     const anew = asked || !known || seen.some((stamp, i) => stamp !== old[i][1]);
-    const { files, lacks, objects } = anew ? await readModel(file, signal(), watchFile) : { files: old, lacks: lacked, objects: known };
+    const { files, lacks, objects } = anew ? await readModel(fileName(file), signal(), watchFile) : { files: old, lacks: lacked, objects: known };
     if (!anew) files.forEach(([path]) => watchFile(path));
     return {
       objects, files, lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig?.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + about(geometry).vertices / 3, 0),

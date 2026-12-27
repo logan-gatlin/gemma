@@ -11,10 +11,18 @@ export default (api: Reels & { readonly viewer: Viewer }) => {
   "use strict";
   const { freezeTree, graphics, viewer, makeReaders, useDevice } = api;
   let playing = false;
-  const { readers, close, tell, hear, load, use, flush, reset } = makeReaders<string, Seen, News>({
+  const { readers, close, tell, hear, load, use, flush, reset } = makeReaders<string | { project: string; address: string }, Seen, News>({
     ...viewer, awake: () => playing, blank: () => ({ fresh: false }),
     broken: "This device makes the program that reads it crash",
   });
+
+  function reopen(address: string) {
+    const reader = readers.get(address);
+    if (reader) {
+      close(reader);
+      reader.frame = undefined;
+    }
+  }
 
   function play(value: boolean) {
     playing = value;
@@ -35,8 +43,8 @@ export default (api: Reels & { readonly viewer: Viewer }) => {
   }
 
   function frame(address: string, still: boolean, id: string) {
-    const [, scheme, name] = /^(.*?):(.*)$/s.exec(address) ?? [], device = scheme === "camera" ? name : `${scheme === "screen" ? "Screen" : "Window"}#${name}`;
     if (still) return readers.get(address)?.frame ?? null;
+    const device = address.startsWith("camera:") ? address.slice("camera:".length) : { project: api.resolve("."), address };
     useDevice();
     const reader = use(address, id, device);
     reader.address = address;
@@ -60,5 +68,5 @@ export default (api: Reels & { readonly viewer: Viewer }) => {
     return picture;
   }
 
-  return { show, frame, news, flush, reset, play, runs: () => playing && readers.size > 0 };
+  return { show, frame, news, flush, reset, play, reopen, runs: () => playing && readers.size > 0 };
 };

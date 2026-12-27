@@ -2291,13 +2291,13 @@
       }
     },
     "two": {},
-    "remembered": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "HDMI-A-1" } },
-    "open": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "HDMI-A-1" } },
-    "unplugged": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "HDMI-A-1" } },
-    "three": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "HDMI-A-2" } },
-    "tall": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "HDMI-A-1" } },
+    "remembered": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "screen:Projector" } },
+    "open": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "screen:Projector" } },
+    "unplugged": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "screen:Projector" } },
+    "three": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "screen:HDMI-A-2" } },
+    "tall": { "inputs": { "image": "sunset.image" }, "settings": { "monitor": "screen:Projector" } },
     "one": {},
-    "dark": { "settings": { "monitor": "HDMI-A-1" } }
+    "dark": { "settings": { "monitor": "screen:Projector" } }
   },
   "virtual-webcam": {
     "nodes": {
@@ -2329,7 +2329,7 @@
     },
     "on": {
       "inputs": { "image": "sunset.image" },
-      "settings": { "name": "Stage", "on": true },
+      "settings": { "name": "camera:Stage", "on": true },
       "nodes": {
         "sunset": {
           "kind": "cel",
@@ -2346,7 +2346,7 @@
     },
     "tall": {
       "inputs": { "image": "cel.image" },
-      "settings": { "name": "The big picture for everyone in the video call tonight", "on": true },
+      "settings": { "name": "camera:The big picture for everyone in the video call tonight", "on": true },
       "nodes": {
         "cel": {
           "kind": "cel",

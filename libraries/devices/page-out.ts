@@ -1,5 +1,6 @@
-import { array, boolean, input, node, number, string, ui, union, setting, write } from "@gemma/core";
-import { plate, valueOf } from "./spoken.ts";
+import { array, boolean, input, node, number, setting, string, union, write } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
+import { script, valueOf } from "./spoken.ts";
 
 const one = union(number(), boolean(), string());
 
@@ -18,8 +19,5 @@ export default node({
     if (name.trim()) write(valueOf(name), value);
     return {};
   },
-  display: ({ config, ports: { value } }) => [
-    ui.ports(plate(value.value, value.shape, config.name, "out"), { input: "value" }),
-    ui.textLine("name"),
-  ],
+  display: ({ value, name }) => plate(script(value, name, "out"), field("name")),
 });

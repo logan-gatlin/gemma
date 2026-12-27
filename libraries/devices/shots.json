@@ -1,9 +1,9 @@
 {
   "control": {
-    "knob": { "settings": { "control": "Knob 21 on nanoKONTROL2", "value": 0.62 } },
+    "knob": { "settings": { "control": "Knob 21 on Mix Desk", "value": 0.62 } },
     "stick": {
       "settings": {
-        "control": "Left stick up and down on Xbox Wireless Controller",
+        "control": "Left stick up and down on Studio Pad",
         "value": -0.35
       }
     },
@@ -11,15 +11,15 @@
   },
   "notes": {
     "learning": {},
-    "keyboard": { "settings": { "keyboard": "Notes on Keystation Mini 32" } },
+    "keyboard": { "settings": { "keyboard": "Notes on Blue Keys" } },
     "two": { "settings": { "count": 2 } },
     "many": { "settings": { "count": 32 } }
   },
   "notes-out": {
-    "quiet": { "settings": { "device": "FluidSynth" } },
+    "quiet": { "settings": { "device": "midi:Loft Synth" } },
     "chord": {
       "inputs": { "pitch": "list.value", "pressed": "pressed.on" },
-      "settings": { "device": "FluidSynth" },
+      "settings": { "device": "midi:Loft Synth" },
       "nodes": {
         "list": {
           "kind": "@gemma/basics#list",
@@ -37,7 +37,7 @@
         "pressed": "pressed.on",
         "channel": "previous-2.previous"
       },
-      "settings": { "device": "FluidSynth" },
+      "settings": { "device": "midi:Loft Synth" },
       "nodes": {
         "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "value.value" } },
         "value": { "kind": "@gemma/basics#number", "settings": { "value": 60 } },
@@ -48,8 +48,8 @@
     }
   },
   "control-out": {
-    "bend": { "settings": { "kind": "Pitch bend", "value": -0.4, "device": "FluidSynth" } },
-    "sending": { "settings": { "number": 74, "value": 0.62, "device": "FluidSynth" } },
+    "bend": { "settings": { "kind": "Pitch bend", "value": -0.4, "device": "midi:Loft Synth" } },
+    "sending": { "settings": { "number": 74, "value": 0.62, "device": "midi:Loft Synth" } },
     "wired": {
       "inputs": { "value": "value.value", "number": "number.value", "channel": "channel.value" },
       "nodes": {
@@ -60,7 +60,7 @@
     },
     "empty": {
       "inputs": { "value": "value.value", "number": "previous.previous" },
-      "settings": { "device": "FluidSynth" },
+      "settings": { "device": "midi:Loft Synth" },
       "nodes": {
         "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
         "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "value-2.value" } },
@@ -71,12 +71,12 @@
   "serial": {
     "board": {
       "inputs": { "value": "value.value" },
-      "settings": { "device": "Arduino Uno", "speed": 115200 },
+      "settings": { "device": "serial:Light Board", "speed": 115200 },
       "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } } }
     },
     "sending": {
       "inputs": { "value": "value.value" },
-      "settings": { "device": "Arduino Uno", "speed": 115200 },
+      "settings": { "device": "serial:Light Board", "speed": 115200 },
       "nodes": { "value": { "kind": "@gemma/basics#number", "settings": { "value": 0.75 } } }
     }
   },

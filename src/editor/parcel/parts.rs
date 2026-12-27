@@ -1,7 +1,7 @@
 use super::{
-    Hold,
+    Hold, Presentation,
     files::{shown, walk, words},
-    names, quotes,
+    outputs,
 };
 use crate::{
     editor::{
@@ -11,7 +11,6 @@ use crate::{
     },
     release::licenses,
 };
-use gemma::Graph;
 use gemma_shared::Real as _;
 use gemma_start::PROGRAM;
 use regex::Regex;
@@ -125,24 +124,6 @@ impl Packages {
     }
 }
 
-fn helpers(
-    sources: &Sources,
-    library: &Library,
-    graph: &Graph,
-    kinds: &BTreeSet<&str>,
-) -> [bool; 3] {
-    let texts: Vec<_> = kinds.iter().flat_map(|kind| sources.whole(kind)).collect();
-    let calls = |name| texts.iter().any(|text| text.contains(name));
-    let set = |scheme| graph.nodes.iter().any(|node| names(node, scheme));
-    let speaks = |scheme| texts.iter().any(|text| quotes(text, scheme)) || set(scheme);
-    let nodes = || kinds.iter().filter_map(|kind| library.get(*kind));
-    [
-        calls("openFilm"),
-        ["camera:", "screen:", "window:"].into_iter().any(speaks),
-        nodes().any(|kind| kind.metadata.saves),
-    ]
-}
-
 fn shelf(hold: &mut Hold, dir: &Path, short: &str, kinds: &BTreeSet<&str>) -> io::Result<()> {
     let take = |path: &Path| {
         let name = path.file_name().unwrap_or_default();
@@ -229,9 +210,9 @@ pub fn load(
     hold: &mut Hold,
     sources: &Sources,
     library: &Library,
-    graph: &Graph,
     kinds: &BTreeSet<&str>,
     whole: bool,
+    inventory: &gemma::Inventory,
 ) -> io::Result<()> {
     static NAMED: LazyLock<Regex> = LazyLock::new(|| Regex::new(r#"["']@gemma/([\w-]+)"#).unwrap());
     let project = &sources.project;
@@ -297,7 +278,16 @@ pub fn load(
     };
     program("gemma-engine")?;
     let foreign = !packages.placed.keys().all(|to| to.starts_with(MODULES));
-    let [film, live, save] = helpers(sources, library, graph, kinds).map(|used| used || foreign);
+    let film = foreign || inventory.film || kinds.contains("@gemma/graphics#video");
+    let save = foreign
+        || kinds
+            .iter()
+            .filter_map(|kind| library.get(*kind))
+            .any(|kind| kind.metadata.saves);
+    let live = foreign
+        || !inventory.captures.is_empty()
+        || !inventory.presents.is_empty()
+        || !matches!(outputs(project, kinds.iter().copied()), Presentation::None);
     let film = if film { program("gemma-film")? } else { None };
     if live {
         program("gemma-live")?;

@@ -1,6 +1,6 @@
 use super::{Opened, open};
 use crate::editor::{
-    parcel::{NOTHING, Parcel, amount, shows, stored},
+    parcel::{Parcel, amount, presentation, stored},
     release, remember,
     workspace::Workspace,
 };
@@ -22,14 +22,18 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> 
         ..
     } = open(&paths, Ok(Some(saved)), None, |_| {})?;
     let layout = workspace?;
-    if !shows(&layout.panel, &doc.graph, &catalog.entries) {
-        return Err(NOTHING.into());
-    }
     if !doc.live.scout(LOADING)? {
         let seconds = LOADING.as_secs();
         eprintln!("Still at work after {seconds} s. What is kept later is not in the program.");
     }
     let stored = stored(&mut doc.live)?;
+    presentation(
+        &files.project,
+        &doc.graph,
+        layout.panel.controls().next().is_some(),
+        !stored.0.presents.is_empty(),
+    )
+    .check("pack")?;
     let (graph, library) = (&doc.graph, &catalog.entries);
     let workspace = Workspace::capture(
         graph,

@@ -13,7 +13,6 @@ use std::{
     io,
     path::{Component, Path, PathBuf},
 };
-use url::Url;
 
 const PLACE: &str = "files";
 
@@ -25,12 +24,6 @@ pub struct Files {
     folders: BTreeMap<PathBuf, String>,
     carried: BTreeMap<String, PathBuf>,
     lacking: Vec<Lacking>,
-}
-
-fn told(text: &str) -> PathBuf {
-    let url = Url::parse(text).ok().filter(|url| url.scheme() == "file");
-    let path = url.and_then(|url| url.to_file_path().ok());
-    path.unwrap_or_else(|| text.replace("%3F", "?").replace("%3f", "?").into())
 }
 
 pub fn shown(path: &Path) -> bool {
@@ -85,7 +78,7 @@ impl Files {
         }
     }
 
-    fn carry(&mut self, text: &str, real: &Path, pick: &Pick) -> io::Result<String> {
+    fn carry(&mut self, real: &Path, pick: &Pick) -> io::Result<String> {
         let mut near = neighbors(real, pick.slot.role)?;
         near.retain(|file| {
             if file.is_file() {
@@ -97,41 +90,34 @@ impl Files {
             });
             false
         });
-        let mut to = self.bring(real, near);
-        if text.contains("%3F") || text.contains("%3f") {
-            to = to.replace('?', "%3F");
-        }
-        if text.ends_with('/') && !to.ends_with('/') {
-            to.push('/');
-        }
-        Ok(to)
+        Ok(self.bring(real, near))
     }
 
     pub fn look(&mut self, graph: &mut Graph, pick: &Pick) -> io::Result<()> {
-        let Some(text) = pick.path(graph) else {
+        let Some((text, path)) = pick.path(graph) else {
             return Ok(());
         };
-        let path = told(text);
         let name = path.file_name().unwrap_or_default().to_string_lossy();
-        if pick.slot.role == FileRole::Target {
+        let place = if pick.slot.role == FileRole::Target {
             let place = self.root.join(&path);
             let inner = place.strip_prefix(&self.root).ok().map(words);
-            *text = inner.unwrap_or_else(|| name.into_owned());
             self.made.push(place);
+            inner.unwrap_or_else(|| name.into_owned())
         } else if let Ok(real) = self.root.join(&path).real()
             && (pick.slot.role == FileRole::Folder && real.is_dir()
                 || pick.slot.accepts(&path) && real.is_file())
         {
-            *text = self.carry(text, &real, pick)?;
+            self.carry(&real, pick)?
         } else {
-            *text = name.into_owned();
             if !pick.slot.fed {
                 self.lacking.push(Lacking {
                     file: path.display().to_string(),
                     node: pick.title.clone(),
                 });
             }
-        }
+            name.into_owned()
+        };
+        *text = pick.address(&place);
         Ok(())
     }
 
@@ -297,6 +283,7 @@ mod tests {
             "scan/skins/b c.png",
             "slides/deep/a.png",
             "why?.txt",
+            "why%3F.txt",
         ] {
             let path = top.join(file);
             fs::create_dir_all(path.parent().unwrap()).unwrap();
@@ -320,6 +307,12 @@ mod tests {
             ("scan", json!(far("scan/a.obj")), Some(FileRole::Model)),
             ("slides", json!(far("slides/")), Some(FileRole::Folder)),
             ("why", json!(far("why%3F.txt")), Some(FileRole::File)),
+            ("percent", json!(far("why%253F.txt")), Some(FileRole::File)),
+            (
+                "target",
+                json!(gemma::address::file(&far("report?append"), false)),
+                Some(FileRole::Target),
+            ),
             ("gone", json!(far("gone.png")), Some(FileRole::File)),
             ("web", json!("https://a.b/c.png"), Some(FileRole::File)),
             ("save", json!("take.png"), Some(FileRole::Target)),
@@ -375,6 +368,8 @@ mod tests {
             "files/a.obj",
             "files/slides/",
             "files/why%3F.txt",
+            "files/why%253F.txt",
+            "report%3Fappend",
             "gone.png",
             "https://a.b/c.png",
             "take.png",
@@ -400,6 +395,7 @@ mod tests {
             "files/mats/a.mtl",
             "files/skins/b c.png",
             "files/slides/deep/a.png",
+            "files/why%3F.txt",
             "files/why?.txt",
             "in.png",
             "nodes/.keep",

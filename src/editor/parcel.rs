@@ -4,15 +4,14 @@ mod parts;
 use super::{
     catalog::Library,
     disk::{blank, plain},
-    panel::Panel,
     projects::title,
-    sources::{Sources, split},
+    sources::{Sources, shipped, split},
     stash::nodes,
     workspace::Workspace,
 };
 use crate::keeping::{Taken, around, put};
 use files::Files;
-use gemma::{Graph, LiveGraph, Load, Node};
+use gemma::{Graph, LiveGraph, Load, Project};
 use gemma_shared::Real as _;
 use gemma_start::{CACHE, Cargo, LIBRARY, PROJECT, Piece, pack};
 use sha2::{Digest, Sha256};
@@ -79,25 +78,43 @@ pub struct Goods {
     pub later: Vec<(String, Option<u64>)>,
 }
 
-pub const NOTHING: &str = "There is no panel, no Screen and no Virtual Webcam in this project.";
+pub const UNSEEN: &str = "No screen or camera output seen yet";
 
-pub fn shows(panel: &Panel, graph: &Graph, library: &Library) -> bool {
-    let sees = |node: &Node| {
-        let kind = library.get(&node.kind);
-        ["screen:", "camera:"].into_iter().any(|scheme| {
-            names(node, scheme) || kind.is_some_and(|kind| quotes(&kind.source, scheme))
-        })
-    };
-    panel.controls().next().is_some() || graph.nodes.iter().any(sees)
+pub enum Presentation {
+    Ready,
+    Unseen,
+    None,
 }
 
-fn quotes(text: &str, scheme: &str) -> bool {
-    let mut found = text.match_indices(scheme);
-    found.any(|(at, _)| text[..at].ends_with(['"', '\'', '`']))
+impl Presentation {
+    pub fn check(self, command: &str) -> Result<(), &'static str> {
+        match self {
+            Self::Ready => (),
+            Self::Unseen => eprintln!("gemma {command}: {UNSEEN}."),
+            Self::None => return Err("This project has no panel, screen or camera output."),
+        }
+        Ok(())
+    }
 }
 
-fn names(node: &Node, scheme: &str) -> bool {
-    quotes(&serde_json::json!(node.config).to_string(), scheme)
+pub fn presentation(project: &Project, graph: &Graph, panel: bool, presents: bool) -> Presentation {
+    if panel || presents {
+        return Presentation::Ready;
+    }
+    outputs(project, graph.nodes.iter().map(|node| node.kind.as_str()))
+}
+
+fn outputs<'a>(project: &Project, kinds: impl Iterator<Item = &'a str>) -> Presentation {
+    let mut show = Presentation::None;
+    for kind in kinds {
+        if kind == crate::page::SCREEN {
+            return Presentation::Ready;
+        }
+        if !shipped(project, kind) {
+            show = Presentation::Unseen;
+        }
+    }
+    show
 }
 
 pub type Stored = (gemma::Inventory, Vec<Load>);
@@ -187,7 +204,7 @@ impl Parcel {
         sources: &Sources,
         library: &Library,
         mut workspace: Workspace,
-        (gemma::Inventory { kept, read }, loads): Stored,
+        (mut inventory, loads): Stored,
     ) -> Result<Self, String> {
         let name = title(file);
         let mut hold = Hold {
@@ -201,7 +218,7 @@ impl Parcel {
         }
         let whole = files.whole;
         let mut reads = BTreeMap::new();
-        for (id, path, key) in read {
+        for (id, path, key) in inventory.read.drain(..) {
             if let Some(to) = files.read(path, id) {
                 reads.insert(key, to);
             }
@@ -238,8 +255,8 @@ impl Parcel {
         if !whole {
             parts::own(&mut hold, sources, &kinds).map_err(fault)?;
         }
-        parts::load(&mut hold, sources, library, &workspace.graph, &kinds, whole).map_err(fault)?;
-        for part in kept {
+        parts::load(&mut hold, sources, library, &kinds, whole, &inventory).map_err(fault)?;
+        for part in inventory.kept {
             goods.include(part).map_err(fault)?;
         }
         let loads = loads.into_iter().map(|load| (load.label, load.size));

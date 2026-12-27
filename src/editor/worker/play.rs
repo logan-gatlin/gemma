@@ -1,7 +1,6 @@
 use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
 use crate::editor::{
     panel::Panel,
-    parcel::{NOTHING, shows},
     playback::Playback,
     projects::title,
     release, remember,
@@ -67,9 +66,6 @@ impl Show {
             eprintln!("gemma play: {trouble}");
         }
         say_webcams(&mut doc.live);
-        if !shows(&act.panel, &doc.graph, &catalog.entries) {
-            return Err(NOTHING.into());
-        }
         Ok(Self {
             doc,
             catalog,

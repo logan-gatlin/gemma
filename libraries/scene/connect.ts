@@ -1,10 +1,11 @@
-import { choice, input, node, number, output, points, ui, setting, typeOf } from "@gemma/core";
+import { choice, input, node, number, output, points, setting, typeOf } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { atMost } from "@gemma/core/internal.ts";
 import { luck } from "./chance.ts";
-import { solidScreen } from "./copies-screen.ts";
+import { preview } from "./copies-screen.ts";
 import { onlyDots, tableOf } from "./dots.ts";
 import { foreseePairs, pairs } from "./near.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { changed, spotsShape, usable, withoutGaps, type Places } from "./places.ts";
 import { portrait } from "./portrait.ts";
@@ -68,13 +69,12 @@ export default node({
       return drawn && portrait(shown(drawn), view);
     },
   }),
-  actions: { look: event => lookAround(event) },
-  display({ ports: { points }, error }, { picture }) {
-    return [ui.column([
-      ui.ports(solidScreen(picture, { veiled: !points.connected, error }), { input: "points", output: "lines" }),
-      ui.select("mode"),
-      ui.number("distance", { step: 1 }),
-      ui.number("thickness"),
-    ])];
+  display({ mode }, { picture, error }) {
+    return plate(
+      preview(picture, !typeOf("points"), error).ports({ input: "points", output: "lines" }),
+      field("mode", { label: "" }),
+      mode === "Near" && field("distance", { step: 1 }),
+      field("thickness"),
+    );
   },
 });

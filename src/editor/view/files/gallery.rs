@@ -100,6 +100,7 @@ pub(in crate::editor) struct Gallery {
     search: Entity<InputState>,
     query: String,
     found: Vec<Project>,
+    pub(in crate::editor) waiting: Vec<PathBuf>,
     projects: Vec<Project>,
     known: HashMap<PathBuf, usize>,
     sizes: HashMap<PathBuf, (u32, u32)>,
@@ -255,6 +256,7 @@ impl Gallery {
             search,
             query: String::new(),
             found: vec![],
+            waiting: vec![],
             projects: vec![],
             known: HashMap::new(),
             sizes: HashMap::new(),
@@ -343,6 +345,7 @@ impl Gallery {
     ) {
         self.thrown.retain(|path| path != project);
         self.found.retain(|own| !gone || own.path != project);
+        self.waiting.retain(|path| !gone || path != project);
         self.sort(cx);
     }
 
@@ -376,12 +379,34 @@ impl Gallery {
         self.rooms.retain(|path, _| known.contains_key(path));
     }
 
+    pub(in crate::editor) fn wait_for(&mut self, waiting: Vec<PathBuf>, cx: &mut Context<Self>) {
+        self.waiting = waiting;
+        self.sort(cx);
+    }
+
+    pub(in crate::editor) fn reached(&mut self, path: &Path, cx: &mut Context<Self>) {
+        if let Some(at) = self.waiting.iter().position(|old| old == path) {
+            self.waiting.remove(at);
+            self.sort(cx);
+        }
+    }
+
     fn sort(&mut self, cx: &mut Context<Self>) {
         let swept = self.swept.as_ref();
         let same = |project: &Project, path: &Path| project.path == path || project.real == path;
         let gone: Vec<_> = self.thrown.iter().chain(swept).collect();
         let kept = |project: &&Project| !gone.iter().any(|path| same(project, path));
         let mut wanted: Vec<_> = self.found.iter().filter(kept).cloned().collect();
+        for path in &self.waiting {
+            if !gone.contains(&path) && !wanted.iter().any(|project| same(project, path)) {
+                wanted.push(Project {
+                    title: projects::title(path),
+                    real: path.clone(),
+                    path: path.clone(),
+                    origin: Some("Try again".into()),
+                });
+            }
+        }
         if let Some((project, name, _)) = &self.trusted
             && let Some(own) = wanted.iter_mut().find(|own| own.path == *project)
         {
@@ -628,7 +653,7 @@ impl Gallery {
         let mut wanted = vec![];
         for (path, spot) in self.paths.iter().zip(&self.poster.spots) {
             let [top, foot] = [spot.cell.top(), spot.cell.bottom()].map(f32::from);
-            if foot < offset || top > offset + room + AHEAD {
+            if foot < offset || top > offset + room + AHEAD || self.waiting.contains(path) {
                 continue;
             }
             let ratio = self.ratio(path);
@@ -895,6 +920,7 @@ impl Gallery {
             new(&mut own.path);
         }
         self.worked.iter_mut().for_each(new);
+        self.waiting.iter_mut().for_each(new);
         self.paths.iter_mut().for_each(new);
         if let Some(size) = self.sizes.remove(former) {
             self.sizes.insert(project.to_owned(), size);

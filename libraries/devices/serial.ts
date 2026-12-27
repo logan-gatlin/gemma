@@ -1,5 +1,6 @@
-import { any, array, boolean, input, node, number, output, string, ui, union, setting, optional, read, write } from "@gemma/core";
-import { chosen, plate } from "./learn.ts";
+import { address, any, array, boolean, input, node, number, output, string, union, setting, optional, read, write } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
+import { destination } from "./learn.ts";
 import { words } from "./osc-message.ts";
 
 const line = (speed: number | null) => speed === null ? null : `Line at ${Math.round(speed)}`;
@@ -25,14 +26,14 @@ export default node({
   accent: "#ffb45c",
   name: "Serial", description: "Talk with an Arduino or another board, line by line",
   tags: ["arduino", "usb", "sensor", "microcontroller", "esp32", "uart", "com port", "baud", "read", "send", "input", "output"],
-  settings: { device: setting(string(), "") },
+  settings: { device: setting(address("serial:", { save: true }), "") },
   inputs: {
     value: input(optional(array(union(one, array(one)))), null, "What to send to the board."),
     speed: input(number({ min: 50, max: 4_000_000, step: 1 }), 9600, "How fast the two talk, in baud; the board needs the same number."),
   },
   outputs: { value: output(any(), "The last line that the board sent.") },
   execute({ value, speed, device }, last) {
-    const wire = device && speed !== null ? `serial:${device.replaceAll("?", "%3F")}?${Math.round(speed)}` as const : null;
+    const wire = device && speed !== null ? `${device}?${Math.round(speed)}` as const : null;
     const same = last.wire === wire;
     if (!same && last.wire) write(last.wire, null);
     if (!wire) return { value: null, wire, rest: [] };
@@ -40,13 +41,14 @@ export default node({
     const bytes = read(wire), rest = same ? last.rest ?? [] : [], heard = same ? last.value : null;
     return { wire, ...bytes?.length ? lines(Buffer.concat([Buffer.from(rest), bytes]), heard) : { value: heard, rest } };
   },
-  display({ config, outputs, ports }) {
-    const value = outputs.value ?? null, sent = ports.value.value ?? null;
-    const said = [value === null ? "" : words(value), sent === null ? "" : `Sends ${words(sent)}`];
-    return [
-      ui.ports(plate(said), { input: "value", output: "value" }),
-      ui.number("speed"),
-      chosen(config.device, "serial", line(ports.speed.value)),
-    ];
+  display({ value, device, speed }, { value: reply }) {
+    const width = 236, height = 92;
+    const lines = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      p.path(`M12 46H${width - 12}`, { stroke: "faint" });
+      p.show(value == null ? null : words(value), 12, 5, width - 24, 36, { size: 19, align: "start", color: "hand" });
+      p.show(reply == null ? null : words(reply), 12, 51, width - 24, 36, { size: 19, align: "end", color: "cable" });
+    });
+    return plate(lines.ports({ input: "value", at: 0.25 }).ports({ output: "value", at: 0.75 }), field("speed"), destination(device, line(speed)));
   },
 });

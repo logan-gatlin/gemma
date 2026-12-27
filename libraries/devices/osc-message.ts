@@ -1,8 +1,8 @@
-import { instruments } from "@gemma/core";
+import { words as written } from "@gemma/ui";
 
 type Argument = string | number | boolean;
 export const words = (value: unknown): string => Array.isArray(value) ? value.map(words).join("  ")
-  : typeof value === "number" ? instruments.numberText(value, { digits: 6 }) : String(value);
+  : typeof value === "number" ? written(value) : String(value).replace(/^<svg/, "\u200b<svg");
 
 function text(value: string) {
   const bytes = Buffer.from(value.replaceAll("\0", ""));
@@ -22,7 +22,7 @@ export function message(address: string, value: readonly (Argument | readonly (A
   return parts.length ? Buffer.concat([text(address), text("," + parts.map(([tag]) => tag).join("")), ...parts.map(([, bytes]) => bytes)]) : null;
 }
 
-export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[]) => void, depth = 0) {
+export function unpack(packet: Uint8Array, address: string, tell: (parts: Argument[], pulse: boolean) => void, depth = 0) {
   const bytes = Buffer.from(packet.buffer, packet.byteOffset, packet.byteLength);
   let at = 0;
   function take(size: number) {
@@ -62,5 +62,6 @@ export function unpack(packet: Uint8Array, address: string, tell: (parts: Argume
       else if (tag === "t") take(8);
     }
   } catch { return; }
-  tell(parts.filter(value => typeof value !== "number" || Number.isFinite(value)));
+  const values = parts.filter(value => typeof value !== "number" || Number.isFinite(value));
+  tell(values.length ? values : [true], !values.length);
 }

@@ -1,31 +1,24 @@
-import { gp, input, instruments, number, ui, type Tools } from "@gemma/core";
+import { gp, input, number } from "@gemma/core";
+import { addressName, learnPress, sendLamp } from "@gemma/core/internal.ts";
+import { canvas, field, row } from "@gemma/ui";
 
-const { amber, low, mint } = instruments;
-export const width = 212;
-export const tall = 34;
-const name = 50;
+export const width = 212, tall = 34;
 
-const screen = (across: number, paint: (p: Tools) => void) => instruments.face(across, name, p => {
-  p.well(0, 0, across, name);
-  paint(p);
-});
+export function listen(binding: string, wish?: { readonly part?: string; readonly device?: string }, locked = false, wide = width) {
+  const key = (armed: boolean) => canvas(wide, tall, p => p.show(armed ? "Listening…" : "Learn", 0, 0, wide, tall, {
+    fill: armed ? "down" : "key", ...locked && { onPress: false },
+  }));
+  return gp.div().relative().size(wide, tall).children([key(false), key(true).absolute().inset(0).opacity(0).armed(look => look.opacity(1))])
+    .onPress(!locked && learnPress(binding, wish));
+}
 
-const pair = (p: Tools, above: string, below: string, color: string, other: string) => {
-  if (above) p.text(above, p.width / 2, 22, color, 14, "middle", p.width - 20);
-  else p.note("—", { y: 17 });
-  p.text(below, p.width / 2, 39, other, 12, "middle", p.width - 20, false);
-};
-
-export function plate([above, below]: readonly string[], { asked, across = width }: { readonly asked?: readonly [string, string]; readonly across?: number } = {}) {
-  const said = screen(across, p => {
-    if (below) pair(p, above, below, mint, low);
-    else if (above) p.text(above, across / 2, name / 2 + 5, mint, 14, "middle", across - 20);
-    else p.note("—");
+export function binding(name: string) {
+  const [part, device] = parted(name).map(word => word.replace(/^<svg/, "\u200b<svg"));
+  return canvas(width, 50, p => {
+    p.rect(0, 0, width, 50, "glass");
+    p.show(part || null, 8, device ? 4 : 10, width - 16, device ? 23 : 30, { color: "cable", size: 15 });
+    if (device) p.show(device, 8, 25, width - 16, 20, { color: "quiet", size: 12 });
   });
-  if (!asked) return ui.fixed(across, name, said);
-  const ask = screen(across, p => pair(p, ...asked, amber, amber));
-  return ui.fixed(across, name, gp.div().relative().size(across, name).child(said)
-    .child(ask.absolute().inset(0).opacity(0).armed(look => look.opacity(1))));
 }
 
 export function parted(control: string) {
@@ -33,17 +26,12 @@ export function parted(control: string) {
   return at < 0 ? [control] : [control.slice(0, at), control.slice(at + 4)];
 }
 
-export const learn = (binding: string, { wide = width, wish, locked = false }: { readonly wide?: number; readonly wish?: { readonly part?: string; readonly device?: string }; readonly locked?: boolean } = {}) =>
-  instruments.springKeys([[ui.learn(binding, wish), "Learn", locked]], { width: wide });
-
-export const chosen = (device: string, of: "midi" | "serial", part: string | null) => ui.row([
-  instruments.springKeys([[ui.device("device", of), device || "Choose a device"]], { width: device ? width - 30 : width }),
-  ...device ? [instruments.sendLamp(part ? towards(part, device) : undefined)] : [],
-]);
-export const towards = (part: string, device: string) => `${part} to ${device}`;
+export function destination(device: string, part: string | null) {
+  const lamp = device && part ? sendLamp(`${part} to ${addressName(device)}`) : null;
+  return row(field("device", { label: "" }).width(width - (lamp ? 29 : 0)), lamp);
+}
 
 export const channelInput = input(number({ min: 1, max: 16, step: 1 }), 1, "The MIDI channel, from 1 to 16.");
-export const channelField = () => ui.number("channel");
 export function onChannel(part: string, given: number | null) {
   if (given === null) return null;
   const channel = Math.floor(given);

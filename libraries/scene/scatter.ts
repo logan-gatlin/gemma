@@ -6,7 +6,7 @@ import { about, computeColumns, isColumn, type Column } from "@gemma/graphics/pa
 import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
 import { isMesh, numbersOf, originOf } from "./moved.ts";
-import { facing } from "./recipe.ts";
+import { facing, needTriangles } from "./recipe.ts";
 import { sections } from "./solids.ts";
 import { fitting } from "./trace.ts";
 import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
@@ -118,8 +118,10 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 export function scatter(guide: Guide, { count, seed, laid, follow }: { readonly count: number; readonly seed: number; readonly laid: boolean; readonly follow: boolean }) {
+  if (!count) return { length: 0, position: new Float64Array(), rotation: new Float64Array() };
   foresee(() => [standing]);
   const solids = solidsOf(guide);
+  for (const { mesh } of solids ?? []) needTriangles(mesh);
   if (isFlat(guide)) areasOf(guide).forEach(fitting);
   const corners = cornersOf(isMesh(guide) ? originOf(guide) : guide), { length, spots } = picked(corners, count, seed);
   if (solids && length) return { length, ...computeColumns({

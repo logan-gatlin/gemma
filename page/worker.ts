@@ -6,16 +6,16 @@ import type { webgl, Words } from "./webgl.ts";
 import { worlds, type Decode, type Kit, type Scene as Shown, type World } from "./world.ts";
 
 interface Spare { readonly engine: string; readonly words: string | null }
-interface Plan extends Shown { readonly engine: string; readonly nodes: string; readonly assets: Table<string>; readonly folders: Table<readonly Entry[]>; readonly recorded: Table<string>; readonly shaders: Told; readonly gl: Spare }
+export interface Plan extends Shown { readonly engine: string; readonly nodes: string; readonly assets: Table<string>; readonly folders: Table<readonly Entry[]>; readonly recorded: Table<string>; readonly shaders: Told; readonly gl: Spare }
 interface Pack { readonly nodes: Kit["nodes"]; readonly helpers: Kit["helpers"]; readonly woven: Table<Function | undefined> }
 export type News = Table<readonly unknown[]>;
-export type Order = readonly ["open", id: number, url: string, canvas: OffscreenCanvas, given: News] | readonly ["touch", id: number, news: News] | readonly ["look", id: number, near: number] | readonly ["state" | "restart" | "close", id: number];
+export type Order = readonly ["open", id: number, url: string, plan: Plan, canvas: OffscreenCanvas, given: News] | readonly ["touch", id: number, news: News] | readonly ["look", id: number, near: number] | readonly ["state" | "restart" | "close", id: number];
 export interface State { readonly frames?: readonly (readonly [passed: number, took: number])[]; readonly time?: number; readonly still?: boolean; readonly lit?: boolean; readonly faults?: Table<string>; readonly limits?: readonly string[]; readonly memory?: number; readonly failed?: string }
 export type Said = readonly [id: number, name: "watches", controls: readonly string[]] | readonly [id: number, name: "value", value: { readonly name: string; readonly value: unknown }] | readonly [id: number, name: "trouble" | "fault", said: string]
   | readonly [id: number, name: "ready" | "live" | "dark"] | readonly [id: number, name: "state", state: State];
 
 const files = new Map<string, ArrayBuffer>(), loads = new Map<string, Promise<unknown>>(), scenes = new Map<number, Scene>(), longest = 1 / 15, away = 3000, often = 1000, soon = 10_000, fewest = 4, [FAR, NEAR, SEEN] = [0, 1, 2];
-const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu, "page"), own = location.pathname.split("/").at(-1);
+const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu, "page");
 const spread = async (bytes: ArrayBuffer) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 let looping = false, seats = 16;
 
@@ -108,10 +108,9 @@ class Scene {
     return worlds(shared, decode, this.card.webgpu, "page");
   }
 
-  async open(url: string) {
-    const { engine, nodes: kinds, assets, folders, recorded, shaders, gl, ...plan } = structuredClone(await load(url, "json") as Plan), inside = new Map<string, ArrayBuffer | readonly Entry[]>(Object.entries(folders)), takes: Record<string, Uint8Array> = {};
-    const at = (file: string) => new URL(file, url).href, get = (file: string) => load(at(file), "arrayBuffer") as Promise<ArrayBuffer>;
-    if (engine !== own) throw "This scene needs a different engine.";
+  async open(url: string, manifest: Plan) {
+    const { nodes: kinds, assets, folders, recorded, shaders, gl, ...plan } = manifest, inside = new Map<string, ArrayBuffer | readonly Entry[]>(Object.entries(folders)), takes: Record<string, Uint8Array> = {};
+    const at = (file: string) => new URL(file, url).href, get = (file: string) => load(at(encodeURIComponent(file)), "arrayBuffer") as Promise<ArrayBuffer>;
     const [make, { nodes, helpers, woven }] = await Promise.all([
       this.means(shaders, gl, at),
       import(at(kinds)) as Promise<Pack>,
@@ -313,11 +312,11 @@ function wake() {
   looping = true;
 }
 
-function begin(id: number, url: string, canvas: OffscreenCanvas, given: News) {
+function begin(id: number, url: string, plan: Plan, canvas: OffscreenCanvas, given: News) {
   const scene = new Scene(id, canvas);
   scenes.set(id, scene);
   scene.touch(given);
-  scene.open(url).catch(error => scene.fail(error));
+  scene.open(url, plan).catch(error => scene.fail(error));
 }
 function state(id: number): State {
   const { frames, time, still, lit, world, limits } = scenes.get(id) ?? {};
@@ -329,7 +328,7 @@ addEventListener("lost", () => {
 });
 onmessage = ({ data: order }: MessageEvent<Order>) => {
   const [name, id, given] = order, scene = scenes.get(id);
-  if (name === "open") begin(id, given, order[3], order[4]);
+  if (name === "open") begin(id, given, order[3], order[4], order[5]);
   else if (name === "touch") scene?.touch(given);
   else if (name === "look") scene?.look(given);
   else if (name === "state") say([id, "state", state(id)]);

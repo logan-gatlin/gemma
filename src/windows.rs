@@ -444,6 +444,9 @@ impl Screens {
 impl ApplicationHandler for Screens {
     fn can_create_surfaces(&mut self, events: &dyn ActiveEventLoop) {
         self.look(events);
+        if self.monitors.is_empty() {
+            say(&Word::Monitors(vec![]));
+        }
     }
 
     fn proxy_wake_up(&mut self, events: &dyn ActiveEventLoop) {

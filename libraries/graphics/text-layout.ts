@@ -88,7 +88,6 @@ export default node({
       const pin = (point: Vector2, onDrag: Sets, cross = false) => {
         const here = gp.within(at.at(point), sheet, 8);
         handle(p, here, { cross, onDrag });
-        p.circle(...here, 11, { onDrag, cursor: "grab" });
       };
       const [x, y] = corner(layout, align, position), length = hypot(x, y);
       if (length) pin([position[0] + x, position[1] + y], {

@@ -1,20 +1,6 @@
-import { boolean, color, gp, input, instruments, node, number, output, texture, ui, type Picture, optional } from "@gemma/core";
-import { glass } from "./rows.ts";
+import { boolean, color, input, node, number, output, texture, optional } from "@gemma/core";
+import { field, knob, plate, row, screen } from "@gemma/ui";
 import { light, lights } from "./shapes.ts";
-
-const wide = 212, high = 28, rim = 3;
-function surroundings(picture: Picture | null) {
-  if (picture && instruments.faultOf(picture)) return instruments.picturePanel(picture, { width: wide, height: high });
-  const w = wide - 2 * rim, h = high - 2 * rim, ink = { stroke: instruments.dim, strokeWidth: 1.4 };
-  const view = gp.div().sizeFull().relative().child(glass(draw => {
-    if (picture) return;
-    draw.circle(158, 10, 4, ink);
-    draw.path("M8 21H204M8 21L30 11L41 16L58 6L84 21M71 14L82 9L106 21M118 21Q140 13 164 21M176 21L188 13L200 21", ink);
-  }));
-  if (picture) view.child(gp.div().absolute().inset(rim).overflowHidden().child(
-    gp.image(picture, { width: w, height: w / 2 }).absolute().left(0).top((h - w / 2) / 2)));
-  return ui.fixed(wide, high, view);
-}
 
 export default node({
   name: "Ambient Light",
@@ -35,10 +21,11 @@ export default node({
     return intensity === null || !color || corners === null || image === null ? null
       : { light: lights.from({ color, intensity, corners, ...(image && { image }) }) };
   },
-  display: context => [
-    ui.ports(ui.number("intensity"), { input: "intensity", output: "light" }),
-    ui.ports(instruments.colorField(context, "color", { alpha: false }), { input: "color" }),
-    ui.ports(surroundings(context.ports.image.value), { input: "image" }),
-    ui.select("corners"),
-  ],
+  display({ image }) {
+    return plate(
+      row(knob("intensity"), field("intensity", { label: "" }).width(143).height(48).fontSize(20)).ports({ output: "light" }),
+      field("color"), image ? screen(image, { width: 232, height: 116 }).ports({ input: "image" }) : field("image"),
+      field("corners", { label: "" }),
+    );
+  },
 });

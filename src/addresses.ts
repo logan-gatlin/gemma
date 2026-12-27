@@ -36,6 +36,7 @@ export default (api: Surroundings) => {
   const SCREEN = "screen:", CAMERA = "camera:", NONE: readonly unknown[] = Object.freeze([]);
 
   const seen = new Map<string, Seen>(), entries = new Map<string, Entry>(), goals = new Map<string, Goal>(), reads = new Map<string, Map<string, string>>(), known = new Set<string>(), refs = new Set<string>();
+  const captures = new Map<string, Set<string>>(), presents = new Map<string, Set<string>>();
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
   let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, moves = false, later: (() => boolean)[] = [];
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told = "", playing = false, turned: number | undefined;
@@ -87,6 +88,13 @@ export default (api: Surroundings) => {
     if (entry && !local(entry)) return false;
     const now = disk.stamp(key);
     return stamp === now || !!goal && stamp === goal.stamp && now === goal.disk;
+  }
+
+  function device(uses: Map<string, Set<string>>, id: string, name: string) {
+    known.add(id);
+    let names = uses.get(id);
+    if (!names) uses.set(id, names = new Set());
+    names.add(name);
   }
 
   function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>) {
@@ -213,7 +221,10 @@ export default (api: Surroundings) => {
     if (source.kind === "list" && live) useDevice();
     const entry = entryOf(source, mode), goal = goals.get(entry.key), acts = !live && goal && aheadOf(goal)?.acts || [];
     if (sight(source)) {
-      if (node?.draft) schemes.observed(node.draft, source, entry.key, entry.stamp);
+      if (node?.draft) {
+        device(captures, id, source.name);
+        schemes.observed(node.draft, source, entry.key, entry.stamp);
+      }
       return eyes.show(eyes.frame(source.name, !live, id));
     }
     if (!live) stand(() => !entry.stamp && entry.loading);
@@ -446,6 +457,7 @@ export default (api: Surroundings) => {
   function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand<Doer>) {
     if (more && value && "length" in value && !value.length) return false;
     const { name, kind } = source, key = keyOf(source), own = local(source);
+    if (sight(source)) device(presents, spot[0], name);
     if (mode !== "live" && !own) return false;
     let goal = goals.get(key);
     if (!goal) {
@@ -516,6 +528,8 @@ export default (api: Surroundings) => {
       goal.pending?.delete(id);
       if (goal.writer === id) goal.writer = undefined;
     }
+    captures.delete(id);
+    presents.delete(id);
     known.delete(id);
   }
 
@@ -663,6 +677,7 @@ export default (api: Surroundings) => {
       if ("reads" in asks) {
         const source = asks.reads;
         if (source.kind === "channel" || sight(source)) {
+          if (sight(source)) device(captures, id, source.name);
           try {
             const air = source.kind === "channel" ? radio.read(source.name, spot) : undefined;
             const { key, stamp } = air ?? entryOf(source, mode);
@@ -745,6 +760,11 @@ export default (api: Surroundings) => {
         api.news();
       }
       if (!entry) continue;
+      if (sight(entry)) {
+        eyes.reopen(name);
+        for (const id of renew(entry, {})) touched.add(id);
+        continue;
+      }
       if (entry.kind === "list" || entry.kind === "page") {
         if (name === "page:Area" && value) {
           const { density: scale = 1, ...area } = value as Record<string, number>;
@@ -847,7 +867,7 @@ export default (api: Surroundings) => {
         known.add(spot[0]);
         return radio.write(source.name, spot, value);
       }
-      const cargo = cast(source, value);
+      const cargo = mode === "rehearsal" ? null : cast(source, value);
       if (sight(source) && mode === "live") useDevice();
       return put(here(), source, cargo, more, mode);
     },
@@ -899,7 +919,7 @@ export default (api: Surroundings) => {
     clear() {
       drain();
       reset();
-      for (const known of [entries, goals, reads, opened, taken, seen]) known.clear();
+      for (const known of [entries, goals, reads, opened, taken, seen, captures, presents]) known.clear();
       known.clear();
       moves = true;
     },
@@ -938,6 +958,7 @@ export default (api: Surroundings) => {
       return goal && isShown(goal) ? { image: radio.winner(goal.key)?.value as Picture } : undefined;
     },
     asked: () => loads.values().filter(({ size, ids }) => size !== undefined && ids.size).map(({ address, name, from, label, size, ids, refused }) => ({ address, name, from, label, size, nodes: [...ids.keys()], refused: !!refused })).toArray(),
+    presents: () => presents.size > 0,
     taken(plan: Plan) {
       const files = new Map<string, readonly [string, string, number]>(), read = new Map<string, [string, string, string]>();
       for (const [id, { def, kind }] of plan) {
@@ -949,7 +970,8 @@ export default (api: Surroundings) => {
         const size = statSync(file, { throwIfNoEntry: false })?.size;
         if (size !== undefined) files.set(file, [name, file, size]);
       }
-      return { kept: [...files.values()], read: [...read.values()] };
+      const names = (uses: Map<string, Set<string>>) => [...new Set(uses.values().flatMap(names => names))];
+      return { kept: [...files.values()], read: [...read.values()], captures: names(captures), presents: names(presents) };
     },
     async settled() { for (gather(); pending(); gather()) await Bun.sleep(1); },
     close() {

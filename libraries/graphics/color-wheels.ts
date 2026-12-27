@@ -1,7 +1,6 @@
 import { color, input, node, number, output, texture, type Sets, type Vector3 } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import { filled, shades } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row, screen } from "@gemma/ui";
-import { joined, split } from "./shades.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const code = `input image: texture;
@@ -55,13 +54,13 @@ export default node({
   },
   display(given, { image }) {
     return plate(screen(image, { width: 266, height: 154 }).ports({ input: "image", output: "image" }), ...keys.map(key => {
-      const level = levelOf(key), tint = given[key], value = given[level], { hue, saturation, brightness } = split(tint ?? neutral);
+      const level = levelOf(key), tint = given[key], value = given[level], { hue, saturation, value: brightness } = shades.split(tint ?? neutral);
       const x = reach * saturation * Math.cos(tau * hue), y = reach * saturation * Math.sin(tau * hue);
       const turn = (grip: boolean): Sets => ({ [key]: ({ from, dx, dy }) => {
         if (grip && !dx && !dy) return tint;
         const u = (grip ? x : from.x - half) + dx, v = (grip ? y : half - from.y) - dy;
         const saturation = moved(0, Math.hypot(u, v), 1 / reach, { max: 1, stops: [0] });
-        const rgb = joined({ hue: Math.atan2(v, u) / tau, saturation, brightness: brightness || 1 });
+        const rgb = shades.join({ hue: Math.atan2(v, u) / tau, saturation, value: brightness || 1 });
         return tint?.[3] === undefined ? rgb : [...rgb, tint[3]];
       } });
       const wheel = canvas(side, side, p => {

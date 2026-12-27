@@ -1,6 +1,8 @@
-import { array, choice, gp, input, instruments, node, output, struct, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector3, setting, number } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
-import { pin } from "./board.ts";
+import { array, choice, gp, input, node, number, output, setting, struct, texture, typeOf, union, vector, type Picture, type Pull, type Sets, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { memo, vectors } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
+import { handle } from "./board.ts";
+import { coordinates, face, pulled } from "./pins.ts";
 import { copies, edgeKinds, foreseeCopies, layered, scaled } from "./resample.ts";
 import { shaded } from "./shading.ts";
 
@@ -128,12 +130,13 @@ function warped(image: Picture, points: Points, grid: Vector2, edges: typeof edg
   return shaded(code(edges, images.length), inputs, { net, corners: 6 * (inner[0] + 2) * (inner[1] + 2) }).image;
 }
 
-const face = { width: 266, height: 182 }, frameOf = (image: Picture) => gp.fit(image, face, 26);
-const pinsOf = (points: Points, image: Picture) => points.map(frameOf(image).at).map(at => gp.within(at, face, 8));
-function grabbed(image: Picture, points: Points, { x, y }: { readonly x: number; readonly y: number }) {
-  const away = pinsOf(points, image).map(at => hypot(at[0] - x, at[1] - y)), near = min(...away);
-  return near < 12 ? away.indexOf(near) : -1;
+function placed(old: Held[number] | undefined, to: Vector2) {
+  if (!old) return to;
+  const point = "position" in old ? old.position : old;
+  const position: Vector2 | Vector3 = point.length === 3 ? [...to, point[2]] : to;
+  return "position" in old ? { ...old, position } : position;
 }
+
 const some = (count: number, gap: number) => {
   const by = ceil(12 / gap);
   return Array.from({ length: count }, (_, i) => i).filter(i => i === count - 1 || i % by === 0 && i < count - by);
@@ -159,87 +162,78 @@ export default node({
     points: input(array(union(vector(2, { unit: "px" }), vector(3, { unit: "px" }), struct({ position: union(vector(2, { unit: "px" }), vector(3, { unit: "px" })) }, "place"))), [], "Where each point of the grid goes, row by row."),
   },
   outputs: { image: output(texture(), "The bent picture.") },
-  types: {} as { data: { home: { readonly i: number } | undefined } },
   execute({ image, points, grid: given, edges }) {
     foreseeCopies(count => code(edges, count), { net });
     if (!image || !points) return null;
     const grid = gridOf(given), at = pointsOf(points, image, grid);
     return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
   },
-  actions: {
-    pull({ start, from, dx, dy, moved }) {
-      const { image } = start, grid = gridOf(start.grid);
-      if (!image || !start.points) return {};
-      const points = pointsOf(start.points, image, grid), i = grabbed(image, points, from);
-      if (i < 0) return {};
-      if (!dx && !dy) return { selected: i };
-      const home = own(image, grid)[i], unit = 1 / frameOf(image).scale;
-      const pulled = (way: number, k: 0 | 1) => moved(points[i][k], way, unit, { stops: [home[k]] });
-      return { selected: i, points: points.with(i, [pulled(dx, 0), pulled(-dy, 1)]) };
-    },
-    home({ config, inputs, from, data }) {
-      const { image } = inputs;
-      if (!image || !inputs.points) return {};
-      const grid = gridOf(config.grid), points = pointsOf(inputs.points, image, grid), i = data ? data.i : grabbed(image, points, from);
-      return i < 0 ? {} : { selected: i, points: points.with(i, own(image, grid)[i]) };
-    },
-    place({ config, inputs: { image }, path, value }) {
-      if (!image) return {};
-      const [i, axis] = path.map(Number), points = pointsOf(config.points, image, gridOf(config.grid)), [x, y] = points[i];
-      return { points: points.with(i, axis ? [x, value] : [value, y]) };
-    },
-    divide({ start, path: [axis], value }) {
-      const { image } = start, [x, y] = start.grid, grid: Vector2 = axis ? [x, value] : [value, y];
-      const old = gridOf(start.grid), next = gridOf(grid), [columns, rows] = next;
-      if (!image || start.points?.length !== old[0] * old[1] || old[0] === columns && old[1] === rows) return { grid };
-      const place = surface(knotsOf(pointsOf(start.points, image, old), old)), scale = old.map((n, i) => (n - 1) / (next[i] - 1));
-      return { grid, points: Array.from({ length: columns * rows }, (_, i) => place(i % columns * scale[0], floor(i / columns) * scale[1])) };
-    },
-  },
-  display(context) {
-    const { ports, outputs, config } = context, grid = gridOf(config.grid), [columns, rows] = grid, count = columns * rows;
-    const image = ports.image.value, result = outputs.image, locked = ports.points.connected, given = instruments.sample(context, "points");
+  display({ image, points: given, selected, grid: size }, last) {
+    const grid = gridOf(size), [columns, rows] = grid, count = columns * rows, chosen = min(floor(selected), count - 1), locked = !!typeOf("points");
     const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image, grid) : null;
-    const frame = image && points ? frameOf(image) : null, pins = image && points ? pinsOf(points, image) : [];
-    const gaps = frame ? [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)] : [12, 12], gap = max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(floor(config.selected), count - 1);
-    const [across, down] = frame ? [some(columns, gaps[0]), some(rows, gaps[1])] : [[], []], seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
-    const few = seen.length <= 64, whole = few && seen.length === count, hand = locked ? "pointer" : "grab";
-    const area = gp.div().absolute().inset(0).cursor(!whole ? hand : locked ? "OperationNotAllowed" : "Arrow").onDrag(ui.action("pull"))
-      .children(whole ? seen.map(at => instruments.grip(at, undefined, undefined, min(24, gap)).cursor(hand)) : []);
-    const spare = image && frame && !locked ? frame.at(own(image, grid)[chosen]) : null, home = spare && hypot(...minus(spare, pins[chosen])) > r + 10 ? spare : null;
-    const back = home && pins.every(at => hypot(at[0] - home[0], at[1] - home[1]) > 9);
-    const panel = instruments.picturePanel(result, {
-      ...face, frame,
-      paint(p) {
-        if (!frame || !points) return;
-        const place = surface(knotsOf(points, grid)), { amber, ivory, mint } = instruments;
-        const [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
-        const net = [...down.map(y => line(columns, stepsX, x => frame.at(place(x, y)))), ...across.map(x => line(rows, stepsY, y => frame.at(place(x, y))))].join("");
-        p.path(net, "#0b101370", 2.6);
-        p.path(net, ivory + "d0", 1);
-        if (home) p.guide(gp.trail([home, pins[chosen]]), amber + "b0", 1);
-        if (few) seen.forEach(at => pin(p, at, { r, locked }));
+    const replace = (i: number, to: Vector2) => (given?.length ? given : points)?.with(i, placed(given?.[i], to));
+    const panel = canvas(face.width, face.height, p => {
+      p.rect(0, 0, face.width, face.height, "glass");
+      if (!image || !points) return p.show(last.image, 5, 5, face.width - 10, face.height - 10);
+      const frame = p.show(last.image, 26, 26, face.width - 52, face.height - 52), homes = own(image, grid);
+      const pins = points.map(point => gp.within(frame.at(point), face, 13)), gaps = grid.map((n, i) => frame.box[i + 2] / (n - 1));
+      const across = some(columns, gaps[0]), down = some(rows, gaps[1]), seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
+      const r = min(7.5, max(12, min(...gaps)) / 4), home = frame.at(homes[chosen]), away = hypot(...minus(home, pins[chosen])) > r + 10;
+      const place = surface(knotsOf(points, grid)), [stepsX, stepsY] = gaps.map(gap => max(1, min(6, floor(gap / 4))));
+      const net = [...down.map(y => line(columns, stepsX, x => frame.at(place(x, y)))), ...across.map(x => line(rows, stepsY, y => frame.at(place(x, y))))].join("");
+      const at = memo(({ from }: Pull) => {
+        const distances = pins.map(([x, y]) => hypot(x - from.x, y - from.y)), near = min(...distances);
+        if (near < 12) return distances.indexOf(near);
+      });
+      const onDrag: Sets = { selected: at, points: pull => {
+        const i = at(pull);
+        if (i !== undefined && (pull.dx || pull.dy)) return replace(i, pulled(points[i], homes[i], 1 / frame.scale, pull));
+      } };
+      const reset: Sets = { selected: at, points: pull => {
+        const i = at(pull);
+        if (i !== undefined) return replace(i, homes[i]);
+      } };
+      const ink = locked ? "cable" : "hand", onRightPress = !locked && reset;
+      p.rect(4, 4, face.width - 8, face.height - 8, { onDrag, onRightPress, cursor: locked ? "pointer" : "grab" }, () => {
+        p.path(net, { stroke: "#0b101370", width: 2.6 });
+        p.path(net, { stroke: "bright", opacity: 0.85 });
+        if (away && !locked) {
+          p.path([home, pins[chosen]], { stroke: ink });
+          p.circle(...home, 5, { fill: "#0b101360", stroke: ink, width: 1.5 });
+          if (pins.every(at => hypot(...minus(at, home)) > 9)) p.circle(...home, 10, { cursor: "pointer", onPress: { points: replace(chosen, homes[chosen]) } });
+        }
+        const pin = (pos: Vector2, top = false) => {
+          const active = top || pos !== pins[chosen], dot = top ? ink : "bright";
+          handle(p, pos, { r, hitRadius: r, dot, ...active && { onDrag, onRightPress, cursor: locked ? "pointer" : "grab" } });
+          if (locked) p.circle(...pos, r - 1, { stroke: "cable", width: 1.4 });
+        };
+        if (seen.length <= 64) for (const pos of seen) pin(pos);
         else {
-          p.draw.path(dots(seen, r), { fill: "#0f1416" });
-          p.draw.path(dots(seen, r / 2), { fill: locked ? mint : ivory });
+          p.path(dots(seen, r), { fill: "#0f1416" });
+          p.path(dots(seen, r / 2), { fill: locked ? "cable" : "bright" });
         }
-        if (home) {
-          p.draw.circle(...home, 5, { fill: "#0b101360" });
-          p.guide(gp.oval(home, 5), amber + "d0", 1.3);
-        }
-        pin(p, pins[chosen], { r, locked, dot: amber });
-        p.guide(gp.oval(pins[chosen], r + 3), locked ? mint : amber, 1.8);
-      },
-      grips: frame ? [
-        locked ? area : area.onRightPress(ui.action("home")),
-        ...home && back ? [gp.div().absolute().left(home[0] - 9).top(home[1] - 9).size(18).rounded(9).hover(look => look.bg("#ffffff40")).onPress(ui.action("home", { i: chosen }))] : [],
-      ] : [],
+        pin(pins[chosen], true);
+        p.circle(...pins[chosen], r + 3, { stroke: ink, width: 1.8 });
+      });
     });
-    return [
-      ui.ports(panel, { input: "image", output: "image" }),
-      ui.vector("points", ["X", "Y"], { path: [chosen], from: points?.[chosen], action: "place", step: 1 }),
-      ui.row(["Columns", "Rows"].map((label, i) => ui.number("grid", { path: [i], label, action: "divide", min: 2, max: most })), { gap: "joined" }),
-      ui.select("edges"),
-    ];
+    const divisions = canvas(face.width, 30, p => {
+      for (const axis of [0, 1]) {
+        const next = (value: number): Vector2 => axis ? [size[0], value] : [value, size[1]];
+        const onPress: Sets = { grid: ({ value }) => next(value), points: ({ value }) => {
+          const [w, h] = gridOf(next(value));
+          if (!given?.length || !points || columns === w && rows === h) return;
+          const place = surface(knotsOf(points, grid));
+          return Array.from({ length: w * h }, (_, i) => {
+            const x = i % w * (columns - 1) / (w - 1), y = floor(i / w) * (rows - 1) / (h - 1);
+            return placed(given[Math.round(y) * columns + Math.round(x)], place(x, y));
+          });
+        } };
+        p.show(axis ? "Rows" : "Columns", 136 * axis, 0, 61, 30, { size: 13 });
+        p.show(size[axis], 136 * axis + 64, 0, 66, 30, { type: number({ min: 2, max: most, step: 1 }), id: "grid." + axis, onPress });
+      }
+    });
+    const current = given?.[chosen], at = current && ("position" in current ? current.position : current);
+    return plate(panel.ports({ input: "image", output: "image" }),
+      coordinates("points", points?.[chosen] ?? (at && [at[0], at[1]]), to => replace(chosen, to)), divisions, field("edges", { label: "" }));
   },
 });

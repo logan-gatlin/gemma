@@ -1,3 +1,4 @@
+import { fileAddress, fileName } from "../libraries/core/internal.ts";
 import type { Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
@@ -155,7 +156,7 @@ export default (api: Surroundings) => {
     if (at !== null && turn > (saver.film?.turn ?? 0)) {
       saver.film = { at, turn };
       if (turn === saver.turn) saver.name = basename(at);
-      if (setting && dirname(at) === dirname(path)) taken.push([saver.id, setting, relative(resolve("."), at).split(sep).join("/")]);
+      if (setting && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
     touched.add(saver.id);
   }
@@ -221,7 +222,7 @@ export default (api: Surroundings) => {
       get busy() { return begun || saver.takes.size > 0; },
       get refused() { return refused ?? saver.refused; },
       get name() { return name ?? saver.name; },
-      get saved() { return saver.film?.at ?? null; },
+      get saved() { return saver.film ? fileAddress(saver.film.at) : null; },
       turned<T>(name: string, value: T) {
         const old = seen[name];
         seen[name] = value;
@@ -229,12 +230,12 @@ export default (api: Surroundings) => {
         return old === undefined || old === value ? null : value;
       },
       start(path: string, setting?: string) {
-        const file = resolve(path.trim());
-        [on, begun, refused, name] = [true, true, false, basename(path)];
+        const file = resolve(fileName(path));
+        [on, begun, refused, name] = [true, true, false, basename(file)];
         note(() => {
           finish(now(saver));
           saver.complain(null);
-          if (open(saver, file, ++saver.turn, setting)) saver.name = basename(path);
+          if (open(saver, file, ++saver.turn, setting)) saver.name = basename(file);
         });
       },
       picture(handle: Picture | null) {

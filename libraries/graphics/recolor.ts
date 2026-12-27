@@ -1,6 +1,7 @@
 import { color, input, node, number, optional, output, texture, typeOf, type Color, type Sets, type Table } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, row, screen, type Tint } from "@gemma/ui";
+import { gripLook } from "./board.ts";
 import { colorAt, finer, fresh, inked, ramp, ramped, rgbaColor, stopsSetting, type Stop } from "./stops.ts";
 import { later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -63,8 +64,7 @@ export default node({
         if (to > from) p.rect(x(from), bar, x(to) - x(from), 20, [last, next, 90]);
       });
       const grip = (at: number, y: number, color: Tint, onDrag: Sets) => {
-        p.circle(at, y, 14, { onDrag, cursor: "ew-resize" });
-        p.circle(at, y, 9, { fill: "handle", onDrag, color, cursor: "ew-resize" });
+        p.circle(at, y, 9, gripLook(14, { onDrag, color, cursor: "ew-resize" }));
       };
       if (place !== null) {
         const at = x(clamp(place)), limits = { min: 0, max: 1 };

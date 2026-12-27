@@ -1,9 +1,11 @@
-import { input, node, output, ui, type Mesh, setting, string, typeOf } from "@gemma/core";
+import { input, node, output, type Mesh, setting, typeOf } from "@gemma/core";
+import { canvas, field, plate, readout } from "@gemma/ui";
 import { light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
 import { about, computeColumns } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
-import { arrived, feed, language, packed, row, structOf, type Program } from "@gemma/graphics/program.ts";
+import { needTriangles } from "./recipe.ts";
+import { arrived, controls, feed, language, packed, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf, sharings } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
 import { geometry } from "./shapes.ts";
@@ -13,7 +15,7 @@ fn place(v: Vertex) -> vec3f {
   let push = amount * v.normal;
   return v.position + push;
 }`;
-const { program, judge, page } = language({
+const { program, judge, sourceType } = language({
   taken: ["mesh", "place"], hint: "Expected fn place(v: Vertex) -> vec3f", most: { textures: 14, lists: 2 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}
@@ -86,7 +88,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <path d="M2 3Q8 11 16 3V15Q8 7 2 15ZM2 9H16M9 6V12"/>
   </svg>`,
-  settings: { source: setting(string({ language: "wgsl" }), initial, "", { check: async (text: string) => judge(text, moving) }) },
+  settings: { source: setting(sourceType, initial, "", { check: async (text: string) => judge(text, moving) }) },
   inputs: ({ source }) => ({
     mesh: input(geometry, null, "The mesh to bend."),
     ...program(source).ports,
@@ -98,14 +100,16 @@ export default node({
     foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
     const fed = feed(made, arrived(made, given));
     if (!mesh || !fed) return null;
+    needTriangles(mesh);
     return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
   },
-  display(context) {
-    const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);
-    return [
-      ui.ports(ui.readout(mesh && plural(about(mesh).vertices / 3, "triangle")), { input: "mesh", output: "result" }),
-      page(),
-      ...inputs.map(field => ui.ports(row(context, field), { input: field.name })),
-    ];
+  display({ mesh, source }, { result }) {
+    const count = mesh && plural(about(mesh).vertices / 3, "triangle");
+    const model = result ? canvas(284, 146, p => {
+      p.rect(0, 0, 284, 146, "glass");
+      p.show(result, 5, 5, 274, 114);
+      p.show(count, 5, 119, 274, 22, { color: "cable", size: 13 });
+    }) : readout(count).width(284);
+    return plate(model.ports({ input: "mesh", output: "result" }), field("source"), ...controls(program(source).inputs));
   },
 });

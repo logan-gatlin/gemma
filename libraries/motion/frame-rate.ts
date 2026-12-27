@@ -1,17 +1,8 @@
-import { instruments, node, number, output, ui } from "@gemma/core";
+import { node, number, output } from "@gemma/core";
 import { frameRate, clamp } from "@gemma/core/internal.ts";
+import { canvas, plate } from "@gemma/ui";
 
-const width = 212, height = 112, left = 12, span = width - 2 * left, strip = 40, usual = 60, most = 120;
-
-const face = (rate: number) => instruments.face(width, height, p => {
-  const { mint, low } = instruments, shown = clamp(Math.round(rate), 1, most), cell = span / shown, gap = Math.min(3, cell * 0.35);
-  p.well(0, 0, width, height);
-  p.number(rate, { x: left, y: 21, width: 76, size: 25, digits: 4, align: "start", color: mint });
-  p.text("per second", width - left, 26, low, 13, "end");
-  p.draw.path(Array.from({ length: shown }, (_, i) => `M${left + i * cell} ${strip}h${cell - gap}v26h${gap - cell}Z`).join(""), { fill: mint + "b0" });
-  p.span(left, strip + 38, width - left, strip + 38, low);
-  p.text("1 second", width / 2, height - 14, low, 12, "middle");
-});
+const width = 212, height = 94, left = 12, span = width - 2 * left, usual = 60, most = 120;
 
 export default node({
   name: "Frame Rate", description: "Measure how many new pictures are shown each second",
@@ -22,5 +13,14 @@ export default node({
   accent: "#7bbcff",
   outputs: { rate: output(number(), "How many new pictures are shown each second, or the frame rate of the film in a film.") },
   execute: () => ({ rate: frameRate() || usual }),
-  display: ({ outputs }) => [instruments.mount(ui.fixed(width, height, face(outputs.rate ?? usual)), {}, { rate: 21 })],
+  display(_, outputs) {
+    const rate = outputs.rate ?? usual, shown = clamp(Math.round(rate), 1, most), cell = span / shown, gap = Math.min(3, cell * 0.35);
+    return plate(canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      p.show(rate, left, 2, span, 40, { size: 28, unit: "fps", color: "cable" });
+      p.path(Array.from({ length: shown }, (_, i) => `M${left + i * cell} 44h${cell - gap}v21h${gap - cell}Z`).join(""), { fill: "cable", opacity: 0.75 });
+      p.path(`M${left} 72v5h76M${width - left} 72v5h-76`, { stroke: "quiet" });
+      p.show("1 s", 0, 67, width, 20, { color: "quiet" });
+    }).ports({ output: "rate", at: 22 / height }));
+  },
 });

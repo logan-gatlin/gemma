@@ -14,7 +14,7 @@ use std::{
     net::UdpSocket,
     process::Command,
     sync::{Arc, Condvar, Mutex, MutexGuard, PoisonError},
-    time::{Duration, Instant, SystemTime, UNIX_EPOCH},
+    time::{Duration, Instant},
 };
 
 const LOOK: Duration = Duration::from_secs(1);
@@ -122,6 +122,7 @@ struct State {
     learning: Option<Learning>,
     last: HashMap<String, Value>,
     held: Vec<String>,
+    pads: Option<Vec<String>>,
     outs: HashMap<String, midi::Out>,
     sockets: BTreeMap<String, UdpSocket>,
     saying: HashMap<String, Vec<(Vec<u8>, bool)>>,
@@ -374,6 +375,12 @@ impl State {
         if !named || of.is_some() && of.as_deref() != device {
             return;
         }
+        if part.starts_with('/') && of.is_none() {
+            let first = value.get(0).unwrap_or(value);
+            if !first.is_number() && !first.is_boolean() {
+                return;
+            }
+        }
         let before = learning.from.get(control);
         let full = control
             .strip_prefix(midi::ENDLESS)
@@ -593,11 +600,15 @@ pub fn cameras() -> Vec<String> {
     serde_json::from_str(&names).unwrap_or_default()
 }
 
-pub fn choose_screen() -> Result<Option<String>, String> {
-    let since = SystemTime::now().duration_since(UNIX_EPOCH);
-    let key = format!("{:x}", since.unwrap_or_default().as_nanos());
-    let kind = live(&["ask", &key])?;
-    Ok((!kind.is_empty()).then(|| format!("{kind}#{key}")))
+pub fn choose_screen(
+    project: &std::path::Path,
+    address: &str,
+    position: Option<[i32; 2]>,
+) -> Result<bool, String> {
+    let project = project.to_str().ok_or("The project has no name.")?;
+    let address = crate::address::unescape(address);
+    let chosen = live(&["ask", project, &address, &json!(position).to_string()])?;
+    Ok(!chosen.is_empty())
 }
 
 impl Drop for Owner {
@@ -619,6 +630,22 @@ impl Devices {
         let shared: Arc<Shared> = Arc::default();
         shared.state().set(KEYS, Some(json!([])));
         Self(Arc::new(Owner { shared, real }))
+    }
+
+    pub fn shared(&self, address: &str) {
+        let key = crate::address::unescape(address).into_owned();
+        self.0.shared.state().report(News(key, Value::Null, None));
+    }
+
+    pub fn gamepads(&self) -> Vec<String> {
+        let seen = self.0.shared.state().pads.clone();
+        seen.unwrap_or_else(|| {
+            if self.0.real {
+                gamepad::names()
+            } else {
+                Vec::new()
+            }
+        })
     }
 
     fn change<T>(&self, change: impl FnOnce(&mut State) -> T) -> T {

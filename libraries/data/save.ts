@@ -20,7 +20,7 @@ interface Given {
 }
 
 const has = (name: string) => typeOf(name) !== undefined;
-const fileOf = ({ file }: Given) => file?.trim() || (has("file") ? "" : `take.${usual(has)}`);
+const fileOf = ({ file }: Given) => file || (has("file") ? "" : `take.${usual(has)}`);
 
 function hindrance(given: Given, saver: Saver) {
   if (!given.file?.trim() && !things.some(has)) return "Connect a cable to Image, Sound or Data.";

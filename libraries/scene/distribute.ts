@@ -1,12 +1,13 @@
-import { any, array, choice, gp, input, instruments, node, number, output, points, transforms, ui, union, vector, type Hand, type Kind, type Tools, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
-import { dense, filled, keysOf, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
+import { any, array, choice, gp, input, node, number, output, points, transforms, union, vector, type Drawing, type Kind, type Pull, type Sets, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { dense, memo, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
-import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, steady, view, type Scaled } from "@gemma/graphics/board.ts";
+import { column, field, moved, plate, readout, row } from "@gemma/ui";
+import { fitBoard, handle, outline, pitch, plot, scaleFor, scaleHeight, squareRule, view } from "@gemma/graphics/board.ts";
 import { copied, isMesh, reachOf, type Solid } from "./copies.ts";
-import { solidScreen } from "./copies-screen.ts";
+import { preview } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
 import { marker } from "./marker.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { areasOf, isFlat, solidsOf, type Guide } from "./scatter.ts";
 import { geometry, materials, objects, objectShape } from "./shapes.ts";
@@ -14,12 +15,7 @@ import { around } from "./surface.ts";
 import type { Listed } from "./places.ts";
 
 type Extent = readonly Vector2[];
-type Loose<T> = { readonly [K in keyof T]: T[K] | null };
 interface Spots { readonly count: number; readonly x: Float64Array; readonly y: Float64Array }
-interface Dragged {
-  readonly start: Loose<Pick<Setting, typeof keys[number] | "items">> & Pick<Setting, "plane" | "turn"> & { readonly layout: Layout };
-  readonly connected: readonly string[]; readonly dx: number; readonly dy: number; readonly data: { readonly square: number };
-}
 const { abs, atan2, floor, hypot, max, min, PI, round, sqrt } = Math;
 const paper = { width, height: height - scaleHeight }, accent = "#8fd0c0", ink = "#2b6a5e";
 const keys = ["count", "rows", "spacing", "radius", "rotation", "position", "seed"] as const;
@@ -39,13 +35,11 @@ const extentOf = ({ count, x, y }: Spots): Extent => count ? [x, y].map(rangeOf)
 
 const roomFor = (spare: number) => [paper.width, paper.height].map(n => (n / 2 - 12 - spare) / pitch), least = (spare: number) => (18 + spare) / pitch;
 
-function scaled(face: Scaled<number | null>, extent: Extent | null, wired: boolean) {
-  if (wired || !extent) return fitted(face, extent && [extent[0][0], extent[1][0], extent[0][1], extent[1][1]], paper);
-  const { squares } = instruments, chosen = face.config.square ?? 100, room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
+function scaled(chosen: number | null, extent: Extent | null, wired: boolean) {
+  if (wired || !extent) return fitBoard(paper, extent && [extent[0][0], extent[1][0], extent[0][1], extent[1][1]], chosen);
+  const room = roomFor(0), size = max(...extent.map(([low, high]) => high - low));
   const need = max(...extent.flatMap((range, axis) => range.map(n => abs(n) / room[axis])));
-  const fit = squares.find(n => n >= need) ?? squares[squares.length - 1];
-  const scales = squares.filter(n => n >= fit && (n === fit || !size || size / n >= least(0)));
-  return steady(face, { square: scales.includes(chosen) ? chosen : scales[0], squares: scales });
+  return { ...paper, ...scaleFor(chosen ?? 100, need, size ? size / least(0) : undefined) };
 }
 
 const steps = (n: number) => max(0, floor(n) - 1) / 2;
@@ -54,64 +48,67 @@ function armOf(kind: Layout, { count, rows, items, spacing, radius, rotation }: 
   if (!(total(kind, { count, rows, items }) > 1)) return null;
   return spin(rotation, [steps(count) * gap(spacing, 0), kind === "Grid" ? -steps(rows) * gap(spacing, 1) : 0]);
 }
-const held = (kind: Layout, connected: readonly string[]) => (kind === "Grid" ? ["spacing"] : [kind === "Ring" ? "radius" : "spacing", "rotation"])
-  .every(key => connected.includes(key));
 
-function drag({ start: { items, layout, plane, turn, count, rows, spacing, radius, rotation, position, seed }, connected, dx, dy, data: { square } }: Dragged) {
-  const own = { count, rows, spacing, radius, rotation, position, seed, ...connected.includes("items") && { items } };
-  if (!dx && !dy || !filled(own)) return null;
-  const now = { ...own, ...sized(layout, own), layout, plane, turn, guide: null };
-  const unit = square / pitch, at = (position: Vector2 | Vector3) => flatten[plane](originOf(position, plane));
+function grips(now: Setting & { layout: Layout }, square: number, middle: Vector2, arm: Vector2 | null) {
+  const { plane, layout, rotation } = now, unit = square / pitch, locked = !!typeOf("rotation");
   const boxOf = (settings: typeof now) => extentOf(spotsOf(arrange({ ...settings, position: [0, 0, 0] }), plane));
   const [full, room] = [0, 1].map(spare => roomFor(spare).map(n => n * square));
-  return { now, unit, by: [dx * unit, -dy * unit], middle: at(now.position), boxOf, room, full };
-}
-
-const actions = {
-  move(event: Dragged & Pick<Hand, "settled">) {
-    const { start, settled } = event, dragged = drag(event);
-    if (!dragged) return {};
-    const { now, unit, by, middle, boxOf, room, full } = dragged, box = boxOf(now), position: [number, number, number] = [...originOf(now.position, start.plane)];
+  const move: Sets = { position: ({ dx, dy }) => {
+    if (!dx && !dy) return;
+    const box = boxOf(now), position: [number, number, number] = [...originOf(now.position, plane)];
     const [x, y] = middle.map((n, axis) => {
-      if (!by[axis]) return n;
-      const [low, high] = box[axis], to = n + by[axis], limited = (from: number, end: number) => settled(max(from, min(end, to)), unit);
+      const delta = axis ? -dy : dx;
+      if (!delta) return n;
+      const [low, high] = box[axis], limited = (min: number, max: number) => moved(n, delta, unit, { min, max });
       if (high - low < 2 * room[axis]) return limited(-room[axis] - low, room[axis] - high);
       return high - low > 2 * full[axis] ? limited(-room[axis], room[axis]) : n;
     });
     position[0] = x;
-    position[start.plane === "Floor" ? 2 : 1] = start.plane === "Floor" ? 0 - y : y;
-    return { position };
-  },
-  pull(event: Dragged & Pick<Hand, "settled" | "turned"> & { readonly config: { readonly rotation: number } }) {
-    const { config, start, connected, settled, turned, data: { square } } = event, kind = start.layout, dragged = drag(event);
-    const from = dragged && armOf(kind, dragged.now);
-    if (!from) return {};
-    const { now, unit, by, middle, boxOf, room } = dragged, to = from.map((n, axis) => {
-      const most = room[axis] - abs(middle[axis]), next = n + by[axis];
+    position[plane === "Floor" ? 2 : 1] = plane === "Floor" ? -y : y;
+    return position;
+  } };
+  let near = rotation;
+  const change = memo(({ dx, dy }: Pull) => {
+    const next: { spacing?: Vector2; radius?: number; rotation?: number } = {};
+    if (!arm || !dx && !dy) return next;
+    const to = arm.map((n, axis) => {
+      const most = room[axis] - abs(middle[axis]), next = n + (axis ? -dy : dx) * unit;
       return most > 0 ? max(-most, min(most, next)) : next;
     });
-    const [columns, rows] = [steps(now.count), steps(now.rows)], next: { spacing?: Vector2; radius?: number; rotation?: number } = {};
-    if (kind === "Grid") {
-      const [x, y] = spin(-now.rotation, [to[0], to[1]]);
+    const [columns, rows] = [steps(now.count), steps(now.rows)];
+    if (layout === "Grid") {
+      const [x, y] = spin(-rotation, [to[0], to[1]]);
       next.spacing = [columns ? x / columns : gap(now.spacing, 0), rows ? -y / rows : gap(now.spacing, 1)];
     } else {
-      const length = kind === "Ring" ? now.radius : gap(now.spacing, 0), sign = length < 0 ? -1 : 1;
-      if (!connected.includes("rotation")) next.rotation = turned(atan2(sign * to[1], sign * to[0]) * 180 / PI, config.rotation);
-      const [along] = spin(-(next.rotation ?? now.rotation), [to[0], to[1]]);
-      if (kind === "Ring") next.radius = along;
+      const length = layout === "Ring" ? now.radius : gap(now.spacing, 0), sign = length < 0 ? -1 : 1;
+      if (!locked && (to[0] || to[1])) {
+        const angle = atan2(sign * to[1], sign * to[0]) * 180 / PI;
+        near = angle + 360 * round((near - angle) / 360);
+        next.rotation = moved(rotation, near - rotation, 1, { stops: 45 });
+      }
+      const [along] = spin(-(next.rotation ?? rotation), [to[0], to[1]]);
+      if (layout === "Ring") next.radius = along;
       else next.spacing = [along / columns, gap(now.spacing, 1)];
     }
     const box = boxOf({ ...now, ...next }), size = max(...box.map(([low, high]) => high - low));
     const most = min(...box.flatMap(([low, high], axis) => [low < 0 ? (room[axis] + middle[axis]) / -low : 1, high > 0 ? (room[axis] - middle[axis]) / high : 1]));
     const smallest = size ? least(2) * square / size : 0;
     if (most < smallest) return {};
-    const fit = max(min(1, most), smallest), fine = (n: number, count: number) => settled(n * fit, unit / max(1, count));
+    const fit = max(min(1, most), smallest), fine = (n: number, count: number) => {
+      const step = unit / max(1, count);
+      return moved(0, n * fit / step, step);
+    };
     const [across, down] = next.spacing ?? [0, 0];
     if (next.radius !== undefined) next.radius = fine(next.radius, 1);
-    else next.spacing = [columns ? fine(across, columns) : across, kind === "Grid" && rows ? fine(down, rows) : down];
+    else next.spacing = [columns ? fine(across, columns) : across, layout === "Grid" && rows ? fine(down, rows) : down];
     return next;
-  },
-};
+  });
+  const pull: Sets = {
+    ...layout === "Ring" ? { radius: p => change(p).radius } : { spacing: p => change(p).spacing },
+    ...layout !== "Grid" && { rotation: p => change(p).rotation },
+  };
+  return { move, pull };
+}
 
 const inside = (x: number, y: number) => x > -10 && x < paper.width + 10 && y > -10 && y < paper.height + 10;
 function squares({ count, x, y }: Spots, size: number) {
@@ -133,7 +130,7 @@ function runs({ count, x, y }: Spots) {
   return list;
 }
 
-function studs({ draw, path: stroke }: Pick<Tools, "draw" | "path">, spots: Spots, tipOf: (i: number) => Vector2, gap: number) {
+function studs({ draw }: { draw: Drawing }, spots: Spots, tipOf: (i: number) => Vector2, gap: number) {
   const { count, x: across, y: down } = spots;
   if (!count) return 0;
   let near = gap || Infinity;
@@ -155,7 +152,7 @@ function studs({ draw, path: stroke }: Pick<Tools, "draw" | "path">, spots: Spot
     bodies += `M${at(x + a * reach, y + b * reach)}L${side(1)}A${r} ${r} 0 1 1 ${side(-1)}Z`;
   });
   draw.path(bodies, { fill: ink });
-  if (r > 3) stroke(bodies, "#ffffffb0", 0.8);
+  if (r > 3) draw.path(bodies, { stroke: "#ffffffb0", strokeWidth: 0.8 });
   return r;
 }
 
@@ -199,7 +196,6 @@ export default node({
     ...!guidedBy.includes(layout) && { position: input(union(vector(2), vector(3)), [0, 0, 0], "Where the middle of the pattern lies.") },
     ...layout === "Scatter" && { seed: input(number({ step: 1 }), 0, "Each number gives a different random pattern.") },
   }),
-  types: {} as { data: { move: { square: number }; pull: { square: number } } },
   outputs(config) {
     const known = !guidedBy.includes(config.layout) && ["items", "count", "rows"].every(key => typeOf(key) === undefined);
     const count = known ? total(config.layout, config) : Infinity;
@@ -215,34 +211,39 @@ export default node({
       return solids ? covered(solids, places, view) : null;
     },
   }),
-  actions: { look: event => lookAround(event), move: event => actions.move(event), pull: event => actions.pull(event) },
-  display(context, { picture }) {
-    const { config, ports, error } = context, { layout, plane } = config, connected = keysOf(ports).filter(key => ports[key].connected);
-    const guided = guidedBy.includes(layout), scattered = layout === "Scatter";
-    const { items } = ports, sampled = instruments.samples(context, keys), own = { ...sampled, ...items.connected && { items: items.value } };
-    const values = filled(own) ? { ...own, ...sized(layout, own) } : null;
-    const guide = ports.guide.value, solid = scattered && ports.guide.connected && (guide ? !!solidsOf(guide) : kindsOf(ports.guide.shape).every(isSolid));
-    const made = context.outputs.places;
-    const flat = flatten[plane], places = spotsOf(solid ? null : made, plane), { count } = places;
+  display(given, { picture, error, places: made }) {
+    const { layout, plane, turn, items, count: columns, rows, spacing, radius, rotation, position, seed } = given;
+    const grid = layout === "Grid", guided = guidedBy.includes(layout), scattered = layout === "Scatter", listed = !!typeOf("items");
+    const own = {
+      count: columns ?? 0, rows: rows ?? 0, spacing: spacing ?? 0, radius: radius ?? 0, rotation: rotation ?? 0,
+      position: position ?? [0, 0, 0] as const, seed: seed ?? 0, items: items ?? undefined,
+    };
+    const values = made ? { ...own, ...sized(layout, own), layout, plane, turn } : null;
+    const guide = given.guide && ("layers" in given.guide || "contours" in given.guide) ? dense(given.guide) : given.guide;
+    const kind = typeOf("guide"), solid = scattered && (guide ? !!solidsOf(guide) : kind && kindsOf(kind).every(isSolid));
+    const flat = flatten[plane], places = spotsOf(solid ? null : made ?? null, plane), { count } = places;
     const box = guide && isFlat(guide) ? bounds(guide) : null, sides: Extent | null = box && [[box[0], box[2]], [box[1], box[3]]];
-    const extent = around([sides, count > 0 ? extentOf(places) : null]);
-    const sheet = { ...paper, ...scaled(context, extent, !guided && connected.some(key => key !== "items")) }, { square } = sheet;
-    const at = view(sheet), [wide, , , tall, left, top] = at.matrix;
+    const extent = around([sides, count ? extentOf(places) : null]);
+    const sheet = scaled(given.square, extent, !guided && keys.some(key => typeOf(key))), at = view(sheet);
+    const [wide, , , tall, left, top] = at.matrix;
     const shown = { count, x: places.x.map(n => left + n * wide), y: places.y.map(n => top + n * tall) }, spot = (i: number): Vector2 => [shown.x[i], shown.y[i]];
 
-    const middle = !guided && sampled.position ? flat(originOf(sampled.position, plane)) : null;
-    const arm = middle && count && values ? armOf(layout, values) : null;
-    const pins = [
-      ...middle ? [{ at: at.at(middle), action: "move", cross: true, locked: connected.includes("position") }] : [],
-      ...middle && arm ? [{ at: at.at(vectors.plus(middle, arm)), action: "pull", locked: held(layout, connected) }] : [],
-    ].filter(({ at: [x, y] }) => x > -6 && x < paper.width + 6 && y > -6 && y < paper.height + 6);
+    const pins: { at: Vector2; onDrag: Sets; cross?: boolean; from?: Vector2 }[] = [];
+    if (!guided && values) {
+      const middle = flat(originOf(values.position, plane)), center = at.at(middle), arm = armOf(layout, values);
+      const { move, pull } = grips(values, sheet.square, middle, arm);
+      pins.push({ at: center, onDrag: move, cross: true });
+      if (arm) {
+        const end = at.at(vectors.plus(middle, arm)), delta = vectors.minus(end, center);
+        const apart = hypot(...delta) < 22 ? vectors.plus(center, vectors.unit(delta) ?? [1, 0], 22) : null;
+        pins.push({ at: apart ?? end, from: apart ? end : undefined, onDrag: pull });
+      }
+    }
 
-    const note = !made ? "—" : guide && !count && values && values.count >= 1 && (scattered ? "The area is 0" : "The path has no length");
-    const face = solid ? solidScreen(picture, { error }) : board({ ...sheet, note }, p => {
-      const { text, line, path: stroke } = p, [cx, cy] = [paper.width / 2, paper.height / 2], { axisInk } = instruments;
-      const letters = axisLetters[plane];
-      text(letters[0], paper.width - 10, cy - 5, axisInk[0], 12);
-      text(letters[1], cx + 9, plane === "Floor" ? paper.height - 7 : 15, axisInk[plane === "Floor" ? 2 : 1], 12);
+    const note = guide && made && !count && (items?.length ?? columns ?? 0) >= 1 && (scattered ? "The area is 0" : "The path has no length");
+    const face = solid ? preview(picture, false, error) : plot({ ...sheet, lines: p => {
+      if (!made || note) return;
+      const { draw } = p;
       if (guide && isFlat(guide)) for (const path of scattered ? areasOf(guide) : [lineOf(guide)]) outline(p, path, at, paper, accent);
       const turns = made?.rotation ?? [], ahead: Vector3 = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
       const r = studs(p, shown, i => {
@@ -254,8 +255,8 @@ export default node({
       if (to - from > (guided ? 14 : 5) && inside(...a)) {
         const [u, v] = [(b[0] - a[0]) / far, (b[1] - a[1]) / far];
         const beside = (along: number, across: number): Vector2 => [a[0] + u * along - v * across, a[1] + v * along + u * across];
-        line(...beside(from, 0), ...beside(to, 0), instruments.ink, 1.3);
-        stroke(gp.trail([beside(to - 4, 3.2), beside(to, 0), beside(to - 4, -3.2)]), instruments.ink, 1.3);
+        draw.line(...beside(from, 0), ...beside(to, 0), { color: "#272c2f", width: 1.3 });
+        draw.path(gp.trail([beside(to - 4, 3.2), beside(to, 0), beside(to - 4, -3.2)]), { stroke: "#272c2f", strokeWidth: 1.3 });
       }
       const center = extentOf(shown).map(([low, high]) => (low + high) / 2), written: (readonly [number, number, number])[] = [];
       const label = (i: number) => {
@@ -271,32 +272,47 @@ export default node({
           !(count < 400 && shown.x.some((x, i) => abs(x - u) < wide + r + 1 && abs(shown.y[i] - v) < r + 6));
         const free = spots.find(clear);
         if (!free) return;
-        p.text(text, free[0], free[1] + 4.5, instruments.ink, 12);
+        draw.text(text, free[0], free[1] + 4.5, { color: "#272c2f", size: 12, bold: true, align: "middle" });
         written.push([...free, wide]);
       };
       if (count) label(0);
       if (count > 1) label(count - 1);
-      for (const { at, ...options } of pins) pin(p, at, options);
-    }, pins.map(({ at, action, locked }) => instruments.grip(at, !locked && action, { square })));
-
-    return [ui.row([
-      ui.column([
-        ui.select("layout"),
-        ui.ports(ui.readout(guide && nameOf(guide), { width: 254 }), { input: "guide" }),
-        ui.ports(ui.readout(items.value && plural(items.value.length, "item") + (made ? ` → ${plural(made.length, "place")}` : "")), { input: "items" }),
-        ui.number("count", { max: limit }),
-        ui.number("rows", { max: limit }),
-        ui.number("radius"),
-        ui.number("rotation", { step: 1 }),
-        ui.vector("spacing", ["X", plane === "Floor" ? "Z" : "Y"], { step: 1, used: layout === "Grid" ? 2 : 1 }),
-        ui.vector("position", ["X", "Y", "Z"], { step: 1, from: sampled.position?.length === 2 ? originOf(sampled.position, plane) : [] }),
-        ui.number("seed"),
-      ]),
-      ui.column([
-        ui.ports(face, { output: "places" }),
-        ui.select("plane", { label: "Plane", unused: solid && config.turn === "Upright" }),
-        ui.select("turn", { label: "Turn", unused: scattered && !!guide && !solid }),
-      ]),
-    ], { gap: "section", align: "start" })];
+    } }, p => {
+      if (!made || note) {
+        const w = note ? note.length * 8 + 20 : 28;
+        p.rect((width - w) / 2, paper.height / 2 - 11, w, 22, "#f0ecd9");
+        return void p.show(note || null, 10, 0, width - 20, paper.height);
+      }
+      const [across, down] = axisLetters[plane], floor = plane === "Floor";
+      p.show(across, width - 11, paper.height / 2 - 9, undefined, undefined, { color: "x", size: 12 });
+      p.show(down, width / 2 + 10, floor ? paper.height - 11 : 11, undefined, undefined, { color: floor ? "z" : "y", size: 12 });
+      for (const { at, from } of pins) if (from) p.path([from, at], { stroke: "steel", width: 2 });
+      for (const { at, cross, onDrag } of pins) {
+        if (!inside(...at)) continue;
+        const locked = Object.keys(onDrag).every(key => typeOf(key));
+        handle(p, at, { cross, onDrag, dot: locked ? "cable" : "bright" });
+      }
+    });
+    const panel = { label: "" }, stepped = { ...panel, step: 1 };
+    return plate(row(
+      column(
+        field("layout", panel).width(264),
+        guided && readout(guide && nameOf(guide), { color: "cable" }).ports({ input: "guide" }),
+        readout(items && plural(items.length, "item") + (made ? " → " + plural(made.length, "place") : ""), { color: "cable" }).ports({ input: "items" }),
+        (grid || !listed) && field("count", { ...panel, max: limit }),
+        grid && !listed && field("rows", { ...panel, max: limit }),
+        layout === "Ring" && field("radius", stepped),
+        !guided && field("rotation", stepped),
+        layout === "Line" && (Array.isArray(spacing) ? field("spacing.0", stepped).ports({ input: "spacing" }) : field("spacing", stepped)),
+        grid && field("spacing", { ...stepped, names: axisLetters[plane] }),
+        !guided && field("position", stepped),
+        scattered && field("seed", panel),
+      ),
+      column(
+        face.ports({ output: "places" }),
+        !(solid && turn === "Upright") && field("plane"),
+        !(scattered && guide && !solid) && field("turn"),
+      ),
+    ).style({ align_items: "FlexStart" }));
   },
 });

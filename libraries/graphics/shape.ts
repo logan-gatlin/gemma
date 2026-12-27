@@ -69,7 +69,6 @@ export default node({
         const [u, v] = at.at(point);
         if (u < -6 || u > size.width + 6 || v < -6 || v > size.height + 6) return;
         handle(p, [u, v], { cross, onDrag });
-        p.circle(u, v, 11, { onDrag, cursor: "grab" });
       };
       if (line) for (const side of [-1, 1]) pin([x + side * width / 2, y + side * height / 2], endpoint(side, position, width, height, sheet.square));
       else pin([x + Math.abs(width) / 2, y - Math.abs(height) / 2], {

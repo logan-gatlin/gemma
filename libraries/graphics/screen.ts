@@ -1,7 +1,8 @@
-import { gp, input, instruments, node, texture, ui, type Monitor, type Picture, type Tools, setting, string, write } from "@gemma/core";
-import { monitor } from "@gemma/core/internal.ts";
+import { address, gp, input, type Monitor, node, setting, texture, write } from "@gemma/core";
+import { addressName, monitor, windowPress, windows } from "@gemma/core/internal.ts";
+import { canvas, plate } from "@gemma/ui";
 
-const width = 252, height = 124, { min, max } = Math;
+const width = 284, height = 146, { min, max } = Math;
 
 function places(monitors: readonly Monitor[]) {
   const left = min(...monitors.map(m => m.place[0])), top = min(...monitors.map(m => m.place[1]));
@@ -12,8 +13,6 @@ function places(monitors: readonly Monitor[]) {
   }));
 }
 
-type Laid = ReturnType<typeof places>[number];
-
 function dashes(x: number, y: number, w: number, h: number) {
   const side = (long: number, at: (n: number) => string) => {
     const count = Math.round(long / 9), step = long / (count - 0.4);
@@ -21,24 +20,6 @@ function dashes(x: number, y: number, w: number, h: number) {
   };
   return [y, y + h].map(up => side(w, n => `${x + n} ${up}`)).join("") + [x, x + w].map(along => side(h, n => `${along} ${y + n}`)).join("");
 }
-
-function lost(p: Tools, { name, x, y, w, h }: Laid) {
-  const { amber } = instruments, middle = x + w / 2, center = y + h / 2;
-  p.path(dashes(x, y, w, h), amber, 1.4);
-  p.text(name, middle, center - 2, amber, 12, "middle", w - 8);
-  p.text("Not connected", middle, center + 13, amber, 11, "middle", w - 6);
-}
-const ring = ({ draw, width, height }: Tools) => draw.rect(1, 1, width - 2, height - 2, { radius: 5, stroke: instruments.amber, strokeWidth: 2 });
-const shows = (image: Picture | null) => (p: Tools) => {
-  p.draw.rect(0, 0, p.width, p.height, { radius: 6, fill: "#000000" });
-  if (image) p.picture(image, 2, 2, p.width - 4, p.height - 4);
-  ring(p);
-};
-const tells = ({ name, width, height }: Laid, chosen: boolean) => (p: Tools, x: number, y: number, color: string) => {
-  p.text(name, x, y - 1, color, 12, "middle", p.width - 10);
-  p.text(`${width} × ${height}`, x, y + 13, color, 11, "middle", p.width - 8);
-  if (chosen) ring(p);
-};
 
 export default node({
   name: "Screen",
@@ -48,28 +29,34 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 3H16.2V12.4H1.8Z" fill="currentColor" fill-opacity=".35"/><path d="M9 12.4V15.4M5.6 15.4H12.4"/>
   </svg>`,
-  settings: { monitor: setting(string(), "") },
+  settings: { monitor: setting(address("screen:", { save: true }), "") },
   inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},
   execute({ image }) {
-    const name = monitor();
-    if (name) write(`screen:${name.replaceAll("?", "%3F")}`, image);
+    const target = monitor();
+    if (target) write(target, image);
     return {};
   },
-  display({ config, error, ports, windows: { monitors, open } }) {
-    const image = ports.image.value, fault = error ?? (open && image && instruments.faultOf(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
-    const desk = instruments.face(width, height, p => {
-      p.well(0, 0, width, height);
-      if (!shown.length) p.note("—");
-      for (const m of shown) if (m.gone) lost(p, m);
+  display({ image, monitor: saved }, { error }) {
+    const { monitors, open } = windows(), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
+    const desk = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!shown.length || error) return void p.show(null, 0, 0, width, height);
+      for (const { id, name, gone, x, y, w, h, width: across, height: tall } of shown) {
+        const live = id === open, label = name.replace(/^<svg/, "\u200b<svg");
+        if (gone) p.path(dashes(x, y, w, h), { stroke: "hand", width: 1.5 });
+        else p.rect(x, y, w, h, { fill: live ? "#000000" : "key", radius: 5 });
+        if (live && !gone) {
+          if (image) p.show(image, x + 2, y + 2, w - 4, h - 4);
+        } else {
+          const color = gone ? "hand" : "bright";
+          p.show(label, x + 4, y + h / 2 - 17, w - 8, 16, { size: 12, color });
+          p.show(gone ? "Disconnected" : `${across} × ${tall}`, x + 4, y + h / 2 - 1, w - 8, 16, { size: 11, color });
+        }
+        if (!gone && (live || name === addressName(saved))) p.rect(x + 1, y + 1, w - 2, h - 2, { stroke: "hand", width: 2, radius: 4 });
+      }
     });
-    const keys = shown.map(m => {
-      const press = ui.window("monitor", m.id), down = m.id === open;
-      const key = m.gone ? gp.div().onPress(press)
-        : instruments.key([press, down ? shows(fault ? null : image) : tells(m, m.id === config.monitor), false, { down }], m.w, m.h);
-      return key.absolute().left(m.x).top(m.y).size(m.w, m.h);
-    });
-    const complaint = fault ? [instruments.face(width, height, p => instruments.complain(p, fault)).absolute().inset(0)] : [];
-    return [ui.ports(ui.fixed(width, height, gp.div().relative().size(width, height).children([desk, ...keys, ...complaint])), { input: "image" })];
+    const keys = shown.map(m => gp.div().absolute().left(m.x).top(m.y).size(m.w, m.h).cursor("pointer").onPress(windowPress("monitor", m.id)));
+    return plate(desk.relative().children(keys).ports({ input: "image" }));
   },
 });

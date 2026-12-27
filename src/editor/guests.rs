@@ -193,10 +193,11 @@ impl Workspace {
         };
         for pick in &self.files {
             if pick.slot.role != gemma::FileRole::Target
-                && let Some(path) = pick.path(&mut self.graph)
-                && Path::new(path).is_absolute()
+                && let Some((text, path)) = pick.path(&mut self.graph)
+                && path.is_absolute()
+                && let Some(name) = path.to_str()
             {
-                *path = take(path, &pick.slot);
+                *text = pick.address(&take(name, &pick.slot));
             }
         }
         let other = from.and_then(Path::file_name).unwrap_or_default();

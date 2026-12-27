@@ -33,7 +33,7 @@ declare global {
   type Mesh = gemma.Mesh;
   type Align = gemma.Align;
   type Pen = parts.Pen;
-  type PenLook = parts.Look;
+  type PenLook = parts.Look & { readonly hitRadius?: number; readonly hitCenter?: Vector2; readonly driven?: boolean };
   type Tint = parts.Tint;
   type Writing = parts.Writing;
   type Given = Box | null | false | undefined;
@@ -66,6 +66,7 @@ declare global {
   interface Media {
     mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
     forDisplay(value: PictureSource): Picture;
+    model(mesh: Mesh): Picture | undefined;
     about(picture: Picture): { readonly texture: { readonly format: gemma.Format } };
     view(picture: PictureSource): Size & { readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
     glance(picture: Picture): gemma.Glance | null;
@@ -122,7 +123,7 @@ declare global {
     readonly ends: Map<string, { anchors?: Ends[] } | null>;
     kindOf(value: unknown): Kind | undefined;
   }
-  const current: () => { readonly keyboard: typeof internal.keyboard; readonly motion?: Motion; readonly card?: Card; readonly hand?: { readonly fine?: number; readonly zoom?: number } };
+  const current: () => { readonly keyboard: typeof internal.keyboard; readonly shades: typeof internal.shades; readonly motion?: Motion; readonly card?: Card; readonly hand?: { readonly fine?: number; readonly zoom?: number } };
   const host: {
     readonly fieldSize: Size;
     readonly spacing: Table<number> & { readonly joined: number; readonly normal: number; readonly section: number };

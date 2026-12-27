@@ -234,13 +234,13 @@ impl Tabs {
             let asked = tabs.update(cx, |tabs, cx| tabs.asked_to_quit(window, cx));
             asked.unwrap_or(true)
         });
-        let left = super::disk::read(cx.background_executor(), || {
-            let asked = (!release::continues())
+        let asked = disk::read(cx.background_executor(), || {
+            (!release::continues())
                 .then(Paths::asked_for)
                 .flatten()
-                .map(|(_, file)| file);
-            disk::restore(projects::Bar::last(), asked)
+                .map(|(_, file)| file)
         });
+        let left = disk::read(cx.background_executor(), projects::Bar::last);
         let front = cx.new(|cx| Editor::home(window, cx));
         let offer = cx.new(Offer::new);
         cx.subscribe_in(&offer, window, |this, _, Restart(next), window, cx| {
@@ -298,23 +298,37 @@ impl Tabs {
         front.update(cx, |front, cx| front.come_back(true, cx));
         tabs.prepare(window, cx);
         cx.spawn_in(window, async move |this, cx| {
-            let (left, trouble) = left
-                .await
-                .unwrap_or_else(|| (projects::Bar::default(), Some(SILENT.into())));
+            let mut asked = asked.await.flatten();
             let _ = this.update_in(cx, |this, window, cx| {
-                let bar = this.front.read(cx).file_bar.read(cx);
-                let restore = this.count == 0 && !bar.busy() && !bar.choosing() && this.at_home();
-                if let Some(error) = trouble {
-                    this.front.update(cx, |editor, cx| {
-                        editor.refuse(error);
-                        cx.notify();
-                    });
+                if this.untouched(cx)
+                    && let Some(path) = asked.take()
+                {
+                    this.add(path);
+                    this.show_at(0, window, cx);
                 }
-                this.kept = Some(left.clone());
+            });
+            let Some(saved) = left.await else { return };
+            let mut history = saved.clone();
+            if let Some(path) = asked {
+                history.front = Some(path.clone());
+                history.open.insert(0, path);
+            }
+            let left =
+                disk::with_tabs(cx.background_executor(), move |live| live.restore(history)).await;
+            let _ = this.update_in(cx, |this, window, cx| {
+                let restore = this.untouched(cx);
+                let left = left.unwrap_or_else(|| projects::Bar {
+                    waiting: saved.open.iter().chain(&saved.waiting).cloned().collect(),
+                    ..Default::default()
+                });
+                this.kept = Some(saved);
+                if let Some(gallery) = this.gallery(cx)
+                    && !left.waiting.is_empty()
+                {
+                    gallery.update(cx, |gallery, cx| gallery.wait_for(left.waiting, cx));
+                }
                 for path in left.open {
-                    if !this.open.iter().any(|tab| tab.path == path) {
-                        this.add(path);
-                    }
+                    this.add(path);
                 }
                 if restore && let Some(path) = left.front {
                     this.go_in(path, None, window, cx);
@@ -327,6 +341,15 @@ impl Tabs {
         #[cfg(target_os = "linux")]
         tabs.feel(window, cx);
         tabs
+    }
+
+    fn untouched(&self, cx: &App) -> bool {
+        let bar = self.front.read(cx).file_bar.read(cx);
+        self.count == 0
+            && self.moving.is_empty()
+            && !bar.busy()
+            && !bar.choosing()
+            && self.at_home()
     }
 
     fn add(&mut self, path: PathBuf) {
@@ -493,16 +516,21 @@ impl Tabs {
 
     fn tell(&mut self, cx: &mut Context<Self>) {
         let (mut renamed, mut copied) = (vec![], false);
+        let gallery = self.gallery(cx);
+        let mut waiting = gallery
+            .as_ref()
+            .map_or_else(Vec::new, |g| g.read(cx).waiting.clone());
         for tab in &mut self.open {
             let editor = tab.editor.as_ref().map(|editor| editor.read(cx));
-            if let Some(path) = editor.and_then(Editor::file)
-                && tab.path != path
-            {
-                let former = std::mem::replace(&mut tab.path, path.to_owned());
-                if editor.is_some_and(|editor| editor.worker.copied()) {
-                    copied = true;
-                } else {
-                    renamed.push((former, path.to_owned()));
+            if let Some(path) = editor.and_then(Editor::file) {
+                waiting.retain(|old| *old != tab.path && old != path);
+                if tab.path != path {
+                    let former = std::mem::replace(&mut tab.path, path.to_owned());
+                    if editor.is_some_and(|editor| editor.worker.copied()) {
+                        copied = true;
+                    } else {
+                        renamed.push((former, path.to_owned()));
+                    }
                 }
             }
             let calls = editor.is_some_and(Editor::calls);
@@ -541,7 +569,16 @@ impl Tabs {
         if copied && let Some(home) = &self.home {
             home.update(cx, |home, cx| home.look_for_projects(cx));
         }
-        let bar = projects::Bar { open: files, front };
+        if let Some(gallery) = gallery
+            && gallery.read(cx).waiting.len() != waiting.len()
+        {
+            gallery.update(cx, |gallery, cx| gallery.wait_for(waiting.clone(), cx));
+        }
+        let bar = projects::Bar {
+            open: files,
+            front,
+            waiting,
+        };
         if self.kept.is_some() && self.kept.as_ref() != Some(&bar) {
             self.kept = Some(bar.clone());
             bar.keep(false);
@@ -574,22 +611,16 @@ impl Tabs {
         cx: &mut Context<Self>,
         then: impl FnOnce(&mut Self, Result<PathBuf, String>, &mut Window, &mut Context<Self>) + 'static,
     ) -> Task<()> {
-        let before = disk::tabs().clone();
-        let snapshot = before.clone();
         let path = path.to_owned();
-        let own = disk::read(cx.background_executor(), move || {
-            snapshot
-                .find(&path, None, None, None)
-                .map(|found| found.unwrap_or(path))
-        });
         cx.spawn_in(window, async move |this, cx| {
-            let mut own = own.await.unwrap_or_else(|| Err(SILENT.into()));
-            let _ = this.update_in(cx, |this, window, cx| {
-                if !Arc::ptr_eq(&before, &disk::tabs()) {
-                    own = Err("The open projects changed. Try again.".into());
-                }
-                then(this, own, window, cx)
-            });
+            let own = disk::with_tabs(cx.background_executor(), move |snapshot| {
+                snapshot
+                    .find(&path, None, None, None)
+                    .map(|found| found.unwrap_or(path))
+            })
+            .await
+            .unwrap_or_else(|| Err(SILENT.into()));
+            let _ = this.update_in(cx, |this, window, cx| then(this, own, window, cx));
         })
     }
 
@@ -610,12 +641,20 @@ impl Tabs {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        let chosen = path.to_owned();
         let go = move |this: &mut Self, path, window: &mut Window, cx: &mut Context<Self>| {
             this.stop_finding(window, cx);
             match path {
-                Ok(path) => this.go_in(path, deed, window, cx),
+                Ok(path) => {
+                    if chosen != path
+                        && let Some(gallery) = this.gallery(cx)
+                    {
+                        gallery.update(cx, |gallery, cx| gallery.reached(&chosen, cx));
+                    }
+                    this.go_in(path, deed, window, cx);
+                }
                 Err(error) => this.front.update(cx, |editor, cx| {
-                    editor.refuse(error);
+                    editor.refuse_at(None, error);
                     cx.notify();
                 }),
             }

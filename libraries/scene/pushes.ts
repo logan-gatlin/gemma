@@ -20,7 +20,7 @@ function lacks(bare: string, inputs: readonly Entry[]) {
   return words === null ? null : [words, at] as const;
 }
 
-export const { program, judge, page } = language({
+export const { program, judge, sourceType } = language({
   lacks, taken: ["square", "push", "meet"], hint: "Expected fn push(p: Particle) -> vec3f", most: { textures: 12, lists: 4 },
   place: i => `@group(0) @binding(${i + 2})`,
   tools: `${look}

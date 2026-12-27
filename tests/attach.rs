@@ -373,7 +373,7 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
     let across = 1.6 * 115. / 3_f64.sqrt();
     let aside = [0.25 * across, -0.3 * across];
-    let (turn, pin) = (2, 4);
+    let (turn, pin) = (1, 2);
     for (from, grip, way, found) in [
         (json!({}), pin, aside, json!({"across":0.75,"up":0.8})),
         (json!({}), pin, [9. * across, 0.], json!({"across":1})),

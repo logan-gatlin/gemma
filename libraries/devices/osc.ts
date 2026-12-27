@@ -1,6 +1,7 @@
-import { any, input, node, output, string, ui, read } from "@gemma/core";
-import { learn, plate } from "./learn.ts";
-import { isPort, noPort, portInput, ports as numbers, slashed } from "./network.ts";
+import { any, input, node, output, read, string, typeOf } from "@gemma/core";
+import { field, plate, readout } from "@gemma/ui";
+import { listen } from "./learn.ts";
+import { isPort, noPort, portInput, ports, slashed } from "./network.ts";
 import { unpack, words } from "./osc-message.ts";
 
 const portOf = (n: number | null) => n === null ? null : Math.floor(n);
@@ -21,20 +22,18 @@ export default node({
     const port = portOf(given);
     if (address === null || port === null || !isPort(port)) return { value: null, error: port !== null && !isPort(port) ? noPort : null };
     let value = last.pulse ? false : last.address === address && last.port === given ? last.value ?? null : null, pulse = false;
-    for (const packet of read(`udp:${port}`) ?? []) unpack(packet, slashed(address), parts => {
-      pulse = !parts.length;
-      value = pulse || (parts.length === 1 ? parts[0] : parts);
+    for (const packet of read(`udp:${port}`) ?? []) unpack(packet, slashed(address), (parts, tapped) => {
+      pulse = tapped;
+      value = parts.length === 1 ? parts[0] : parts;
     });
     return { value, pulse, error: null };
   },
-  display({ ports, outputs }) {
-    const { address } = ports, port = portOf(ports.port.value), value = outputs.value ?? null;
-    const wish = { device: `port ${port}` };
-    return [
-      ui.ports(plate(value === null ? [] : [words(value)], { asked: ["Send or move", "the control to follow"] }), { output: "value" }),
-      learn("address", { wish, locked: address.connected || !isPort(port) }),
-      ui.ports(ui.textLine("address"), { input: "address" }),
-      ui.number("port", { ...numbers }),
-    ];
+  display(given, { value }) {
+    const port = portOf(given.port);
+    return plate(
+      readout(value == null ? null : words(value), { align: "center", size: 20, color: "cable" }).height(50).ports({ output: "value" }),
+      listen("address", { device: `port ${port}` }, !!typeOf("address") || !isPort(port)),
+      field("address"), field("port", ports),
+    );
   },
 });

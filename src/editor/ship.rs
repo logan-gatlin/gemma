@@ -2,7 +2,7 @@ use super::{
     Editor,
     disk::apart,
     files::Put,
-    parcel::{Parcel, amount, shows, stored},
+    parcel::{Parcel, Presentation, amount, presentation, stored},
     sources::Paths,
 };
 use crate::{export::name, keeping::Taken};
@@ -18,9 +18,14 @@ fn said(error: io::Error) -> String {
 }
 
 impl Editor {
-    pub(super) fn is_a_show(&self) -> bool {
+    pub(super) fn presentation(&self) -> Presentation {
         let worker = &self.worker;
-        shows(&self.panel, &worker.snapshot.graph, &worker.library)
+        presentation(
+            &worker.snapshot.project,
+            &worker.snapshot.graph,
+            self.panel.controls().next().is_some(),
+            worker.status.presents,
+        )
     }
 
     pub(super) fn plan_parcel(

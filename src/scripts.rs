@@ -35,10 +35,12 @@ const TOOLKIT: &str = "
     portCap,
     readHex: colors.read,
     readPath,
+    sendLamp,
     settingActions,
     standard,
     ui,
     whole,
+    windows: () => currentCard().context.windows,
     within,
 ";
 

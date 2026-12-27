@@ -1,13 +1,14 @@
-import { boolean, color, gp, input, node, number, output, setting, type Pull, type Vector2, type Vector4 } from "@gemma/core";
+import { boolean, color, gp, input, node, number, output, setting, type Pull, type Shade, type Vector2, type Vector4 } from "@gemma/core";
+import { shades } from "@gemma/core/internal.ts";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
-import { joined, read, split, type Shade } from "./shades.ts";
 import { rgbaColor } from "./stops.ts";
 
+const { split, join, read } = shades;
 const side = 188, half = side / 2, reach = 78, top = half - reach, strip = 214, bar = 26;
 
 const share = number({ min: 0, max: 1, unit: "%" });
 const short = (n: number, places: number) => Number(n.toFixed(places));
-const settings = ({ hue, saturation, brightness }: Shade) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(brightness, 4) });
+const settings = ({ hue, saturation, value }: Shade) => ({ hue: short(360 * hue, 2), saturation: short(saturation, 4), brightness: short(value, 4) });
 
 export default node({
   name: "Color",
@@ -24,23 +25,23 @@ export default node({
   outputs: { color: output(rgbaColor, "The color.") },
   execute({ hue, saturation, brightness, opacity, alpha }) {
     if (hue === null || saturation === null || brightness === null || alpha && opacity === null) return null;
-    const solid = joined({ hue: hue / 360, saturation, brightness }), color: Vector4 = [...solid, alpha ? opacity ?? 1 : 1];
+    const solid = join({ hue: hue / 360, saturation, value: brightness }), color: Vector4 = [...solid, alpha ? opacity ?? 1 : 1];
     return { color };
   },
   display({ alpha, hue, saturation, brightness }, { color }) {
     const turn = (hue ?? 0) * Math.PI / 180, spot: Vector2 = [half + reach * (saturation ?? 0) * Math.cos(turn), half - reach * (saturation ?? 0) * Math.sin(turn)];
     const under = ({ from, dx, dy }: Pull) => {
       const across = (from.x + dx - half) / reach, up = (half - from.y - dy) / reach;
-      return settings({ hue: (Math.atan2(up, across) / (2 * Math.PI) + 1) % 1, saturation: Math.min(1, Math.hypot(across, up)), brightness: 1 });
+      return settings({ hue: (Math.atan2(up, across) / (2 * Math.PI) + 1) % 1, saturation: Math.min(1, Math.hypot(across, up)), value: 1 });
     };
-    const typed = (part: keyof Shade | "opacity") => ({ value }: Pull) => {
+    const typed = (part: keyof ReturnType<typeof settings> | "opacity") => ({ value }: Pull) => {
       const [r, g, b, opacity] = read(value), shade = settings(split([r, g, b]));
       return part === "opacity" ? opacity : part === "hue" && !shade.saturation || part === "saturation" && !shade.brightness ? undefined : shade[part];
     };
     return plate(
       canvas(252, side, p => {
         p.circle(half, half, half, { fill: "wheel", cursor: "crosshair", onDrag: { hue: pull => under(pull).hue, saturation: pull => under(pull).saturation } });
-        const full = hue === null || saturation === null ? null : gp.hex(joined({ hue: hue / 360, saturation, brightness: 1 }));
+        const full = hue === null || saturation === null ? null : gp.hex(join({ hue: hue / 360, saturation, value: 1 }));
         if (full) p.circle(...spot, 9.5, { fill: "handle", color: color ? gp.hex([color[0], color[1], color[2]]) : full });
         p.rect(strip, top - 2, 8, 2 * reach + 4, "hole");
         p.rect(strip + 24, top - 2, 14, 2 * reach + 4, { fill: [full ?? "#828b8d", "#000000"], radius: 4 });

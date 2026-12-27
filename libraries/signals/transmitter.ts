@@ -19,5 +19,5 @@ export default node({
     if (transmits) write(transmits, value);
     return {};
   },
-  display: ({ ports: { value } }) => radio("transmits", value.value, value.shape),
+  display: ({ value }) => radio("transmits", value),
 });

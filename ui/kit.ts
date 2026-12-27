@@ -39,6 +39,11 @@ function unseen() {
   return [...Object.keys(inputs).filter(name => !grown.has(name) && open(name)),
     ...lists.flatMap(([name, members]) => [name, ...members].some(key => shown.has(key)) ? members.filter(open) : [name, ...members].some(open) ? [name] : [])];
 }
+function sendLamp(control?: string) {
+  const lamp = (on: boolean) => kit.canvas(22, 28, p => p.show(on, 0, 0, 22, 28, { color: "hand" }));
+  return gp.div().relative().size(22, 28).children([lamp(false), lamp(true).absolute().inset(0).opacity(0).sent(look => look.opacity(1), control)]);
+}
+
 const { kit, whole, standard } = (() => {
   const { linear } = gp, RING = 14, RAIL = 68, BARE = 38, HEAD = 32, MARGIN = 17, INK = "#292e32";
   const collars = { required: "#e0661a", override: "#14958a", optional: null, output: "#7a55cc" };

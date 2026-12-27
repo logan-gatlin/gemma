@@ -26,6 +26,7 @@ pub(super) enum Command {
 #[derive(Clone, Debug)]
 pub(super) struct Status {
     pub running: bool,
+    pub presents: bool,
     pub active: bool,
     pub rate: f64,
     pub speed: f64,
@@ -83,7 +84,8 @@ impl Status {
     }
 
     pub fn looks_like(&self, other: &Self) -> bool {
-        self.running == other.running
+        self.presents == other.presents
+            && self.running == other.running
             && self.active == other.active
             && self.rate == other.rate
             && self.slow == other.slow
@@ -98,6 +100,7 @@ impl Default for Status {
     fn default() -> Self {
         Self {
             running: true,
+            presents: false,
             active: false,
             rate: 1.,
             speed: 1.,
@@ -375,6 +378,7 @@ impl Playback {
         let previous = self.progress;
         self.progress = progress;
         self.seen = now;
+        self.status.presents = progress.presents;
         self.status.position = progress.time;
         self.status.active = progress.next.is_some();
         if !self.status.runs() {

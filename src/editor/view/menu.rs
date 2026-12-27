@@ -21,10 +21,10 @@ use crate::editor::{
     controls::Target,
     history::Way,
     packages::Action,
+    parcel::{Presentation, UNSEEN},
     playback::Command,
     plugs,
     stash::{Fit, Goal, Saved},
-    surface::Outlet,
     tabs::{Deed, TabEvent},
 };
 use crate::release;
@@ -55,7 +55,7 @@ pub(super) enum Whose {
     Thing(Thing),
     Package(String, String),
     Module(PathBuf),
-    Device(Target, Outlet, String, Vec<String>),
+    Device(Target, Vec<Choice>),
     Port(Socket),
     Cable(Connection),
     Between(WireSource, Endpoint, Vec<Between>),
@@ -199,7 +199,7 @@ pub(super) enum Item {
     Strike(Writing, &'static str),
     Line(LineEdit),
     Letters(i32),
-    Screen(Target),
+    Screen(Target, String, Option<[i32; 2]>),
     Panel,
     Mount(Target),
     Unmount(Target),
@@ -314,7 +314,7 @@ impl Item {
             Self::Ask(..) => Art::Package,
             Self::Put(_) => Art::Library,
             Self::Take(_) => Art::Save,
-            Self::Screen(_) => Art::Screen,
+            Self::Screen(..) => Art::Screen,
             Self::Device(..) => Art::Plug,
             _ => Art::More,
         }
@@ -591,7 +591,9 @@ impl Editor {
         }
         if !socket.input {
             let cards = std::slice::from_ref(&socket.endpoint.node);
-            let exports = self.export_choices(cards, at).into_iter();
+            let exports = self
+                .export_choices(cards, at, Some(&socket.endpoint.port))
+                .into_iter();
             let first = list.iter().all(|choice| !choice.able);
             list.extend(exports.map(|choice| match choice.seat {
                 _ if first => choice,
@@ -861,7 +863,7 @@ impl Editor {
             ],
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
-            (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at),
+            (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at, None),
             (Whose::Cards(cards), _) => self.card_choices(cards, choices.control.as_ref(), at),
             (Whose::Thing(thing), _) => self.thing_choices(thing, choices.asked),
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
@@ -879,9 +881,7 @@ impl Editor {
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
-            (Whose::Device(target, of, prefix, found), _) => {
-                self.device_choices(target, *of, prefix, found)
-            }
+            (Whose::Device(_, choices), _) => choices.clone(),
         };
         let heart = level.heart.clone();
         nine::arrange(
@@ -1042,13 +1042,19 @@ impl Editor {
     }
 
     fn ship_choices(&self, cx: &gpui::App) -> [Choice; 2] {
-        let (free, shows) = (!self.file_bar.read(cx).busy(), self.is_a_show());
+        let free = !self.file_bar.read(cx).busy();
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
         let drawn = shapes.any(gemma::Shape::is_picture);
-        let ready = self.shipping().is_none() && shows;
+        let program = Choice::new(Item::File(File::Export), "Program")
+            .able(free && self.shipping().is_none());
+        let program = match self.presentation() {
+            Presentation::Ready => program,
+            Presentation::Unseen => program.under(UNSEEN.into()),
+            Presentation::None => program.able(false),
+        };
         [
-            Choice::new(Item::File(File::Export), "Program").able(free && ready),
+            program,
             Choice::new(Item::Web, "Web page").able(free && drawn),
         ]
     }
@@ -1242,7 +1248,9 @@ impl Editor {
             Item::Line(edit) => self.edit_line(edit, window, cx),
             Item::Letters(delta) => self.change_letters(delta, window, cx),
             Item::See(id) => self.look_at(&HashSet::from([id])),
-            Item::Screen(target) => self.choose_screen(target, at, window, cx),
+            Item::Screen(target, address, position) => {
+                self.choose_screen(target, address, position, at, window, cx)
+            }
             Item::Panel => self.turn_panel(cx),
             Item::Mount(target) => self.mount(target, cx),
             Item::Unmount(target) => self.unmount(&target, cx),

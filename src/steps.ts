@@ -221,7 +221,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     watchFile(path: string) {
       if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
-      const files = effectsOf(own("watchFile", "background")).files ??= new Map(), file = resolve(path.trim());
+      const files = effectsOf(own("watchFile", "background")).files ??= new Map(), file = resolve(path);
       if (!files.has(file)) files.set(file, disk.stamp(file));
       return file;
     },
@@ -532,7 +532,7 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   const isLate = (error: unknown) => troubleOf(error).passing === "late";
   function excuse(draft: Pick<Effects, "late" | "passing">, error: unknown, clock: Clock | null | undefined) {
-    if (error instanceof Retold && error.failed && error.by !== watch.node?.id) return;
+    if (error instanceof Retold && error.failed && error.by !== watch.node?.id && !watch.node?.look) return;
     const { passing: passes } = troubleOf(error);
     if (passes === "late") {
       draft.late = true;

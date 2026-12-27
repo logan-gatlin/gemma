@@ -94,17 +94,28 @@ pub(super) fn neighbors(path: &Path, role: FileRole) -> io::Result<Vec<PathBuf>>
     Ok(serde_json::from_slice(&answer.stdout)?)
 }
 
-fn local(path: &str) -> bool {
-    !path.trim().is_empty() && (!path.contains("://") || path.starts_with("file://"))
+pub(super) fn local(path: &str) -> Option<PathBuf> {
+    if path
+        .split_once("://")
+        .is_some_and(|(scheme, _)| scheme.bytes().all(|c| c.is_ascii_alphabetic()))
+    {
+        return url::Url::parse(path).ok()?.to_file_path().ok();
+    }
+    (!path.is_empty()).then(|| PathBuf::from(gemma::address::unescape(path).as_ref()))
 }
 
 impl Pick {
-    pub fn path<'a>(&self, graph: &'a mut Graph) -> Option<&'a mut String> {
+    pub fn path<'a>(&self, graph: &'a mut Graph) -> Option<(&'a mut String, PathBuf)> {
         let value = graph.nodes[self.node].config.get_mut(&self.slot.key)?;
-        match value.pointer_mut(&self.slot.at)? {
-            Value::String(text) if local(text) => Some(text),
-            _ => None,
-        }
+        let Value::String(text) = value.pointer_mut(&self.slot.at)? else {
+            return None;
+        };
+        let path = local(text)?;
+        Some((text, path))
+    }
+
+    pub fn address(&self, name: &str) -> String {
+        gemma::address::file(name, self.slot.role == FileRole::Folder)
     }
 }
 
@@ -247,10 +258,9 @@ pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &
         let Some(path) = value.pointer(&file.at).and_then(Value::as_str) else {
             continue;
         };
-        if local(path)
-            && Path::new(path).is_relative()
-            && !path.starts_with("file://")
-            && !to.join(path).exists()
+        if let Some(path) = local(path)
+            && path.is_relative()
+            && !to.join(&path).exists()
             && let Ok(old) = from.join(path).real()
             && let Some(old) = old.to_str()
         {
@@ -258,7 +268,7 @@ pub(super) fn left_behind(node: &Node, files: &[FileSlot], (from, to): (&Path, &
                 .entry(file.key.clone())
                 .or_insert_with(|| value.clone());
             if let Some(place) = new.pointer_mut(&file.at) {
-                *place = old.into();
+                *place = gemma::address::file(old, file.role == FileRole::Folder).into();
             }
         }
     }
@@ -471,11 +481,10 @@ impl Workspace {
     pub fn anchor_files(&mut self, root: &Path) {
         for pick in &self.files {
             if pick.slot.role != FileRole::Target
-                && let Some(path) = pick.path(&mut self.graph)
-                && !path.starts_with("file://")
-                && let Some(whole) = root.join(&path).to_str()
+                && let Some((text, path)) = pick.path(&mut self.graph)
+                && let Some(whole) = root.join(path).to_str()
             {
-                *path = whole.to_owned();
+                *text = pick.address(whole);
             }
         }
     }
@@ -483,10 +492,10 @@ impl Workspace {
     pub fn carry_files(&mut self, carry: &mut home::Carry) -> io::Result<()> {
         for pick in &self.files {
             if pick.slot.role != FileRole::Target
-                && let Some(path) = pick.path(&mut self.graph)
-                && !path.starts_with("file://")
+                && let Some((text, path)) = pick.path(&mut self.graph)
+                && let Some(name) = path.to_str()
             {
-                *path = carry(path, pick.slot.accepts(Path::new(path)))?;
+                *text = pick.address(&carry(name, pick.slot.accepts(&path))?);
             }
         }
         Ok(())

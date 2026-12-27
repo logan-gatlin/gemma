@@ -1,4 +1,5 @@
-import { input, node, output, ui, union, type Mesh, optional } from "@gemma/core";
+import { input, node, output, union, type Mesh, optional } from "@gemma/core";
+import { canvas, plate, readout, words } from "@gemma/ui";
 import { plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { isMesh } from "./copies.ts";
@@ -26,12 +27,21 @@ export default node({
     if (!given || transform === null || material === null) return null;
     return { object: objects.from({ geometry: kept(given), ...(transform && { placement: transform }), ...(material && { material }) }) };
   },
-  display({ ports }) {
-    const given = ports.geometry.value, transform = ports.transform.value, material = ports.material.value;
-    return [
-      ui.ports(ui.readout(given && ("links" in given ? "Lines" : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, "dot"))), { input: "geometry" }),
-      ui.ports(ui.readout(transform && transform.origin.map(n => +n.toFixed(2)).join("   ")), { input: "transform", output: "object" }),
-      ui.ports(ui.readout(material && (material.image ? "Textured" : "Tinted")), { input: "material" }),
-    ];
+  display({ geometry: given, transform, material }) {
+    const mesh = given && isMesh(given) ? given : null;
+    const shape = given && ("links" in given ? plural(given.links.length, "line") : isMesh(given) ? plural(about(given).vertices / 3, "triangle") : plural(withoutGaps(given).length, "dot"));
+    return plate(
+      (mesh ? canvas(232, 134, p => {
+        p.rect(0, 0, 232, 134, "glass");
+        p.show(mesh, 5, 5, 222, 102);
+        p.show(shape, 8, 108, 216, 21, { color: "cable", size: 13 });
+      }) : readout(shape).width(232)).ports({ input: "geometry", output: "object" }),
+      readout(transform?.origin.map(n => words(n)).join("   ")).ports({ input: "transform" }),
+      (material ? canvas(232, 38, p => {
+        p.rect(0, 0, 232, 38, "glass");
+        p.show(material.image ?? material.tint, 5, 5, 80, 28);
+        p.show(material.alpha, 96, 0, 126, 38, { align: "end", color: "cable" });
+      }) : readout(null)).ports({ input: "material" }),
+    );
   },
 });

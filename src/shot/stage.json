@@ -29,54 +29,54 @@
   "@gemma/graphics#screen": {
     "two": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
       ]
     },
     "remembered": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
       ]
     },
     "open": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
       ],
       "open": "HDMI-A-1"
     },
     "unplugged": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080, "gone":true}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080, "gone":true}
       ],
       "open": "HDMI-A-1"
     },
     "three": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 3840, 2160], "width": 3840, "height": 2160},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [3840, 0, 1920, 1080], "width": 1920, "height": 1080},
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 3840, 2160], "width": 3840, "height": 2160},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [3840, 0, 1920, 1080], "width": 1920, "height": 1080},
         {"id": "HDMI-A-2", "name": "HDMI-A-2", "place": [3840, 1080, 1920, 1080], "width": 1920, "height": 1080}
       ],
       "open": "HDMI-A-2"
     },
     "tall": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 0, 1080, 1920], "width": 1080, "height": 1920}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 0, 1080, 1920], "width": 1080, "height": 1920}
       ],
       "open": "HDMI-A-1"
     },
     "one": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440}
       ]
     },
     "dark": {
       "monitors": [
-        {"id": "DP-1", "name": "DELL U2720Q", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
-        {"id": "HDMI-A-1", "name": "EPSON PJ", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
+        {"id": "DP-1", "name": "Studio Desk", "place": [0, 0, 2560, 1440], "width": 2560, "height": 1440},
+        {"id": "HDMI-A-1", "name": "Projector", "place": [2560, 180, 1920, 1080], "width": 1920, "height": 1080}
       ],
       "open": "HDMI-A-1"
     }

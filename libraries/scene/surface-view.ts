@@ -8,7 +8,7 @@ import { about } from "@gemma/graphics/pass.ts";
 import { along, distance, inverse, plan, type Faces, type Pieces } from "./attachment.ts";
 import { cut } from "./clipping.ts";
 import { allOf } from "./moved.ts";
-import { behind, orbit, shade, spin } from "./orbit.ts";
+import { axisGlow, behind, orbit, shade, spin } from "./orbit.ts";
 import type { Contour, Knot, Matrix } from "@gemma/graphics/knots.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -230,7 +230,6 @@ export function turn(rotation: number, ways: Vector4, tip: Vector2): Sets {
 
 export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
   handle(p, at, { cross, dot: cross ? "#fffdf3" : "#ff7a66", onDrag });
-  p.circle(...at, 11, { onDrag, cursor: "grab" });
 }
 
 export function solid({ mesh, view, height, chosen, pieces, placed, preview, face, rotation }: Solid) {
@@ -251,10 +250,10 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, fac
   return board.child(canvas(width, height, p => {
     p.rect(0, 0, width, height, { onDrag: spin(view), cursor: "grab" });
     if (!stand || rotation === null || rotation === undefined) return;
-    const dim = stand.near ? "" : "70", colors = ["#ff7a66", "#5fdc92", "#6fb4ff"];
+    const dim = stand.near ? "" : "70";
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {
       if (stand.near) p.path([spot, end(tip)], { stroke: "#0c1517c0", width: 4.6 });
-      p.path([spot, end(tip)], { stroke: colors[i] + dim, width: 2.4 });
+      p.path([spot, end(tip)], { stroke: axisGlow[i] + dim, width: 2.4 });
     }
     const [x, y] = stand.tips;
     if (hypot(x[0], x[1]) > 16) {

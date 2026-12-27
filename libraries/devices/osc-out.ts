@@ -1,7 +1,7 @@
-import { array, boolean, input, node, number, string, ui, union } from "@gemma/core";
+import { array, boolean, input, node, number, string, union } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
-import { plate } from "./learn.ts";
-import { host, portInput, ports as numbers, send, sendTo, slashed } from "./network.ts";
+import { field, plate, readout } from "@gemma/ui";
+import { host, portInput, ports, send, sendTo, slashed } from "./network.ts";
 import { message, words } from "./osc-message.ts";
 
 const one = union(number(), boolean(), string());
@@ -26,12 +26,10 @@ export default node({
     const packet = message(slashed(address), value);
     return { error: packet ? send(host, Math.floor(port), [packet]) : null };
   },
-  display({ ports: { value, sendTo: host } }) {
-    return [
-      ui.ports(plate(value.value == null ? [] : [words(value.value)], { across: 242 }), { input: "value" }),
-      ui.textLine("address"),
-      sendTo(host.value),
-      ui.number("port", { ...numbers }),
-    ];
+  display({ value, sendTo: host }) {
+    return plate(
+      readout(value == null ? null : words(value), { align: "center", size: 20, color: "cable" }).width(242).height(50).ports({ input: "value" }),
+      field("address"), sendTo(host), field("port", ports),
+    );
   },
 });

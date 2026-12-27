@@ -15,7 +15,13 @@ fn main() {
     let words: Vec<_> = words.iter().map(String::as_str).collect();
     let told = match words[..] {
         ["cameras"] => desk::cameras().map(|names| serde_json::json!(names).to_string()),
-        ["ask", key] => share::ask(key),
+        ["ask", project, address, position] => {
+            let source = share::Source {
+                project: project.to_owned(),
+                address: address.to_owned(),
+            };
+            share::ask(&source, serde_json::from_str(position).unwrap_or_default())
+        }
         [ring] => return desk::serve(ring.as_ref()),
         _ => return,
     };

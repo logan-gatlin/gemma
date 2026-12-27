@@ -1,4 +1,6 @@
-import { array, input, instruments, node, number, output, texture, ui, optional } from "@gemma/core";
+import { array, input, node, number, output, texture, optional } from "@gemma/core";
+import { canvas, field, plate, readout } from "@gemma/ui";
+import { extent } from "@gemma/graphics/size.ts";
 import { plural } from "@gemma/core/internal.ts";
 import { resample, resampling } from "@gemma/graphics/resample.ts";
 import { foreseePass } from "@gemma/graphics/shading.ts";
@@ -48,18 +50,19 @@ export default node({
     const objects = thingsOf(object), { image, maps } = paint(view, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made }, ...told };
   },
-  display(context, { objects, shadows = 1 }: { readonly objects?: readonly (string | null)[]; readonly shadows?: number }) {
-    const { ports } = context, screen = instruments.picturePanel(context.outputs.image, { width: pane, height: glass, sized: true });
-    const levels = (names: string[]) => Object.fromEntries(names.map((name, i) => [name, glass / 2 + (i - (names.length - 1) / 2) * instruments.jack]));
-    const limit = shadows < 1 ? ` · room for ${100 * shadows} % shadow detail` : "";
-    return [
-      instruments.mount(screen, levels(["camera", "surfaceShader"]), levels(["image", "depthMap", "scene"])),
-      ui.ports(thingRows(ports.object, objects), { output: "objectMap" }),
-      ui.column([
-        ...ports.light.map(({ name, value }) => ui.ports(ui.readout(value && plural(value.filter(Boolean).length, "light") + limit), { input: name })),
-        instruments.addInput("light"),
-      ]),
-      ui.number("detail"),
-    ];
+  display({ object, light }, { objects, shadows = 1, image }) {
+    const screen = canvas(pane, glass, p => {
+      p.rect(0, 0, pane, glass, "glass");
+      p.show(image, 6, 6, pane - 12, glass - 32);
+      if (image) p.show(extent(image), 8, glass - 24, pane - 16, 21, { size: 13, color: "quiet", align: "end" });
+    });
+    const limit = shadows < 1 ? " · ≤ " + 100 * shadows + "% shadow detail" : "";
+    return plate(
+      screen.ports({ input: "camera", output: "image", at: 0.13 }).ports({ input: "surfaceShader", output: "depthMap", at: 0.37 })
+        .ports({ input: "object", output: "objectMap", at: 0.61 }).ports({ input: "light", output: "scene", at: 0.85 }),
+      ...thingRows(object, objects),
+      ...Object.entries(light).map(([input, value]) => readout(value && plural(value.filter(Boolean).length, "light") + limit, { color: "cable" }).ports({ input })),
+      field("detail"),
+    );
   },
 });

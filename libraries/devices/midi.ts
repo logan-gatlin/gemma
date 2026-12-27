@@ -1,13 +1,12 @@
 import { read } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { clamp, escapeName } from "@gemma/core/internal.ts";
 import { parted } from "./learn.ts";
 import { unpack } from "./osc-message.ts";
 
 const axes = ["Left stick sideways", "Left stick up and down", "Right stick sideways", "Right stick up and down"];
 const buttons = ["Lower button", "Right button", "Left button", "Upper button", "Left shoulder", "Right shoulder", "Left trigger", "Right trigger", "Select", "Start", "Left stick press", "Right stick press", "Cross up", "Cross down", "Cross left", "Cross right", "Home button"];
 const notes = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"];
-const escaped = (name: string) => name.replaceAll("?", "%3F");
-export const midi = (name: string) => `midi:${escaped(name)}` as const;
+const midi = (name: string) => `midi:${escapeName(name)}` as const;
 export const small = (n: number) => Math.round(clamp(n) * 127);
 
 export function played(part: string, device: string, take: (part: string, kind: number, a: number, b: number) => void) {
@@ -27,6 +26,7 @@ function step(code: number, signed: boolean) {
 
 export function turn(control: string, value: number, signed: boolean) {
   const [part, device] = parted(control);
+  let pulse = false;
   if (!device) {
     if (part.startsWith("Key ")) {
       const key = part.slice(4), held = read("key:");
@@ -36,11 +36,14 @@ export function turn(control: string, value: number, signed: boolean) {
       if (mouse) value = part === "Mouse wheel" ? clamp(value + mouse.wheel / 20) : Number(mouse.buttons.some(button => part === button + " mouse button"));
     }
   } else if (device.startsWith("port ")) {
-    for (const packet of read(`udp:${device.slice(5)}`) ?? []) unpack(packet, part, ([first]) => {
-      if (typeof first === "number" || typeof first === "boolean") value = Number(first);
+    for (const packet of read(`udp:${device.slice(5)}`) ?? []) unpack(packet, part, ([first], tapped) => {
+      if (typeof first === "number" || typeof first === "boolean") {
+        value = Number(first);
+        pulse = tapped;
+      }
     });
   } else if (axes.includes(part) || buttons.includes(part)) {
-    const pad = read(`pad:${escaped(device)}`), axis = axes.indexOf(part);
+    const pad = read(`pad:${escapeName(device)}`), axis = axes.indexOf(part);
     if (pad) value = axis < 0 ? pad.buttons[buttons.indexOf(part)]?.value ?? 0 : (pad.axes[axis] ?? 0) * (axis % 2 ? -1 : 1);
   } else played(part, device, (name, kind, a, b) => {
     if (kind === 8 || kind === 9) {
@@ -58,5 +61,5 @@ export function turn(control: string, value: number, signed: boolean) {
       value = bend / (bend > 0 ? 8191 : 8192);
     }
   });
-  return { value, signed };
+  return { value, signed, pulse };
 }

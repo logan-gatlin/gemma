@@ -1,9 +1,10 @@
-import { instruments, node, number, output, ui, setting, read } from "@gemma/core";
+import { node, number, output, setting, read } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
+import { canvas, plate } from "@gemma/ui";
 
 type Place = readonly [at: number, most: number, window: number, section: number, long: number, scene: number, high: number, inset: number, stuck: number];
-const { amber, dim, glass, jack, low, mint } = instruments;
-const width = 236, height = 4 * jack, left = 16, top = 13, tall = height - 2 * top, wide = 76, right = left + wide + 5, tag = 52, screen = 1080, pages = 5, band = [1, 3], percent = { format: "percentage", digits: 3 } as const;
+const width = 236, height = 192, left = 16, top = 12, tall = height - 2 * top, wide = 86;
+const screen = 1080, pages = 5, band = [1, 3], step = tall / pages, [start, long] = band.map(n => n * step);
 
 const share = (at: number, from: number, to: number) => to > from ? clamp((at - from) / (to - from)) : 0;
 function scrolled([at, most, window, section, long, scene, high, inset, stuck]: Place) {
@@ -38,26 +39,26 @@ export default node({
     const at = read("page:Scroll");
     return scrolled(at ? [at.at, at.end, at.windowHeight, at.sectionTop, at.sectionHeight, at.top, at.height, at.stick, at.stickHeight] : drawn(page));
   },
-  actions: {
-    move: ({ y }) => ({ page: Math.round(1000 * clamp((y - top - tall / pages / 2) / (tall - tall / pages))) / 1000 }),
-  },
-  display({ config, outputs }) {
-    const { section, window, position } = outputs, page = outputs.page ?? config.page, step = tall / pages, middle = left + wide / 2, [start, long] = band.map(n => n * step), frame = top + page * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
-    const rows = [["section", section, percent], ["window", window, percent], ["page", page, percent], ["position", position, { unit: "px", digits: 4 }]] as const, line = (i: number) => (i + 0.5) * jack;
-    const face = instruments.face(width, height, p => {
-      p.well(0, 0, width, height);
-      p.draw.rect(left, top, wide, tall, { radius: 3, fill: "#2c4345" });
-      for (let y = top + 7, i = 0; y < top + tall - 4; y += 7.4, i++)
-        if (y < top + start || y > top + start + long) p.line(left + 7, y, left + wide - (i % 4 === 3 ? 18 : 7), y, dim, 2);
-      p.draw.rect(left, top + start, wide, long, { fill: "#1b3031", stroke: dim });
-      p.text("Section", middle, (scene - top - start > step / 2 ? top + start : top + start + long - step) + step / 2 + 4, low, 12);
-      p.draw.rect(left + 5, scene + 4, wide - 10, step - 8, { radius: 2, fill: "#25514b", stroke: mint });
-      p.text("Scene", middle, scene + step / 2 + 4, mint, 12);
-      p.draw.rect(left - 5, frame, wide + 10, step, { radius: 4, stroke: amber, strokeWidth: 2 });
-      p.draw.rect(right, frame + step / 2 - 9, tag, 18, { radius: 4, fill: amber });
-      p.text("Window", right + tag / 2, frame + step / 2 + 4, glass, 12);
-      rows.forEach(([, value, look], i) => p.number(value, { x: right + tag, y: line(i), width: width - 12 - right - tag, ...look }));
-    });
-    return [instruments.mount(ui.fixed(width, height, face.cursor("ns-resize").onDrag(ui.action("move"), { follows: true })), {}, Object.fromEntries(rows.map(([port], i) => [port, line(i)])))];
+  display(given, outputs) {
+    const page = outputs.page ?? given.page, frame = top + clamp(page) * (tall - step), scene = clamp(frame, top + start, top + start + long - step);
+    const rows = ["section", "window", "page", "position"] as const, line = height / rows.length;
+    const face = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      p.rect(left, top, wide, tall, { radius: 3, fill: "#314547" });
+      for (const y of [top, top + start + long])
+        for (let i = 0; i < 4; i++) p.path(`M${left + 7} ${y + 6 + 7 * i}h${wide - (i === 3 ? 32 : 14)}`, { stroke: "quiet", width: 2, opacity: 0.6 });
+      p.rect(left, top + start, wide, long, { fill: "#1b3031", stroke: "faint" });
+      p.rect(left + 5, scene + 4, wide - 10, step - 8, { fill: "#25514b", stroke: "cable", radius: 2 });
+      p.circle(left + 62, scene + 11, 3, "cable");
+      p.path(`M${left + 10} ${scene + step - 8}l19 -14l15 11l8 -6l14 9Z`, { fill: "cable" });
+      p.rect(left - 5, frame, wide + 10, step, { radius: 4, stroke: "hand", width: 2 });
+      p.rect(left + wide + 1, frame + step / 2 - 12, 10, 24, { fill: "handle", color: "hand", radius: 4 });
+      rows.forEach((name, i) => p.show(outputs[name], 122, i * line + 6, width - 134, line - 12, {
+        align: "end", size: 19, unit: name === "position" ? "px" : "%",
+        ...name === "page" && page === given.page && { type: "page", min: 0, max: 1, step: 0.001 },
+      }));
+    }).cursor("ns-resize").onDrag({ page: ({ y }) => Math.round(1000 * clamp((y - top - step / 2) / (tall - step))) / 1000 }, { follows: true });
+    rows.forEach((output, i) => face.ports({ output, at: (i + 0.5) / rows.length }));
+    return plate(face);
   },
 });

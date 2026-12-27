@@ -1,11 +1,13 @@
-import { instruments, ui, type Kind } from "@gemma/core";
+import { gp } from "@gemma/core";
+import { channelPress } from "@gemma/core/internal.ts";
+import { canvas, plate } from "@gemma/ui";
 
-const width = 168, height = 76, display = 34, y = display / 2;
-
-export function radio(way: "transmits" | "receives", value: unknown, shape?: Kind) {
-  const panel = ui.fixed(width, height, instruments.face(width, height, p => {
-    p.well(0, 0, width, display);
-    p.value(value, { x: 10, y, width: width - 20, size: 18, shape });
-  }).child(ui.sign(way, { top: display + 8 })));
-  return [way === "transmits" ? instruments.mount(panel, { value: y }) : instruments.mount(panel, {}, { value: y })];
+export function radio(way: "transmits" | "receives", value: unknown) {
+  const shown = typeof value === "string" ? value.replace(/^<svg/, "\u200b<svg") : value;
+  const pane = canvas(188, 44, p => {
+    p.rect(0, 0, 188, 44, "glass");
+    p.show(shown, 10, 7, 168, 30, { size: 19, color: "cable" });
+  });
+  const sign = gp.div().size(188, 34).cursor("pointer").onPress(channelPress(way));
+  return plate(pane.ports(way === "transmits" ? { input: "value" } : { output: "value" }), sign);
 }

@@ -1,6 +1,8 @@
-import { choice, glance, gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector4, setting } from "@gemma/core";
+import { choice, gp, input, node, number, output, setting, texture, typeOf, union, vector, type Picture, type Size, type Vector2, type Vector4 } from "@gemma/core";
 import { filled, memo } from "@gemma/core/internal.ts";
-import { hub, pin } from "./board.ts";
+import { canvas, field, moved, plate } from "@gemma/ui";
+import { sampled } from "./monitor.ts";
+import { grip, guide } from "./ring.ts";
 import { kindOf, later, pixelsAs } from "./pass.ts";
 import { edgeKinds, taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -61,7 +63,7 @@ const sortOf = (map: Picture) => {
   const kind = kindOf(map);
   return kind === "r8" ? "r32f" : kind === "rg32f" || kind === "r32f" ? kind : "rgba8";
 };
-const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2], frameOf = (image: Picture) => gp.fit(image, face, 12);
+const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2];
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
 export const measured = (map: Picture) => kindOf(map) === "rg32f";
 export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.width, y * height / map.height] : [x, y];
@@ -88,8 +90,8 @@ function joined(links: Links, spot: (end: number) => string) {
 }
 
 function thread(map: Picture, { width, height }: Size, amount: Vector2, [left, top, w, h]: Vector4) {
-  const kind = sortOf(map), seen = glance(map);
-  if (!seen) return "M0 0";
+  const kind = sortOf(map), seen = sampled(map);
+  if (!seen) return seen;
   const data = pixelsAs(seen, kind);
   const key = [width, height, ...amount].join(), known = threads.get(map);
   if (known?.key === key) return known.path;
@@ -154,35 +156,23 @@ export default node({
       return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
     }) };
   },
-  actions: {
-    push({ start: { image, amount }, dx, dy, moved }) {
-      if (!image || !amount || typeof amount === "number") return {};
-      const unit = 1 / frameOf(image).scale;
-      return { amount: [moved(amount[0], dx, unit, { stops: [0] }), moved(amount[1], -dy, unit, { stops: [0] })] };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
-    const amount = instruments.sample(context, "amount"), shown = image && map && amount !== null && both(amount), locked = ports.amount.connected, ink = locked ? instruments.mint : instruments.amber;
-    const frame = shown ? frameOf(image) : null, tip = shown && frame && !measured(map) ? gp.within(frame.at(shown), face, 10) : null;
-    const panel = instruments.picturePanel(result, {
-      ...face, frame,
-      paint(p) {
-        if (!shown || !frame) return;
-        const net = thread(map, image, reachOf(map, image, shown), frame.box);
-        p.path(net, "#0b101370", 2.6);
-        p.path(net, instruments.ivory + "d0", 1);
-        if (!tip) return;
-        p.guide(gp.trail([center, tip]), ink, 1.8);
-        hub(p, center, ink);
-        pin(p, tip, { locked, dot: instruments.amber });
-      },
-      grips: tip ? [instruments.grip(tip, !locked && "push")] : [],
-    });
-    return [
-      instruments.mount(panel, { image: center[1] - 30, map: center[1] + 30 }, { image: center[1] }),
-      ui.vector("amount", ["Across", "Up"], map && measured(map) ? { unit: "×", step: 0.01 } : { unit: "px", step: 1 }),
-      ui.select("edges"),
-    ];
+  display({ image, map, amount }, last) {
+    const scalar = map && measured(map), locked = !!typeOf("amount");
+    const panel = canvas(face.width, face.height, p => {
+      p.rect(0, 0, face.width, face.height, "glass");
+      if (!image || !map || amount === null) return p.show(last.image, 12, 12, face.width - 24, face.height - 24);
+      const frame = gp.fit(image, face, 12), far = both(amount), net = thread(map, image, reachOf(map, image, far), frame.box);
+      p.show(net === undefined ? map : last.image, ...frame.box);
+      if (net) {
+        p.path(net, { stroke: "#0b101370", width: 2.6 });
+        p.path(net, { stroke: "bright", opacity: 0.8 });
+      }
+      if (scalar) return;
+      const tip = gp.within(frame.at(far), face, 13), unit = 1 / frame.scale;
+      guide(p, gp.trail([center, tip]), locked, center);
+      grip(p, tip, { amount: ({ dx, dy }) => typeof amount === "number" ? moved(amount, dx - dy, unit, { stops: [0] })
+        : [moved(amount[0], dx, unit, { stops: [0] }), moved(amount[1], -dy, unit, { stops: [0] })] });
+    }).ports({ input: "image", at: 0.3 }).ports({ input: "map", at: 0.7 }).ports({ output: "image" });
+    return plate(panel, field("amount", { names: ["Across", "Up"], unit: scalar ? "×" : "px", step: scalar ? 0.01 : 1 }), field("edges", { label: "" }));
   },
 });

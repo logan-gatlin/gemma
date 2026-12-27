@@ -338,7 +338,7 @@ const sockets = Object.fromEntries(["connect", "listen", "serve", "udpSocket"].m
 export const Bun = hollow("programs", { ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: (ms: number) => new Promise(done => setTimeout(done, ms)), isMainThread: true });
 
 export function sources({ asset, webgpu, mode, memory = { totalmem: () => 2 ** 32, freemem: () => absent("A web page can't measure the memory") } }: Sources) {
-  const file = (url: string | URL) => decodeURIComponent(String(url).replace(/^file:\/\//, ""));
+  const file = (url: string | URL) => /^file:\/\//i.test(String(url)) ? decodeURIComponent(new URL(url).pathname) : String(url);
   const read = (from: string | URL, kind?: Encoding) => {
     const path = file(from), bytes = asset(path);
     if (!bytes) {

@@ -23,7 +23,7 @@ export interface Drawing {
   image(picture: PictureSource, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number }): void;
 }
 
-export type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial";
+export type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial" | "pad" | "screen" | "screenOutput" | "window";
 export interface Press { readonly type: string }
 export interface Pull {
   readonly x: number; readonly y: number; readonly dx: number; readonly dy: number; readonly from: { readonly x: number; readonly y: number };
@@ -248,7 +248,6 @@ export interface Instruments {
   fader(options: { readonly at?: number; readonly text?: string; readonly live?: boolean; readonly off?: boolean; readonly mark?: number; readonly meter?: (p: Tools, track: Required<Room> & { readonly w: number; readonly meter: number }) => void; readonly drag?: Press }): Slot;
   addInput(name: string): Part;
   crossKey(press: Press | Sets, width: number, height: number): Box;
-  sendLamp(control?: string): Slot;
   inlay(name: string, value: string | number | null, look: Pane & Limits & { readonly width: number; readonly height: number; readonly hint?: string }): Box;
   ledger(edits: { readonly binding: string; readonly action?: string }, width: number, height: number, look: { readonly strip: Vector4; readonly rules: readonly Vector4[]; readonly paint: Sheet }): Ledger;
   numberText(value: number | null, options?: { readonly format?: Limits["format"]; readonly unit?: string; readonly places?: number; readonly digits?: number }): string;

@@ -1,7 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Press, Pull } from "./face.ts";
-import type { Color, Filled, Kind, Numbers, Picture, Placed, Points, Port, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
+import type { Box, Press, Pull, Shade } from "./face.ts";
+import type { Color, Filled, Kind, Monitor, Numbers, Picture, Placed, Points, Port, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -11,7 +11,13 @@ export const endings = {
   Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
 };
 
+export const escapeName = (name: string) => name.replaceAll("%", "%25").replaceAll("?", "%3F");
 export const unescapeName = (name: string) => name.replace(/%3F/gi, "?").replaceAll("%25", "%");
+export const fileName = (address: string) => /^file:\/\//i.test(address) ? process.getBuiltinModule("node:url").fileURLToPath(address) : unescapeName(address);
+export const fileAddress = (name: string, folder = false) => {
+  const path = (/^\s*[a-z]{2,}:/i.test(name) ? "./" : "") + escapeName(name);
+  return folder && path && !path.endsWith("/") ? path + "/" : path;
+};
 export const addressName = (address: string) => unescapeName(address.slice(address.indexOf(":") + 1));
 
 const familiar: Table<string> = { "image/*": "Images", "video/*": "Films", "audio/*": "Sounds", "model/*": "Models", "text/*": "Texts" };
@@ -362,13 +368,61 @@ export function cellEdit(pull: Pull): { readonly path: readonly (string | number
   return Reflect.get(pull, Symbol.for("gemma.cell"));
 }
 
+const toolkit = () => Reflect.get(globalThis, Symbol.for("gemma.ui"));
+
+export function windows(): { readonly monitors: readonly Monitor[]; readonly open: string | null } {
+  return toolkit().windows();
+}
+
+export function windowPress(binding: string, monitor: string): Press {
+  return toolkit().press("window", { binding, monitor });
+}
+
+export function channelPress(binding: string): Press {
+  return toolkit().press("channel", { binding });
+}
+
+export function sendLamp(control?: string): Box {
+  return toolkit().sendLamp(control);
+}
+
+export function learnPress(binding: string, wish: { readonly part?: string; readonly device?: string } = {}): Press {
+  return toolkit().press("learn", { binding, wish });
+}
+
 export function palette(name: string, color: Color | null, binding: string, change: (color: Color) => unknown): Press {
-  return Reflect.get(globalThis, Symbol.for("gemma.ui")).palette(name, color, binding, change);
+  return toolkit().palette(name, color, binding, change);
 }
 
 export function readHex(text: string): Color {
-  return Reflect.get(globalThis, Symbol.for("gemma.ui")).readHex(text);
+  return toolkit().readHex(text);
 }
+
+export const shades = (() => {
+  function split([r, g, b]: Color): Shade {
+    const value = Math.max(r, g, b), range = value - Math.min(r, g, b);
+    if (!range) return { hue: 0, saturation: 0, value };
+    const sector = value === r ? (g - b) / range : value === g ? 2 + (b - r) / range : 4 + (r - g) / range;
+    return { hue: (sector + 6) % 6 / 6, saturation: range / value, value };
+  }
+
+  function join({ hue, saturation, value }: Shade): [number, number, number] {
+    const turn = hue - Math.floor(hue);
+    const channel = (offset: number) => {
+      const k = (turn * 6 + offset) % 6;
+      return value * (1 - saturation * Math.max(0, Math.min(1, k, 4 - k)));
+    };
+    return [channel(5), channel(3), channel(1)];
+  }
+
+  function read(text: string): Color {
+    const digits = text.trim().replace(/^#/, "");
+    if (!/^([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/i.test(digits)) throw "Enter a color such as #F80 or #FF8800.";
+    const size = digits.length < 6 ? 1 : 2, [r, g, b, a] = Array.from(digits.matchAll(RegExp(`.{${size}}`, "g")), ([part]) => parseInt(part.repeat(3 - size), 16) / 255);
+    return a === undefined ? [r, g, b] : [r, g, b, a];
+  }
+  return { split, join, read };
+})();
 
 export const keyboard = (() => {
   const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"], least = 21, most = 108, rim = 2, high = 42, short = 26;

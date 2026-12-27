@@ -1,9 +1,9 @@
 import { join } from "node:path";
 import { array, choice, gp, input, instruments, node, output, string, ui, setting, address, read } from "@gemma/core";
-import { endings, filled, keysOf, plural } from "@gemma/core/internal.ts";
+import { endings, fileAddress, fileName, filled, unescapeName, keysOf, plural } from "@gemma/core/internal.ts";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
-const nameOf = (path: string) => path.split(/[\\/]/).findLast(Boolean) ?? path;
+const nameOf = (path: string) => unescapeName(path.split(/[\\/]/).findLast(Boolean) ?? path);
 type Kind = "All" | keyof typeof endings;
 const passes = (name: string, kind: Kind) => kind === "All" || endings[kind].includes(name.slice(name.lastIndexOf(".") + 1).toLowerCase());
 
@@ -20,12 +20,12 @@ export default node({
     if (!path) return null;
     const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
     if (!names) return null;
-    const files: string[] = [], folders: string[] = [];
+    const files: string[] = [], folders: string[] = [], root = fileName(path);
     for (const name of names) {
       if (/^(?:thumbs\.db|desktop\.ini)$/i.test(name)) continue;
-      const child = name.replace(/\/$/, "");
-      const own = /^file:\/\//i.test(path) ? folder + encodeURIComponent(child) : join(path, child.replaceAll("?", "%3F"));
-      if (name.endsWith("/")) folders.push(own);
+      const child = name.replace(/\/$/, ""), directory = name.endsWith("/");
+      const own = fileAddress(join(root, child), directory);
+      if (directory) folders.push(own);
       else if (passes(name, kind)) files.push(own);
     }
     return { files, folders };

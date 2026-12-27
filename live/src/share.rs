@@ -24,9 +24,15 @@ const ENDED: &str = "The desktop stopped sharing this. Choose the screen or wind
 const FRESH: Duration = Duration::from_secs(20);
 const KEPT: usize = 200;
 
-#[derive(Clone, serde::Deserialize, serde::Serialize)]
+#[derive(Clone, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct Source {
+    pub project: String,
+    pub address: String,
+}
+
+#[derive(serde::Deserialize, serde::Serialize)]
 struct Leave {
-    key: String,
+    key: Source,
     token: Option<String>,
     asked: u64,
 }
@@ -34,7 +40,7 @@ struct Leave {
 pub struct Screen {
     pub remote: OwnedFd,
     pub node: u32,
-    window: bool,
+    position: Option<(i32, i32)>,
     token: Option<String>,
 }
 
@@ -69,19 +75,19 @@ fn write(change: impl FnOnce(&mut Vec<Leave>)) {
     }
 }
 
-fn keep(key: &str, token: Option<String>) {
+fn keep(key: &Source, token: Option<String>) {
     write(|all| {
-        all.retain(|leave| leave.key != key);
+        all.retain(|leave| &leave.key != key);
         all.push(Leave {
-            key: key.into(),
+            key: key.clone(),
             token,
             asked: now(),
         });
     });
 }
 
-fn forget(key: &str) {
-    write(|all| all.retain(|leave| leave.key != key));
+fn forget(key: &Source) {
+    write(|all| all.retain(|leave| &leave.key != key));
 }
 
 fn plain(error: ashpd::Error) -> String {
@@ -93,6 +99,7 @@ fn plain(error: ashpd::Error) -> String {
 }
 
 async fn open(
+    source: &Source,
     token: Option<&str>,
     then: impl AsyncFnOnce(Screen) -> Result<(), String>,
 ) -> Result<(), String> {
@@ -106,9 +113,17 @@ async fn open(
         .into_iter()
         .find(|mode| cursor.contains(*mode));
     let kinds = portal.available_source_types().await.map_err(plain)?;
+    let wanted = match source.address.split_once(':') {
+        Some(("screen", _)) => SourceType::MONITOR,
+        Some(("window", _)) => SourceType::WINDOW,
+        _ => return Err(AGAIN.into()),
+    };
+    if !kinds.contains(wanted) {
+        return Err(NONE.into());
+    }
     let options = SelectSourcesOptions::default()
         .set_cursor_mode(cursor)
-        .set_sources(kinds & (SourceType::MONITOR | SourceType::WINDOW))
+        .set_sources(wanted)
         .set_multiple(false)
         .set_restore_token(token);
     let options = if portal.version() >= 4 {
@@ -123,11 +138,14 @@ async fn open(
             .await?
             .response()?;
         let stream = started.streams().first().ok_or(ashpd::Error::NoResponse)?;
+        if stream.source_type().is_some_and(|kind| kind != wanted) {
+            return Err(ashpd::Error::NoResponse);
+        }
         let remote = OpenPipeWireRemoteOptions::default();
         Ok(Screen {
             remote: portal.open_pipe_wire_remote(&session, remote).await?,
             node: stream.pipe_wire_node_id(),
-            window: stream.source_type() == Some(SourceType::WINDOW),
+            position: stream.position(),
             token: started.restore_token().map(str::to_owned),
         })
     };
@@ -146,34 +164,34 @@ async fn open(
     done
 }
 
-pub fn ask(key: &str) -> Result<String, String> {
-    let mut kind = "";
-    let asked = block_on(open(None, async |screen| {
-        kind = if screen.window { "Window" } else { "Screen" };
+pub fn ask(key: &Source, position: Option<[i32; 2]>) -> Result<String, String> {
+    let asked = block_on(open(key, None, async |screen| {
+        if let (Some([x, y]), Some(at)) = (position, screen.position)
+            && (x, y) != at
+        {
+            return Err("A different monitor was chosen.".into());
+        }
         keep(key, screen.token);
         Ok(())
     }));
-    asked.or_else(|trouble| {
-        if trouble == AGAIN {
-            Ok(())
-        } else {
-            Err(trouble)
-        }
-    })?;
-    Ok(kind.into())
+    match asked {
+        Ok(()) => Ok("yes".into()),
+        Err(trouble) if trouble == AGAIN => Ok(String::new()),
+        Err(trouble) => Err(trouble),
+    }
 }
 
 pub fn show(
-    key: &str,
+    key: &Source,
     end: oneshot::Receiver<()>,
     tell: impl FnOnce(Screen),
 ) -> Result<(), String> {
-    let leave = leaves().into_iter().find(|leave| leave.key == key);
+    let leave = leaves().into_iter().find(|leave| &leave.key == key);
     let leave = leave.ok_or(AGAIN)?;
     if leave.token.is_none() && now().saturating_sub(leave.asked) > FRESH.as_secs() {
         return Err(AGAIN.into());
     }
-    let done = block_on(open(leave.token.as_deref(), async |screen: Screen| {
+    let done = block_on(open(key, leave.token.as_deref(), async |screen: Screen| {
         keep(key, screen.token.clone());
         tell(screen);
         let _ = end.await;

@@ -11,5 +11,5 @@ export default node({
   settings: { receives: setting(address("channel:")) },
   outputs: ({ receives }) => ({ value: output(receives && typeOf(receives) || any(), "What the transmitter of the channel sends now.") }),
   execute: ({ receives }) => ({ value: receives ? read(receives) : null }),
-  display: ({ outputs, config: { receives } }) => radio("receives", outputs.value, receives ? typeOf(receives) : undefined),
+  display: (_, { value }) => radio("receives", value),
 });

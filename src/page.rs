@@ -873,7 +873,8 @@ mod tests {
             import { watchFile } from '@gemma/core/internal.ts';
             interface Size { width: number; height: number }
             const size: Size = { width: 1, height: 1 };
-            export default { name: 'Dot', description: __dirname, inputs: { file: input(string(), 'dot.bin') },
+            export default { name: 'Dot', description: __dirname, settings: { caption: setting(string(), '') },
+            inputs: { file: input(address('.bin'), 'dot.bin') },
             outputs: { image: texture() }, async execute({ file }) {
             return { image: { ...size, data: new Uint8Array(await readFile(watchFile(file))) } }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
@@ -883,10 +884,14 @@ mod tests {
             "export default { outputs: 5 ",
         )
         .unwrap();
-        let cards = r#"{"project":"../own","nodes":{"a":{"kind":"dot"},"b":{"kind":"broken"}}}"#;
+        let caption = "/usr/bin/env\nfile:///100% cotton\r\nfn draw() { } // silk";
+        let cards = json!({"project":"../own", "nodes": {
+            "a":{"kind":"dot", "settings":{"caption":caption, "file":project.join("dot.bin")}},
+            "b":{"kind":"broken"}
+        }});
         let copy = home.path().join("copies/Dot.json");
         fs::create_dir(copy.parent().unwrap()).unwrap();
-        fs::write(&copy, cards).unwrap();
+        fs::write(&copy, cards.to_string()).unwrap();
         let (words, out) = ([copy.display().to_string()], home.path().join("page"));
         let export = |replace| export(&words, &out, &Wish::default(), replace);
         export(false).unwrap();
@@ -911,6 +916,11 @@ mod tests {
         assert_eq!(files().count(), 8);
         let scene = fs::read_to_string(out.join("Dot.json")).unwrap();
         assert!(!scene.contains("broken"));
+        let scene: serde_json::Value = serde_json::from_str(&scene).unwrap();
+        assert_eq!(
+            scene["live"][1][0]["interface"]["config"]["caption"],
+            caption
+        );
     }
 
     #[test]

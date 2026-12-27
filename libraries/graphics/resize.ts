@@ -1,7 +1,9 @@
-import { choice, gp, input, instruments, node, output, texture, ui, vector, type Picture, type Vector2, type Vector4, setting } from "@gemma/core";
+import { choice, gp, input, node, output, setting, texture, typeOf, vector, type Picture, type Vector2, type Vector4 } from "@gemma/core";
+import { canvas, field, moved, plate, readout } from "@gemma/ui";
+import { isPicture } from "./pass.ts";
 import { resample, resampling } from "./resample.ts";
 import { foreseePass } from "./shading.ts";
-import { pixels, sizeField, sizePort } from "./size.ts";
+import { extent, pixels, sizePort } from "./size.ts";
 
 const { abs, max, min, round } = Math;
 const modes = ["Whole", "Fill", "Stretch", "Keep"] as const;
@@ -50,39 +52,25 @@ export default node({
     const { image, size, align = [0, 0] } = given;
     return image && size && align && { image: resized(image, pixels(size), fit, align) };
   },
-  actions: {
-    move({ start, dx, dy, moved }) {
-      const { image, size, fit, align } = start;
-      if (!image || !size || !align) return {};
-      const { scale, room } = stage(pixels(image), pixels(size), fit, align);
-      const along = (way: number, i: 0 | 1) => room[i]
-        ? moved(align[i], way, 2 / (abs(room[i]) * scale), { stops: [-1, 0, 1] }) : align[i];
-      return { align: [along(dx, 0), along(-dy, 1)] };
-    },
-  },
-  display(context) {
-    const { ports, outputs, config: { fit } } = context, image = ports.image.value, result = outputs.image;
-    const { size, align } = instruments.samples(context, ["size", "align"]);
-    const whole = image && size && align && stage(pixels(image), pixels(size), fit, align);
-    const loose = whole && fit !== "Stretch" && whole.room.some(Boolean), driven = ports.align.connected, { amber, ivory, mint } = instruments;
-    const face = instruments.picturePanel(result, {
-      frame: whole && { box: whole.frame },
-      under: ({ draw }) => whole && draw.image(image, ...whole.picture, { opacity: 0.3 }),
-      paint({ draw }) {
-        if (!whole) return;
-        const { frame, picture } = whole;
-        for (const [box, color] of [[picture, loose && driven ? mint : amber], [frame, ivory]] as const) {
-          draw.rect(...box, { stroke: "#0b1013b0", strokeWidth: 3.4 });
-          draw.rect(...box, { stroke: color, strokeWidth: 1.6 });
-        }
-      },
-      grips: loose ? [gp.div().absolute().inset(0).onDrag(!driven && ui.action("move"))] : [],
+  display({ image, fit, align, size }, last) {
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!image || !size || fit !== "Stretch" && !align) return p.show(last.image, 5, 5, width - 10, height - 10);
+      const { frame, picture, room, scale } = stage(pixels(image), pixels(size), fit, align ?? [0, 0]);
+      if (room.some(n => n < 0)) {
+        p.show(image, ...picture);
+        p.rect(...picture, "#101c20aa");
+      }
+      p.show(last.image, ...frame);
+      for (const [box, color] of [[picture, typeOf("align") ? "cable" : "hand"], [frame, "bright"]] as const) {
+        p.rect(...box, { stroke: "#0b1013b0", width: 3.4 });
+        p.rect(...box, { stroke: color, width: 1.6 });
+      }
+      if (align && room.some(Boolean)) p.rect(0, 0, width, height, { cursor: "grab", onDrag: { align: ({ dx, dy }) =>
+        align.map((at, i) => room[i] ? moved(at, i ? -dy : dx, 2 / abs(room[i] * scale), { stops: [-1, 0, 1], min: -1, max: 1 }) : at) } });
     });
-    return [
-      ui.ports(face, { input: "image", output: "image" }),
-      ui.ports(sizeField(context), { input: "size" }),
-      ui.select("fit"),
-      ui.vector("align"),
-    ];
+    return plate(panel.ports({ input: "image", output: "image" }),
+      isPicture(size) ? readout(extent(size), { color: "cable" }).ports({ input: "size" }) : field("size"),
+      field("fit", { label: "" }), fit !== "Stretch" && field("align"));
   },
 });

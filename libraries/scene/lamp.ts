@@ -1,6 +1,7 @@
-import { input, instruments, node, number, output, typeOf, ui, vector } from "@gemma/core";
+import { input, node, number, output, typeOf, vector } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { filled } from "@gemma/core/internal.ts";
-import { aim, beam, lit, panel } from "./light-dial.ts";
+import { beam, lit, panel } from "./light-dial.ts";
 import { light } from "./shapes.ts";
 
 export default node({
@@ -23,10 +24,5 @@ export default node({
     const { position, cone } = given;
     return { light: { ...beam(given), position, cone } };
   },
-  actions: { aim: event => aim(event) },
-  display: context => [
-    ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
-    ui.number("cone", { step: 1 }),
-    ...panel(context, { step: 1 }, (instruments.sample(context, "cone") ?? 0) >= 360),
-  ],
+  display: given => plate(field("position", { step: 1 }), field("cone", { step: 1 }), ...panel(given, true)),
 });

@@ -1,7 +1,8 @@
-import { gp, instruments, ui, type Bounds, type Box, type Face, type Hand, type Off, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Bounds, type Face, type Hand, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
-import { picture } from "@gemma/graphics/board.ts";
-import { front, orbit, scaleBar, type Eye } from "./orbit.ts";
+import { glass, picture, plot } from "@gemma/graphics/board.ts";
+import { canvas } from "@gemma/ui";
+import { axisGlow, front, measures, orbit, scaleBar, spin, type Eye } from "./orbit.ts";
 import { frameOf, height, width } from "./portrait.ts";
 import { tag } from "./table.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
@@ -13,21 +14,18 @@ interface Floor { readonly level: number; readonly locked: boolean }
 type At = (point: Vector3) => Vector2;
 const { abs, ceil, floor, max, min, sign } = Math, { dot, minus } = vectors;
 
-const layer = (paint: (p: Tools) => void) => instruments.face(width, height, paint).absolute().inset(0);
-const glass = (...layers: readonly (Box | Off)[]) => ui.fixed(width, height, gp.div().sizeFull().relative().children(layers.filter(layer => !!layer)));
-
 const placing = ({ center, scale }: Frame, { right, up }: Eye): At => point => {
   const away = minus(point, center);
   return [width / 2 + scale * dot(away, right), height / 2 - scale * dot(away, up)];
 };
 
-function ground({ path }: Pick<Tools, "path">, { center, half, scale }: Told, { toward }: Eye, at: At, level: number) {
+function grid({ center, half, scale }: Told, { toward }: Eye, at: At, level: number) {
   const step = gp.roundUp(12 / scale);
   if (2 * min(half[0], half[2]) < step || abs(toward[1]) < 0.01) return;
   const [[x0, x1], [z0, z1]] = [0, 2].map(axis => [center[axis] - half[axis], center[axis] + half[axis]]);
   const between = (from: number, to: number) => [from, ...Array.from({ length: max(0, ceil(to / step) - floor(from / step) - 1) }, (_, i) => (floor(from / step) + 1 + i) * step), to];
   const lines = [...between(x0, x1).map((x): Vector3[] => [[x, level, z0], [x, level, z1]]), ...between(z0, z1).map((z): Vector3[] => [[x0, level, z], [x1, level, z]])];
-  path(lines.map(line => gp.trail(line.map(at))).join(""), "#3a5a58", 0.8);
+  return lines.map(line => gp.trail(line.map(at))).join("");
 }
 
 const plate: Vector2 = [54, 18], beside = (x: number) => x + (x > width / 2 ? -46 : 46);
@@ -73,7 +71,8 @@ export function solidScreen(told: Told | null | undefined, { veiled, error, floo
     if (fault) return instruments.complain(p, fault);
     if (!solid) return p.note("—");
     const { told, eye, frame, at, near } = solid;
-    if (near) ground(p, { ...told, scale: frame.scale }, eye, at, floor?.level ?? 0);
+    const base = near && grid({ ...told, scale: frame.scale }, eye, at, floor?.level ?? 0);
+    if (base) p.path(base, "#3a5a58", 0.8);
     if (corner && floor) edge(p, told, at, floor);
     const [x, y] = at(told.center), share = frame.scale / told.scale;
     if (told.picture) p.picture(told.picture, x - share * width / 2, y - share * height / 2, share * width, share * height);
@@ -88,15 +87,27 @@ export function solidScreen(told: Told | null | undefined, { veiled, error, floo
   return ui.fixed(width, height, gp.div().sizeFull().relative().overflowHidden().child(face.absolute().inset(0)).children(grips));
 }
 
-export function flatScreen({ copies, extent, fault }: { readonly copies?: Drawing | null; readonly extent?: Bounds | null; readonly fault?: string }) {
+export function preview(told: Told | null | undefined, veiled = false, error?: string | null) {
+  const board = gp.div().relative().size(width, height).overflowHidden()
+    .child(canvas(width, height, p => p.rect(0, 0, width, height, "glass")));
+  if (error || !told) return board.child(canvas(width, height, p => p.show(null, 5, 5, width - 10, height - 10)).absolute().inset(0));
+  const { picture, dots, view, scale } = told, eye = orbit(view), at = placing(told, eye), base = grid(told, eye, at, 0);
+  board.child(gp.canvas(({ draw }) => {
+    if (base) draw.path(base, { stroke: "#3a5a58", strokeWidth: 0.8 });
+    if (picture) draw.image(picture, 0, 0, width, height);
+    if (dots) draw.path(dots.map(at).map(pt => gp.oval(pt, 1.2)).join(""), { fill: "#fffaef" });
+  }, { width, height }).absolute().inset(0).opacity(veiled ? 0.48 : 1));
+  return board.child(canvas(width, height, p => {
+    measures(p, width, height, scale);
+    axisGlow.forEach((stroke, i) => p.path([[width - 26, height - 24], [width - 26 + 15 * eye.right[i], height - 24 - 15 * eye.up[i]]], { stroke, width: 2 }));
+    p.rect(0, 0, width, height, { cursor: "grab", onDrag: spin(view) });
+  }).absolute().inset(0));
+}
+
+export function flatScreen(copies: Drawing | null, extent?: Bounds | null) {
   const { center, scale } = frameOf(extent, front);
-  return glass(layer(p => {
-    p.opening(0, 0, width, height);
-    p.draw.checks(1, 1, width - 2, height - 2, 10);
-  }), copies && picture([copies], { width, height }, { scale, center: [center[0], center[1]] }), layer(p => {
-    p.lip(0, 0, width, height, { ends: 5 });
-    if (fault) return instruments.complain(p, fault);
-    if (!copies?.layers.length) return p.note("—", { color: instruments.ink });
-    scaleBar(p, scale, instruments.ink);
-  }));
+  return plot({ width, height, sheet: glass, picture: copies && picture([copies], { width, height }, { scale, center: [center[0], center[1]] }) }, p => {
+    if (!copies?.layers.length) return void p.show(null, 0, 0, width, height);
+    measures(p, width, height, scale, null, "#101c20");
+  });
 }

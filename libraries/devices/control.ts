@@ -1,6 +1,7 @@
-import { boolean, instruments, node, number, output, ui, setting, string } from "@gemma/core";
+import { boolean, node, number, output, setting, string } from "@gemma/core";
+import { canvas, moved, plate, row } from "@gemma/ui";
 import { turn } from "./midi.ts";
-import { learn, parted, plate, tall, width } from "./learn.ts";
+import { binding, listen, tall, width } from "./learn.ts";
 
 const bothWays = (control: string) => /stick (sideways|up and down)|^Pitch bend/.test(control);
 
@@ -18,20 +19,18 @@ export default node({
   },
   execute({ control, value: dial }, last) {
     const same = control === last.control, hand = same && last.dial !== dial;
-    const { value, signed } = turn(control, same && !hand ? last.value ?? dial : dial, same && last.signed);
+    const { value, signed, pulse } = turn(control, same && !hand ? last.pulse ? 0 : last.value ?? dial : dial, same && last.signed);
     const shown = hand ? dial : value;
-    return { value: shown, pressed: shown > 0.5, signed: !!signed, dial };
+    return { value: shown, pressed: shown > 0.5, signed: !!signed, pulse, dial };
   },
-  display(context) {
-    const { config, outputs } = context;
-    const min = bothWays(config.control) ? -1 : 0, value = outputs.value ?? config.value;
-    return [
-      plate(parted(config.control), { asked: ["Move or press", "any control or key"] }),
-      ui.ports(instruments.encoder(context, "value", { value, min, max: 1 }), { output: "value" }),
-      ui.ports(ui.row([
-        learn("control", { wide: config.control ? width - 44 : width }),
-        ...config.control ? [ui.fixed(36, tall, instruments.face(36, tall, p => p.lamp(outputs.pressed, 24, tall / 2, 7)))] : [],
-      ]), { output: "pressed" }),
-    ];
+  display(given, outputs) {
+    const min = bothWays(given.control) ? -1 : 0, value = outputs.value ?? given.value;
+    const dial = canvas(width, 80, p => {
+      p.show(value, 0, 0, 80, 80, { fill: "knob", min, max: 1, cursor: "ns-resize",
+        onDrag: { value: ({ dy }) => moved(value, -dy, 0.01, { min, max: 1, stops: [0] }) } });
+      p.show(value, 89, 18, width - 89, 44, { type: number({ min, max: 1, unit: "%" }), id: "value", size: 22, align: "end", onPress: { value: ({ value }) => value } });
+    });
+    const lamp = canvas(28, tall, p => p.show(outputs.pressed ?? false, 0, 0, 28, tall));
+    return plate(binding(given.control), dial.ports({ output: "value" }), row(listen("control", undefined, false, width - 35), lamp).ports({ output: "pressed" }));
   },
 });

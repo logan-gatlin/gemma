@@ -136,7 +136,7 @@ function ruled({ min, max, step, unit }: Partial<Shape> = {}, own: Limits & { re
 }
 const rulesOf = (key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base?: Limits) => ruled(numeric(key, path), own, base);
 
-const printedText = (value: unknown, kind?: Kind) => typeof value === "string" && kind?.address?.endsWith(":") ? media().printed(value) : value;
+const printedText = (value: unknown, kind?: Kind) => typeof value === "string" && kind?.address !== undefined ? media().printed(value, !kind.address.endsWith(":")) : value;
 const singleAddress = (kind?: Kind) => kind?.address?.endsWith(":") && media().picker(kind.address, kind.save) === "single" ? { options: ["", kind.address], labels: ["Off", "On"] } : undefined;
 const endingsOf = (key: string) => media().fileFilters(textOf(key)?.address ?? "");
 function chosen(key: string): Press | undefined {
@@ -146,11 +146,11 @@ function chosen(key: string): Press | undefined {
   if (!address.endsWith(":")) return save ? ui.target(key) : ui.file(key);
   const of = media().picker(address, save);
   if (of === "channel") return press("channel", { binding: key });
-  if (of !== "line" && of !== "single") return ui.device(key, of);
+  if (of !== "line" && of !== "single") return ui.device(key);
 }
 
-const emptyOf = ({ type, of }: Press & { readonly of?: string }) =>
-  type === "device" ? of === "sound" || of === "microphone" ? "System default" : "Choose a device" : type === "channel" ? "Choose a channel" : "From the project folder";
+const emptyOf = ({ type, choices }: Press & { readonly choices?: readonly { readonly prefix: string }[] }) =>
+  type === "device" ? choices?.[0]?.prefix === "sound:" ? "System default" : "Choose a device" : type === "channel" ? "Choose a channel" : "From the project folder";
 
 const isChoice = (key: { readonly option: Literal; readonly print: Literal }): key is Choice => typeof key.print === "string";
 function numberPane(key: string, options: Field & Size): NumberPane & Slot;
@@ -181,11 +181,15 @@ const ui = Object.freeze({
   window: (binding, monitor) => press("window", { binding, monitor }),
   sign: (binding, { top = 0 } = {}) => gp.div().absolute().left(0).right(0).top(top).height(34)
     .cursor("pointer").onPress(press("channel", { binding: named(binding) })),
-  device(binding, of) {
-    const { address, save } = textOf(binding) ?? {};
-    const kind = of ?? (address && media().picker(address, save));
-    if (!kind || kind === "channel" || kind === "line" || kind === "single") throw TypeError("Expected a device address");
-    return press("device", { binding, of: kind, prefix: address ?? "" });
+  device(binding, of?: Outlet) {
+    const choices = saidOf(binding).flatMap(({ address, save }) => {
+      if (!address?.endsWith(":")) return [];
+      const kind = media().picker(address, save);
+      return kind === "channel" || kind === "line" || kind === "single" ? [] : [{ of: kind, prefix: address }];
+    });
+    if (!choices.length && of) choices.push({ of, prefix: "" });
+    if (!choices.length) throw TypeError("Expected a device address");
+    return press("device", { binding, choices });
   },
   file(binding, { filters = endingsOf(binding) } = {}) {
     const word = /^\w+$/;

@@ -1,5 +1,5 @@
-use crate::common::{graphics, library_node, needs_graphics, wired};
-use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
+use crate::common::{graph, graphics, library_node, needs_graphics, node_file};
+use gemma::{Engine, Graph, LiveGraph, MediaBuffer};
 use gemma_measure::{
     Vec3, add, cross, length, minus,
     sight::{Picture, Seen, World, compare, display, linear},
@@ -11,38 +11,51 @@ use std::{
 };
 
 const NODE: &str = "node";
-const GIVEN: &str = "import { cameras, lights, materials, objects } from '@gemma/scene';
-const complete = x => Array.isArray(x) ? x.map(complete)
-    : x?.target ? cameras.from(x)
-    : x?.intensity !== undefined ? lights.from(x)
-    : x?.geometry ? objects.from({ ...x, ...x.material && { material: materials.from(x.material) } })
-    : x;
-export default {
-    settings: { values: setting(any(), {}) },
-    outputs: ({ values }) => Object.fromEntries(Object.keys(values).map(name => [name, any()])),
-    execute: ({ values }) => Object.fromEntries(Object.entries(values).map(([k,v]) => [k, complete(v)])),
-}";
 const LENSES: [&str; 2] = ["Perspective", "Orthographic"];
 
-async fn library(kind: &str) -> Option<Engine> {
+async fn probe(kind: &str, fixture: &str) -> Option<Engine> {
     if !graphics() {
         return None;
     }
     let mut engine = Engine::new().unwrap();
-    engine.register(kind, library_node(kind)).await.unwrap();
-    engine.register("given", GIVEN).await.unwrap();
+    let source = format!(
+        "import subject from {:?};
+        import {{ memo }} from '@gemma/core/internal.ts';
+        import {{ take }} from '@gemma/graphics/pass.ts';
+        import {{ cameras, lights, materials, objects }} from '@gemma/scene';
+        {fixture}
+        const complete = x => Array.isArray(x) ? x.map(complete)
+            : x?.target ? cameras.from(x)
+            : x?.intensity !== undefined ? lights.from(x)
+            : x?.geometry ? objects.from({{ ...x, ...x.material && {{ material: materials.from(x.material) }} }})
+            : x;
+        const prepare = memo(values => {{
+            const given = {{ detail: 1, object: {{}}, light: {{}} }};
+            for (const [name, value] of Object.entries(supply(values))) {{
+                const key = name.replace(/\\d+$/, '');
+                const port = subject.inputs[key];
+                const kind = (typeof port === 'function' ? port() : port).input;
+                const row = key === name ? given : given[key];
+                row[name] = value === null ? null : take(kind.optional ?? kind, complete(value), name);
+            }}
+            return given;
+        }});
+        export default {{
+            settings: {{ values: setting(any(), {{}}) }}, outputs: subject.outputs,
+            execute: ({{ values }}, last) => subject.execute(prepare(values), {{ ...last.values && prepare(last.values), seen: last.seen }}),
+        }};",
+        node_file(kind),
+    );
+    engine.register(kind, source).await.unwrap();
     Some(engine)
 }
 
+async fn library(kind: &str) -> Option<Engine> {
+    probe(kind, "const supply = values => values;").await
+}
+
 fn alone(kind: &str, values: Value) -> Graph {
-    let names = values.as_object().unwrap().keys();
-    let cable = |name: &String| (name.clone(), format!("given.{name}").into());
-    let inputs: Values = names.map(cable).collect();
-    let nodes = json!({
-        "given": {"kind": "given", "settings": {"values": values}},
-        "node": {"kind": kind, "inputs": inputs},
-    });
-    wired(nodes, [])
+    graph(json!({"node": {"kind": kind, "settings": {"values": values}}}))
 }
 
 fn render(camera: &Value, objects: &Value, lights: &Value) -> Graph {
@@ -451,28 +464,21 @@ async fn light_from_all_around_fills_an_open_face_and_less_of_it_gets_into_a_cor
 }
 
 async fn pictured(objects: &str, lights: &str, camera: Value) -> Option<Shot> {
-    let mut engine = library("render").await?;
-    let source = format!(
-        "import {{ array, transforms }} from '@gemma/core';
-        import {{ light, lights, materials, object }} from '@gemma/scene';
+    let fixture = format!(
+        "import {{ transforms }} from '@gemma/core';
         const plate = {{ position: [[-1, -1], [1, -1], [1, 1], [-1, -1], [1, 1], [-1, 1]].flatMap(([x, y]) => [50 * x, 50 * y, 0]),
             normal: Array(6).fill([0, 0, 1]).flat(), uv: [0, 0, 1, 0, 1, 1, 0, 0, 1, 1, 0, 1] }};
         const plain = (...color) => ({{ width: 1, height: 1, data: Uint8Array.of(...color, 255) }});
         const looks = {objects}, middle = 50 * (looks.length - 1);
-        const objects = looks.map(([turn, look], i) => ({{ geometry: plate, material: materials.from({{ tint: [1, 0.5, 0.25, 1], ...look }}),
+        const object0 = looks.map(([turn, look], i) => ({{ geometry: plate, material: {{ tint: [1, 0.5, 0.25, 1], ...look }},
             placement: transforms.from({{ position: [100 * i - middle, 0, 0], rotation: [0, turn, 0] }}) }}));
-        export default {{ outputs: {{ objects: array(object()), lights: array(light()) }}, execute: () => ({{ objects, lights: {lights}.map(lights.from) }}) }};",
+        const supply = ({{ camera }}) => ({{ camera, object0, light0: {lights} }});",
     );
-    engine.register("scene", source).await.unwrap();
-    let inputs = json!({"object0": "scene.objects", "light0": "scene.lights"});
-    let graph = wired(
-        json!({
-            "scene": {"kind": "scene"},
-            "node": {"kind": "render", "settings": {"camera": camera}, "inputs": inputs},
-        }),
-        [],
-    );
-    Some(shoot(&mut engine, &graph))
+    let mut engine = probe("render", &fixture).await?;
+    Some(shoot(
+        &mut engine,
+        &alone("render", json!({ "camera": camera })),
+    ))
 }
 
 #[tokio::test]
@@ -728,33 +734,24 @@ async fn dots_and_lines_are_round_and_fade_when_they_are_smaller_than_a_pixel() 
 
 #[tokio::test]
 async fn copies_show_like_the_same_things_one_by_one_and_faint_ones_let_through() {
-    let Some(mut engine) = library("render").await else {
-        return;
-    };
-    let source = format!(
-        "import {{ array, transforms }} from '@gemma/core';
+    let fixture = format!(
+        "import {{ transforms }} from '@gemma/core';
         import {{ copied }} from '{root}/libraries/scene/copies.ts';
         import {{ surfaceOf }} from '{root}/libraries/scene/primitives.ts';
-        import {{ materials, object, objects }} from '@gemma/scene';
-        export default {{
-            settings: {{ shape: setting(string(), 'Box'), places: setting(array(any()), []), alone: setting(boolean(), false) }},
-            outputs: {{ objects: array(object()) }},
-            execute({{ shape, places, alone }}) {{
-                const mesh = surfaceOf(shape, [100, shape === 'Plane' ? 160 : 100, shape === 'Plane' ? 0 : 100], shape === 'Sphere' ? 4 : 1);
-                return {{ objects: alone ? places.map(place => ({{ geometry: mesh, placement: transforms.from(place), material: materials.from({{ tint: place.color }}) }}))
-                    : [objects.from({{ geometry: copied(mesh, places, 'Origin').copies }})] }};
-            }},
-        }};",
+        function supply({{ camera, light0, settings: {{ shape = 'Box', places, alone }} }}) {{
+            const mesh = surfaceOf(shape, [100, shape === 'Plane' ? 160 : 100, shape === 'Plane' ? 0 : 100], shape === 'Sphere' ? 4 : 1);
+            const object0 = alone ? places.map(place => ({{ geometry: mesh, placement: transforms.from(place), material: {{ tint: place.color }} }}))
+                : [{{ geometry: copied(mesh, places, 'Origin').copies }}];
+            return {{ camera, light0, object0 }};
+        }}",
         root = env!("CARGO_MANIFEST_DIR"),
     );
-    engine.register("copies", source).await.unwrap();
+    let Some(mut engine) = probe("render", &fixture).await else {
+        return;
+    };
     let mut shown = |camera: &Value, lights: Value, settings: Value| {
-        let nodes = json!({
-            "given": {"kind": "given", "settings": {"values": {"camera": camera, "lights": lights}}},
-            "copies": {"kind": "copies", "settings": settings},
-            "node": {"kind": "render", "inputs": {"camera": "given.camera", "object0": "copies.objects", "light0": "given.lights"}},
-        });
-        shoot(&mut engine, &wired(nodes, []))
+        let values = json!({"camera": camera, "light0": lights, "settings": settings});
+        shoot(&mut engine, &alone("render", values))
     };
     let places: Value = [
         ([-200., -100., 50.], 25., 0.),
@@ -1019,13 +1016,18 @@ fn places(live: &LiveGraph) -> BTreeMap<u64, f64> {
 
 #[tokio::test]
 async fn a_particle_keeps_its_speed_and_its_id_while_others_die() {
-    let Some(engine) = library("particles").await else {
+    if !graphics() {
         return;
-    };
+    }
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register("particles", library_node("particles"))
+        .await
+        .unwrap();
     let settings =
         json!({"rate": 300, "life": 0.5, "velocity": [1, 0, 0], "spread": 0, "variation": 0.5});
     let node = json!({"node": {"kind": "particles", "settings": settings}});
-    let mut live = engine.live(&wired(node, [])).unwrap();
+    let mut live = engine.live(&graph(node)).unwrap();
     let ticks: Vec<_> = (0..60)
         .map(|_| {
             live.step().unwrap();

@@ -10,10 +10,11 @@ type Order = "tick" | "calm" | "held" | "still" | "export";
 type Sim = Pick<Simulation, "plan" | "state">;
 type Shrunk = Omit<Sight, "handle" | "room">;
 interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
-interface Spot { handle: Picture; room: string; shown?: View; asked?: Asked }
-interface Asked { readonly handle: Picture; readonly room: Vector2 }
+interface Spot { handle: Picture; room: string; local: boolean; shown?: View; asked?: Asked }
+interface Asked { readonly handle: Picture; readonly room: Vector2; readonly local: boolean }
 interface Row extends Map<string, Spot> { room?: string }
 interface Surroundings {
+  forFace<T>(work: () => T): T;
   readonly lists: Lists; readonly buffers: Buffers; readonly about: About; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly isUnmade: Media["isUnmade"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
   readonly drawn: { last: unknown }; isSound(value: unknown): boolean; wall(): number; goOn(quietly?: boolean): boolean;
 }
@@ -552,10 +553,12 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   const under = ({ handle, room }: Asked) => cards.get(handle)?.has(room.join());
+  const cardView = ({ handle, room, local }: Asked, wait: boolean) =>
+    local ? api.forFace(() => look(handle, room, wait, true)) : look(handle, room, wait, true);
 
   function collect(place: Spot) {
     if (!place.asked) return;
-    const view = look(place.asked.handle, place.asked.room, false, true);
+    const view = cardView(place.asked, false);
     if (view || !under(place.asked)) place.asked = undefined;
     if (view) place.shown = view;
   }
@@ -564,24 +567,24 @@ export default (memory: number) => (api: Surroundings) => {
 
   const fits = (id: string, room: Vector2) => rows.get(id)?.room === room.join();
 
-  function follow(id: string, wanted: readonly (readonly [path: string, handle: Picture, room: Vector2])[], wait: boolean, room: Vector2, again: () => unknown) {
+  function follow(id: string, wanted: readonly (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[], wait: boolean, room: Vector2, again: () => unknown) {
     const old = rows.get(id), next: Row = new Map();
     next.room = room.join();
     wishes.delete(id);
-    for (const [path, handle, room] of wanted) {
-      const place = Object.assign(old?.get(path) ?? {}, { handle, room: room.join() }) as Spot;
+    for (const [path, handle, room, local] of wanted) {
+      const place = Object.assign(old?.get(path) ?? {}, { handle, room: room.join(), local }) as Spot;
       next.set(path, place);
       collect(place);
       if (place.shown && current(place) && !stale(place.shown) || place.asked && !wait) continue;
-      const view = look(handle, room, wait, true);
+      const ask = { handle, room, local }, view = cardView(ask, wait);
       if (view) place.shown = view;
-      else if (under({ handle, room })) place.asked = { handle, room };
+      else if (under(ask)) place.asked = ask;
       else wishes.set(id, again);
     }
-    for (const [path, { shown }] of old ?? []) if (shown?.data && !next.has(path)) {
+    for (const [path, { shown, local }] of old ?? []) if (shown?.data && !next.has(path)) {
       const handle = Object.freeze({}) as Picture;
       about.set(handle, about.get(shown.handle));
-      next.set(path, { handle, room: shown.room, shown: { ...shown, handle } });
+      next.set(path, { handle, room: shown.room, local, shown: { ...shown, handle } });
     }
     rows.set(id, next);
   }
@@ -611,13 +614,15 @@ export default (memory: number) => (api: Surroundings) => {
   function shownIn(id: string) {
     const parts = new Map<Picture, View | ReturnType<typeof blank>>(), blames: View[] = [], places = [...rows.get(id)?.values() ?? []];
     places.forEach(collect);
-    for (const { handle, shown } of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places]) {
+    let fault: string | undefined;
+    for (const { handle, shown, local } of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places]) {
       if (parts.has(handle)) continue;
-      const other = !!shown && (shown.by ?? id) !== id;
+      if (local) fault ??= shown?.error;
+      const other = !local && !!shown && (shown.by ?? id) !== id;
       if (other) blames.push(shown);
       parts.set(handle, shown && !(other && shown.passing) ? shown : blank(handle));
     }
-    return { parts, blames, list: [...parts.values()], late: late(id) };
+    return { parts, blames, fault, list: [...parts.values()], late: late(id) };
   }
 
   const late = (id: string) => !!rows.get(id)?.values().some(place => !current(place) || !!place.shown && stale(place.shown));

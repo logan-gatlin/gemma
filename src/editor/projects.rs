@@ -49,6 +49,8 @@ pub(super) struct Project {
 pub(super) struct Bar {
     pub open: Vec<PathBuf>,
     pub front: Option<PathBuf>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub waiting: Vec<PathBuf>,
 }
 
 static OWN: Mutex<Option<fs::File>> = Mutex::new(None);
@@ -88,6 +90,11 @@ impl Bar {
                     bar.open.push(path.clone());
                 }
             }
+            for path in &known.waiting {
+                if !bar.waiting.contains(path) {
+                    bar.waiting.push(path.clone());
+                }
+            }
             bar.front = bar.front.or_else(|| known.front.clone());
         }
         let (own, _) = tempfile::Builder::new()
@@ -113,6 +120,7 @@ impl Bar {
     pub fn keep(mut self, whole: bool) {
         if !whole {
             self.open.retain(|path| lasts(path));
+            self.waiting.retain(|path| lasts(path));
             self.front.take_if(|path| !lasts(path));
         }
         *due() = Some(self);
@@ -583,6 +591,7 @@ mod tests {
         let bar = |name: &str| Bar {
             open: vec![name.into()],
             front: Some(name.into()),
+            waiting: vec!["offline".into()],
         };
         let (_, one) = Bar::take_over(&tabs).unwrap();
         let (_, two) = Bar::take_over(&tabs).unwrap();

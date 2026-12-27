@@ -362,21 +362,23 @@ impl Desk {
             } else if let Some(beam) = &cast.beam {
                 beam.hear(&order);
             }
-        } else if let Some(device) = order["open"].as_str() {
-            let key = device
-                .split_once('#')
-                .filter(|(kind, _)| matches!(*kind, "Screen" | "Window"));
-            let step = match key {
-                Some((_, key)) => self.share(live, key.into()),
-                None => Step::Away,
+        } else if let Some(open) = order.get("open") {
+            let (device, step) = if let Some(camera) = open.as_str() {
+                (camera.to_owned(), Step::Away)
+            } else if let Ok(key) = share::Source::deserialize(open) {
+                (key.address.clone(), self.share(live, key))
+            } else {
+                return;
             };
-            let view = View {
-                line,
-                device: device.into(),
-                step,
-                told: String::new(),
-            };
-            self.views.insert(live, view);
+            self.views.insert(
+                live,
+                View {
+                    line,
+                    device,
+                    step,
+                    told: String::new(),
+                },
+            );
         } else if order.get("close").is_some() {
             self.views.remove(&live);
         } else if let Some(View {
@@ -393,7 +395,7 @@ impl Desk {
         }
     }
 
-    fn share(&self, live: u64, key: String) -> Step {
+    fn share(&self, live: u64, key: share::Source) -> Step {
         let (end, ended) = oneshot::channel();
         let post = self.post.clone();
         thread::spawn(move || {

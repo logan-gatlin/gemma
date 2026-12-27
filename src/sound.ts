@@ -1,3 +1,4 @@
+import { fileName } from "../libraries/core/internal.ts";
 import type { Sound, Table } from "../libraries/core/index.ts";
 import type { Heard, SoundFile } from "../libraries/core/internal.ts";
 import type { Fail, Played, RanAt, Reels, Spot } from "./types.ts";
@@ -74,7 +75,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function open(path: unknown): Clip | null {
     if (typeof path !== "string" || !path.trim()) fail("openSound", "expected the path of a file");
     if (owner === undefined) fail("openSound", "only execute can open a sound, and not in the background");
-    const file = resolve(path.trim()), known = files.get(file), id = owner;
+    const file = resolve(fileName(path)), known = files.get(file), id = owner;
     need(() => {
       const by = users.get(file) ?? new Map<string, number>();
       users.set(file, by.set(id, wall()));
@@ -147,7 +148,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
       fixed[name] = value;
     }
     if (fixed.file !== undefined) {
-      fixed.file = resolve(fixed.file.trim());
+      fixed.file = resolve(fileName(fixed.file));
       fixed.turn = files.get(fixed.file)?.turn ?? 0;
     }
     const given = rules.one || rules.many ? listOf(from, path + ".from") : [], sources = given.filter(source => source !== null);

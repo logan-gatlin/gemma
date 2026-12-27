@@ -146,12 +146,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     return p;
   }
 
-  function sendLamp(control?: string) {
-    const size = 22, height = fieldSize.height, light = (on: boolean) => face(size, height, p => p.lamp(on, size / 2, height / 2, 7, amber));
-    return ui.fixed(size, height, gp.div().relative().size(size, height).child(light(false))
-      .child(light(true).absolute().inset(0).opacity(0).sent(look => look.opacity(1), control)));
-  }
-
   const face = (width: number, height: number, paint: (p: Tools) => void) => gp.canvas(args => paint(tools(args)), { width, height }).fontFamily("Noto Sans");
   function portCap() {
     return face(28, 28, ({ draw, cast, line }) => {
@@ -188,8 +182,9 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     };
   }
   type Span = readonly [min?: number, max?: number];
-  function turning(p: Tools, value: unknown, [min, max]: Span, x: number, y: number, r: number, scaled = false) {
-    const { draw, line, path } = p, { bounded, point, marks, share, turn, spoke } = round(min, max, x, y), { PI } = Math, cap = r * 0.72;
+  function turning(p: Tools, value: unknown, [min, max]: Span, x: number, y: number, size: number) {
+    const { draw, line, path } = p, { bounded, point, marks, share, turn, spoke } = round(min, max, x, y), { PI } = Math;
+    const scaled = size >= 60, r = size / 2 - (scaled ? bounded ? 12 : 10 : 2), cap = r * 0.72;
     const angle = isNumber(value) ? turn(share(value)) : null, spokes = Array.from({ length: 32 }, (_, i) => i / 16 * PI);
     if (bounded && scaled) for (const [every, reach, color, weight] of [[1, 8, "#737a7c", 1.1], [5, 11, ink, 1.8]] as const)
       path(marks.filter(i => i % 5 === 0 === every > 1).map(i => spoke(turn(i / 20), r + 5, r + reach)).join(""), color, weight);
@@ -217,8 +212,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     line(...point(angle, r * 0.81), ...point(angle, r * 0.99), "#ff973e", 3.2);
   }
   function knobFace(value: number | null, span: Span, size = knobSize) {
-    const x = size / 2, scaled = size >= 60;
-    return face(size, size, p => turning(p, value, span, x, x, scaled ? x - (round(...span).bounded ? 12 : 10) : x - 2, scaled));
+    return face(size, size, p => turning(p, value, span, size / 2, size / 2, size));
   }
   function dialFace(value: number | null, [min, max]: Span, size = knobSize) {
     const x = size / 2, { bounded, point, marks, share, turn, spoke } = round(min, max, x), r = x - 5, path = r - 13;
@@ -390,6 +384,6 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
   type Ledger = ReturnType<Instruments["ledger"]>;
   return { pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace, instruments: Object.freeze({
     jack, ink, legend, ivory, glass, paper, mint, amber, red, low, dim, grid, odd, axisInk, axisGlow, tint, sample: sample as Instruments["sample"], samples: samples as Instruments["samples"], travel, glow, colorHex: hexColor,
-    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, sendLamp, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
+    face, screen, inlay, ledger, mount, numberText, clockText, markText, encoder, addInput, crossKey, ...pushes, fader, faderTravel: track.w, gauge, grip, colorField: colors.field, colorList: colors.list, colorWheel: colors.wheel, colorDial: colors.dial, smallDial: colors.small, opacityFace: colors.opacity, slider: colors.slider, slid: colors.slid, readHex: colors.read, splitColor: colors.split, joinColor: colors.join, moveColor: colors.moved, turnedColor: colors.turned, colorPicker: colors.picker, ...panels, ...reels(), ...pianos(), ...prints,
   } satisfies Instruments) };
 })();

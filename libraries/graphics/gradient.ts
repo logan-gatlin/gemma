@@ -1,6 +1,7 @@
 import { choice, color, gp, input, node, number, optional, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2 } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, readout } from "@gemma/ui";
+import { gripLook } from "./board.ts";
 import { grip, guide } from "./ring.ts";
 import { isPicture } from "./pass.ts";
 import { foreseePass, pass, type Inputs } from "./shading.ts";
@@ -121,9 +122,8 @@ export default node({
           ...!inner && !angular && (!radial || i) && { scale: pull => change(pull).scale },
           ...(inner || stops.slice(1, last).some(at => at === stops[i] || angular && at === 1)) && { stops: pull => change(pull).stops },
         };
-        p.circle(...place, inner ? 7.5 : 9, { fill: "handle", onDrag });
+        p.circle(...place, inner ? 7.5 : 9, gripLook(12, { onDrag, id: used[i] }));
         p.circle(...place, inner ? 4.5 : 5.5, { fill: colors[i].slice(0, 3), stroke: "bright", width: 0.8 });
-        p.circle(...place, 12, { cursor: "grab", onDrag, id: used[i] });
       }
     });
     return plate(panel.ports({ output: "image" }), field("color", { label: "" }), field("shape", { label: "" }),

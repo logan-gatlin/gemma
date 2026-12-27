@@ -1,18 +1,14 @@
-import { array, boolean, input, instruments, node, number, output, ui, type Tools, setting, string, typeOf } from "@gemma/core";
+import { array, boolean, input, node, number, output, setting, string, typeOf } from "@gemma/core";
+import { noteName } from "@gemma/core/internal.ts";
+import { canvas, field, piano, plate } from "@gemma/ui";
 import { played } from "./midi.ts";
-import { learn, parted, plate, width } from "./learn.ts";
+import { binding, listen, parted, width } from "./learn.ts";
 
 interface Voice { pitch: number; velocity: number; pressed: boolean; since: number }
-const { amber, dim } = instruments;
 const wish = { part: "Notes" };
 const still = (): Voice => ({ pitch: 60, velocity: 0, pressed: false, since: 0 });
 const lists = (voices: readonly Voice[]) => ({ pitch: voices.map(voice => voice.pitch), velocity: voices.map(voice => voice.velocity), pressed: voices.map(voice => voice.pressed) });
 const earlier = (a: Voice, b: Voice) => (Number(a.pressed) - Number(b.pressed) || a.since - b.since) <= 0 ? a : b;
-
-const strip = <T>(output: string, values: readonly T[], paint: (p: Tools, value: T, x: number, wide: number, i: number) => void) => ui.ports(instruments.screen(26, p => {
-  const wide = (width - 8) / values.length;
-  values.forEach((value, i) => paint(p, value, 4 + (i + 0.5) * wide, wide, i));
-}, width), { output });
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -48,25 +44,24 @@ export default node({
     });
     return { ...lists(voices), voices, time };
   },
-  display({ config, outputs }) {
+  display({ keyboard }, outputs) {
     const pitch = outputs.pitch ?? [], velocity = outputs.velocity ?? [], pressed = outputs.pressed ?? [];
-    const tone = (i: number) => pressed[i] ? amber : dim;
-    return [
-      plate(parted(config.keyboard), { asked: ["Play a note", "on the keyboard to follow"] }),
-      instruments.piano(width, new Set(pitch.filter((_, i) => pressed[i]))),
-      learn("keyboard", { wish }),
-      ui.number("count"),
-      strip("pitch", pitch, (p, value, x, wide, i) => {
-        if (wide >= 24) p.text(instruments.noteName(value), x, 17.5, tone(i), 11, "middle", wide - 2);
-        else p.draw.rect(x - wide * 0.35, 20 - (value / 127) * 14, wide * 0.7, 2, { fill: tone(i) });
-      }),
-      strip("velocity", velocity, ({ draw }, value, x, wide, i) => {
-        const size = Math.max(1, 18 * value);
-        draw.rect(x - wide * 0.3, 22 - size, wide * 0.6, size, { radius: Math.min(1.5, size / 2), fill: tone(i) });
-      }),
-      strip("pressed", pressed, ({ draw }, value, x, wide) => {
-        draw.circle(x, 13, Math.min(5, wide * 0.35), { fill: value ? amber : "#2b3d41" });
-      }),
-    ];
+    const keys = piano(width, pitch.flatMap((note, i) => note !== null && pressed[i] ? [note] : []));
+    const rows = ["pitch", "velocity", "pressed"] as const, line = 50, height = rows.length * line;
+    const voices = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!pitch.length) return void p.show(null, 0, 0, width, height);
+      const step = (width - 12) / pitch.length;
+      pitch.forEach((value, i) => {
+        const x = 6 + (i + 0.5) * step, fill = pressed[i] ? "hand" : "faint", w = Math.min(step * 0.64, 16);
+        if (step >= 24) p.show(value === null ? null : noteName(value), x - step / 2, 0, step, line, { color: fill, size: 12 });
+        else if (value !== null) p.rect(x - w / 2, line - 9 - value * (line - 18) / 127, w, 2, fill);
+        const size = Math.max(2, (velocity[i] ?? 0) * 28);
+        p.rect(x - w / 2, 2 * line - 9 - size, w, size, { radius: 1, fill });
+        p.circle(x, 2.5 * line, Math.min(5, step * 0.35), fill);
+      });
+    });
+    rows.forEach((output, i) => voices.ports({ output, at: (i + 0.5) / rows.length }));
+    return plate(binding(keyboard), keys, listen("keyboard", wish), field("count"), voices);
   },
 });

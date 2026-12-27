@@ -1,7 +1,7 @@
 import { gp, transforms, typeOf, type Pull, type Sets, type Transform, type Vector2 } from "@gemma/core";
 import { each, memo, vectors } from "@gemma/core/internal.ts";
 import { moved, type Pen } from "@gemma/ui";
-import { handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
+import { gripLook, handle, kept, pitch, plot, scaleFor, scaleHeight, view } from "@gemma/graphics/board.ts";
 
 interface Given { readonly square: number; readonly position: Vector2 | null; readonly rotation: number | null; readonly scale: number | Vector2 | null; readonly pivot: Vector2 | null }
 interface Result { readonly transform?: Transform<2> | null; readonly position?: Vector2 | null }
@@ -42,7 +42,6 @@ function turn(p: Pen, center: Vector2, rotation: number, axis: Vector2, side: nu
     return moved(rotation, near - rotation, 1, { stops: 45 });
   } };
   handle(p, at, { r: 7, dot: side > 0 ? "x" : "bright", onDrag });
-  p.circle(...at, 11, { onDrag, cursor: "grab" });
   return at;
 }
 
@@ -72,8 +71,7 @@ function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, valu
     const onDrag: Sets = { scale: ({ dx, dy }) => {
       if (dx || dy) return scale.with(i, moved(scale[i], dot([dx, dy], directions[i]), 1 / factor));
     } };
-    handle(p, grip, { dot: color, onDrag, r: 5.5 });
-    p.circle(...grip, 10, { onDrag, cursor: "grab" });
+    handle(p, grip, { dot: color, onDrag, r: 5.5, hitRadius: 10 });
   }
   const main = abs(scale[0]) >= abs(scale[1]) ? scale[0] : scale[1], far = hypot(...arm), way = vectors.unit(arm);
   if (!way || !showCorner) return;
@@ -82,8 +80,7 @@ function sample(p: Pen, center: Vector2, hub: Vector2, frame: Transform<2>, valu
     const next = moved(main, dot([dx, dy], way), main / far);
     return typeof value === "number" ? next : each(scale, n => Number((n * next / main).toPrecision(12)));
   } };
-  p.rect(corner[0] - 6, corner[1] - 6, 12, 12, { fill: "handle", color: "#e4e8e4", radius: 2, onDrag });
-  p.circle(...corner, 11, { onDrag, cursor: "crosshair" });
+  p.rect(corner[0] - 6, corner[1] - 6, 12, 12, gripLook(11, { color: "#e4e8e4", radius: 2, onDrag, cursor: "crosshair" }));
 }
 
 export function sheet({ square: chosen, position, rotation, scale, pivot }: Given, { transform, position: result }: Result) {
@@ -104,15 +101,13 @@ export function sheet({ square: chosen, position, rotation, scale, pivot }: Give
     p.path([[x, 12], hub, [12, y]], { stroke: "steel", width: 3 });
     for (const i of [0, 1]) {
       const [a, b] = i ? [12, y] : [x, 12], onDrag = slide("position", i), cursor = i ? "ns-resize" : "ew-resize";
-      p.rect(a - (i ? 7 : 11), b - (i ? 11 : 7), i ? 14 : 22, i ? 22 : 14, { fill: "handle", radius: 3, onDrag, cursor });
+      p.rect(a - (i ? 7 : 11), b - (i ? 11 : 7), i ? 14 : 22, i ? 22 : 14, gripLook(12, { radius: 3, onDrag, cursor }));
       p.path(i ? `M${a - 4} ${b}h8` : `M${a} ${b - 4}v8`, { stroke: "bright", width: 2 });
-      p.circle(a, b, 12, { onDrag, cursor });
     }
     dial(p, hub);
     sample(p, origin, hub, transform, scale, rotation, pivot, zoom);
     const onDrag = pin(transform, result, slide("pivot"), unit);
     p.circle(x, y, 9, { fill: "brass", lift: 1 });
-    handle(p, hub, { cross: true, onDrag });
-    p.circle(x, y, 11, { onDrag, cursor: "crosshair" });
+    handle(p, hub, { cross: true, onDrag, cursor: "crosshair" });
   }).ports({ output: "transform", at: height / 2 / (height + scaleHeight) });
 }

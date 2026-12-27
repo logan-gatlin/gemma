@@ -97,7 +97,7 @@ const { painted, inWords } = (() => {
       return id === undefined ? element : element.id(id);
     }
 
-    interface Form { readonly box: Vector4; readonly radius?: number; readonly round?: boolean }
+    interface Form { readonly box: Vector4; readonly value?: unknown; readonly radius?: number; readonly round?: boolean }
     function tonesOf(color: string): Tone {
       const face = sideOf(color) === "glass" ? "#ffffff" : host.ink;
       return [gp.blend(color, "#ffffff", 0.3), color, gp.blend(color, "#ffffff", 0.6), gp.blend(color, "#000000", 0.45), face];
@@ -107,7 +107,7 @@ const { painted, inWords } = (() => {
       const word = typeof fill === "string" && Object.hasOwn(sides, fill) ? fill : undefined, tint = word ? color : fill;
       return (word === "key" || word === "down" || word === "handle" || !word) && tint ? sideOf(ink(tint, x, y)) ?? pairs(word, word => sides[word]) : pairs(word, word => sides[word]);
     };
-    function lay({ box, radius, round }: Form, look: PenLook) {
+    function lay({ box, radius, round, value }: Form, look: PenLook) {
       const [x, y, width, height] = box, { fill, stroke, width: weight = 1, lift, glow, color } = look, draws = { draw, inset: (by: number, fill: Paint, more?: object) =>
         draw.rect(x + by, y + by, width - 2 * by, height - 2 * by, { radius: max(0, corner - by), fill, ...more }) };
       const [mx, my] = [x + width / 2, y + height / 2], word = typeof fill === "string" && Object.hasOwn(sides, fill) ? fill : undefined;
@@ -128,7 +128,7 @@ const { painted, inWords } = (() => {
         else inset(0, edge), inset(0.8, linear(light, dark)), inset(2, linear(gp.blend(light, mid, 0.4), mid));
       } else if (word === "screw") p.screw(mx, my, min(width, height) / 2);
       else if (word === "handle") {
-        const tint = color && ink(color as string, mx, my), held = locked(look);
+        const tint = color && ink(color as string, mx, my), held = look.driven || locked(look);
         if (round) p.bead(mx, my, corner, held, tint);
         else p.handle(...box, corner, held, tint);
       } else if (word === "key" || word === "down") {
@@ -136,7 +136,7 @@ const { painted, inWords } = (() => {
         draw.rect(x, y, width, height, { radius: corner, fill: bed });
         const sunk = instruments.travel(`key:${x},${y}`, word === "down" ? sink : 0, word === "down" ? 85 : 215);
         cap(draw, [x, y + sunk, width, height - sunk], corner, tone, word === "down");
-      } else if (word === "knob") turning(p, null, [0, 1], mx, my, min(width, height) / 2 - 2);
+      } else if (word === "knob") turning(p, value, [look.min ?? look.span?.[0], look.max ?? look.span?.[1]], mx, my, min(width, height));
       else if (word === "wheel") {
         const side = min(width, height);
         put(placed(gp.div().child(rainbow(side, look.onDrag)), [mx - side / 2, my - side / 2, side, side]) as Element);
@@ -175,10 +175,15 @@ const { painted, inWords } = (() => {
         contents();
       });
       if (!handed(look)) return;
-      const hit = round ? new Element().absolute() : placed(gp.div(), box).rounded(look.fill === "handle" ? form.radius ?? corners.control : corner) as Element;
-      if (round) hit.rounded(width / 2);
-      if (look.fill === "handle") hit.hover(look => look.bg(gp.fade(amber, 0.25)));
-      hits.push(answering(hit, look, round ? { ...area, d: gp.oval([x + width / 2, y + height / 2], width / 2), filled: true } : { ...area, at: [x, y] }));
+      const radius = look.hitRadius ?? (round ? width / 2 : undefined), rim = round ? width / 2 : form.radius ?? corners.control;
+      const hit = radius === undefined ? placed(gp.div(), box).rounded(look.fill === "handle" ? rim : corner) as Element : new Element().absolute().rounded(radius);
+      if (look.fill === "handle") {
+        const glow = gp.fade(amber, 0.25);
+        if (look.hitRadius) hit.opacity(0).hover(look => look.opacity(1)).child(gp.div().absolute()
+          .left(look.hitRadius - width / 2).top(look.hitRadius - height / 2).size(width, height).rounded(rim).bg(glow));
+        else hit.hover(look => look.bg(glow));
+      }
+      hits.push(answering(hit, look, radius === undefined ? { ...area, at: [x, y] } : { ...area, d: gp.oval([x + width / 2, y + height / 2], radius), filled: true }));
     }
 
     function way(way: string | readonly Vector2[], look: PenLook) {
@@ -201,7 +206,9 @@ const { painted, inWords } = (() => {
           else p.wire(d, width, stroke);
         } else if (line) draw.path(d, { stroke: line, strokeWidth: width, round: true });
       });
-      if (handed(look)) hits.push(answering(new Element().absolute(), look, { ...area, d, filled: !!fill, reach: stroke ? max(5, width / 2) : 0 }));
+      if (handed(look)) hits.push(answering(new Element().absolute(), look, look.hitCenter && look.hitRadius
+        ? { ...area, d: gp.oval(look.hitCenter, look.hitRadius), filled: true }
+        : { ...area, d, filled: !!fill, reach: stroke ? max(5, width / 2) : 0 }));
     }
 
     const spread = (align: PenLook["align"] = "center") => ({ start: 0, center: 0.5, end: 1 })[align];
@@ -278,9 +285,8 @@ const { painted, inWords } = (() => {
       const print = () => {
         frame = body(value, box, { ...look, align, size: large, unit, step }, kind);
       };
-      if (own.fill || own.stroke || own.lift || own.glow || handed(own)) shape({ box, radius: own.radius }, { ...own, color: own.fill === "key" || own.fill === "down" || own.fill === "handle" ? color : undefined }, own.fill === "knob" ? undefined : print);
+      if (own.fill || own.stroke || own.lift || own.glow || handed(own)) shape({ box, radius: own.radius, value }, { ...own, color: own.fill === "key" || own.fill === "down" || own.fill === "handle" ? color : undefined }, own.fill === "knob" ? undefined : print);
       else seen(own.opacity, print);
-      if (own.fill === "knob" && isNumber(value)) turning(p, value, [look.min ?? look.span?.[0], look.max ?? look.span?.[1]], x + width / 2, y + height / 2, min(width, height) / 2 - 2);
       return frame ?? place(view);
 
       function body(value: unknown, box: Vector4, look: PenLook, kind?: Kind): Laid {
@@ -303,15 +309,24 @@ const { painted, inWords } = (() => {
         }
         if (typeof value === "string") return write(value, box, look), whole;
         if (isColored(value, kind)) return p.swatch(value, x, y, width, height), whole;
-        const medium = screenOf(value);
-        if (medium === "texture") {
-          const picture = value as Picture, fault = media().mediaError(picture), frame = fitted(picture);
+        const medium = screenOf(value), model = medium === "mesh" && media().model(value as Mesh);
+        if (medium === "texture" || model) {
+          const picture = model || value as Picture, fault = media().mediaError(picture), frame = fitted(picture);
           if (fault) put(placed(instruments.face(width, height, p => instruments.complain(p, fault)), box) as Element);
-          else p.picture(picture, x, y, width, height, { backed: true });
+          else p.picture(picture, x, y, width, height, { backed: !model });
           return place(frame);
         }
         if (medium === "sound") return p.wave(instruments.ripple(value as Sound), x, my, width, height, color ?? mint), whole;
-        if (medium === "mesh") return put(placed(gp.div().child(modelled(value as Mesh, width, height)), box) as Element), whole;
+        if (medium === "mesh") {
+          try {
+            put(placed(gp.div().child(modelled(value as Mesh, width, height)), box) as Element);
+          } catch (error) {
+            if (error && typeof error === "object" && "passing" in error) throw error;
+            const text = error instanceof Error ? error.message : String(error);
+            put(placed(instruments.face(width, height, p => instruments.complain(p, text)), box) as Element);
+          }
+          return whole;
+        }
         if (medium === "drawing") {
           const { middle, markup, ...size } = media().sketch(value), frame = fitted(size, middle), share = min(1, 1024 / max(width, height)), [w, h] = [width, height].map(n => max(1, Math.round(n * share)));
           put(placed(gp.svg(`<svg viewBox="0 0 ${width} ${height}">${markup({ width, height, scale: frame.scale, center: middle, id: `d${x},${y}-` })}</svg>`, { width: w, height: h }), box));
