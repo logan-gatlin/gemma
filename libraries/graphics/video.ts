@@ -1,6 +1,7 @@
 import { boolean, input, node, number, output, texture, optional, address } from "@gemma/core";
 import { asClock, clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
+import { warmUp } from "./develop.ts";
 
 const width = 266, height = 184, rim = 10, rail = height - 28;
 
@@ -22,9 +23,11 @@ export default node({
   },
   execute(given) {
     const { file: path, loop } = given;
-    if (!path?.trim()) return null;
-    const film = openFilm(path);
-    if (!film) return null;
+    const film = path?.trim() ? openFilm(path) : null;
+    if (!film) {
+      warmUp();
+      return null;
+    }
     const { seconds } = film, at = wrapped(momentOf(given), seconds, loop);
     return { image: at === null ? null : film.show(at), duration: seconds };
   },

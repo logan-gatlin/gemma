@@ -25,8 +25,9 @@ pub fn still(path: &Path, [width, height]: [i32; 2], _: f64) -> Result<(), Strin
         std::thread::sleep(PATIENCE);
         exit(1)
     });
-    let mut reader = Reader::open(path)?;
-    let (_, _, picture) = reader.next().ok_or("This film has no pictures.")?;
+    let (mut reader, first) = Reader::open(path)?;
+    let picture = first.or_else(|| Some(reader.next()?.2));
+    let picture = picture.ok_or("This film has no pictures.")?;
     let facts = &reader.facts;
     let turn = facts.turn;
     let room = match turn % 2 {
@@ -45,13 +46,12 @@ pub fn still(path: &Path, [width, height]: [i32; 2], _: f64) -> Result<(), Strin
 }
 
 pub fn roll(path: &Path, room: [i32; 2], from: f64) -> Result<(), String> {
-    let mut reader = Reader::open(path)?;
+    let (mut reader, _) = Reader::open(path)?;
+    reader.call_card();
     let seconds = reader.facts.seconds;
     let pace = 1. / reader.facts.rate;
     let mut from = if seconds > 0. { from % seconds } else { 0. };
-    if from > 0. {
-        reader.seek(from)?;
-    }
+    reader.seek(from)?;
     say(&pace.to_le_bytes())?;
     let mut bytes = vec![];
     loop {
@@ -60,7 +60,10 @@ pub fn roll(path: &Path, room: [i32; 2], from: f64) -> Result<(), String> {
                 continue;
             }
             from = 0.;
-            reader.shrink(&picture, room, &mut bytes)?;
+            match reader.shrink(&picture, room, &mut bytes) {
+                Err(_) if reader.leave_card() => break,
+                shrunk => shrunk?,
+            }
             say(&bytes)?;
         }
         reader.seek(0.)?;

@@ -1,15 +1,15 @@
 import { fileName } from "../libraries/core/internal.ts";
 import type { Picture } from "../libraries/core/index.ts";
 import type { Film } from "../libraries/core/internal.ts";
-import type { Exposed } from "../libraries/graphics/develop.ts";
+import type { Exposed, Plane } from "../libraries/graphics/develop.ts";
 import type { Line, Reader } from "./helper.ts";
 import type { Fail, RanAt, Reels } from "./types.ts";
 
-type Span = readonly [from: number, to: number];
-interface Reel extends Exposed { readonly seconds: number }
+type Span = readonly [from: number, to: number, parts: readonly Plane[]];
+interface Reel extends Omit<Exposed, "parts"> { readonly seconds: number }
 interface Wish { readonly at: number; readonly back: boolean }
 interface Seen { facts: Reel | null; held: Map<number, Span>; slots?: number; wish?: Wish; shown?: { readonly span: Span; readonly turn: number; readonly picture: Picture }; face?: Reel | null; asks?: boolean }
-interface News extends Line { readonly facts?: Reel; readonly slots?: number; readonly changed?: boolean; readonly slot: number; readonly from: number; readonly to: number }
+interface News extends Line { readonly facts?: Reel; readonly slots?: number; readonly changed?: boolean; readonly slot: number; readonly from: number; readonly to: number; readonly parts: readonly Plane[] }
 type Read = Reader<string> & Seen;
 
 export default (api: Reels & { readonly program: string; first(): boolean }) => {
@@ -25,11 +25,11 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
   });
 
   const covers = ([from, to]: Span, at: number) => from <= at && at < to;
-  const gap = ([from, to]: Span, at: number) => Math.max(0, from - at, at - to);
+  const gap = (span: Span, at: number) => covers(span, at) ? -1 : Math.max(span[0] - at, at - span[1]);
 
   function news() {
     const touched = new Set<string>();
-    for (const [reader, { facts, slots, error, changed, slot, from, to }] of hear()) {
+    for (const [reader, { facts, slots, error, changed, slot, from, to, parts }] of hear()) {
       if (changed) {
         close(reader);
         Object.assign(reader, { crashes: 0, asks: true });
@@ -40,11 +40,12 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
         if (patient) reader.shown = undefined;
         if (!reader.shown) reader.face = reader.facts;
       } else {
-        reader.held.set(slot, [from, to]);
-        if (reader.shown?.turn !== reader.turn) Object.assign(reader, { shown: undefined, face: reader.facts });
+        const span: Span = [from, to, parts];
+        reader.held.set(slot, span);
+        if (reader.shown?.turn !== reader.turn && (from < to || !reader.shown)) Object.assign(reader, { shown: undefined, face: reader.facts });
         reader.asks ||= reader.held.size === reader.slots;
         const { wish, shown } = reader;
-        if (!wish || shown && gap([from, to], wish.at) >= gap(shown.span, wish.at)) continue;
+        if (!wish || shown && gap(span, wish.at) >= gap(shown.span, wish.at)) continue;
       }
       for (const id of reader.users.keys()) touched.add(id);
     }
@@ -58,8 +59,9 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
 
   function ask(reader: Read, { seconds }: Reel, { at, back }: Wish) {
     const { held, slots = 0 } = reader;
-    const far = ([from, to]: Span) => {
-      if (covers([from, to], at)) return -1;
+    const far = (span: Span) => {
+      if (covers(span, at)) return -1;
+      const [from, to] = span;
       const gap = back ? at - Math.min(to, seconds) : Math.max(from, 0) - at;
       return gap - Math.floor(gap / seconds) * seconds;
     };
@@ -112,7 +114,7 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
     let best = reader.shown?.span, slot: number | undefined;
     for (const [place, span] of reader.held) if (!best || gap(span, at) < gap(best, at)) [slot, best] = [place, span];
     if (best && slot !== undefined && reader.facts)
-      reader.shown = { span: best, turn: reader.turn, picture: graphics("develop.ts").develop(reader.facts, load(reader, slot)) };
+      reader.shown = { span: best, turn: reader.turn, picture: graphics("develop.ts").develop({ ...reader.facts, parts: best[2] }, load(reader, slot)) };
     return reader.shown?.picture ?? null;
   }
 

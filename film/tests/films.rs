@@ -9,7 +9,7 @@ use std::{
 pub const RATE: f64 = 30.;
 pub const FRAMES: u32 = 90;
 pub const LENGTH: f64 = 3.;
-pub const FILMS: [(&str, &str); 12] = [
+pub const FILMS: [(&str, &str); 14] = [
     (
         "plain.mp4",
         "-c:v libx264 -pix_fmt yuv420p -g 30 -bf 3 -c:a aac",
@@ -48,6 +48,14 @@ pub const FILMS: [(&str, &str); 12] = [
     (
         "blue-2020.mkv",
         "-an -t 0.1 -vf format=gbrp,drawbox=c=0x3366cc:t=fill,scale=out_color_matrix=bt2020:out_range=tv,format=yuv422p10le,setparams=colorspace=bt2020nc:color_primaries=bt709:color_trc=bt709:range=tv -c:v libx264 -qp 5",
+    ),
+    (
+        "twice.mkv",
+        "-an -vf setpts=PTS-eq(N\\,85) -fps_mode passthrough -c:v libx264 -g 30 -bf 3",
+    ),
+    (
+        "one.mp4",
+        "-an -frames:v 1 -c:v libx264 -bsf:v filter_units=pass_types=5",
     ),
 ];
 

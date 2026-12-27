@@ -1,4 +1,4 @@
-use crate::reader::{END, Reader};
+use crate::reader::{END, Picture, Reader};
 use gemma_shared::{Watched, calm, system, work};
 use serde::Deserialize;
 use serde_json::{Value, json};
@@ -51,14 +51,15 @@ struct Desk {
     run: Option<(f64, f64)>,
     bytes: Vec<u8>,
     shown: Instant,
+    missing: bool,
 }
 
 impl Desk {
     fn open(path: &Path, ring: File) -> Result<Self, String> {
         film_length::readable(path)?;
-        let reader = Reader::open(path)?;
+        let (reader, first) = Reader::open(path)?;
         let slots = (ROOM / reader.size.max(1)).clamp(FEWEST, MOST);
-        Ok(Self {
+        let mut desk = Self {
             reader,
             ring,
             held: vec![None; slots],
@@ -66,7 +67,30 @@ impl Desk {
             run: None,
             bytes: vec![],
             shown: Instant::now(),
-        })
+            missing: false,
+        };
+        let at = desk.reader.begins;
+        let shown = first.map(|first| desk.show(&first, (at, at))).transpose()?;
+        say(&json!({
+            "facts": desk.reader.facts,
+            "size": desk.reader.size,
+            "slots": slots,
+        }));
+        shown.iter().for_each(say);
+        desk.reader.call_card();
+        Ok(desk)
+    }
+
+    fn show(&mut self, picture: &Picture, span: (f64, f64)) -> Result<Value, String> {
+        let slot = self.held.iter().position(Option::is_none).unwrap();
+        let parts = self.reader.write(picture, &mut self.bytes)?;
+        let place = (slot * self.bytes.len()) as u64;
+        system::write_at(&self.ring, &self.bytes, place)
+            .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
+        self.held[slot] = Some(span);
+        self.shown = Instant::now();
+        self.missing &= self.wish.is_some_and(|(at, _)| self.covering(at).is_none());
+        Ok(json!({ "slot": slot, "from": span.0, "to": span.1, "parts": parts }))
     }
 
     fn take(&mut self, wish: Wish) {
@@ -76,6 +100,11 @@ impl Desk {
             }
         }
         self.wish = Some((wish.at, wish.back));
+        let missing = self.covering(wish.at).is_none();
+        if missing && !self.missing {
+            self.shown = Instant::now();
+        }
+        self.missing = missing;
     }
 
     fn covering(&self, at: f64) -> Option<(f64, f64)> {
@@ -141,14 +170,10 @@ impl Desk {
         if !wanted && !glimpse {
             return Ok(true);
         }
-        let slot = self.held.iter().position(Option::is_none).unwrap();
-        self.reader.write(&picture, &mut self.bytes)?;
-        let place = (slot * self.bytes.len()) as u64;
-        system::write_at(&self.ring, &self.bytes, place)
-            .map_err(|e| format!("No room for the pictures of this film: {e}"))?;
-        self.held[slot] = Some((starts, ends));
-        self.shown = Instant::now();
-        say(&json!({ "slot": slot, "from": starts, "to": ends }));
+        match self.show(&picture, (starts, ends)) {
+            Err(_) if self.reader.leave_card() => {}
+            shown => say(&shown?),
+        }
         Ok(true)
     }
 }
@@ -158,20 +183,9 @@ fn run(ring: File, orders: &Receiver<Order>) {
         return;
     };
     let (mut file, mut checked) = (Watched::new(&path), Instant::now());
-    let mut desk = match Desk::open(&path, ring) {
-        Ok(desk) => {
-            say(&json!({
-                "facts": desk.reader.facts,
-                "size": desk.reader.size,
-                "slots": desk.held.len(),
-            }));
-            Some(desk)
-        }
-        Err(error) => {
-            say(&json!({ "error": error }));
-            None
-        }
-    };
+    let mut desk = Desk::open(&path, ring)
+        .inspect_err(|error| say(&json!({ "error": error })))
+        .ok();
     let mut busy = false;
     loop {
         let mut wait = if busy { Duration::ZERO } else { CHECK };

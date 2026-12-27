@@ -21,6 +21,7 @@ struct Film {
     size: usize,
     slots: usize,
     held: Vec<(usize, f64, f64)>,
+    parts: Vec<Value>,
 }
 
 impl Drop for Film {
@@ -51,6 +52,7 @@ impl Film {
             size: 0,
             slots: 0,
             held: vec![],
+            parts: vec![],
         };
         film.tell(&json!({ "open": path }));
         let news = film.hear();
@@ -60,6 +62,7 @@ impl Film {
         film.facts = news["facts"].clone();
         film.size = news["size"].as_u64().unwrap() as usize;
         film.slots = news["slots"].as_u64().unwrap() as usize;
+        film.parts = vec![Value::Null; film.slots];
         Ok(film)
     }
 
@@ -93,7 +96,7 @@ impl Film {
     }
 
     fn number(&self, slot: usize) -> usize {
-        let part = &self.facts["parts"][0];
+        let part = &self.parts[slot][0];
         let of = |key: &str| part[key].as_u64().unwrap();
         (0..16)
             .filter(|i| {
@@ -130,8 +133,10 @@ impl Film {
     }
 
     fn hold(&mut self, news: &Value) {
+        let slot = news["slot"].as_u64().unwrap() as usize;
+        self.parts[slot] = news["parts"].clone();
         self.held.push((
-            news["slot"].as_u64().unwrap() as usize,
+            slot,
             news["from"].as_f64().unwrap(),
             news["to"].as_f64().unwrap(),
         ));
@@ -143,17 +148,27 @@ fn every_moment_has_its_own_picture() {
     let jumps = [0, 1, 85, 23, 24, 25, 22, 47, 48, 3, 89, 30, 29, 61, 45];
     let forward = 50..75;
     let backward = (10..38).rev();
+    let seam = (84..90).chain(0..90).chain(0..6);
     for (name, _) in &FILMS[..8] {
         let mut film = Film::open(&film(name)).unwrap();
         let steps = jumps
             .into_iter()
             .map(|n| (n, false))
             .chain(forward.clone().map(|n| (n, false)))
-            .chain(backward.clone().map(|n| (n, true)));
+            .chain(backward.clone().map(|n| (n, true)))
+            .chain(seam.clone().map(|n| (n, false)));
         for (n, back) in steps {
             let at = (n as f64 + 0.5) / RATE;
             assert_eq!(film.at(at, back), Ok(n), "{name} at {at}, back: {back}");
         }
+    }
+}
+
+#[test]
+fn two_pictures_at_one_moment_do_not_end_a_film() {
+    let mut film = Film::open(&film("twice.mkv")).unwrap();
+    for n in [83, 88, 0, 87] {
+        assert_eq!(film.at((f64::from(n) + 0.5) / RATE, false), Ok(n as usize));
     }
 }
 
@@ -194,8 +209,14 @@ fn a_damaged_film_gives_what_it_has() {
             torn.at((f64::from(n) + 0.5) / RATE, false).unwrap();
         }
     }
-    let strange = open("strange.mp4", &[7; 5000]).err().unwrap();
-    assert_eq!(strange, "This file is not a film that Gemma can read");
+    let mut empty = fs::read(film("one.mp4")).unwrap();
+    let start = empty.windows(4).position(|word| word == b"mdat").unwrap();
+    let end = empty.windows(4).position(|word| word == b"moov").unwrap();
+    empty[start + 9..end - 4].fill(0);
+    for bytes in [&empty[..], &[7; 5000]] {
+        let strange = open("strange.mp4", bytes).err().unwrap();
+        assert_eq!(strange, "This file is not a film that Gemma can read");
+    }
     let tune = Film::open(Path::new("../tests/sounds/chirp.opus"));
     assert_eq!(tune.err().unwrap(), "This file has no picture");
     let nothing = Film::open(&dir.path().join("nothing.mp4"));

@@ -1,5 +1,6 @@
-import type { Picture, Size, Table, Vector2 } from "@gemma/core";
+import { texture, type Picture, type Size, type Table, type Vector2 } from "@gemma/core";
 import { inverse, product, toXyz, type Corners } from "./matrices.ts";
+import { fromRecord, order } from "./pass.ts";
 import { pass } from "./shading.ts";
 
 export interface Plane { readonly start: number; readonly row: number; readonly step: number; readonly shift: number; readonly depth: number; readonly across: number; readonly down: number }
@@ -127,4 +128,13 @@ function factsOf(film: Exposed) {
 
 export function develop(film: Exposed, picture: Picture) {
   return pass(code, { size: sizeOf(film), stored: picture, ...factsOf(film) }).image;
+}
+
+let warm = false;
+export function warmUp() {
+  if (warm) return;
+  warm = true;
+  const part = { start: 0, row: 1, step: 1, shift: 0, depth: 8, across: 0, down: 0 }, dot = { width: 1, height: 1 };
+  const film = { ...dot, aspect: 1, turn: 0, parts: [part], alpha: false, full: true, matrix: "bt709", primaries: "bt709", curve: "bt709", siting: [0, 0.5] as Vector2 };
+  order(develop(film, fromRecord(texture(), { ...dot, data: new Uint8Array(4) })));
 }
