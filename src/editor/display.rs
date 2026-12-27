@@ -1,6 +1,9 @@
 pub(super) use super::surface::Surface;
 pub(super) use super::widget::{Blank, Card, Language, LongText, Page, Piece, single_line};
-use super::{parts::Part, surface::Primitive};
+use super::{
+    parts::Part,
+    surface::{Primitive, Root},
+};
 use gemma::Values;
 use serde::{Deserialize, Deserializer};
 use std::{
@@ -126,7 +129,7 @@ impl Display {
     }
 
     pub fn changed(&self, next: &Self) -> Vec<bool> {
-        fn children(display: &Display) -> &[Primitive] {
+        fn children(display: &Display) -> &[Root] {
             display
                 .card
                 .as_ref()

@@ -1158,6 +1158,12 @@ fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
             for (key, value) in fields {
                 match (key.as_str(), value) {
                     ("commands", Value::Array(commands)) => commands.iter_mut().for_each(fill),
+                    ("children", Value::Array(children)) => {
+                        for child in children {
+                            fill(child);
+                            complete(child, frame);
+                        }
+                    }
                     (
                         "root" | "face" | "style" | "hover" | "active" | "armed" | "shut" | "image",
                         value,

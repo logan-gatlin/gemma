@@ -89,11 +89,18 @@ pub fn face(frame: &PreviewFrame, id: &str) -> Value {
         match value {
             Value::Object(fields) => {
                 for (key, value) in fields {
-                    if key == "root"
-                        && let Some(number) = value.as_u64()
-                    {
-                        let part = &frame.parts[&(number as u32)];
-                        *value = serde_json::from_str(part.get()).unwrap();
+                    let fill = |value: &mut Value| {
+                        if let Some(number) = value.as_u64() {
+                            let part = &frame.parts[&(number as u32)];
+                            *value = serde_json::from_str(part.get()).unwrap();
+                        }
+                    };
+                    match key.as_str() {
+                        "root" | "face" => fill(value),
+                        "children" if value.is_array() => {
+                            value.as_array_mut().unwrap().iter_mut().for_each(fill)
+                        }
+                        _ => (),
                     }
                     rooted(value, frame);
                 }

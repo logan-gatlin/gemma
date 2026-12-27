@@ -122,12 +122,14 @@ impl Stage {
             old.is_none_or(|old| !Arc::ptr_eq(&old, display))
         });
         let fresh: BTreeMap<_, _> = fresh.collect();
-        self.sent.retain(|part| frame.parts.contains_key(part));
         let parts = frame
             .parts
             .iter()
-            .filter(|(part, _)| self.sent.insert(**part));
-        let parts: BTreeMap<_, _> = parts.collect();
+            .filter_map(|(&id, part)| self.sent.insert(id).then_some((id, Some(part))));
+        let mut parts: BTreeMap<_, _> = parts.collect();
+        for id in self.sent.extract_if(|id| !frame.parts.contains_key(id)) {
+            parts.insert(id, None);
+        }
         let prints = frame.prints.keys();
         let prints = prints.filter(|print| !self.prints.contains_key(print));
         let prints: Vec<_> = prints.copied().collect();

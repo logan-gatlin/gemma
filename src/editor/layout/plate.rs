@@ -76,7 +76,7 @@ impl Primitive {
             || !self.anchors.is_empty()
             || self.port.is_some()
             || self.opens().is_some()
-            || self.children.iter().any(Self::has_positions)
+            || self.children.iter().any(|child| child.has_positions())
     }
 
     pub(in crate::editor) fn branches<'a>(

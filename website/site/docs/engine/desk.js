@@ -97,7 +97,10 @@ export class Desk {
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
     Object.assign(this.notes, notes);
-    Object.assign(this.parts, parts);
+    for (const [id, part] of Object.entries(parts)) {
+      if (part === null) delete this.parts[id];
+      else this.parts[id] = part;
+    }
     Object.assign(this.prints, prints);
     Object.assign(this, { errors, went, outside, moving: animate || transitioning });
     return { displays, layouts, notes };

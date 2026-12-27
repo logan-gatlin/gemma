@@ -65,7 +65,7 @@ pub struct Primitive {
     pub part: Option<String>,
     pub shut: Option<Style>,
     #[serde(default)]
-    pub children: Vec<Primitive>,
+    pub children: Vec<Root>,
 }
 
 #[derive(Deserialize, PartialEq)]
@@ -131,7 +131,7 @@ impl Primitive {
     }
 
     pub fn same_layout(&self, other: &Self) -> bool {
-        let has_positions = |part: &Self| part.children.iter().any(Self::has_positions);
+        let has_positions = |part: &Self| part.children.iter().any(|child| child.has_positions());
         self.part == other.part
             && self.anchors == other.anchors
             && self.port == other.port
@@ -372,6 +372,12 @@ pub struct Edit {
 
 pub type Style = Shared<StyleRefinement>;
 pub type Root = Shared<Primitive>;
+
+impl Root {
+    pub fn same_layout(&self, other: &Self) -> bool {
+        Arc::ptr_eq(&self.0, &other.0) || self.0.same_layout(&other.0)
+    }
+}
 
 impl Part for StyleRefinement {
     const EXPECTED: &'static str = "a map";

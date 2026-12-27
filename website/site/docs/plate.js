@@ -98,7 +98,8 @@ export function plates({ given, picture, field, flag, measure }) {
 
   const inside = (children, box, at, held, about) => children.map((child, i) => box.children?.[i] && part(child, box.children[i], `${at}.${i}`, held, about));
 
-  function part(told, box, at, held, about) {
+  function part(node, box, at, held, about) {
+    const told = given(node);
     const { canvas, text, image, words, press, drag, rightPress, edit, shows, children = [] } = told, locked = held.locked(told);
     const control = locked ? { locked, block: told.block, rightPress } : told;
     const hands = control.block || [control.press, control.drag, rightPress].some(act => act?.type === "hand" && act.area);

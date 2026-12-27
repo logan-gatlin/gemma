@@ -102,8 +102,8 @@ export default (api: Shared) => {
   }
 
   const closures = new WeakSet<object>(), settled = new WeakSet<object>();
-  function snapshot<T>(value: T, path: string, lasts?: Keep, above?: Above | null): T;
-  function snapshot(value: unknown, path: string, lasts: Keep = false, above: Above | null = null): unknown {
+  function snapshot<T>(value: T, path: string, lasts?: Keep, previous?: unknown, above?: Above | null): T;
+  function snapshot(value: unknown, path: string, lasts: Keep = false, previous?: unknown, above: Above | null = null): unknown {
     if (isScalar(value)) return value === 0 ? 0 : value;
     if (value === undefined) fail(path, "has no value");
     if (typeof value === "number") fail(path, "expected a finite number, got " + value);
@@ -119,13 +119,39 @@ export default (api: Shared) => {
     for (let up = above; up; up = up.above) if (up.value === value) fail(path, "recursive reference");
     const here: Above = { value, above };
     let copy: object;
-    if (Array.isArray(value)) copy = Array.from(value, (item, i) => isScalar(item) ? item === 0 ? 0 : item : snapshot(item, path + "[" + i + "]", lasts, here));
-    else {
+    if (Array.isArray(value)) {
+      const old = Array.isArray(previous) ? previous : undefined;
+      let next: unknown[] | undefined, i = 0;
+      for (const item of value) {
+        const was = old?.[i];
+        const part = isScalar(item) ? item === 0 ? 0 : item : snapshot(item, path + "[" + i + "]", lasts, was, here);
+        if (next) next.push(part);
+        else if (part !== was) {
+          next = old ? old.slice(0, i) : [];
+          next.push(part);
+        }
+        i++;
+      }
+      copy = next ?? (old ? old.length === i ? old : old.slice(0, i) : []);
+    } else {
       const kind = Object.getPrototypeOf(value)?.constructor;
       if (kind && kind !== Object) fail(path, "expected plain data, got " + (kind.name || "a class"));
       plain(value, path);
       if (lasts && lists.sourceOf(value)) return mediaMatches(texture(), value, path, false);
-      copy = Object.fromEntries(Object.entries(value).map(([key, item]) => [key, snapshot(item, path + "." + key, lasts, here)]));
+      const old = previous && Object.getPrototypeOf(previous) === Object.prototype ? previous as Results : undefined;
+      const keys = Object.keys(value), before = old && Object.keys(old);
+      let next: Record<string, unknown> | undefined = before?.length === keys.length ? undefined : {};
+      for (let i = 0; i < keys.length; i++) {
+        const key = keys[i], item = value[key], was = old?.[key];
+        const part = isScalar(item) ? item === 0 ? 0 : item : snapshot(item, path + "." + key, lasts, was, here);
+        if (!next) {
+          if (key === before?.[i] && part === was && key !== "edit") continue;
+          next = {};
+          for (let j = 0; j < i; j++) put(next, keys[j], old![keys[j]]);
+        }
+        put(next, key, part);
+      }
+      copy = next ?? old!;
     }
     if (here.functions) {
       closures.add(copy);

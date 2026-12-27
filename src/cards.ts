@@ -465,27 +465,31 @@ export default (api: Surroundings) => {
 
   const sharedRoots = new WeakMap<Body, { readonly copy: Body; readonly number: number; readonly pass: number }>(), LOOKS = ["style", "hover", "active", "armed", "shut", "image"];
   function shareRoot(root: Body, sheet: Sheet) {
-    const was = sheet.before[sheet.roots.push(root) - 1];
-    let known = sharedRoots.get(root);
-    if (!known || root !== was && known.pass !== sheet.pass && !shown.counts.has(known.number)) {
-      const used: number[] = [], part = (now: unknown, before?: unknown, number?: unknown) => {
+    const share = (item: Body, was?: Body): number => {
+      const known = sharedRoots.get(item);
+      if (known && (item === was || known.pass === sheet.pass || shown.counts.has(known.number))) return known.number;
+      const used: number[] = [], told = was && sharedRoots.get(was)?.copy;
+      const part = (now: unknown, before?: unknown, number?: unknown) => {
         const found = before != null && alike(now, before) ? number as number : sheet.number(now);
         used.push(found);
         return found;
       };
-      const element = (item: Body, was?: Body, told?: Body): Body => {
-        const copy: Record<string, unknown> = { ...item }, { image, canvas, children } = item;
-        if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
-        for (const key of LOOKS) if (copy[key] != null) copy[key] = part(copy[key], was?.[key], told?.[key]);
-        if (canvas) copy.canvas = { ...canvas, commands: canvas.commands.map((command, i) => part(command, was?.canvas?.commands[i], told?.canvas?.commands[i])) };
-        if (children) copy.children = children.map((child, i) => element(child, was?.children?.[i], told?.children?.[i]));
-        return copy;
-      };
-      const copy = element(root, was, was && sharedRoots.get(was)?.copy);
-      sharedRoots.set(root, known = { copy, number: sheet.number(copy, used), pass: sheet.pass });
-    }
-    sheet.used.push(known.number);
-    return known.number;
+      const copy: Record<string, unknown> = { ...item }, { image, canvas, children } = item;
+      if (image?.pixels instanceof Print) copy.image = { ...image, pixels: part(image.pixels) };
+      for (const key of LOOKS) if (copy[key] != null) copy[key] = part(copy[key], was?.[key], told?.[key]);
+      if (canvas) copy.canvas = { ...canvas, commands: canvas.commands.map((command, i) => part(command, was?.canvas?.commands[i], told?.canvas?.commands[i])) };
+      if (children) copy.children = children.map((child, i) => {
+        const number = share(child, was?.children?.[i]);
+        used.push(number);
+        return number;
+      });
+      const number = sheet.number(copy, used);
+      sharedRoots.set(item, { copy, number, pass: sheet.pass });
+      return number;
+    };
+    const number = share(root, sheet.before[sheet.roots.push(root) - 1]);
+    sheet.used.push(number);
+    return number;
   }
 
   function shareParts(card: Card, sheet: Sheet) {
@@ -1023,7 +1027,7 @@ export default (api: Surroundings) => {
         const given = Object.create(null);
         for (const name of known) Object.defineProperty(given, name, { enumerable: true, get: () => taken(name, arrived) });
         const made = toolkit.whole(display(Object.freeze(given), last)) ?? fail("display", "expected a box");
-        const pieces = editorUi ? toolkit.pieces(made, asked?.layers) : undefined, card = snapshot(made, "display");
+        const pieces = editorUi ? toolkit.pieces(made, asked?.layers) : undefined, card = snapshot(made, "display", false, step.layout?.card);
         const sets = (): Readonly<Record<Side, Set<string>>> => ({ input: new Set(), output: new Set() }), anchors = sets(), seats = sets();
         const sides: Readonly<Record<Side, object>> = { input: { ...shapes, ...step.groups }, output: outputs };
         function anchor(side: Side, key: string, taken = anchors) {

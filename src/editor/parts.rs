@@ -81,6 +81,9 @@ struct Parts {
     json: Numbered,
     prints: Prints,
     decoded: HashMap<u32, (Arc<RawValue>, Arc<dyn Any + Send + Sync>)>,
+    explaining: bool,
+    #[cfg(test)]
+    attempts: usize,
 }
 
 thread_local! {
@@ -93,20 +96,26 @@ pub fn print(number: u32) -> Option<Arc<Vec<u8>>> {
 
 fn find<T: Part>(number: u64) -> Option<Result<Arc<T>, serde_json::Error>> {
     let number = u32::try_from(number).ok()?;
-    let (json, known) = PARTS.with_borrow(|parts| {
+    let (json, known, explaining) = PARTS.with_borrow(|parts| {
         let json = parts.json.get(&number)?;
         let known = parts.decoded.get(&number);
         let known = known.filter(|(old, _)| Arc::ptr_eq(old, json));
         Some((
             json.clone(),
             known.and_then(|(_, part)| part.clone().downcast().ok()),
+            parts.explaining,
         ))
     })?;
     Some(known.map_or_else(
         || {
-            let part = T::decode(&mut serde_json::Deserializer::from_str(json.get()))
-                .or_else(|_| T::decode(serde_json::from_str::<Value>(json.get())?))
-                .map(Arc::new)?;
+            #[cfg(test)]
+            PARTS.with_borrow_mut(|parts| parts.attempts += 1);
+            let part = if explaining {
+                T::decode(serde_json::from_str::<Value>(json.get())?)
+            } else {
+                T::decode(&mut serde_json::Deserializer::from_str(json.get()))
+            }
+            .map(Arc::new)?;
             PARTS.with_borrow_mut(|parts| {
                 parts.decoded.insert(number, (json, part.clone()));
             });
@@ -141,7 +150,13 @@ impl Displays {
                     return (id, display.clone());
                 }
                 let mut display = serde_json::from_str(json.get())
-                    .or_else(|_| serde_json::from_value(serde_json::from_str(json.get())?))
+                    .or_else(|_| {
+                        PARTS.with_borrow_mut(|parts| parts.explaining = true);
+                        let result =
+                            serde_json::from_str(json.get()).and_then(serde_json::from_value);
+                        PARTS.with_borrow_mut(|parts| parts.explaining = false);
+                        result
+                    })
                     .unwrap_or_else(|e| Display::failed(&e));
                 display.source = Some(json.clone());
                 let display = Arc::new(display);
@@ -222,6 +237,30 @@ mod tests {
             Arc::default(),
         );
         assert!(drawing(&three["a"]).commands[0] != before.commands[0]);
+    }
+
+    #[test]
+    fn a_bad_style_costs_at_most_two_reads_per_box() {
+        for depth in [1, 8, 15] {
+            let mut parts = HashMap::from([
+                (0, raw(json!({"opacity":-1}))),
+                (1, raw(json!({"style":0}))),
+            ]);
+            for id in 2..=depth + 1 {
+                parts.insert(id, raw(json!({"children":[id - 1]})));
+            }
+            let mut reader = Displays::default();
+            let frame = reader.decode(
+                [("n".into(), display(json!(depth + 1)))].into(),
+                Arc::new(parts),
+                Arc::default(),
+            );
+            assert_eq!(
+                frame["n"].error.as_deref(),
+                Some("invalid GPUI layout, opacity, or text size")
+            );
+            assert!(reader.parts.attempts <= 2 * (depth as usize + 2));
+        }
     }
 
     #[test]

@@ -14,12 +14,14 @@ pub type Parts = Arc<HashMap<u32, Arc<RawValue>>>;
 pub type Root = Shared<Primitive>;
 
 thread_local! {
-    static PARTS: RefCell<Parts> = RefCell::default();
+    static PARTS: RefCell<Option<Parts>> = const { RefCell::new(None) };
 }
 
 pub fn read<T: DeserializeOwned>(face: &str, parts: &Parts) -> Result<T, String> {
-    PARTS.set(parts.clone());
-    serde_json::from_str(face).map_err(|error| error.to_string())
+    PARTS.set(Some(parts.clone()));
+    let result = serde_json::from_str(face).map_err(|error| error.to_string());
+    PARTS.take();
+    result
 }
 
 #[derive(Default, PartialEq)]
@@ -45,7 +47,8 @@ impl<'de, T: Default + DeserializeOwned> Deserialize<'de> for Shared<T> {
         let part = match told.as_u64() {
             None => serde_json::from_value(told),
             Some(number) => {
-                let part = PARTS.with_borrow(|parts| parts.get(&(number as u32)).cloned());
+                let part =
+                    PARTS.with_borrow(|parts| parts.as_ref()?.get(&(number as u32)).cloned());
                 part.map_or_else(|| Ok(T::default()), |part| serde_json::from_str(part.get()))
             }
         };
@@ -83,7 +86,7 @@ pub struct Primitive {
     #[serde(default)]
     pub style: Shared<Style>,
     #[serde(default)]
-    pub children: Vec<Self>,
+    pub children: Vec<Root>,
 }
 
 impl Primitive {
