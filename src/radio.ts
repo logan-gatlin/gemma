@@ -597,14 +597,11 @@ export default (api: Surroundings) => {
     senders, announce,
     sample: (name: string) => top(live.get(prefix + name))?.value,
     publish() {
+      if (api.using) return;
       const next = new Map<string, Voice>(), news: [string, unknown][] = [];
       for (const [name, voices] of live) if (name.startsWith("page:")) {
         const voice = top(voices);
         if (!voice) continue;
-        if (api.using) {
-          api.using(voice.spot[0]);
-          continue;
-        }
         next.set(name, voice);
         if (voice !== sent.get(name)) news.push([name.slice(5), voice.value]);
       }

@@ -3,13 +3,26 @@ name = "gemma-sound"
 edition = "2024"
 license = "MIT"
 
+[features]
+default = ["all"]
+all = ["wav", "mp3", "flac", "mp4", "vorbis", "opus", "symphonia/aiff", "symphonia/caf", "symphonia/mkv"]
+wav = ["symphonia/pcm", "symphonia/adpcm", "symphonia/wav"]
+mp3 = ["symphonia/mp3"]
+flac = ["symphonia/flac"]
+mp4 = ["symphonia/aac", "symphonia/alac", "symphonia/isomp4"]
+vorbis = ["symphonia/ogg", "symphonia/vorbis"]
+opus = ["symphonia/ogg", "dep:ropus"]
+
 [dependencies]
-cpal = { version = "0.18", features = ["pulseaudio"] }
 film-length = { path = "../film/length" }
+ropus = { version = "0.14", optional = true }
+symphonia = { version = "0.6", default-features = false, features = ["opt-simd"] }
+
+[target.'cfg(not(target_family = "wasm"))'.dependencies]
+cpal = { version = "0.18", features = ["pulseaudio"] }
 gemma-shared = { path = "../shared" }
-ropus = "0.14"
 rtrb = "0.4"
-symphonia = { version = "0.6", default-features = false, features = ["aac", "adpcm", "aiff", "alac", "caf", "flac", "isomp4", "mkv", "mp3", "ogg", "opt-simd", "pcm", "vorbis", "wav"] }
+serde_json = "1"
 
 [target.'cfg(unix)'.dependencies]
 libc = "0.2"

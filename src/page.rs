@@ -93,6 +93,7 @@ pub struct Still {
 
 #[derive(Serialize)]
 struct Order<'a> {
+    program: PathBuf,
     sources: PathBuf,
     libraries: &'a Path,
     linked: Option<PathBuf>,
@@ -496,6 +497,10 @@ fn pack(order: &Order<'_>, kit: &Kit, folder: &Path) -> Result<Made, Failure> {
         fs::write(place, &kit.engine[name])?;
     }
     fs::write(folder.join("src/ui.ts"), toolkit())?;
+    let decoders: &[(&str, &[u8])] = include!(concat!(env!("OUT_DIR"), "/decoders.rs"));
+    for (name, bytes) in decoders {
+        fs::write(folder.join(format!("page/{name}.bin")), bytes)?;
+    }
     let mut packer = bun_command()
         .arg(folder.join("page/pack.ts"))
         .stdin(Stdio::piped())
@@ -525,6 +530,7 @@ fn make(
     let mut scenes = scenes?;
     let out = folder.join(READY);
     let order = Order {
+        program: std::env::current_exe()?,
         sources: folder.join("src"),
         libraries: libraries().ok_or("The libraries of Gemma are missing.")?,
         linked,
@@ -901,6 +907,79 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_page_plays_every_sample_across_ticks_and_after_a_hole() {
+        let check = r#"
+            import assert from "node:assert/strict";
+            let player;
+            globalThis.currentFrame = 0;
+            globalThis.AudioWorkletProcessor = class { port = {} };
+            globalThis.registerProcessor = (_, Player) => player = new Player({ processorOptions: { hz: 120 } });
+            await import("./page/worklet.ts");
+            const port = { postMessage() {} };
+            player.port.onmessage({ data: port });
+            const play = (start, data) => port.onmessage({ data: {
+                streams: [{ group: "", device: "", start: start / 48000, end: (start + data.length / 2) / 48000 }],
+                blocks: [data],
+            } });
+            const samples = Float32Array.from({length: 1600}, (_, i) => (i % 2 ? -1 : 1) * (1 + (i >> 1)) / 1024);
+            for (const start of [0, 800]) {
+                play(start, samples.slice(0, 778));
+                play(start + 389, samples.slice(778));
+                const heard = [];
+                for (const n of [128, 64, 479, 193, 1024]) {
+                    const l = new Float32Array(n), r = new Float32Array(n);
+                    player.process([], [[l, r]]);
+                    for (let i = 0; i < n; i++) heard.push(l[i], r[i]);
+                    globalThis.currentFrame += n;
+                }
+                const at = heard.indexOf(samples[0]);
+                assert(at > 192 && heard[at - 2] > 0 && heard[at - 2] < samples[0]);
+                assert.deepEqual(heard.slice(at, at + samples.length), [...samples]);
+                assert(heard[at + samples.length] > 0 && heard.slice(at + samples.length + 192).every(n => n === 0));
+            }
+            play(48000, new Float32Array(800).fill(0.5));
+            play(0, new Float32Array(800).fill(0.25));
+            const output = new Float32Array(1600);
+            player.process([], [[output, new Float32Array(output.length)]]);
+            assert.equal(Math.max(...output), 0.25);
+            const late = 25920;
+            globalThis.currentFrame += late;
+            play(400, new Float32Array(late * 2).fill(0.5));
+            output.fill(0);
+            player.process([], [[output, new Float32Array(output.length)]]);
+            assert.equal(output.indexOf(0.5), 96);
+            assert.equal(output.lastIndexOf(0.5), 1039);
+            for (const drift of [-300, 300]) {
+                globalThis.currentFrame += 48000;
+                const start = currentFrame;
+                let from = 0, last = 0;
+                for (let i = 0; i < 105; i++) {
+                    if (i <= 100) {
+                        const to = currentFrame - start + 400 + (i ? drift : 0);
+                        play(from, new Float32Array((to - from) * 2).fill(0.5));
+                        from = to;
+                    }
+                    const left = new Float32Array(512);
+                    player.process([], [[left, new Float32Array(512)]]);
+                    for (const value of left) {
+                        assert(Math.abs(value - last) < 0.006);
+                        last = value;
+                    }
+                    globalThis.currentFrame += 512;
+                }
+                assert.equal(last, 0);
+            }
+        "#;
+        assert!(
+            bun_command()
+                .args(["-e", check])
+                .status()
+                .unwrap()
+                .success()
+        );
+    }
+
+    #[test]
     fn the_page_takes_the_same_image_with_a_space_and_a_literal_escape() {
         let home = tempfile::tempdir().unwrap();
         let root = home.path().join("Photo");
@@ -915,6 +994,7 @@ mod tests {
         export(&[root.display().to_string()], &out, &Wish::default(), false).unwrap();
         let plan: serde_json::Value =
             serde_json::from_slice(&fs::read(out.join("Photo.json")).unwrap()).unwrap();
+        assert!(plan.get("audio").is_none() && plan.get("sounds").is_none());
         assert_eq!(
             fs::read(out.join(plan["assets"][name].as_str().unwrap())).unwrap(),
             photo
@@ -937,6 +1017,12 @@ mod tests {
             write('page:caption', ['import.meta.url', '/usr/bin/env', import.meta.url]);
             return { image: { ...size, data: new Uint8Array(await readFile(watchFile(file))) } }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
+        fs::write(
+            project.join("nodes/unused.ts"),
+            "export default { name: 'Unused', inputs: { file: input(address('.bin'), 'private.bin') }, outputs: {}, execute({file}) { read('page:name'); read(file); return {}; } }",
+        )
+        .unwrap();
+        fs::write(project.join("private.bin"), [1, 2, 3]).unwrap();
         fs::write(project.join("dot.bin"), [0; 4]).unwrap();
         fs::write(
             project.join("nodes/broken.js"),
@@ -946,7 +1032,8 @@ mod tests {
         let caption = "/usr/bin/env\nfile:///100% cotton\r\nfn draw() { } // silk";
         let cards = json!({"project":"../own", "nodes": {
             "a":{"kind":"dot", "settings":{"caption":caption, "file":project.join("dot.bin")}},
-            "b":{"kind":"broken"}
+            "b":{"kind":"broken"},
+            "c":{"kind":"unused"}
         }});
         let copy = home.path().join("copies/Dot.json");
         fs::create_dir(copy.parent().unwrap()).unwrap();
@@ -959,7 +1046,7 @@ mod tests {
             let files = fs::read_dir(&out).unwrap();
             files.filter(|file| !file.as_ref().unwrap().path().ends_with("Dot.svg"))
         };
-        assert_eq!(files().count(), 8);
+        assert_eq!(files().count(), 10);
         let place = home.path().display().to_string();
         assert!(files().all(|file| {
             let bytes = fs::read(file.unwrap().path()).unwrap();
@@ -972,10 +1059,11 @@ mod tests {
         assert_eq!(refused(true), "There is another gemma.js in this folder.");
         fs::write(out.join(GUIDE), guide).unwrap();
         export(true).unwrap();
-        assert_eq!(files().count(), 8);
+        assert_eq!(files().count(), 10);
         let scene = fs::read_to_string(out.join("Dot.json")).unwrap();
-        assert!(!scene.contains("broken"));
+        assert!(!scene.contains("broken") && !scene.contains("private.bin"));
         let scene: serde_json::Value = serde_json::from_str(&scene).unwrap();
+        assert_eq!(scene["audio"]["deferred"], true);
         let code = fs::read_to_string(out.join(scene["nodes"].as_str().unwrap())).unwrap();
         assert!(code.contains("import.meta.url") && code.contains("/usr/bin/env"));
         assert_eq!(
@@ -1075,6 +1163,11 @@ mod tests {
             outputs: { file: string() }, execute: ({ file }) => ({ file: code ? file : '' }) }",
         ];
         fs::write(place("nodes/own.ts"), own.concat()).unwrap();
+        fs::write(
+            place("nodes/send.ts"),
+            "import { write } from '@gemma/core'; export default { name: 'Send', settings: { target: setting(string(), '') }, outputs: {}, execute({target}) { write(target, null); return {}; } }",
+        )
+        .unwrap();
         let shader = format!(
             "name Quokka; {last} quokka in {}\ninput photo: texture, \"quokka {last} words\"; input far: f32, \"quokka\";\n{}",
             home.path().display(),
@@ -1089,6 +1182,8 @@ mod tests {
                 "own": { "kind": "own", "inputs": { "file": "item.item" }, "settings": { "file": "quokka under a cable" } },
                 "image": { "kind": "@gemma/graphics#image", "inputs": { "file": "own.file" }, "settings": { "file": "quokka.png" } },
                 "shader": { "kind": "@gemma/graphics#shader", "inputs": { "photo": "image.image" }, "settings": { "source": shader } },
+                "reporter": { "kind": "send", "settings": { "target": "page:percent" } },
+                "player": { "kind": "send", "settings": { "target": "sound:" } },
                 "quokka": { "name": "quokka group", "nodes": {
                     "text": { "kind": "@gemma/basics#text", "settings": { "text": "quokka text" } },
                     "serial": { "kind": "@gemma/devices#serial", "settings": { "device": "quokka" } },
@@ -1101,6 +1196,11 @@ mod tests {
         let out = home.path().join("page");
         let words = [project.display().to_string()];
         export(&words, &out, &Wish::default(), false).unwrap();
+        let plan: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("Open.json")).unwrap()).unwrap();
+        let ids = plan["live"][0].as_array().unwrap();
+        assert!(ids.contains(&json!("reporter")) && ids.contains(&json!("player")));
+        assert_eq!(plan["audio"]["deferred"], false);
         let place = home.path().display().to_string();
         let mut photos = 0;
         for file in fs::read_dir(&out).unwrap() {

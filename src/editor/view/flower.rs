@@ -135,6 +135,9 @@ impl Form {
             form.ways = form.ways.map(|way| way + off);
         }
         form.counts = std::array::from_fn(|seat| {
+            if form.seats.len() == 1 {
+                return 4.;
+            }
             let others = form.seats.iter().filter(|at| **at != seat && firm(**at));
             let near = others.map(|at| apart(form.ways[*at], form.ways[seat]));
             match firm(seat) {

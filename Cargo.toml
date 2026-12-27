@@ -59,6 +59,7 @@ wgpu = "31"
 winit = { version = "0.31.0-beta.5", default-features = false, features = ["wayland", "wayland-dlopen", "x11"] }
 
 [build-dependencies]
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
 sha2 = "0.11"
 tempfile = "3"
 zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
@@ -105,6 +106,13 @@ opt-level = 3
 
 [profile.dev.package."nom@7"]
 opt-level = 0
+
+[profile.decoder]
+inherits = "release"
+opt-level = "z"
+codegen-units = 1
+lto = true
+panic = "abort"
 
 [profile.release]
 lto = "thin"

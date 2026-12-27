@@ -364,7 +364,7 @@ export interface Given extends Telling {
   readonly sharing: Sharing; readonly sheet: Sheet; readonly graphics: Graphics; readonly disk: Disk; readonly defaultHz: number; readonly inputs?: ReadonlyMap<string, unknown>; readonly mute: boolean; readonly programs: Programs; readonly office: () => Office; readonly denied?: Table<unknown>;
   readonly calm?: boolean; readonly sure?: boolean; readonly spawn?: false | ((requests: readonly Registering[], closed: () => void) => Spawned);
   using?(id: string, sender?: string): void;
-  audible?(id: string, address: string): void;
+  addressed?(id: string, prefix: string, written?: string): void;
   toolkitText?(): string; resolve(path: string): string; recording?(id?: string): unknown;
 }
 export type Call<Op extends string, A extends readonly unknown[] = []> = readonly [operation: Op, ...given: A, ...rest: undefined[]];

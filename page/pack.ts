@@ -1,13 +1,16 @@
 import { deserialize } from "bun:jsc";
 import { createHash } from "node:crypto";
-import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { closeSync, copyFileSync, existsSync, mkdirSync, openSync, readSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } from "node:path";
-import { deflateRawSync } from "node:zlib";
+import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
 import { library, LIBRARY } from "../src/resolution.ts";
 import type { Entry as Step } from "../src/types.ts";
+import { decoder, type Index, type Track } from "./decoder.ts";
+import type { Playback } from "./playback.ts";
+import { reader, type Library } from "./reader.ts";
 import { bare, type Told } from "./gpu.ts";
 import { hushed, type Shader } from "./hushed.ts";
 import type { rehearsal } from "./rehearsal.ts";
@@ -16,11 +19,11 @@ import type { Decode, Scene } from "./world.ts";
 
 interface Still { readonly size: readonly [width: number, height: number]; readonly colors: string; readonly cover?: string | null }
 interface Task extends Scene { readonly name: string; readonly root: string; readonly recorded: Table<string>; readonly still?: Still | null }
-interface Order { readonly sources: string; readonly libraries: string; readonly linked?: string | null; readonly out: string; readonly prelude: string; readonly files: readonly string[]; readonly scenes: readonly (Task & { readonly kept: readonly (readonly [string, string, number])[] })[] }
-interface Plan extends Scene { readonly folders: Table<readonly Entry[]>; readonly assets: Table<string>; readonly recorded: Table<string>; readonly shaders: Told }
+interface Order { readonly program: string; readonly sources: string; readonly libraries: string; readonly linked?: string | null; readonly out: string; readonly prelude: string; readonly files: readonly string[]; readonly scenes: readonly (Task & { readonly kept: readonly (readonly [string, string, number])[] })[] }
+interface Plan extends Scene { readonly audio?: Playback; readonly sounds?: Library; readonly folders: Table<readonly Entry[]>; readonly assets: Table<string>; readonly recorded: Table<string>; readonly shaders: Told }
 type Options = Partial<Omit<Bun.BuildConfig, "entrypoints">>;
 
-const { sources: home, libraries, linked: link, out, prelude, files, scenes: allScenes }: Order = JSON.parse(await Bun.stdin.text());
+const { program, sources: home, libraries, linked: link, out, prelude, files, scenes: allScenes }: Order = JSON.parse(await Bun.stdin.text());
 const here = import.meta.dirname, words = prelude.slice(prelude.indexOf("{") + 1, prelude.indexOf("}")).match(/\w+/g) ?? [];
 const given = ["globalThis", "self", "SharedArrayBuffer", "Bun", "process", "Buffer", "Atomics", "require"];
 const blobs = new Map<string, Buffer>();
@@ -177,6 +180,69 @@ const kept = (name: string, bytes: string | Uint8Array) => {
   return file;
 };
 const bundle = (entry: string, plugins: Bun.BunPlugin[]) => bundled(entry, plugins, { format: "esm" });
+const scripts = new Map<string, Promise<string>>();
+function scriptFor(name: string) {
+  let built = scripts.get(name);
+  if (!built) scripts.set(name, built = bundle(`export * from ${quoted(join(here, name + ".ts"))};`, []).then(code => kept(name + ".js", code)));
+  return built;
+}
+
+const decoders = new Map<string, { module: WebAssembly.Module; bytes: Buffer }>();
+const recordings = new Map<string, string | { track: Track; window: ReturnType<typeof decoder> }>();
+const copies = new Map<string, string>();
+function indexed(file: string) {
+  const known = recordings.get(file);
+  if (known) return known;
+  const reply = Bun.spawnSync([program, "sound-file", "--index", file]);
+  const index: Index & { error?: string } = JSON.parse(reply.stdout.toString());
+  if (index.error) {
+    recordings.set(file, index.error);
+    return index.error;
+  }
+  const { decoder: kind } = index;
+  let part = decoders.get(kind);
+  if (!part) {
+    const bytes = readFileSync(join(here, kind + ".bin"));
+    decoders.set(kind, part = { module: new WebAssembly.Module(gunzipSync(bytes)), bytes });
+  }
+  const track = { ...index, size: statSync(file).size, file };
+  const window = decoder(part.module, track, (at, into) => {
+    const fd = openSync(file, "r");
+    try {
+      if (readSync(fd, into, 0, into.length, at) !== into.length) throw new Error("The sound changed during the export");
+    } finally { closeSync(fd); }
+  });
+  const made = { track, window };
+  recordings.set(file, made);
+  return made;
+}
+function copy(file: string) {
+  let name = copies.get(file);
+  if (name) return name;
+  const fd = openSync(file, "r"), bytes = Buffer.allocUnsafe(1024 * 1024), hash = createHash("sha256");
+  try {
+    for (let n; (n = readSync(fd, bytes)) > 0;) hash.update(bytes.subarray(0, n));
+  } finally { closeSync(fd); }
+  const end = extname(file);
+  name = `${basename(file, end)}-${hash.digest("hex").slice(0, 10)}${end}`;
+  copies.set(file, name);
+  return name;
+}
+function sounds(root: string, tracks?: Record<string, Track | string>) {
+  return reader(path => {
+    const file = realOf(path, root), sound = file ? indexed(file) : "The sound file could not be found";
+    if (typeof sound === "string") {
+      if (tracks) tracks[path] = sound;
+      throw new Error(sound);
+    }
+    if (tracks && !Object.hasOwn(tracks, path)) {
+      const { decoder: name } = sound.track;
+      tracks[path] = { ...sound.track, file: copy(sound.track.file), decoder: kept(name + ".bin", decoders.get(name)!.bytes) };
+    }
+    return sound;
+  });
+}
+
 function woven<F extends Function>(names: readonly string[], text: string) {
   seen.set(hash(text), [names, text]);
   return new Function(...names, text) as F;
@@ -233,17 +299,19 @@ for (const { kept: chosen, ...task } of allScenes) {
   };
   const trial: Scene = { ...task, live: [ids, all, hz] };
   const takes = Object.fromEntries(Object.entries(recorded).map(([id, file]) => [id, new Uint8Array(readFileSync(file))]));
-  const { faults: trialFaults } = await follow((path, whole) => {
+  const { faults: trialFaults, devices } = await follow((path, whole) => {
     if (cache.has(path)) return cache.get(path);
     const bytes = asset(path, root, whole);
     return Buffer.isBuffer(bytes) ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes;
-  }, woven, decode, trial, takes, using);
+  }, woven, decode, trial, takes, sounds(root), using);
   const nodes = new Map(all.map(step => [step.id, step]));
   for (const id of roots) {
     for (const source of Object.values(nodes.get(id)?.sources ?? {})) roots.add(source.node);
     for (const sender of sources.get(id) ?? []) roots.add(sender);
   }
-  faults[task.name] = told(trialFaults).filter(([id]) => !roots.has(id));
+  const skipped = all.filter(({ id, kind, interface: spec }) => !roots.has(id) && foreign.has(dirname(files[kinds[kind]])) && !Object.keys(spec.outputs).length);
+  const unavailable = [...devices].filter(([id]) => roots.has(id)).map(([id, kinds]) => [id, `A web page can't use ${list.format(kinds)} on this computer.`] as const);
+  faults[task.name] = [...unavailable, ...told(trialFaults).filter(([id]) => !roots.has(id)), ...skipped.map(({ id }) => [id, "The page leaves this node out. It has no outputs and sent no sound in the trial run. Use a Speaker to include sound."] as const)];
   const used = all.filter(({ id }) => roots.has(id));
   scenes.push({ ...task, cache, kinds: Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]])), live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });
 }
@@ -264,7 +332,11 @@ for (const { name, root, recorded, still, cache, ...scene } of scenes) {
     return bytes && bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength);
   };
   const [ids, steps, hz] = scene.live;
-  const { faults: found, shaders, plain, broke, lacks: missed, codes, reads } = await rehearse(look, woven, decode, scene, takes);
+  const tracks: Record<string, Track | string> = Object.create(null);
+  const { audible, faults: found, shaders, plain, broke, lacks: missed, codes, reads } = await rehearse(look, woven, decode, scene, takes, sounds(root, tracks));
+  const custom = steps.some(({ kind }) => foreign.has(dirname(files[scene.kinds[kind]])));
+  const audio = audible || custom ? { deferred: !audible, player: await scriptFor("playback"), worklet: await scriptFor("worklet") } : undefined;
+  const library = Object.keys(tracks).length ? { tracks, reader: await scriptFor("reader"), worker: await scriptFor("files") } : undefined;
   const address = (path: string) => path.replace(/^\/at\/\d+\/(?=folder-\d)/, "/").replace(/^\/at\/\d+\//, "");
   const real = (path: string) => realOf(path.replace(/^\/at\/\d+(?=\/)/, ""), root), used = new Set<string>(), spare = new Set<string>();
   const computed = steps.flatMap(({ id, interface: { config, files } }) => {
@@ -273,14 +345,14 @@ for (const { name, root, recorded, still, cache, ...scene } of scenes) {
     const settings = new Set(files?.map(({ key, at }) => fileName(slot(config, key, at) ?? "")));
     const names = [...paths].filter(path => {
       const file = address(path);
-      return Object.hasOwn(assets, file) && !settings.has(path);
+      return (Object.hasOwn(assets, file) || Object.hasOwn(tracks, file)) && !settings.has(path);
     });
     if (!names.length) return [];
     const seen = list.format(names.map(path => `“${shownIn(path)}”`));
     return [[id, `The trial run read ${seen}, so choose any other files in this node’s file settings to include them in the export.`] as const];
   });
   const use = (path = "") => { for (let at = path; at && !used.has(at); at = dirname(at)) used.add(at); };
-  for (const path of Object.keys(assets)) use(real(path));
+  for (const path of [...Object.keys(assets), ...Object.keys(tracks)]) use(real(path));
   for (const [path, entries] of Object.entries(folders)) {
     const own = real(path) ?? "", kept = entries.filter(([name]) => used.has(join(own, name)));
     folders[path] = kept;
@@ -300,7 +372,7 @@ for (const { name, root, recorded, still, cache, ...scene } of scenes) {
   for (const path of blobs.keys()) look(path);
   const recordings = Object.fromEntries(Object.entries(takes).map(([id, bytes]) => [id, kept("recorded.bin", deflateRawSync(bytes, { level: 9 }))]));
   if (still) written.set(name + ".svg", drawn(still));
-  plans.push([name, { ...scene, live: [ids, steps.map(nameless), hz], folders, assets, recorded: recordings, shaders }]);
+  plans.push([name, { ...scene, audio, sounds: library, live: [ids, steps.map(nameless), hz], folders, assets, recorded: recordings, shaders }]);
 }
 const engine = kept("engine.js", await bundle(`import ${quoted(join(here, "worker.ts"))};`, [packed])), kinds = kept("nodes.js", await bundle(needed(), [packed]));
 const gl = { engine: kept("webgl.js", await bundle(`export * from ${quoted(join(here, "webgl.ts"))};`, [])), words: "$words" };
@@ -311,4 +383,9 @@ written.set("gemma.js", `"Gemma ${hashed(guide)}";\n${guide}`);
 mkdirSync(out, { recursive: true });
 for (const [file, bytes] of written) writeFileSync(join(out, file), bytes);
 const sizes = [...written].map(([file, bytes]) => [file, Buffer.byteLength(bytes)]);
+for (const [file, name] of copies) if (!written.has(name)) {
+  copyFileSync(file, join(out, name));
+  sizes.push([name, statSync(file).size]);
+  written.set(name, "");
+}
 process.stdout.write(quoted({ sizes, faults, lacks, plains, broken }) + "\n", () => process.exit());

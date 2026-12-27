@@ -182,7 +182,9 @@ When the two nodes advance together, the reader gets the value in the same tick 
 
 Store a value on this computer for later runs, even in other projects. Write it with `keep(name, value)`. Read it with `keep(name)`, which gives `null` when nothing is stored.
 
-The name is shared across projects. Include everything the result depends on, such as the source data and the options. Gemma removes the oldest entry when space runs out. When exporting a page or program, Gemma lists the entries read by the project so you can exclude any you want to leave out.
+The name is shared across projects. Include everything the result depends on, such as the source data and the options. Gemma removes the oldest entry when space runs out.
+
+When you export a program or a [web page](web.md#what-the-export-keeps), Gemma lists the results the project read. Look under “Kept and loaded” for a program or “Kept” for a page. Click an entry to leave it out. Click again to include it.
 
 For a value specific to this run or project, use [memory or a setting](execute.md#memory).
 

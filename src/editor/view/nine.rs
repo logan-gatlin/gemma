@@ -180,10 +180,9 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
     let free: Vec<_> = ORDER.into_iter().filter(|at| nine[*at].is_none()).collect();
     if loose.len() > free.len() {
         let room = free.len() - 1;
-        let turns = loose.len().div_ceil(room);
-        let part = loose.into_iter().skip(turn * room).take(room);
-        loose = part.collect();
-        if turn + 1 < turns {
+        loose = loose.into_iter().skip(turn * room).collect();
+        if loose.len() > free.len() {
+            loose.truncate(room);
             let more = Choice::new(Item::More, "More");
             nine[free[room]] = Some(more.placed(Art::More, COLORS[free[room]], free[room]));
         }
@@ -593,7 +592,8 @@ impl Editor {
         };
         let next = match choice.item {
             Item::Turn(page) => (page, 0),
-            _ => (choices.now.page, choices.now.turn + 1),
+            Item::More => (choices.now.page, choices.now.turn + 1),
+            _ => return,
         };
         let heart = Heart::of(choice);
         if let Some(choices) = self.choices_mut() {
@@ -754,13 +754,13 @@ mod tests {
         for list in [few(), hub()] {
             assert_eq!(names(&arrange(list, 0, Heart::default())), " a    b   z");
         }
-        let many = || (0..20).map(|n| choice(&n.to_string(), None)).collect();
+        let many = || (0..22).map(|n| choice(&n.to_string(), None)).collect();
         let seen = |turn| names(&arrange(many(), turn, Heart::default()));
         let turns = [seen(0), seen(1), seen(2)].join(" ");
         let numbers = turns.split(' ').filter_map(|name| name.parse().ok());
         let mut all: Vec<usize> = numbers.collect();
         all.sort_unstable();
-        assert_eq!(all, (0..20).collect::<Vec<_>>());
+        assert_eq!(all, (0..22).collect::<Vec<_>>());
         assert!(seen(1).contains("More") && !seen(2).contains("More"));
     }
 

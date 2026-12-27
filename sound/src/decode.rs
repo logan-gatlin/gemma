@@ -1,15 +1,28 @@
-use super::{LOUDEST, Sample, opus::Opus, stream::Stream};
-use film_length::{edits, picture, reason, sound_timing};
+#[cfg(feature = "opus")]
+use super::opus::Opus;
+#[cfg(not(target_family = "wasm"))]
+use super::stream::Stream;
+use super::{LOUDEST, Sample};
+#[cfg(target_family = "wasm")]
+mod web;
+use film_length::reason;
+#[cfg(not(target_family = "wasm"))]
+use film_length::{edits, picture, sound_timing};
+#[cfg(not(target_family = "wasm"))]
 use gemma_shared::Stamp;
 use std::{
     collections::{HashMap, VecDeque},
-    fs::File,
     io::{Cursor, Read, Seek, SeekFrom},
     ops::RangeInclusive,
     panic::{AssertUnwindSafe, catch_unwind},
-    path::{Path, PathBuf},
-    sync::{Arc, LazyLock, Mutex, MutexGuard, OnceLock, Weak},
+    sync::{Arc, Mutex, MutexGuard, OnceLock},
     time::{Duration, Instant},
+};
+#[cfg(not(target_family = "wasm"))]
+use std::{
+    fs::File,
+    path::{Path, PathBuf},
+    sync::{LazyLock, Weak},
 };
 use symphonia::core::{
     codecs::audio::{
@@ -29,15 +42,18 @@ use symphonia::core::{
     packet::Packet,
     units::Timestamp,
 };
+#[cfg(target_family = "wasm")]
+use web::Version;
 
 pub const CHUNK: usize = 1 << 14;
 pub const APRON: usize = 64;
-const KEPT: usize = 48;
+const KEPT: usize = if cfg!(target_family = "wasm") { 1 } else { 48 };
 const NEAR: i64 = 1 << 17;
 const BROKEN: &str = "Gemma could not read the sound";
 const SHORT: &str = "The sound ends sooner than the file says";
 const DAMAGED: &str = "The sound file is damaged";
 const DIFFERENT: &str = "The rest of the sound uses a different codec or sample rate";
+#[cfg(not(target_family = "wasm"))]
 const CHANGED: &str = "The sound file changed";
 const RATES: RangeInclusive<u32> = 1_000..=1_536_000;
 const LONGEST: u64 = 1 << 20;
@@ -48,11 +64,13 @@ type Chunk = Arc<[Sample]>;
 
 enum Decoder {
     Usual(Box<dyn AudioDecoder>),
+    #[cfg(feature = "opus")]
     Opus(Opus),
 }
 
 impl Decoder {
     fn new(params: &AudioCodecParameters) -> Option<Self> {
+        #[cfg(feature = "opus")]
         if params.codec == CODEC_ID_OPUS {
             return Opus::new(params).map(Self::Opus);
         }
@@ -69,18 +87,25 @@ impl Decoder {
                 sound.copy_to_vec_interleaved(out);
                 Some(sound.spec().channels().count().max(1))
             }
+            #[cfg(feature = "opus")]
             Self::Opus(opus) => opus.decode(packet, out).then_some(2),
         }
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[derive(Clone, Eq, Hash, PartialEq)]
 struct Version {
     path: PathBuf,
     stamp: Stamp,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Version {
+    fn extension(&self) -> Option<&str> {
+        self.path.extension().and_then(|e| e.to_str())
+    }
+
     fn check(&self) -> Result<(), String> {
         if Stamp::of(&self.path).as_ref() != Some(&self.stamp) {
             return Err(CHANGED.into());
@@ -124,7 +149,7 @@ struct Index {
 
 impl Index {
     fn reader(&self, version: &Version, start: i64) -> Result<Reader, String> {
-        let extension = version.path.extension().and_then(|e| e.to_str());
+        let extension = version.extension();
         let file = version.file()?;
         let source: Box<dyn MediaSource> = if self.linear {
             Box::new(ReadOnlySource::new(file))
@@ -136,6 +161,7 @@ impl Index {
         Ok(reader)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn apply_gaps(&mut self, gaps: Vec<(i64, i64)>, unit: f64) -> i64 {
         let mut points = self.points.iter_mut().peekable();
         let mut ticks = 0;
@@ -185,6 +211,7 @@ impl Index {
     }
 }
 
+#[cfg(not(target_family = "wasm"))]
 #[derive(Default)]
 struct Timestamps {
     recent: VecDeque<f64>,
@@ -192,6 +219,7 @@ struct Timestamps {
     gaps: Vec<(i64, i64)>,
 }
 
+#[cfg(not(target_family = "wasm"))]
 impl Timestamps {
     fn mean(&self) -> f64 {
         self.recent.iter().sum::<f64>() / self.recent.len() as f64
@@ -332,6 +360,7 @@ impl Reader {
         })
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn timing(
         &mut self,
         file: &mut File,
@@ -499,6 +528,7 @@ impl Reader {
             loop {
                 match self.format.next_packet() {
                     Ok(Some(packet)) => {
+                        #[cfg(not(target_family = "wasm"))]
                         gemma_shared::stir();
                         if packet.track_id == self.track {
                             return Ok(Some(packet));
@@ -590,6 +620,7 @@ impl Reader {
             CODEC_ID_OPUS if self.last > 0 && packet.data.iter().all(|b| *b == 0) => {
                 return Some(self.last);
             }
+            #[cfg(feature = "opus")]
             CODEC_ID_OPUS => {
                 ropus::opus::decoder::opus_packet_get_nb_samples(&packet.data, 48000).ok()? as u64
             }
@@ -717,6 +748,7 @@ impl Reader {
         Ok(frames)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn measure(&mut self, index: &mut Index, rate: u32, version: &Version) -> Result<u64, String> {
         let kind = self.format.format_info().format;
         let mut stream = if matches!(kind, FORMAT_ID_MP3 | FORMAT_ID_ADTS) {
@@ -893,6 +925,7 @@ fn lock<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
 }
 
 impl Recording {
+    #[cfg(not(target_family = "wasm"))]
     pub fn open(path: &Path) -> Opened {
         static OPEN: LazyLock<Mutex<HashMap<Version, Weak<Recording>>>> =
             LazyLock::new(Mutex::default);
@@ -914,6 +947,7 @@ impl Recording {
         Ok(recording)
     }
 
+    #[cfg(not(target_family = "wasm"))]
     fn load(version: &Version, linear: bool) -> Opened {
         let mut index = Index {
             linear,
@@ -957,6 +991,33 @@ impl Recording {
         recording.read(0)?;
         recording.check()?;
         Ok(recording)
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    pub fn page(&self) -> serde_json::Value {
+        use symphonia::core::codecs::audio::well_known::CODEC_ID_ALAC;
+        let kind = lock(&self.reader)
+            .as_ref()
+            .map(|r| (r.format.format_info().format, r.codec));
+        let decoder = match kind {
+            Some((FORMAT_ID_MP3, _)) => "mp3",
+            Some((FORMAT_ID_FLAC, _)) => "flac",
+            Some((FORMAT_ID_WAVE, CODEC_ID_MP3)) => "all",
+            Some((FORMAT_ID_WAVE, _)) => "wav",
+            Some((FORMAT_ID_ADTS | FORMAT_ID_ISOMP4, CODEC_ID_AAC | CODEC_ID_ALAC)) => "mp4",
+            Some((FORMAT_ID_OGG, CODEC_ID_OPUS)) => "opus",
+            Some((FORMAT_ID_OGG, CODEC_ID_VORBIS)) => "vorbis",
+            _ => "all",
+        };
+        let index = &self.index;
+        let points: Vec<_> = index.points.iter().map(|p| (p.frame, p.place)).collect();
+        let mut gaps: Vec<_> = index.gaps.iter().collect();
+        gaps.sort_unstable();
+        serde_json::json!({
+            "decoder":decoder, "rate":self.rate, "frames":self.frames, "seconds":self.seconds,
+            "warning":self.warning(), "origin":self.origin, "until":self.until,
+            "linear":index.linear, "chain":index.chain, "points":points, "clusters":index.clusters, "gaps":gaps
+        })
     }
 
     pub fn last(&self) -> u32 {

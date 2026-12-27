@@ -3,26 +3,43 @@ import { kindsOf } from "../libraries/core/internal.ts";
 import type { Canvas } from "../src/types.ts";
 import { feigned } from "./feigned.ts";
 import { bare, type Told } from "./gpu.ts";
+import type sound from "../src/sound.ts";
 import type { Asset } from "./shims.ts";
-import { worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
+import { served, worlds, type Decode, type Kit, type Scene, type World } from "./world.ts";
 
 type Port = readonly [node: string, port: string];
-interface Shown { readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
+interface Shown { readonly devices: ReadonlyMap<string, ReadonlySet<string>>; readonly audible: boolean; readonly reads: ReadonlyMap<string, ReadonlySet<string>>; readonly codes: ReadonlySet<string>; readonly faults: Table<string>; readonly shaders: Told; readonly plain: Told; readonly broke?: string; readonly lacks: Table<string> }
 
+const inputs: Table<string> = {
+  "sound:": "a sound input", "camera:": "a camera", "midi:": "a MIDI input", "serial:": "a serial port",
+  "key:": "the keyboard", "pad:": "a gamepad", "screen:": "a screen capture", "window:": "a window capture",
+  "udp:": "a UDP port", "ws:": "a WebSocket", "wss:": "a WebSocket",
+};
 const areas = [[390, 844], [844, 390], [768, 1024], [1920, 1080], [3840, 2160], [1440, 900]].map(([width, height]) => [width, height, 0, 0, width, height, 1]);
 function isPicture(type: Kind) {
   const kinds = kindsOf(type);
   return kinds.length > 0 && kinds.every(({ type }) => type === "texture");
 }
 
-export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, using?: (id: string, sender?: string) => void): Promise<Shown> => {
-  const reads = new Map<string, Set<string>>(), sounds = new Map<string, string>();
+export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, files: typeof sound, using?: (id: string, sender?: string) => void): Promise<Shown> => {
+  const reads = new Map<string, Set<string>>(), devices = new Map<string, Set<string>>(), sounds = new Map<string, string>();
+  let plays = false;
   const audible = (id: string, address: string) => {
     if (!address) return;
     using?.(id);
-    sounds.set(id, "A web page can't play sounds yet.");
+    plays = true;
+    if (address.trim().split("?")[0].toLowerCase() !== "sound:") sounds.set(id, "The page plays sound on the browser’s usual output.");
   };
   for (const { id, interface: { speakers } } of scene.live[1]) for (const address of speakers ?? []) audible(id, address);
+  function addressed(id: string, prefix: string, written?: string) {
+    if (written !== undefined) {
+      if (prefix === "page:") using?.(id);
+      if (prefix === "sound:") audible(id, written);
+    } else if (using && !served(prefix) && inputs[prefix]) {
+      if (!devices.has(id)) devices.set(id, new Set());
+      devices.get(id)!.add(inputs[prefix]);
+    }
+  }
   function opened(id: string, paths: Iterable<string>) {
     let seen = reads.get(id);
     if (!seen) reads.set(id, seen = new Set());
@@ -52,7 +69,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   async function noted(...given: Parameters<typeof feigned>) {
     const { webgpu: card, onto, told, codes } = feigned(...given), whole = given.length > 1;
     const foresee = (more: readonly string[]) => { for (const code of more) codes.add(code); };
-    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, using, audible, opened, parts: { nodes, helpers, weave } });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, sound: files, recorded, foresee, using, addressed, opened, parts: { nodes, helpers, weave } });
     let broke: string | undefined, lacks: Table<string> = {};
     try {
       lacks = await play(world, onto, whole);
@@ -65,5 +82,5 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }
   const { told: shaders, lacks: faults } = await noted("bgra8unorm"), { told: plain, broke, lacks, codes } = await noted("rgba8unorm", { maxStorageBuffersInFragmentStage: 0 });
-  return { faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
+  return { devices, audible: plays, faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
 };

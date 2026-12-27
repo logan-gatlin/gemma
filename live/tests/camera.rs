@@ -39,7 +39,7 @@ pub struct Stage {
 
 impl Stage {
     pub fn new() -> Self {
-        let home = tempfile::tempdir().unwrap();
+        let home = tempfile::tempdir_in("/var/tmp").unwrap();
         let folder = home.path();
         for name in [
             "XDG_RUNTIME_DIR",

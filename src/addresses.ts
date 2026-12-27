@@ -33,7 +33,7 @@ interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "offic
 export default (api: Surroundings) => {
   "use strict";
   const { schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
-  const samples = audio(api.clocks, radio);
+  const samples = audio(api.clocks, radio, !!api.inputs);
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
   const { basename, dirname } = process.getBuiltinModule("node:path");
@@ -522,7 +522,7 @@ export default (api: Surroundings) => {
     if (source.kind === "sound") {
       known.add(spot[0]);
       speakers.add(spot[0]);
-      if (mode !== "live" || !draft?.ticking || !playing) return false;
+      if (mode !== "live" || !draft?.ticking || !playing && !api.inputs) return false;
       return samples.write(source.name, spot, value as Sound | null, more, draft, run);
     }
     if (sight(source)) device(displays, spot[0], source.name);

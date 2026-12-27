@@ -1,6 +1,6 @@
 # Web pages
 
-Use `page:` addresses to exchange values between a web page and the project running in its `<gemma-scene>` element.
+An exported scene runs inside a `<gemma-scene>` element. Use `page:` addresses to exchange values with the page.
 
 ```js
 import { number, read, write } from "@gemma/core";
@@ -17,7 +17,7 @@ export default {
 };
 ```
 
-An exported web page can’t play [sound](sound.md) or read sound files. To hear the project, run it in the editor or export a program.
+Add Page level to a project that shows a picture. You can leave Percent unconnected. The node also sends its value to the page.
 
 ## Send and receive
 
@@ -30,6 +30,56 @@ Supply a value to a node. Call `scene.set("warmth", 0.8)` on the page and the no
 ### scene.get(name)
 
 Read what the node has written. After the node processes the change, `scene.get("percent")` gives 80.
+
+## What the export keeps
+
+Gemma makes a trial run to decide which nodes to include. It keeps the picture you chose, the following nodes and everything that feeds them.
+
+- Any node that calls `write` with a `page:` or `sound:` address during the trial. Even a call with `null` counts. Page level writes `null` to `page:percent` until the page sets `warmth`.
+- Any node with a [sound output setting](#play-sound-on-cue) that has an address, even if the node stays silent during the trial.
+
+Gemma leaves out the rest. Reading a `page:` value alone doesn’t put a node in the export. If a node of your own has no outputs and gets left out, the export tells you. Check these messages if a node runs only after a visitor does something.
+
+If the project reads [stored results](files.md#keep), choose which ones go with the page under “Kept” in the export window.
+
+## Device warnings
+
+An exported scene can read `mouse:` and `page:` addresses. For each node the page keeps, the export lists any inputs it tried to read during the trial that the page can’t use.
+
+Look for warnings about sound and MIDI inputs, cameras, the keyboard, gamepads, serial ports, screen and window capture, UDP and WebSockets (`ws:` or `wss:`).
+
+To pass a keystroke to the scene, handle it in the page’s JavaScript and call [`scene.set`](#scene-set), for example `scene.set("key", event.code)`. In the node, read `page:key`.
+
+## Play sound
+
+In a project that shows a picture, connect [Test tone](sound.md) to Speaker. Export the scene, serve the page over HTTPS and click anywhere on it. You should hear the tone through the browser’s usual output. If you chose a particular device on Speaker, Gemma tells you about the change at export.
+
+The scene runs silently until the visitor clicks or presses a key on the page. Sound stops when the page is hidden or the scene scrolls completely out of view. It resumes when the scene is visible again.
+
+To play a recording, choose a file on the Sound node and connect its Sound output to Speaker. Gemma includes the original file. The page loads the code to decode it when it reads the file. A server that supports HTTP range requests lets the page fetch part of a long recording and start playing before the whole file arrives.
+
+If the node needs a microphone, the export says “A web page can't use a sound input on this computer.” Sound Input, `read("sound:")` and `read("sound:Desk")` all give `null` on the page. Gemma never asks the visitor for microphone access. Use a recording instead.
+
+## Play sound on cue
+
+Suppose a switch on the page turns a tone on and off. During the trial the switch stays off, so this node never calls `write`. The `device` setting gives Gemma a sound output address and keeps the node in the export. An empty setting wouldn’t do that.
+
+```js
+import { address, delta, read, setting, sound, write } from "@gemma/core";
+
+export default {
+  name: "On cue",
+  settings: { device: setting(address("sound:", { save: true }), "sound:") },
+  inputs: { audio: sound() },
+  execute({ device, audio }) {
+    if (!device || !read("page:listen") || audio === null) return;
+    delta();
+    write(device + "?append", audio);
+  },
+};
+```
+
+Connect Tone to Audio and disconnect Speaker. In the page’s click handler, call `scene.set("listen", true)` to hear the tone. Call `scene.set("listen", false)` to silence it. The source keeps running while the switch is off.
 
 ## Follow the visitor
 

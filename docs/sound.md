@@ -83,6 +83,8 @@ If one call to `execute` appends two half blocks to the same speaker, the second
 
 `true` means Gemma accepted the block for playback. The sound may still be waiting for the device. `write` returns `false` for an empty block, a missing output, a repeated value it skips or a release with `null`. It also returns `false` during a rehearsal or a film. To choose an output or read a microphone, see [Devices](devices.md#picture-and-sound).
 
+If your node starts playing only after a visitor presses a button, see [Play sound on cue](web.md#play-sound-on-cue) to make sure the web page includes it.
+
 ## When a change takes effect
 
 During Play the block covers the time that just passed. Test tone uses the current pitch for that whole block. In library nodes such as Tone, a new value reaches back at most one ordinary tick and never more than 20 milliseconds.
@@ -115,6 +117,6 @@ If you remove a source from a mix, its last sample fades out the same way. Gemma
 
 ## Record sound
 
-Connect Tone to the Sound input of Save and choose a `.wav` file. For a film, choose `.mp4` and also connect Image. Only the sound you connect to Save goes into the film. Speaker and `write("sound:?append", audio)` play in the editor or an exported program.
+Connect Tone to the Sound input of Save and choose a `.wav` file. For a film, choose `.mp4` and also connect Image. Only the sound you connect to Save goes into the film. Speaker and `write("sound:?append", audio)` play in the editor, in an exported program or on a [web page](web.md#play-sound).
 
 Save waits for frames that fall in the next block because of rounding. It pads the sound only at the end of the file. See [how to start Save from a cable](files.md#start-save-or-tape-from-a-cable) and [how to save a film](time.md#exact-runs).

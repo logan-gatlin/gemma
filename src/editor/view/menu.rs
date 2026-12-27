@@ -419,6 +419,20 @@ impl Choice {
         Self { able, ..self }
     }
 
+    fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
+        let mut options = choices.into_iter().filter(|choice| choice.able);
+        let Some(one) = options.next() else {
+            self.able = false;
+            return;
+        };
+        if options.next().is_none() {
+            self.item = one.item;
+            self.side = Some(one.text);
+            self.under = one.under;
+            self.keys = one.keys;
+        }
+    }
+
     pub fn kept(self, able: bool) -> Self {
         let stand = Stand::Firm;
         Self {
@@ -609,27 +623,21 @@ impl Editor {
     }
 
     fn cable_choices(&self, wire: &Connection, page: Page) -> Vec<Choice> {
-        let wires = self.worker.snapshot.graph.connections.iter();
-        let all: Vec<_> = wires
-            .filter(|other| other.from == wire.from)
-            .cloned()
-            .collect();
-        let one = vec![wire.clone()];
         if page == Page::Wireless {
+            let wires = self.worker.snapshot.graph.connections.iter();
+            let all: Vec<_> = wires
+                .filter(|other| other.from == wire.from)
+                .cloned()
+                .collect();
+            let one = vec![wire.clone()];
             let count = all.len();
             return vec![
                 Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, TOP),
-                Choice::new(Item::Wireless(all), format!("All {count}")).placed(
-                    Art::Radio,
-                    ORANGE,
-                    7,
-                ),
+                Choice::new(Item::Wireless(all), format!("All {count}"))
+                    .placed(Art::Radio, ORANGE, 7)
+                    .able(count > 1),
             ];
         }
-        let air = match all.len() {
-            1 => Choice::new(Item::Wireless(one), "Use a channel"),
-            _ => Choice::new(Item::Turn(Page::Wireless), "Use a channel"),
-        };
         let end = Socket {
             endpoint: wire.to.clone(),
             input: true,
@@ -642,7 +650,7 @@ impl Editor {
             unplug.placed(Art::Unplug, RED, TOP),
             see(&wire.from.node, "Go to start", Art::End(false), SKY, 3),
             see(&wire.to.node, "Go to end", Art::End(true), GREEN, 5),
-            air,
+            Choice::new(Item::Turn(Page::Wireless), "Use a channel"),
             Choice::new(Item::Insert(wire.clone()), "Insert node"),
         ]
     }
@@ -670,13 +678,18 @@ impl Editor {
     }
 
     pub(super) fn open_exports(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.ships(cx) {
+        let mut export = Choice::new(Item::Turn(Page::Ship), "Export");
+        export.offer(self.ship_choices(cx));
+        if !export.able {
             return self.refuse_at(at, NO_EXPORT);
         }
         self.open_choices(Whose::Canvas, at, window, cx);
+        let Item::Turn(page) = export.item else {
+            return self.take_choice(export.item, window, cx);
+        };
         if let Some(choices) = self.choices_mut() {
-            choices.now.page = Page::Ship;
-            choices.now.heart = Some(Heart::new(Emblem::Art(Art::Export), "Export"));
+            choices.now.page = page;
+            choices.now.heart = Some(Heart::new(Emblem::Art(export.art), &export.text));
             choices.mark = None;
         }
     }
@@ -841,13 +854,28 @@ impl Editor {
     }
 
     pub(super) fn nine_of(&self, choices: &Choices, level: &Level, cx: &gpui::App) -> Nine {
+        let mut list = self.page_choices(choices, level.page, cx);
+        for choice in &mut list {
+            if let Item::Turn(page) = choice.item {
+                choice.offer(self.page_choices(choices, page, cx));
+            }
+        }
+        let heart = level.heart.clone();
+        nine::arrange(
+            list,
+            level.turn,
+            heart.unwrap_or_else(|| self.heart(choices)),
+        )
+    }
+
+    fn page_choices(&self, choices: &Choices, page: Page, cx: &gpui::App) -> Vec<Choice> {
         let at = self.popup.as_ref().map(|popup| popup.at);
         let at = at.unwrap_or(choices.wish);
-        let list = match (&choices.whose, level.page) {
+        match (&choices.whose, page) {
             (_, Page::Playback) => self.playback_choices(),
             (_, Page::Rate) => self.rate_choices(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
-            (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames, cx),
+            (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames),
             (Whose::Gemma(newer), _) => {
                 let licenses = Choice::new(Item::Licenses, "Licenses");
                 let licenses = licenses.able(choices.asked.licensed);
@@ -885,13 +913,7 @@ impl Editor {
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
             (Whose::Device(_, choices), _) => choices.clone(),
-        };
-        let heart = level.heart.clone();
-        nine::arrange(
-            list,
-            level.turn,
-            heart.unwrap_or_else(|| self.heart(choices)),
-        )
+        }
     }
 
     fn heart(&self, choices: &Choices) -> Heart {
@@ -1066,13 +1088,13 @@ impl Editor {
         self.ship_choices(cx).iter().any(|way| way.able)
     }
 
-    fn tab_choices(&self, tab: &Tab, renames: bool, cx: &gpui::App) -> Vec<Choice> {
+    fn tab_choices(&self, tab: &Tab, renames: bool) -> Vec<Choice> {
         let deed = |deed, text: &str, keys| {
             let choice = Choice::new(Item::Tab(tab.id, deed), text);
             choice.keys(if tab.front { keys } else { "" })
         };
         let export = match tab.front {
-            true => Choice::new(Item::Turn(Page::Ship), "Export").able(self.ships(cx)),
+            true => Choice::new(Item::Turn(Page::Ship), "Export"),
             false => deed(Deed::Export, "Export", "").able(tab.ships),
         };
         vec![
@@ -1321,6 +1343,24 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_second_flower_needs_two_available_choices() {
+        let export = |program, web| {
+            let mut export = Choice::new(Item::Turn(Page::Ship), "Export");
+            export.offer([
+                Choice::new(Item::File(File::Export), "Program").able(program),
+                Choice::new(Item::Web, "Web page").able(web),
+            ]);
+            export
+        };
+        assert!(!export(false, false).able);
+        assert!(export(true, true).item.leads());
+        let one = export(false, true);
+        assert!(matches!(one.item, Item::Web));
+        assert_eq!(one.text, "Export");
+        assert_eq!(one.side.as_deref(), Some("Web page"));
+    }
 
     #[test]
     fn a_pressed_key_reads_as_it_stands_in_the_menu() {

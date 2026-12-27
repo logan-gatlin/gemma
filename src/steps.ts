@@ -1,4 +1,5 @@
 import { convert, cut } from "../libraries/core/blocks.ts";
+import { fileName } from "../libraries/core/internal.ts";
 import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
@@ -161,7 +162,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film, first: () => !!watch.node?.draft?.ticking && !!watch.node.clock?.elapsed && !watch.node.clock.tick }), eyes = make.live({ ...reels, viewer });
-  const sound = make.sound({ ...reels, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking, stamp(file) {
+  const sound = make.sound({ ...reels, name: fileName, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking, stamp(file) {
     const version = disk.stamp(file);
     (effectsOf(own("soundFile")).files ??= new Map()).set(file, version);
     return version;

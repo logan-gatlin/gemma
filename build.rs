@@ -68,6 +68,7 @@ fn fetch(name: &str, expected: &str, path: &Path) -> Result<Vec<u8>, Box<dyn std
 
 fn main() -> Result<(), Box<dyn std::error::Error>> {
     println!("cargo:rerun-if-changed=build.rs");
+    decoders()?;
     println!("cargo:rerun-if-changed=bundle");
     println!("cargo:rerun-if-env-changed=GEMMA_BUN_ARCHIVE");
     if let Some(icon) = option_env!("GEMMA_ICON") {
@@ -119,4 +120,61 @@ fn main() -> Result<(), Box<dyn std::error::Error>> {
     file.persist(engine)?;
     println!("cargo:rustc-env=BUN_SHA256={sha}");
     Ok(())
+}
+
+fn decoders() -> io::Result<()> {
+    for source in ["Cargo.lock", "Cargo.toml", "sound", "film/length"] {
+        println!("cargo:rerun-if-changed={source}");
+    }
+    let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
+    let target = out.ancestors().nth(4).unwrap().join("decoders");
+    let wasm = "wasm32-unknown-unknown";
+    let mut flags = format!(
+        "--remap-path-prefix={}=.",
+        env::var("CARGO_MANIFEST_DIR").unwrap()
+    );
+    if let Ok(home) = env::var("CARGO_HOME") {
+        flags.push_str(&format!("\x1f--remap-path-prefix={home}=cargo"));
+    }
+    let mut modules = String::from("&[");
+    for name in ["wav", "mp3", "flac", "mp4", "vorbis", "opus", "all"] {
+        let status = Command::new(env::var_os("CARGO").unwrap())
+            .args([
+                "rustc",
+                "--locked",
+                "-p",
+                "gemma-sound",
+                "--lib",
+                "--profile",
+                "decoder",
+                "--target",
+                wasm,
+                "--crate-type",
+                "cdylib",
+                "--no-default-features",
+                "--features",
+                name,
+            ])
+            .env("CARGO_TARGET_DIR", &target)
+            .env("CARGO_ENCODED_RUSTFLAGS", &flags)
+            .env_remove("RUSTC_WORKSPACE_WRAPPER")
+            .env_remove("RUSTFLAGS")
+            .status()?;
+        if !status.success() {
+            return Err(io::Error::other(format!(
+                "Failed to build the {name} decoder"
+            )));
+        }
+        let file = fs::File::open(target.join(wasm).join("decoder/gemma_sound.wasm"))?;
+        let mut compressed = flate2::read::GzEncoder::new(file, flate2::Compression::best());
+        io::copy(
+            &mut compressed,
+            &mut fs::File::create(out.join(format!("{name}.bin")))?,
+        )?;
+        modules.push_str(&format!(
+            r#"("{name}", include_bytes!("{name}.bin") as &[u8]),"#
+        ));
+    }
+    modules.push(']');
+    fs::write(out.join("decoders.rs"), modules)
 }

@@ -17,6 +17,8 @@ export default {
 
 Pick a camera. The newest [texture](textures.md) appears on Image. Like any [read](files.md#read), the first result may be `null`. For devices that send messages, you get what arrived since the last tick.
 
+For a project you’ll export to the web, check [which inputs the page can use](web.md#device-warnings).
+
 ## Picture and sound
 
 | Address | Read | Write |
@@ -27,9 +29,11 @@ Pick a camera. The newest [texture](textures.md) appears on Image. Like any [rea
 | `window:Notes` | Latest texture of the window | Read only. |
 | `screen:` | A list of monitors with `name`, `x`, `y`, `width` and `height` | |
 
-Use Sound Input to listen to the default microphone, or call `read("sound:")`. It gives `null` until sound arrives, then a [stereo block](sound.md#count-samples) at 48,000 frames per second. Two readers on the same clock get the same block in a tick.
+In the editor or an exported program, use Sound Input to listen to the default microphone, or call `read("sound:")`. It gives `null` until sound arrives, then a [stereo block](sound.md#count-samples) at 48,000 frames per second. Two readers on the same clock get the same block in a tick.
 
 For a device picker, use `setting(address("sound:"), "sound:")` for input. For output, use `setting(address("sound:", { save: true }), "sound:")` and [append each block](sound.md#play-each-block-once). Choose `"sound:"` to follow the system default. If a device chosen by name goes away, reading it raises a fault and writing to it gives `false`.
+
+On a [web page](web.md#play-sound), Gemma uses the browser’s output and takes no microphone input.
 
 ```js
 import { address, boolean, setting, texture, write } from "@gemma/core";

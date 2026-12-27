@@ -1,21 +1,35 @@
+#[cfg(not(target_family = "wasm"))]
 mod audio;
 mod decode;
+#[cfg(not(target_family = "wasm"))]
 mod devices;
+#[cfg(not(target_family = "wasm"))]
 mod fit;
+#[cfg(not(target_family = "wasm"))]
 mod kernel;
+#[cfg(not(target_family = "wasm"))]
 mod mic;
+#[cfg(feature = "opus")]
 mod opus;
+#[cfg(not(target_family = "wasm"))]
 mod output;
+#[cfg(not(target_family = "wasm"))]
 mod queue;
+#[cfg(not(target_family = "wasm"))]
 mod stream;
+#[cfg(not(target_family = "wasm"))]
 mod tempo;
 #[cfg(test)]
 mod tests;
+#[cfg(not(target_family = "wasm"))]
 mod warm;
 
+#[cfg(not(target_family = "wasm"))]
 pub use audio::{Audio, Block, Capture};
 pub use decode::{Recording, Survey, decode};
+#[cfg(not(target_family = "wasm"))]
 pub use devices::devices;
+#[cfg(not(target_family = "wasm"))]
 pub use output::{click, end};
 
 pub type Sample = [f32; 2];

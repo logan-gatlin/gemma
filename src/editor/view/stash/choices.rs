@@ -170,24 +170,13 @@ impl Editor {
             Choice::new(Item::Duplicate, "Duplicate").keys("Ctrl+D"),
             Choice::new(Item::Delete, "Delete").keys("Del"),
         ];
-        let mut own = self.setting_choices(cards);
         let text = match cards {
             [id] if graph.group(id).is_some() => "Group",
             [_] => "Name and save",
             _ => "Variants",
         };
-        let door = Choice::new(Item::Turn(Page::Settings), text);
-        list.push(match own.len() {
-            1 => Choice {
-                seat: door.seat,
-                color: door.color,
-                ..own.remove(0)
-            },
-            all => door.able(all > 0),
-        });
+        list.push(Choice::new(Item::Turn(Page::Settings), text));
         let export = Choice::new(Item::Turn(Page::Export), "Export");
-        let orders = self.export_choices(cards, at, None);
-        let export = export.able(!orders.is_empty());
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {
@@ -195,14 +184,7 @@ impl Editor {
             let kept = kept.is_some_and(|kept| kept.listed);
             list.push(self.code_choice(kind, Some(card)).able(kept));
             list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
-            if kind == SAVE {
-                list.extend(orders.into_iter().map(|order| Choice {
-                    seat: export.seat,
-                    ..order
-                }));
-            } else {
-                list.push(export);
-            }
+            list.push(export);
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
             list.push(export.placed(Art::Export, PINK, 2));

@@ -13,10 +13,10 @@ interface Feed extends Queue {
   seen?: { clock: Clock; missing: boolean; block: Sound | null };
 }
 interface Destination { readonly group: string; readonly names: Set<string> }
-interface Writer extends Queue { readonly spot: Spot; readonly owner?: string; readonly group: string; readonly name: string; state?: Conversion; active?: boolean; behind?: number }
-interface Stream { readonly device: string; readonly group: string; readonly start: number; readonly end: number }
+interface Writer extends Queue { readonly spot: Spot; readonly owner?: { name: string; key: string }; readonly group: string; readonly name: string; state?: Conversion; active?: boolean; behind?: number }
+export interface Stream { readonly device: string; readonly group: string; readonly start: number; readonly end: number }
 
-export default (clocks: Clocks, radio: Radio) => {
+export default (clocks: Clocks, radio: Radio, page: boolean) => {
   "use strict";
   const devices = new Map<string, Map<string, Feed>>(), writers = new Map<string, Writer>();
   const removed = new Map<string, { name: string; group: string; end: Ending }>();
@@ -156,7 +156,7 @@ export default (clocks: Clocks, radio: Radio) => {
       if (turn !== generation || run?.cancelled || run?.closing) return;
       if (!more && radio.winner(name)?.value !== block) return;
       const id = JSON.stringify([group, name, key, more]);
-      const writer: Writer = writers.get(id) ?? { ...queue(), name, spot, group, owner: more ? undefined : key };
+      const writer: Writer = writers.get(id) ?? { ...queue(), name: page ? "sound:" : name, spot, group, owner: more ? undefined : { name, key } };
       if (writer.state && writer.state.source !== block.rate) flush(writer);
       if (writer.size + block.samples.length * standard / block.rate > room + 2) {
         faults.set(spot[0], "More sound arrived than could be played at " + name);
@@ -186,8 +186,8 @@ export default (clocks: Clocks, radio: Radio) => {
     let pending = false;
     for (const [key, writer] of writers) {
       if (writer.group !== group) continue;
-      const { name } = writer;
-      if (!writer.active || writer.owner && JSON.stringify(radio.winner(name)?.spot) !== writer.owner) {
+      const { name, owner } = writer;
+      if (!writer.active || owner && JSON.stringify(radio.winner(owner.name)?.spot) !== owner.key) {
         retire(key, writer);
         continue;
       }

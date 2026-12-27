@@ -1,4 +1,3 @@
-import { fileName } from "../libraries/core/internal.ts";
 import type { SoundFile } from "../libraries/core/internal.ts";
 import type { Channel } from "./helper.ts";
 import type { Fail, Helper, RanAt, Reels, Sharing } from "./types.ts";
@@ -10,7 +9,7 @@ interface Reader {
 }
 interface Surroundings extends Reels {
   readonly program: string; readonly channel: Helper["channel"]; readonly sharing: Sharing;
-  stamp(file: string): string; exact(): boolean; ticking(): boolean;
+  name(path: string): string; stamp(file: string): string; exact(): boolean; ticking(): boolean;
 }
 
 export default (api: Surroundings) => {
@@ -70,7 +69,7 @@ export default (api: Surroundings) => {
 
   function open(path: string) {
     const [id] = place() ?? fail("soundFile", "only execute can read a sound file");
-    const file = resolve(fileName(path)), version = stamp(file);
+    const file = resolve(api.name(path)), version = stamp(file);
     let reader = readers.get(file);
     if (reader && reader.stamp !== version) {
       close(file, reader);

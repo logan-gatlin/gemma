@@ -80,7 +80,7 @@
   "files.md#start-save-or-tape-from-a-cable": "Save Tape record recording start pending refused retry wait cancel cable true false trigger savedFile final name mp4 wav",
   "files.md#start-a-fresh-file": "clear truncate empty reset append write loop log record values recorder recording encoder film chunks overwrite switch files change filename yield JSON",
   "files.md#channels": "wireless send receive transmitter receiver broadcast share named bus feedback sender lifetime picker key rename metadata description icon category",
-  "keep": "cache memoize persist reuse storage shared local eviction export",
+  "keep": "cache memoize persist reuse storage shared local eviction export program web page kept stored results",
   "download": "large file model weights remote fetch cache path permission",
   "devices.md": "hardware input output live stream listen camera monitor microphone midi speaker serial network keyboard mouse gamepad",
   "devices.md#picture-and-sound": "webcam virtual camera screen capture window fullscreen monitor projector escape microphone speaker audio default device unavailable missing sound input listen",
@@ -295,5 +295,9 @@
   "web.md": "embed web page website browser html gemma-scene javascript scroll visitor sound audio speaker export files",
   "scene.set": "page value input send data parameter bridge",
   "scene.get": "read page output receive result",
+  "web.md#what-the-export-keeps": "trial run missing nodes no outputs dependencies export excluded left out kept stored results cache select",
+  "web.md#device-warnings": "unsupported input browser warning keyboard keydown microphone mouse camera midi gamepad serial port capture window screen udp websocket",
+  "web.md#play-sound": "speaker browser device activation click key silent hidden scroll microphone sound input recording file decoder streaming range requests",
+  "web.md#play-sound-on-cue": "custom node later sometimes switch trigger button event playback sound output setting address append",
   "web.md#follow-the-visitor": "page area window viewport dimensions scroll section sticky position preferences dark theme reduced motion calm pointer"
 }

@@ -1,7 +1,8 @@
 import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Canvas, Core, Disk, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
+import type { Stream } from "../src/audio.ts";
+import type { Canvas, Core, Disk, Dispatch, Entry, Files, Given, Order, Registering, Weaver } from "../src/types.ts";
 import { AsyncLocalStorage, Atoms, Buffer, Bun, makeProcess, ports as joined, realmOf, scopeOf, sources, came, missing, stirred, wall, type Asset, type Joined, type Missed, type Realm } from "./shims.ts";
 import { stand } from "./stand.ts";
 import { weaver } from "./weaver.ts";
@@ -14,17 +15,17 @@ export interface Kit {
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
 export interface Scene { readonly kinds: Table<number>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
-interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; audible?(id: string, address: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
+interface Outlook extends Pick<Disk, "opened">, Pick<Given, "using" | "addressed"> { play?(streams: readonly Stream[], blocks: readonly Float32Array[]): void; readonly sound?: Parameters<typeof stand>[0]["sound"]; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
-interface Went { readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
+interface Went { readonly audio?: readonly Stream[]; readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
 interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
-const VALUE = "page:", FACTS = ["mouse:"], longest = 90_000, patience = 12;
+export const served = (control: string) => control === "mouse:" || control.startsWith("page:");
+const longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",
-  soundFile: "A web page can't read sound files yet",
 };
 const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page can't open network sockets" : "A web page can't reach devices yet";
 
@@ -78,7 +79,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     const rehearsal = mode === "rehearsal";
     const bench = stand({
       load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
-      graphics: file => packed().graphics[file], opened: own.opened, audible: own.audible, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
+      graphics: file => packed().graphics[file], opened: own.opened, sound: own.sound, addressed: own.addressed, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
     });
@@ -103,16 +104,18 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
       /^\/(at|made)\//.test(path) ? path : `/at/${home}/${path.replace(/^\//, "")}` };
     homes.set(home, own.asset);
     const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
+    let generation = 0;
     let late: { readonly went: Went; readonly missed: Missed } | null = null;
     const hear = ({ controls, fresh }: Heard) => {
       own.heard?.(controls);
-      const refused = fresh.filter(name => !FACTS.includes(name) && !name.startsWith(VALUE));
+      const refused = fresh.filter(name => !served(name));
       if (refused.length) ask(["touch", refused.map(name => [name, null, refusal(name)] as const)]);
     };
     ask(["live", ids, entries, hz]);
     return {
       hz, awake,
       close() {
+        generation++;
         homes.delete(home);
         close();
       },
@@ -122,11 +125,15 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
         ask(["touch", [[control, value]]]);
       },
       async advance(time: number, exact: boolean) {
+        const started = generation;
         for (const end = wall() + (exact ? longest : patience); ;) {
           const rest = () => Math.max(0, end - wall());
           if (late && !await came(late.missed, rest()) && !exact && !building()) return late.went;
           await settled(rest());
-          const over = !rest(), went = JSON.parse(ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact }]) as string) as Went | string;
+          if (started !== generation) return;
+          const over = !rest(), reply = ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact }]) as string | { json: string; blocks: Float32Array[] };
+          const went = JSON.parse(typeof reply === "string" ? reply : reply.json) as Went | string;
+          if (typeof reply !== "string" && typeof went !== "string" && went.audio) own.play?.(went.audio, reply.blocks);
           const missed = missing(), held = typeof went === "string" ? went : went.held;
           late = null;
           if (typeof went !== "string") {
@@ -141,6 +148,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
         }
       },
       restart() {
+        generation++;
         late = null;
         ask(["reset", []]);
       },

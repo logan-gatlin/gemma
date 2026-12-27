@@ -2087,6 +2087,7 @@ dependencies = [
  "dirs 7.0.0",
  "ed25519-dalek",
  "exr",
+ "flate2",
  "futures",
  "gemma-measure",
  "gemma-shared",
@@ -2231,6 +2232,7 @@ dependencies = [
  "libc",
  "ropus",
  "rtrb",
+ "serde_json",
  "symphonia",
 ]
 

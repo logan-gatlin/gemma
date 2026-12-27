@@ -16,7 +16,7 @@ type Parsed = Source & { readonly more: boolean };
 type Picker = Outlet | "channel" | "line" | "single";
 interface Scheme { readonly kind?: Kind; readonly read: Picker; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
 
-export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "using" | "audible" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
+export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "addressed" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
   const { join } = process.getBuiltinModule("node:path");
@@ -78,7 +78,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
     const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
     const { kind, write, speed, most, socket } = known ?? {}, alone = known?.read === "single";
-    if (writes && kind === "sound") api.audible?.(id, address);
+    if (known) api.addressed?.(id, begin, writes ? address : undefined);
     if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && kind !== "sound" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
     if (known && !write && writes) throw `This address can only be read: ${address.trim()}`;
@@ -98,7 +98,6 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (words.length) throw `A question mark in the name of a ${kind ? "device" : "file"} is written %3F: ${head}${path}%3F${way}`;
     if (most && !writes && !(Number(path) > 0 && Number(path) < 65_536)) throw `Packets come in at a number: ${head}8000`;
     if (most && writes && !/^.+:\d+$/.test(path)) throw `Packets go to a computer and a number: ${head}10.0.0.7:8000`;
-    if (kind === "page" && !writes) api.using?.(id);
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
     const name = kind ? head + unescapeName(path) + rate : fileName(path), inside = !kind && !writes && !folder && carried?.[digest(name)];

@@ -76,4 +76,4 @@ The connected nodes form a graph. Gemma works through it in steps called [ticks]
 - [Shots and demos](shots.md) Check named states, expect a fault or make a library film.
 - [Variants](variants.md) Save a setup with its files and connected nodes.
 - [Packages](packages.md) Install a package or share nodes across projects.
-- [Web pages](web.md) Exchange values with a page and follow the visitor’s window.
+- [Web pages](web.md) Choose what to export, play sound and exchange values with a page.

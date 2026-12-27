@@ -1,4 +1,5 @@
 import { follow } from "./facts.ts";
+import type { playback } from "./playback.ts";
 import type { Order, Plan, Said, State } from "./worker.ts";
 
 interface Screen extends HTMLCanvasElement { host?: GemmaScene }
@@ -71,6 +72,8 @@ class GemmaScene extends HTMLElement {
   #told: Record<string, readonly unknown[]> = {};
   #id?: number;
   #engine?: Engine;
+  #audio?: ReturnType<typeof playback>;
+  #listen?: () => void;
   #size?: readonly number[];
   readonly #within = new Set<number>();
   readonly #given = new Map<string, readonly unknown[]>();
@@ -120,6 +123,8 @@ class GemmaScene extends HTMLElement {
 
   #end() {
     if (!this.#id) return;
+    this.#audio?.close();
+    this.#listen = this.#audio = undefined;
     this.#engine?.tell(["close", this.#id]);
     watching.delete(this);
     this.#engine = this.#id = undefined;
@@ -140,6 +145,18 @@ class GemmaScene extends HTMLElement {
       this.#watches = Object.keys(facts);
       this.#told = {};
       engine.tell(["open", id, base, plan, canvas, { ...this.#news(), ...Object.fromEntries(this.#given) }], [canvas]);
+      const { audio } = plan;
+      if (audio) {
+        this.#listen = () => {
+          this.#listen = undefined;
+          (import(new URL(audio.player, base).href) as Promise<typeof import("./playback.ts")>).then(({ playback }) => {
+            if (this.#id !== id) return;
+            this.#audio = playback(this, new URL(audio.worklet, base).href, plan.live[2], port => engine.tell(["listen", id, port], port ? [port] : []));
+            this.#audio.show(this.live);
+          }).catch(error => console.error(error));
+        };
+        if (!audio.deferred) this.#listen();
+      }
       this.visibility();
       this.#asked.forEach(() => engine.tell(["state", id]));
     } catch (error) {
@@ -195,13 +212,16 @@ class GemmaScene extends HTMLElement {
 
   restart() {
     if (this.#id) this.#engine?.tell(["restart", this.#id]);
+    this.#audio?.restart();
   }
 
   hear([, name, given]: Said) {
+    if (name === "audible") return this.#listen?.();
     if (name === "watches") this.#watches = given;
     if (name === "value") this.#taken.set(given.name, given.value);
     if (name === "live" || name === "dark") {
       this.live = name === "live";
+      this.#audio?.show(this.live);
       if (this.#canvas) this.#canvas.className = this.live ? "live" : "";
     }
     if (name === "fault") {

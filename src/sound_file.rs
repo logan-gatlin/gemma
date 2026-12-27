@@ -68,6 +68,13 @@ fn run(mut words: impl Iterator<Item = String>) -> io::Result<()> {
     let Some(path) = words.next().map(PathBuf::from) else {
         return Err(io::ErrorKind::InvalidInput.into());
     };
+    if path == std::path::Path::new("--index")
+        && let Some(file) = words.next()
+    {
+        let sound = Recording::open(std::path::Path::new(&file)).map_err(io::Error::other)?;
+        println!("{}", sound.page());
+        return Ok(());
+    }
     let about = path.metadata()?;
     if words.next().is_some() || !about.is_file() || about.len() != 0 {
         return Err(io::ErrorKind::InvalidInput.into());
