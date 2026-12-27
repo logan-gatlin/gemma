@@ -23,7 +23,6 @@ impl Editor {
         presentation(
             &worker.snapshot.project,
             &worker.snapshot.graph,
-            self.panel.controls().next().is_some(),
             worker.status.presents,
         )
     }

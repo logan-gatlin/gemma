@@ -92,7 +92,7 @@ export function hands(bench: Bench, root: HTMLElement) {
   }
 
   function engage(first: Control, event: Pointer, how: "tap" | "down" | "pull") {
-    const id = first.$held.id, scale = bench.scale * (first.$held.grown ?? 1), tap = how === "tap";
+    const id = first.$held.id, scale = bench.scale, tap = how === "tap";
     bench.touched(first);
     for (let current: Control | null = first; current && root.contains(current); current = current.parentElement!.closest<Control>(".part[data-live]")) {
       const dom = current;
@@ -142,7 +142,7 @@ export function hands(bench: Bench, root: HTMLElement) {
     const box = dom.getBoundingClientRect(), whole = root.getBoundingClientRect(), look = getComputedStyle(dom), { scale } = bench, entry = document.createElement("input");
     Object.assign(entry, { className: "entry", value: field.text ?? "", spellcheck: false, type: "text", inputMode: field.rules ? "text" : "" });
     entry.setAttribute("aria-label", field.binding!);
-    entry.style.cssText = `left:${(box.left - whole.left) / scale}px;top:${(box.top - whole.top) / scale}px;width:${box.width / scale}px;height:${box.height / scale}px;font-size:${parseFloat(look.fontSize) * (dom.$held.grown ?? 1)}px;text-align:${field.rules ? "right" : "left"};padding:0 ${field.rules ? 10 : 9}px`;
+    entry.style.cssText = `left:${(box.left - whole.left) / scale}px;top:${(box.top - whole.top) / scale}px;width:${box.width / scale}px;height:${box.height / scale}px;font-size:${parseFloat(look.fontSize)}px;text-align:${field.rules ? "right" : "left"};padding:0 ${field.rules ? 10 : 9}px`;
     root.append(entry);
     entry.focus();
     entry.select();

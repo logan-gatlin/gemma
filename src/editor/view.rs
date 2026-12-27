@@ -11,7 +11,6 @@ mod diagnostics;
 pub(super) mod files;
 mod flower;
 pub(super) mod frame;
-mod front;
 mod glimpse;
 mod group;
 mod hands;
@@ -29,10 +28,11 @@ mod nine;
 mod note;
 pub(super) mod offer;
 mod palette;
-mod panel;
 pub(super) mod paper;
+pub(super) mod passage;
 pub(super) mod pictures;
 mod plant;
+mod player;
 mod popup;
 mod print;
 mod radio;
@@ -59,8 +59,7 @@ pub(super) use authoring::Authoring;
 use cables::{Connections, Face, Jack, Ports, Ring};
 use cards::Wire;
 pub(super) use cards::{Canvas, Change};
-pub(super) use files::{Browser, CEL, Command, Errand, FileBar, Gallery, Stakes};
-pub use front::Front;
+pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
 use gemma::Place;
 pub(super) use glimpse::{Faces, Glimpse};
 use gpui::{
@@ -78,7 +77,8 @@ pub(super) use library::{Showroom, facts};
 pub(super) use marks::Pen;
 pub(super) use menu::Tab as AskedTab;
 pub(super) use nine::Flowers;
-pub(super) use panel::{PanelView, Tow};
+pub(super) use passage::Passage;
+pub(super) use player::Player;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol};
 use radio::Ask;
@@ -106,6 +106,32 @@ fn in_hand(card: Div) -> Div {
             .block_mouse_except_scroll()
             .cursor(CursorStyle::ClosedHand),
     )
+}
+
+pub(super) struct Passages {
+    library: Passage,
+    player: Passage,
+    popup: Passage,
+    file: Passage,
+    issue: Passage,
+    loads: Passage,
+    remark: Passage,
+    draft: Passage,
+}
+
+impl Default for Passages {
+    fn default() -> Self {
+        Self {
+            library: Passage::covers(),
+            player: Passage::slips(),
+            popup: Passage::slips(),
+            file: Passage::slips(),
+            issue: Passage::slips(),
+            loads: Passage::slips(),
+            remark: Passage::slips(),
+            draft: Passage::covers(),
+        }
+    }
 }
 
 pub(super) type Gap = Rc<Cell<Bounds<Pixels>>>;
@@ -154,10 +180,6 @@ pub(super) struct Pick<'a> {
 impl Pick<'_> {
     fn takes(self) -> bool {
         self.runs.of(self.seen.replace(self.seen.get() + 1)) == self.run
-    }
-
-    fn last(self) -> bool {
-        self.run + 1 == self.runs.count()
     }
 }
 
@@ -1112,15 +1134,13 @@ impl Editor {
     }
 
     fn stays(&self) -> bool {
-        !self.at_home() && self.film.is_none() && !self.alone
+        !self.at_home() && self.film.is_none()
     }
 
     fn catch_up(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if !self.alone {
-            self.sync_files(true, window, cx);
-        }
-        self.shoot_new_cel(window, cx);
-        self.take_back_cel(cx);
+        self.sync_files(true, window, cx);
+        self.use_new_card(window, cx);
+        self.take_back_card(cx);
         if let Some(channel) = self.unnamed.take() {
             let at = self.place.unwrap_or(self.pointer);
             self.name_channel(Ask::Name, &channel, at, window, cx);
@@ -1136,7 +1156,6 @@ impl Editor {
             && self.drag.is_none()
             && self.wire_source.is_none()
             && self.film.is_none()
-            && !self.alone
     }
 }
 
@@ -1170,10 +1189,8 @@ impl Render for Editor {
         let gallery = self.gallery_layer(view, now, window, cx);
         let files = self.browser.read(cx).risen() > 0.;
         let raised = self.raised(cx);
-        let panel = self.advance_panel(now, window, cx);
-        let faced = self.ask_faces(panel > 0. || self.panel_up());
+        self.ask_faces();
         let hidden = self.at_home() || self.library_travel(now) >= 1.;
-        let covered = hidden || panel >= 1.;
         let travels = self.advance_view(view, now);
         let opened = self.viewport.size().is_none();
         let opening = if opened {
@@ -1197,7 +1214,7 @@ impl Render for Editor {
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
         let world = self.camera.unproject_bounds(viewport);
-        let shown = plan.cards.iter().filter(|_| !covered);
+        let shown = plan.cards.iter().filter(|_| !hidden);
         let shown = shown.filter(|card| card.extent.intersects(&world));
         let shown: Vec<_> = shown.collect();
         let named = shown.iter().map(|card| &self.order[card.card]);
@@ -1222,7 +1239,7 @@ impl Render for Editor {
         let mut connections = Connections::new(&self.cables);
         let snapshot = &self.worker.snapshot;
         let near = world.dilate(Plan::MARGIN);
-        let cables = plan.cables.iter().filter(|_| !covered);
+        let cables = plan.cables.iter().filter(|_| !hidden);
         for cable in cables.filter(|cable| cable.reach.intersects(&near)) {
             let wire = &snapshot.graph.connections[cable.wire];
             let ready = [&wire.from, &wire.to].map(|end| self.canvas.ready(&end.node));
@@ -1274,8 +1291,6 @@ impl Render for Editor {
         self.canvas
             .routes()
             .forget(snapshot.graph.connections.len());
-        let faced = faced.into_iter().filter(|_| !hidden);
-        visible.extend(faced.filter(|id| requested.insert(id.clone())));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
         if mechanical || guiding || travels || flies {
@@ -1302,22 +1317,17 @@ impl Render for Editor {
         self.await_label(waits.into_iter().flatten().min(), cx);
         let [backdrop, raised_cables] = self.backdrop(&wires, (sights, beams), window, cx);
         let [lights, raised_lights] = self.painted(&wires);
-        let layer = (!hidden).then(|| self.panel_layer(view, now, window, cx));
         let mut layers = vec![
             backdrop.into_any_element(),
             self.lights(lights, window, cx).into_any_element(),
         ];
-        if panel >= 1. {
-            self.rest_cards();
-        } else {
-            let decks = self.cards(viewport, ports, &tied, window, cx);
-            layers.extend(decks.resting);
-            layers.push(raised_cables.into_any_element());
-            layers.push(self.shine(raised_lights, window).into_any_element());
-            layers.push(decks.plugs);
-            layers.push(self.casts(now).into_any_element());
-            layers.extend(decks.floating);
-        }
+        let decks = self.cards(viewport, ports, &tied, window, cx);
+        layers.extend(decks.resting);
+        layers.push(raised_cables.into_any_element());
+        layers.push(self.shine(raised_lights, window).into_any_element());
+        layers.push(decks.plugs);
+        layers.push(self.casts(now).into_any_element());
+        layers.extend(decks.floating);
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(layers, moving, cx);
         let workspace = workspace
@@ -1329,16 +1339,35 @@ impl Render for Editor {
             self.inspector = None;
         }
         let library = self.library(now, window, cx);
+        let library = library.map(|view| ("library", view.into_any_element()));
+        let library = self.passages.library.show(library, now, window, cx);
+        let player = self.player(view, now, window, cx);
+        let player = player.map(|view| ("player", view.into_any_element()));
+        let player = self.passages.player.show(player, now, window, cx);
+        let leaves = self.player_leaves(now, cx);
         let flying = self.flying(now, cx);
-        let shut = 1. - self.library_travel(now).max(raised);
+        let draft = self.draft_view().filter(|_| !files);
+        let draft = draft.map(|view| (format!("{}", view.entity_id()), view.into_any_element()));
+        let draft = self.passages.draft.show(draft, now, window, cx);
+        let covered = self.library_travel(now).max(self.passages.draft.at(now));
+        let shut = 1. - covered.max(raised);
         let file_slip = self.file_bar.update(cx, |bar, cx| bar.slip(cx));
+        let file_slip = file_slip.map(|slip| ("file", slip.into_any_element()));
+        let file_slip = self.passages.file.show(file_slip, now, window, cx);
+        let loads = (!self.authoring.editing() && raised <= 0.).then(|| self.load_slips(view, cx));
+        let loads = loads.into_iter().flatten();
+        let loads = self.passages.loads.show(loads, now, window, cx);
+        let issue = self.issue_slip(view, cx);
+        let issue = self.passages.issue.show(issue, now, window, cx);
+        let remark = self.remark(view, cx);
+        let remark = self.passages.remark.show(remark, now, window, cx);
         let folding = self.folding(window, cx);
-        let popup = self.popup(view, window, cx);
+        let popup = self.popup(view, now, window, cx);
         let above = self.authoring.editing() || raised > 0.;
         let (cover, file_slip) = if above {
-            (file_slip, None)
+            (file_slip, vec![])
         } else {
-            (None, file_slip)
+            (vec![], file_slip)
         };
         let (first, last) = phases.elements().unzip();
         row()
@@ -1392,17 +1421,10 @@ impl Render for Editor {
                 if !this.canvas_focused(cx) && !this.has_opened() {
                     return;
                 }
-                if this.alone {
-                    if !this.edit_key(e, cx) && e.keystroke.key == "escape" {
-                        this.escape(cx);
-                    }
-                    return cx.notify();
-                }
-                let cards = !this.panel_up();
                 if this.edit_key(e, cx)
                     || this.history_key(&e.keystroke, cx)
-                    || cards && this.canvas_key(&e.keystroke, window, cx)
-                    || cards && this.group_key(&e.keystroke, window.viewport_size())
+                    || this.canvas_key(&e.keystroke, window, cx)
+                    || this.group_key(&e.keystroke, window.viewport_size())
                 {
                     cx.notify();
                     return;
@@ -1418,11 +1440,7 @@ impl Render for Editor {
                     "space" if !this.held_key.repeats && !e.keystroke.modifiers.modified() => {
                         this.worker.play_or_pause();
                     }
-                    "backspace" | "delete" if cards => this.delete(),
-                    "f10" | "menu" if !cards && !this.held_key.repeats => {
-                        let whose = this.spot_at(this.pointer);
-                        this.open_panel_menu(whose, this.pointer, window, cx);
-                    }
+                    "backspace" | "delete" => this.delete(),
                     "escape" => this.escape(cx),
                     _ => return,
                 }
@@ -1430,7 +1448,6 @@ impl Render for Editor {
             }))
             .children(first)
             .child(workspace)
-            .children(layer.flatten())
             .when(!self.refused(), |s| {
                 let due = label_due.is_none();
                 let wire = self.hovered_wire.as_ref().filter(|_| due);
@@ -1438,17 +1455,17 @@ impl Render for Editor {
                 s.children(port.then(|| self.port_tooltip(view)).flatten())
                     .children(wire.map(|wire| self.wire_tooltip(wire, view)))
             })
-            .when(!above && !self.alone, |s| {
-                s.children(self.load_slips(view, panel < 1., cx))
+            .children(loads)
+            .children(issue)
+            .when(shut > 0., |s| {
+                let slip = div().absolute().inset_0().opacity(shut);
+                s.child(slip.children(player).children(leaves))
             })
-            .when_some(self.issue_slip(view, cx), |s, slip| s.child(slip))
-            .when(
-                shut > 0. && !self.authoring.editing() && self.film.is_none() && !self.alone,
-                |s| {
-                    s.child(self.top_bar(cx).opacity(shut))
-                        .children(file_slip.map(|slip| slip.opacity(shut)))
-                },
-            )
+            .when(shut > 0. && self.film.is_none(), |s| {
+                let slip = div().absolute().inset_0().opacity(shut);
+                s.child(self.top_bar(cx).opacity(shut))
+                    .child(slip.children(file_slip))
+            })
             .children(library)
             .children(gallery)
             .children(browser)
@@ -1459,11 +1476,9 @@ impl Render for Editor {
                 s.child(div().absolute().inset_0().occlude())
             })
             .children(flying)
-            .children(self.remark(view, cx))
+            .children(remark)
             .child(Self::haulage(cx))
-            .when_some(self.draft_view().filter(|_| !files), |s, draft| {
-                s.child(draft)
-            })
+            .children(draft)
             .children(folding)
             .children(popup)
             .children(cover)

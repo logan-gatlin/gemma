@@ -14,6 +14,7 @@ use gpui::{
     AnyElement, App, AvailableSpace, Entity, Hitbox, HitboxBehavior, StyleRefinement, Task,
     WeakEntity,
 };
+use serde_json::json;
 use std::{
     cell::{Cell, RefCell},
     rc::Rc,
@@ -172,7 +173,7 @@ impl Shown {
         let Some((old, new)) = old.zip(self.source.as_ref()) else {
             return [false; 2];
         };
-        let same = old.sign == new.sign && old.display.parts == new.display.parts;
+        let same = old.sign == new.sign;
         let faces = self.runs.follow(&old.display.changed(&new.display)) && same;
         [faces, old.display.same_card(&new.display)]
     }
@@ -453,7 +454,6 @@ pub(in crate::editor) struct Canvas {
     away: Away,
     owed: HashSet<String>,
     aged: HashSet<String>,
-    late: HashSet<String>,
     all: bool,
     opening: bool,
     resent: bool,
@@ -491,11 +491,10 @@ impl Canvas {
 
     pub fn new(cx: &mut Context<Editor>) -> Self {
         cx.observe_self(|editor, _| {
-            let pointed = editor.pointed_piece();
             let Canvas {
                 touched, owed, due, ..
             } = &mut editor.canvas;
-            owed.extend(touched.iter().cloned().chain(pointed));
+            owed.extend(touched.iter().cloned());
             *due = true;
         })
         .detach();
@@ -504,7 +503,6 @@ impl Canvas {
             away: Away::default(),
             owed: HashSet::new(),
             aged: HashSet::new(),
-            late: HashSet::new(),
             all: false,
             opening: false,
             resent: false,
@@ -579,17 +577,6 @@ impl Canvas {
         self.all = true;
         self.owed.extend(self.cards.keys().cloned());
         self.away = Away::default();
-    }
-
-    pub fn worn(&self, id: &str) -> bool {
-        self.all || self.owed.contains(id) || self.stale.contains_key(id)
-    }
-
-    fn put_off(&mut self) {
-        self.all = false;
-        self.late.extend(self.owed.drain());
-        self.late.extend(self.stale.drain().map(|(id, _)| id));
-        self.touched.clear();
     }
 }
 
@@ -751,9 +738,8 @@ impl Editor {
         if controls.is_empty() {
             return HashSet::new();
         }
-        let mounted = self.panel.controls().map(|control| &control.node);
         let away = self.canvas.away.ids();
-        let shown = self.canvas.cards.keys().chain(away).chain(mounted);
+        let shown = self.canvas.cards.keys().chain(away);
         let shown = shown.filter(|id| {
             let display = self.worker.previews.displays.get(*id);
             let lamps = display.map(|display| display.lamps(id));
@@ -776,10 +762,7 @@ impl Editor {
         let wire = wire.and_then(|wire| snapshot.traced(wire));
         let popup = self.plain_popup().and_then(Popup::opened);
         let popup = popup.or(self.near_popup.as_ref()).cloned();
-        let seen = |id: &String| {
-            popup.as_ref().is_some_and(|popup| popup.node == *id)
-                || self.worker.faces[id].get("parts").is_some()
-        };
+        let seen = |id: &String| popup.as_ref().is_some_and(|popup| popup.node == *id);
         let later = self.canvas.stale.keys().filter(|id| !seen(id));
         self.worker.later = later.cloned().collect();
         let near = self.canvas.sampled.iter().filter(|id| seen(id));
@@ -788,7 +771,8 @@ impl Editor {
         self.worker.pace.near = near.cloned().collect();
         self.worker.pace.whole = self.film.is_some();
         self.worker.unfold(popup);
-        let hand = self.turned_nodes();
+        let hand = self.drag.as_ref().and_then(Drag::control);
+        let hand = hand.map(|target| target.node.clone());
         let asked = self
             .worker
             .request_view(self.canvas.sampled.clone(), wire, hand);
@@ -823,7 +807,7 @@ impl Editor {
 
     pub(super) fn await_digits(&mut self, now: Instant, cx: &mut Context<Self>) {
         let status = &self.worker.status;
-        let wait = self.shows_clock().then(|| status.next_time(now));
+        let wait = self.shows_clock(cx).then(|| status.next_time(now));
         self.canvas.digits = Self::redraw_after(wait.flatten(), cx);
     }
 
@@ -871,13 +855,6 @@ impl Editor {
         }));
     }
 
-    pub(super) fn rest_cards(&mut self) {
-        self.canvas.put_off();
-        let nodes = self.panel.controls().map(|control| &control.node);
-        let used: HashSet<_> = nodes.filter(|id| self.in_use(id)).cloned().collect();
-        self.canvas.touched = used.into_iter().collect();
-    }
-
     pub(super) fn cards(
         &mut self,
         viewport: Bounds<Pixels>,
@@ -886,7 +863,6 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Decks {
-        self.canvas.owed.extend(self.canvas.late.drain());
         let mut old = std::mem::take(&mut self.canvas.cards);
         let lives = |cards: &HashMap<String, Shown>, near: &controls::Target| {
             let shown = cards.get(&near.node);
@@ -1132,6 +1108,33 @@ impl Editor {
         Some(Source { display, sign })
     }
 
+    pub(super) fn ask_faces(&mut self) {
+        let mut asks = serde_json::Map::new();
+        for (node, card) in self.layouts.iter() {
+            let mut ask = serde_json::Map::new();
+            if card.own
+                && let Some(spec) = self.worker.snapshot.interfaces.get(node)
+                && !spec.gone.is_empty()
+            {
+                ask.insert("gone".into(), json!(spec.gone));
+            }
+            if !card.places.is_empty() {
+                ask.insert("places".into(), json!(card.places));
+            }
+            if !ask.is_empty() {
+                asks.insert(node.clone(), ask.into());
+            }
+        }
+        let asks = if asks.is_empty() {
+            serde_json::Value::Null
+        } else {
+            asks.into()
+        };
+        if *self.worker.faces != asks {
+            self.worker.faces = Arc::new(asks);
+        }
+    }
+
     pub(in crate::editor) fn seat(&self, face: Bounds<Pixels>) -> Bounds<Pixels> {
         seat(self.camera, face, self.canvas.pixels)
     }
@@ -1145,7 +1148,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn touches_others(&self) -> bool {
-        if self.panel_up() || self.aloft() {
+        if self.aloft() {
             return false;
         }
         let old = &self.canvas.touched;
@@ -1233,7 +1236,7 @@ impl Editor {
         let held = |target: &crate::editor::controls::Target| {
             target.node == id || self.holder(&target.node) == id
         };
-        self.held_targets().any(held)
+        self.held_target().is_some_and(held)
             || controls
                 .entry
                 .as_ref()

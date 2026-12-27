@@ -246,7 +246,7 @@ impl Editor {
         &self,
         view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
-    ) -> Option<AnyElement> {
+    ) -> Option<(String, AnyElement)> {
         let remark = self.remark.as_ref()?;
         if self.popup.is_some() && !self.has_opened() {
             return None;
@@ -266,7 +266,8 @@ impl Editor {
         });
         let place = self.popup_place(view).map(beside).or(free);
         let lasts = remark.lasts();
-        Some(match place.filter(|_| !lasts) {
+        let key = format!("{} {:?}", remark.note.text, remark.at);
+        let slip = match place.filter(|_| !lasts) {
             Some((at, corner)) => gpui::anchored()
                 .position(at)
                 .anchor(corner)
@@ -277,10 +278,11 @@ impl Editor {
                 .absolute()
                 .left_0()
                 .right_0()
-                .bottom(px(24.))
+                .bottom(px(24. + self.player_room(view, cx)))
                 .justify_center()
                 .child(text)
                 .into_any_element(),
-        })
+        };
+        Some((key, slip))
     }
 }

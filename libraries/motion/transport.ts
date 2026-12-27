@@ -1,17 +1,12 @@
 import { boolean, input, optional, setting } from "@gemma/core";
-import { rises } from "@gemma/core/internal.ts";
-import { canvas } from "@gemma/ui";
+import { rises, runKey } from "@gemma/core/internal.ts";
 
 const ports = ["start", "reset"] as const;
 type Way = typeof ports[number];
 type Pressed = { readonly [K in `${Way}Pressed`]: boolean };
 type Given = Pressed & { readonly [K in Way]?: boolean | null };
 
-export const key = (port: Way, down: boolean, width: number) => canvas(width, 34, p => {
-  const x = width / 2, y = down ? 19 : 16, play = port === "start";
-  p.rect(0, 0, width, 34, { fill: down ? "down" : "key", color: play ? "#c5261e" : undefined });
-  p.path(play ? `M${x - 5} ${y - 7}l12 7 -12 7Z` : `M${x + 6} ${y - 7}l-10 7 10 7ZM${x - 7} ${y - 7}h2.5v14h-2.5Z`, { fill: play ? "#ffffff" : "bright" });
-}).onDrag({ [port + "Pressed"]: ({ held }) => held }).cursor("pointer").ports({ input: port });
+export const key = (port: Way, down: boolean, width: number) => runKey(port, down, width).ports({ input: port });
 
 export const keys = {
   settings: { startPressed: setting(boolean(), false), resetPressed: setting(boolean(), false) },

@@ -72,7 +72,7 @@ The connected nodes form a graph. Gemma works through it in steps called [ticks]
 ## Project
 
 - [Workspace](workspace.md) Put files in a project and connect nodes in workspace.json.
-- [Groups and panel](groups.md) Nest nodes, run a group independently or arrange controls from several faces.
+- [Groups](groups.md) Nest nodes or run a group independently.
 - [Shots and demos](shots.md) Check named states, expect a fault or make a library film.
 - [Variants](variants.md) Save a setup with its files and connected nodes.
 - [Packages](packages.md) Install a package or share nodes across projects.

@@ -131,7 +131,7 @@ impl Editor {
                 });
                 window.on_mouse_event(move |e: &MouseUpEvent, phase, window, cx| {
                     let _ = editor.update(cx, |this, _| {
-                        if phase == DispatchPhase::Capture && !this.controls.lent {
+                        if phase == DispatchPhase::Capture {
                             let (bit, name) = button_name(e.button);
                             this.touch(name, json!(0));
                             this.hands.buttons &= !bit;
@@ -170,8 +170,8 @@ impl Editor {
         let (bit, name) = button_name(e.button);
         if let Some(target) = &self.controls.learning {
             if self
-                .node_under(e.position)
-                .is_some_and(|node| *node == target.node)
+                .node_at(e.position)
+                .is_some_and(|(node, _)| *node == target.node)
             {
                 window.prevent_default();
                 cx.stop_propagation();
@@ -192,7 +192,7 @@ impl Editor {
     }
 
     fn wheel_at(&self, at: Pos) -> bool {
-        let Some(id) = self.node_under(at) else {
+        let Some((id, _)) = self.node_at(at) else {
             return false;
         };
         let learning = self.controls.learning.as_ref();

@@ -3,10 +3,10 @@ import type { Control, End, Group, Jack, Places, Wire } from "./engine/view.js";
 import type { Desk } from "./engine/desk.js";
 import type { Layouts } from "./floor.js";
 import type { Path } from "./json.js";
-import { Bench, faultOf, key, measure, plain, where, type Fault, type Place, type Sample } from "./bench.js";
+import { Bench, faultOf, key, plain, where, type Fault, type Place, type Sample } from "./bench.js";
 import { Cable, lead } from "./cables.js";
 import { ask, ready } from "./gemma.js";
-import { boundTo, html, make, painter, patch } from "./card.js";
+import { boundTo, html, make } from "./card.js";
 import { fresh } from "./code.js";
 import { arranged, cabled, frame, landing, NARROW, nested, stacked } from "./floor.js";
 import { mapped } from "./json.js";
@@ -632,154 +632,12 @@ export class Floor extends Bench {
   }
 }
 
-const LARGEST = 1.15, PANEL = "panel";
-export class PanelFloor extends Bench {
-  declare roof: HTMLElement;
-  stand() {
-    const { root } = this;
-    [this.bed, this.fit] = [root.querySelector<HTMLElement>(".bed")!, root.querySelector<HTMLElement>(".fit")!];
-    this.print = this.fit.innerHTML;
-    this.roof = document.createElement("div");
-    this.roof.className = "roof";
-    this.roof.append(this.keyed(), this.taking(() => this.taken()));
-    root.prepend(this.roof);
-    this.bed.after(this.faulty());
-    this.pane = new Pane(root.querySelector<HTMLElement>(".glass")!, source => this.typed(source), () => this.typed(this.example.source ?? ""));
-  }
-
-  given(): Example {
-    const { project } = projected({ ...this.example.shelf });
-    return { ...project, panel: mapped(this.code).value, across: this.across };
-  }
-  async blamed({ line }: Fault) { return { line }; }
-
-  get across() {
-    const { paddingLeft, paddingRight } = getComputedStyle(this.bed);
-    return Math.round(this.bed.clientWidth - parseFloat(paddingLeft) - parseFloat(paddingRight));
-  }
-  get pieces() { return [...this.fit.querySelectorAll<HTMLElement>(".piece")]; }
-
-  written() {
-    this.pane.write(this.code, { title: PANEL, faults: this.lines, changed: this.edits.has(this.example.id) });
-  }
-  broken(fault: string, { line }: Place = {}) {
-    this.stale = plain(fault);
-    this.lines = line ? { [line]: this.stale } : {};
-    this.complain(this.stale, line && PANEL, line, this.pane);
-    this.written();
-  }
-
-  retyped() { this.mounted(); }
-  async mounted() {
-    const { desk } = this;
-    if (!desk) return this.open(false);
-    try {
-      await desk.mount(mapped(this.code).value, this.across);
-    } catch (error) { const fault = faultOf(error); return this.broken(fault.message, fault); }
-    this.stale = false;
-    this.lines = {};
-    this.written();
-    this.dirty = true;
-  }
-
-  paint() {
-    const { desk } = this;
-    if (!desk?.panelView) return;
-    const paint = painter({ measure, parts: desk.parts, prints: desk.prints }), card = this.cards.get("") ?? this.cards.set("", {}).get("")!;
-    const now = paint.panel(desk.panelView, desk);
-    if (card.dom?.isConnected) card.dom = patch(card.dom, card.tree!, now);
-    else this.fit.replaceChildren(card.dom = make(now));
-    card.tree = now;
-    const shape = JSON.stringify([desk.panelView.size, desk.panelView.pieces.map(({ node, key, made }) => [node, key, made?.size])]);
-    if (card.shape !== shape) {
-      card.shape = shape;
-      this.fitted();
-    }
-    this.telling();
-  }
-
-  fitted() {
-    const panel = this.fit.querySelector<HTMLElement>(".panel");
-    if (!panel || !this.desk) return;
-    if (this.desk.across !== this.across && this.across > 0) {
-      this.desk.across = this.across;
-      this.mounted();
-    }
-    this.scale = Math.min(LARGEST, this.across / panel.offsetWidth);
-    this.fit.style.zoom = String(this.scale);
-  }
-
-  telling() {
-    this.counted();
-    const { desk } = this;
-    if (!desk || this.stale) return;
-    const broke = desk.ids.find(id => desk.errors[id] ?? desk.displays[id]?.error);
-    this.complain(this.wrong ?? (broke ? `${desk.titles[broke!]}: ${desk.errors[broke] ?? desk.displays[broke].error}` : ""));
-  }
-
-  linked() {
-    const { pane, fit } = this, read = () => { try { return mapped(this.code); } catch { return null; } };
-    const quiet = () => {
-      pane.light(new Set());
-      this.haloed([]);
-    };
-    const lit = (read: Read, path: Path): [number, number] | undefined => {
-      const found = read.span(...path);
-      if (!found) return;
-      const { from, to } = found;
-      pane.light(new Set(Array.from({ length: to - from + 1 }, (_, i) => from + i)));
-      return [from, to];
-    };
-    const places = (value: unknown): Path[] => Array.isArray(value) ? value.flatMap((item: unknown, zone) => {
-      if (!item || typeof item !== "object" || !("controls" in item) || !item.controls) return [];
-      return Object.keys(item.controls).map(name => [zone, "controls", name]);
-    }) : [];
-    const over = (event: MouseEvent) => {
-      const { target, type } = event;
-      if (!(target instanceof Element)) return;
-      if ("pointerType" in event && event.pointerType === "touch" && type === "pointerover" || fit.classList.contains("held")) return;
-      const piece = target.closest<HTMLElement>(".piece"), zone = target.closest<HTMLElement>(".zone"), told = read();
-      quiet();
-      if (!told || !piece && !zone) return;
-      const seen = lit(told, piece ? places(told.value)[+piece.dataset.piece!] ?? [] : [+zone!.dataset.zone!, "name"]);
-      if (seen) pane.seen(...seen);
-    };
-    fit.addEventListener("pointerover", over);
-    fit.addEventListener("click", over);
-    fit.addEventListener("pointerleave", quiet);
-    let was: number | undefined;
-    const point = (event: MouseEvent) => {
-      const { line } = pane.spot(event);
-      if (line === was) return;
-      was = line;
-      quiet();
-      const told = line ? read() : null;
-      if (!told || line === undefined) return;
-      const path = told.at(line), [zone, list, at] = path;
-      if (zone === undefined) return;
-      const one = list === "controls" && at !== undefined, own = places(told.value).flatMap(([own, , name], place) => own === zone && (!one || name === at) ? [place] : []);
-      this.haloed([...one || list === "controls" ? [] : fit.querySelectorAll(`.zone[data-zone="${zone}"]`), ...list === "name" || list === "title" ? [] : own.map(place => this.pieces[place]).filter(Boolean)]);
-      lit(told, path.slice(0, one ? 3 : list ? 2 : 1));
-    };
-    pane.scroller.addEventListener("pointermove", event => { if (event.pointerType !== "touch" && !event.buttons) point(event); });
-    pane.scroller.addEventListener("click", event => { if (thumb.matches) point(event); });
-    pane.scroller.addEventListener("pointerleave", () => { was = undefined; quiet(); });
-  }
-
-  taken() {
-    const { shelf, title } = this.example;
-    const text = this.desk ? ask("write", { ...this.desk.edits(), panel: this.desk.panel }) : shelf?.[MAP];
-    if (text == null) return;
-    kept(title, { ...shelf, [MAP]: text });
-  }
-}
-
 export function floors(byId: Map<string,Sample>) {
   const live = new Map<HTMLElement, Bench>(), near = new IntersectionObserver(seen => {
     for (const { target, isIntersecting } of seen) {
       if (!(target instanceof HTMLElement)) continue;
       if (isIntersecting && !live.has(target)) {
-        const floor = new (target.dataset.role === "panel" ? PanelFloor : Floor)(target);
+        const floor = new Floor(target);
         live.set(target, floor);
         floor.load(byId.get(target.id)!);
       }

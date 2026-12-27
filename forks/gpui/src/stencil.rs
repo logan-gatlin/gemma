@@ -39,6 +39,7 @@ impl Pose {
         self.mask = placing.mask(self.mask);
         self.clip = placing.mask(self.clip);
         self.scale *= placing.scale;
+        self.opacity *= placing.fade;
     }
 }
 

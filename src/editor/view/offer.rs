@@ -75,6 +75,14 @@ impl Offer {
         self.ready.is_some()
     }
 
+    fn updates(&self) -> bool {
+        self.ready.is_some() && self.home && !self.alone
+    }
+
+    pub fn says(&self) -> bool {
+        self.updates() || !self.notes.is_empty()
+    }
+
     pub fn is_open(&self) -> bool {
         self.open.is_some()
     }
@@ -140,17 +148,16 @@ impl Offer {
                 this.open = (!open).then_some(page);
             })
         });
-        let ready = (self.ready.is_some() && self.home && !self.alone).then(|| {
+        let ready = self.updates().then(|| {
             let open = self.open == Some(Page::Version);
             self.sign(GREEN, "New version".into(), open, cx, move |this, _| {
                 this.open = (!open).then_some(Page::Version);
             })
         });
-        let any = ready.is_some() || !self.notes.is_empty();
         row()
             .h(px(if self.alone { 28. } else { BAR }))
             .gap(px(4.))
-            .when(any, |s| s.pr(px(8.)))
+            .when(self.says(), |s| s.pr(px(8.)))
             .children(notes)
             .children(ready)
     }

@@ -1,3 +1,4 @@
+use gemma::words;
 use std::ops::Range;
 
 const CLOCK: [i128; 7] = [1, 10, 60, 600, 3600, 36000, 360_000];
@@ -86,10 +87,9 @@ impl<'a> Digits<'a> {
         let sign = if self.text.starts_with('-') { -1 } else { 1 };
         let sum = sign * sum + i128::from(by) * worth(place);
         let (whole, rest) = (sum.abs() / one, sum.abs() % one);
-        let whole = match (self.clock, whole / 3600, whole / 60 % 60, whole % 60) {
-            (false, ..) => whole.to_string(),
-            (_, 0, minutes, seconds) => format!("{minutes}:{seconds:02}"),
-            (_, hours, minutes, seconds) => format!("{hours}:{minutes:02}:{seconds:02}"),
+        let whole = match self.clock {
+            false => whole.to_string(),
+            true => words::clock(whole as u64),
         };
         let sign = if sum < 0 { "-" } else { "" };
         if kept == 0 {

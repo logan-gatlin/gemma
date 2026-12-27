@@ -316,7 +316,7 @@ const { painted, inWords } = (() => {
         if (typeof value === "boolean") return p.lamp(value, x + max(9, min(width - 9, width * spread(look.align))), my, max(3, min(7, height / 2 - 2)), color), whole;
         if (isNumber(value)) {
           const shade = color ?? (tone === "glass" ? mint : tones[tone].bright);
-          return p.number(value, { x, y: my, width, align: paneAlign(look.align), size: look.size, color: shade, ...formatOf(look), ...look.id !== undefined && { key: look.id } }), whole;
+          return p.number(value, { x, y: my, width, align: paneAlign(look.align), size: look.size, color: shade, clocks: Reflect.has(look, Symbol.for("gemma.clock")), ...formatOf(look), ...look.id !== undefined && { key: look.id } }), whole;
         }
         if (typeof value === "string") return write(value, box, look), whole;
         if (isColored(value, kind)) return p.swatch(value, x, y, width, height), whole;
@@ -379,4 +379,12 @@ function grid(p: Pen, left: number, top: number, right: number, bottom: number, 
   const up = Array.from({ length: columns + 1 }, (_, i) => `M${left + (right - left) * i / columns} ${top}V${bottom}`);
   const across = Array.from({ length: rows + 1 }, (_, i) => `M${left} ${top + (bottom - top) * i / rows}H${right}`);
   p.path([...up, ...across].join(""), { stroke: "faint", opacity: 0.4 });
+}
+
+function runKey(port: "start" | "reset", down: boolean, width: number) {
+  return painted(width, 34, p => {
+    const x = width / 2, y = down ? 19 : 16, play = port === "start";
+    p.rect(0, 0, width, 34, given({ fill: down ? "down" : "key", color: play ? "#c5261e" : undefined }));
+    p.path(play ? `M${x - 5} ${y - 7}l12 7 -12 7Z` : `M${x + 6} ${y - 7}l-10 7 10 7ZM${x - 7} ${y - 7}h2.5v14h-2.5Z`, { fill: play ? "#ffffff" : "bright" });
+  }).onDrag({ [port + "Pressed"]: ({ held }) => held }).cursor("pointer");
 }

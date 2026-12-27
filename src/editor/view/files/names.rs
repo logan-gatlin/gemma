@@ -1,3 +1,4 @@
+use gemma::words;
 use std::path::{Path, PathBuf, is_separator};
 
 const LONGEST: f64 = 24. * 3600.;
@@ -105,16 +106,14 @@ pub fn next_length(text: &str, longer: bool) -> Option<String> {
 
 pub fn length(seconds: f64) -> String {
     let hundredths = (seconds.clamp(0.01, LONGEST) * 100. - 1e-6).ceil() as u64;
-    let (minutes, rest) = (hundredths / 6000, hundredths % 6000);
-    let (whole, part) = (rest / 100, rest % 100);
+    let (whole, part) = (hundredths / 100, hundredths % 100);
     let part = match part {
         0 => String::new(),
         part => format!(".{part:02}").trim_end_matches('0').to_owned(),
     };
-    match (minutes / 60, minutes % 60) {
-        (0, 0) => format!("{whole}{part} s"),
-        (0, minutes) => format!("{minutes}:{whole:02}{part}"),
-        (hours, minutes) => format!("{hours}:{minutes:02}:{whole:02}{part}"),
+    match whole {
+        0..60 => format!("{whole}{part} s"),
+        _ => words::clock(whole) + &part,
     }
 }
 

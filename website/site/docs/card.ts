@@ -1,5 +1,5 @@
 import type { Config } from "../../../src/types.ts";
-import type { Angles, Canvas, CardInfo, Display, Field, Held, Layout, PanelDesk, PanelView, Part, Picture, Port, Print, Ref, Sign } from "./engine/view.js";
+import type { Angles, Canvas, CardInfo, Display, Field, Held, Layout, Part, Picture, Port, Print, Ref, Sign } from "./engine/view.js";
 
 type Attribute = string | number | boolean | null | undefined | Print | Part | Held;
 type Attributes = Record<string, Attribute>;
@@ -174,26 +174,12 @@ export function painter({ measure, cap, parts = {}, prints = {}, stills }: Optio
 
   const plate = plates({ given, picture, field, flag, measure });
 
-  function panel({ size: [width, height], lines, titles, pieces, names, print: [top, high, font] }: PanelView, desk: PanelDesk) {
-    const at = ([x, y, wide, high]: number[]) => `left:${fine(x)}px;top:${fine(y)}px;width:${fine(wide)}px;height:${fine(high)}px`;
-    return el("div", { class: "node panel", style: `width:${width}px;height:${height}px` },
-      el("i", { class: "plate" }), el("i", { class: "plate" }), el("i", { class: "plate" }),
-      el("svg", { class: "scores", viewBox: `0 0 ${width} ${height}`, "aria-hidden": "true" }, el("path", { d: lines }), el("path", { d: lines })),
-      titles.map(({ zone, name, at: place, size }) => el("strong", { class: "zone", "data-zone": zone, style: `${at(place)};font-size:${size}px` }, name)),
-      pieces.map(({ node, key, at: place, head, made }, i) => {
-        const display = desk.displays[node], held = holding(node, Object.keys(desk.interfaces[node].inputs), display, { ...desk.interfaces[node].config, ...desk.node(node).config }, { sign: desk.sign(node), grown: made?.scale ?? 1 });
-        return el("div", { class: "piece", "data-node": node, "data-piece": i, style: at(place), $held: held },
-          el("strong", { style: `top:${top}px;height:${high}px;font-size:${font}px;line-height:${high}px` }, names[i]),
-          el("div", { class: "made", style: `top:${head}px` }, made ? el("div", { style: `position:relative;width:${fine(made.size[0])}px;height:${fine(made.size[1])}px;zoom:${fine(made.scale)}` }, plate.piece(given(display.faces[made.face].surface.root), made.item, "~" + key + ":", held)) : el("span", { class: "unused" }, el("i"))));
-      }));
-  }
-
-  function holding(id: string, inputs: string[], display: Display | undefined, config: Config | undefined, more: { sign?: Sign; grown?: number }): Held {
+  function holding(id: string, inputs: string[], display: Display | undefined, config: Config | undefined, more: { sign?: Sign }): Held {
     const driven = display?.driven ?? {};
     return { ...more, id, values: { ...config, ...driven }, inputs: new Set(inputs), locked: part => !!part.locked || boundTo(part).some(key => key in driven) };
   }
 
-  return Object.assign(card, { panel });
+  return card;
 
   function card({ id = "", layout, display, facts, wires = {}, inside = {}, fault, stale, sign, held: more = {} }: Draw) {
     const [width, height] = layout.size, held = holding(id, layout.inputs.map(({ name }) => name), display, more.config, { ...more, sign });

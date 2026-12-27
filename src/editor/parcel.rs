@@ -23,7 +23,7 @@ use std::{
 };
 
 pub const NOTHING: &str =
-    "Needs a panel, a Screen, a Speaker or a Virtual Webcam, or a picture for a web page.";
+    "Needs a Screen, a Speaker or a Virtual Webcam, or a picture for a web page.";
 
 #[derive(Default)]
 struct Hold {
@@ -100,9 +100,8 @@ impl Presentation {
     }
 }
 
-pub fn presentation(project: &Project, graph: &Graph, panel: bool, presents: bool) -> Presentation {
-    if panel
-        || presents
+pub fn presentation(project: &Project, graph: &Graph, presents: bool) -> Presentation {
+    if presents
         || graph
             .nodes
             .iter()

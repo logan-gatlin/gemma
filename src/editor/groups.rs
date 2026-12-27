@@ -445,6 +445,15 @@ pub(super) fn doors<'a>(
     doors.collect()
 }
 
+impl Worker {
+    pub fn thing(&self, id: &str) -> Option<String> {
+        let snapshot = &self.snapshot;
+        let node = snapshot.node(id).map(|node| self.title(snapshot, node));
+        let group = || snapshot.graph.group(id).map(|group| &*group.name);
+        node.or_else(group).map(str::to_owned)
+    }
+}
+
 impl Editor {
     pub(super) fn open_group(&self) -> Option<&str> {
         self.levels.groups().next_back()
@@ -855,14 +864,9 @@ impl Editor {
             }
             self.end_drag();
             self.save_workspace(cx);
-        } else if self.lower() {
-        } else if self.panel_up() {
-            if !told && !self.held_key.repeats && !self.alone {
-                self.turn_panel(cx);
-            }
         } else if self.selected_wire.take().is_some() || !self.selected.is_empty() {
             self.selected.clear();
-        } else if !told && !self.held_key.repeats {
+        } else if !told && !self.held_key.repeats && !self.player.shut() {
             self.leave_group();
         }
     }
@@ -1022,7 +1026,7 @@ impl Editor {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::editor::{document::Document, panel::Panel, workspace::Layout};
+    use crate::editor::{document::Document, workspace::Layout};
     use gemma::{Connection, Node};
     use serde_json::json;
 
@@ -1288,7 +1292,7 @@ mod tests {
 
         fn reopen(&mut self) {
             let places = &self.positions;
-            let mut layout = Layout::new(places, &[], &[], None, &Panel::default());
+            let mut layout = Layout::new(places, &[], &[], None);
             layout.complete(&self.doc.graph);
             self.positions = layout.places();
         }

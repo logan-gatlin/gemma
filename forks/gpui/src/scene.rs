@@ -79,6 +79,7 @@ pub(crate) struct Placing {
     pub scale: f32,
     pub by: Point<ScaledPixels>,
     pub clip: Bounds<ScaledPixels>,
+    pub fade: f32,
 }
 
 impl Placing {
@@ -87,6 +88,7 @@ impl Placing {
             scale: self.scale * outer.scale,
             by: outer.place(self.by),
             clip: outer.mask(self.clip),
+            fade: self.fade * outer.fade,
         })
     }
 
@@ -194,7 +196,8 @@ impl Scene {
             if let Some(placing) = &animation.placing {
                 sprite.transformation.place(placing);
             }
-            sprite.color = animation.base_color.opacity(pose.alpha_factor());
+            let fade = animation.placing.map_or(1., |placing| placing.fade);
+            sprite.color = animation.base_color.opacity(pose.alpha_factor() * fade);
         }
     }
 
@@ -358,6 +361,14 @@ impl Scene {
                 order,
                 ..native_view
             }),
+        }
+    }
+
+    pub(crate) fn copy(&self, range: Range<usize>) -> Self {
+        Self {
+            paint_operations: self.paint_operations[range].to_vec(),
+            animations: self.animations.clone(),
+            ..Self::default()
         }
     }
 
@@ -626,6 +637,7 @@ pub(crate) enum Parts {
     Sprites(Rc<Vec<MonochromeSprite>>),
 }
 
+#[derive(Clone)]
 pub(crate) enum PaintOperation {
     Primitive(Primitive),
     StartLayer,
@@ -756,16 +768,29 @@ place! {
         shadow.shape_corner_radii = shadow.shape_corner_radii.map(|v| *v * placing.scale);
         shadow.corner_radii = shadow.corner_radii.map(|v| *v * placing.scale);
         shadow.blur_radius = shadow.blur_radius * placing.scale;
+        shadow.color = shadow.color.opacity(placing.fade);
     };
     Quad: |quad, placing| {
         quad.corner_radii = quad.corner_radii.map(|v| *v * placing.scale);
         quad.border_widths = quad.border_widths.map(|v| *v * placing.scale);
+        quad.background = quad.background.opacity(placing.fade);
+        quad.border_color = quad.border_color.opacity(placing.fade);
     };
-    Underline: |underline, placing| underline.thickness = underline.thickness * placing.scale;
-    MonochromeSprite: |sprite, placing| sprite.transformation.place(placing);
-    SubpixelSprite: |sprite, placing| sprite.transformation.place(placing);
+    Underline: |underline, placing| {
+        underline.thickness = underline.thickness * placing.scale;
+        underline.color = underline.color.opacity(placing.fade);
+    };
+    MonochromeSprite: |sprite, placing| {
+        sprite.transformation.place(placing);
+        sprite.color = sprite.color.opacity(placing.fade);
+    };
+    SubpixelSprite: |sprite, placing| {
+        sprite.transformation.place(placing);
+        sprite.color = sprite.color.opacity(placing.fade);
+    };
     PolychromeSprite: |sprite, placing| {
         sprite.corner_radii = sprite.corner_radii.map(|v| *v * placing.scale);
+        sprite.opacity *= placing.fade;
     };
     PaintSurface: |_surface, placing| ();
     PaintNativeView: |_view, placing| ();
@@ -1537,6 +1562,7 @@ impl PaintedPath {
         let by = placing.by.map(|v| v.0);
         paint.offset = paint.offset.map(|v| v * placing.scale) + by;
         paint.growth *= placing.scale;
+        paint.color = paint.color.opacity(placing.fade);
         paint.bounds = placing.bounds(paint.bounds);
         paint.content_mask.bounds = placing.mask(paint.content_mask.bounds);
         self.bounds = placing.bounds(self.bounds);

@@ -118,12 +118,14 @@ const inMs = (seconds: number) => {
   return Math.abs(whole / 1000 - seconds) <= 1e-12 * Math.abs(seconds) ? whole : seconds * 1000;
 };
 
-function clockText(seconds: number, places = 0, whole = false) {
-  const unit = 10 ** places, size = Math.round(Math.abs(seconds) * unit), pair = (n: number) => String(n).padStart(2, "0");
-  const hours = Math.floor(size / unit / 3600), minutes = Math.floor(size / unit / 60) % 60, long = whole || hours > 0;
+function clockText(seconds: number, places = 0) {
+  const unit = 10 ** places, size = Math.round(Math.abs(seconds) * unit);
+  const hours = Math.floor(size / unit / 3600), minutes = Math.floor(size / unit / 60) % 60;
   const rest = (size % (60 * unit) / unit).toFixed(places).padStart(places ? places + 3 : 2, "0");
-  return (seconds < 0 ? "-" : "") + [...long ? [whole ? pair(hours) : hours, pair(minutes)] : [minutes], rest].join(":");
+  return (seconds < 0 ? "-" : "") + (hours ? [hours, String(minutes).padStart(2, "0"), rest] : [minutes, rest]).join(":");
 }
+
+const clock = (seconds: number) => Number.isFinite(seconds) ? clockText(Math.trunc(seconds + Math.sign(seconds) * 1e-6)) : "—";
 
 const shortTime = (ms: number, held?: string): [string, number] => Math.abs(ms) < 1000 && held !== "s" ? ["ms", 1] : ["s", 1000];
 numberProfiles.duration = {
@@ -210,9 +212,10 @@ function paintLabel(draw: Paper, x: number, baseline: number, label: string, { a
 
 function paintNumber({ draw, width, height }: Pick<Tools, "draw" | "width" | "height">, value: number | null, options: Parameters<Tools["number"]>[1] = {}) {
   const { key = "painted", format = "default", x = 0, y = height / 2, width: whole = width, align = "end", size = 16, color = instruments.mint,
-    label, unit, digits = 6, peers } = options;
+    label, unit, digits = 6, peers, clocks } = options;
   const tag = label ? labelWidth(label) + labelGap : 0, room = whole - tag;
-  const print = steady(key, value, { format, unit, digits, size, room, peers }), type = print.size;
+  const own = isNumber(value) && clocks && clock(value);
+  const print = own ? { text: own, unit: "", size: fitNumber(own, "", size, room) } : steady(key, value, { format, unit, digits, size, room, peers }), type = print.size;
   const small = unitShare * type, tail = print.unit ? unitGap + small * instruments.measure(print.unit) : 0;
   const wide = type * numberWidth(print.text) + tail, spare = { start: 0, middle: 0.5, end: 1 }[align] * (room - wide);
   const right = x + tag + spare + wide - tail, baseline = y + 0.364 * type;

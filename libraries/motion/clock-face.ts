@@ -1,4 +1,5 @@
 import { gp, type Vector2 } from "@gemma/core";
+import { asClock } from "@gemma/core/internal.ts";
 import { canvas, travel } from "@gemma/ui";
 
 const width = 212, x = width / 2, r = 96, y = r + 3, rim = r - 12, top = y + r + 11, room = 48, height = top + room;
@@ -39,12 +40,5 @@ export const clockFace = (seconds: number | null) => canvas(width, height, p => 
   if (minutes > 0) hand(3600, (rim - 26) * minutes, 3, 3, 1.6, "bright", 1.9);
   hand(60, rim - 2, 17, 1.6, 0.8, "#d3260f", 2.4);
   p.circle(x, y, 6, { fill: "brass", lift: 2 });
-  const units = ["d", "h", "m", "s"], spans = [86400, 3600, 60, 1];
-  const first = spans.findIndex(span => seconds >= span || span === 1), count = spans.length - first;
-  const cell = Math.min(58, (width - 12) / count), size = count < 4 ? 27 : 22;
-  for (let i = first; i < spans.length; i++) {
-    const value = Math.floor(seconds % (spans[i - 1] ?? Infinity) / spans[i]), end = x + cell * (i - first - count / 2 + 0.66);
-    p.show(String(value).padStart(2, "0"), end - cell * 0.66, top, cell * 0.66, room, { align: "end", color: "cable", size });
-    p.show(units[i], end + 2, top + 4, cell * 0.32, room, { align: "start", color: "quiet", size: 14 });
-  }
+  p.show(seconds, 0, top, width, room, asClock({ size: 30, color: "cable" }));
 }).ports({ output: "elapsed", at: (top + room / 2) / height });

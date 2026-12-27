@@ -1,4 +1,4 @@
-use crate::bun::{Asks, Bun, Interrupt, PlanStep, Response, Rooms};
+use crate::bun::{Asks, Bun, Interrupt, PlanStep, Response};
 use crate::scripts::{Scripts, embedded_prelude, embedded_ui};
 use std::path::{Path, PathBuf};
 use std::{
@@ -1775,10 +1775,6 @@ impl LiveGraph {
 
     pub fn show_channels(&mut self, names: Vec<String>) {
         self.engine.runtime.channels = names;
-    }
-
-    pub fn show_in(&mut self, rooms: Rooms) {
-        self.engine.runtime.rooms = rooms;
     }
 
     pub fn leave(&mut self, later: impl IntoIterator<Item = String>) {

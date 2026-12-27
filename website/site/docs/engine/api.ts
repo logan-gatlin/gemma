@@ -2,7 +2,7 @@ import type { Shape } from "../../../../libraries/core/index.ts";
 import type { Cards, Config, Order, Refusal, Results } from "../../../../src/types.ts";
 import type { Progress } from "../../../../src/simulation.ts";
 import type { Picture, Size } from "../monitor.js";
-import type { Canvas, CardInfo, Display, Group, Layout, Lead, PanelView, Places, Route, Sign, Wire } from "./view.js";
+import type { Canvas, CardInfo, Display, Group, Layout, Lead, Places, Route, Sign, Wire } from "./view.js";
 import type { Trace } from "./trace.js";
 
 export type Gesture = Parameters<Cards["uiAction"]>[2];
@@ -15,7 +15,7 @@ export interface Node {
 export interface Graph { source?: string; nodes: Omit<Node, "given">[]; cables: Wire[] }
 export interface Project extends Graph { positions: Places; groups: Group[] }
 export interface Example {
-  source?: string; nodes: (Pick<Node, "id" | "kind"> & Partial<Node>)[]; cables?: Wire[]; files?: Files; groups?: Group[]; panel?: unknown; across?: number;
+  source?: string; nodes: (Pick<Node, "id" | "kind"> & Partial<Node>)[]; cables?: Wire[]; files?: Files; groups?: Group[];
 }
 export type Socket = Shape | { type: "one" };
 export interface Spec {
@@ -31,13 +31,13 @@ export interface Frame {
   errors: Files; flowing: [string, string][]; animate: boolean; transitioning: boolean; late: boolean;
 }
 interface Played extends Frame {
-  went: Went; notes: Record<string, Note>; layouts: Record<string, Layout>; panelView?: PanelView;
+  went: Went; notes: Record<string, Note>; layouts: Record<string, Layout>;
   windows: Record<string, Picture | null>; outside: Outside;
 }
 interface Move { event?: Gesture; anew?: boolean; clicks?: boolean }
 interface Drawing {
   sheet(source: string): Project;
-  write(graph: Graph & { positions?: Places; panel?: unknown }): string;
+  write(graph: Graph & { positions?: Places }): string;
   hold(id: number, data: { how: string; scale: number; at: number[]; part: number[]; frame?: number[] | null }): null;
   pull(id: number, at: number[], shift: boolean): Move | null;
   drop(id: number, at: number[], shift: boolean): Move | null;
@@ -53,18 +53,15 @@ interface Shared {
   word(shape: Socket): string;
   card(stage: number, id: string, title: string): Layout;
   lead(given: Lead): Route;
-  panel(stage: number, panel: unknown, across: number | null): null;
   fittings(): { socket: Fitting[]; cap: Fitting[]; boots: Record<string, Fitting[]>; rings: Record<string, Fitting[]> };
   terminals(spec: Spec, name: string, window: number[]): Layout;
 }
 export interface Commands extends Shared, Drawing {
   open(prelude: string, kinds: [string, string][]): { stage: number; wrong: Files };
   live: Shared["advance"]; step: Shared["advance"];
-  settle(stage: number): boolean;
   close(stage: number): null;
   windows(stage: number, given: Windows): null;
   frame(stage: number, ids: string[], whole: boolean): Omit<Frame, "prints"> & { prints: number[] };
-  pieces(stage: number, titles: Files): PanelView | null;
 }
 export interface Calls extends Shared {
   open(kinds: string[], files: Files, graph: Graph): { stage: number; faults: Files; facts?: Record<string, CardInfo> } & Partial<Ports>;

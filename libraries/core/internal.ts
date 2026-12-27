@@ -54,6 +54,13 @@ export function plural(count: number, thing: string) {
   return `${count.toLocaleString("en")} ${thing}${count === 1 ? "" : "s"}`;
 }
 
+export function clock(seconds: number): string {
+  return toolkit().clock(seconds);
+}
+export function asClock<T extends object>(options: T): T {
+  return { ...options, [Symbol.for("gemma.clock")]: true };
+}
+
 export function momentOf(given: { readonly time?: number | null }) {
   return given.time === undefined ? performance.now() / 1000 : given.time;
 }
@@ -407,6 +414,10 @@ export function grid(p: object, left: number, top: number, right: number, bottom
 
 export function recordKey(x: number, y: number, on: boolean, down: boolean): Box {
   return toolkit().recordKey(x, y, on, down);
+}
+
+export function runKey(port: "start" | "reset", down: boolean, width: number): Box {
+  return toolkit().runKey(port, down, width);
 }
 
 export function windows(): { readonly monitors: readonly Monitor[]; readonly open: string | null } {

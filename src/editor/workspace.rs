@@ -5,7 +5,6 @@ use super::{
     disk::{Seen, blank, pace, rights, same_file},
     document::Document,
     files::{Failure, Put},
-    panel::Panel,
     placement::Placement,
     pos,
     projects::home,
@@ -129,7 +128,6 @@ pub(super) struct Layout {
     order: Vec<String>,
     closed: BTreeMap<String, Vec<String>>,
     camera: Option<View>,
-    pub panel: Panel,
 }
 
 fn xy(p: Pos) -> Spot {
@@ -297,7 +295,6 @@ impl From<Sheet> for Workspace {
                 order: sheet.order,
                 closed: sheet.closed,
                 camera: sheet.view,
-                panel: sheet.panel.into(),
             },
             brought: sheet.brought,
             files: vec![],
@@ -361,23 +358,17 @@ impl Workspace {
             tags: std::mem::take(&mut sheet.tags),
             ..Sheet::default()
         };
-        let workspace = Self::from(sheet);
-        let sound = workspace.layout.panel.validate();
-        sound.map_err(|flaw| unread(bytes, &flaw.said(text)))?;
-        Ok((workspace, own))
+        Ok((Self::from(sheet), own))
     }
 
     pub fn sheet(&self) -> Sheet {
         let layout = &self.layout;
         let there = |id: &str| self.graph.place(id).is_some();
-        let mut panel = layout.panel.clone();
-        panel.keep(there);
         let mut brought = self.brought.clone();
         brought.retain(|id, main| there(id) && there(main));
         Sheet {
             project: self.project.clone(),
             view: layout.camera.clone(),
-            panel: (&panel).into(),
             graph: self.graph.clone(),
             places: layout.positions.clone(),
             order: layout.order.clone(),
@@ -507,7 +498,6 @@ impl Layout {
         order: &[String],
         closed: &[Socket],
         view: Option<View>,
-        panel: &Panel,
     ) -> Self {
         let mut layout = Self {
             positions: positions
@@ -518,7 +508,6 @@ impl Layout {
             order: order.to_vec(),
             closed: BTreeMap::new(),
             camera: view,
-            panel: panel.clone(),
         };
         for Socket { endpoint, input } in closed {
             let ports = layout.closed.entry(endpoint.node.clone()).or_default();
@@ -571,7 +560,6 @@ impl Layout {
         self.positions.retain(|id, _| !ids.contains(id));
         self.order.retain(|id| !ids.contains(id));
         self.closed.retain(|id, _| !ids.contains(id));
-        self.panel.keep(|id| !ids.iter().any(|gone| gone == id));
     }
 
     pub fn rename(&mut self, ids: &HashMap<String, String>) {
@@ -590,7 +578,6 @@ impl Layout {
             .iter()
             .filter_map(|id| ids.get(id).cloned())
             .collect();
-        self.panel = Panel::default();
     }
 
     pub fn complete(&mut self, graph: &Graph) {
@@ -600,7 +587,6 @@ impl Layout {
         let ids: Vec<_> = nodes.chain(groups).collect();
         let mut remaining: HashSet<_> = ids.iter().map(String::as_str).collect();
         self.closed.retain(|id, _| remaining.contains(&**id));
-        self.panel.keep(|id| remaining.contains(id));
         self.positions.retain(|id, _| remaining.contains(&**id));
         self.order.retain(|id| remaining.remove(&**id));
         let missing = ids.iter().filter(|id| remaining.contains(id.as_str()));
@@ -722,23 +708,11 @@ impl Editor {
         let goal = self.destination();
         let (camera, viewport) = self.levels.outermost(goal, &mut self.viewport);
         let view = viewport.seen(camera);
-        Layout::new(
-            &self.positions,
-            &self.order,
-            &self.controls.closed,
-            view,
-            &self.panel,
-        )
+        Layout::new(&self.positions, &self.order, &self.controls.closed, view)
     }
 
     pub(super) fn layout_of(&self, graph: &Graph) -> Layout {
-        let mut layout = Layout::new(
-            &self.positions,
-            &self.order,
-            &self.controls.closed,
-            None,
-            &Panel::default(),
-        );
+        let mut layout = Layout::new(&self.positions, &self.order, &self.controls.closed, None);
         layout.complete(graph);
         layout
     }
@@ -754,7 +728,6 @@ impl Editor {
         let graph = &self.worker.snapshot.graph;
         layout.complete(graph);
         let mut mine = self.layout_of(graph);
-        mine.panel.clone_from(&self.panel);
         mine.camera.clone_from(&layout.camera);
         mine.found.clone_from(&layout.found);
         mine == *layout
@@ -784,7 +757,6 @@ impl Editor {
         if lost {
             self.drag = None;
         }
-        self.controls.keep(|target| !gone(target));
         let entry = self.controls.entry.as_ref().map(|entry| &entry.target);
         let named = |target: &Target| {
             let [input, output] = [true, false].map(|input| Socket {
@@ -845,7 +817,6 @@ impl Editor {
         self.crowd = seats.collect();
         self.controls.closed = layout.sockets();
         *self.order = layout.order;
-        self.panel = layout.panel;
     }
 }
 
@@ -1402,7 +1373,7 @@ mod tests {
             log_zoom: 0.75_f32.log2(),
         };
         let viewport = Viewport::of(window(1210., 780.));
-        let layout = Layout::new(&at, &[], &[], viewport.seen(camera), &Panel::default());
+        let layout = Layout::new(&at, &[], &[], viewport.seen(camera));
         let before = camera.project(at["b"]) - viewport.size().unwrap().center();
 
         let view = window(1600., 900.);
@@ -1563,7 +1534,6 @@ mod tests {
                 zoom: 0.5,
                 center: [0., 0.],
             }),
-            &Panel::default(),
         );
         let workspace = Workspace::capture(
             &doc.graph,

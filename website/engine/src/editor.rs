@@ -12,8 +12,6 @@ mod cable;
 mod colors;
 #[path = "../../../src/editor/layout/mod.rs"]
 mod layout;
-#[path = "panel.rs"]
-mod panel;
 #[path = "../../../src/editor/wires/path.rs"]
 mod path;
 #[path = "../../../src/editor/ports.rs"]
@@ -28,7 +26,6 @@ mod tone;
 mod widget;
 
 use layout::{Asked, CardLayout, Pushes, Type};
-pub use panel::PanelView;
 use path::{Lane, Look, WirePath};
 use ports::*;
 use pull::{Draw, Grip, Scrub, Slide};
@@ -134,11 +131,7 @@ pub fn card(spec: &Interface, display: &str, parts: &Parts, title: &str) -> Resu
     })
 }
 
-fn boxed(root: &Primitive, room: gpui::Size<Pixels>) -> Value {
-    boxed_at(root, room, "", &Pushes::default())
-}
-
-fn boxed_at(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes) -> Value {
+fn boxed(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes) -> Value {
     let asked = Asked {
         root,
         face: None,
@@ -179,16 +172,13 @@ fn plate(
     if let Some(face) = face {
         face.parts("~", &mut |part, path| {
             let bounds = layout.pieces[pieces.len()];
-            let made = boxed_at(part, bounds.size, path, &layout.pushes);
+            let made = boxed(part, bounds.size, path, &layout.pushes);
             pieces.push(json!({ "path": path, "at": told(bounds), "made": made }));
         });
     }
     let mut told = laid(spec, title, &layout);
     told["root"] = boxes::tell(&whole, &layout.riders);
     told["pieces"] = json!(pieces);
-    if !layout.layers.is_empty() {
-        told["layers"] = json!(layout.layers);
-    }
     told
 }
 

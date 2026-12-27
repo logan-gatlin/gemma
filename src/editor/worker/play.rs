@@ -1,6 +1,5 @@
 use super::{Catalog, Document, Opened, Painter, heed, line, open, serve};
 use crate::editor::{
-    panel::Panel,
     playback::Playback,
     projects::title,
     release, remember,
@@ -10,15 +9,7 @@ use crate::editor::{
 };
 use futures::{StreamExt as _, channel::mpsc as asynchronous, executor::block_on, future::ready};
 use gemma::{LiveGraph, devices::Devices};
-use std::{error::Error, fs::File, path::PathBuf, sync::mpsc, thread, time::Instant};
-
-pub struct Act {
-    pub name: String,
-    pub(in crate::editor) paths: Paths,
-    pub(in crate::editor) text: String,
-    pub(in crate::editor) panel: Panel,
-    pub(in crate::editor) stage: Option<File>,
-}
+use std::{error::Error, path::PathBuf, sync::mpsc, thread, time::Instant};
 
 struct Show {
     doc: Document,
@@ -33,22 +24,10 @@ pub fn say_webcams(live: &mut LiveGraph) {
     }
 }
 
-impl Act {
-    fn read(file: PathBuf) -> Result<Self, Box<dyn Error>> {
-        let (file, paths, workspace) = Workspace::project(file)?;
-        Ok(Self {
-            name: title(&file),
-            paths,
-            text: workspace.text(),
-            panel: workspace.layout.panel,
-            stage: gemma_shared::perform(),
-        })
-    }
-}
-
 impl Show {
-    fn open(act: Act) -> Result<Self, Box<dyn Error>> {
-        let packages = gemma::Project::restore(&act.paths.root).err();
+    fn open(file: PathBuf) -> Result<Self, Box<dyn Error>> {
+        let (_, paths, workspace) = Workspace::project(file)?;
+        let packages = gemma::Project::restore(&paths.root).err();
         let Opened {
             mut doc,
             catalog,
@@ -56,8 +35,8 @@ impl Show {
             warning,
             ..
         } = open(
-            &act.paths,
-            Revision::scene(act.text).parse().clone(),
+            &paths,
+            Revision::scene(workspace.text()).parse().clone(),
             None,
             |_| {},
         )?;
@@ -69,7 +48,7 @@ impl Show {
         Ok(Self {
             doc,
             catalog,
-            paths: act.paths,
+            paths,
         })
     }
 
@@ -85,7 +64,7 @@ impl Show {
         let nodes = doc.monitors().into_iter();
         let nodes = nodes.map(|(node, monitor)| (node.to_owned(), monitor.to_owned()));
         let (ended, end) = mpsc::channel();
-        windows.show(nodes.collect(), None, move |result| {
+        windows.show(nodes.collect(), move |result| {
             let _ = ended.send(result);
             drop(jobs);
         });
@@ -113,36 +92,29 @@ pub struct Ended {
     pub said: Option<[String; 2]>,
 }
 
-pub fn told(name: &str, error: &str) -> Option<[String; 2]> {
+fn told(name: &str, error: &str) -> Option<[String; 2]> {
     use std::io::IsTerminal as _;
     gemma_start::fault(error);
     (!std::io::stderr().is_terminal() && !std::io::stdout().is_terminal())
         .then(|| [name, error].map(str::to_owned))
 }
 
-pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
+pub fn command(mut words: impl Iterator<Item = String>) -> Ended {
     let (Some(file), None) = (words.next(), words.next()) else {
         eprintln!("Usage: gemma play PROJECT");
-        return Err(Ended {
+        return Ended {
             code: 2,
             said: None,
-        });
+        };
     };
     remember();
     let file = PathBuf::from(file);
     let name = title(&file);
-    let act = Act::read(file).map_err(|error| (2, error.to_string()));
-    let ended = match act {
-        Ok(act) if act.panel.controls().next().is_some() => return Ok(act),
-        Ok(mut act) => {
-            let _stage = act.stage.take();
-            let show = Show::open(act).map_err(|error| (2, error.to_string()));
-            show.and_then(|show| show.run().map_err(|error| (1, error)))
-        }
-        Err(error) => Err(error),
-    };
+    let _stage = gemma_shared::perform();
+    let show = Show::open(file).map_err(|error| (2, error.to_string()));
+    let ended = show.and_then(|show| show.run().map_err(|error| (1, error)));
     release();
-    Err(match ended {
+    match ended {
         Ok(()) => Ended {
             code: 0,
             said: None,
@@ -151,5 +123,5 @@ pub fn command(mut words: impl Iterator<Item = String>) -> Result<Act, Ended> {
             code,
             said: told(&name, &error),
         },
-    })
+    }
 }

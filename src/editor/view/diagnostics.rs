@@ -190,7 +190,7 @@ impl Editor {
         &self,
         view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
-    ) -> Option<impl IntoElement> {
+    ) -> Option<(String, AnyElement)> {
         let id = self.inspector.as_ref()?;
         let definition = self.node_definition(id)?;
         let issues = self.issues(id, definition);
@@ -256,11 +256,10 @@ impl Editor {
                     .child(words)
             }))
             .children(loads.into_iter().map(|load| load.pl(px(35.)).pb(px(14.))));
-        Some(
-            gpui::anchored()
-                .position(point(x, bounds.top()))
-                .snap_to_window_with_margin(px(10.))
-                .child(slip().w(width).child(header).child(body)),
-        )
+        let slip = gpui::anchored()
+            .position(point(x, bounds.top()))
+            .snap_to_window_with_margin(px(10.))
+            .child(slip().w(width).child(header).child(body));
+        Some((id.clone(), slip.into_any_element()))
     }
 }

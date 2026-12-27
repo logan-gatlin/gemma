@@ -19,7 +19,6 @@ interface Data {
   shows?: { readonly what: "title" | "state" | "icon" | "words"; readonly port?: string; readonly input?: boolean };
   holds?: "face" | "row" | "column";
   rides?: boolean;
-  part?: string;
   shut?: Style;
   locked?: boolean;
   block?: Area;
@@ -137,7 +136,7 @@ const sideOf = (color: unknown): "glass" | "paper" | undefined => typeof color =
   : typeof color === "string" && /^#[0-9a-f]{6}/i.test(color) && !/^#.{6}[0-7].$/.test(color) ? [0.3, 0.59, 0.11].reduce((sum, share, i) => sum + share * channel(color, i), 0) < 128 ? "glass" : "paper" : undefined;
 interface Made extends Size { readonly root: Data | Element }
 type Heading = "inside" | "rail" | "none";
-interface Seating { readonly width: number; readonly least: number; readonly height?: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly label?: string; readonly lines?: boolean; readonly scales?: boolean }
+interface Seating { readonly width: number; readonly least: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly lines?: boolean }
 const seats = new WeakMap<Data, Seating>();
 interface Brought { readonly input?: string; readonly output?: string }
 function moored(data: Data, brings: Brought = {}) {
@@ -426,7 +425,7 @@ class Element implements Box {
     if (this.seat) {
       const { seat } = this, { size = {}, text } = data.style ?? {}, own = pixelsOf((size as Style).height), make: Seating["make"] = (width, height, name) => seat.make(width, height, name, text as Style | undefined);
       const { width, height, root } = make(this.room ?? naturalOf(this), own, this.railed ? "rail" : "inside");
-      seats.set(data, { ...seat, height: own, make });
+      seats.set(data, { ...seat, make });
       data.style = { position: "Relative", flex_shrink: 0, ...data.style, size: { width: length(width), height: length(height) } };
       data.children = [root instanceof Element ? root.build(width, height, depth + 1, at + "/~") : root];
     }

@@ -46,7 +46,6 @@ impl Open {
 
 struct Show {
     nodes: BTreeMap<String, String>,
-    spare: Option<[f64; 2]>,
     end: Box<dyn FnOnce(Result<(), String>) + Send>,
 }
 
@@ -66,7 +65,6 @@ struct State {
     lit: BTreeMap<String, bool>,
     heard: BTreeMap<String, News>,
     wake: Option<Wake>,
-    watch: Option<Wake>,
     point: Option<Point>,
     show: Option<Show>,
 }
@@ -76,17 +74,13 @@ pub struct Windows(Arc<Mutex<State>>);
 
 impl State {
     fn cast(&mut self) {
-        let Some(Show {
-            nodes: show, spare, ..
-        }) = &self.show
-        else {
+        let Some(Show { nodes: show, .. }) = &self.show else {
             return;
         };
         let open = std::mem::take(&mut self.open).into_iter();
         let (kept, open): (BTreeMap<_, _>, BTreeMap<_, _>) =
             open.partition(|(node, _)| self.lit.contains_key(node));
         let free = self.monitors.iter().filter(|m| !m.gone);
-        let free = free.filter(|m| spare.is_none_or(|at| !m.holds(at)));
         let free = free.filter(|m| !kept.values().any(|open| open.monitor == m.id));
         let mut free: Vec<_> = free.collect();
         let mut places = BTreeMap::new();
@@ -238,7 +232,7 @@ impl State {
     }
 
     fn told(&self) {
-        for wake in [&self.wake, &self.watch].into_iter().flatten() {
+        if let Some(wake) = &self.wake {
             wake();
         }
     }
@@ -274,10 +268,6 @@ impl Windows {
         self.state().wake = Some(Box::new(wake));
     }
 
-    pub fn on_change(&self, watch: impl Fn() + Send + 'static) {
-        self.state().watch = Some(Box::new(watch));
-    }
-
     pub fn on_pointer(&self, point: impl Fn([f64; 2], u8, [f64; 2], f64) + Send + 'static) {
         self.state().point = Some(Box::new(point));
     }
@@ -305,7 +295,6 @@ impl Windows {
         let address = name
             .map(|m| gemma::address::of(SCREEN, &m.name))
             .unwrap_or_default();
-        state.show = None;
         let before = state.open.remove(node);
         if before.is_none_or(|open| open.monitor != monitor) {
             let mut taken = state.open.extract_if(.., |_, open| open.monitor == monitor);
@@ -330,22 +319,12 @@ impl Windows {
 
     pub fn close(&self) {
         let mut state = self.state();
-        state.show = None;
         let State { open, lit, .. } = &mut *state;
         if open
             .extract_if(.., |node, _| !lit.contains_key(node))
             .count()
             > 0
         {
-            state.send();
-        }
-    }
-
-    pub fn close_all(&self) {
-        let mut state = self.state();
-        state.show = None;
-        state.lit.values_mut().for_each(|over| *over = true);
-        if !std::mem::take(&mut state.open).is_empty() {
             state.send();
         }
     }
@@ -420,15 +399,10 @@ impl Windows {
     pub fn show(
         &self,
         nodes: BTreeMap<String, String>,
-        spare: Option<[f64; 2]>,
         end: impl FnOnce(Result<(), String>) + Send + 'static,
     ) {
         let end = Box::new(end);
-        let mut state = self.state();
-        state.show = Some(Show { nodes, spare, end });
-        if !state.monitors.is_empty() {
-            state.cast();
-        }
+        self.state().show = Some(Show { nodes, end });
     }
 
     pub fn tend(&self, nodes: &BTreeMap<&str, &str>) {
@@ -616,7 +590,7 @@ fn a_node_has_one_window_and_a_monitor_one_node() {
     let (told, ended) = std::sync::mpsc::channel();
     let nodes = [("a", "gone"), ("b", "left"), ("c", "right")];
     let nodes = nodes.map(|(node, monitor)| (node.to_owned(), format!("screen:{monitor}")));
-    windows.show(nodes.into(), None, move |end| told.send(end).unwrap());
+    windows.show(nodes.into(), move |end| told.send(end).unwrap());
     assert_eq!(places(&["left"]), json!({"b": "left"}));
     assert_eq!(places(&["right"]), json!({"c": "right"}));
     assert_eq!(places(&["new", "left"]), json!({"a": "new", "b": "left"}));

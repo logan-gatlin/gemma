@@ -28,7 +28,6 @@ const FAR: &str = "the place is too far away";
 const ZOOMS: std::ops::RangeInclusive<f64> = 0.25..=4.;
 
 pub type Spot = [f64; 2];
-type Slot = [u16; 4];
 type Inputs = IndexMap<String, Option<String>>;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -46,7 +45,6 @@ pub struct Sheet {
     pub film: Option<Film>,
     pub project: Option<PathBuf>,
     pub view: Option<View>,
-    pub panel: Vec<Zone>,
     pub graph: Graph,
     pub places: BTreeMap<String, Spot>,
     pub order: Vec<String>,
@@ -72,26 +70,6 @@ pub struct View {
     pub zoom: f64,
     #[serde(serialize_with = "whole")]
     pub center: Spot,
-}
-
-#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields, remote = "Self", expecting = "an object")]
-pub struct Zone {
-    #[serde(
-        default,
-        deserialize_with = "there",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub name: Option<String>,
-    #[serde(
-        default,
-        deserialize_with = "there",
-        skip_serializing_if = "Option::is_none"
-    )]
-    pub title: Option<Slot>,
-    pub controls: IndexMap<String, Slot>,
-    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
-    pub labels: IndexMap<String, String>,
 }
 
 #[derive(Default, Serialize, Deserialize)]
@@ -139,8 +117,6 @@ struct Page {
         skip_serializing_if = "Option::is_none"
     )]
     view: Option<View>,
-    #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    panel: Vec<Zone>,
     nodes: Items,
 }
 
@@ -237,7 +213,7 @@ macro_rules! objects {
     )* };
 }
 
-objects! { Film View Zone Page Item }
+objects! { Film View Page Item }
 
 fn is_nothing(seconds: &f64) -> bool {
     *seconds == 0.
@@ -625,29 +601,6 @@ impl Opening {
                 return Err(Flaw::new(&["main"], format!("there is no node {main:?}")));
             }
         }
-        for (at, zone) in sheet.panel.iter().enumerate() {
-            let at = at.to_string();
-            let known = |name: &&String| {
-                let parts = name.split_once('.');
-                parts.is_some_and(|(id, key)| homes.contains_key(id) && !is_blank(key))
-            };
-            if let Some(name) = zone.controls.keys().find(|name| !known(name)) {
-                let why = format!("{name:?} does not name a node and its control");
-                return Err(Flaw::new(&["panel", &at, "controls", name], why));
-            }
-            let mut labels = zone.labels.keys();
-            if let Some(name) = labels.find(|name| !zone.controls.contains_key(*name)) {
-                let why = format!("there is no control {name:?}");
-                return Err(Flaw::new(&["panel", &at, "labels", name], why));
-            }
-            let mut labels = zone.labels.iter();
-            if zone.name.as_deref().is_some_and(is_blank) {
-                return Err(Flaw::new(&["panel", &at, "name"], NAMELESS));
-            }
-            if let Some((name, _)) = labels.find(|(_, label)| is_blank(label)) {
-                return Err(Flaw::new(&["panel", &at, "labels", name], NAMELESS));
-            }
-        }
         let wires = self.cables.iter().map(|(cable, to)| {
             let (near, home, side) = match to.node.split_once('/') {
                 Some((group, _)) => (group, Some(group), "outputs"),
@@ -750,7 +703,6 @@ impl Page {
                 film: self.film,
                 project: self.project,
                 view: self.view,
-                panel: self.panel,
                 graph: Graph {
                     ticks,
                     ..Graph::default()
@@ -792,7 +744,6 @@ impl Sheet {
             project: self.project.clone(),
             ticks: Some(self.graph.ticks).filter(|ticks| *ticks != DEFAULT_TICKS),
             view: self.view.clone(),
-            panel: self.panel.clone(),
             nodes: self.nodes(),
         }
     }
@@ -1017,14 +968,6 @@ mod tests {
   "project": "../Evening",
   "ticks": 240,
   "view": { "zoom": 0.45, "center": [1350, 250.5] },
-  "panel": [
-    {
-      "name": "Lamp",
-      "title": [2, 0, 2, 1],
-      "controls": { "warm.hue": [2, 1, 2, 3], "lantern.>Drawing": [0, 0, 2, 4] },
-      "labels": { "warm.hue": "Calm" }
-    }
-  ],
   "nodes": {
     "warm": {
       "kind": "@gemma/basics#color",
@@ -1178,11 +1121,6 @@ mod tests {
                 "\">x\" does not name a port in line 2",
             ),
             (
-                "{\"nodes\": {\"a\": {\"kind\": \"k\"}}, \"panel\": [{\"controls\": {\n\"a.\": [0, 0, 1, 1]}}]}",
-                Form::Project,
-                "\"a.\" does not name a node and its control in line 2",
-            ),
-            (
                 "{\"main\": \"a\", \"nodes\": {}}",
                 Form::Project,
                 "unknown field `main` in line 1",
@@ -1201,16 +1139,6 @@ mod tests {
                 "{\"nodes\": {}, \"view\": {\"center\": [0, 0],\n\"zoom\": 9}}",
                 Form::Project,
                 "the zoom must be from 0.25 to 4 in line 2",
-            ),
-            (
-                "{\"nodes\": {},\n\"panel\": [{\"controls\": {\n\"x\": [0, 0, 1, 1]}}]}",
-                Form::Project,
-                "\"x\" does not name a node and its control in line 3",
-            ),
-            (
-                "{\"nodes\": {\"a\": {\"kind\": \"k\"}}, \"panel\": [{\n\"controls\": {},\n\"labels\": {\"a.x\": \"X\"}}]}",
-                Form::Project,
-                "there is no control \"a.x\" in line 3",
             ),
             (
                 "{\n\"nodes\": {",

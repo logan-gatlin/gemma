@@ -18,7 +18,7 @@ mod spread;
 pub use channels::{Channel, RECEIVER, TRANSMITTER, on_air};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
-pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, Zone, node_id};
+pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, node_id};
 pub(crate) use spread::{Level, Turn};
 
 pub const DEFAULT_TICKS: u32 = 120;

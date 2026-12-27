@@ -1,0 +1,68 @@
+{
+  "main": "snare",
+  "description": "A sharp drum for between the beats, a short note under a burst of noise; press Start or wire a signal to it",
+  "tags": ["drum", "clap", "backbeat", "beat", "rhythm", "percussion", "noise", "one shot", "music"],
+  "nodes": {
+    "snare": {
+      "name": "Snare",
+      "inputs": { "Start": null, "Pitch": null, "Length": null },
+      "outputs": { "Sound": "crack.result" },
+      "ends": [[-480, 300], [2880, 300]],
+      "nodes": {
+        "hit": {
+          "kind": "@gemma/motion#envelope",
+          "at": [0, 480],
+          "settings": { "attack": 0, "decay": 0.25, "sustain": 0, "release": 0.25 },
+          "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
+        },
+        "drop": {
+          "kind": "@gemma/math#math",
+          "at": [480, 0],
+          "settings": { "op": "Power", "b": 12 },
+          "inputs": { "a": "hit.value" }
+        },
+        "pitch": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [960, 0],
+          "settings": { "toLow": 185, "toHigh": 420 },
+          "inputs": { "progress": "drop.result", "toLow": "in.Pitch" }
+        },
+        "skin": {
+          "kind": "tone",
+          "at": [1440, 0],
+          "settings": { "wave": "Triangle" },
+          "inputs": { "frequency": "pitch.result" }
+        },
+        "hiss": {
+          "kind": "tone",
+          "at": [960, 480],
+          "settings": { "wave": "Noise" }
+        },
+        "wires": {
+          "kind": "sound-filter",
+          "at": [1440, 480],
+          "settings": { "pass": "Band", "frequency": 3500, "resonance": 0.5 },
+          "inputs": { "sound": "hiss.sound" }
+        },
+        "blend": {
+          "kind": "sound-mix",
+          "at": [1920, 0],
+          "settings": { "faders": { "sound0": 0.6, "sound1": 1.5 } },
+          "inputs": { "sound0": "skin.sound", "sound1": "wires.sound" }
+        },
+        "fade": {
+          "kind": "@gemma/math#math",
+          "at": [1920, 480],
+          "settings": { "op": "Power", "b": 3 },
+          "inputs": { "a": "hit.value" }
+        },
+        "crack": {
+          "kind": "@gemma/math#math",
+          "at": [2400, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "blend.mixed", "b": "fade.result" }
+        }
+      }
+    }
+  }
+}

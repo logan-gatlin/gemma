@@ -1,7 +1,6 @@
 use super::{
     catalog::{Catalog, Library, Rewrite},
     document::Document,
-    panel::Panel,
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
@@ -230,14 +229,12 @@ struct State {
     order: Arc<Vec<String>>,
     closed: Arc<Vec<Socket>>,
     film: Option<f64>,
-    panel: Arc<Panel>,
 }
 
 impl State {
     fn same(&self, other: &Self) -> bool {
         self.parts == other.parts
             && self.film == other.film
-            && same(&self.panel, &other.panel)
             && same(&self.positions, &other.positions)
             && same(&self.order, &other.order)
             && self.closed.len() == other.closed.len()
@@ -288,7 +285,6 @@ impl State {
             + part(&self.positions, &next.positions, 80 * ids)
             + part(&self.order, &next.order, 48 * ids)
             + part(&self.closed, &next.closed, 96 * self.closed.len())
-            + part(&self.panel, &next.panel, self.panel.weight())
     }
 }
 
@@ -298,7 +294,6 @@ struct View<'a> {
     order: &'a [String],
     closed: &'a Vec<Socket>,
     film: Option<f64>,
-    panel: &'a Panel,
 }
 
 struct Cards<'a> {
@@ -306,7 +301,6 @@ struct Cards<'a> {
     order: &'a mut Vec<String>,
     closed: &'a mut Vec<Socket>,
     film: &'a mut Option<f64>,
-    panel: &'a mut Panel,
 }
 
 struct Step {
@@ -340,10 +334,6 @@ impl Trip {
         if from.film != to.film {
             *cards.film = to.film;
         }
-        if !same(&from.panel, &to.panel) {
-            cards.panel.clone_from(&to.panel);
-            cards.panel.keep(|id| known.contains_key(id));
-        }
         for (id, at) in &*to.positions {
             let stays = from.positions.get(id) == Some(at);
             if known.contains_key(id) && (back.contains(id) || !stays) {
@@ -374,38 +364,16 @@ impl Trip {
         *cards.order = order.cloned().collect();
     }
 
-    fn shown_on(&self, shows: impl Fn(&str, &str) -> bool) -> bool {
-        let (from, to) = (&self.from, &self.to);
-        !same(&from.panel, &to.panel) || from.film != to.film || self.turns(shows)
-    }
-
     fn turns(&self, shows: impl Fn(&str, &str) -> bool) -> bool {
         let (from, to) = (&self.from, &self.to);
         let nodes = from.parts.nodes.iter();
         let nodes: HashMap<_, _> = nodes.map(|node| (&node.id, node)).collect();
         let mut kept = (to.parts.nodes.iter())
             .filter_map(|node| Some((node, nodes.get(&node.id).filter(|old| !same(old, node))?)));
-        let mut planted = self.planted().into_iter();
-        planted.any(|(node, key)| shows(node, key))
-            || kept.any(|(new, old)| {
-                let mut keys = new.config.keys().chain(old.config.keys());
-                keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
-            })
-    }
-
-    fn planted(&self) -> HashSet<(&String, &String)> {
-        let [from, to] = [&self.from, &self.to].map(|state| -> HashSet<_> {
-            let controls = state.panel.controls();
-            controls
-                .map(|control| (&control.node, &control.key))
-                .collect()
-        });
-        from.symmetric_difference(&to).copied().collect()
-    }
-
-    fn rearranged(&self) -> bool {
-        let (from, to) = (&self.from, &self.to);
-        !same(&from.panel, &to.panel) && from.parts == to.parts && self.planted().is_empty()
+        kept.any(|(new, old)| {
+            let mut keys = new.config.keys().chain(old.config.keys());
+            keys.any(|key| new.config.get(key) != old.config.get(key) && shows(&new.id, key))
+        })
     }
 
     fn changes(&self) -> Changes {
@@ -463,9 +431,6 @@ impl Trip {
             });
             changes.cards.extend(moved.map(|(id, _)| id.clone()));
         }
-        let planted = self.planted().into_iter().map(|(id, _)| id);
-        let planted = planted.filter(|id| after.contains(id.as_str()));
-        changes.ends.extend(planted.cloned());
         if !Arc::ptr_eq(&old.connections, &new.connections) {
             let sources = |parts: &Parts| -> HashMap<_, _> {
                 let wires = parts.connections.iter();
@@ -520,7 +485,6 @@ impl History {
             order: share(like.map(|like| &like.order), &view.order.to_vec()),
             closed: share(like.map(|like| &like.closed), view.closed),
             film: view.film,
-            panel: share(like.map(|like| &like.panel), view.panel),
         }
     }
 

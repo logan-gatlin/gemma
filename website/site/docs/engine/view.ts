@@ -1,4 +1,4 @@
-import type { Act, Body, Card, Config, Drawing, Face, Results } from "../../../../src/types.ts";
+import type { Act, Body, Card, Config, Drawing, Results } from "../../../../src/types.ts";
 import type { Drawing as Pen, Edit, Paint, Toward, Writing } from "../../../../libraries/core/index.ts";
 
 export type Pair = [number, number];
@@ -17,11 +17,6 @@ export interface Layout extends Terminals {
   title: string; whole: string; inner: Pair; rails: Pair; hubs: Pair; window?: Area; facts?: CardInfo; error?: string;
   legends: { input: boolean; index: number; lines: string[]; at: Area }[];
   root?: Box; pieces: { path: string; at: Area; made: Box }[];
-}
-export interface PanelView {
-  size: Pair; lines: string; names: string[]; print: number[];
-  titles: { zone: number; name: string; at: Area; size: number }[];
-  pieces: { node: string; key: string; at: Area; head: number; made?: { face: number; scale: number; size: Pair; item: Box } }[];
 }
 export type Rect = { op: "rect"; x: number; y: number; width: number; height: number } & NonNullable<Parameters<Pen["rect"]>[4]>;
 export type Path = { op: "path"; d: string } & NonNullable<Parameters<Pen["path"]>[1]>;
@@ -45,21 +40,14 @@ export interface Part extends Pick<Body, "id" | "port" | "shows"> {
   children?: Ref<Part>[]; text?: string; style?: Ref<Style>; canvas?: Canvas; image?: Ref<Picture>; words?: Field;
   locked?: boolean; block?: Hit; press?: Action; rightPress?: Action; drag?: Action; edit?: Action;
 }
-type Surface = { [K in keyof Card]: Ref<Part> };
-export interface Display extends Pick<Drawing, "parts" | "moving"> {
-  card: Surface; faces: (Omit<Face, "surface"> & { surface: Surface })[];
+export interface Display extends Pick<Drawing, "moving"> {
+  card: { [K in keyof Card]: Ref<Part> };
   counts?: Record<string, number>[]; driven?: Results; error?: string;
 }
 export interface Sign { name: string; icon?: string; kind?: string; color: string; ink: string; lost?: boolean; arrow: string }
 export type Angles = Record<string, number[]>;
 export interface Held {
-  id: string; values: Config; inputs: Set<string>; grown?: number; sign?: Sign; locked(part: Part): boolean;
-}
-export interface PanelDesk {
-  displays: Record<string, Display>;
-  interfaces: Record<string, { inputs: object; config: Config }>;
-  node(id: string): { config: Config };
-  sign(id: string): Sign | undefined;
+  id: string; values: Config; inputs: Set<string>; sign?: Sign; locked(part: Part): boolean;
 }
 export interface Control extends HTMLElement { $part: Part; $held: Held }
 export interface Jack extends HTMLElement { dataset: DOMStringMap & { port: string; side: "input" | "output"; toward?: Toward } }

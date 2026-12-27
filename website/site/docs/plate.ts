@@ -133,18 +133,16 @@ export function plates({ given, picture, field, flag, measure }: Brushes) {
     shows ? shown(told, box, at, held, about) : inside(children, box, at, held, about));
   }
 
-  const piece = (root: Part, box: Box, at: string, held: Held, about: About = {}) => el("div", { class: "slot own", style: spot(box.at) }, part(root, { ...box, at: [0, 0, box.at[2], box.at[3]] }, at, held, about));
-
   function card({ id, layout, display, facts = {}, fault, stale, held, jacks }: Draw) {
     const { root, face } = display.card, [width, height] = layout.size, faces = new Map<string, Ref<Part>>();
     const badge = fault ? el("button", { class: "badge", type: "button", "aria-label": "What is wrong" }, "!") : stale ? el("span", { class: "badge late", title: "The node keeps the last code that worked." }, "?") : undefined;
     const about = { icon: facts.icon?.trim(), accent: "#" + (facts.accent ?? 0xffffff).toString(16).padStart(6, "0"), badge, counts: display.counts, whole: layout.title === layout.whole ? undefined : layout.whole };
     if (face != null) (given(face).children ?? []).forEach((child, i) => faces.set(`~.${i}`, child));
     return el("div", { class: "node own", style: `width:${fine(width)}px;height:${fine(height)}px`, "data-node": id || undefined, "data-fault": fault ? "" : undefined, $held: held },
-      piece(given(root), layout.root!, "0:", held, about),
+      el("div", { class: "slot own", style: spot(layout.root!.at) }, part(given(root), { ...layout.root!, at: [0, 0, layout.root!.at[2], layout.root!.at[3]] }, "0:", held, about)),
       layout.pieces.map(({ path, at, made }) => el("div", { class: "slot own", "data-path": "0", style: spot(at) }, part(faces.get(path)!, { ...made, at: [0, 0, made.at[2], made.at[3]] }, "0:" + path, held, about))),
       jacks);
   }
 
-  return { card, piece, drawing };
+  return { card, drawing };
 }

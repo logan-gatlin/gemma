@@ -16,21 +16,6 @@ use taffy::prelude::{
 
 const FINE: f32 = 4.;
 
-impl Primitive {
-    pub(super) fn inner_mask(&self, bounds: Bounds<Pixels>) -> Bounds<Pixels> {
-        let [left, top, right, bottom] = self.style.border;
-        Bounds::from_corners(
-            bounds.origin + pos(left, top),
-            bounds.bottom_right() - pos(right, bottom),
-        )
-    }
-
-    pub(super) fn clips(&self) -> bool {
-        let overflow = &self.style.place.overflow;
-        overflow.x != taffy::Overflow::Visible || overflow.y != taffy::Overflow::Visible
-    }
-}
-
 #[derive(Clone, Copy, PartialEq)]
 enum Line {
     High(f32),
@@ -107,16 +92,6 @@ pub struct Style {
     letters: Letters,
     above: f32,
     pub corner: f32,
-    border: [f32; 4],
-}
-
-impl Style {
-    pub(super) fn fixed(&self) -> bool {
-        let size = self.place.size;
-        [size.width, size.height]
-            .into_iter()
-            .all(|side| side.tag() == taffy::style::CompactLength::LENGTH_TAG)
-    }
 }
 
 fn number(told: &Value) -> Option<f32> {
@@ -262,20 +237,8 @@ impl<'de> Deserialize<'de> for Style {
             wraps: text["white_space"].as_str().map(|way| way != "Nowrap"),
         };
         let corner = number(&told["corner_radii"]["top_left"]).unwrap_or_default();
-        let border = match told["border_color"].as_str() {
-            None | Some("transparent") => [0.; 4],
-            Some(color)
-                if color.len() == 9 && color.ends_with("00")
-                    || color.len() == 5 && color.ends_with('0') =>
-            {
-                [0.; 4]
-            }
-            _ => ["left", "top", "right", "bottom"]
-                .map(|side| number(&told["border_widths"][side]).unwrap_or_default()),
-        };
         Ok(Self {
             place,
-            border,
             letters,
             above: number(&told["margin"]["top"]).unwrap_or_default(),
             corner,

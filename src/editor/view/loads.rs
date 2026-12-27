@@ -51,33 +51,29 @@ impl Editor {
     pub(super) fn load_slips(
         &self,
         view: gpui::Size<Pixels>,
-        cards_shown: bool,
         cx: &Context<Self>,
-    ) -> Vec<gpui::Anchored> {
+    ) -> Vec<(String, AnyElement)> {
         let mut cards = BTreeMap::<_, Vec<_>>::new();
         for (card, load) in self.asking() {
-            let card = cards_shown.then_some(card);
             cards.entry(card).or_default().push(load);
         }
         let window = Bounds::new(Pos::default(), view);
         let slips = cards.into_iter().filter_map(|(card, loads)| {
-            let bounds = match card {
-                Some(card) => self.seat_of(card)?,
-                None => window,
-            };
+            let bounds = self.seat_of(card)?;
             let questions = loads.into_iter().map(|load| Self::load_question(load, cx));
             let slip = wide_slip(WIDTH)
-                .id(gpui::SharedString::from(format!("loads-{card:?}")))
+                .id(gpui::SharedString::from(format!("loads-{card}")))
                 .gap(px(16.))
                 .max_h(px(355.).min(view.height - px(70.)))
                 .overflow_y_scroll()
                 .children(questions.map(|question| question.flex_none()));
             let x = bounds.center().x - px(WIDTH / 2.);
             window.intersects(&bounds).then(|| {
-                gpui::anchored()
+                let slip = gpui::anchored()
                     .position(point(x, bounds.bottom() + px(8.)))
                     .snap_to_window_with_margin(px(10.))
-                    .child(slip)
+                    .child(slip);
+                (format!("{card:?}"), slip.into_any_element())
             })
         });
         slips.collect()

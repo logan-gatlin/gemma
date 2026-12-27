@@ -1,0 +1,62 @@
+{
+  "main": "pluck",
+  "description": "A string that is plucked when Start goes on, and rings out over Length",
+  "tags": ["synth", "string", "guitar", "harp", "instrument", "note", "melody", "lead", "music"],
+  "nodes": {
+    "pluck": {
+      "name": "Pluck",
+      "inputs": { "Start": null, "Note": null, "Length": null },
+      "outputs": { "Sound": "voices.mixed" },
+      "ends": [[-480, 300], [2880, 300]],
+      "nodes": {
+        "pitch": {
+          "kind": "@gemma/math#math",
+          "at": [0, 0],
+          "settings": { "op": "Hertz", "a": 69 },
+          "inputs": { "a": "in.Note" }
+        },
+        "string": {
+          "kind": "tone",
+          "at": [480, 0],
+          "settings": { "wave": "Saw" },
+          "inputs": { "frequency": "pitch.result" }
+        },
+        "pull": {
+          "kind": "@gemma/motion#envelope",
+          "at": [0, 480],
+          "settings": { "attack": 0, "decay": 0.7, "sustain": 0, "release": 0.7 },
+          "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
+        },
+        "fade": {
+          "kind": "@gemma/math#math",
+          "at": [480, 480],
+          "settings": { "op": "Power", "b": 3 },
+          "inputs": { "a": "pull.value" }
+        },
+        "open": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [960, 480],
+          "settings": { "toLow": 250, "toHigh": 5000 },
+          "inputs": { "progress": "fade.result" }
+        },
+        "soft": {
+          "kind": "sound-filter",
+          "at": [1440, 0],
+          "settings": { "pass": "Low", "resonance": 1 },
+          "inputs": { "sound": "string.sound", "frequency": "open.result" }
+        },
+        "note": {
+          "kind": "@gemma/math#math",
+          "at": [1920, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "soft.sound", "b": "fade.result" }
+        },
+        "voices": {
+          "kind": "sound-mix",
+          "at": [2400, 0],
+          "inputs": { "sound0": "note.result" }
+        }
+      }
+    }
+  }
+}

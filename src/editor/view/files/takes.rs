@@ -5,45 +5,100 @@ use crate::editor::{
     layout::PORT_STEP,
     plugs::seats,
     projects,
-    shoot::{Film, Inserted, Photo, Shot},
+    shoot::{Film, Inserted, Photo, SOUND, Shot},
+    view::menu::{Choice, Item},
 };
-use gemma::Endpoint;
+use gemma::{Endpoint, Shape};
 use std::sync::{Arc, LazyLock};
 
 const USUAL: f64 = 10.;
-pub(in crate::editor) const CEL: &str = "@gemma/graphics#cel";
+pub(in crate::editor) const SAVE: &str = "@gemma/data#save";
+const CEL: &str = "@gemma/graphics#cel";
 const SHEET: &str = "image";
 const LAYER: &str = "drawing";
 
+#[derive(Clone, Copy, PartialEq)]
+pub(in crate::editor) enum Laid {
+    Picture(Errand),
+    Sound,
+}
+
+impl Laid {
+    pub fn kind(self) -> &'static str {
+        match self {
+            Self::Picture(_) => CEL,
+            Self::Sound => SAVE,
+        }
+    }
+}
+
 impl Editor {
+    fn aimed_output(
+        &self,
+        card: &str,
+        at: Pos,
+        hit: Option<&str>,
+        fits: impl Fn(&Shape) -> bool,
+    ) -> Option<(Endpoint, Option<String>)> {
+        let layout = self.layouts.get(card)?;
+        let spec = self.worker.snapshot.interfaces.get(card)?;
+        let outputs = spec.outputs.iter().enumerate();
+        let fitting = outputs.filter(|(_, (_, shape))| fits(shape));
+        let local = self.camera.unproject(at) - *self.positions.get(card)?;
+        let fitting: Vec<_> = fitting.map(|(row, (port, _))| (row, port)).collect();
+        let aimed = fitting.iter().find(|(_, port)| hit == Some(port.as_str()));
+        let near = || {
+            let distance = |row| (local - layout.ports.offset(false, row)).magnitude();
+            fitting
+                .iter()
+                .filter(|(row, _)| distance(*row) < f64::from(0.5 * PORT_STEP))
+                .min_by(|a, b| distance(a.0).total_cmp(&distance(b.0)))
+        };
+        let (_, port) = aimed.or_else(near).or(fitting.first())?;
+        let name = (fitting.len() > 1).then(|| spec.label(false, port).to_owned());
+        let from = Endpoint {
+            node: card.to_owned(),
+            port: (*port).clone(),
+        };
+        Some((from, name))
+    }
+
     pub(in crate::editor::view) fn picture_given(
         &self,
         card: &str,
         at: Pos,
         hit: Option<&str>,
     ) -> Option<(Endpoint, Option<String>)> {
-        let layout = self.layouts.get(card)?;
-        let spec = self.worker.snapshot.interfaces.get(card)?;
-        let outputs = spec.outputs.iter().enumerate();
-        let pictures = outputs.filter(|(_, (_, shape))| shape.is_picture());
-        let local = self.camera.unproject(at) - *self.positions.get(card)?;
-        let pictures: Vec<_> = pictures.map(|(row, (port, _))| (row, port)).collect();
-        let aimed = pictures.iter().find(|(_, port)| hit == Some(port.as_str()));
-        let near = || {
-            let distance = |row| (local - layout.ports.offset(false, row)).magnitude();
-            pictures
-                .iter()
-                .filter(|(row, _)| distance(*row) < f64::from(0.5 * PORT_STEP))
-                .min_by(|a, b| distance(a.0).total_cmp(&distance(b.0)))
-        };
-        let (_, port) = aimed.or_else(near).or(pictures.first())?;
-        let name = (pictures.len() > 1).then(|| spec.label(false, port).to_owned());
-        let from = Endpoint {
-            node: card.to_owned(),
-            port: (*port).clone(),
-        };
+        let (from, name) = self.aimed_output(card, at, hit, Shape::is_picture)?;
         let from = self.worker.snapshot.routes.source(&from)?;
         Some((from.clone(), name))
+    }
+
+    pub(in crate::editor::view) fn sound_choice(
+        &self,
+        card: &str,
+        at: Pos,
+        hit: Option<&str>,
+    ) -> Option<Choice> {
+        self.worker.library.get(SAVE).filter(|save| save.listed)?;
+        let (from, name) =
+            self.aimed_output(card, at, hit, |shape| matches!(shape, Shape::Sound))?;
+        let snapshot = &self.worker.snapshot;
+        let source = snapshot.routes.source(&from)?;
+        let mut wires = snapshot.graph.connections.iter();
+        let kept = wires.find_map(|wire| {
+            let here = self.node_kind(&wire.to.node) == Some(SAVE) && wire.to.port == "sound";
+            let same = here && snapshot.routes.source(&wire.from) == Some(source);
+            let (title, _) = same.then(|| self.take_for(&wire.to.node))??;
+            (title == SOUND).then(|| Choice::new(Item::Record(wire.to.node.clone()), SOUND))
+        });
+        Some(match kept {
+            Some(kept) => kept.side(name),
+            None => {
+                let side = name.unwrap_or_else(|| "Adds a Save".into());
+                Choice::new(Item::Lay(Laid::Sound, from), SOUND).side(Some(side))
+            }
+        })
     }
 
     pub(in crate::editor::view) fn drawing_given(&self, card: &str) -> Option<Endpoint> {
@@ -73,50 +128,62 @@ impl Editor {
         Some(sheet(&wire.to.node))
     }
 
-    pub(in crate::editor::view) fn lay_on_cel(
+    pub(in crate::editor::view) fn lay(
         &mut self,
-        errand: Errand,
-        drawing: Endpoint,
+        laid: Laid,
+        from: Endpoint,
         view: gpui::Size<Pixels>,
     ) {
         let (Some(at), Some(layout)) = (
-            self.positions.get(&drawing.node).copied(),
-            self.layouts.get(&drawing.node),
+            self.positions.get(&from.node).copied(),
+            self.layouts.get(&from.node),
         ) else {
             return;
         };
+        let kind = laid.kind();
         let bounds = layout.footprint() + at;
-        let (_, room) = self.shape_of(CEL, None);
+        let (_, room) = self.shape_of(kind, None);
         let aim = point(
             bounds.right() + room.size.width * 0.5 + px(2. * PORT_STEP),
             bounds.center().y,
         );
-        let at = self.initial_position(CEL, aim, view);
-        self.reveal_new(CEL, None, at, view);
-        self.unshot = Some((errand, None));
+        let at = self.initial_position(kind, aim, view);
+        self.reveal_new(kind, None, at, view);
+        self.unshot = Some((laid, None));
         let canvas = self.open_group().map(str::to_owned);
-        let edit = Edit::adding(canvas, CEL.into(), at);
-        let wire = WireSource::Output(drawing);
+        let edit = Edit::adding(canvas, kind.into(), at);
+        let wire = WireSource::Output(from);
         self.worker.queue(Edit::Plug(Box::new(edit), vec![wire]));
     }
 
-    pub(in crate::editor::view) fn shoot_new_cel(
+    pub(in crate::editor::view) fn use_new_card(
         &mut self,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some((errand, Some(cel))) = self.unshot.take_if(|(_, cel)| cel.is_some()) {
-            self.begin_order(errand, sheet(&cel), window, cx);
-            if self.file_bar.read(cx).flow.errand() == Some(errand) {
-                self.wanted = Some(Inserted {
-                    laid: self.history.last(),
-                });
+        let Some((laid, Some(card))) = self.unshot.take_if(|(_, card)| card.is_some()) else {
+            return;
+        };
+        let begun = match laid {
+            Laid::Picture(errand) => {
+                self.begin_order(errand, sheet(&card), window, cx);
+                self.file_bar.read(cx).flow.errand() == Some(errand)
             }
+            Laid::Sound => {
+                let at = self.place.unwrap_or(self.pointer);
+                self.name_length(card, at, window, cx);
+                self.names_length()
+            }
+        };
+        if begun {
+            self.wanted = Some(Inserted {
+                laid: self.history.last(),
+            });
         }
     }
 
-    pub(in crate::editor::view) fn take_back_cel(&mut self, cx: &mut Context<Self>) {
-        if self.file_bar.read(cx).flow.errand().is_some() {
+    pub(in crate::editor::view) fn take_back_card(&mut self, cx: &mut Context<Self>) {
+        if self.file_bar.read(cx).flow.errand().is_some() || self.names_length() {
             return;
         }
         let laid = self.wanted.take().and_then(|order| order.laid);

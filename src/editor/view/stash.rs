@@ -42,7 +42,7 @@ pub(super) enum Thing {
 
 impl Editor {
     pub(in crate::editor) fn rescan_stash(&mut self, cx: &mut Context<Self>) {
-        if self.film.is_some() || self.alone {
+        if self.film.is_some() {
             return;
         }
         if self.stash.scan.is_some() {

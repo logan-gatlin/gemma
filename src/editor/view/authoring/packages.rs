@@ -205,12 +205,9 @@ impl Editor {
         let project = &self.worker.snapshot.project;
         let package = project.packages.get(name);
         let (root, own) = (name.is_empty(), editable(project, name));
-        let free = !self.worker.managing();
-        let ask = |want, text: &str| {
-            Choice::new(Item::Ask(want, name.to_owned()), text).able(free || want == Want::File)
-        };
-        let run = |action, text: &str| Choice::new(Item::Package(action), text).able(free);
-        let sure = |action, text: &str| Choice::new(Item::Sure(action), text).able(free);
+        let ask = |want, text: &str| Choice::new(Item::Ask(want, name.to_owned()), text);
+        let run = |action, text: &str| Choice::new(Item::Package(action), text);
+        let sure = |action, text: &str| Choice::new(Item::Sure(action), text);
         let begun = (project.manifests).contains_key(&project.root.join("package.json"));
         let (mut new, mut ways, mut last) = (vec![], vec![], vec![]);
         if own {
@@ -276,8 +273,7 @@ impl Editor {
                 kind: kind.to_owned(),
                 target: name.clone(),
             };
-            let choice = Choice::new(Item::Package(action), format!("Move to {name}"));
-            choice.able(!self.worker.managing())
+            Choice::new(Item::Package(action), format!("Move to {name}"))
         });
         choices.collect()
     }

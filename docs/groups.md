@@ -1,6 +1,6 @@
-# Groups and panel
+# Groups
 
-Put nodes inside a group to organize the graph, or collect controls from several nodes on one panel.
+Put nodes inside a group to organize the graph.
 
 ```json
 {
@@ -64,32 +64,3 @@ The group has no separate rate setting. During [live playback](time.md#live-play
 [Step](time.md#live-playback) follows the same rule as Play. Each group reads the latest complete values from the others at the start of its tick.
 
 Try stepping from the start with Pulse marked. On the first step, Wave has no value from Speed yet. On the second, Wave gets 12 and gives its first number. Echo gets that number on the third step. When you [save a film](time.md#exact-runs), Gemma ignores the mark. Speed, Wave and Echo run in cable order from the first picture.
-
-## Control panel
-
-A zone is a group of controls with a title. This workspace puts the Pace field from Breath under “Lamp” and labels it “Calm”.
-
-```json
-{
-  "nodes": { "breath": { "kind": "breath" } },
-  "panel": [
-    {
-      "name": "Lamp",
-      "title": [2, 0, 2, 1],
-      "controls": { "breath.pace": [2, 1, 2, 3] },
-      "labels": { "breath.pace": "Calm" }
-    }
-  ]
-}
-```
-
-Start each control key with the node id and a period. Use the same keys in `labels` for names chosen by the user.
-
-| Key | Part of the face |
-| --- | --- |
-| `breath.pace` | The field that shows or sets `pace`. |
-| `breath.>level` | The output `level` when an input has the same name. |
-| `breath.scope` | A [box](boxes.md#id) marked with `.id("scope")`. |
-| `breath.1` | The second drawing. Count only parts that show or set no named value, from top to bottom starting at 0. |
-
-Both `title` and the entries in `controls` use `[left, top, width, height]` in half columns horizontally and rows vertically. Here the control begins one row below the title and occupies one column and three rows. A control can be 1, 2 or 4 half columns wide. The panel can span 16 half columns, or 8 full columns.

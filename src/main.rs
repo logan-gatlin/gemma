@@ -23,7 +23,7 @@ mod shown;
 mod sound_file;
 mod windows;
 
-use editor::{Act, Editor, Ended, Front, Tabs, Told};
+use editor::{Editor, Ended, Tabs, Told};
 use gpui::{AnyView, App, AppContext, Bounds, WindowBounds, WindowOptions, px, size};
 use gpui_component::{
     Root,
@@ -31,12 +31,11 @@ use gpui_component::{
 };
 use gpui_renderer_wgpu::CosmicTextSystem;
 use release::Crash;
-use std::{process, sync::Arc, thread};
+use std::{process, sync::Arc};
 
 enum Shown {
     Tabs,
     Scenes(shot::Scenes),
-    Act(Act),
     Told([String; 2]),
     Crash(Crash),
     Farewell,
@@ -51,11 +50,6 @@ impl Shown {
                 let extent = size(px(width.into()), px(height.into()));
                 return Bounds::new(Default::default(), extent);
             }
-            Self::Act(act) => {
-                let displays = cx.displays().into_iter();
-                let rooms = displays.map(|display| display.bounds().size.map(|side| side * 0.9));
-                rooms.fold(act.window(), |extent, room| extent.min(&room))
-            }
             Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
         };
         Bounds::centered(None, extent, cx)
@@ -63,7 +57,6 @@ impl Shown {
 
     fn least(&self) -> gpui::Size<gpui::Pixels> {
         match self {
-            Self::Act(_) => size(px(280.), px(200.)),
             Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
             _ => size(px(820.), px(570.)),
         }
@@ -71,7 +64,6 @@ impl Shown {
 
     fn view(self, window: &mut gpui::Window, cx: &mut App) -> AnyView {
         window.set_window_title(match &self {
-            Self::Act(act) => &act.name,
             Self::Told([name, _]) => name,
             _ => "Gemma",
         });
@@ -83,7 +75,6 @@ impl Shown {
                 tabs.into()
             }
             Self::Scenes(scenes) => cx.new(|cx| Editor::filming(scenes, window, cx)).into(),
-            Self::Act(act) => cx.new(|cx| Front::new(act, window, cx)).into(),
             Self::Told(said) => cx.new(|cx| Told::new(said, window, cx)).into(),
             Self::Crash(crash) => cx.new(|cx| Told::crash(crash, window, cx)).into(),
             Self::Farewell => cx.new(|cx| Told::farewell(window, cx)).into(),
@@ -125,20 +116,11 @@ fn main() {
         }
         Some("profile") => exit(profile::command(words)),
         Some("export") => exit(export::command(words)),
-        Some("play") => match editor::play(words) {
-            Ok(act) => {
-                thread::spawn(|| {
-                    for note in saver::recover() {
-                        eprintln!("{note}");
-                    }
-                });
-                Shown::Act(act)
-            }
-            Err(Ended { code: ended, said }) => {
-                code = ended;
-                Shown::Told(said.unwrap_or_else(|| exit(code)))
-            }
-        },
+        Some("play") => {
+            let Ended { code: ended, said } = editor::play(words);
+            code = ended;
+            Shown::Told(said.unwrap_or_else(|| exit(code)))
+        }
         Some("pack") => exit(editor::pack(words)),
         Some("page") => exit(page::command(words)),
         Some("save") => exit(saver::command()),

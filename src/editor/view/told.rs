@@ -114,7 +114,7 @@ impl Render for Told {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let bar = window.is_bare().then(|| {
             let close = |_: &mut Self, _: &mut Window, cx: &mut Context<Self>| cx.quit();
-            window_bar(None, [vec![], vec![]], close, window, cx)
+            window_bar(close, window, cx)
         });
         let answers = self
             .answers

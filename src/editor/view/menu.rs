@@ -1,12 +1,11 @@
 use super::{
     art::Art,
     authoring::packages::Want,
-    files::{Command as File, Errand},
+    files::{Command as File, Errand, Laid},
     flower::{Bloom, HUB, TOP},
     library::Ware,
     nine::{Emblem, Heart, Nine, Stand},
     palette::{CREAM, FADED, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
-    panel::Spot,
     plant::Level,
     popup::Face,
     radio::Ask,
@@ -18,11 +17,10 @@ use crate::editor::{
     buffer::LineEdit,
     catalog::Destination,
     clipboard::Transfer,
-    controls::Target,
+    controls::{Input, Target},
     history::Way,
     packages::Action,
     parcel::{NOTHING, Presentation, UNSEEN},
-    playback::Command,
     plugs,
     stash::{Fit, Goal, Saved},
     tabs::{Deed, TabEvent},
@@ -35,13 +33,7 @@ use std::{
 };
 
 const PETALS: usize = 8;
-const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
-const RATES: [(u32, u8, u32, usize); 4] = [
-    (60, 3, SKY, 1),
-    (120, 5, PINK, 3),
-    (240, 8, YELLOW, 5),
-    (1000, 13, CREAM, 7),
-];
+const MANAGING: &str = "Gemma is still working on the packages.";
 
 pub(super) type Between = (String, Option<Arc<Saved>>);
 
@@ -60,7 +52,6 @@ pub(super) enum Whose {
     Between(WireSource, Endpoint, Vec<Between>),
     Text(Writing),
     Channel(String),
-    Panel(Spot),
     Tab(Tab),
 }
 
@@ -74,8 +65,6 @@ pub(in crate::editor) struct Tab {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Page {
     First,
-    Playback,
-    Rate,
     Settings,
     Export,
     Ship,
@@ -86,7 +75,6 @@ pub(super) enum Page {
 
 pub(super) struct Choices {
     pub whose: Whose,
-    pub control: Option<Target>,
     pub aside: bool,
     pub stem: Vec<Level>,
     pub now: Level,
@@ -121,7 +109,6 @@ impl Choices {
         Self {
             aside: matches!(whose, Whose::Text(_)),
             whose,
-            control: None,
             stem: vec![],
             now: Level::first(at, now),
             gone: vec![],
@@ -146,11 +133,7 @@ pub(super) enum Item {
     Licenses,
     Turn(Page),
     More,
-    Reset,
-    Play,
-    Step,
-    Speed(f64),
-    Hertz(u32),
+    Playback,
     Travel(Way),
     File(File),
     NewNode(Destination),
@@ -179,7 +162,7 @@ pub(super) enum Item {
     Save(Vec<String>),
     Order(Errand, Endpoint),
     Web,
-    Lay(Errand, Endpoint),
+    Lay(Laid, Endpoint),
     Record(String),
     StopFilm,
     Browse(String),
@@ -202,15 +185,6 @@ pub(super) enum Item {
     Line(LineEdit),
     Letters(i32),
     Screen(Target, String, Option<[i32; 2]>),
-    Panel,
-    Mount(Target),
-    Unmount(Target),
-    Print(Target, bool),
-    Lift(Target),
-    Size(Target, u16),
-    Card(String),
-    Clear(Target),
-    Tidy,
     Tab(usize, Deed),
 }
 
@@ -218,15 +192,7 @@ impl Item {
     pub fn stays(&self) -> bool {
         matches!(
             self,
-            Self::Reset
-                | Self::Play
-                | Self::Step
-                | Self::Speed(_)
-                | Self::Hertz(_)
-                | Self::Travel(_)
-                | Self::Strike(_, "z" | "y" | "a")
-                | Self::Line(_)
-                | Self::Letters(_)
+            Self::Travel(_) | Self::Strike(_, "z" | "y" | "a") | Self::Line(_) | Self::Letters(_)
         )
     }
 
@@ -240,48 +206,38 @@ impl Item {
             Self::Licenses => (Art::Words, SKY, 7),
             Self::Travel(Way::Undo) => (Art::Undo, PINK, 0),
             Self::Transfer(Transfer::Cut) => (Art::Cut, ORANGE, 0),
-            Self::Reset => (Art::Start, SKY, 0),
             Self::Factory(_) => (Art::Factory, ORANGE, 0),
             Self::Transfer(Transfer::Copy) => (Art::Copy, SKY, 5),
             Self::Transfer(Transfer::Paste) => (Art::Paste, SKY, 8),
-            Self::Play => (Art::Play, VIOLET, 1),
             Self::Save(_) => (Art::Save, GREEN, 2),
             Self::Travel(Way::Redo) => (Art::Redo, PINK, 2),
-            Self::Step => (Art::Step, GREEN, 2),
             Self::Replace => (Art::Replace, PINK, 2),
             Self::Name(_) => (Art::Rename, PINK, TOP),
             Self::Deselect(_) => (Art::Off, PINK, 2),
             Self::Leave => (Art::Leave, ROYAL, 3),
-            Self::Panel => (Art::Panel, ROYAL, 3),
             Self::Open(_) => (Art::Enter, ROYAL, 3),
             Self::Group => (Art::Group, ROYAL, 3),
             Self::Edit(..) | Self::Code(_) => (Art::Code, ROYAL, 3),
-            Self::Order(Errand::Picture, _) | Self::Lay(Errand::Picture, _) => {
+            Self::Order(Errand::Picture, _) | Self::Lay(Laid::Picture(Errand::Picture), _) => {
                 (Art::Picture, SKY, TOP)
             }
             Self::AddNode | Self::NewNode(_) => (Art::Plus, RED, TOP),
             Self::Place(_) => (Art::Plus, VIOLET, TOP),
-            Self::Mount(_) => (Art::Panel, CREAM, 0),
-            Self::Unmount(_) => (Art::Off, CREAM, 0),
-            Self::Print(..) => (Art::Rename, PINK, 1),
-            Self::Lift(_) => (Art::Move, YELLOW, 3),
-            Self::Card(_) => (Art::Card, SKY, 7),
-            Self::Clear(_) => (Art::Off, CREAM, 7),
-            Self::Tidy => (Art::Tidy, GREEN, 5),
             Self::Duplicate => (Art::Duplicate, VIOLET, TOP),
             Self::Copy(_) => (Art::Duplicate, VIOLET, 3),
             Self::Folder(_) => (Art::Folder, YELLOW, 5),
             Self::Click(_) => (Art::Plug, VIOLET, TOP),
             Self::Unplug(_) => (Art::Unplug, RED, 7),
-            Self::Order(Errand::Page, _) | Self::Lay(Errand::Page, _) => (Art::Globe, GREEN, 3),
+            Self::Order(Errand::Page, _) | Self::Lay(Laid::Picture(Errand::Page), _) => {
+                (Art::Globe, GREEN, 3)
+            }
             Self::Record(_) | Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
             Self::Web => (Art::Globe, GREEN, 7),
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
             Self::Turn(Page::Wireless) => (Art::Radio, YELLOW, 6),
-            Self::Turn(Page::Rate) => (Art::Bars(6), CREAM, 6),
             Self::Rename(_) => (Art::Rename, PINK, 6),
-            Self::Turn(Page::Playback) => (Art::Clock, VIOLET, 7),
+            Self::Playback => (Art::Clock, VIOLET, 7),
             Self::Delete | Self::Remove(_) => (Art::Bin, RED, 7),
             Self::Channels => (Art::Radio, CREAM, 5),
             Self::Wireless(_) => (Art::Radio, YELLOW, 6),
@@ -335,7 +291,6 @@ pub(super) struct Choice {
     pub side: Option<String>,
     pub under: Option<String>,
     pub icon: Option<Arc<gpui::RenderImage>>,
-    pub able: bool,
     pub stand: Stand,
     pub chosen: bool,
 }
@@ -353,8 +308,7 @@ impl Choice {
             side: None,
             under: None,
             icon: None,
-            able: true,
-            stand: Stand::Free,
+            stand: Stand::Always,
             chosen: false,
         }
     }
@@ -415,14 +369,20 @@ impl Choice {
         Self { keys, ..self }
     }
 
-    pub fn able(self, able: bool) -> Self {
-        Self { able, ..self }
+    pub fn sometimes(self, there: bool) -> Self {
+        let stand = Stand::Sometimes(there);
+        Self { stand, ..self }
+    }
+
+    pub fn there(&self) -> bool {
+        self.stand != Stand::Sometimes(false)
     }
 
     fn offer(&mut self, choices: impl IntoIterator<Item = Self>) {
-        let mut options = choices.into_iter().filter(|choice| choice.able);
+        let mut options = choices.into_iter().filter(Self::there);
         let Some(one) = options.next() else {
-            self.able = false;
+            debug_assert_ne!(self.stand, Stand::Always, "{} leads nowhere", self.text);
+            self.stand = Stand::Sometimes(false);
             return;
         };
         if options.next().is_none() {
@@ -430,24 +390,6 @@ impl Choice {
             self.side = Some(one.text);
             self.under = one.under;
             self.keys = one.keys;
-        }
-    }
-
-    pub fn kept(self, able: bool) -> Self {
-        let stand = Stand::Firm;
-        Self {
-            able,
-            stand,
-            ..self
-        }
-    }
-
-    pub fn between(self, able: bool) -> Self {
-        let stand = Stand::Between;
-        Self {
-            able,
-            stand,
-            ..self
         }
     }
 
@@ -467,10 +409,6 @@ impl Choice {
 
     pub fn pictured(&self) -> bool {
         self.icon.is_some() || self.photo().is_some()
-    }
-
-    pub fn art(self, art: Art) -> Self {
-        Self { art, ..self }
     }
 }
 
@@ -507,11 +445,11 @@ impl Editor {
         self.choices().is_some()
     }
 
-    pub(in crate::editor) fn shows_clock(&self) -> bool {
-        self.choices()
-            .is_some_and(|choices| match choices.now.page {
-                Page::First => matches!(choices.whose, Whose::Canvas | Whose::Panel(Spot::Ground)),
-                page => page == Page::Playback,
+    pub(in crate::editor) fn shows_clock(&self, cx: &gpui::App) -> bool {
+        self.player_here(cx)
+            || self.choices().is_some_and(|choices| {
+                let canvas = matches!(choices.whose, Whose::Canvas);
+                canvas && choices.now.page == Page::First
             })
     }
 
@@ -536,16 +474,6 @@ impl Editor {
         self.pointer = at;
         self.laid = Some(self.camera.unproject(at));
         self.raise_choices(Whose::Canvas, at, window, cx);
-    }
-
-    pub(in crate::editor) fn open_panel_menu(
-        &mut self,
-        spot: Spot,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        self.open_choices(Whose::Panel(spot), at, window, cx);
     }
 
     pub(in crate::editor) fn open_card_menu(
@@ -595,6 +523,7 @@ impl Editor {
         let click = self.port_click(socket);
         let wired = socket.wired(&self.worker.snapshot);
         let same = matches!(click, Some((_, Some(Edit::Disconnect(_)))));
+        let first = click.is_none();
         if let Some((does, _)) = click {
             let choice = Choice::new(Item::Click(socket.clone()), words::capital(does));
             list.push(match same {
@@ -604,14 +533,13 @@ impl Editor {
         }
         if !same {
             let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
-            list.push(unplug.able(wired));
+            list.push(unplug.sometimes(wired));
         }
         if !socket.input {
             let cards = std::slice::from_ref(&socket.endpoint.node);
             let exports = self
                 .export_choices(cards, at, Some(&socket.endpoint.port))
                 .into_iter();
-            let first = list.iter().all(|choice| !choice.able);
             list.extend(exports.map(|choice| match choice.seat {
                 _ if first => choice,
                 Some(TOP) => choice.seat(3),
@@ -635,7 +563,7 @@ impl Editor {
                 Choice::new(Item::Wireless(one), "This cable").placed(Art::Radio, YELLOW, TOP),
                 Choice::new(Item::Wireless(all), format!("All {count}"))
                     .placed(Art::Radio, ORANGE, 7)
-                    .able(count > 1),
+                    .sometimes(count > 1),
             ];
         }
         let end = Socket {
@@ -678,9 +606,9 @@ impl Editor {
     }
 
     pub(super) fn open_exports(&mut self, at: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        let mut export = Choice::new(Item::Turn(Page::Ship), "Export");
+        let mut export = Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true);
         export.offer(self.ship_choices(cx));
-        if !export.able {
+        if !export.there() {
             return self.refuse_at(at, NOTHING);
         }
         self.open_choices(Whose::Canvas, at, window, cx);
@@ -702,23 +630,11 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let mut choices = Choices::new(whose, at);
-        choices.control = match &choices.whose {
-            Whose::Cards(cards) => {
-                let control = self.control_at(at);
-                control.filter(|control| cards[..] == [self.holder(&control.node)])
-            }
-            Whose::Text(Writing::Entry) => {
-                let entry = self.controls.entry.as_ref();
-                let node = entry.map(|entry| &entry.target.target().node);
-                let control = self.control_at(at);
-                control.filter(|control| node == Some(&control.node))
-            }
-            _ => None,
-        };
-        if let Some(entry) = &self.controls.entry
-            && choices.control.is_some()
+        if matches!(choices.whose, Whose::Text(Writing::Entry))
+            && let Some(entry) = &self.controls.entry
+            && matches!(entry.target, Input::Field(_))
         {
-            choices.aside &= entry.buffer.selected().len() < entry.buffer.text.len();
+            choices.aside = entry.buffer.selected().len() < entry.buffer.text.len();
         }
         choices.asked = self.ask_once(&choices.whose, window, cx);
         self.open_popup(at, Face::Choices(Box::new(choices)));
@@ -873,17 +789,13 @@ impl Editor {
         let at = self.popup.as_ref().map(|popup| popup.at);
         let at = at.unwrap_or(choices.wish);
         match (&choices.whose, page) {
-            (_, Page::Playback) => self.playback_choices(),
-            (_, Page::Rate) => self.rate_choices(),
             (_, Page::Ship) => self.ship_choices(cx).into(),
             (Whose::Tab(tab), _) => self.tab_choices(tab, choices.asked.renames),
             (Whose::Gemma(newer), _) => {
-                let licenses = Choice::new(Item::Licenses, "Licenses");
-                let licenses = licenses.able(choices.asked.licensed);
-                match newer {
-                    true => vec![Choice::new(Item::Version, "New version"), licenses],
-                    false => vec![licenses.seat(TOP)],
-                }
+                let licensed = choices.asked.licensed;
+                let licenses = licensed.then(|| Choice::new(Item::Licenses, "Licenses"));
+                let version = Choice::new(Item::Version, "New version").sometimes(*newer);
+                licenses.into_iter().chain([version]).collect()
             }
             (Whose::Start, _) => vec![
                 Choice::new(Item::File(File::New), "New project").placed(Art::Sheet, ORANGE, TOP),
@@ -896,7 +808,7 @@ impl Editor {
             (Whose::Canvas, _) => self.canvas_choices(choices.asked.pastes),
             (Whose::Cards(cards), Page::Settings) => self.setting_choices(cards),
             (Whose::Cards(cards), Page::Export) => self.export_choices(cards, at, None),
-            (Whose::Cards(cards), _) => self.card_choices(cards, choices.control.as_ref(), at),
+            (Whose::Cards(cards), _) => self.card_choices(cards, at),
             (Whose::Thing(thing), _) => self.thing_choices(thing, choices.asked),
             (Whose::Package(owner, name), _) => self.package_choices(owner, name),
             (Whose::Module(path), _) => vec![
@@ -906,10 +818,7 @@ impl Editor {
             (Whose::Port(socket), _) => self.port_choices(socket, at),
             (Whose::Text(_), Page::Line) => self.line_choices(cx),
             (Whose::Text(_), Page::Letters) => Self::letter_choices(),
-            (Whose::Text(writing), _) => {
-                self.text_choices(writing, choices.control.as_ref(), choices.asked, cx)
-            }
-            (Whose::Panel(spot), _) => self.panel_choices(spot),
+            (Whose::Text(writing), _) => self.text_choices(writing, choices.asked, cx),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
@@ -927,7 +836,7 @@ impl Editor {
         };
         match &choices.whose {
             Whose::Gemma(_) => Heart::new(Emblem::Gemma, "Gemma"),
-            Whose::Start | Whose::Library | Whose::Panel(Spot::Ground) => Heart::default(),
+            Whose::Start | Whose::Library => Heart::default(),
             Whose::Canvas if self.wire_source.is_some() => sign(Art::Cable, "Cable"),
             Whose::Canvas => Heart::default(),
             Whose::Cards(cards) => match &cards[..] {
@@ -970,9 +879,6 @@ impl Editor {
             Whose::Text(Writing::Code) => sign(Art::Code, "Code"),
             Whose::Text(_) => sign(Art::Letter, "Text"),
             Whose::Channel(id) => self.channel_heart(id),
-            Whose::Panel(Spot::Piece(target) | Spot::Title(target)) => {
-                sign(Art::Panel, self.panel_name(target))
-            }
         }
     }
 
@@ -985,13 +891,15 @@ impl Editor {
         let ways = [Way::Undo, Way::Redo].map(|way| {
             let step = self.history.name(way);
             let choice = Choice::new(Item::Travel(way), way.name()).keys(way.keys());
-            choice.between(step.is_some()).side(step.map(str::to_owned))
+            choice
+                .sometimes(step.is_some())
+                .side(step.map(str::to_owned))
         });
         ways.into()
     }
 
     pub(super) fn clock_choice(&self) -> Choice {
-        Choice::new(Item::Turn(Page::Playback), "Playback").side(Some(self.time()))
+        Choice::new(Item::Playback, "Playback").side(Some(self.time()))
     }
 
     fn canvas_choices(&self, pastes: bool) -> Vec<Choice> {
@@ -999,72 +907,14 @@ impl Editor {
             Choice::new(Item::AddNode, "New node").keys("Tab"),
             Choice::new(Item::Transfer(Transfer::Paste), "Paste")
                 .keys("Ctrl+V")
-                .between(pastes),
-            match self.open_group() {
-                Some(_) => Choice::new(Item::Leave, "Leave group").keys("Esc"),
-                None => Choice::new(Item::Panel, "Panel"),
-            },
+                .sometimes(pastes),
+            Choice::new(Item::Leave, "Leave group")
+                .keys("Esc")
+                .sometimes(self.open_group().is_some()),
             self.clock_choice(),
             Choice::new(Item::Channels, "Channels"),
         ];
         self.way_choices().into_iter().chain(rest).collect()
-    }
-
-    fn playback_choices(&self) -> Vec<Choice> {
-        let status = &self.worker.status;
-        let sound = status.fault.is_none();
-        let (art, play) = match status.runs() {
-            true => (Art::Pause, "Pause"),
-            false => (Art::Play, "Play"),
-        };
-        let near = |faster: bool| {
-            let mut speeds = SPEEDS.into_iter();
-            match faster {
-                true => speeds.find(|speed| *speed > status.rate),
-                false => speeds.rfind(|speed| *speed < status.rate),
-            }
-        };
-        let speed = |faster, text: &str, way, color, seat| {
-            let next = near(faster);
-            let choice = Choice::new(Item::Speed(next.unwrap_or(status.rate)), text);
-            let choice = choice
-                .placed(Art::Gauge(way), color, seat)
-                .kept(sound && next.is_some());
-            choice.side(next.map(|speed| format!("{speed}×")))
-        };
-        let hz = self.worker.snapshot.graph.ticks;
-        vec![
-            Choice::new(Item::Reset, "To the start"),
-            Choice::new(Item::Play, play)
-                .art(art)
-                .keys("Space")
-                .able(sound)
-                .side(Some(self.time())),
-            Choice::new(Item::Step, "One step").able(sound),
-            speed(false, "Slower", -1, PINK, 3),
-            speed(true, "Faster", 1, RED, 5),
-            Choice::new(Item::Turn(Page::Rate), "Steps").side(Some(format!("{hz} a second"))),
-            Choice {
-                chosen: status.rate == 1.,
-                ..Choice::new(Item::Speed(1.), "Normal")
-                    .placed(Art::Gauge(0), YELLOW, 7)
-                    .able(sound)
-                    .side(Some(format!("{}×", status.rate)))
-            },
-        ]
-    }
-
-    fn rate_choices(&self) -> Vec<Choice> {
-        let hz = self.worker.snapshot.graph.ticks;
-        let rates = RATES.map(|(rate, bars, color, seat)| Choice {
-            chosen: hz == rate,
-            ..Choice::new(Item::Hertz(rate), format!("{rate} a second")).placed(
-                Art::Bars(bars),
-                color,
-                seat,
-            )
-        });
-        rates.into()
     }
 
     fn ship_choices(&self, cx: &gpui::App) -> [Choice; 2] {
@@ -1072,21 +922,21 @@ impl Editor {
         let shapes = self.worker.snapshot.interfaces.values();
         let mut shapes = shapes.flat_map(|spec| spec.outputs.values());
         let drawn = shapes.any(gemma::Shape::is_picture);
-        let program = Choice::new(Item::File(File::Export), "Program")
-            .able(free && self.shipping().is_none());
-        let program = match self.presentation() {
-            Presentation::Ready => program,
+        let program = Choice::new(Item::File(File::Export), "Program");
+        let shown = self.presentation();
+        let ready = free && self.shipping().is_none() && !matches!(shown, Presentation::None);
+        let program = match shown {
             Presentation::Unseen => program.under(UNSEEN.into()),
-            Presentation::None => program.able(false),
+            _ => program,
         };
         [
-            program,
-            Choice::new(Item::Web, "Web page").able(free && drawn),
+            program.sometimes(ready),
+            Choice::new(Item::Web, "Web page").sometimes(free && drawn),
         ]
     }
 
     pub(in crate::editor) fn ships(&self, cx: &gpui::App) -> bool {
-        self.ship_choices(cx).iter().any(|way| way.able)
+        self.ship_choices(cx).iter().any(Choice::there)
     }
 
     fn tab_choices(&self, tab: &Tab, renames: bool) -> Vec<Choice> {
@@ -1095,11 +945,11 @@ impl Editor {
             choice.keys(if tab.front { keys } else { "" })
         };
         let export = match tab.front {
-            true => Choice::new(Item::Turn(Page::Ship), "Export"),
-            false => deed(Deed::Export, "Export", "").able(tab.ships),
+            true => Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true),
+            false => deed(Deed::Export, "Export", "").sometimes(tab.ships),
         };
-        vec![
-            deed(Deed::Rename, "Rename", "F2").able(renames),
+        let rename = renames.then(|| deed(Deed::Rename, "Rename", "F2"));
+        let rest = [
             deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
             Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
                 Art::Folder,
@@ -1107,7 +957,8 @@ impl Editor {
                 7,
             ),
             export,
-        ]
+        ];
+        rename.into_iter().chain(rest).collect()
     }
 
     pub(in crate::editor) fn open_about(
@@ -1197,15 +1048,13 @@ impl Editor {
             self.cancel_wire();
         }
         let view = window.viewport_size();
+        let busy = self.worker.managing();
         match item {
             Item::Turn(_) | Item::More => {}
+            Item::Package(_) | Item::Sure(_) if busy => self.refuse_at(at, MANAGING),
+            Item::Ask(want, _) if busy && want != Want::File => self.refuse_at(at, MANAGING),
             Item::Leave => self.leave_group(),
-            Item::Reset => self.worker.queue(Edit::Transport(Command::Reset)),
-            Item::Play => self.worker.play_or_pause(),
-            Item::Step => self.worker.queue(Edit::Transport(Command::Step)),
-            Item::Speed(rate) => self.worker.queue(Edit::Transport(Command::Rate(rate))),
-            Item::Hertz(hz) if hz == self.worker.snapshot.graph.ticks => {}
-            Item::Hertz(hz) => self.worker.queue(Edit::Ticks(hz)),
+            Item::Playback => self.toggle_player(window, cx),
             Item::Travel(way) => self.travel(way, cx),
             Item::File(command) => self
                 .file_bar
@@ -1245,7 +1094,7 @@ impl Editor {
                     self.begin_order(Errand::Page, from, window, cx);
                 }
             }
-            Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
+            Item::Lay(laid, from) => self.lay(laid, from, view),
             Item::Record(id) => self.name_length(id, at, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
@@ -1279,18 +1128,6 @@ impl Editor {
             Item::Screen(target, address, position) => {
                 self.choose_screen(target, address, position, at, window, cx)
             }
-            Item::Panel => self.turn_panel(cx),
-            Item::Mount(target) => self.mount(target, cx),
-            Item::Unmount(target) => self.unmount(&target, cx),
-            Item::Print(target, heading) => self.begin_print(target, heading),
-            Item::Lift(target) => self.lift(target, cx),
-            Item::Size(target, wide) => self.resize_piece(target, wide, cx),
-            Item::Card(node) => {
-                self.turn_panel(cx);
-                self.visit(&node, window.viewport_size());
-            }
-            Item::Clear(target) => self.clear_zone(&target, cx),
-            Item::Tidy => self.tidy_panel(cx),
             Item::Tab(id, deed) => cx.emit(TabEvent::Does(id, deed, at)),
             Item::Version => cx.emit(TabEvent::Version),
             Item::Licenses => {
@@ -1348,14 +1185,14 @@ mod tests {
     #[test]
     fn a_second_flower_needs_two_available_choices() {
         let export = |program, web| {
-            let mut export = Choice::new(Item::Turn(Page::Ship), "Export");
+            let mut export = Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true);
             export.offer([
-                Choice::new(Item::File(File::Export), "Program").able(program),
-                Choice::new(Item::Web, "Web page").able(web),
+                Choice::new(Item::File(File::Export), "Program").sometimes(program),
+                Choice::new(Item::Web, "Web page").sometimes(web),
             ]);
             export
         };
-        assert!(!export(false, false).able);
+        assert!(!export(false, false).there());
         assert!(export(true, true).item.leads());
         let one = export(false, true);
         assert!(matches!(one.item, Item::Web));

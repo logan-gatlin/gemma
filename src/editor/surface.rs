@@ -62,7 +62,6 @@ pub struct Primitive {
     pub holds: Option<Holds>,
     #[serde(default)]
     pub rides: bool,
-    pub part: Option<String>,
     pub shut: Option<Style>,
     #[serde(default)]
     pub children: Vec<Root>,
@@ -109,39 +108,14 @@ impl Primitive {
         self.locked || self.press.is_some() || self.drag.is_some() || self.edit.is_some()
     }
 
-    pub(super) fn clips(&self) -> bool {
-        let overflow = &self.style.overflow;
-        [overflow.x, overflow.y]
-            .into_iter()
-            .any(|axis| axis.unwrap_or_default() != gpui::Overflow::Visible)
-    }
-
-    pub(super) fn inner_mask(
-        &self,
-        bounds: gpui::Bounds<gpui::Pixels>,
-    ) -> gpui::Bounds<gpui::Pixels> {
-        if self.style.border_color.is_none() {
-            return bounds;
-        }
-        let mut style = gpui::Style::default();
-        gpui::Refineable::refine(&mut style, &self.style);
-        style
-            .overflow_mask(bounds, gpui::px(16.))
-            .map_or(bounds, |mask| mask.bounds)
-    }
-
     pub fn same_layout(&self, other: &Self) -> bool {
         let has_positions = |part: &Self| part.children.iter().any(|child| child.has_positions());
-        self.part == other.part
-            && self.anchors == other.anchors
+        self.anchors == other.anchors
             && self.port == other.port
             && self.shows == other.shows
             && self.holds == other.holds
             && self.rides == other.rides
             && self.opens() == other.opens()
-            && (!self.clips()
-                || self.style.corner_radii == other.style.corner_radii
-                    && self.style.border_color == other.style.border_color)
             && self.style.same_layout(&other.style)
             && (self.style.fixed() && ![self, other].into_iter().any(has_positions)
                 || self.text == other.text

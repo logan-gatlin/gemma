@@ -1,6 +1,6 @@
 import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf } from "@gemma/core";
 import { canvas, column as stack, field, plate, readout, row } from "@gemma/ui";
-import { lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
+import { asClock, lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
 import { runSheet, type Plan } from "./run-sheet.ts";
 
@@ -72,7 +72,7 @@ function timed(key: keyof typeof signs, value: number | null) {
     p.rect(0, 0, width, height, wired ? "glass" : "paper");
     p.path(bars, { stroke: wired ? "cable" : "#1b9579", width: 4, opacity: 0.6 });
     p.path(mark, { stroke: key === "time" ? "fault" : wired ? "cable" : "bright", width: 1.3 });
-    if (key === "time") p.show(value, 40, 0, width - edge - 40, height, { unit: "s", align: "end", size: 15 });
+    if (key === "time") p.show(value, 40, 0, width - edge - 40, height, asClock({ align: "end", size: 15 }));
     else p.show(value, 40 - edge, 0, width + edge - 40, height, { type: key, fill: "#00000000", size: 15 });
   }).ports({ input: key });
 }

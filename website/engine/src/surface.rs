@@ -75,7 +75,6 @@ pub struct Primitive {
     pub holds: Option<Holds>,
     #[serde(default)]
     pub rides: bool,
-    pub part: Option<String>,
     pub words: Option<LongText>,
     pub text: Option<String>,
     pub canvas: Option<Canvas>,

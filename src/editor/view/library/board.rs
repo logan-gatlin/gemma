@@ -68,7 +68,7 @@ fn real(package: &str) -> bool {
 }
 
 impl Editor {
-    pub(super) fn board(&mut self, live: bool, now: Instant, cx: &mut Context<Self>) -> Div {
+    pub(super) fn board(&mut self, now: Instant, cx: &mut Context<Self>) -> Div {
         let room = &self.showroom;
         let space = room.space;
         let whole = |v: f32| (v * space.pixels).round() / space.pixels;
@@ -86,7 +86,7 @@ impl Editor {
                 top = was + (top - was) * shift;
             }
             if seen(top, top + head.bottom - head.top) {
-                let line = self.board_head(head.mark, &space, live, cx);
+                let line = self.board_head(head.mark, &space, cx);
                 let line = line.absolute().left(px(left)).top(px(whole(top)));
                 heads.push(line.w(px(wide - left - space.right())));
             }
@@ -115,7 +115,7 @@ impl Editor {
             self.showroom.drawn.borrow_mut().insert(spot.clone(), drawn);
             let marked = chosen.as_ref() == Some(&item.key);
             let over = self.showroom.over.as_ref();
-            let over = live && over.is_some_and(|(over, _)| *over == spot);
+            let over = over.is_some_and(|(over, _)| *over == spot);
             let shown = self.demo_picture(&spot, &item, bounds.size, cx);
             let ring = Bounds::new(Pos::default(), bounds.size).dilate(px(2. * RING));
             let ring = cards::place(div(), ring);
@@ -139,7 +139,7 @@ impl Editor {
             tiles.push(tile);
         }
         let most = self.showroom.most();
-        let bar = self.showroom.scroll.bar(most).filter(|_| live);
+        let bar = self.showroom.scroll.bar(most);
         let empty = self.showroom.plan.tiles.is_empty() && self.worker.starting();
         div()
             .absolute()
@@ -154,7 +154,7 @@ impl Editor {
                 let text = div().absolute().left(px(left)).top(px(HEAD));
                 s.child(text.text_color(rgb(HAZE)).child("Loading nodes"))
             })
-            .child(self.board_top(live, cx))
+            .child(self.board_top(cx))
             .child(self.rail(cx))
             .children(bar)
     }
@@ -181,7 +181,7 @@ impl Editor {
             }))
     }
 
-    fn board_head(&self, mark: Mark, space: &Space, live: bool, cx: &Context<Self>) -> Div {
+    fn board_head(&self, mark: Mark, space: &Space, cx: &Context<Self>) -> Div {
         let plan = &self.showroom.plan;
         match mark {
             Mark::Sign(shelf) => {
@@ -200,7 +200,7 @@ impl Editor {
                         let about = about.text_size(px(size)).line_height(px(line));
                         s.child(about.text_color(rgb(MIST)))
                     });
-                if sign.package != stock::NONE || !live {
+                if sign.package != stock::NONE {
                     return words;
                 }
                 let write_one = button(
@@ -226,7 +226,7 @@ impl Editor {
         }
     }
 
-    fn board_top(&self, live: bool, cx: &Context<Self>) -> Div {
+    fn board_top(&self, cx: &Context<Self>) -> Div {
         let room = &self.showroom;
         let space = &room.space;
         let input = &room.search;
@@ -243,12 +243,8 @@ impl Editor {
             let line = row().absolute().inset_0().text_color(rgb(HAZE));
             line.child(hint)
         });
-        let line = if live {
-            let look = |line: Input| line.pl_0().pr_0().text_size(px(15.));
-            written_line(input, |line| look(line).text_color(rgb(CHALK)))
-        } else {
-            one_line(div()).child(text.clone())
-        };
+        let look = |line: Input| line.pl_0().pr_0().text_size(px(15.));
+        let line = written_line(input, |line| look(line).text_color(rgb(CHALK)));
         let aim = self.aim_words().map(|aim| {
             row()
                 .flex_none()
@@ -275,7 +271,7 @@ impl Editor {
             .when(glass, |s| s.child(symbol("search.svg", px(16.), HAZE)))
             .children(aim)
             .child(line.relative().flex_1().min_w_0().children(hint))
-            .when(live && !text.is_empty(), |s| {
+            .when(!text.is_empty(), |s| {
                 s.child(cross(CHALK, cx, Self::clear_search).mr(px(-4.)))
             })
             .on_mouse_down(

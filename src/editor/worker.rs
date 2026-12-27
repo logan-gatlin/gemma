@@ -5,7 +5,7 @@ mod play;
 
 use gemma_shared::Real as _;
 pub use pack::command as pack;
-pub use play::{Act, Ended, command as play, told};
+pub use play::{Ended, command as play};
 
 use std::{
     collections::{BTreeMap, HashMap, HashSet, VecDeque},
@@ -23,8 +23,7 @@ use std::{
 
 use futures::channel::mpsc as asynchronous;
 use gemma::{
-    Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Rooms, Routes, Values,
-    Verdict,
+    Connection, Endpoint, Graph, GraphError, Interfaces, LiveGraph, Node, Routes, Values, Verdict,
     devices::{Devices, Wish},
     project::moved,
 };
@@ -230,14 +229,6 @@ impl Edit {
         }
     }
 
-    fn glides(&self) -> bool {
-        match self {
-            Self::Set { scrub, .. } => scrub.is_some(),
-            Self::Action { event, .. } => ahead::moves(event),
-            _ => false,
-        }
-    }
-
     fn lasts(&self) -> bool {
         match self {
             Self::Transport(_) | Self::Trash(_) => false,
@@ -331,7 +322,6 @@ struct FrameRequest {
     picks: Vec<usize>,
     inspect: Option<Connection>,
     faces: Arc<Value>,
-    rooms: Rooms,
     later: Vec<String>,
 }
 
@@ -362,7 +352,7 @@ enum Job {
     Check(Target, String, mpsc::Sender<Verdict>),
     News,
     Windows,
-    Hold(Vec<String>),
+    Hold(Option<String>),
     Unfold(Option<Target>),
     Sleep,
     Wake,
@@ -758,7 +748,6 @@ const MAX_PENDING: usize = 4096;
 
 enum Origin {
     Scene(Paths, String),
-    Show(Paths, String),
     File(Box<file::Loaded>),
 }
 
@@ -1206,7 +1195,6 @@ fn serve(
             let show = super::parcel::presentation(
                 &catalog.sources.project,
                 &doc.graph,
-                false,
                 clock.progress.presents,
             );
             if let Err(message) = show.check("play") {
@@ -1391,11 +1379,11 @@ fn serve(
             foreseen = Some((all.into_iter(), told));
             seen = None;
             continue;
-        } else if let Job::Hold(nodes) = job {
-            if nodes.is_empty() {
+        } else if let Job::Hold(node) = job {
+            if node.is_none() {
                 doc.live.let_go();
             }
-            doc.held = nodes;
+            doc.held = node;
             continue;
         } else if let Job::Unfold(popup) = job {
             doc.popup = popup;
@@ -1437,7 +1425,6 @@ fn serve(
             structural_layout = false;
             doc.live.pick(request.picks);
             doc.live.show_channels(request.channels);
-            doc.live.show_in(request.rooms);
             doc.live.leave(request.later);
             doc.faces = request.faces;
             let pending = preview(&mut doc, &request.visible, request.inspect, false);
@@ -1838,7 +1825,7 @@ pub struct Worker {
     interrupt: Option<gemma::Interrupt>,
     stale_preview: bool,
     passing: bool,
-    hand: Vec<String>,
+    hand: Option<String>,
     pub(super) unfinished: HashMap<String, Starting>,
     popup: Option<Target>,
     needs_layout: bool,
@@ -1855,7 +1842,6 @@ pub struct Worker {
     pub holds: bool,
     pub picks: Vec<usize>,
     pub faces: Arc<Value>,
-    pub rooms: Rooms,
     pub channels: Vec<String>,
     pub later: Vec<String>,
     pub pace: Pace,
@@ -1918,15 +1904,6 @@ impl Worker {
         (Self::start_with(origin, replies), events)
     }
 
-    pub fn start_show(
-        paths: Paths,
-        workspace: String,
-    ) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
-        let (replies, events) = asynchronous::unbounded();
-        let origin = Origin::Show(paths, workspace);
-        (Self::start_with(origin, replies), events)
-    }
-
     #[cfg(test)]
     pub(super) fn start_at(paths: Paths) -> (Self, asynchronous::UnboundedReceiver<Reply>) {
         let file = paths.root.join("workspace.json");
@@ -1964,13 +1941,8 @@ impl Worker {
         let (watch, stop) = mpsc::channel();
         let now = Instant::now();
         let (mut lost_project, mut cards) = (None, None);
-        let shows = !matches!(origin, Origin::Scene(..));
+        let shows = matches!(origin, Origin::File(_));
         let (mut clock, paths, file, revision) = match origin {
-            Origin::Show(paths, text) => {
-                let mut clock = Playback::new(now);
-                clock.alone = true;
-                (clock, paths, None, Revision::scene(text))
-            }
             Origin::Scene(paths, text) => (Playback::held(now), paths, None, Revision::scene(text)),
             Origin::File(loaded) => {
                 (lost_project, cards) = (loaded.lost_project, loaded.cards);
@@ -2005,7 +1977,7 @@ impl Worker {
                 interrupt: None,
                 stale_preview: false,
                 passing: false,
-                hand: vec![],
+                hand: None,
                 unfinished: HashMap::new(),
                 popup: None,
                 needs_layout: true,
@@ -2028,7 +2000,6 @@ impl Worker {
                 holds: false,
                 picks: Vec::new(),
                 faces: Arc::default(),
-                rooms: None,
                 channels: vec![],
                 later: vec![],
                 pace: Pace::default(),
@@ -2395,7 +2366,7 @@ impl Worker {
             )
         {
             if self.state == State::Rendering {
-                self.passing = !self.hand.is_empty() && (self.passing || !self.stale_preview);
+                self.passing = self.hand.is_some() && (self.passing || !self.stale_preview);
                 self.stale_preview = true;
                 self.state = State::Idle;
             }
@@ -2443,15 +2414,17 @@ impl Worker {
     pub fn action(&mut self, id: &str, name: &str, event: Value) -> bool {
         self.lead_action(id, name, &event);
         if ahead::moves(&event)
-            && let Some((stamp, Edit::Action { event: unsent, .. })) = self
-                .pending
-                .iter_mut()
-                .rev()
-                .take_while(|(_, edit)| edit.glides())
-                .find(|(_, edit)| {
-                    matches!(edit, Edit::Action { id: node, name: last, event: unsent }
-                    if node == id && last == name && ahead::alike(unsent, &event))
-                })
+            && let Some((
+                stamp,
+                Edit::Action {
+                    id: node,
+                    name: last,
+                    event: unsent,
+                },
+            )) = self.pending.back_mut()
+            && node == id
+            && last == name
+            && ahead::moves(unsent)
         {
             stamp.at = Instant::now();
             *unsent = event;
@@ -2490,7 +2463,7 @@ impl Worker {
         matches!(self.trace, Trace::Drag(_))
     }
 
-    pub fn end_drags(&mut self, held: &[String]) -> bool {
+    pub fn end_drags(&mut self, held: Option<&str>) -> bool {
         let mut changed = false;
         let dragging = self.dragged_edit();
         self.unfinished.retain(|id, before| {
@@ -2500,7 +2473,7 @@ impl Worker {
                         && matches!(edit,
                     Edit::Set {id: node, ..} | Edit::Action {id: node, ..} if node == id)
                 });
-            if held.contains(id) || pending {
+            if held == Some(id) || pending {
                 return true;
             }
             changed |= before.changed(&self.snapshot);
@@ -2550,15 +2523,17 @@ impl Worker {
             _ => None,
         };
         if scrub.is_some()
-            && let Some((stamp, Edit::Set { values: last, .. })) = self
-                .pending
-                .iter_mut()
-                .rev()
-                .take_while(|(_, edit)| edit.glides())
-                .find(|(_, edit)| {
-                    matches!(edit, Edit::Set { id: node, values: last, scrub: previous }
-                        if scrub == *previous && node == id && last.keys().eq(values.keys()))
-                })
+            && let Some((
+                stamp,
+                Edit::Set {
+                    id: node,
+                    values: last,
+                    scrub: previous,
+                },
+            )) = self.pending.back_mut()
+            && scrub == *previous
+            && node == id
+            && last.keys().eq(values.keys())
         {
             stamp.at = Instant::now();
             Arc::make_mut(spec).write(values.clone());
@@ -2635,7 +2610,7 @@ impl Worker {
         self.paint_due = false;
         self.painting = self.touched.replace(HashSet::new());
         let ids = self.painting.as_ref().map(|touched| self.reached(touched));
-        let whole = !self.hand.is_empty() && self.refresh.due();
+        let whole = self.hand.is_some() && self.refresh.due();
         self.refresh.ask(whole || ids.is_none());
         let mut ids: Option<Vec<_>> = ids.map(|ids| ids.into_iter().collect());
         self.moving = ids.clone().unwrap_or_default();
@@ -2708,9 +2683,9 @@ impl Worker {
         &mut self,
         visible: Vec<String>,
         inspect: Option<Connection>,
-        hand: Vec<String>,
+        hand: Option<String>,
     ) -> bool {
-        let held = !hand.is_empty();
+        let held = hand.is_some();
         if !held && self.state == State::Rendering {
             self.dispatch_controls();
         }
@@ -2732,7 +2707,6 @@ impl Worker {
             picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
-            rooms: self.rooms.clone(),
             later,
         });
         !idle
@@ -2749,7 +2723,6 @@ impl Worker {
             picks: self.picks.clone(),
             inspect,
             faces: self.faces.clone(),
-            rooms: self.rooms.clone(),
             later: vec![],
         });
     }
@@ -4040,15 +4013,15 @@ mod tests {
         worker.set_field(&ids[0], "saturation", 0.8.into());
         before.insert("saturation".into(), 0.8.into());
         drain(&mut worker, &mut events, &ids).await;
-        assert!(!worker.end_drags(&ids[..1]));
+        assert!(!worker.end_drags(Some(&ids[0])));
         let saved = worker.written();
         assert_eq!(saved.nodes[0].config, before);
         assert_eq!(saved.nodes[1].config["hue"], 47);
         worker.drag_field(&ids[0], "hue", 120.into());
-        assert!(!worker.end_drags(&[]));
+        assert!(!worker.end_drags(None));
         assert_eq!(worker.written().nodes[0].config, before);
         drain(&mut worker, &mut events, &ids).await;
-        assert!(worker.end_drags(&[]));
+        assert!(worker.end_drags(None));
         let saved = worker.written();
         assert_eq!(saved.nodes[0].config["hue"], 120);
         assert_eq!(saved.nodes[0].config["brightness"], 0.3);
@@ -5389,7 +5362,7 @@ mod tests {
             let mut shown = 0;
             for x in 1..40 {
                 move_to(&mut worker, x, press);
-                worker.request_view(ids.to_vec(), None, vec!["n".into()]);
+                worker.request_view(ids.to_vec(), None, Some("n".into()));
                 loop {
                     let reply = next_from_graph(&mut worker, &mut events).await;
                     worker.receive(reply).unwrap();
@@ -5479,7 +5452,7 @@ mod tests {
         assert_eq!(faces(&mut worker, ("d", "x"), 5).await, ["d", "e"]);
         assert_eq!(reading(&worker, "e"), 10.);
         worker.refresh.visible = ids.to_vec();
-        worker.hand = vec!["a".into()];
+        worker.hand = Some("a".into());
         worker.pace.whole = true;
         worker.refresh.cost = Duration::ZERO;
         assert_eq!(faces(&mut worker, ("c", "k"), 4).await, ids);
@@ -5539,7 +5512,7 @@ mod tests {
         worker.queue(Edit::Transport(Command::Step));
         loop {
             worker.later = vec!["a".into(), "c".into()];
-            worker.request_view(ids.to_vec(), None, vec![]);
+            worker.request_view(ids.to_vec(), None, None);
             if worker.state == State::Idle {
                 break;
             }
@@ -5582,7 +5555,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, vec!["n".into()]);
+        worker.request_view(ids.to_vec(), None, Some("n".into()));
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -5610,7 +5583,7 @@ mod tests {
         let ids = ["n".to_owned(), "m".to_owned()];
         let (_folder, mut worker, mut events) = fader().await;
         pull("n", &mut worker, 0);
-        worker.request_view(ids.to_vec(), None, vec!["n".into()]);
+        worker.request_view(ids.to_vec(), None, Some("n".into()));
         while worker.state != State::Rendering {
             worker.receive(next(&mut events).await).unwrap();
             worker.dispatch_controls();
@@ -5684,7 +5657,7 @@ mod tests {
         worker.action("n", &pull, event(0.75, false));
         assert_eq!(worker.pending.len(), 3);
 
-        worker.request_view(ids.clone(), None, vec!["n".into()]);
+        worker.request_view(ids.clone(), None, Some("n".into()));
         let edited = next_from_graph(&mut worker, &mut events).await;
         worker.receive(edited).unwrap();
         worker.request(ids.clone(), None);
@@ -5761,7 +5734,7 @@ mod tests {
         };
         let initial = sample(&worker);
         worker.set_field("color-1", "hue", serde_json::json!(120));
-        worker.request_view(ids.clone(), None, vec!["n".into()]);
+        worker.request_view(ids.clone(), None, Some("n".into()));
         worker.set_field("color-1", "hue", serde_json::json!(240));
         assert_eq!(sample(&worker), initial);
         loop {

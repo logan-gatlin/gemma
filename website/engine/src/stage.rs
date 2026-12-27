@@ -1,7 +1,7 @@
 use crate::{
     Code, Endpoint, Engine, Error, Graph, GraphError, Interface, Interfaces, Interrupt, Kit,
-    LiveGraph, Presenter, Shape, Zone, editor,
-    editor::{Held, PanelView, Parts},
+    LiveGraph, Presenter, Shape, editor,
+    editor::{Held, Parts},
     words, wrapped,
 };
 use serde::{Deserialize, de::DeserializeOwned};
@@ -18,8 +18,6 @@ struct Stage {
     live: LiveGraph,
     graph: Graph,
     specs: Interfaces,
-    panel: Option<PanelView>,
-    layers: BTreeMap<String, Value>,
     presenter: Presenter,
     shown: BTreeMap<String, Arc<RawValue>>,
     sent: HashSet<u32>,
@@ -90,22 +88,9 @@ impl Stage {
         });
         let wrong: BTreeMap<_, _> = wrong.filter(|(_, wrong)| !wrong.is_empty()).collect();
         let signs = editor::signs(graph, &routes, &specs);
-        self.layers.retain(|id, _| specs.contains_key(id));
         self.specs = specs;
         self.graph = graph.clone();
         Ok(json!({"interfaces": self.specs, "wrong": wrong, "signs": signs}))
-    }
-
-    fn ask_faces(&mut self) -> bool {
-        let mut asks = self.panel.as_ref().map_or(Value::Null, PanelView::asks);
-        for (id, layers) in &self.layers {
-            asks[id]["layers"] = layers.clone();
-        }
-        if *self.presenter.faces == asks {
-            return false;
-        }
-        self.presenter.faces = Arc::new(asks);
-        true
     }
 
     fn frame(&mut self, ids: &[String], whole: bool) -> Answer {
@@ -173,8 +158,6 @@ impl Page {
             live: engine.live(&Graph::default()).map_err(said)?,
             graph: Graph::default(),
             specs: Interfaces::default(),
-            panel: None,
-            layers: BTreeMap::new(),
             presenter: Presenter::default(),
             shown: BTreeMap::new(),
             sent: HashSet::new(),
@@ -253,44 +236,11 @@ impl Page {
                 let stage = self.stage(given)?;
                 let spec = stage.specs.get(&id).ok_or("no such node")?;
                 let display = stage.shown.get(&id).map_or("{}", |display| display.get());
-                let mut card = editor::card(spec, display, &stage.parts, &title)?;
-                if let Some(layers) = card.as_object_mut().and_then(|card| card.remove("layers")) {
-                    stage.layers.insert(id, layers);
-                } else {
-                    stage.layers.remove(&id);
-                }
-                Ok(card)
-            }
-            "settle" => Ok(json!(self.stage(given)?.ask_faces())),
-            "panel" => {
-                let (panel, across): (Option<Vec<Zone>>, _) = (read(given, 2)?, read(given, 3)?);
-                let stage = self.stage(given)?;
-                let panel = panel.map(|panel| PanelView::of(panel, across, &stage.graph));
-                stage.panel = panel.transpose()?;
-                stage.ask_faces();
-                Ok(Value::Null)
+                editor::card(spec, display, &stage.parts, &title)
             }
             "windows" => {
                 self.stage(given)?.presenter.windows = read(given, 2)?;
                 Ok(Value::Null)
-            }
-            "pieces" => {
-                let titles = read(given, 2)?;
-                let stage = self.stage(given)?;
-                let Some(panel) = &stage.panel else {
-                    return Ok(Value::Null);
-                };
-                let displays = panel.seen().filter_map(|id| {
-                    let display = stage.shown.get(id)?;
-                    Some((id.clone(), display.get()))
-                });
-                panel.told(
-                    &stage.graph,
-                    &stage.specs,
-                    titles,
-                    displays.collect(),
-                    &stage.parts,
-                )
             }
             "lead" => Ok(editor::lead(&read(given, 1)?)),
             "terminals" => {

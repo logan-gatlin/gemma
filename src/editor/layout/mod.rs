@@ -51,8 +51,6 @@ pub(super) struct CardLayout {
     pub title: String,
     pub riders: HashMap<String, f32>,
     pub pushes: Pushes,
-    pub parts: Vec<(String, Bounds<Pixels>)>,
-    pub layers: Vec<plate::Layers>,
     pub places: Vec<gpui::Size<f32>>,
     pub ports: PortLayout,
     pub pieces: Vec<Bounds<Pixels>>,
@@ -82,15 +80,6 @@ pub(super) struct TextField {
 }
 
 const MAX_TITLE: f32 = 318.;
-
-pub(super) fn piece(surface: &Surface, own: Option<gpui::Size<Pixels>>) -> Option<Bounds<Pixels>> {
-    let extent = if surface.width <= 0. {
-        own?
-    } else {
-        size(px(surface.width), px(surface.height))
-    };
-    Some(Bounds::new(Pos::default(), extent))
-}
 
 impl CardLayout {
     pub fn reserve_row(&mut self, y: Pixels) {
@@ -137,8 +126,6 @@ impl CardLayout {
             places: vec![],
             riders: HashMap::new(),
             pushes: Pushes::default(),
-            parts: vec![],
-            layers: vec![],
             pending: Some((shown.clone(), ports.clone())),
             ports,
             pieces: vec![],
@@ -159,8 +146,6 @@ impl CardLayout {
     pub fn keep_size(&mut self, old: Option<&Self>) {
         if let Some(old) = old.filter(|old| self.own && old.own) {
             self.cut_to(old.bounds.size);
-            self.parts.clone_from(&old.parts);
-            self.layers.clone_from(&old.layers);
         }
     }
 
@@ -192,40 +177,6 @@ impl CardLayout {
 mod tests {
     use super::*;
     use serde_json::json;
-
-    #[test]
-    fn a_clipped_layer_stops_before_the_next_control() {
-        let clip = json!({"overflow":{"x":"Hidden","y":"Hidden"}});
-        let shown: Card = serde_json::from_value(json!({"root":{"children":[
-            {"style":clip,"children":[{"style":clip,"children":[{"part":"a"}]}]},
-            {"part":"b","style":{"size":{"width":"100px","height":"60px"}}}
-        ]}}))
-        .unwrap();
-        let spec = gemma::Interface::default();
-        let mut card = CardLayout::new(&spec, Some(&shown));
-        let rect = |left, width| Bounds::new(point(px(left), px(0.)), size(px(width), px(60.)));
-        card.resolve_nested(&spec, &|_, _| px(0.), |_| Found {
-            size: size(px(210.), px(60.)),
-            rects: HashMap::from([
-                (".0".into(), rect(0., 100.)),
-                (".0.0".into(), rect(20., 140.)),
-                (".0.0.0".into(), rect(0., 180.)),
-                (".1".into(), rect(107., 100.)),
-            ]),
-        });
-        assert_eq!(card.parts[0].1, rect(20., 80.));
-        assert_eq!(
-            card.layers,
-            [vec![(
-                0,
-                [20., 0., 80., 60.],
-                Some(plate::Crop {
-                    full: [0., 0., 180., 60.],
-                    rounds: vec![]
-                })
-            )]]
-        );
-    }
 
     #[test]
     fn low_parts_of_a_plate_move_apart_until_their_rings_have_room() {

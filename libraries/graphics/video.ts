@@ -1,5 +1,5 @@
 import { boolean, input, node, number, output, texture, optional, address } from "@gemma/core";
-import { clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
+import { asClock, clamp, momentOf, openFilm, wrapped } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 266, height = 184, rim = 10, rail = height - 28;
@@ -34,13 +34,13 @@ export default node({
       p.rect(0, 0, width, height, "glass");
       p.show(image, 5, 5, width - 10, length ? rail - 10 : height - 10);
       if (!length) return;
-      p.show(length, width / 2, rail, width / 2 - rim, 26, { unit: "s", align: "end", color: "quiet", size: 13 });
+      p.show(length, width / 2, rail, width / 2 - rim, 26, asClock({ align: "end", color: "quiet", size: 13 }));
       if (at === null || length < 0) return;
       const x = rim + (width - 2 * rim) * clamp(at / length), color = loop ? "hand" : "cable";
       p.path([[rim, rail], [width - rim, rail]], { stroke: "faint", width: 2 });
       p.path([[rim, rail], [x, rail]], { stroke: color, width: 2 });
       p.circle(x, rail, 3, color);
-      p.show(clamp(at, 0, length), rim, rail, width / 2 - rim, 26, { unit: "s", align: "start", size: 13 });
+      p.show(clamp(at, 0, length), rim, rail, width / 2 - rim, 26, asClock({ align: "start", size: 13 }));
     });
     return plate(panel.ports({ input: "time", output: "image", at: rail / 2 / height }).ports({ output: "duration", at: 1 - 15 / height }),
       field("file"), field("loop"));

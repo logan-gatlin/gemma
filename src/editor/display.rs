@@ -44,8 +44,6 @@ pub struct Display {
     pub source: Option<Arc<serde_json::value::RawValue>>,
     pub card: Option<Card>,
     pub popup: Option<Popup>,
-    pub parts: Vec<Control>,
-    pub faces: Vec<Face>,
     pub lines: Vec<Line>,
     pub driven: Values,
     pub item: Vec<(usize, usize)>,
@@ -53,23 +51,6 @@ pub struct Display {
     pub busy: bool,
     pub error: Option<String>,
     pub media_error: Option<String>,
-}
-
-#[derive(Clone, Deserialize, PartialEq)]
-#[serde(deny_unknown_fields)]
-pub struct Control {
-    pub key: String,
-    pub name: Option<String>,
-    pub sets: Vec<String>,
-}
-
-#[derive(Clone, Deserialize)]
-#[serde(deny_unknown_fields)]
-pub struct Face {
-    pub key: String,
-    pub room: f32,
-    pub least: f32,
-    pub surface: Surface,
 }
 
 #[derive(Clone, Deserialize)]
@@ -83,15 +64,6 @@ impl Display {
     pub fn line(&self, port: &str) -> Option<&Surface> {
         let line = self.lines.iter().find(|line| line.port == port)?;
         Some(&line.surface)
-    }
-
-    pub fn control(&self, key: &str) -> Option<&Control> {
-        self.parts.iter().find(|part| part.key == key)
-    }
-
-    pub fn face(&self, key: &str, room: f32) -> Option<&Face> {
-        let mut faces = self.faces.iter();
-        faces.find(|face| face.key == key && face.room == room)
     }
 
     pub fn failed(error: &serde_json::Error) -> Self {

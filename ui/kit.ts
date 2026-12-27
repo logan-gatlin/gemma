@@ -173,3 +173,27 @@ const { kit, whole, standard } = (() => {
     } satisfies Kit),
   };
 })();
+function lineIn(card: { readonly root: Data; readonly face?: Data }, port: string): Surface {
+  const { hands } = currentCard();
+  const all = (data: Data): Data[] => [data, ...(data.children ?? []).flatMap(all)];
+  const actsOf = ({ press, rightPress, drag, edit, words }: Data) => [press, rightPress, drag, edit, words].filter(act => act !== undefined) as Partial<Act>[];
+  const settingsOf = ({ action, binding, name = "", data }: Partial<Act>) => {
+    const set = binding ?? (data as Partial<Act> | undefined)?.binding, sets = hands.get(action ?? set ?? name);
+    return sets ? Object.keys(sets) : set === undefined ? [] : [set];
+  };
+  function keyOf(data: Data) {
+    const parts = all(data), inputs = parts.flatMap(({ anchors = [], port }) => [...anchors.map(({ input }) => input), port?.input ? port.name : undefined]);
+    return seats.get(data)?.part ?? inputs.find(input => input !== undefined) ?? parts.flatMap(actsOf).flatMap(settingsOf)[0];
+  }
+  const alone = (data: Data) => data.id !== undefined || seats.has(data);
+  const boxed = ({ style = {}, holds }: Data) => !holds && ["bg", "box_shadow", "border_widths"].some(look => look in style);
+  function controls(data: Data): Data[] {
+    const { text, canvas, image, shows, children = [] } = data;
+    if (data.port || shows) return [];
+    const whole = alone(data) || text !== undefined || canvas || image || actsOf(data).length || boxed(data) && !children.flatMap(all).some(alone);
+    return whole ? [data] : children.flatMap(controls);
+  }
+  const found = controls(card.face ?? card.root), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
+  const { width, height, root } = (seat?.lines ? seat : lineOf(port)).make(fieldSize.width, fieldSize.height, "none");
+  return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
+}

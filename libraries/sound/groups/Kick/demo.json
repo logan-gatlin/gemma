@@ -1,0 +1,70 @@
+{
+  "main": "picture",
+  "film": { "from": 2, "seconds": 2, "opens": 0.04 },
+  "nodes": {
+    "picture": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "level": "loud.level", "since": "since.result" },
+      "settings": { "source": "name Kick;\ninput level: f32;\ninput since: f32;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let hit = exp(-since * 9);\n  let mid = vec2f(510, 340);\n  var c = coral;\n  let far = length(p - mid);\n  let ring = 262 + 210 * (1 - hit);\n  c = mix(c, yellow, 0.75 * hit * edge(abs(far - ring) - 5 - 16 * hit));\n  c = over(c, navy, pill(p, vec2f(330, 540), vec2f(262, 640), 15));\n  c = over(c, navy, pill(p, vec2f(690, 540), vec2f(758, 640), 15));\n  c = over(c, navy, far - 262);\n  c = over(c, white, far - 222);\n  let push = 10 * hit;\n  c = over(c, cream, far - 188 - push);\n  c = over(c, mix(cream, yellow, saturate(level * 5)), far - 70 - 118 * hit);\n  c = over(c, navy, far - 58 - push);\n  for (var i = 0; i < 8; i++) {\n    let a = (f32(i) + 0.5) * 0.785398;\n    let way = vec2f(cos(a), sin(a));\n    c = over(c, yellow, pill(p, mid + way * 226, mid + way * 260, 9));\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n", "size": [1020, 680], "resize": true }
+    },
+    "kick": {
+      "name": "Kick",
+      "inputs": { "Start": "on.result", "Pitch": null, "Length": null },
+      "outputs": { "Sound": "kick-level.mixed" },
+      "nodes": {
+        "kick-hit": {
+          "kind": "@gemma/motion#envelope",
+          "settings": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
+          "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
+        },
+        "kick-drop": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Power", "b": 24 },
+          "inputs": { "a": "kick-hit.value" }
+        },
+        "kick-pitch": {
+          "kind": "@gemma/math#linear-interpolate",
+          "settings": { "toLow": 50, "toHigh": 380 },
+          "inputs": { "progress": "kick-drop.result", "toLow": "in.Pitch" }
+        },
+        "kick-skin": {
+          "kind": "tone",
+          "settings": { "wave": "Triangle" },
+          "inputs": { "frequency": "kick-pitch.result" }
+        },
+        "kick-fade": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Power", "b": 2.5 },
+          "inputs": { "a": "kick-hit.value" }
+        },
+        "kick-thump": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "kick-skin.sound", "b": "kick-fade.result" }
+        },
+        "kick-level": {
+          "kind": "sound-mix",
+          "settings": { "faders": { "sound0": 1.5 } },
+          "inputs": { "sound0": "kick-thump.result" }
+        }
+      }
+    },
+    "loud": {
+      "kind": "sound-level",
+      "inputs": { "sound": "kick.Sound" }
+    },
+    "clock": {
+      "kind": "@gemma/motion#clock"
+    },
+    "since": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Mod", "b": 0.5 }
+    },
+    "on": {
+      "kind": "@gemma/math#compare",
+      "inputs": { "a": "since.result" },
+      "settings": { "op": "<", "b": 0.1 }
+    }
+  }
+}

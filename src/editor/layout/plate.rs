@@ -72,8 +72,7 @@ impl Primitive {
     }
 
     pub fn has_positions(&self) -> bool {
-        self.part.is_some()
-            || !self.anchors.is_empty()
+        !self.anchors.is_empty()
             || self.port.is_some()
             || self.opens().is_some()
             || self.children.iter().any(|child| child.has_positions())
@@ -104,12 +103,6 @@ impl Primitive {
             || !self.anchors.is_empty()
             || self.port.is_some()
             || self.rides
-            || self.part.is_some()
-            || self.clips()
-                && self
-                    .children
-                    .iter()
-                    .any(|part| part.holds == Some(Holds::Face) || part.has_positions())
             || self.names()
             || self.opens().is_some()
     }
@@ -132,40 +125,19 @@ impl Primitive {
         }
     }
 
-    fn visible(
+    fn places(
         &self,
         path: &str,
         face: Option<&Self>,
         found: &Found,
-        masks: &mut Vec<(Bounds<Pixels>, f32)>,
-        visit: &mut impl FnMut(&Self, Bounds<Pixels>, Bounds<Pixels>, Vec<[f32; 5]>),
+        places: &mut Vec<(usize, gpui::Size<f32>)>,
     ) {
-        let clips = self.clips();
-        if self.part.is_some() || self.opens().is_some() || clips {
+        if let Some(open) = self.opens() {
             let rect = found.rects.get(path).copied().unwrap_or_default();
-            if self.part.is_some() || self.opens().is_some() {
-                let mut shown = rect;
-                let mut rounds = vec![];
-                for (mask, radius) in masks.iter() {
-                    shown = shown.intersect(mask);
-                    if *radius > 0. {
-                        let [x, y, w, h] = area(mask);
-                        rounds.push([x, y, w, h, *radius]);
-                    }
-                }
-                visit(self, rect, shown, rounds);
-            }
-            if clips {
-                let inner = self.inner_mask(rect);
-                let border = f32::from(inner.left() - rect.left());
-                masks.push((inner, (self.corner() - border).max(0.)));
-            }
+            places.push((open, rect.size.map(f32::from)));
         }
         for (child, path, _) in self.branches(path, face) {
-            child.visible(&path, face, found, masks, visit);
-        }
-        if clips {
-            masks.pop();
+            child.places(&path, face, found, places);
         }
     }
 
@@ -183,64 +155,6 @@ impl Primitive {
         let shows = self.shows.as_ref();
         shows.is_some_and(|shows| shows.what == What::Title)
     }
-}
-
-#[derive(Clone, Debug, PartialEq, serde::Serialize)]
-pub(in crate::editor) struct Crop {
-    pub full: [f32; 4],
-    pub rounds: Vec<[f32; 5]>,
-}
-
-pub(super) type Layers = Vec<(usize, [f32; 4], Option<Crop>)>;
-
-fn area(rect: &Bounds<Pixels>) -> [f32; 4] {
-    [rect.left(), rect.top(), rect.size.width, rect.size.height].map(f32::from)
-}
-
-fn overlaps(parts: &[(String, Bounds<Pixels>)], mut cropped: HashMap<usize, Crop>) -> Vec<Layers> {
-    if parts.len() < 2 && cropped.is_empty() {
-        return vec![];
-    }
-    let mut roots: Vec<_> = (0..parts.len()).collect();
-    let mut order = roots.clone();
-    order
-        .sort_unstable_by(|&a, &b| f32::from(parts[a].1.top()).total_cmp(&parts[b].1.top().into()));
-    let root = |roots: &[usize], mut i: usize| {
-        while roots[i] != i {
-            i = roots[i];
-        }
-        i
-    };
-    let mut joined = false;
-    for (at, &i) in order.iter().enumerate() {
-        let a = parts[i].1;
-        if a.top() >= a.bottom() {
-            continue;
-        }
-        for &j in &order[at + 1..] {
-            let b = parts[j].1;
-            if b.top() >= a.bottom() {
-                break;
-            }
-            if b.top() < b.bottom() && a.left().max(b.left()) < a.right().min(b.right()) {
-                let (x, y) = (root(&roots, i), root(&roots, j));
-                roots[x.max(y)] = x.min(y);
-                joined = true;
-            }
-        }
-    }
-    if !joined && cropped.is_empty() {
-        return vec![];
-    }
-    let mut sets = std::collections::BTreeMap::<_, Layers>::new();
-    for (i, (_, rect)) in parts.iter().enumerate() {
-        sets.entry(root(&roots, i))
-            .or_default()
-            .push((i, area(rect), cropped.remove(&i)));
-    }
-    sets.into_values()
-        .filter(|set| set.len() > 1 || set[0].2.is_some())
-        .collect()
 }
 
 #[derive(Default)]
@@ -457,32 +371,7 @@ impl CardLayout {
             })
             .collect();
         let mut places = vec![];
-        self.parts.clear();
-        let mut cropped = HashMap::new();
-        root.visible(
-            "",
-            face,
-            &found,
-            &mut vec![],
-            &mut |part, rect, shown, rounds| {
-                if let Some(open) = part.opens() {
-                    places.push((open, rect.size.map(f32::from)));
-                }
-                if let Some(key) = &part.part {
-                    if shown != rect || !rounds.is_empty() || !part.style.fixed() {
-                        cropped.insert(
-                            self.parts.len(),
-                            Crop {
-                                full: area(&rect),
-                                rounds,
-                            },
-                        );
-                    }
-                    self.parts.push((key.clone(), shown));
-                }
-            },
-        );
-        self.layers = overlaps(&self.parts, cropped);
+        root.places("", face, &found, &mut places);
         places.sort_by_key(|(open, _)| *open);
         self.places = places.into_iter().map(|(_, size)| size).collect();
         let mut parts = vec![];

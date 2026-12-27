@@ -109,7 +109,7 @@ pub struct Document {
     brought: BTreeMap<String, variants::Brought>,
     pub(super) note: Option<Note>,
     pub(super) windows: Windows,
-    pub(super) held: Vec<String>,
+    pub(super) held: Option<String>,
     pub(super) popup: Option<Target>,
     pub(super) faces: Arc<Value>,
 }
@@ -253,7 +253,7 @@ impl Document {
             brought: BTreeMap::new(),
             note: None,
             windows: Windows::default(),
-            held: vec![],
+            held: None,
             popup: None,
             faces: Arc::default(),
         }

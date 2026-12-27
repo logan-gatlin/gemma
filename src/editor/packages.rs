@@ -956,7 +956,7 @@ mod tests {
         assert!(!found(&worker));
         drop(mark);
         while !found(&worker) {
-            worker.request_view(vec![], None, vec![]);
+            worker.request_view(vec![], None, None);
             worker.receive(soon(events.next()).await.unwrap()).unwrap();
         }
     }

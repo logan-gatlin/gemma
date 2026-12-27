@@ -182,7 +182,7 @@ fn cards(path: &Path) -> io::Result<Option<usize>> {
     let mut start = Vec::new();
     Read::by_ref(&mut file).take(4096).read_to_end(&mut start)?;
     let holds = |word: &[u8]| start.windows(word.len()).any(|part| part == word);
-    if !holds(b"\"nodes\"") && !holds(b"\"panel\"") {
+    if !holds(b"\"nodes\"") {
         return Ok(None);
     }
     let all = io::BufReader::new(io::Cursor::new(start).chain(file));

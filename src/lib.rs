@@ -19,14 +19,14 @@ mod shapes;
 pub use gemma_sound as sound;
 pub mod words;
 pub use bun::{
-    Ahead, Basis, Interrupt, Presenter, PreviewFrame, Rooms, SHIPPED_CORE, Starved, bun_command,
-    left, program, rehearse, stay,
+    Ahead, Basis, Interrupt, Presenter, PreviewFrame, SHIPPED_CORE, Starved, bun_command, left,
+    program, rehearse, stay,
 };
 
 pub use graph::{
     Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Graph, GraphError, Item, Items,
     LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings, Sheet, Spot,
-    States, TRANSMITTER, View, Zone, address, node_id, on_air,
+    States, TRANSMITTER, View, address, node_id, on_air,
 };
 pub use runtime::{
     AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory,

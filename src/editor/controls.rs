@@ -12,7 +12,7 @@ use super::{
     display::{Display, Language},
     surface::Primitive,
 };
-use gpui::{ClipboardItem, KeyDownEvent, TouchId};
+use gpui::{ClipboardItem, KeyDownEvent};
 use serde_json::{Value, json};
 use std::{
     borrow::Cow,
@@ -151,15 +151,13 @@ impl Field {
 pub enum Input {
     Field(Field),
     Name(Target),
-    Print(Target),
-    Heading(Target),
 }
 
 impl Input {
     pub fn target(&self) -> &Target {
         match self {
             Self::Field(field) => &field.target,
-            Self::Name(target) | Self::Print(target) | Self::Heading(target) => target,
+            Self::Name(target) => target,
         }
     }
 
@@ -532,7 +530,6 @@ impl Entry {
                 };
                 worker.hand_over(field, "type", &text);
             }
-            Input::Print(_) | Input::Heading(_) => return None,
         }
         Some(Ok(()))
     }
@@ -565,23 +562,8 @@ impl Series {
 }
 
 #[derive(Default)]
-pub(super) struct Grasp {
-    pub drag: Option<Drag>,
-    pub sliding: Option<(Target, std::time::Instant)>,
-}
-
-impl Grasp {
-    pub fn target(&self) -> Option<&Target> {
-        let turned = self.drag.as_ref().and_then(Drag::control);
-        turned.or_else(|| self.sliding.as_ref().map(|(target, _)| target))
-    }
-}
-
-#[derive(Default)]
 pub struct Controls {
     pub(super) sliding: Option<(Target, std::time::Instant)>,
-    pub(super) others: HashMap<TouchId, Grasp>,
-    pub(super) lent: bool,
     series: Series,
     pub entry: Option<Entry>,
     handed: Vec<Entry>,
@@ -604,23 +586,7 @@ impl Controls {
 
     pub(super) fn busy(&self) -> bool {
         let typing = self.typed.is_some_and(|at| at.elapsed() < PAUSE);
-        self.sliding.is_some() || self.shared() || self.entry.is_some() && typing
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn grasps(&self, id: TouchId) -> bool {
-        let grasp = self.others.get(&id);
-        grasp.is_some_and(|grasp| grasp.target().is_some())
-    }
-
-    pub(super) fn shared(&self) -> bool {
-        let mut others = self.others.values();
-        others.any(|grasp| grasp.target().is_some())
-    }
-
-    pub(super) fn keep(&mut self, known: impl Fn(&Target) -> bool) {
-        let kept = |grasp: &mut Grasp| grasp.target().is_none_or(&known);
-        self.others.retain(|_, grasp| kept(grasp));
+        self.sliding.is_some() || self.entry.is_some() && typing
     }
 }
 
@@ -678,17 +644,6 @@ impl Gesture {
         }
     }
 
-    #[cfg(target_os = "linux")]
-    fn part(&self) -> (&Target, Option<&str>, Option<&Value>) {
-        match self {
-            Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
-                (&field.target, Some(&field.path), None)
-            }
-            Self::Action { target, data, .. } => (target, None, Some(data)),
-            Self::Hand { target, .. } => (target, None, None),
-        }
-    }
-
     pub fn target(&self) -> &Target {
         match self {
             Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
@@ -727,11 +682,8 @@ impl Editor {
         if self.worker.unfinished.is_empty() {
             return false;
         }
-        let held = self
-            .held_targets()
-            .map(|target| target.node.clone())
-            .collect::<Vec<_>>();
-        let changed = self.worker.end_drags(&held);
+        let held = self.held_target().map(|target| target.node.clone());
+        let changed = self.worker.end_drags(held.as_deref());
         let finished = self.worker.unfinished.is_empty() && self.history.finish_drag(&self.worker);
         if changed || finished {
             self.worker.worked();
@@ -739,12 +691,7 @@ impl Editor {
         changed || finished
     }
 
-    pub(super) fn all_let_go(&mut self, cx: &mut Context<Self>) {
-        for grasp in std::mem::take(&mut self.controls.others).into_values() {
-            if let Some(Drag::Control(drag)) = grasp.drag {
-                self.drop_control(*drag);
-            }
-        }
+    pub(super) fn drop_held(&mut self, cx: &mut Context<Self>) {
         self.controls.sliding = None;
         if matches!(self.drag, Some(Drag::Control(_)))
             && let Some(Drag::Control(drag)) = self.drag.take()
@@ -766,43 +713,12 @@ impl Editor {
     }
 
     pub(super) fn turning(&self) -> bool {
-        let controls = &self.controls;
-        matches!(self.drag, Some(Drag::Control(_)))
-            || controls.sliding.is_some()
-            || controls.lent
-            || controls.shared()
+        matches!(self.drag, Some(Drag::Control(_))) || self.controls.sliding.is_some()
     }
 
     pub(super) fn held_target(&self) -> Option<&Target> {
-        let controls = &self.controls;
         let turned = self.drag.as_ref().and_then(Drag::control);
-        turned.or_else(|| controls.sliding.as_ref().map(|(target, _)| target))
-    }
-
-    #[cfg(target_os = "linux")]
-    pub(super) fn regrasps(&self, grasp: &Grasp) -> bool {
-        match (&self.drag, &grasp.drag) {
-            (Some(Drag::Control(new)), Some(Drag::Control(old))) => {
-                new.gesture.part() == old.gesture.part()
-            }
-            (None, None) => self.held_target() == grasp.target(),
-            _ => false,
-        }
-    }
-
-    pub(super) fn held_targets(&self) -> impl Iterator<Item = &Target> {
-        let others = self.controls.others.values();
-        others.filter_map(Grasp::target).chain(self.held_target())
-    }
-
-    pub(super) fn turned_nodes(&self) -> Vec<String> {
-        let others = self.controls.others.values();
-        let drags = others.map(|grasp| &grasp.drag).chain([&self.drag]);
-        let drags = drags.filter_map(|drag| drag.as_ref()?.control());
-        let mut nodes: Vec<_> = drags.map(|target| target.node.clone()).collect();
-        nodes.sort();
-        nodes.dedup();
-        nodes
+        turned.or_else(|| self.controls.sliding.as_ref().map(|(target, _)| target))
     }
 
     pub(super) fn finish_control(&mut self, mut drag: ControlDrag, pointer: Pos, shift: bool) {
@@ -843,8 +759,7 @@ impl Editor {
                 let mut event = grip.to(pointer, part, frame, shift);
                 event["gesture"] = json!(if press.is_some() { "press" } else { "drag" });
                 event["data"] = data.clone();
-                let joins = if controls.shared() { 0. } else { *joins };
-                let step = controls.series.join(target, joins, worker.step());
+                let step = controls.series.join(target, *joins, worker.step());
                 worker.within(step, |worker| {
                     worker.action(&target.node, &target.key, event);
                 });
@@ -939,13 +854,6 @@ impl Editor {
         let Some(entry) = self.controls.entry.take() else {
             return;
         };
-        if let Input::Print(target) | Input::Heading(target) = &entry.target {
-            if entry.buffer.dirty() {
-                let heading = matches!(entry.target, Input::Heading(_));
-                self.name_piece(target, heading, &entry.buffer.text.to_string());
-            }
-            return;
-        }
         self.begin_step();
         let result = entry.commit(&mut self.worker);
         self.begin_step();
@@ -975,13 +883,7 @@ impl Editor {
         };
         let card = self.layouts.get(self.holder(node));
         let doors = card.map_or(&[][..], |card| &card.doors);
-        if self.panel_up() {
-            for face in &display.faces {
-                face.surface
-                    .root
-                    .visit(&mut |part| add(node, display, part));
-            }
-        } else if doors.is_empty() {
+        if doors.is_empty() {
             display.visit(&mut |part| add(node, display, part));
         } else {
             for end in doors {

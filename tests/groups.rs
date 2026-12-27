@@ -432,7 +432,7 @@ fn groups_are_saved_with_the_graph() {
 }
 
 #[test]
-fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
+fn a_switch_in_a_row_of_its_group_glides_and_comes_to_rest() {
     let mut engine =
         Engine::for_editor(include_str!("../src/prelude.ts"), Duration::from_secs(5)).unwrap();
     let switch = "export default { inputs: { on: input(boolean(), false) }, outputs: {} }";
@@ -443,10 +443,8 @@ fn a_switch_on_the_panel_and_in_a_row_of_its_group_glides_and_comes_to_rest() {
         }}
     }));
     let mut live = engine.live(&graph).unwrap();
-    let faces = json!({"n": [{"key": "on", "room": 300}]});
     let mut presenter = gemma::Presenter::default();
     presenter.motion = true;
-    presenter.faces = faces.into();
     let mut moves = |live: &mut LiveGraph| {
         let draw = live.prepare_frame(&["n".into()], None, false);
         draw(&mut presenter).unwrap().transitioning

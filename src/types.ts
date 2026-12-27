@@ -1,5 +1,5 @@
 import type { deserialize, serialize } from "bun:jsc";
-import type { Ends, Format, Kind, Mesh, Picture, Samples as Formats, Size, Sound, Table, Toward, Vector4 } from "../libraries/core/index.ts";
+import type { Ends, Format, Kind, Mesh, Picture, Samples as Formats, Size, Sound, Table, Toward } from "../libraries/core/index.ts";
 import type { Curve, Saver } from "../libraries/core/internal.ts";
 import type { Column } from "../libraries/graphics/pass.ts";
 import type { Slot as Crate, Stored } from "../libraries/graphics/pass-worker.ts";
@@ -337,22 +337,17 @@ export interface Body {
   readonly image?: { readonly pixels?: unknown }; readonly canvas?: Size & { readonly commands: readonly unknown[]; readonly open?: number }; shows?: { readonly what: string; readonly port?: string; readonly input?: boolean }; readonly [look: string]: unknown;
 }
 export interface Card { readonly root: Body; readonly face?: Body }
-export interface Asked { readonly key: string; readonly room: number }
-export interface FaceRequest { readonly gone?: readonly string[]; readonly parts?: readonly Asked[]; readonly places?: readonly Size[]; readonly layers?: readonly (readonly [number, Vector4, { readonly full: Vector4; readonly rounds: readonly (readonly [number, number, number, number, number])[] } | null][])[] }
-export interface Face extends Asked { readonly least: number; readonly surface: Card }
+export interface FaceRequest { readonly gone?: readonly string[]; readonly places?: readonly Size[] }
 export interface Line { readonly port: string; readonly surface: Card }
-export interface Titled { readonly key: string }
 export interface Drawing {
-  readonly serial: number; readonly hands: ReadonlyMap<string, Results>; readonly card: Card; readonly surface?: Card; readonly parts?: readonly Titled[]; readonly asked?: FaceRequest; readonly faces?: readonly Face[]; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
+  readonly serial: number; readonly hands: ReadonlyMap<string, Results>; readonly card: Card; readonly surface?: Card; readonly asked?: FaceRequest; readonly lines?: readonly Line[]; readonly mediaErrors: Set<string>; readonly facts: Results;
   readonly moving?: boolean; readonly until?: number;
   readonly reads: readonly (readonly [string, unknown])[]; readonly results: readonly (readonly [string, unknown])[]; readonly recalls: readonly (readonly [string, unknown])[]; readonly wholes: readonly (readonly [keyof Omit<Everything, "at">, string, unknown])[];
 }
-type Alone = { readonly surface: Card; readonly least: number };
-export interface Pieces { readonly parts: readonly Titled[]; piece(key: string, room: number): Alone | undefined; line(port: string): Card }
 export interface Toolkit {
   readonly gp: unknown; readonly settingActions: Table<(event: object) => unknown>;
   press(type: string, more: object): object; portCap(): unknown; readPath(path?: string): readonly string[]; hand(event: object): object; editedNumber(event: object): number; editedWords(event: object): string; editSetting(event: object): Config; openEdit(element: Body, config: Config, refused: Table<Refused>): void;
-  standard(): unknown; whole(face: unknown): Card | null; pieces(card: Card, layers?: FaceRequest["layers"]): Pieces;
+  standard(): unknown; whole(face: unknown): Card | null; lineIn(card: Card, port: string): Card;
 }
 export interface Makes {
   readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;

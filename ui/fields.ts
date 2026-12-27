@@ -117,7 +117,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   function fieldFor(name: string, { label, ...own }: Writing, dress: Dress = {}): Element {
     const spot = spotOf(name), { key, path, output, port, sort } = spot, last = path?.at(-1), said = label ?? (last === undefined ? currentCard().label(key, output) : /^\d+$/.test(last) ? "" : last[0].toUpperCase() + last.slice(1));
     return elastic(usual, (width, height, name, words) => (name === "none" && sort === "screen" && !output ? makings.words : makings[sort])(spot, name === "none" || label === undefined && name === "rail" && port && !path ? "" : said, width, height, own, { ...dress, ...given({ size: pixelsOf(words?.font_size), color: words?.color as string | undefined }) }), {
-      part: partOf(spot), label: label ?? (output && currentCard().outputs.length < 2 ? undefined : said), lines: true, scales: output && sort === "screen", least: leastPane * (sort === "vector" ? spot.kinds[0].length ?? 1 : 1),
+      part: partOf(spot), lines: true, least: leastPane * (sort === "vector" ? spot.kinds[0].length ?? 1 : 1),
     });
   }
 
@@ -125,11 +125,11 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     const card = currentCard(), part = fieldFor(name, options);
     part.brings = { input: name };
     if (!removable || card.wired(name) || !card.held(name)) return part;
-    const { make, label, part: own } = part.seat!, cross = 24;
+    const { make, part: own } = part.seat!, cross = 24;
     return elastic(usual, (width, height, printed) => {
       const made = make(width - cross, height, printed);
       return laid([lay(made.root, 0, 0, width - cross, made.height), lay(instruments.crossKey({ [name]: undefined }, cross, line) as Element, width - cross, 0, cross, line)], width, made.height);
-    }, { brings: part.brings, label, part: own });
+    }, { brings: part.brings, part: own });
   }
   function field(name: string, options: Writing = {}): Element {
     const card = currentCard();
@@ -148,7 +148,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     p.show(value, 5, 5, width - 10, height - 10);
   });
   const screen = (value: unknown, { width, height }: Partial<Size> = {}) => {
-    const part = elastic(usual, (width, height = Math.round(0.58 * width)) => ({ width, height, root: glass(value, width, height) }), { scales: true });
+    const part = elastic(usual, (width, height = Math.round(0.58 * width)) => ({ width, height, root: glass(value, width, height) }));
     if (width !== undefined) part.width(width);
     return height === undefined ? part : part.height(height);
   };
@@ -159,7 +159,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       if (label) p.show(label, paneEdge, 0, from, height, { size: labelSize, align: "start", color: "quiet" });
       p.show(value, paneEdge + from, 0, width - 2 * paneEdge - from, height, { align: "end", size, ...look });
     }) };
-  }, { label, scales: !!screenOf(value) });
+  });
 
   function numberAt(name: string) {
     const spot = spotOf(name), kind = spot.kinds.find(({ type }) => type === "number"), { span: [low, high] = [kind?.min, kind?.max] } = kind ?? {}, value = isNumber(spot.value) ? spot.value : null;
@@ -177,7 +177,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       const root = pulled(face, pull(press("scrub", { binding: key, rules })));
       if (width === height) return { width, height, root };
       return laid([lay(root.sizeFull(), (width - side) / 2, (height - side) / 2, side, side)], width, height);
-    }, { least: knobSize, scales: true, part: partOf(place) });
+    }, { least: knobSize, part: partOf(place) });
   };
   const knob = (name: string) => {
     const part = knobFor(name);
@@ -198,8 +198,12 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       const scale = Math.min(width / usual, (height ?? Infinity) / side), high = side * scale, left = (width - usual * scale) / 2;
       const [dial, bar] = colors.mixing(shade, part => !driven && press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at || undefined, scale }) }), wired);
       return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
-    }, { brings: broughtBy(spot), least: usual, scales: true, part: partOf(spot) });
+    }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
   };
-  const lineOf = (name: string) => fieldFor(name, {}).seat!;
+  const lineOf = (name: string) => {
+    const { settings, value } = currentCard(), pressed = name + "Pressed";
+    if (name !== "start" && name !== "reset" || !settings.includes(pressed)) return fieldFor(name, {}).seat!;
+    return elastic(usual, width => ({ width, height: 34, root: runKey(name, value(pressed) === true || value(name) === true, width) })).seat!;
+  };
   return { field, fieldFor, optionsOf, lineOf, onlyNamed, screen, readout, knob, knobFor, fader, wheel };
 })();

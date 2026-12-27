@@ -275,27 +275,6 @@ async fn an_unset_address_can_be_picked_or_typed() {
 }
 
 #[tokio::test]
-async fn a_panel_keeps_the_names_given_to_controls() {
-    let mut engine = editor();
-    engine
-        .register(
-            "panel",
-            r#"import {field, plate} from "@gemma/ui"; export default {
-              settings: {gain: setting(number(), 1)},
-              display: () => plate(gp.text("Drawing"), field("gain"), field("gain"),
-                field("gain").id("0"), field("gain").id("gain#2"), gp.text("Another"))
-            }"#,
-        )
-        .await
-        .unwrap();
-    let mut live = engine.live(&single("panel")).unwrap();
-    let card = &look(&mut live, &["n".into()], None).displays["n"];
-    let fields = &card["card"]["face"]["children"];
-    let keys = [0, 1, 2, 3, 4, 5].map(|i| &fields[i]["part"]);
-    assert_eq!(keys, ["0#2", "gain", "gain#3", "0", "gain#2", "1"]);
-}
-
-#[tokio::test]
 async fn fields_in_a_plate_row_leave_port_names_on_the_rails() {
     let mut engine = editor();
     engine
@@ -1573,23 +1552,38 @@ async fn a_setting_that_only_the_card_reads_runs_nothing() {
     shows(&mut live, "3 at 22, run 2");
 }
 
-#[tokio::test]
-async fn controls_held_at_once_keep_what_the_others_did() {
+#[test]
+fn the_first_control_of_an_input_decides_the_row_of_a_group() {
     let mut engine = editor();
-    let source = r#"export default {
-        settings: { levels: setting(array(number()), [1,1]) },
-        display: () => gp.row().children([0,1].map(i=>gp.text(i).edit("levels",{path:[i]}))),
+    let source = r#"import { field, knob, row } from "@gemma/ui"; export default {
+        inputs: { a: input(number(), 1), b: input(number(), 1), c: input(number(), 1) },
+        display: () => row(knob("a"), field("a", { step: 5 }), field("b", { step: 5 }), field("c", { step: 5 }).id("other")),
     }"#;
-    engine.register("desk", source).await.unwrap();
-    let mut graph = single("desk");
+    engine.register_at("dials", source, None).unwrap();
+    let mut graph = single("dials");
+    let inputs = ["a", "b", "c"].map(String::from);
+    let end = |node: &str, port: &String| gemma::Endpoint {
+        node: node.into(),
+        port: port.clone(),
+    };
+    let wires = inputs.iter();
+    let wires = wires.map(|port| gemma::Connection::new(end("g/in", port), end("n", port)));
+    graph.connections.extend(wires);
+    graph.groups.push(gemma::NodeGroup {
+        independent: false,
+        id: "g".into(),
+        name: "g".into(),
+        members: vec!["n".into()],
+        inputs: inputs.into(),
+        outputs: vec![],
+    });
     let mut live = engine.live(&graph).unwrap();
-    for (i, dx) in [(0, 0), (0, 4), (1, 0), (1, 2), (0, 8), (1, 6)] {
-        let event = json!({"gesture":"drag","binding":"levels","path":format!("/{i}"),"rules":{"step":1},"pixels":dx,"begin":dx==0});
-        let changed = live.ui_action("n", "$gemma.edit", &event).unwrap().values;
-        graph.nodes[0].config.extend(changed);
-        live.update(&graph).unwrap();
-    }
-    assert_eq!(graph.nodes[0].config["levels"], json!([9, 7]));
+    let display = &look(&mut live, &["n".into()], None).displays["n"];
+    let rules = |i: usize| &display["lines"][i]["surface"]["root"]["edit"]["rules"];
+    assert_eq!(
+        [0, 1, 2].map(rules),
+        [&json!({}), &json!({"step": 5}), &json!({})]
+    );
 }
 
 #[tokio::test]
@@ -2065,4 +2059,39 @@ async fn a_card_holds_any_number_of_jacks_on_one_box() {
     assert!(display["error"].is_null(), "{display}");
     let root = &display["card"]["root"];
     assert_eq!(root["anchors"].as_array().unwrap().len(), 300);
+}
+
+#[tokio::test]
+async fn an_alarm_shows_every_digit_of_a_long_time() {
+    let mut engine = editor();
+    engine
+        .register(
+            "times",
+            r#"import { countdown } from "@gemma/motion/alarm-face.ts"; import { column } from "@gemma/ui"; export default {
+              settings: {left: setting(number(), 0)}, outputs: {remaining: output(number()), ringing: output(boolean())},
+              execute: () => ({remaining: 0, ringing: false}), display: ({left}) => column(countdown(left, false))
+            }"#,
+        )
+        .await
+        .unwrap();
+    let ids = ["a", "b", "c", "d", "e"].map(String::from);
+    let times = [95, 35_999, 360_000, 360_001, 3_600_001];
+    let nodes = ids.iter().zip(times);
+    let nodes = nodes.map(|(id, left)| {
+        (
+            id.clone(),
+            json!({"kind": "times", "settings": {"left": left}}),
+        )
+    });
+    let graph = common::graph(Value::Object(nodes.collect()));
+    let mut live = engine.live(&graph).unwrap();
+    let frame = look(&mut live, &ids, None);
+    let faces = ids.map(|id| {
+        let face = &frame.displays[&id];
+        assert!(face["error"].is_null(), "{face}");
+        face["card"]["root"].to_string()
+    });
+    for (at, face) in faces.iter().enumerate() {
+        assert!(!faces[..at].contains(face));
+    }
 }

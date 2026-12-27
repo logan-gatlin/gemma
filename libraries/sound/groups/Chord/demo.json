@@ -1,0 +1,108 @@
+{
+  "main": "picture",
+  "film": { "from": 2, "seconds": 2, "opens": 0.2 },
+  "nodes": {
+    "picture": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "third": "third.item", "on": "down.value" },
+      "settings": { "source": "name Chord;\ninput third: f32;\ninput on: f32;\n\nfn down(key: i32) -> f32 {\n  let k = key - 57;\n  return select(0.0, on, k == 0 || k == i32(round(third)) || k == 7 || k == 12);\n}\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = yellow;\n  let whites = array<i32, 10>(55, 57, 59, 60, 62, 64, 65, 67, 69, 71);\n  c = over(c, navy, box(p, vec2f(-60, 120), vec2f(1080, 760), 0));\n  for (var i = 0; i < 10; i++) {\n    let x = 102 * f32(i);\n    let d = down(whites[i]);\n    c = over(c, mix(white, coral, d), box(p, vec2f(x + 4, 100), vec2f(x + 98, 570 + 26 * d), 12));\n    c = over(c, mix(cream * 0.86, coral * 0.8, d), max(box(p, vec2f(x + 4, 100), vec2f(x + 98, 596), 12), 568 + 26 * d - p.y));\n  }\n  for (var i = 0; i < 9; i++) {\n    if (whites[i + 1] - whites[i] == 2) {\n      let x = 102 * f32(i + 1);\n      let d = down(whites[i] + 1);\n      c = over(c, navy, box(p, vec2f(x - 33, 100), vec2f(x + 33, 396), 10));\n      c = over(c, mix(deep, coral, d), box(p, vec2f(x - 24, 100), vec2f(x + 24, 372 + 14 * d), 8));\n    }\n  }\n  c = over(c, yellow, p.y - 112);\n  c = over(c, navy, abs(p.y - 116) - 6);\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n", "size": [1020, 680], "resize": true }
+    },
+    "chord": {
+      "name": "Chord",
+      "inputs": { "Start": "on.result", "Note": null, "Third": "third.item" },
+      "outputs": { "Sound": "chord-struck.result" },
+      "nodes": {
+        "chord-semitone": {
+          "kind": "@gemma/basics#number",
+          "settings": { "value": 1.05946 }
+        },
+        "chord-steps": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector", "in0": 0, "in1": 4, "in2": 7, "in3": 12 },
+          "inputs": { "in1": "in.Third" }
+        },
+        "chord-ratios": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Power" },
+          "inputs": { "a": "chord-semitone.value", "b": "chord-steps.value" }
+        },
+        "chord-root": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Hertz", "a": 57 },
+          "inputs": { "a": "in.Note" }
+        },
+        "chord-pitches": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "chord-ratios.result", "b": "chord-root.result" }
+        },
+        "chord-tones": {
+          "kind": "tone",
+          "settings": { "wave": "Triangle" },
+          "inputs": { "frequency": "chord-pitches.result" }
+        },
+        "chord-together": {
+          "kind": "sound-mix",
+          "settings": { "faders": { "sound0": 0.35 } },
+          "inputs": { "sound0": "chord-tones.sound" }
+        },
+        "chord-strike": {
+          "kind": "@gemma/motion#envelope",
+          "settings": { "attack": 0.005, "decay": 1.2, "sustain": 0.35, "release": 0.35 },
+          "inputs": { "start": "in.Start" }
+        },
+        "chord-fade": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Power", "b": 2 },
+          "inputs": { "a": "chord-strike.value" }
+        },
+        "chord-struck": {
+          "kind": "@gemma/math#math",
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "chord-together.mixed", "b": "chord-fade.result" }
+        }
+      }
+    },
+    "clock": {
+      "kind": "@gemma/motion#clock"
+    },
+    "since": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Mod", "b": 1 }
+    },
+    "on": {
+      "kind": "@gemma/math#compare",
+      "inputs": { "a": "since.result" },
+      "settings": { "op": "<", "b": 0.6 }
+    },
+    "whole": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Divide", "b": 1 }
+    },
+    "index": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "turn.result" },
+      "settings": { "op": "Mod", "b": 2 }
+    },
+    "turn": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "whole.result" },
+      "settings": { "op": "Floor" }
+    },
+    "thirds": {
+      "kind": "@gemma/basics#list",
+      "settings": { "in0": 4, "in1": 3 }
+    },
+    "third": {
+      "kind": "@gemma/basics#item",
+      "inputs": { "list": "thirds.value", "index": "index.result" }
+    },
+    "down": {
+      "kind": "@gemma/motion#envelope",
+      "settings": { "attack": 0.04, "decay": 0, "sustain": 1, "release": 0.12 },
+      "inputs": { "start": "on.result" }
+    }
+  }
+}

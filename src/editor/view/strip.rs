@@ -82,7 +82,23 @@ impl Editor {
             .children(file)
             .children(words)
             .children(time.map(|time| {
-                let time = time.cursor_default().pr_0().text_color(rgb(FADED));
+                let open = self.player_here(cx);
+                let time = time
+                    .cursor_pointer()
+                    .map(|s| match open {
+                        true => s.bg(rgb(INK)).text_color(rgb(CREAM)),
+                        false => s
+                            .text_color(rgb(FADED))
+                            .hover(|s| s.bg(rgb(bar::PATCH)).text_color(rgb(INK))),
+                    })
+                    .on_mouse_down(
+                        MouseButton::Left,
+                        cx.listener(|this, _, window, cx| {
+                            cx.stop_propagation();
+                            this.toggle_player(window, cx);
+                            cx.notify();
+                        }),
+                    );
                 row()
                     .flex_none()
                     .gap(px(3.))

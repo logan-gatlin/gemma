@@ -1,5 +1,5 @@
 import type { Call, Example, Files, Frame, Mode, Node, Note, Outside, Ports, Went, Windows } from "./api.js";
-import type { CardInfo, Group, Layout, PanelView, Wire } from "./view.js";
+import type { CardInfo, Group, Layout, Wire } from "./view.js";
 import type { Picture, Size } from "../monitor.js";
 
 const { width = 1920, height = 1080 } = globalThis.screen ?? {};
@@ -22,8 +22,6 @@ export class Desk {
   declare files: Files;
   declare faults: Files;
   declare groups: Group[];
-  declare panel: unknown;
-  declare across?: number;
   declare time: number;
   declare played: number;
   declare stage?: number;
@@ -41,13 +39,12 @@ export class Desk {
   declare layouts: Record<string, Layout>;
   declare notes: Record<string, Note>;
   declare windows: Record<string, Picture | null>;
-  declare panelView?: PanelView;
   declare went: Partial<Went>;
   declare outside: Outside;
   declare touched?: Record<string, readonly unknown[]>;
 
-  constructor(call: Call, { source, nodes, cables = [], files = {}, groups = [], panel, across }: Example) {
-    Object.assign(this, { call, source, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, panel, across, time: 0 });
+  constructor(call: Call, { source, nodes, cables = [], files = {}, groups = [] }: Example) {
+    Object.assign(this, { call, source, nodes: nodes.map(node => ({ config: {}, given: {}, ...node })), cables, files, groups, time: 0 });
     this.clear();
   }
 
@@ -86,7 +83,6 @@ export class Desk {
     if (Object.keys(faults).length || !ports.interfaces || !ports.wrong || !ports.signs) return false;
     this.taken({ interfaces: ports.interfaces, wrong: ports.wrong, signs: ports.signs });
     if (this.nodes.some(node => Object.keys(node.given).length)) await this.update();
-    if (this.panel) await this.mount(this.panel, this.across);
     await this.arrange({}, {});
     return true;
   }
@@ -107,11 +103,6 @@ export class Desk {
     if (whole) this.whole = true;
   }
 
-  async mount(panel: unknown, across?: number) {
-    await this.call("panel", this.stage!, panel, across ?? null);
-    Object.assign(this, { panel, across, whole: true });
-  }
-
   async arrange(open: Windows["open"], sizes: Record<string, Size>) {
     await this.call("windows", this.stage!, { monitors: MONITORS, open }, sizes);
     this.windows = {};
@@ -123,12 +114,11 @@ export class Desk {
   }
 
   async play(limit = 8, mode: Mode = "advance") {
-    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, panelView, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole });
+    const whole = this.whole || this.played++ % 600 === 599, { went, displays, layouts, notes, outside, parts, prints, errors, animate, transitioning, windows } = await this.call("play", this.stage!, this.time, this.ids, this.titles, { limit, mode, whole });
     if (whole) Object.assign(this, { displays: {}, parts: {}, prints: {}, whole: false });
     Object.assign(this.displays, displays);
     Object.assign(this.layouts, layouts);
     for (const { id } of this.nodes) if (this.layouts[id]?.error) errors[id] ??= this.layouts[id].error;
-    if (panelView) this.panelView = panelView;
     Object.assign(this.windows, windows);
     this.laid ||= Object.keys(layouts).length > 0;
     Object.assign(this.notes, notes);

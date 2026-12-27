@@ -8,7 +8,6 @@ use super::{
 };
 use crate::editor::{
     buffer::{Buffer, LineEdit},
-    controls::Target,
     history::Way,
 };
 use gpui::{App, Entity, Focusable, Keystroke};
@@ -44,7 +43,6 @@ impl Writing {
 
 pub(super) struct Written {
     marked: bool,
-    whole: bool,
     writes: bool,
     travels: [bool; 2],
 }
@@ -53,7 +51,6 @@ impl Written {
     pub fn new(buffer: &Buffer, writes: bool) -> Self {
         Self {
             marked: !buffer.selection.empty(),
-            whole: buffer.selection.range().len() == buffer.text.len(),
             writes,
             travels: [false, true].map(|redo| buffer.undoes(redo)),
         }
@@ -133,10 +130,8 @@ impl Editor {
         let under = self.popup.take().map(Box::new);
         self.raise_choices(Whose::Text(writing.clone()), at, window, cx);
         if let Some(popup) = &mut self.popup {
-            if let Face::Choices(choices) = &mut popup.face
-                && under.is_some()
-            {
-                choices.control = None;
+            if let Face::Choices(choices) = &mut popup.face {
+                choices.aside |= under.is_some();
             }
             popup.under = under;
         }
@@ -158,7 +153,6 @@ impl Editor {
                 let marked = line.selected_range();
                 Some(Written {
                     marked: !marked.is_empty(),
-                    whole: marked.len() == line.value().len(),
                     writes: true,
                     travels: asked.travels,
                 })
@@ -166,19 +160,12 @@ impl Editor {
         }
     }
 
-    pub(super) fn text_choices(
-        &self,
-        writing: &Writing,
-        control: Option<&Target>,
-        asked: Asked,
-        cx: &App,
-    ) -> Vec<Choice> {
+    pub(super) fn text_choices(&self, writing: &Writing, asked: Asked, cx: &App) -> Vec<Choice> {
         let Some(written) = self.written(writing, asked, cx) else {
             return vec![];
         };
         let Written {
             marked,
-            whole,
             writes,
             travels: [undoes, redoes],
         } = written;
@@ -190,26 +177,18 @@ impl Editor {
         let redo = choice("y", Way::Redo.keys(), "Redo", Art::Redo, PINK, 2);
         let copy = choice("c", "Ctrl+C", "Copy", Art::Copy, SKY, 5);
         let code = matches!(writing, Writing::Code);
-        let travels = code && writes && (undoes || redoes);
-        let ways = [(undo, undoes), (redo, redoes)];
-        let ways = ways.map(|(way, able)| match travels {
-            true => way.kept(able),
-            false => way.between(writes && able),
-        });
-        let mut list: Vec<_> = ways.into();
         let cut = choice("x", "Ctrl+X", "Cut", Art::Cut, ORANGE, 3);
         let paste = choice("v", "Ctrl+V", "Paste", Art::Paste, GREEN, TOP);
-        let rest = [
-            (copy, marked),
-            (cut, writes && marked),
-            (paste, writes && asked.pastes),
-        ];
-        list.extend(rest.map(|(choice, able)| match writes && !code {
-            true => choice.kept(able),
-            false => choice.able(able),
-        }));
-        list.extend((!code).then(|| self.all_choice(writing, 7).kept(!whole)));
-        list.extend(control.map(|control| self.mount_choice(control)));
+        let mut list = vec![copy.sometimes(marked)];
+        if writes {
+            list.extend([
+                paste.sometimes(asked.pastes),
+                cut.sometimes(marked),
+                undo.sometimes(undoes),
+                redo.sometimes(redoes),
+            ]);
+        }
+        list.extend((!code).then(|| self.all_choice(writing, 7)));
         if code {
             list.extend([
                 choice("f", "Ctrl+F", "Find", Art::Find, ROYAL, 6),
@@ -231,15 +210,14 @@ impl Editor {
 
     pub(super) fn line_choices(&self, cx: &App) -> Vec<Choice> {
         let written = self.code_written(cx);
-        let writes = written.as_ref().is_some_and(|written| written.writes);
-        let whole = written.is_some_and(|written| written.whole);
+        let writes = written.is_some_and(|written| written.writes);
         let choice = |edit, keys, text: &str, art, color, seat| {
             let choice = Choice::new(Item::Line(edit), text);
             choice.placed(art, color, seat).keys(keys)
         };
         let comment = choice(LineEdit::Comment, "Ctrl+/", "Comment", Art::Code, ORANGE, 0);
+        let comment = self.code_comments(cx).then_some(comment);
         let edits = [
-            comment.able(self.code_comments(cx)),
             choice(
                 LineEdit::MoveUp,
                 "Alt+Up",
@@ -275,12 +253,8 @@ impl Editor {
             ),
             choice(LineEdit::Delete, "Ctrl+Shift+K", "Delete", Art::Bin, RED, 8),
         ];
-        let edits = edits.map(|edit| Choice {
-            able: edit.able && writes,
-            ..edit
-        });
-        let all = self.all_choice(&Writing::Code, 6).able(!whole);
-        edits.into_iter().chain([all]).collect()
+        let edits = comment.into_iter().chain(edits).filter(|_| writes);
+        edits.chain([self.all_choice(&Writing::Code, 6)]).collect()
     }
 
     pub(super) fn letter_choices() -> Vec<Choice> {
@@ -305,6 +279,10 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.return_to(writing, window, cx);
+        let held = || cx.read_from_clipboard()?.text();
+        if key == "v" && held().is_none() {
+            return self.refuse("The clipboard has no text.");
+        }
         match writing {
             Writing::Code => {
                 let press = struck(key, cx);

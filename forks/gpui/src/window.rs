@@ -5271,10 +5271,57 @@ impl Window {
         let outer = self
             .next_frame
             .scene
-            .begin_placing(Placing { scale, by, clip });
+            .begin_placing(Placing {
+                scale,
+                by,
+                clip,
+                fade: 1.,
+            });
         let result = f(self);
         self.next_frame.scene.end_placing(outer);
         result
+    }
+
+    fn with_fading<R>(
+        &mut self,
+        fade: f32,
+        by: Point<Pixels>,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        self.invalidator.debug_assert_paint();
+        let placing = Placing {
+            scale: 1.,
+            by: by.scale(self.scale_factor()).map(|v| v.round()),
+            clip: self.cover_bounds(Bounds::new(Point::default(), self.viewport_size)),
+            fade,
+        };
+        let outer = self.next_frame.scene.begin_placing(placing);
+        let result = f(self);
+        self.next_frame.scene.end_placing(outer);
+        result
+    }
+
+    #[allow(missing_docs)]
+    pub fn paint_fading(
+        &mut self,
+        fade: f32,
+        by: Point<Pixels>,
+        draw: impl FnOnce(&mut Self),
+    ) -> FrozenPaint {
+        let start = (
+            self.next_frame.scene.len(),
+            self.next_frame.painted_images.len(),
+        );
+        self.with_fading(fade, by, draw);
+        let scene = &self.next_frame.scene;
+        let kept = scene.copy(start.0..scene.len());
+        let images = self.next_frame.painted_images[start.1..].to_vec();
+        FrozenPaint(std::cell::OnceCell::from((kept, images)))
+    }
+
+    #[allow(missing_docs)]
+    pub fn paint_faded(&mut self, saved: &FrozenPaint, fade: f32, by: Point<Pixels>) {
+        self.with_fading(fade, by, |window| window.paint_frozen(saved, |_| ()));
     }
 
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects

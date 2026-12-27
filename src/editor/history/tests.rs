@@ -35,7 +35,6 @@ struct Desk {
     order: Vec<String>,
     closed: Vec<Socket>,
     film: Option<f64>,
-    panel: Panel,
     note: Option<String>,
     error: Option<String>,
     changes: Changes,
@@ -74,7 +73,6 @@ impl Desk {
             order: vec![],
             closed: vec![],
             film: None,
-            panel: Panel::default(),
             note: None,
             error: None,
             changes: Changes::default(),
@@ -90,7 +88,6 @@ impl Desk {
             order: &self.order,
             closed: &self.closed,
             film: self.film,
-            panel: &self.panel,
         };
         act(&mut self.history, &view)
     }
@@ -128,7 +125,6 @@ impl Desk {
             let known = &snapshot.interfaces;
             self.positions.retain(|id, _| known.contains_key(id));
             self.order.retain(|id| known.contains_key(id));
-            self.panel.keep(|id| known.contains_key(id));
         }
         self.error = self.worker.receive(reply).err().map(String::from);
         let known = &self.worker.snapshot.interfaces;
@@ -138,7 +134,6 @@ impl Desk {
                 order: &mut self.order,
                 closed: &mut self.closed,
                 film: &mut self.film,
-                panel: &mut self.panel,
             };
             trip.place(known, cards);
             self.changes = trip.changes();
@@ -157,13 +152,7 @@ impl Desk {
     }
 
     fn save(&mut self) {
-        let layout = Layout::new(
-            &self.positions,
-            &self.order,
-            &self.closed,
-            None,
-            &Panel::default(),
-        );
+        let layout = Layout::new(&self.positions, &self.order, &self.closed, None);
         self.worker.save_workspace(layout);
     }
 
@@ -175,7 +164,7 @@ impl Desk {
             });
             self.worker.send_to(goal);
         }
-        self.worker.request_view(vec![], None, vec![]);
+        self.worker.request_view(vec![], None, None);
     }
 
     async fn hear(&mut self) {
@@ -295,13 +284,10 @@ async fn closed_ports_come_back_with_their_card_and_closing_one_is_a_step() {
     desk.settle().await;
     assert_eq!(saved(&desk), 2);
 
-    desk.panel.put(&id, "a", [2, 1]);
     desk.press([Edit::Delete(set([&id]))]).await;
-    assert!(desk.panel.is_empty());
     desk.closed.clear();
     desk.go(Way::Undo).await;
     assert!(desk.closed.contains(&a) && desk.closed.contains(&sum));
-    assert!(desk.panel.has(&id, "a"));
     assert_eq!(saved(&desk), 2);
 
     desk.go(Way::Undo).await;
@@ -510,7 +496,7 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
             desk.settle().await;
         }
     }
-    assert!(desk.worker.end_drags(&[]));
+    assert!(desk.worker.end_drags(None));
     assert!(desk.history.finish_drag(&desk.worker));
     assert_eq!(desk.steps(), [3, 0]);
     desk.worker.begin_step();
@@ -519,7 +505,7 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
         desk.worker.drag_field(&number, "value", json!(n));
         desk.settle().await;
     }
-    assert!(!desk.worker.end_drags(&[]));
+    assert!(!desk.worker.end_drags(None));
     assert!(!desk.history.finish_drag(&desk.worker));
     desk.worker.begin_step();
     desk.worker.begin_drag(&button);
@@ -528,7 +514,7 @@ async fn one_press_is_one_step_and_what_changes_nothing_is_none() {
     assert_eq!(desk.setting(&button, "pressed"), json!(true));
     desk.worker.drag_field(&button, "pressed", json!(false));
     desk.settle().await;
-    assert!(!desk.worker.end_drags(&[]));
+    assert!(!desk.worker.end_drags(None));
     assert!(!desk.history.finish_drag(&desk.worker));
     assert!(
         !desk

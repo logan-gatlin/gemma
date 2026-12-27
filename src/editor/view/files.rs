@@ -32,7 +32,7 @@ use gpui_component::input::InputState;
 pub(super) use names::{full, length, seconds};
 pub(in crate::editor) use poster::margin;
 use std::path::{Path, PathBuf};
-pub(in crate::editor) use takes::CEL;
+pub(in crate::editor) use takes::{Laid, SAVE};
 
 const SAID: Duration = Duration::from_secs(2);
 const APART: f32 = 8.;

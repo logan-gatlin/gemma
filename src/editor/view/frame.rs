@@ -1,12 +1,12 @@
 use super::{
-    kit::{bold, icon_button, one_line, row},
-    palette::{CREAM, INK, PRESS, WORD},
+    kit::{icon_button, row},
+    palette::{CREAM, INK, PRESS},
     print,
 };
-use crate::editor::{BAR, Pos, finger::touchable, tabs::set_head};
+use crate::editor::{BAR, Pos, finger::touchable};
 use gpui::{
-    AnyElement, App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window,
-    WindowButton, canvas, div, prelude::*, px, rgb,
+    App, Context, CursorStyle, Div, MouseButton, MouseMoveEvent, ResizeEdge, Window, WindowButton,
+    canvas, div, prelude::*, px, rgb,
 };
 use std::mem::take;
 
@@ -70,13 +70,7 @@ pub(in crate::editor) fn rims(window: &Window) -> Vec<Div> {
     ]
 }
 
-pub(in crate::editor) fn headed(bar: bool, cx: &mut App) {
-    set_head(if bar { BAR } else { 0. }, cx);
-}
-
 pub(super) fn window_bar<T: 'static>(
-    name: Option<String>,
-    [before, after]: [Vec<AnyElement>; 2],
     close: fn(&mut T, &mut Window, &mut Context<T>),
     window: &mut Window,
     cx: &mut Context<T>,
@@ -90,19 +84,12 @@ pub(super) fn window_bar<T: 'static>(
         .bg(rgb(CREAM))
         .text_color(rgb(INK))
         .occlude()
-        .children(before)
-        .child(grip(name, window, cx))
-        .children(after)
+        .child(grip(window, cx))
         .children(window_keys(INK, window, cx, close))
 }
 
-pub(super) fn grip(
-    name: Option<String>,
-    window: &mut Window,
-    cx: &mut App,
-) -> impl IntoElement + use<> {
-    let name = name.map(|name| one_line(bold(name, WORD)).pl(px(14.)));
-    let bar = row().relative().h_full().flex_1().min_w_0().children(name);
+pub(super) fn grip(window: &mut Window, cx: &mut App) -> impl IntoElement + use<> {
+    let bar = row().relative().h_full().flex_1().min_w_0();
     if !window.is_bare() {
         return bar.into_any_element();
     }

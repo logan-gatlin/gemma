@@ -1,0 +1,78 @@
+{
+  "main": "pad",
+  "description": "A soft, wide sound that swells while Start is on and slowly dies away",
+  "tags": ["synth", "strings", "ambient", "background", "drone", "warm", "stereo", "instrument", "music"],
+  "nodes": {
+    "pad": {
+      "name": "Pad",
+      "inputs": { "Start": null, "Note": null, "Brightness": null },
+      "outputs": { "Sound": "swelling.result" },
+      "ends": [[-480, 300], [3360, 300]],
+      "nodes": {
+        "root": {
+          "kind": "@gemma/math#math",
+          "at": [0, 480],
+          "settings": { "op": "Hertz", "a": 45 },
+          "inputs": { "a": "in.Note" }
+        },
+        "ratios": {
+          "kind": "@gemma/basics#list",
+          "at": [0, 0],
+          "settings": { "kind": "Vector", "in0": 0.997, "in1": 1.003, "in2": 1.495, "in3": 1.501, "in4": 1.994, "in5": 2.005 }
+        },
+        "pitches": {
+          "kind": "@gemma/math#math",
+          "at": [480, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "ratios.value", "b": "root.result" }
+        },
+        "tones": {
+          "kind": "tone",
+          "at": [960, 0],
+          "settings": { "wave": "Saw" },
+          "inputs": { "frequency": "pitches.result" }
+        },
+        "sides": {
+          "kind": "@gemma/basics#list",
+          "at": [480, 480],
+          "settings": { "in0": -0.7, "in1": 0.7, "in2": 0.5, "in3": -0.5, "in4": -0.9, "in5": 0.9 }
+        },
+        "wide": {
+          "kind": "pan",
+          "at": [1440, 0],
+          "inputs": { "sound": "tones.sound", "pan": "sides.value" }
+        },
+        "together": {
+          "kind": "sound-mix",
+          "at": [1920, 0],
+          "settings": { "faders": { "sound0": 0.2 } },
+          "inputs": { "sound0": "wide.sound" }
+        },
+        "swell": {
+          "kind": "@gemma/motion#envelope",
+          "at": [1440, 480],
+          "settings": { "attack": 0.8, "decay": 0.5, "sustain": 0.9, "release": 1.5 },
+          "inputs": { "start": "in.Start" }
+        },
+        "open": {
+          "kind": "@gemma/math#math",
+          "at": [1920, 480],
+          "settings": { "op": "Multiply", "b": 1100 },
+          "inputs": { "a": "swell.value", "b": "in.Brightness" }
+        },
+        "soft": {
+          "kind": "sound-filter",
+          "at": [2400, 0],
+          "settings": { "pass": "Low", "resonance": 0.7 },
+          "inputs": { "sound": "together.mixed", "frequency": "open.result" }
+        },
+        "swelling": {
+          "kind": "@gemma/math#math",
+          "at": [2880, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "soft.sound", "b": "swell.value" }
+        }
+      }
+    }
+  }
+}

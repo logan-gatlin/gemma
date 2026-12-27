@@ -261,13 +261,7 @@ impl Showroom {
 }
 
 impl Editor {
-    pub(super) fn sheet(
-        &mut self,
-        shown: f32,
-        live: bool,
-        now: Instant,
-        cx: &mut Context<Self>,
-    ) -> Div {
+    pub(super) fn sheet(&mut self, shown: f32, now: Instant, cx: &mut Context<Self>) -> Div {
         let space = self.showroom.space;
         let [left, right, _] = sides(&space);
         let offset = (self.showroom.travel.at(now) * space.pixels).round() / space.pixels;
@@ -282,7 +276,7 @@ impl Editor {
         let content = match (page, item) {
             (Page::Node(_), Some(item)) => {
                 let (page, parts) = self.node_page(&item, cx);
-                foot = Some(self.foot(&item, parts, live, cx));
+                foot = Some(self.foot(&item, parts, cx));
                 slim = Some((item.name.clone(), self.home_chip(&item, cx)));
                 page
             }
@@ -642,7 +636,7 @@ impl Editor {
             .children(tiles)
     }
 
-    fn foot(&self, item: &Item, parts: Vec<&'static str>, live: bool, cx: &Context<Self>) -> Div {
+    fn foot(&self, item: &Item, parts: Vec<&'static str>, cx: &Context<Self>) -> Div {
         let space = &self.showroom.space;
         let small = space.small();
         let swaps = matches!(self.picker, Some(Picker::Swap(_)));
@@ -722,7 +716,7 @@ impl Editor {
             .child(
                 row()
                     .gap(px(if small { 14. } else { 20. }))
-                    .when(live, |s| s.children(parts.into_iter().map(part))),
+                    .children(parts.into_iter().map(part)),
             )
     }
 

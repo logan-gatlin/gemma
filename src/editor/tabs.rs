@@ -1,7 +1,7 @@
 use super::{
     BAR, Editor, Pos,
     disk::{self, Occupied, SILENT},
-    finger::{Finger, Touched},
+    finger::Finger,
     middle, motion,
     projects::{self, home},
     sources::Paths,
@@ -9,7 +9,7 @@ use super::{
     view::{
         AskWriting, AskedTab, Command, Faces, Gallery, Gap,
         files::{Fold, Scene},
-        frame::{headed, on_rim, rims},
+        frame::{on_rim, rims},
         line_input,
         look::Face,
         offer::{Offer, Restart},
@@ -189,7 +189,7 @@ pub struct Tabs {
     kept: Option<projects::Bar>,
     pub(super) offer: Entity<Offer>,
     next: Option<Next>,
-    finger: Finger,
+    pub(super) finger: Finger,
     pub(super) naming: Option<Naming>,
     moving: Vec<PathBuf>,
     waits: Option<Task<()>>,
@@ -1905,22 +1905,13 @@ impl Tabs {
     }
 }
 
-impl Touched for Tabs {
-    fn finger(&mut self) -> &mut Finger {
-        &mut self.finger
-    }
-
-    fn front(&self) -> &Entity<Editor> {
-        &self.front
-    }
-}
-
 impl Render for Tabs {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let pose = self.step_ways(window, cx);
         let home = matches!(pose.stage, Stage::Home | Stage::Sheet);
         let still = self.ways.browser && !self.ways.browsing();
-        headed(!home || pose.headed || still, cx);
+        let bar = !home || pose.headed || still;
+        set_head(if bar { BAR } else { 0. }, cx);
         let mut layers = vec![];
         let fold = self.ways.fold.clone();
         if home && let Some(home) = self.home.clone() {

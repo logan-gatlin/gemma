@@ -1,5 +1,5 @@
 import { any, boolean, input, output, sound, string, texture, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
-import { filePicker, mediaIn, recordKey, saver as openSaver, node, type Saver } from "@gemma/core/internal.ts";
+import { asClock, filePicker, mediaIn, recordKey, saver as openSaver, node, type Saver } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { written } from "./formats.ts";
 
@@ -98,7 +98,7 @@ export default node({
       if (trouble) return void p.show(null, 0, 0, glass, height);
       if (on) {
         p.show(true, 12, middle - 24, 22, 32, { color: "fault" });
-        p.show(seconds, 40, middle - 24, glass - 50, 32, { unit: "s", size: 22, color: "bright", align: "start" });
+        p.show(seconds, 40, middle - 24, glass - 50, 32, asClock({ size: 22, color: "bright", align: "start" }));
         p.show(title, 13, middle + 10, glass - 26, 20, { size: 13, color: "cable" });
         return;
       }

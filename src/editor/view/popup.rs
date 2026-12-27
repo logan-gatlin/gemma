@@ -1,6 +1,5 @@
 use super::{
     menu::{Choices, Whose},
-    panel::Spot,
     radio::{Channels, Icons},
     stash::Naming,
     surface::Tree,
@@ -59,6 +58,7 @@ impl Editor {
         self.hovered_wire = None;
         self.inspector = None;
         self.drop_remark();
+        self.fold(None);
         self.popup = None;
     }
 
@@ -85,7 +85,6 @@ impl Editor {
                 }
                 Whose::Device(target, ..) => known(&target.node),
                 Whose::Channel(id) => channel(id),
-                Whose::Panel(Spot::Piece(target) | Spot::Title(target)) => known(&target.node),
                 Whose::Text(Writing::Entry) => self.controls.entry.is_some(),
                 _ => true,
             },
@@ -93,12 +92,12 @@ impl Editor {
     }
 
     pub(in crate::editor) fn keep_popup(&mut self) {
-        while let Some(popup) = self.popup.take() {
-            if self.stands(&popup.face) {
-                self.popup = Some(popup);
-                break;
-            }
-            self.popup = popup.under.map(|under| *under);
+        while let Some(popup) = &self.popup
+            && !self.stands(&popup.face)
+        {
+            self.fold(None);
+            let popup = self.popup.take();
+            self.popup = popup.and_then(|popup| Some(*popup.under?));
         }
     }
 
@@ -357,19 +356,40 @@ impl Editor {
     pub(super) fn popup(
         &mut self,
         view: gpui::Size<Pixels>,
+        now: Instant,
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    ) -> Vec<AnyElement> {
         let flower = self.choices_layer(view, window, cx);
         let plain = self.plain_layer(view, flower.is_none(), cx);
         if flower.is_none() && plain.is_none() {
             self.popup = (self.popup.take()).and_then(|popup| Some(*popup.under?));
         }
-        match (plain, flower) {
-            (Some(plain), Some(flower)) => {
-                Some(div().absolute().inset_0().child(plain).child(flower))
-            }
-            (plain, flower) => plain.or(flower),
+        let (at_once, plain) = match plain {
+            Some((None, layer)) => (Some(layer), None),
+            Some((Some(key), layer)) => (None, Some((key, layer.into_any_element()))),
+            None => (None, None),
+        };
+        let shown = self.passages.popup.show(plain, now, window, cx);
+        let layers = at_once.map(IntoElement::into_any_element).into_iter();
+        layers
+            .chain(shown.into_iter().map(IntoElement::into_any_element))
+            .chain(flower.map(IntoElement::into_any_element))
+            .collect()
+    }
+
+    fn popup_key_of(&self, popup: &Popup) -> Option<String> {
+        if let Some(under) = &popup.under {
+            return self.popup_key_of(under);
+        }
+        let at = popup.at;
+        match &popup.face {
+            Face::Choices(_) => None,
+            Face::Naming(naming) => (!naming.in_place()).then(|| format!("name {at:?}")),
+            Face::Question(..) => Some(format!("question {at:?}")),
+            Face::Opened(target, _) => Some(format!("opened {} {}", target.node, target.key)),
+            Face::Channels(_) => Some("channels".into()),
+            Face::Icons(_) => Some("icons".into()),
         }
     }
 
@@ -378,7 +398,7 @@ impl Editor {
         view: gpui::Size<Pixels>,
         front: bool,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
+    ) -> Option<(Option<String>, Div)> {
         let popup = self.plain_popup()?;
         let at = self
             .popup_place(view)
@@ -398,6 +418,7 @@ impl Editor {
         if slip.is_none() && !opens {
             return None;
         }
+        let key = slip.as_ref().and_then(|_| self.popup_key_of(popup));
         let note = front.then(|| self.popup_note(cx)).flatten();
         let under = popup.under.as_deref();
         let under = under.and_then(|under| self.laid(under, cx));
@@ -427,14 +448,13 @@ impl Editor {
                     .children(slip)
                     .children(note),
             );
-        Some(
-            div()
-                .absolute()
-                .inset_0()
-                .children(under)
-                .children(ring)
-                .child(beside)
-                .child(place),
-        )
+        let layer = div()
+            .absolute()
+            .inset_0()
+            .children(under)
+            .children(ring)
+            .child(beside)
+            .child(place);
+        Some((key, layer))
     }
 }

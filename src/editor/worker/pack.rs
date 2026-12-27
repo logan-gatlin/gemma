@@ -27,13 +27,7 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> 
         eprintln!("Still at work after {seconds} s. What is kept later is not in the program.");
     }
     let stored = stored(&mut doc.live)?;
-    presentation(
-        &files.project,
-        &doc.graph,
-        layout.panel.controls().next().is_some(),
-        stored.0.presents,
-    )
-    .check("pack")?;
+    presentation(&files.project, &doc.graph, stored.0.presents).check("pack")?;
     let (graph, library) = (&doc.graph, &catalog.entries);
     let workspace = Workspace::capture(
         graph,

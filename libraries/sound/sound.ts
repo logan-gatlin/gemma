@@ -1,6 +1,6 @@
 import { address, boolean, input, node, number, optional, output, sound } from "@gemma/core";
 import { kernel, standard, stereo } from "@gemma/core/blocks.ts";
-import { clamp, memo, momentOf, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
+import { asClock, clamp, memo, momentOf, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
@@ -22,12 +22,12 @@ function tape(file: SoundFile | null, position: number | null, loop: boolean | n
     if (file.shape.length) p.path(outline(file.shape), "#4f9c89");
     else p.path([[rim, middle], [width - rim, middle]], { stroke: "#4f9c89", width: 1.2 });
     if (loop) p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V23m-3.4-4.4L${rim} 23l3.4-4.4`, { stroke: "hand", width: 1.6 });
-    p.show(file.seconds, width / 2, height - 26, width / 2 - rim, 22, { unit: "s", size: 13, align: "end", color: "quiet" });
+    p.show(file.seconds, width / 2, height - 26, width / 2 - rim, 22, { ...file.seconds < 1 ? { unit: "s" } : asClock({}), size: 13, align: "end", color: "quiet" });
     if (at === null || !(file.seconds > 0)) return;
     const part = at / file.seconds, x = rim + (width - 2 * rim) * clamp(part);
     if (part < 1) p.rect(x, 4, width - 4 - x, height - foot - 12, "#14252899");
     p.path([[x, 22], [x, height - foot - 12]], { stroke: part < 0 || part >= 1 ? "quiet" : "bright", width: 1.6 });
-    p.show(clamp(at, 0, file.seconds), rim, height - 26, width / 2 - rim, 22, { unit: "s", size: 13, align: "start" });
+    p.show(clamp(at, 0, file.seconds), rim, height - 26, width / 2 - rim, 22, asClock({ size: 13, align: "start" }));
   }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
 }
 

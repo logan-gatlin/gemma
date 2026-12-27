@@ -90,7 +90,6 @@ impl Order {
 
 pub(in crate::editor) struct Showroom {
     search: Entity<InputState>,
-    open: Slide,
     space: Space,
     signs: Vec<Sign>,
     plan: Plan,
@@ -144,7 +143,6 @@ impl Showroom {
         });
         Self {
             search,
-            open: Slide::rest(0.),
             space: Space::default(),
             signs: vec![],
             plan: Plan::default(),
@@ -360,9 +358,7 @@ impl Showroom {
         }
     }
 
-    fn advance(&mut self, open: bool, now: Instant) -> bool {
-        let open = f32::from(u8::from(open));
-        self.open.go(open, motion::span(QUICK), now);
+    fn advance(&mut self, now: Instant) -> bool {
         let aside = f32::from(u8::from(self.space.aside));
         self.aside.go(aside, motion::span(MOVE), now);
         if self.speaks() {
@@ -375,8 +371,7 @@ impl Showroom {
         if self.leaf.max_offset().y > px(0.) || self.travel.end() == 0. {
             self.travel.turn(leaf, room, now);
         }
-        self.open.moving(now)
-            || self.aside.moving(now)
+        self.aside.moving(now)
             || self.shift.moving(now)
             || self.turned.moving(now)
             || self.scroll.moving(now)
@@ -772,7 +767,7 @@ impl Editor {
         self.showroom.space = Space::new(view, window.scale_factor(), aside);
         self.read_demos(cx);
         self.restock(cx);
-        let moving = self.showroom.advance(self.picker.is_some(), now);
+        let moving = self.showroom.advance(now);
         if self.advance_flight(now) || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
@@ -838,7 +833,7 @@ impl Editor {
                 let _ = this.update(cx, |this, cx| {
                     this.showroom.coming -= 1;
                     this.fetch_stills(cx);
-                    if this.showroom.open.end() > 0. {
+                    if this.picker.is_some() {
                         this.redraw(cx);
                     }
                 });
@@ -1001,7 +996,7 @@ impl Editor {
     }
 
     pub(super) fn library_travel(&self, now: Instant) -> f32 {
-        self.showroom.open.at(now)
+        self.passages.library.at(now)
     }
 
     pub(super) fn library_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
@@ -1014,7 +1009,7 @@ impl Editor {
                 cx.notify();
             }))
             .on_action(cx.listener(|this, _: &ReplaceNode, window, cx| {
-                if !this.next_answer(true, cx) && !this.panel_up() {
+                if !this.next_answer(true, cx) {
                     this.toggle_library(true, Some(this.pointer), window, cx);
                 }
                 cx.notify();
@@ -1049,9 +1044,7 @@ impl Editor {
                 let error = "Select a single node to replace it.";
                 return self.refuse_at(aim.or(self.place), error);
             }
-            None => Picker::Add {
-                aim: aim.filter(|_| !self.panel_up()),
-            },
+            None => Picker::Add { aim },
         };
         self.show_library(picker, window, cx);
     }
@@ -1195,7 +1188,6 @@ impl Editor {
         if !usable || same && saved.is_none() {
             return;
         }
-        self.leave_panel();
         self.focus.focus(window, cx);
         if let Some(saved) = &saved {
             self.ask_cast(saved, cx);
@@ -1305,7 +1297,6 @@ impl Editor {
             return;
         };
         self.ask_cast(&saved, cx);
-        self.leave_panel();
         self.focus.focus(window, cx);
         let view = window.viewport_size();
         let initial = self.block_position(Some(&saved), &kind, self.aim(Some(press), view), view);
@@ -1377,21 +1368,22 @@ impl Editor {
             .size(px(ADD_SIZE))
             .justify_center()
             .rounded_full()
-            .hover(|s| s.bg(paper::lit()))
-            .occlude()
-            .cursor_pointer()
             .opacity(shown)
-            .child(symbol("close.svg", px(18.), CHALK))
-            .on_mouse_down(
-                MouseButton::Left,
-                cx.listener(|this, _, window, cx| {
-                    cx.stop_propagation();
-                    this.toggle_library(false, None, window, cx);
-                    cx.notify();
-                }),
-            )
-            .on_mouse_move(cx.listener(Self::hover));
-        open.then_some(button)
+            .child(symbol("close.svg", px(18.), CHALK));
+        let press = cx.listener(|this, _, window, cx| {
+            cx.stop_propagation();
+            this.toggle_library(false, None, window, cx);
+            cx.notify();
+        });
+        let hover = cx.listener(Self::hover);
+        let button = button.when(open, |s| {
+            s.occlude()
+                .cursor_pointer()
+                .hover(|s| s.bg(paper::lit()))
+                .on_mouse_down(MouseButton::Left, press)
+                .on_mouse_move(hover)
+        });
+        (shown > 0.).then_some(button)
     }
 
     pub(super) fn library(
@@ -1400,13 +1392,11 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> Option<Div> {
-        let t = self.showroom.open.at(now);
-        if t <= 0. {
+        if self.picker.is_none() {
             self.showroom.drawn.borrow_mut().clear();
             self.showroom.end_reel(cx);
             return None;
         }
-        let live = self.picker.is_some();
         let pointer = self.pointer;
         self.showroom.point(pointer, now);
         self.play_demo(now, window, cx);
@@ -1416,9 +1406,9 @@ impl Editor {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         self.showroom.wanted.clear();
-        let board = self.board(live, now, cx);
+        let board = self.board(now, cx);
         let sheet = self.showroom.aside.at(now);
-        let sheet = (sheet > 0.).then(|| self.sheet(sheet, live, now, cx));
+        let sheet = (sheet > 0.).then(|| self.sheet(sheet, now, cx));
         let photos = std::mem::take(&mut self.showroom.photos);
         self.develop_photos(&photos, self.photo_room(), cx);
         if let Some(ware) = self.chosen_item().and_then(|item| item.ware) {
@@ -1429,16 +1419,10 @@ impl Editor {
         let whole = div()
             .absolute()
             .inset_0()
-            .overflow_hidden()
-            .opacity(t)
             .bg(rgb(INSIDE))
             .text_color(rgb(CHALK))
             .child(board)
             .children(sheet);
-        if !live {
-            let through = Self::part_of_canvas(div().absolute().inset_0(), cx);
-            return Some(whole.child(through));
-        }
         let whole = whole
             .occlude()
             .on_mouse_move(cx.listener(Self::move_in_library))

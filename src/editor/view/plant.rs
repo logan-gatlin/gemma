@@ -123,7 +123,8 @@ impl Choices {
     pub fn go_back(&mut self, level: usize, at: Option<Pos>, pointer: Pos) {
         while self.stem.len() > level {
             let below = self.stem.pop().expect("a level");
-            let left = std::mem::replace(&mut self.now, below);
+            let mut left = std::mem::replace(&mut self.now, below);
+            left.bloom = left.bloom.again(Instant::now());
             self.gone.push((self.stem.len() + 1, left));
         }
         self.restart(at.unwrap_or(self.now.home), pointer);

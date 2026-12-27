@@ -78,8 +78,6 @@ impl CardLayout {
             title: String::new(),
             riders: HashMap::new(),
             pushes: HashMap::new(),
-            parts: vec![],
-            layers: vec![],
             places: vec![],
         };
         let heading = width(title, Type::Title).min(px(MAX_TITLE));

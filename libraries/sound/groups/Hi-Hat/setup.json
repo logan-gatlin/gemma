@@ -1,0 +1,44 @@
+{
+  "main": "hat",
+  "description": "A short tick of a cymbal, made of high noise. A greater Length opens it; press Start or wire a signal to it",
+  "tags": ["cymbal", "drum", "beat", "rhythm", "percussion", "tick", "shaker", "noise", "one shot", "music"],
+  "nodes": {
+    "hat": {
+      "name": "Hi-Hat",
+      "inputs": { "Start": null, "Brightness": null, "Length": null },
+      "outputs": { "Sound": "tick.result" },
+      "ends": [[-480, 300], [1440, 300]],
+      "nodes": {
+        "hit": {
+          "kind": "@gemma/motion#envelope",
+          "at": [0, 480],
+          "settings": { "attack": 0, "decay": 0.12, "sustain": 0, "release": 0.12 },
+          "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
+        },
+        "fade": {
+          "kind": "@gemma/math#math",
+          "at": [480, 480],
+          "settings": { "op": "Power", "b": 2 },
+          "inputs": { "a": "hit.value" }
+        },
+        "hiss": {
+          "kind": "tone",
+          "at": [0, 0],
+          "settings": { "wave": "Noise" }
+        },
+        "bright": {
+          "kind": "sound-filter",
+          "at": [480, 0],
+          "settings": { "pass": "Band", "frequency": 9000, "resonance": 0.8 },
+          "inputs": { "sound": "hiss.sound", "frequency": "in.Brightness" }
+        },
+        "tick": {
+          "kind": "@gemma/math#math",
+          "at": [960, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "bright.sound", "b": "fade.result" }
+        }
+      }
+    }
+  }
+}

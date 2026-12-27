@@ -51,6 +51,12 @@ impl Sheet {
         self.add(color, around.map(|(x, y)| middle + pos(x, y)).collect());
     }
 
+    pub fn hoop(&mut self, color: u32, middle: Pos, (inner, outer): At) {
+        let back = Self::arc((0., 0.), inner, 360., 0.);
+        let around = Self::arc((0., 0.), outer, 0., 360.).chain(back);
+        self.add(color, around.map(|(x, y)| middle + pos(x, y)).collect());
+    }
+
     pub fn picture(&mut self, art: Art, middle: Pos, scale: f32, lit: f32, on: u32) {
         let (x, y) = (f32::from(middle.x), f32::from(middle.y));
         let corner = (x - scale * MIDDLE.0, y - scale * MIDDLE.1);
@@ -156,10 +162,14 @@ impl Sheet {
 }
 
 pub(super) fn picture(art: Art, size: f32) -> impl IntoElement {
+    lively(art, size, 0., CREAM)
+}
+
+pub(super) fn lively(art: Art, size: f32, lit: f32, on: u32) -> impl IntoElement {
     let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
         let mut sheet = Sheet::default();
         let middle = bounds.center();
-        sheet.picture(art, middle, size / 100., 0., CREAM);
+        sheet.picture(art, middle, size / 100., lit, on);
         sheet.paint(1., window);
     };
     canvas(|_, _, _| (), paint).flex_none().size(px(size))
@@ -195,8 +205,6 @@ pub(super) enum Art {
     Start,
     Step,
     End(bool),
-    Gauge(i8),
-    Bars(u8),
     Replace,
     Code,
     Group,
@@ -218,14 +226,10 @@ pub(super) enum Art {
     Screen,
     Radio,
     Insert,
-    Panel,
     Off,
     Canvas,
-    Card,
-    Move,
     Bigger,
     Smaller,
-    Tidy,
     Line(i16),
     Letter,
     Bud,
@@ -538,29 +542,6 @@ impl Art {
                     on.shape(RED, points.map(|(x, y)| (50. - (x + 12.) * tip, 45.5 + y)));
                 });
             }
-            Self::Gauge(way) => {
-                let middle = (50., 60.);
-                on.slice(INK, middle, 38., 180., 360.);
-                let parts = [(180., PINK), (240., CREAM), (300., YELLOW)];
-                for (from, color) in parts {
-                    on.ring(color, middle, (22., 32.), from + 4., from + 56.);
-                }
-                let way = f32::from(way);
-                let lean = way * (34. + 26. * h);
-                on.turned(lean, middle, |on| {
-                    on.shape(RED, [(45., 60.), (50., 24.), (55., 60.)]);
-                });
-                on.disc(RED, middle, 8.);
-            }
-            Self::Bars(count) => {
-                let wide = 60. / f32::from(count);
-                for n in 0..count {
-                    let n = f32::from(n);
-                    let high = 46. * (0.45 + 0.55 * (n * 1.3 + 1. + 3. * h).sin().abs());
-                    let color = if count % 2 == 0 { ROYAL } else { RED };
-                    on.bar(color, [20. + n * wide, 70. - high, wide * 0.62, high], 0.);
-                }
-            }
             Self::Replace => {
                 for (color, way) in [(ROYAL, 1.), (RED, -1.)] {
                     on.turned(if way > 0. { 0. } else { 180. }, (50., 46.), |on| {
@@ -738,21 +719,17 @@ impl Art {
                 on.disc(CREAM, (42., 40.), 19.);
                 on.ring(YELLOW, (42., 40.), (9., 14.), 190., 270.);
             }),
-            Self::Panel | Self::Off => {
-                let lifts = f32::from(u8::from(self == Self::Panel)) * h;
+            Self::Off => {
                 on.slice(YELLOW, (48., 44.), 34., 180., 270.);
-                on.disc(ROYAL, (31., 65. + 2. * lifts), 17.);
-                on.slice(PINK, (52., 48.), 34. + 3. * lifts, 0., 90.);
-                let block = |on: &mut Sheet| {
-                    let round = Sheet::arc((68., 26.), 16., -90., 0.);
-                    let rest = [(84., 44.), (52., 44.), (52., 10.)];
-                    on.shape(RED, round.chain(rest));
-                };
-                if self == Self::Panel {
-                    on.moved(0., -3. * h, block);
-                } else {
-                    on.moved(10. * h, -9. * h, |on| on.turned(14. * h, (68., 27.), block));
-                }
+                on.disc(ROYAL, (31., 65.), 17.);
+                on.slice(PINK, (52., 48.), 34., 0., 90.);
+                on.moved(10. * h, -9. * h, |on| {
+                    on.turned(14. * h, (68., 27.), |on| {
+                        let round = Sheet::arc((68., 26.), 16., -90., 0.);
+                        let rest = [(84., 44.), (52., 44.), (52., 10.)];
+                        on.shape(RED, round.chain(rest));
+                    });
+                });
             }
             Self::Canvas => {
                 on.bar(YELLOW, [40., 26., 33., 6.], 0.);
@@ -765,23 +742,6 @@ impl Art {
                     on.bar(RED, [53., 48., 34., 30.], 5.);
                     on.disc(CREAM, (70., 63.), 8.);
                 });
-            }
-            Self::Card => {
-                let y = -3. * h;
-                on.bar(INK, [16., 14. + y, 68., 62.], 9.);
-                on.bar(CREAM, [22., 30. + y, 56., 40.], 4.);
-                on.disc(RED, (28., 22. + y), 5.);
-                on.disc(ROYAL, (40., 50. + y), 10.);
-                on.bar(ORANGE, [56., 43. + y, 16., 14.], 2.);
-            }
-            Self::Move => {
-                for (color, turn) in [(RED, 0.), (ROYAL, 90.), (RED, 180.), (ROYAL, 270.)] {
-                    on.turned(turn, (50., 46.), |on| {
-                        let y = -5. * h;
-                        on.shape(color, [(50., 6. + y), (65., 24. + y), (35., 24. + y)]);
-                    });
-                }
-                on.disc(INK, (50., 46.), 13.);
             }
             Self::Bigger => {
                 on.disc(CREAM, (50., 46.), 25. + 8. * h);
@@ -839,17 +799,6 @@ impl Art {
                     ],
                 );
                 on.bar(RED, [36., 54. - high / 2., 28., 10.], 0.);
-            }
-            Self::Tidy => {
-                on.bar(ROYAL, [18., 14., 29., 29.], 4.);
-                on.bar(CREAM, [53., 14., 29., 29.], 4.);
-                on.bar(YELLOW, [18., 49., 29., 29.], 4.);
-                let off = 1. - h;
-                on.moved(5. * off, 5. * off, |on| {
-                    on.turned(18. * off, (67.5, 63.5), |on| {
-                        on.bar(RED, [53., 49., 29., 29.], 4.)
-                    });
-                });
             }
             Self::Screen => {
                 on.bar(INK, [40., 60., 20., 14.], 0.);

@@ -4,6 +4,7 @@ use super::{
     document::Refusal,
     files::{Failure, Put},
     helper, trace,
+    worker::Snapshot,
 };
 use crate::{
     export::{Export, News, Pictures, Trouble, WAITS, name, saved},
@@ -12,7 +13,7 @@ use crate::{
     saving::draft,
 };
 use futures::{StreamExt as _, channel::mpsc};
-use gemma::{CompiledGraph, Endpoint, Picture};
+use gemma::{CompiledGraph, Connection, Endpoint, Graph, Interfaces, Node, NodeGroup, Picture};
 use gpui::{Context, Task, Window};
 use std::{
     io::{self, PipeWriter},
@@ -23,6 +24,9 @@ use std::{
 };
 
 const LATE: &str = "A node was still at work, so it shows the last picture before.";
+
+pub(super) const SOUND: &str = "Save sound";
+const PRESS: f64 = 1.;
 
 type Develop = Box<dyn FnOnce() -> Still + Send>;
 pub(super) type Photo = Arc<LazyLock<Still, Develop>>;
@@ -61,8 +65,70 @@ pub(super) struct Made {
     file: PathBuf,
 }
 
+fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) {
+    let (Ok(feeding), Ok(routes)) = (graph.feeding(specs, [save]), graph.routes()) else {
+        return;
+    };
+    let starts = |node: &&Node| {
+        let spec = specs.get(&node.id);
+        feeding.contains(&node.id)
+            && spec.is_some_and(|spec| {
+                spec.config.contains_key("startPressed") && spec.inputs.contains_key("start")
+            })
+    };
+    let nodes: Vec<_> = graph.nodes.iter().filter(starts).cloned().collect();
+    let started = |wire: &Connection| {
+        let start = wire.to.port == "start" && nodes.iter().any(|node| node.id == wire.to.node);
+        start && routes.source(&wire.from).is_some()
+    };
+    if graph.connections.iter().any(started) {
+        return;
+    }
+    let port = |node: &str, port: &str| Endpoint {
+        node: node.to_owned(),
+        port: port.to_owned(),
+    };
+    for node in nodes {
+        let [clock, press] = ["clock", "press"].map(|part| format!("{} {part}", node.id));
+        let start = port(&node.id, "start");
+        graph.connections.retain(|wire| wire.to != start);
+        graph.connections.extend([
+            Connection::new(port(&clock, "elapsed"), port(&press, "a")),
+            Connection::new(port(&press, "result"), start),
+        ]);
+        let mut held = Node::new(&press, "@gemma/math#compare");
+        held.config.insert("op".into(), "<".into());
+        held.config
+            .insert("b".into(), PRESS.min(0.5 * seconds).into());
+        let home = |group: &&mut NodeGroup| group.members.contains(&node.id);
+        if let Some(group) = graph.groups.iter_mut().find(home) {
+            group.members.extend([clock.clone(), press]);
+        }
+        let clock = Node::new(&clock, "@gemma/motion#clock");
+        graph.nodes.extend([clock, held]);
+    }
+}
+
 fn failed(error: impl std::fmt::Display) -> Failure {
     Failure::Other(error.to_string())
+}
+
+fn cards<'a>(
+    now: &'a Snapshot,
+    root: &Path,
+    node: &'a str,
+) -> impl Iterator<Item = &'a str> + use<'a> {
+    let here = *root == *now.project.root && now.interfaces.contains_key(node);
+    let node = here.then_some(node);
+    std::iter::successors(node, |id| now.routes.home(id))
+}
+
+fn stops(now: &Snapshot, (root, node): (&Path, &str), card: &str, offers: bool) -> bool {
+    let mut cards = cards(now, root, node).peekable();
+    match cards.peek() {
+        Some(_) => cards.any(|at| at == card),
+        None => offers,
+    }
 }
 
 impl Job {
@@ -223,7 +289,7 @@ impl Editor {
         let title = if image && ending.eq_ignore_ascii_case("mp4") {
             "Save film"
         } else if sound && ending.eq_ignore_ascii_case("wav") {
-            "Save sound"
+            SOUND
         } else {
             return None;
         };
@@ -231,16 +297,21 @@ impl Editor {
     }
 
     pub(super) fn save_take(&mut self, id: String, seconds: f64, cx: &mut Context<Self>) {
-        let Some((_, file)) = self.take_for(&id) else {
+        let Some((title, file)) = self.take_for(&id) else {
             return;
         };
         if self.saving_film().is_some() {
             return;
         }
+        self.wanted = None;
         let snapshot = &self.worker.snapshot;
+        let mut graph = self.capture(&snapshot.graph).graph;
+        if title == SOUND {
+            press_start(&mut graph, &snapshot.interfaces, &id, seconds);
+        }
         let export = Export::Save {
             root: snapshot.project.root.clone(),
-            graph: self.capture(&snapshot.graph).graph,
+            graph,
             id,
             end: Duration::from_secs_f64(seconds),
         };
@@ -333,10 +404,6 @@ impl Editor {
         cx.notify();
     }
 
-    pub(super) fn films_afar(&self) -> bool {
-        self.saving_film().is_some() && self.filmed().next().is_none()
-    }
-
     fn made(&mut self, made: Made, moved: bool, cx: &mut Context<Self>) {
         if moved || self.cards_of(&made.root, &made.node).next().is_none() {
             self.say(None, saved(&made.file), cx);
@@ -358,10 +425,13 @@ impl Editor {
         root: &Path,
         node: &'a str,
     ) -> impl Iterator<Item = &'a str> + use<'a> {
+        cards(&self.worker.snapshot, root, node)
+    }
+
+    pub(super) fn stops_film(&self, card: &str, offers: bool) -> bool {
+        let mut films = self.exports.iter().filter_map(|job| job.film.as_ref());
         let now = &self.worker.snapshot;
-        let here = *root == *now.project.root && now.interfaces.contains_key(node);
-        let node = here.then_some(node);
-        std::iter::successors(node, |id| now.routes.home(id))
+        films.any(|(root, node, _)| stops(now, (root, node), card, offers))
     }
 
     fn filmed(&self) -> impl Iterator<Item = &str> {
@@ -386,5 +456,20 @@ impl Editor {
         let cards: Vec<_> = self.filmed().map(str::to_owned).collect();
         self.canvas.owe(cards);
         self.redraw(cx);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn only_the_filmed_node_stops_its_film_until_it_is_gone() {
+        let mut now = Snapshot::default();
+        let root = now.project.root.clone();
+        let stops = |now: &Snapshot, card| stops(now, (&root, "a"), card, true);
+        assert!(stops(&now, "b"));
+        now.interfaces = ["a", "b"].map(|id| (id.into(), Default::default())).into();
+        assert!(stops(&now, "a") && !stops(&now, "b"));
     }
 }

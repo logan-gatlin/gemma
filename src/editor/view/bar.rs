@@ -4,7 +4,6 @@ use super::{
         tabs::{Naming, Tab},
         ways::{Pose, Seen, Stage, bar_name},
     },
-    art::{Art, picture},
     files::margin,
     frame::{grip, keys_width, window_keys},
     kit::written_line,
@@ -39,32 +38,6 @@ type Tool = Stateful<gpui::Div>;
 
 pub(super) fn broad(window: &Window) -> bool {
     window.viewport_size().width >= px(BROAD)
-}
-
-pub(super) fn key(
-    id: &'static str,
-    art: Art,
-    on: bool,
-    hint: &str,
-) -> Part<gpui::Stateful<gpui::Div>> {
-    row()
-        .id(id)
-        .relative()
-        .flex_none()
-        .size(px(TALL))
-        .justify_center()
-        .rounded(px(DROP))
-        .cursor_pointer()
-        .map(|s| match on {
-            true => s.bg(rgb(INK)),
-            false => s.hover(|s| s.bg(rgb(PATCH))),
-        })
-        .child(picture(art, 27.))
-        .child(tipped(
-            div().absolute().inset_0(),
-            format!("{id}-hint"),
-            hint,
-        ))
 }
 
 impl Editor {
@@ -238,7 +211,7 @@ impl Tabs {
         let left = if known {
             f32::from(end.left())
         } else {
-            wide - Self::side(window, cx) - 28.
+            wide - Self::side(window, cx)
         };
         left - 18.
     }
@@ -524,21 +497,6 @@ impl Tabs {
             )
     }
 
-    fn panel_key(&self, cx: &mut Context<Self>) -> Option<impl IntoElement + use<>> {
-        let front = self.paper().read(cx);
-        if front.at_home() || front.authoring.editing() || front.film.is_some() {
-            return None;
-        }
-        let up = front.panel_up();
-        let hint = if up { "Canvas" } else { "Panel" };
-        let press = cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
-            let front = this.front.clone();
-            front.update(cx, |front, cx| front.press_panel(window, cx));
-        });
-        let key = key("panel", Art::Panel, up, hint).mr(px(-6.));
-        Some(key.on_mouse_down(MouseButton::Left, press))
-    }
-
     fn develop(&mut self, window: &Window, cx: &mut Context<Self>) {
         let pixels = window.scale_factor();
         let side = |side: f32| (side * pixels).round() as u32;
@@ -570,7 +528,7 @@ impl Tabs {
         let keys = window_keys(CREAM, window, cx, Self::quit);
         let bar = row().absolute().top_0().left_0().right_0().h(px(BAR));
         let bar = bar
-            .when(bare, |s| s.child(grip(None, window, cx)))
+            .when(bare, |s| s.child(grip(window, cx)))
             .when(!bare, |s| s.justify_end())
             .children(offer)
             .children(keys);
@@ -614,10 +572,15 @@ impl Tabs {
             let tabs = self.tabs(window, cx);
             let opening = self.ways.stage() == Stage::Sheet && !self.at_home();
             let notes = (!opening).then(|| state(self, self.paper(), cx).flex_none());
+            let offer = (self.ways.stage() != Stage::Sheet).then(|| {
+                let offer = self.offer(false, cx);
+                let says = offer.read(cx).says();
+                let place = div().flex_none().when(!says, |s| s.ml(px(-18.)));
+                place.child(offer)
+            });
             let end = line()
                 .children(notes)
-                .children((self.ways.stage() != Stage::Sheet).then(|| self.offer(false, cx)))
-                .children(self.panel_key(cx))
+                .children(offer)
                 .child(measured(self.end.clone()));
             div()
                 .absolute()
@@ -643,7 +606,7 @@ impl Tabs {
             .text_size(px(TEXT))
             .occlude()
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
-            .child(row().absolute().inset_0().child(grip(None, window, cx)))
+            .child(row().absolute().inset_0().child(grip(window, cx)))
             .child(self.home_key(home, window, cx))
             .children(rest)
             .children(tools)

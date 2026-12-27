@@ -1372,7 +1372,6 @@ mod tests {
             "fn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2u(at), 0); }",
         );
         let cards = json!({
-            "panel": [{ "name": "quokka panel", "controls": { "text.text": [0, 0, 2, 1] }, "labels": { "text.text": "quokka label" } }],
             "nodes": {
                 "folder": { "kind": "@gemma/data#folder", "name": "quokka name",
                     "settings": { "kind": "Images", "folder": place("photos") } },

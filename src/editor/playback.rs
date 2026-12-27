@@ -1,5 +1,5 @@
 use super::{speaker::Speaker, trace, windows::Windows};
-use gemma::{Error, LiveGraph, Progress, devices::Devices};
+use gemma::{Error, LiveGraph, Progress, devices::Devices, words};
 use std::{
     sync::{
         Arc,
@@ -73,14 +73,22 @@ impl Status {
     }
 
     pub fn time(&self, now: Instant) -> String {
-        let digits = if self.runs() { 1 } else { 2 };
-        format!("{:.*} s", digits, self.shown(now))
+        words::clock(whole(self.shown(now)))
     }
 
     pub fn next_time(&self, now: Instant) -> Option<Duration> {
-        let ticks = self.shown(now) * 10.;
-        let wait = ((ticks + 0.5).floor() + 0.5 - ticks) / (10. * self.rate);
+        let shown = self.shown(now);
+        let wait = (whole(shown) as f64 + 1. - shown) / self.rate;
         (self.runs() && !self.active).then(|| Duration::from_secs_f64(wait))
+    }
+
+    pub fn step(&self, hz: u32) -> u32 {
+        let since = (self.position + SLACK - self.second() as f64).max(0.);
+        ((since * f64::from(hz)) as u32).min(hz - 1)
+    }
+
+    pub fn second(&self) -> u64 {
+        whole(self.position)
     }
 
     pub fn looks_like(&self, other: &Self) -> bool {
@@ -112,6 +120,12 @@ impl Default for Status {
             origin: 0.,
         }
     }
+}
+
+const SLACK: f64 = 1e-6;
+
+fn whole(seconds: f64) -> u64 {
+    (seconds + SLACK) as u64
 }
 
 const SUSTAINED: Duration = Duration::from_secs(3);
@@ -576,6 +590,28 @@ mod tests {
     }
 
     #[test]
+    fn a_step_begins_again_with_the_second() {
+        let shown = [0.982333, 0.999, 1.015667].map(|position| {
+            let status = Status {
+                position,
+                ..Status::default()
+            };
+            (status.second(), status.step(60))
+        });
+        assert_eq!(shown, [(0, 58), (0, 59), (1, 0)]);
+        for hz in [60, 120, 240, 1000] {
+            for tick in 0..3 * hz {
+                let position = f64::from(tick) / f64::from(hz);
+                let status = Status {
+                    position,
+                    ..Status::default()
+                };
+                assert_eq!(status.step(hz), tick % hz);
+            }
+        }
+    }
+
+    #[test]
     fn the_clock_starts_over_after_a_fault_but_a_second_one_soon_stops_it() {
         let start = Instant::now();
         for running in [true, false] {
@@ -623,13 +659,15 @@ mod tests {
         let mut status = Playback::new(start).status;
         status.rate = 2.;
         let mut now = start + Duration::from_millis(1);
-        for shown in ["0.0 s", "0.1 s", "0.2 s", "0.3 s"] {
+        for shown in ["0:00", "0:01", "0:02", "0:03"] {
             assert_eq!(status.time(now), shown);
             now += status.next_time(now).unwrap() + Duration::from_micros(1);
         }
-        assert!(now < start + Duration::from_millis(180));
+        assert!(now < start + Duration::from_millis(2001));
         status.active = true;
-        assert_eq!(status.time(now), "0.0 s");
+        assert_eq!(status.time(now), "0:00");
+        (status.running, status.position) = (false, 7718.9999999);
+        assert_eq!(status.time(now), "2:08:39");
     }
 
     #[test]

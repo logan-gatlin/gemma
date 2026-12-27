@@ -476,7 +476,7 @@ mod tests {
         }
 
         async fn next(&mut self) -> Reply {
-            self.worker.request_view(vec![], None, vec![]);
+            self.worker.request_view(vec![], None, None);
             soon(self.events.next()).await.expect("worker closed")
         }
 
@@ -645,7 +645,7 @@ mod tests {
             let watched = [Some(nodes), file].into_iter().flatten();
             let watched: Vec<_> = watched.map(|path| Rounds::of(&path)).collect();
             let end = Instant::now() + Duration::from_millis(700);
-            self.worker.request_view(vec![], None, vec![]);
+            self.worker.request_view(vec![], None, None);
             while Instant::now() < end {
                 let looked = watched.iter().all(|watched| watched.passed() >= 3);
                 let over = looked && self.worker.quiet();
@@ -658,7 +658,7 @@ mod tests {
                     Some(reply) => self.take(reply.expect("worker closed")),
                     None if over => return,
                     None => {
-                        self.worker.request_view(vec![], None, vec![]);
+                        self.worker.request_view(vec![], None, None);
                     }
                 }
             }
@@ -848,13 +848,7 @@ mod tests {
             zoom: 0.75,
             center: [12.0, -8.0],
         };
-        let layout = Layout::new(
-            &places.collect(),
-            &order,
-            &[],
-            Some(view),
-            &Default::default(),
-        );
+        let layout = Layout::new(&places.collect(), &order, &[], Some(view));
         desk.layout = layout.clone();
         assert_eq!(desk.save().await, Ok(first.clone()));
 

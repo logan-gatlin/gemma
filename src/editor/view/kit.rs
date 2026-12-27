@@ -55,25 +55,12 @@ pub(super) fn said(text: impl Into<String>) -> Div {
         .child(text.into())
 }
 
-const EDGE: u32 = 0x0b1d33a0;
-const BELOW: u32 = 0x0b1d3360;
-
 fn dark() -> gpui::Hsla {
     gpui::Hsla::from(rgb(INK)).opacity(DROP_DARK)
 }
 
 pub(super) fn cast(depth: f32) -> Vec<BoxShadow> {
     vec![BoxShadow::new(px(0.), px(depth), dark())]
-}
-
-pub(super) fn under_bar() -> Div {
-    let line = |top: f32, high: f32, ink: u32| {
-        let line = div().absolute().left_0().right_0().top(px(top)).h(px(high));
-        line.bg(rgba(ink))
-    };
-    let strip = div().absolute().top(px(BAR)).left_0().right_0();
-    let strip = strip.h(px(LOW + 1.));
-    strip.child(line(0., 1., EDGE)).child(line(1., LOW, BELOW))
 }
 
 fn pill(text: impl Into<String>) -> Div {

@@ -4,7 +4,7 @@ use crate::{
     saving::{self, Failure, FilmFormat, Recorder, filmed, folder},
 };
 use gemma::{
-    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
+    CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values, words,
 };
 use gemma_shared::{Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -211,7 +211,7 @@ fn when(error: &gemma::Error, at: f64) -> Failure {
     let said = error.to_string();
     let (said, trace) = said.split_at(said.find(FRAME).unwrap_or(said.len()));
     let said = said.trim_end_matches('.');
-    let text = format!("{said} (at {at:.2} s){trace}");
+    let text = format!("{said} (at {}){trace}", words::clock(at as u64));
     match error {
         gemma::Error::Late(_) => Trouble { card: None, text }.into(),
         _ => text.into(),
@@ -620,7 +620,7 @@ pub fn read_frame(
         },
         None => None,
     };
-    taken.ok_or_else(|| format!("There is no picture at {at:.2} s.").into())
+    taken.ok_or_else(|| format!("There is no picture at {}.", words::clock(at as u64)).into())
 }
 
 pub fn refused(file: &Path, error: Failure) -> Failure {
@@ -704,7 +704,7 @@ mod tests {
         let kept = folder.path().join("a unfinished 2.mp4");
         assert!(
             said.contains(&format!(
-                "No paint left (at 0.30 s). The film up to there is saved as {}.",
+                "No paint left (at 0:00). The film up to there is saved as {}.",
                 kept.display()
             )),
             "{said}"

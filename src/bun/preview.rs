@@ -23,7 +23,6 @@ struct Medium {
 }
 
 type Rows = HashMap<String, Arc<Row>>;
-pub type Rooms = Option<Arc<BTreeMap<String, [u32; 2]>>>;
 
 const HIDDEN: usize = 256 << 20;
 
@@ -176,7 +175,7 @@ impl Bun {
         let mut later = std::mem::take(&mut self.later);
         later.retain(|id| !fresh && self.samples.rows.contains_key(id));
         let now: Vec<_> = visible.iter().filter(|id| !later.contains(*id)).collect();
-        self.request(&json!(["draw", now, self.picks, whole, self.rooms, asks]))?;
+        self.request(&json!(["draw", now, self.picks, whole, asks]))?;
         let offered = Offered {
             first: self.samples.next + 1,
             count: now.len() as u64,
@@ -417,7 +416,8 @@ struct Paint<'a> {
     motion: bool,
     #[serde(skip_serializing_if = "Value::is_null")]
     windows: &'a Value,
-    held: &'a [String],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    held: Option<&'a str>,
     #[serde(skip_serializing_if = "Value::is_null")]
     popup: &'a Value,
     faces: &'a Value,
@@ -449,7 +449,7 @@ struct Painted {
 pub struct Presenter {
     pub motion: bool,
     pub windows: Value,
-    pub held: Vec<String>,
+    pub held: Option<String>,
     pub popup: Value,
     pub faces: Arc<Value>,
     runtime: Option<Arc<Mutex<Bun>>>,
@@ -532,7 +532,6 @@ impl Presenter {
                 plan: None,
                 samples: Samples::default(),
                 picks: Vec::new(),
-                rooms: None,
                 channels: Vec::new(),
                 later: HashSet::new(),
                 disabled: Disabled::default(),
@@ -636,7 +635,7 @@ impl Presenter {
             clock: &report.clock,
             motion: self.motion,
             windows: &self.windows,
-            held: &self.held,
+            held: self.held.as_deref(),
             popup: &self.popup,
             faces: &self.faces,
             visible: now.map(|(id, _)| id.as_str()).collect(),
@@ -685,7 +684,7 @@ impl Presenter {
                             "now": now,
                             "still": !self.motion,
                             "windows": self.windows,
-                            "pulled": self.held.contains(&id),
+                            "pulled": self.held.as_ref() == Some(&id),
                             "opened": self.popup.get("key").filter(|_| self.popup["node"] == id),
                             "asked": self.faces.get(&id),
                         });

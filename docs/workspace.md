@@ -81,5 +81,4 @@ If a code edit removes an input or output, preserve its entries in `inputs`, `se
 | --- | --- |
 | `ticks` | Number of [ticks](time.md) per second, by default 120. This sets the fixed step for a film. |
 | `view` | The visible canvas, for example `{ "zoom": 0.45, "center": [1350, 250] }`. |
-| `panel` | [Zones of controls](groups.md#control-panel) from different faces. |
 | `project` | Path to the project folder containing the nodes when the workspace file lives elsewhere. |

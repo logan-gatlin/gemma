@@ -1,4 +1,4 @@
-import { choice, input, node, output, type Table, setting, optional } from "@gemma/core";
+import { choice, input, node, number, output, type Table, setting, optional } from "@gemma/core";
 import type { Channels } from "@gemma/core/blocks.ts";
 import { keysOf } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
@@ -89,7 +89,7 @@ export default node({
   </svg>`,
   settings: { op: setting(choice(...names), "Add") },
   inputs: ({ op }) => ({
-    a: input(either, null, "The first number or sound."),
+    a: op === "Hertz" ? input(number({ step: 1 }), 69, "The note, where 60 is middle C.") : input(either, null, "The first number or sound."),
     ...!unary(op) && { b: input(optional(either), null, "The second number or sound; without it, A goes through unchanged.") },
   }),
   outputs: () => ({ result: output(kindOf(["a", "b"]), "What comes out of the calculation.") }),
@@ -102,7 +102,8 @@ export default node({
         p.path([[12, rule], [width - 12, rule]], { stroke: "faint", width: 1.4 });
         const [x, , span] = p.show(sign, 12, (alone ? first : second) - 16, 58, 32, { color: "hand", size: sign.length > 1 ? 15 : 20, align: "start" }).box;
         const left = alone && isSound(a) ? x + span : 58;
-        p.show(a, left, first - 14, width - left - 12, 28, { size: 18, align: "end" });
+        if (op === "Hertz") p.show(a, 54, first - 14, 154, 28, { type: "a", size: 18 });
+        else p.show(a, left, first - 14, width - left - 12, 28, { size: 18, align: "end" });
         if (isSound(b)) p.show(b, 58, second - 14, width - 70, 28);
         else if (!alone) p.show(b, 54, second - 14, 154, 28, { type: "b", size: 18 });
         const shut = travel("shutter", alone ? 32 : 0);

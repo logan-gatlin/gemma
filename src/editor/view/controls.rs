@@ -375,7 +375,7 @@ impl Editor {
             MouseButton::Right,
             cx.listener(move |this, e: &MouseDownEvent, window, cx| {
                 let busy = this.wire_source.is_some() || this.drag.is_some();
-                let plain = busy || this.authoring.editing() || this.panel_up();
+                let plain = busy || this.authoring.editing();
                 if plain || window.default_prevented() {
                     return;
                 }
@@ -448,13 +448,7 @@ impl Editor {
                 }
             });
         }
-        div()
-            .absolute()
-            .inset_0()
-            .children(parts)
-            .when(card.pick.is_none_or(Pick::last), |s| {
-                s.children(self.chosen_marks(card))
-            })
+        div().absolute().inset_0().children(parts)
     }
 
     pub(super) fn surface_part(
@@ -525,12 +519,10 @@ impl Editor {
             MouseButton::Left,
             cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                 cx.stop_propagation();
-                if !this.panel_up() {
-                    this.selected_wire = None;
-                    let card = this.holder(&id).to_owned();
-                    this.select_card(&card, e.modifiers.shift);
-                    cx.notify();
-                }
+                this.selected_wire = None;
+                let card = this.holder(&id).to_owned();
+                this.select_card(&card, e.modifiers.shift);
+                cx.notify();
             }),
         )
     }

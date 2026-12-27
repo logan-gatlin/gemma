@@ -1,5 +1,5 @@
 import { gp, typeOf } from "@gemma/core";
-import { clamp, grid, recordKey } from "@gemma/core/internal.ts";
+import { asClock, clamp, grid, recordKey } from "@gemma/core/internal.ts";
 import { canvas, moved, type Pen } from "@gemma/ui";
 import { scaleOf } from "./follow.ts";
 import type { Strip } from "./take.ts";
@@ -52,18 +52,18 @@ export function deck({ shown, error }: { readonly shown?: Report; readonly error
     if (on || live && !cut) {
       const color = on ? "fault" : "cable";
       p.show(true, left - 3, foot + 5, 18, 12, { color });
-      p.show(on ? recording : "Live", left + 18, foot, 100, 22, { color: on ? "bright" : color, size: 14, unit: "s", align: "start" });
+      p.show(on ? recording : "Live", left + 18, foot, 100, 22, asClock({ color: on ? "bright" : color, size: 14, align: "start" }));
       if (on) {
         p.path([[right, top - 4], [right, bottom + 4]], { stroke: color, width: 1.6 });
-        p.show("10 min", right - 70, foot, 70, 22, { color: "quiet", size: 13, align: "end" });
+        p.show(600, right - 70, foot, 70, 22, asClock({ color: "quiet", size: 13, align: "end" }));
       }
     } else if (strip && file && cut) {
       const a = x(cut.start), b = x(cut.end), least = seconds / of;
       for (const [from, to] of [[left, a], [b, right]]) if (to > from) p.rect(from, top - 4, to - from, bottom - top + 8, "#0d1518b0");
       p.path(`M${a} ${bottom + 4}V${top - 4}H${b}V${bottom + 4}`, { stroke: "hand", width: 1.6 });
       if (at !== null) p.path(`M${x(cut.start + at)} ${top - 4}V${bottom + 4}`, { stroke: "bright", width: 1.6 });
-      p.show(full || at, left, foot, 90, 22, { unit: "s", size: 14, color: full ? "hand" : "bright", align: "start" });
-      p.show(cut.end - cut.start, right - 90, foot, 90, 22, { unit: "s", size: 14, color: "quiet", align: "end" });
+      p.show(full || at, left, foot, 90, 22, asClock({ size: 14, color: full ? "hand" : "bright", align: "start" }));
+      p.show(cut.end - cut.start, right - 90, foot, 90, 22, { ...cut.end - cut.start < 1 ? { unit: "s" } : asClock({}), size: 14, color: "quiet", align: "end" });
       for (const key of ["start", "end"] as const) {
         const limits = key === "start" ? { min: 0, max: cut.end - least } : { min: cut.start + least, max: seconds };
         p.circle(x(cut[key]), key === "start" ? top - 4 : bottom + 4, 9, { id: key, fill: "handle", color: "hand", cursor: "ew-resize",

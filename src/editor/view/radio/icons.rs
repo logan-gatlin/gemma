@@ -38,15 +38,28 @@ impl Editor {
         let sent = snapshot.sent(id).is_some();
         let mut heard = snapshot.receivers(id).peekable();
         let heard = heard.peek().is_some() && heard.all(|node| node.kind == RECEIVER);
-        let wire = ask(Ask::Wire, "Use cables", Art::Cable, GREEN, 8);
-        vec![
-            wire.able(sent && heard),
-            ask(Ask::Category, "Category", Art::Folder, YELLOW, 3).able(tells("category")),
-            ask(Ask::About, "Description", Art::Sheet, SKY, 5).able(tells("description")),
-            ask(Ask::Name, "Rename", Art::Rename, PINK, TOP).able(spec.is_some()),
-            ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6).able(tells("icon")),
-            ask(Ask::Drop, "Delete", Art::Bin, RED, 7).able(spec.is_some()),
-        ]
+        let wire = ask(Ask::Wire, "Use cables", Art::Cable, GREEN, 8).sometimes(sent && heard);
+        let kinds = [
+            (
+                tells("category"),
+                ask(Ask::Category, "Category", Art::Folder, YELLOW, 3),
+            ),
+            (
+                tells("description"),
+                ask(Ask::About, "Description", Art::Sheet, SKY, 5),
+            ),
+            (
+                spec.is_some(),
+                ask(Ask::Name, "Rename", Art::Rename, PINK, TOP),
+            ),
+            (
+                tells("icon"),
+                ask(Ask::Icon, "Icon", Art::Picture, VIOLET, 6),
+            ),
+            (spec.is_some(), ask(Ask::Drop, "Delete", Art::Bin, RED, 7)),
+        ];
+        let kinds = kinds.into_iter().filter(|(told, _)| *told);
+        kinds.map(|(_, choice)| choice).chain([wire]).collect()
     }
 
     pub(in crate::editor::view) fn ask_channel(

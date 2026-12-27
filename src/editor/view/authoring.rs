@@ -754,7 +754,6 @@ impl Editor {
             }
         } else if self.controls.entry.is_none()
             && self.selected.len() == 1
-            && !self.panel_up()
             && !cmd
             && matches!(key, "enter" | "return")
         {

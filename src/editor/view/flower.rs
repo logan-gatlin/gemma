@@ -10,17 +10,29 @@ use std::f32::consts::{FRAC_PI_2, FRAC_PI_4, PI, TAU};
 
 pub(super) const HUB: usize = 4;
 pub(super) const TOP: usize = 1;
-const GUEST: f32 = 9.4;
+const SLIM: f32 = 9.4;
+const SLIM_WORD: f32 = 9.;
+const SLIM_APART: f32 = 80.;
+const WORDS_APART: f32 = 72.;
+const FARTHEST: f32 = 190.;
+const CLEAR: f32 = PI / 4.;
+const CLOSE: f32 = PI / 5.1;
+const CROWD: usize = 5;
+const BESIDE: f32 = 6.;
+const BEYOND: f32 = 14.;
 
 pub(super) const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
-const LINGER: f32 = 0.07;
-const BUD: f32 = 60.;
+const FOLDS: f32 = 0.006;
+const LINGER: f32 = 0.06;
+const UNDER: f32 = 0.08;
+const BUD: f32 = 34.;
 const ROWS: [(f32, f32); 4] = [(-30., 16.), (-6., 16.), (8., 34.), (28., 34.)];
 const SMALL: f32 = 0.32;
 const UNIT: f32 = 100.;
 const MOVES: (f32, f32) = (420., 37.);
-const SHUTS: (f32, f32) = (700., 53.);
+const SHUTS: (f32, f32) = (1024., 64.);
+const FADES: (f32, f32) = (1600., 80.);
 const OPENS: (f32, f32) = (520., 32.);
 const LIGHTS: (f32, f32) = (620., 33.);
 
@@ -29,10 +41,21 @@ fn place(seat: usize) -> f32 {
     place.unwrap_or_default() as f32
 }
 
+fn turned(seat: usize) -> f32 {
+    (place(seat) + 2.) % 8.
+}
+
 fn late(seat: usize) -> f32 {
     match seat {
         HUB => 0.,
-        _ => LATE * ((place(seat) + 2.) % 8.),
+        _ => LATE * turned(seat),
+    }
+}
+
+fn stays(seat: usize, chosen: Option<usize>) -> f32 {
+    match chosen {
+        Some(chosen) if chosen == seat => LINGER,
+        _ => FOLDS * (7. - turned(seat)),
     }
 }
 
@@ -49,6 +72,39 @@ pub(super) fn toward(way: f32, far: f32) -> Pos {
     pos(cos * far, sin * far)
 }
 
+fn covers(edge: &[Pos], at: Pos) -> bool {
+    let ends = edge.iter().zip(edge.iter().cycle().skip(1));
+    let crossed = ends.filter(|(a, b)| {
+        (a.y > at.y) != (b.y > at.y) && at.x < a.x + (b.x - a.x) * ((at.y - a.y) / (b.y - a.y))
+    });
+    crossed.count() % 2 == 1
+}
+
+fn off(edge: &[Pos], at: Pos) -> f32 {
+    let ends = edge.iter().zip(edge.iter().cycle().skip(1));
+    let far = ends.map(|(a, b)| {
+        let ([x, y], [wide, high]) = (far(at - *a), far(*b - *a));
+        let along = (x * wide + y * high) / (wide * wide + high * high).max(1e-9);
+        let along = along.clamp(0., 1.);
+        UNIT * (x - along * wide).hypot(y - along * high)
+    });
+    far.fold(f32::INFINITY, f32::min)
+}
+
+fn touched(
+    stacked: &[usize],
+    edge: impl Fn(usize) -> Vec<Pos>,
+    at: Pos,
+    beside: f32,
+) -> Option<usize> {
+    let edges: Vec<_> = stacked.iter().map(|seat| (*seat, edge(*seat))).collect();
+    let on = edges.iter().rev().find(|(_, edge)| covers(edge, at));
+    let near = edges.iter().map(|(seat, edge)| (off(edge, at), *seat));
+    let near = near.filter(|(off, _)| *off < beside);
+    let near = near.min_by(|a, b| a.0.total_cmp(&b.0));
+    on.map(|(seat, _)| *seat).or(near.map(|(_, seat)| seat))
+}
+
 fn turn(from: f32, to: f32) -> f32 {
     (to - from + PI).rem_euclid(TAU) - PI
 }
@@ -60,7 +116,10 @@ pub(super) fn apart(a: f32, b: f32) -> f32 {
 #[derive(Clone, Default)]
 pub(super) struct Form {
     pub seats: Vec<usize>,
-    stands: [Stand; 9],
+    ring: Vec<usize>,
+    slim: [bool; 9],
+    fixed: usize,
+    longer: [f32; 9],
     counts: [f32; 9],
     ways: [f32; 9],
     words: [Pos; 9],
@@ -69,19 +128,16 @@ pub(super) struct Form {
 impl Form {
     pub fn of(nine: &Nine, held: Option<(usize, f32)>) -> Self {
         let holds = |seat| held.is_some_and(|(at, _)| at == seat);
-        let stand = |seat| match nine.stands[seat] {
-            Stand::Free if holds(seat) => Stand::Firm,
-            stand => stand,
-        };
+        let stand = |seat: usize| nine.stands[seat].or(holds(seat).then_some(Stand::Always));
         Self::with(stand, |seat| nine[seat].is_some() || holds(seat), held)
     }
 
     pub fn lines(&self) -> usize {
-        if self.seats.len() < 5 { 3 } else { 2 }
+        if self.fixed < 5 { 3 } else { 2 }
     }
 
     pub fn full() -> Self {
-        Self::with(|_| Stand::Firm, |_| true, None)
+        Self::with(|_| Some(Stand::Always), |_| true, None)
     }
 
     pub fn ring(there: impl Fn(usize) -> bool) -> Vec<usize> {
@@ -89,13 +145,13 @@ impl Form {
     }
 
     fn with(
-        stand: impl Fn(usize) -> Stand,
+        stand: impl Fn(usize) -> Option<Stand>,
         there: impl Fn(usize) -> bool,
         held: Option<(usize, f32)>,
     ) -> Self {
-        let taken = Self::ring(|seat| stand(seat) != Stand::Free);
-        let firm = taken.iter().any(|seat| stand(*seat) == Stand::Firm);
-        let firm = |seat: usize| !firm || stand(seat) == Stand::Firm;
+        let taken = Self::ring(|seat| stand(seat).is_some());
+        let firm = taken.iter().any(|seat| stand(*seat) == Some(Stand::Always));
+        let firm = |seat: usize| !firm || stand(seat) == Some(Stand::Always);
         let seats = Self::ring(|seat| taken.contains(&seat) && firm(seat));
         let step = TAU / seats.len().max(1) as f32;
         let top = seats.iter().position(|seat| *seat == TOP);
@@ -115,19 +171,25 @@ impl Form {
         let start = best.map_or(0., |(_, start)| start);
         let mut form = Self {
             seats: Self::ring(there),
-            stands: std::array::from_fn(|seat| match firm(seat) {
-                true => Stand::Firm,
-                false => Stand::Between,
-            }),
+            slim: std::array::from_fn(|seat| !firm(seat)),
+            fixed: seats.len(),
+            longer: [1.; 9],
             ..Self::default()
         };
         let first = taken.iter().position(|seat| firm(*seat)).unwrap_or(0);
         let around: Vec<_> = taken[first..].iter().chain(&taken[..first]).collect();
         let around = around.chunk_by(|_, next| !firm(**next));
         for (n, part) in around.enumerate() {
+            let few = part.len().saturating_sub(2) as f32;
+            let even = step / part.len() as f32;
+            let lead = even.max(CLEAR.min((step - few * CLOSE) / 2.));
+            let apart = (step - 2. * lead) / few.max(1.);
             for (at, seat) in part.iter().enumerate() {
-                let between = at as f32 / part.len() as f32;
-                form.ways[**seat] = start + (n as f32 + between) * step;
+                let between = match at {
+                    0 => 0.,
+                    at => lead + (at - 1) as f32 * apart,
+                };
+                form.ways[**seat] = start + n as f32 * step + between;
             }
         }
         if let Some((held, way)) = held {
@@ -135,24 +197,52 @@ impl Form {
             form.ways = form.ways.map(|way| way + off);
         }
         form.counts = std::array::from_fn(|seat| {
-            if form.seats.len() == 1 {
-                return 4.;
-            }
-            let others = form.seats.iter().filter(|at| **at != seat && firm(**at));
+            let others = seats.iter().filter(|at| **at != seat);
             let near = others.map(|at| apart(form.ways[*at], form.ways[seat]));
-            match firm(seat) {
-                true => TAU / near.fold(PI, f32::min),
-                false => GUEST,
+            match seats.len() {
+                _ if !firm(seat) => SLIM,
+                1 => 4.,
+                _ => TAU / near.fold(PI, f32::min),
             }
         });
+        let slim = Cut::of(SLIM);
+        for seat in taken.iter().copied().filter(|seat| !firm(*seat)) {
+            let others = taken.iter().copied().filter(|at| *at != seat);
+            let far = others.map(|at| {
+                let way = apart(form.ways[at], form.ways[seat]);
+                if !firm(at) {
+                    return SLIM_APART / (2. * (way / 2.).sin());
+                }
+                let Cut { word, tip, .. } = Cut::of(form.counts[at]);
+                let (sin, cos) = way.sin_cos();
+                let beside = (WORDS_APART.powi(2) - (word * sin).powi(2)).max(0.).sqrt();
+                match form.crowded() {
+                    true => tip + BEYOND,
+                    false if word * sin < WORDS_APART => word * cos + beside,
+                    false => 0.,
+                }
+            });
+            let near = slim.word + SLIM_WORD;
+            let far = far.fold(near, f32::max).min(FARTHEST);
+            form.longer[seat] = (slim.tip + far - near) / slim.tip;
+        }
+        form.ring = taken;
         for seat in form.seats.clone() {
             form.words[seat] = form.middle(seat);
         }
         form
     }
 
+    fn crowded(&self) -> bool {
+        self.fixed >= CROWD
+    }
+
     pub fn cut(&self, seat: usize) -> Cut {
-        Cut::of(self.counts[seat])
+        let mut cut = Cut::of(self.counts[seat]);
+        let more = cut.tip * (self.longer[seat] - 1.);
+        cut.tip += more;
+        cut.word += more;
+        cut
     }
 
     pub fn reach(&self) -> f32 {
@@ -166,6 +256,7 @@ impl Form {
 
     pub fn petal(&self, seat: usize, long: f32, turn: f32, rim: f32) -> Vec<Pos> {
         let edge = palette::petal(self.counts[seat], rim).into_iter();
+        let edge = edge.map(|[x, y]| [x * self.longer[seat], y]);
         let (sin, cos) = (self.ways[seat] + turn).sin_cos();
         edge.map(|[x, y]| pos(x * cos - y * sin, x * sin + y * cos) * long)
             .collect()
@@ -174,8 +265,8 @@ impl Form {
     fn middle(&self, seat: usize) -> Pos {
         let edge = self.petal(seat, 1., 0., 0.);
         let at = toward(self.ways[seat], self.cut(seat).word);
-        if self.stands[seat] == Stand::Between {
-            return toward(self.ways[seat], self.cut(seat).word + 9.);
+        if self.slim[seat] {
+            return toward(self.ways[seat], self.cut(seat).word + SLIM_WORD);
         }
         let (mut low, mut high) = (f32::NEG_INFINITY, f32::INFINITY);
         for (row, half) in ROWS {
@@ -215,18 +306,31 @@ impl Form {
         at
     }
 
-    pub fn aim(&self, way: Pos, hub: f32, far: f32) -> Option<usize> {
-        let long = way.magnitude() as f32;
-        if long < hub {
+    pub fn aim(&self, way: Pos, hub: f32) -> Option<usize> {
+        if (way.magnitude() as f32) < hub {
             return Some(HUB);
         }
-        self.toward(way_of(way)).filter(|_| long < far)
+        let whole = |seat| self.petal(seat, 1., 0., 0.);
+        let on = touched(&self.stacked(), whole, way, 0.);
+        on.or_else(|| self.toward(way_of(way)))
+    }
+
+    fn stacked(&self) -> Vec<usize> {
+        let mut seats = self.seats.clone();
+        seats.sort_by_key(|seat| self.slim[*seat] != self.crowded());
+        seats
     }
 
     pub fn toward(&self, way: f32) -> Option<usize> {
         let seats = self.seats.iter().copied().map(|seat| {
-            let near = apart(self.ways[seat], way) / (share(self.counts[seat]) + 0.01);
-            (self.stands[seat] == Stand::Firm, near, seat)
+            let others = self.seats.iter().filter(|at| **at != seat);
+            let others = others.map(|at| apart(self.ways[*at], self.ways[seat]) / 2.);
+            let share = match self.slim[seat] {
+                true => others.fold(share(SLIM), f32::min),
+                false => share(self.counts[seat]),
+            };
+            let near = apart(self.ways[seat], way) / (share + 0.01);
+            (!self.slim[seat], near, seat)
         });
         let seats = seats.filter(|(_, near, _)| *near < 1.);
         let nearest = seats.min_by(|a, b| a.0.cmp(&b.0).then(a.1.total_cmp(&b.1)));
@@ -234,8 +338,16 @@ impl Form {
     }
 
     pub fn extent(&self) -> Bounds<Pixels> {
+        self.around(&self.seats)
+    }
+
+    pub fn whole(&self) -> Bounds<Pixels> {
+        self.around(&self.ring)
+    }
+
+    fn around(&self, seats: &[usize]) -> Bounds<Pixels> {
         let heart = Bounds::centered_at(Pos::default(), size(px(2. * HEART), px(2. * HEART)));
-        let petals = self.seats.iter();
+        let petals = seats.iter();
         let petals = petals.flat_map(|seat| self.petal(*seat, 1., 0., 0.));
         petals.fold(heart, |whole, at| {
             Bounds::from_corners(whole.origin.min(&at), whole.bottom_right().max(&at))
@@ -261,6 +373,7 @@ pub(super) struct Bloom {
     open: [Spring; 9],
     lit: [Spring; 9],
     kept: [Spring; 9],
+    fade: Spring,
     since: Instant,
     seen: Option<Instant>,
 }
@@ -278,6 +391,7 @@ impl Bloom {
             open: Default::default(),
             lit: Default::default(),
             kept: Default::default(),
+            fade: Spring::rest(1.),
             since,
             seen: None,
         }
@@ -313,14 +427,52 @@ impl Bloom {
         }
     }
 
+    pub fn touched(&self, at: Pos) -> Option<usize> {
+        if ((at - self.at()).magnitude() as f32) < HEART {
+            return Some(HUB);
+        }
+        let mut seats = self.form.seats.clone();
+        seats.retain(|seat| !self.left(*seat));
+        seats.sort_by_key(|seat| (self.over(*seat), self.lit[*seat].at > 0.5));
+        touched(&seats, |seat| self.outline(seat), at, BESIDE)
+    }
+
+    fn over(&self, seat: usize) -> bool {
+        self.form.slim[seat] != self.form.crowded()
+    }
+
+    fn outline(&self, seat: usize) -> Vec<Pos> {
+        let turn = 1.4 * (self.open[seat].at - 1.);
+        let edge = self.shown.petal(seat, self.long(seat), turn, 0.);
+        edge.into_iter()
+            .map(|at| self.at() + at * self.size())
+            .collect()
+    }
+
     pub fn left(&self, seat: usize) -> bool {
-        self.open[seat].at < 0.04
+        self.open[seat].at < UNDER
+    }
+
+    fn folded_up(&self) -> bool {
+        AROUND.iter().all(|seat| self.left(*seat))
+    }
+
+    pub fn covers(&self) -> bool {
+        self.fade.at >= 1.
+    }
+
+    fn out(&self) -> f32 {
+        let open = AROUND.iter().map(|seat| self.open[*seat].at);
+        open.fold(0., f32::max)
     }
 
     fn shape(&self) -> Form {
         let mut shown = Form {
             seats: self.form.seats.clone(),
-            stands: self.form.stands,
+            ring: vec![],
+            slim: self.form.slim,
+            fixed: self.form.fixed,
+            longer: self.form.longer,
             counts: self.counts.map(|count| count.at),
             ways: self.ways.map(|way| way.at),
             words: Default::default(),
@@ -362,6 +514,7 @@ impl Bloom {
             self.at = far(to).map(Spring::rest);
             self.fold = Spring::rest(fold);
             let open = !matches!(pose, Pose::Gone(_));
+            self.fade = Spring::rest(f32::from(open));
             self.open = self
                 .there
                 .map(|there| Spring::rest(f32::from(open && there)));
@@ -380,8 +533,12 @@ impl Bloom {
             now.saturating_duration_since(seen).as_secs_f32()
         });
         let mut rests = self.fold.go(fold, MOVES, gone);
+        let moves = match pose {
+            Pose::Gone(_) => SHUTS,
+            _ => MOVES,
+        };
         for (at, to) in self.at.iter_mut().zip(far(to)) {
-            rests &= at.go(to, MOVES, gone);
+            rests &= at.go(to, moves, gone);
         }
         let mut turns = false;
         for seat in &self.form.seats {
@@ -393,23 +550,27 @@ impl Bloom {
         self.shown = self.shape();
         rests &= !turns;
         for seat in 0..9 {
-            let open = match pose {
-                Pose::Gone(chosen) => chosen == Some(seat) && passed < LINGER,
-                _ => self.there[seat],
+            let (open, speed) = match pose {
+                Pose::Gone(_) if seat == HUB => (self.open[seat].at, SHUTS),
+                Pose::Gone(chosen) if passed < stays(seat, chosen) => (self.open[seat].at, SHUTS),
+                Pose::Gone(_) => (0., SHUTS),
+                _ if self.there[seat] => (1., OPENS),
+                _ => (0., SHUTS),
             };
-            let due = !open || self.open[seat].at > 0. || passed >= late(seat);
-            let speed = if open { OPENS } else { SHUTS };
-            rests &= due && self.open[seat].go(f32::from(open), speed, gone);
+            let due = open == 0. || self.open[seat].at > 0. || passed >= late(seat);
+            rests &= due && self.open[seat].go(open, speed, gone);
             rests &= self.lit[seat].go(lit(seat), LIGHTS, gone);
             let kept = kept(seat, self.kept[seat].at);
             rests &= self.kept[seat].go(kept, OPENS, gone);
         }
+        let fades = matches!(pose, Pose::Gone(_)) && self.folded_up();
+        rests &= self.fade.go(f32::from(!fades), FADES, gone);
         self.seen = (!rests).then_some(now);
         !rests
     }
 
     pub fn gone(&self) -> bool {
-        (0..9).all(|seat| self.left(seat))
+        self.fade.at < 0.02 && self.folded_up()
     }
 
     fn folded(&self, seat: usize) -> f32 {
@@ -437,7 +598,8 @@ impl Bloom {
             let long = (way.magnitude() as f32).max(1.);
             at + way * (0.45 * far / long)
         };
-        let clear = self.open[HUB].at.min(next.open[HUB].at);
+        let clear = [self.open[HUB].at, next.open[HUB].at, self.out(), next.out()];
+        let clear = clear.into_iter().fold(1., f32::min);
         Stem {
             points: [
                 self.at(),
@@ -454,17 +616,20 @@ impl Bloom {
         let mut drawn = Drawn {
             shade: Sheet::default(),
             petals: Sheet::default(),
+            middle: Sheet::default(),
+            fade: self.fade.at.clamp(0., 1.),
             labels: vec![],
             heart: None,
             lines: self.form.lines(),
         };
         let seats = (0..9).filter_map(|seat| Some((seat, nine[seat].as_ref()?)));
         let mut seats: Vec<_> = seats.collect();
-        let guest = |seat: usize| self.form.stands[seat] == Stand::Between;
-        seats.sort_by_key(|(seat, choice)| (guest(*seat), self.lit[*seat].at > 0.5, choice.chosen));
+        seats.sort_by_key(|(seat, choice)| {
+            (self.over(*seat), self.lit[*seat].at > 0.5, choice.chosen)
+        });
         for (seat, choice) in seats {
             let open = self.open[seat].at;
-            if open > 0. {
+            if !self.left(seat) {
                 drawn.petal(
                     choice,
                     Petal {
@@ -550,6 +715,8 @@ pub(super) struct Middle {
 pub(super) struct Drawn {
     pub shade: Sheet,
     pub petals: Sheet,
+    pub middle: Sheet,
+    pub fade: f32,
     pub labels: Vec<Label>,
     pub heart: Option<Middle>,
     pub lines: usize,
@@ -563,20 +730,21 @@ impl Drawn {
         }
         let (at, fold) = (bloom.at(), bloom.folded(HUB));
         let grown = (0.55 + 0.45 * open) * (1. + 0.06 * lit) * bloom.size();
-        self.petals.round(INK, at, HEART * grown);
         if heart.bud() {
-            self.petals.picture(Art::Bud, at, grown, open, INK);
+            self.middle.round(INK, at, HEART * grown);
+            self.middle.picture(Art::Bud, at, grown, open, INK);
         } else {
-            let rim = RIM * open.min(1.);
-            self.petals.round(CREAM, at, (HEART - rim) * grown);
+            let inside = (HEART - RIM * open.min(1.)) * grown;
+            self.middle.hoop(INK, at, (inside, HEART * grown));
+            self.middle.round(CREAM, at, inside + 0.5);
         }
         let up = if heart.word.is_empty() { 0. } else { 9. };
         let emblem = at - pos(0., up * (1. - fold) * bloom.size());
         let scale = (0.46 + 0.14 * fold) * grown;
         if let Emblem::Art(art) = &heart.emblem {
-            self.petals.picture(*art, emblem, scale, 0., CREAM);
+            self.middle.picture(*art, emblem, scale, 0., CREAM);
         }
-        let clear = (2. * open - 1.).clamp(0., 1.);
+        let clear = (2. * open - 1.).clamp(0., 1.) * self.fade;
         self.heart = Some(Middle {
             at,
             emblem,
@@ -610,7 +778,7 @@ impl Drawn {
                 self.petals.add(CREAM, petal.shape(2. * RIM));
                 self.petals.add(INK, petal.shape(RIM));
             }
-            if petal.form.stands[seat] == Stand::Between {
+            if petal.form.slim[seat] {
                 self.petals.add(INK, petal.shape(RIM / 2.));
             }
             self.petals.add(color, shape);

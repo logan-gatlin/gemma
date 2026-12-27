@@ -1,4 +1,4 @@
-use crate::{Connection, Endpoint, Form, Node, Settings, Sheet, Spot, Zone};
+use crate::{Connection, Endpoint, Form, Node, Settings, Sheet, Spot};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
@@ -42,7 +42,6 @@ pub struct Edits {
     nodes: Vec<Card>,
     cables: Vec<Cable>,
     positions: Option<BTreeMap<String, Spot>>,
-    panel: Option<Vec<Zone>>,
 }
 
 impl Edits {
@@ -68,9 +67,6 @@ impl Edits {
             .collect();
         if let Some(positions) = self.positions {
             sheet.places.extend(positions);
-        }
-        if let Some(panel) = self.panel {
-            sheet.panel = panel;
         }
         Ok(sheet)
     }

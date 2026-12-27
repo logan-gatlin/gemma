@@ -900,7 +900,7 @@ export default (given: Given) => {
         forgetRows(new Map());
         graph.live.plan = new Map();
         return;
-      case "draw": return drawPictures(arg, config, values, extra, more);
+      case "draw": return drawPictures(arg, config, values, extra);
       case "snapshot":
         pace.shown(graph.live.state.clock.tick);
         return previewSnapshot(arg);

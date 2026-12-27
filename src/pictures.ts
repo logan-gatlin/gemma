@@ -12,7 +12,6 @@ type Shrunk = Omit<Sight, "handle" | "room">;
 interface Item { readonly view?: View | null; readonly ticket?: Ticket; readonly place?: Place; round?: number }
 interface Spot { handle: Picture; room: string; local: boolean; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2; readonly local: boolean }
-interface Row extends Map<string, Spot> { room?: string }
 interface Surroundings {
   forFace<T>(work: () => T): T;
   readonly lists: Lists; readonly buffers: Buffers; readonly about: About; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly isUnmade: Media["isUnmade"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
@@ -22,7 +21,7 @@ interface Surroundings {
 export default (memory: number) => (api: Surroundings) => {
   "use strict";
   const { lists, buffers, about, sheet, watch, wall, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
-  const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
+  const LEAST = 128, ROOM: Vector2 = [512, 300], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
     full: "There is no memory left. Use smaller pictures, shorter lists or a shorter delay.",
@@ -32,7 +31,7 @@ export default (memory: number) => (api: Surroundings) => {
   };
   const desks = new Set<Desk>(), places = new Map<Place, { readonly known: Map<string, Item>; readonly key: string; readonly item: Item }>(), scans = new WeakMap<Sample, readonly Handle[]>(), carriers = new WeakMap<Plan, readonly string[]>();
   const views = new WeakMap<object, Map<string, Item>>(), cards = new WeakMap<object, Map<string, Item>>(), blanks = new WeakMap<object, Map<string | null, { readonly handle: Picture; readonly note: string | null }>>();
-  const turned = new WeakMap<object, Map<Format, Pixels>>(), rows = new Map<string, Row>();
+  const turned = new WeakMap<object, Map<Format, Pixels>>(), rows = new Map<string, Map<string, Spot>>();
   const formats: Readonly<Record<Format, { readonly channels: number; readonly Type: Pixel; readonly most: number }>> = {
     rgba8: { channels: 4, Type: Uint8Array, most: 255 }, rgba16f: { channels: 4, Type: Float16Array, most: 1 },
     r8: { channels: 1, Type: Uint8Array, most: 255 }, r32f: { channels: 1, Type: Float32Array, most: 1 },
@@ -558,11 +557,8 @@ export default (memory: number) => (api: Surroundings) => {
 
   const current = ({ handle, room, shown }: Spot) => shown?.handle === handle && shown.room === room;
 
-  const fits = (id: string, room: Vector2) => rows.get(id)?.room === room.join();
-
-  function follow(id: string, wanted: readonly (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[], wait: boolean, room: Vector2, again: () => unknown) {
-    const old = rows.get(id), next: Row = new Map();
-    next.room = room.join();
+  function follow(id: string, wanted: readonly (readonly [path: string, handle: Picture, room: Vector2, local: boolean])[], wait: boolean, again: () => unknown) {
+    const old = rows.get(id), next = new Map<string, Spot>();
     wishes.delete(id);
     for (const [path, handle, room, local] of wanted) {
       const place = Object.assign(old?.get(path) ?? {}, { handle, room: room.join(), local }) as Spot;
@@ -626,9 +622,9 @@ export default (memory: number) => (api: Surroundings) => {
     return !!row?.size && row.values().some(place => !current(place) || !!place.shown && stale(place.shown));
   };
 
-  function roomFor(count: number, [width, height]: Vector2): Vector2 {
-    const share = Math.ceil(Math.sqrt(count)), side = (n: number) => Math.max(Math.min(LEAST, n), Math.floor(n / share));
-    return [side(width), side(height)];
+  function roomFor(count: number): Vector2 {
+    const share = Math.ceil(Math.sqrt(count)), side = (n: number) => Math.max(LEAST, Math.floor(n / share));
+    return [side(ROOM[0]), side(ROOM[1])];
   }
 
   const want = (handle: object, pixels = false) => asked.set(handle, pixels || !!asked.get(handle));
@@ -708,7 +704,7 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;

@@ -11,7 +11,6 @@ mod document;
 mod files;
 mod film;
 mod finger;
-mod fit;
 mod groups;
 mod guests;
 mod held_key;
@@ -20,9 +19,7 @@ mod history;
 mod layout;
 mod lists;
 pub mod motion;
-mod names;
 mod packages;
-mod panel;
 mod parcel;
 mod parts;
 mod placement;
@@ -83,9 +80,9 @@ use std::{
     sync::Arc,
 };
 pub use tabs::Tabs;
-pub use view::{Front, Told};
-pub use worker::{Act, Ended, pack, play};
+pub use view::Told;
 use worker::{Edit, Edited, Reply, Snapshot, Worker};
+pub use worker::{Ended, pack, play};
 
 type Pos = Point<Pixels>;
 type Layouts = HashMap<String, CardLayout>;
@@ -356,11 +353,6 @@ enum Drag {
         count: usize,
         press: Pixels,
     },
-    Piece {
-        target: controls::Target,
-        press: Pos,
-    },
-    Tow(view::Tow),
 }
 
 impl Drag {
@@ -457,8 +449,6 @@ pub struct Editor {
     camera: Camera,
     viewport: workspace::Viewport,
     look: workspace::Look,
-    panel: panel::Panel,
-    panel_view: view::PanelView,
     levels: groups::Levels,
     held_key: held_key::HeldKey,
     history: history::History,
@@ -473,10 +463,12 @@ pub struct Editor {
     gallery: Option<gpui::Entity<view::Gallery>>,
     browser: gpui::Entity<view::Browser>,
     picker: Option<Picker>,
+    player: view::Player,
     unnamed: Option<String>,
-    unshot: Option<(view::Errand, Option<String>)>,
+    unshot: Option<(view::Laid, Option<String>)>,
     showroom: view::Showroom,
     popup: Option<view::Popup>,
+    passages: view::Passages,
     near_popup: Option<controls::Target>,
     flowers: view::Flowers,
     stash: view::Stash,
@@ -502,7 +494,6 @@ pub struct Editor {
     shows_faces: bool,
     hidden: bool,
     sheer: bool,
-    alone: bool,
     hand: Option<clipboard::Handful>,
 }
 
@@ -578,17 +569,6 @@ impl Editor {
         editor
     }
 
-    fn standing(act: Act, window: &mut Window, cx: &mut Context<Self>) -> Self {
-        let Act {
-            paths, text, panel, ..
-        } = act;
-        let mut editor = Self::with_worker(Worker::start_show(paths, text), window, cx);
-        (editor.alone, editor.panel) = (true, panel);
-        editor.panel_view.put_up();
-        editor.focus.focus(window, cx);
-        editor
-    }
-
     fn with_worker(
         (worker, mut events): (Worker, UnboundedReceiver<Reply>),
         window: &mut Window,
@@ -599,7 +579,7 @@ impl Editor {
             if !window.is_window_active() {
                 this.held_key = Default::default();
                 this.hands_off(cx);
-                this.all_let_go(cx);
+                this.drop_held(cx);
             } else if !this.hidden {
                 this.rescan_stash(cx);
             }
@@ -705,8 +685,6 @@ impl Editor {
             camera: Camera::default(),
             viewport: Default::default(),
             look: Default::default(),
-            panel: Default::default(),
-            panel_view: Default::default(),
             levels: Default::default(),
             held_key: Default::default(),
             history: Default::default(),
@@ -721,10 +699,12 @@ impl Editor {
             gallery: None,
             browser: Self::new_browser(window, cx),
             picker: None,
+            player: view::Player::default(),
             unnamed: None,
             unshot: None,
             showroom: view::Showroom::new(window, cx),
             popup: None,
+            passages: Default::default(),
             near_popup: None,
             flowers: view::Flowers::default(),
             stash: Default::default(),
@@ -750,13 +730,12 @@ impl Editor {
             shows_faces: false,
             hidden: false,
             sheer: false,
-            alone: false,
             hand: None,
         }
     }
 
-    fn effect(&self, reply: &Reply) -> Change {
-        match self.touched(reply) {
+    fn effect(&self, reply: &Reply, cx: &gpui::App) -> Change {
+        match self.touched(reply, cx) {
             Change::Cards(mut ids) => {
                 ids.extend(self.showing(&ids));
                 Change::Cards(ids)
@@ -770,7 +749,7 @@ impl Editor {
         }
     }
 
-    fn touched(&self, reply: &Reply) -> Change {
+    fn touched(&self, reply: &Reply, cx: &gpui::App) -> Change {
         let (old, before) = (&self.worker.previews, &self.worker.snapshot);
         let (new, status) = match reply {
             Reply::Frame(Ok((frame, status))) => (frame, status),
@@ -828,7 +807,7 @@ impl Editor {
             || old.channels != new.channels
             || old.sample != new.sample
             || !self.worker.status.looks_like(status)
-            || self.shows_clock() && self.worker.status.position != status.position
+            || self.shows_clock(cx) && self.worker.status.second() != status.second()
         {
             Change::Bars
         } else {
@@ -911,7 +890,7 @@ impl Editor {
             let _ = self.worker.receive(reply);
             return Change::Bars;
         }
-        let mut change = self.effect(&reply);
+        let mut change = self.effect(&reply, cx);
         let sketched = self.worker.sketched();
         let first_run = matches!(
             reply,
@@ -1059,7 +1038,7 @@ impl Editor {
                 e.fitted.take(),
                 e.note.take().map(|note| *note),
             ),
-            Reply::Ready { note, .. } if !self.alone => (None, None, note.take()),
+            Reply::Ready { note, .. } => (None, None, note.take()),
             Reply::Transport(_, note) => (None, None, note.take()),
             _ => (None, None, None),
         };
@@ -1106,7 +1085,6 @@ impl Editor {
                 self.leave_picker();
             }
             self.order.retain(|id| snapshot.interfaces.contains_key(id));
-            self.panel.keep(|id| snapshot.interfaces.contains_key(id));
             self.positions
                 .retain(|id, _| snapshot.interfaces.contains_key(id));
             let open = self.levels.groups().next_back();
@@ -1157,10 +1135,12 @@ impl Editor {
             if let Some(channel) = channel {
                 self.unnamed = Some(channel.clone());
             }
-            if let (Some((id, _)), Some((_, cel @ None))) = (added, &mut self.unshot)
-                && snapshot.node(id).is_some_and(|node| node.kind == view::CEL)
+            if let (Some((id, _)), Some((laid, card @ None))) = (added, &mut self.unshot)
+                && snapshot
+                    .node(id)
+                    .is_some_and(|node| node.kind == laid.kind())
             {
-                *cel = Some(id.clone());
+                *card = Some(id.clone());
             }
             if error.is_some() {
                 self.unshot = None;
@@ -1621,9 +1601,6 @@ impl Editor {
         }
         self.settle_view();
         self.pointer = e.position;
-        if self.panel_up() {
-            return;
-        }
         if self.laid.is_some() {
             self.cancel_wire();
         }
@@ -1742,7 +1719,7 @@ impl Editor {
             && self.drag.is_none()
             && self.wire_source.is_none()
             && self.canvas_focused(cx)
-            && !self.panel_up()
+            && !self.on_player(self.pointer, cx)
         {
             if let Some((_, socket)) = self.node_at(self.pointer) {
                 port = socket;
@@ -1846,15 +1823,6 @@ impl Editor {
                 self.pick(level, item);
                 self.ask(window, cx);
                 return;
-            }
-            Some(Drag::Piece { target, press })
-                if (e.position - *press).magnitude() >= carry::FIRM =>
-            {
-                self.lift_at(target.clone(), *press, cx);
-                self.drag = None;
-            }
-            &Some(Drag::Tow(tow)) => {
-                self.drag = Some(Drag::Tow(self.tow_panel(tow, e.position)));
             }
             _ => (),
         }
@@ -1966,7 +1934,6 @@ impl Editor {
                         self.worker.queue(edit);
                     }
                 }
-                Drag::Tow(tow) => self.panel_view.let_go(&tow),
                 _ => (),
             }
         } else if self.laid.is_some() {
@@ -2025,11 +1992,6 @@ impl Editor {
             self.open_cable_menu(e.position, window, cx);
         } else if self.drag.is_some() {
             self.escape(cx);
-        } else if self.alone {
-            return;
-        } else if self.panel_up() {
-            let whose = self.spot_at(e.position);
-            self.open_panel_menu(whose, e.position, window, cx);
         } else {
             let end = match self.target_at(e.position, Some(e.button)) {
                 Some((_, Some(socket))) if socket.endpoint.port == NEW_PORT => return,

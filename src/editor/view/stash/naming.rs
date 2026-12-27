@@ -59,6 +59,10 @@ pub(in crate::editor::view) struct Naming {
 }
 
 impl Naming {
+    pub fn in_place(&self) -> bool {
+        self.over.is_some()
+    }
+
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
@@ -231,6 +235,12 @@ impl Editor {
     ) {
         let length = files::length(self.film_length());
         self.open_naming(Goal::Take(id), length, at, window, cx);
+    }
+
+    pub(in crate::editor::view) fn names_length(&self) -> bool {
+        self.plain_popup().is_some_and(
+            |popup| matches!(&popup.face, Face::Naming(naming) if matches!(naming.goal, Goal::Take(_))),
+        )
     }
 
     fn stretch_take(&mut self, longer: bool, window: &mut Window, cx: &mut Context<Self>) {

@@ -25,7 +25,7 @@ mod program;
 mod starved;
 use pipes::Pipes;
 pub(crate) use preview::Asks;
-pub use preview::{Ahead, Basis, Presenter, PreviewFrame, Rooms};
+pub use preview::{Ahead, Basis, Presenter, PreviewFrame};
 pub use starved::Starved;
 use starved::this_thread;
 
@@ -442,7 +442,6 @@ pub(crate) struct Bun {
     plan: Option<(&'static str, Arc<Plan>)>,
     samples: preview::Samples,
     pub picks: Vec<usize>,
-    pub rooms: Rooms,
     pub channels: Vec<String>,
     pub later: HashSet<String>,
     disabled: Disabled,
@@ -513,7 +512,6 @@ impl Bun {
             plan: None,
             samples: Default::default(),
             picks: Vec::new(),
-            rooms: None,
             channels: Vec::new(),
             later: HashSet::new(),
             disabled: Disabled::default(),

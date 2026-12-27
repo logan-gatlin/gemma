@@ -1,0 +1,57 @@
+{
+  "main": "kick",
+  "description": "A deep drum for the beat. Its note falls quickly while it fades; press Start or wire a signal to it",
+  "tags": ["bass drum", "drum", "beat", "rhythm", "percussion", "808", "thump", "one shot", "music"],
+  "nodes": {
+    "kick": {
+      "name": "Kick",
+      "inputs": { "Start": null, "Pitch": null, "Length": null },
+      "outputs": { "Sound": "level.mixed" },
+      "ends": [[-480, 300], [2880, 300]],
+      "nodes": {
+        "hit": {
+          "kind": "@gemma/motion#envelope",
+          "at": [0, 480],
+          "settings": { "attack": 0, "decay": 0.4, "sustain": 0, "release": 0.4 },
+          "inputs": { "start": "in.Start", "decay": "in.Length", "release": "in.Length" }
+        },
+        "drop": {
+          "kind": "@gemma/math#math",
+          "at": [480, 0],
+          "settings": { "op": "Power", "b": 24 },
+          "inputs": { "a": "hit.value" }
+        },
+        "pitch": {
+          "kind": "@gemma/math#linear-interpolate",
+          "at": [960, 0],
+          "settings": { "toLow": 50, "toHigh": 380 },
+          "inputs": { "progress": "drop.result", "toLow": "in.Pitch" }
+        },
+        "skin": {
+          "kind": "tone",
+          "at": [1440, 0],
+          "settings": { "wave": "Triangle" },
+          "inputs": { "frequency": "pitch.result" }
+        },
+        "fade": {
+          "kind": "@gemma/math#math",
+          "at": [480, 480],
+          "settings": { "op": "Power", "b": 2.5 },
+          "inputs": { "a": "hit.value" }
+        },
+        "thump": {
+          "kind": "@gemma/math#math",
+          "at": [1920, 0],
+          "settings": { "op": "Multiply" },
+          "inputs": { "a": "skin.sound", "b": "fade.result" }
+        },
+        "level": {
+          "kind": "sound-mix",
+          "at": [2400, 0],
+          "settings": { "faders": { "sound0": 1.5 } },
+          "inputs": { "sound0": "thump.result" }
+        }
+      }
+    }
+  }
+}

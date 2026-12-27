@@ -355,7 +355,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return { ...frame, prints };
   }
 
-  const homesOf = new Map<number, Host[]>(), layouts = new Map<string, string>(), told = new Map<string, string>(), panelViews = new Map<string, string>();
+  const homesOf = new Map<number, Host[]>(), layouts = new Map<string, string>(), told = new Map<string, string>();
 
   function laid(stage: number, ids: string[], titles: Files) {
     const fresh: Record<string, Layout> = {};
@@ -367,13 +367,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       }
     }
     return fresh;
-  }
-
-  function boarded(stage: number, titles: Files) {
-    const panelView = ask("pieces", stage, titles), text = JSON.stringify(panelView), key = stage + ":";
-    if (!panelView || panelViews.get(key) === text) return undefined;
-    panelViews.set(key, text);
-    return panelView;
   }
 
   function windowed({ windows }: Host) {
@@ -413,7 +406,6 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     word: (...args) => ask("word", ...args),
     card: (...args) => ask("card", ...args),
     lead: (...args) => ask("lead", ...args),
-    panel: (...args) => ask("panel", ...args),
     fittings: () => ask("fittings"),
     terminals: (...args) => ask("terminals", ...args),
     open(kinds, files, graph) {
@@ -424,7 +416,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };
     },
     async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, patience = 2000 } = {}) {
-      if (whole) for (const known of [layouts, told, panelViews]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
+      if (whole) for (const known of [layouts, told]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const [home] = homesOf.get(stage)!, until = wall() + patience;
       let went = ask(mode, stage, time, limit);
       while (went.pending && wall() < until) {
@@ -442,12 +434,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
         went = { ...ask(mode === "step" ? "live" : mode, stage, mode === "step" ? went.time : time, limit), steps: went.steps };
         refresh();
       }
-      const cards = laid(stage, Object.keys(frame.displays), titles);
-      if (Object.keys(frame.displays).length && ask("settle", stage)) {
-        refresh();
-        Object.assign(cards, laid(stage, Object.keys(frame.displays), titles));
-      }
-      return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: cards, panelView: boarded(stage, titles), windows: windowed(home) };
+      return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: laid(stage, Object.keys(frame.displays), titles), windows: windowed(home) };
     },
     turn(stage, control, value) {
       const [home] = homesOf.get(stage)!;

@@ -264,10 +264,9 @@ impl Editor {
         if found.files.is_empty() {
             return Err(found.loss.unwrap_or(MISSING).into());
         }
-        let card = self.node_under(at);
+        let card = self.node_at(at).map(|(id, _)| id);
         match card.filter(|id| !self.is_end(id)) {
             Some(id) => self.slot(id, &found.files).map(Some),
-            None if self.panel_up() => Ok(None),
             None => {
                 let library = &self.worker.library;
                 let mut files = found.files.iter();
@@ -363,7 +362,6 @@ impl Editor {
                 found.files[0].folder,
                 cx,
             ),
-            Ok(None) if self.panel_up() => {}
             Ok(None) => self.add_files(found, Some(at), window.viewport_size()),
         }
     }

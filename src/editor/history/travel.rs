@@ -30,7 +30,6 @@ impl Editor {
             order: &self.order,
             closed: &self.controls.closed,
             film: self.lasting,
-            panel: &self.panel,
         };
         let result = act(&mut history, &view);
         self.history = history;
@@ -38,7 +37,7 @@ impl Editor {
     }
 
     pub(in crate::editor) fn begin_step(&mut self) {
-        if !matches!(self.drag, Some(Drag::Control(_))) && !self.controls.shared() {
+        if !matches!(self.drag, Some(Drag::Control(_))) {
             self.worker.begin_step();
         }
     }
@@ -126,7 +125,7 @@ impl Editor {
             self.drag = None;
             return;
         }
-        self.all_let_go(cx);
+        self.drop_held(cx);
         self.commit_entry();
         if !matches!(self.drag, Some(Drag::Pan { .. })) {
             self.end_drag();
@@ -197,7 +196,6 @@ impl Editor {
             order: &mut self.order,
             closed: &mut self.controls.closed,
             film: &mut self.lasting,
-            panel: &mut self.panel,
         };
         landing.trip.place(known, cards);
         let given = self
@@ -215,11 +213,9 @@ impl Editor {
         if held {
             self.drag = None;
         }
-        let controls = &mut self.controls;
-        controls.keep(|target| !changed(&target.node));
-        let entry = controls.entry.as_ref();
+        let entry = self.controls.entry.as_ref();
         if entry.is_some_and(|entry| changed(&entry.target.target().node)) {
-            controls.entry = None;
+            self.controls.entry = None;
         }
     }
 
@@ -230,23 +226,6 @@ impl Editor {
                 format!("Films last {} s again.", self.film_length()),
                 cx,
             );
-        }
-        if self.panel_up() {
-            let shows = |id: &str, key: &str| {
-                let mut controls = self.panel.controls().filter(|control| control.node == id);
-                let display = self.worker.previews.displays.get(id);
-                let part = |of: &str| display.and_then(|display| display.control(of));
-                controls.any(|control| {
-                    let mut sets = part(&control.key).into_iter().flat_map(|part| &part.sets);
-                    sets.any(|set| set == key)
-                })
-            };
-            if landing.trip.shown_on(shows) {
-                return;
-            }
-            self.turn_panel(cx);
-        } else if landing.trip.rearranged() {
-            return self.turn_panel(cx);
         }
         let Changes {
             cards,
