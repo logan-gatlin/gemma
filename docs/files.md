@@ -32,7 +32,7 @@ The picker escapes special characters in the name. For example, choosing a chann
 | `"/"` | A folder picker. |
 | `".txt", { save: true }` | A picker for a new file. Gemma uses the first extension unless the user supplies one. |
 | `"sound:"`, `"camera:"`, `"midi:"` or another prefix | Available sources. Add `{ save: true }` for destinations. See [devices](devices.md). |
-| `"channel:"` | Channels, listed by the sending node’s title. To describe a channel, give that node ordinary [settings](ports.md#settings) named `description`, `category` and `icon`. |
+| `"channel:"` | [Channels](#channels) by name, with the node that sends each one. |
 
 ### read(address)
 
@@ -48,13 +48,13 @@ The result is `null` while the value is unknown or unset. A missing file throws 
 | `channel:Breath` | The value sent | Any value |
 | `page:warmth` | A value set by a [web page](web.md) | A value for the page |
 
-Paths begin in the project folder. Start with `/` for an absolute path. The Image, Video and Sound File nodes decode common formats. Save encodes them. For another format your node can work on the bytes directly.
+Paths begin in the project folder. Start with `/` for an absolute path. The Image, Video and Sound nodes decode common formats. Save encodes them. For another format your node can work on the bytes directly.
 
 ### write(address, value)
 
 Send a changed value. The return value tells you whether Gemma passed it on, or for a monitor whether it is open.
 
-A value stays until the node writes `null` there, fails or is deleted. A monitor then closes and a file keeps its contents. If several nodes write to the same address, the last one to start wins. [Sound](sound.md) added to the same speaker during a tick mixes together.
+A value stays until the node writes `null` there, fails or is deleted. A monitor then closes and a file keeps its contents. If several nodes write to the same address, the last one to start wins. For [sound](sound.md#play-each-block-once), use `?append` to mix several nodes on one speaker.
 
 A **rehearsal** is a trial run. Gemma sends nothing outside the project during a rehearsal. A [channel](#channels) stays inside the project, so it still works and `write` returns `true`. When you [save a film](time.md#exact-runs), writes to files take effect.
 
@@ -90,7 +90,9 @@ A file containing `[0, null, 5]` should keep all three places. A file containing
 
 ## Replace or append
 
-`write("note.txt", text)` replaces the contents, even if the file already exists. Append `?append` to the address to send every call in order, including repeated copies of the same value. After a parameter like `?9600` use `&append`.
+`write("note.txt", text)` replaces the contents, even if the file already exists. The new file takes the name `note.txt` when the write is complete.
+
+Add `?append` to the address to send every call in order, including repeated copies of the same value. After a parameter like `?9600` use `&append`. If you build a file with several calls, another program can read it between calls.
 
 ```js
 import { address, boolean, input, setting, string, write } from "@gemma/core";
@@ -115,7 +117,9 @@ During playback, send `true` to Save’s `save` input or Tape’s `record` input
 
 For example, set File on Save to `result.json`. If Data is still empty when you switch Save on, leave it on. As soon as a value arrives, Save writes it once. To save another value, switch Save off and on again.
 
-If Tape asks for a cable to Value, connect it while Record is still on. Recording starts when you connect the cable and ends when you turn Record off.
+If Tape asks for a cable to Value, connect it while Record is still on. Recording starts when you connect the cable and ends when you turn Record off. Use Tape for values such as numbers and positions. For pictures and [sound](sound.md#record-sound), use Save.
+
+With a `.wav` or `.mp4` file, Save records until you turn Save off. The file gets its final name when it is complete. Read the path from the `savedFile` output.
 
 ## Start a fresh file
 
@@ -160,6 +164,15 @@ For a film, follow the same order. Finish the old encoder and append its final b
 ## Channels
 
 Send a value between nodes with a shared address such as `write("channel:Breath", level)` and `read("channel:Breath")`. The channel exists only while a node sends on it. Ask [`typeOf`](dynamic.md#typeof) for the type at the address.
+
+To let the user choose the channel, put the address in a [setting](ports.md#settings). You can choose a different key on each node.
+
+| Entry in `settings` | Use in `execute` |
+| --- | --- |
+| `out: setting(address("channel:", { save: true }))` | `if (out) write(out, level)` |
+| `inbox: setting(address("channel:"))` | `const level = inbox ? read(inbox) : null` |
+
+When the user renames the channel, Gemma changes the addresses and keeps the keys `out` and `inbox`. To describe a channel in the picker, give the sending node settings named `description`, `category` and `icon`.
 
 When the two nodes advance together, the reader gets the value in the same tick after the first tick. If channels form a loop, one read lags by one tick, like a [loop cable](ports.md#loops). For groups that advance separately, see [Run independently](groups.md#run-independently).
 

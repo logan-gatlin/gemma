@@ -96,4 +96,4 @@ Result should be orange. Set Amount to 0 and it should match Ink. To distribute 
 
 To include a [group](groups.md) called Chart, copy the contents of `Documents/Gemma/Library/Groups/Chart/` into `groups/Chart/` at the root of the package. Keep `setup.json`, `picture.png` and any [files the group uses](variants.md#include-a-file) together. In [`setup.json`](variants.md#set-up-the-variant), `main` names the group.
 
-The `gemma.groups` field in `package.json` only arranges nodes under headings in the library.
+The group appears in the library under the package’s own heading. For example, you’ll find Chart under Graphics. The `gemma.groups` field in `package.json` only arranges nodes under headings in the library.

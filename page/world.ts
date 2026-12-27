@@ -99,10 +99,8 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
 
   let opened = 0;
   return ({ kinds, live: [ids, entries, hz], shown }: Scene, given: Outlook) => {
-    const home = ++opened, own: Home = { ...given, inputs: new Map(), resolve: path => {
-      const file = path.trim().replace(/^file:\/\//i, "");
-      return /^\/(at|made)\//.test(file) ? file : `/at/${home}/${file.replace(/^\//, "")}`;
-    } };
+    const home = ++opened, own: Home = { ...given, inputs: new Map(), resolve: path =>
+      /^\/(at|made)\//.test(path) ? path : `/at/${home}/${path.replace(/^\//, "")}` };
     homes.set(home, own.asset);
     const { ask, awake, building, close } = instance(hz, kinds, Object.keys(kinds).map(kind => ["register", kind, "", kind]), own), hung: Hung = { handle: null, ticket: null, waits: false, lit: false };
     let late: { readonly went: Went; readonly missed: Missed } | null = null;

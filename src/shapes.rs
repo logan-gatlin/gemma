@@ -286,6 +286,8 @@ pub struct Interface {
     #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
     pub channels: IndexMap<String, bool>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub speakers: Vec<String>,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub files: Vec<FileSlot>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub wgsl: Vec<(String, String)>,

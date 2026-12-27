@@ -194,7 +194,7 @@ impl Editor {
         };
         let room = (PRINT * window.scale_factor()).round() as u32;
         let woven = self.plan_web(from, Some(photo), room);
-        let plan = |leash: &_| woven.web(leash).map(|web| Ware::Page(Arc::new(web)));
+        let plan = |leash: &_| woven(leash).map(|web| Ware::Page(Arc::new(web)));
         self.browser
             .update(cx, |browser, cx| browser.weigh(plan, cx));
         (title, None)

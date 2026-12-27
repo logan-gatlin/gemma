@@ -4,10 +4,6 @@ import { example, languageOf, sourceOf, staged } from "../website/make/examples.
 import { ask } from "../website/make/kit.js";
 import { contents, pages as gathered } from "./pages.js";
 
-const waiting = new Map([
-  ["Test tone", "sound as samples"],
-]);
-
 const pages = gathered(), index = pages.get("index"), faults = new Set(prepare());
 if (faults.size) throw new Error([...faults].join("\n"));
 for (const said of await docs(new Map())) faults.add(said);
@@ -40,15 +36,12 @@ for (const page of pages.values()) {
         checked++;
         continue;
       }
-      const js = language === "js", name = js ? /\bname:\s*"([^"]+)"/.exec(code)?.[1] : /\bfn (\w+)/.exec(code)?.[1];
-      if (js) script.transformSync(code);
-      if (waiting.delete(name)) continue;
+      if (language === "js") script.transformSync(code);
       await example(block, { at: 0.04 }, true);
       checked++;
     } catch (error) { fault(page, line, error.message); }
   }
 }
-for (const name of waiting.keys()) faults.add(`No example named ${name} is waiting`);
 for (const said of faults) console.log(said);
 console.log(`${pages.size} pages, ${checked} examples checked, ${faults.size} faults`);
 process.exit(faults.size ? 1 : 0);

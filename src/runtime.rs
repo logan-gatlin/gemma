@@ -972,6 +972,11 @@ impl Engine {
         })
     }
 
+    fn inventory(&mut self) -> Result<Inventory, Error> {
+        let kept = self.request(json!(["taken"]));
+        decode(kept.map_err(Error::Execution)?)
+    }
+
     pub fn recorded(&mut self, graph: &Graph) -> Result<(Interfaces, Vec<u8>), Error> {
         let (resolved, plan) = self.resolve_surely(graph)?;
         let plan = crate::bun::recorded(plan, graph.ticks);
@@ -1610,8 +1615,7 @@ impl LiveGraph {
     }
 
     pub fn inventory(&mut self) -> Result<Inventory, Error> {
-        let kept = self.engine.request(json!(["taken"]));
-        decode(kept.map_err(Error::Execution)?)
+        self.engine.inventory()
     }
 
     pub fn perform(&mut self, performing: bool) -> Result<bool, Error> {
@@ -1886,6 +1890,10 @@ impl Drop for CompiledGraph<'_> {
 }
 
 impl CompiledGraph<'_> {
+    pub fn inventory(&mut self) -> Result<Inventory, Error> {
+        self.engine.inventory()
+    }
+
     pub fn filmed(&mut self, node: &str, port: &str) -> Result<Option<Picture>, Error> {
         self.engine.filmed(node, port)
     }

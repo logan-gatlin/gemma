@@ -15,7 +15,7 @@ Documents/Gemma/Library/
         files/                  | Files used by this setup
 ```
 
-In a [package](packages.md#node-names-in-package-files), use the node’s key instead of its title, for example `variants/breath/Asleep/`. Put a [demo](shots.md#library-demos) in `demo.json` inside the variant folder.
+In a [package](packages.md#node-names-in-package-files), use the node’s key instead of its title, for example `variants/breath/Asleep/`. The Scene library keeps Bend and Taper in `variants/deform/Bend/` and `variants/deform/Taper/`. Both are variants of Deform. Put a [demo](shots.md#library-demos) in `demo.json` inside the variant folder.
 
 ## Set up the variant
 

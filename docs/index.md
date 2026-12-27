@@ -59,7 +59,7 @@ The connected nodes form a graph. Gemma works through it in steps called [ticks]
 - [Shaders](shaders.md) Write WGSL for pixels, surfaces and particles or call it from a node.
 - [Drawings](drawings.md) Build paths, paint layers and lay out text.
 - [Scenes](scenes.md) Give Render a mesh, points, lights and a camera.
-- [Sound](sound.md) Make a continuous tone and play samples.
+- [Sound](sound.md) Make a continuous tone, play it or record it in a film.
 
 ## Face
 

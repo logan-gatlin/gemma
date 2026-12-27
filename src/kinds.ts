@@ -486,11 +486,12 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   const print = (key: string, label?: string) => label ?? (sentence(key) || key);
 
   function resources(slots: Table<Slot>, saved: Config, names: readonly string[]) {
-    const files: FileSlot[] = [], wgsl: [string, string][] = [], channels: [string, boolean][] = [];
+    const files: FileSlot[] = [], wgsl: [string, string][] = [], channels: [string, boolean][] = [], speakers: string[] = [];
     function visit(key: string, kind: Kind, value: unknown, at = "") {
       const { address, save, items, fields, optional, union } = kind;
       if (address !== undefined) {
         if (!at && address === "channel:") channels.push([key, !!save]);
+        if (address === "sound:" && save && typeof value === "string" && value) speakers.push(value);
         if (address.endsWith(":")) return;
         const endings = fileFilters(address).flatMap(([, list]) => list);
         const role = save ? "target" : address === "/" ? "folder" : address === "model/*" ? "model" : "file";
@@ -509,7 +510,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       }
     }
     for (const [key, slot] of Object.entries(slots)) visit(key, slot.kind, own(saved, key) ?? slot.value);
-    return { channels: channels.length ? Object.fromEntries(channels) : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
+    return { channels: channels.length ? Object.fromEntries(channels) : undefined, speakers: speakers.length ? speakers : undefined, files: files.length ? files : undefined, wgsl: wgsl.length ? wgsl : undefined };
   }
 
   function resolveInputs(kind: string, saved: Config, names: readonly string[] = [], open: readonly string[] = [], given: Table<Kind> = {}) {

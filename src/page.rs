@@ -40,7 +40,7 @@ pub const WHOLE: &str = "scene";
 const READY: &str = "ready";
 
 enum View {
-    Photo(Option<Still>),
+    Photo(Option<Still>, Vec<gemma::Kept>),
     At(Duration),
 }
 
@@ -59,6 +59,7 @@ pub struct Job {
     pub from: Endpoint,
     pub to: PathBuf,
     pub still: Option<Still>,
+    pub kept: Vec<gemma::Kept>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -75,6 +76,7 @@ struct Scene {
     live: Vec<Box<RawValue>>,
     shown: (String, String),
     recorded: BTreeMap<String, PathBuf>,
+    kept: Vec<gemma::Kept>,
     still: Option<Still>,
     #[serde(skip)]
     names: BTreeMap<String, String>,
@@ -257,6 +259,16 @@ fn jpeg(
     Ok(())
 }
 
+pub fn cached(inventory: gemma::Inventory) -> Vec<gemma::Kept> {
+    let Some(folder) = dirs::cache_dir().map(|dir| dir.join("gemma/kept")) else {
+        return vec![];
+    };
+    let mut kept = inventory.kept;
+    kept.retain(|(_, path, _)| path.parent() == Some(&folder));
+    kept.sort_by(|(a, _, x), (b, _, y)| y.cmp(x).then_with(|| a.cmp(b)));
+    kept
+}
+
 fn at_time(
     engine: &mut Engine,
     graph: &Graph,
@@ -264,10 +276,12 @@ fn at_time(
     at: Duration,
     folder: &Path,
     notes: &mut Vec<Trouble>,
+    kept: &mut Vec<gemma::Kept>,
 ) -> Result<Still, Failure> {
     let mut plan = engine.compile_loosely(graph)?;
     plan.export_only(from, FPS)?;
     let values = plan.run_at(at)?;
+    *kept = cached(plan.inventory()?);
     let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
     plan.finish()?;
     notes.extend(plan.warned().into_iter().map(|(id, text)| Trouble {
@@ -414,9 +428,21 @@ fn scene(
     }
     let (recorded, more) = record(&mut engine, &graph, folder)?;
     notes.extend(more);
+    let mut kept = vec![];
     let still = match view {
-        View::Photo(still) => still.ok_or_else(|| "The node shows no picture now.".into()),
-        View::At(at) => at_time(&mut engine, &graph, &from, at, folder, &mut notes),
+        View::Photo(still, chosen) => {
+            kept = chosen;
+            still.ok_or_else(|| "The node shows no picture now.".into())
+        }
+        View::At(at) => at_time(
+            &mut engine,
+            &graph,
+            &from,
+            at,
+            folder,
+            &mut notes,
+            &mut kept,
+        ),
     };
     let still = still.inspect_err(|error| {
         notes.push(Trouble {
@@ -450,6 +476,7 @@ fn scene(
         live,
         shown: (from.node, from.port),
         recorded,
+        kept,
         still: still.ok(),
         notes,
         names,
@@ -852,7 +879,7 @@ pub fn command(words: impl Iterator<Item = String>) -> i32 {
                 root: job.root,
                 graph: job.graph,
                 from: Some(job.from),
-                view: View::Photo(job.still),
+                view: View::Photo(job.still, job.kept),
             };
             let (size, scenes) = make(vec![subject], &job.to, stop)?;
             let notes = scenes.into_iter().flat_map(|scene| scene.notes);
@@ -874,17 +901,40 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_page_takes_the_same_image_with_a_space_and_a_literal_escape() {
+        let home = tempfile::tempdir().unwrap();
+        let root = home.path().join("Photo");
+        fs::create_dir_all(root.join("nodes")).unwrap();
+        let name = " my picture%3F.png";
+        let photo = fs::read("tests/images/cutout.png").unwrap();
+        fs::write(root.join(name), &photo).unwrap();
+        fs::copy("tests/images/display-p3.png", root.join(name.trim())).unwrap();
+        let graph = json!({"nodes":{"a":{"kind":"@gemma/graphics#image","settings":{"file":gemma::address::file(name, false)}}}});
+        fs::write(root.join("workspace.json"), graph.to_string()).unwrap();
+        let out = home.path().join("out");
+        export(&[root.display().to_string()], &out, &Wish::default(), false).unwrap();
+        let plan: serde_json::Value =
+            serde_json::from_slice(&fs::read(out.join("Photo.json")).unwrap()).unwrap();
+        assert_eq!(
+            fs::read(out.join(plan["assets"][name].as_str().unwrap())).unwrap(),
+            photo
+        );
+    }
+
+    #[test]
     fn an_export_takes_what_the_picture_needs_and_replaces_only_its_own_files() {
         let home = tempfile::tempdir().unwrap();
         let project = home.path().join("own");
         fs::create_dir_all(project.join("nodes")).unwrap();
         let dot = "import { readFile } from 'node:fs/promises';
+            import { write } from '@gemma/core';
             import { watchFile } from '@gemma/core/internal.ts';
             interface Size { width: number; height: number }
             const size: Size = { width: 1, height: 1 };
             export default { name: 'Dot', description: __dirname, settings: { caption: setting(string(), '') },
             inputs: { file: input(address('.bin'), 'dot.bin') },
             outputs: { image: texture() }, async execute({ file }) {
+            write('page:caption', ['import.meta.url', '/usr/bin/env', import.meta.url]);
             return { image: { ...size, data: new Uint8Array(await readFile(watchFile(file))) } }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
         fs::write(project.join("dot.bin"), [0; 4]).unwrap();
@@ -926,6 +976,8 @@ mod tests {
         let scene = fs::read_to_string(out.join("Dot.json")).unwrap();
         assert!(!scene.contains("broken"));
         let scene: serde_json::Value = serde_json::from_str(&scene).unwrap();
+        let code = fs::read_to_string(out.join(scene["nodes"].as_str().unwrap())).unwrap();
+        assert!(code.contains("import.meta.url") && code.contains("/usr/bin/env"));
         assert_eq!(
             scene["live"][1][0]["interface"]["config"]["caption"],
             caption

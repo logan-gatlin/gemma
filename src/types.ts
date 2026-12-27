@@ -177,6 +177,7 @@ export interface FileSlot {
 }
 export interface Spec {
   readonly channels?: Table<boolean>;
+  readonly speakers?: readonly string[];
   readonly files?: readonly FileSlot[];
   readonly wgsl?: readonly (readonly [key: string, at: string])[];
   readonly config: Config; readonly inputs: Table<Kind>; readonly outputs: Table<Kind>; readonly groups: Table<Group>;

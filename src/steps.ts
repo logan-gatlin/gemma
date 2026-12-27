@@ -216,6 +216,10 @@ export default (api: Shared & Values & Kinds & Media) => {
     forward: (input: string) => brought("forward", input),
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     nodeId: () => watch.node?.id ?? "",
+    soundKey(input: string) {
+      const source = watch.node?.step.entry.sources[input];
+      return input + "." + JSON.stringify([source?.node, source?.port]);
+    },
     soundSpan: (rate: number) => span(rate, true),
     soundFile: sound.open, openFilm: film.open,
     period: () => 1 / (watch.node?.clock?.hz ?? graph.live.hz),

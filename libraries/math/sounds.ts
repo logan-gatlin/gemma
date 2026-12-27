@@ -1,5 +1,5 @@
 import { any, number, sound, union, typeOf, type Kind, type Sound } from "@gemma/core";
-import { kindsOf, mediaIn, period, soundSpan } from "@gemma/core/internal.ts";
+import { kindsOf, mediaIn, period, soundKey, soundSpan } from "@gemma/core/internal.ts";
 import { combine, format, overflow, type Channels, type Part } from "@gemma/core/blocks.ts";
 
 export type Either = number | Sound;
@@ -11,10 +11,10 @@ export function kindOf(names: readonly string[], others: readonly string[] = [])
   return kinds.some(kinds => kinds.every(({ type }) => type === "sound")) ? sound() : may("any") ? any() as Kind<Either> : may("sound") ? either : number();
 }
 
-export function mix(previous: Channels | undefined, parts: readonly (readonly [name: string, value: Either, level: number])[], product = false) {
+export function mix(previous: Channels | undefined, parts: readonly (readonly [name: string, value: Either, level: number, input?: string])[], product = false) {
   const channels: Channels = {}, sounds: Part[] = [];
-  for (const [name, value, level] of parts) {
-    if (isSound(value)) sounds.push([name, value, level]);
+  for (const [name, value, level, input = name.toLowerCase()] of parts) {
+    if (isSound(value)) sounds.push([soundKey(input), value, level]);
     else if (value !== 0) throw `${name} must be a sound`;
   }
   const layout = format(sounds, previous, soundSpan);

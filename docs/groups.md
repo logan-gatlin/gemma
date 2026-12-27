@@ -59,7 +59,7 @@ The group has no separate rate setting. During [live playback](time.md#live-play
 - Until the first result is ready, the group’s outputs give `null`.
 - A node outside gets the newest complete result. All the outputs come from the same tick, so the left and right hand positions always belong to the same picture.
 - A short pulse can come and go between two ticks of the receiving node. To catch every press, [count the presses](execute.md) inside the group and send the total.
-- Each block of [sound](sound.md) crosses the boundary exactly once.
+- For [sound](sound.md#between-independent-groups), Gemma keeps the frames in order and can split one block across several ticks.
 
 [Step](time.md#live-playback) follows the same rule as Play. Each group reads the latest complete values from the others at the start of its tick.
 

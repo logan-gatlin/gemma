@@ -1,5 +1,5 @@
 use super::*;
-use crate::editor::parcel::{Kept, amount};
+use crate::editor::parcel::amount;
 use gpui::PathBuilder;
 
 pub(super) const WIDTH: f32 = 290.;
@@ -94,7 +94,15 @@ impl Browser {
         let kept: Vec<_> = goods
             .kept
             .iter()
-            .map(|kept| Self::kept(kept, !left.contains(&kept.inner), cx))
+            .map(|kept| {
+                Self::kept(
+                    &kept.name,
+                    kept.size,
+                    &kept.inner,
+                    !left.contains(&kept.inner),
+                    cx,
+                )
+            })
             .collect();
         let again =
             (!left.is_empty()).then_some("What you leave out is loaded or worked out again.");
@@ -117,20 +125,32 @@ impl Browser {
             }))
     }
 
-    fn kept(kept: &Kept, goes: bool, cx: &Context<Self>) -> Div {
-        let inner = kept.inner.clone();
+    fn kept(name: &str, size: u64, key: &str, goes: bool, cx: &Context<Self>) -> Div {
+        let inner = key.to_owned();
         let turn =
             move |this: &mut Self, _: &MouseDownEvent, _: &mut Window, cx: &mut Context<Self>| {
                 cx.stop_propagation();
-                let Some(Ok(Ware::Program(_, left))) = &mut this.goods else {
-                    return;
+                let toggle = |left: &mut std::collections::BTreeSet<String>| {
+                    if !left.remove(&inner) {
+                        left.insert(inner.clone());
+                    }
                 };
-                if !left.remove(&inner) {
-                    left.insert(inner.clone());
+                match &mut this.goods {
+                    Some(Ok(Ware::Program(_, left))) => toggle(left),
+                    Some(Ok(Ware::Page(web))) => {
+                        let (plan, mut left) = (web.plan.clone(), web.left.clone());
+                        toggle(&mut left);
+                        this.goods = None;
+                        this.weigh(
+                            move |leash| plan.web(leash, left).map(|web| Ware::Page(Arc::new(web))),
+                            cx,
+                        );
+                    }
+                    _ => return,
                 }
                 cx.notify();
             };
-        let entry = entry(&kept.name, Some(kept.size)).flex_1().min_w_0();
+        let entry = entry(name, Some(size)).flex_1().min_w_0();
         row()
             .mx(px(-8.))
             .px(px(8.))
@@ -141,7 +161,7 @@ impl Browser {
             .hover(|s| s.bg(rgb(PALE)))
             .when(!goes, |s| s.text_color(rgb(QUIET)))
             .child(coin(goes))
-            .child(tipped(entry, format!("kept-{}", kept.inner), &kept.name))
+            .child(tipped(entry, format!("kept-{key}"), name))
             .on_mouse_down(MouseButton::Left, cx.listener(turn))
     }
 
@@ -185,6 +205,18 @@ impl Browser {
                 .on_mouse_down(MouseButton::Left, cx.listener(see))
         });
         let size = slab(format!("About {}", amount(web.size)), 16.);
-        shown.into_iter().chain([size]).chain(notes).collect()
+        let kept = (!web.plan.kept.is_empty()).then(|| {
+            let rows =
+                web.plan.kept.iter().map(|(name, _, size)| {
+                    Self::kept(name, *size, name, !web.left.contains(name), cx)
+                });
+            column().gap(px(1.)).child(slab("Kept", 16.)).children(rows)
+        });
+        shown
+            .into_iter()
+            .chain([size])
+            .chain(kept)
+            .chain(notes)
+            .collect()
     }
 }

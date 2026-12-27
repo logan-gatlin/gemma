@@ -333,6 +333,9 @@ class CryptoHasher {
   }
 }
 
+const cache = "/.cache";
+export const stored = (name: string) => `${cache.slice(1)}/gemma/kept/${new CryptoHasher().update(name).digest("hex")}`;
+
 const same = (a: unknown, b: unknown): boolean => a === b || !!a && !!b && typeof a === "object" && typeof b === "object" && Object.keys(a).length === Object.keys(b).length && Object.keys(a).every(key => same(Reflect.get(a, key), Reflect.get(b, key)));
 const sockets = Object.fromEntries(["connect", "listen", "serve", "udpSocket"].map(name => [name, () => absent(cant.network)]));
 export const Bun = hollow("programs", { ...sockets, hash, CryptoHasher, deepEquals: same, nanoseconds: () => performance.now() * 1e6, sleep: (ms: number) => new Promise(done => setTimeout(done, ms)), isMainThread: true });
@@ -406,7 +409,7 @@ export class AsyncLocalStorage<T = unknown> {
 }
 
 export const makeProcess = (builtin: (name: string) => unknown) => Object.assign(hollow("programs", {
-  platform: "linux", pid: 1, env: {}, argv: [], execPath: "", cwd: () => "/", uptime: () => performance.now() / 1000,
+  platform: "linux", pid: 1, env: { XDG_CACHE_HOME: cache }, argv: [], execPath: "", cwd: () => "/", uptime: () => performance.now() / 1000,
   on() {}, once() {}, prependListener() {}, exit() {}, getBuiltinModule: builtin,
   hrtime: Object.assign(() => [0, 0], { bigint: () => BigInt(Math.round(performance.now() * 1e6)) }),
 }));

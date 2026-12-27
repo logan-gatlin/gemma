@@ -27,6 +27,10 @@ Pick a camera. The newest [texture](textures.md) appears on Image. Like any [rea
 | `window:Notes` | Latest texture of the window | Read only. |
 | `screen:` | A list of monitors with `name`, `x`, `y`, `width` and `height` | |
 
+Use Sound Input to listen to the default microphone, or call `read("sound:")`. It gives `null` until sound arrives, then a [stereo block](sound.md#count-samples) at 48,000 frames per second. Two readers on the same clock get the same block in a tick.
+
+For a device picker, use `setting(address("sound:"), "sound:")` for input. For output, use `setting(address("sound:", { save: true }), "sound:")` and [append each block](sound.md#play-each-block-once). Choose `"sound:"` to follow the system default. If a device chosen by name goes away, reading it raises a fault and writing to it gives `false`.
+
 ```js
 import { address, boolean, setting, texture, write } from "@gemma/core";
 
@@ -55,6 +59,8 @@ The node closes its previous monitor when you choose another. Press Escape to cl
 | `udp:10.0.0.7:6454` | | One packet or a list |
 
 Use [append](files.md#replace-or-append) for repeated sends, for example `write("serial:/dev/ttyUSB0?9600&append", line)`. A message already sent stays sent. To release a held note, send the release in [`finally`](async.md#cleanup) as in [Hold middle C](async.md#several-answers). Gemma releases all notes when the project stops.
+
+If a note controls a sound, see [when it takes effect](sound.md#when-a-change-takes-effect) during Play and in a film.
 
 ## Mouse, keyboard and gamepad
 
@@ -86,4 +92,4 @@ Hold the left button in the middle of the window. Point should be near `[0, 0]` 
 
 ## Devices in a film
 
-Devices receive values only during playback. What a live device supplies during an [exact run](time.md#exact-runs) is unspecified. For a repeatable film, use a recording as the source.
+Devices receive values only during playback. What a live device supplies during an [exact run](time.md#exact-runs) is unspecified. For a repeatable film, use a recording as the source and connect it to [Save](sound.md#record-sound).

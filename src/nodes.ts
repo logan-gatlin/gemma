@@ -994,7 +994,7 @@ export default (given: Given) => {
       case "recordings": return JSON.stringify(recordings());
       case "recording": return exported().state.samples.get(arg)?.recorded?.();
       case "allow": return addresses.allow(arg, config);
-      case "taken": return addresses.settled().then(() => JSON.stringify({ ...addresses.taken(graph.live.plan), film: film.used() }));
+      case "taken": return addresses.settled().then(() => JSON.stringify({ ...addresses.taken((graph.compiled ?? graph.live).plan), film: film.used() }));
       case "compile":
         addresses.clear();
         exposed.clear();

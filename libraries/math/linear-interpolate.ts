@@ -13,7 +13,7 @@ const inputs = {
 
 function remap({ progress, toLow, toHigh }: Values<typeof inputs>, previous?: Channels) {
   if (progress === null || toLow === null || toHigh === null) return { result: null };
-  if (isSound(toLow) || isSound(toHigh)) return mix(previous, [[ends.toLow, toLow, 1 - progress], [ends.toHigh, toHigh, progress]]);
+  if (isSound(toLow) || isSound(toHigh)) return mix(previous, [[ends.toLow, toLow, 1 - progress, "toLow"], [ends.toHigh, toHigh, progress, "toHigh"]]);
   if (progress === 0) return { result: toLow };
   if (progress === 1) return { result: toHigh };
   const result = toLow + (toHigh - toLow) * progress;

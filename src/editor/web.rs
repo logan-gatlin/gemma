@@ -15,6 +15,7 @@ use crate::{
 use gemma::{Endpoint, Graph};
 use gpui::{Context, Window};
 use std::{
+    collections::BTreeSet,
     io::{self, PipeWriter},
     path::{Path, PathBuf},
     sync::{Arc, Mutex, OnceLock, PoisonError, Weak},
@@ -30,6 +31,8 @@ fn lost() -> Failure {
 pub(super) type Leash = OnceLock<PipeWriter>;
 
 pub(super) struct Web {
+    pub plan: Arc<Weave>,
+    pub left: BTreeSet<String>,
     pub size: u64,
     pub notes: Vec<Trouble>,
     pub likeness: Option<Likeness>,
@@ -63,6 +66,7 @@ impl Drop for Web {
 }
 
 pub(super) struct Weave {
+    pub kept: Vec<gemma::Kept>,
     root: PathBuf,
     graph: Graph,
     from: Endpoint,
@@ -71,14 +75,18 @@ pub(super) struct Weave {
 }
 
 impl Weave {
-    pub fn web(self, leash: &Weak<Leash>) -> Result<Web, String> {
-        self.woven(leash).map_err(|failure| match failure {
+    pub fn web(
+        self: Arc<Self>,
+        leash: &Weak<Leash>,
+        left: BTreeSet<String>,
+    ) -> Result<Web, String> {
+        self.woven(leash, left).map_err(|failure| match failure {
             Failure::Other(reason) => reason,
             _ => LOST.into(),
         })
     }
 
-    fn woven(self, leash: &Weak<Leash>) -> Result<Web, Failure> {
+    fn woven(self: Arc<Self>, leash: &Weak<Leash>, left: BTreeSet<String>) -> Result<Web, Failure> {
         let made = tempfile::tempdir()?;
         let (orders, going) = io::pipe()?;
         let _ = leash.upgrade().ok_or_else(lost)?.set(going.try_clone()?);
@@ -100,16 +108,24 @@ impl Weave {
             .transpose()
             .map_err(|error| Failure::Other(error.to_string()))?;
         let job = Job {
-            root: self.root,
-            graph: self.graph,
-            from: self.from,
+            root: self.root.clone(),
+            graph: self.graph.clone(),
+            from: self.from.clone(),
             to: made.path().to_owned(),
             still,
+            kept: self
+                .kept
+                .iter()
+                .filter(|(name, _, _)| !left.contains(name))
+                .cloned()
+                .collect(),
         };
         let mut news = None;
         helper::ask("page", &job, (orders, going), |told| news = Some(told))?;
         match news.ok_or_else(lost)? {
             News::Ready { size, notes } => Ok(Web {
+                plan: self,
+                left,
                 size,
                 notes,
                 likeness: likeness.map(Likeness::Picture),
@@ -127,13 +143,29 @@ impl Editor {
         page::picture(&snapshot.graph, &snapshot.interfaces).ok()?
     }
 
-    pub(super) fn plan_web(&self, from: Endpoint, photo: Option<Photo>, room: u32) -> Weave {
-        Weave {
-            root: self.worker.snapshot.project.root.clone(),
-            graph: self.capture(&self.worker.snapshot.graph).graph,
-            from,
-            photo,
-            room,
+    pub(super) fn plan_web(
+        &self,
+        from: Endpoint,
+        photo: Option<Photo>,
+        room: u32,
+    ) -> impl FnOnce(&Weak<Leash>) -> Result<Web, String> + Send + use<> {
+        let root = self.worker.snapshot.project.root.clone();
+        let graph = self.capture(&self.worker.snapshot.graph).graph;
+        let inventory = self.worker.ask(|live| live.inventory().map(page::cached));
+        move |leash| {
+            let kept = inventory
+                .recv()
+                .map_err(|_| LOST)?
+                .map_err(|e| e.to_string())?;
+            Arc::new(Weave {
+                root,
+                graph,
+                from,
+                photo,
+                room,
+                kept,
+            })
+            .web(leash, BTreeSet::new())
         }
     }
 

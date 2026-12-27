@@ -17,6 +17,8 @@ export default {
 };
 ```
 
+An exported web page can’t play [sound](sound.md) or read sound files. To hear the project, run it in the editor or export a program.
+
 ## Send and receive
 
 In page code, let `scene` be the running element, for example `document.querySelector("gemma-scene")`.
