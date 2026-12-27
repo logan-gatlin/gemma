@@ -469,7 +469,7 @@ impl CardLayout {
                     places.push((open, rect.size.map(f32::from)));
                 }
                 if let Some(key) = &part.part {
-                    if shown != rect || !rounds.is_empty() {
+                    if shown != rect || !rounds.is_empty() || !part.style.fixed() {
                         cropped.insert(
                             self.parts.len(),
                             Crop {

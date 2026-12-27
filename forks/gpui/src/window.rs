@@ -1628,6 +1628,7 @@ pub struct Window {
     last_atlas_scale_factor: f32,
     text_system: Rc<WindowTextSystem>,
     glyph_cache: WindowGlyphCache,
+    isolated: bool,
     stencil_letters: StencilLetters,
     letter_cuts: VecDeque<Rc<LetterCuts>>,
     text_rendering_mode: Rc<Cell<TextRenderingMode>>,
@@ -2863,6 +2864,7 @@ impl Window {
             last_atlas_scale_factor: scale_factor,
             text_system,
             glyph_cache: WindowGlyphCache::new(),
+            isolated: false,
             stencil_letters: StencilLetters::default(),
             letter_cuts: VecDeque::new(),
             text_rendering_mode: cx.text_rendering_mode.clone(),
@@ -3163,6 +3165,18 @@ impl Window {
             self.refreshing = true;
             self.invalidator.set_dirty(true);
         }
+    }
+
+    #[expect(missing_docs)]
+    pub fn isolate_frame(&mut self) {
+        self.isolated = true;
+        self.sprite_atlas.remove_where(&mut |_| true);
+        self.refresh();
+    }
+
+    #[expect(missing_docs)]
+    pub fn isolated(&self) -> bool {
+        self.isolated
     }
 
     /// Close this window.
@@ -5733,7 +5747,12 @@ impl Window {
         shown: f32,
         dilation: u8,
     ) -> Result<Option<LetterCut>> {
-        let ids = (font_id.0 as u64) << 32 | u64::from(glyph_id.0);
+        let font = if self.isolated && self.text_system.get_font_for_id(font_id).is_none() {
+            0
+        } else {
+            font_id.0 as u64
+        };
+        let ids = font << 32 | u64::from(glyph_id.0);
         let cut = free_cut(shown, FINER, ids);
         let scale_factor = self.scale_factor();
         let params = RenderGlyphParams {

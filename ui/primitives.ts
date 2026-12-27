@@ -126,7 +126,7 @@ const sideOf = (color: unknown): "glass" | "paper" | undefined => typeof color =
   : typeof color === "string" && /^#[0-9a-f]{6}/i.test(color) && !/^#.{6}[0-7].$/.test(color) ? [0.3, 0.59, 0.11].reduce((sum, share, i) => sum + share * channel(color, i), 0) < 128 ? "glass" : "paper" : undefined;
 interface Made extends Size { readonly root: Data | Element }
 type Heading = "inside" | "rail" | "none";
-interface Seating { readonly width: number; readonly least: number; readonly height?: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly label?: string; readonly lines?: boolean }
+interface Seating { readonly width: number; readonly least: number; readonly height?: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly label?: string; readonly lines?: boolean; readonly scales?: boolean }
 const seats = new WeakMap<Data, Seating>();
 interface Brought { readonly input?: string; readonly output?: string }
 function moored(data: Data, brings: Brought = {}) {

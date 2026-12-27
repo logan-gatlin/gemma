@@ -478,7 +478,7 @@ impl Style {
             && a.text.line_clamp == b.text.line_clamp
     }
 
-    fn fixed(&self) -> bool {
+    pub(super) fn fixed(&self) -> bool {
         let Self(style) = self;
         let set = |side: Option<Length>| {
             matches!(

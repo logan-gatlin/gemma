@@ -1,4 +1,4 @@
-use gpui::{Font, FontWeight, TextSystem, font};
+use gpui::{App, AppContext as _, Font, FontWeight, font};
 use resvg::usvg::{FontdbResolver, fontdb::Database};
 use std::{
     borrow::Cow,
@@ -32,7 +32,7 @@ pub fn all() -> Vec<Cow<'static, [u8]>> {
     FILES.map(Cow::Borrowed).into()
 }
 
-pub fn warm(text: &TextSystem) {
+pub fn warm(cx: &App) {
     let title = |weight| Font {
         weight,
         ..font(TITLE)
@@ -49,10 +49,18 @@ pub fn warm(text: &TextSystem) {
         title(FontWeight::BOLD),
         font(CODE),
         title(FontWeight::NORMAL),
+        DIGITS.clone(),
     ];
-    for font in fonts {
-        text.prewarm_fonts(&[font]);
+    let text = cx.text_system().clone();
+    for font in &fonts {
+        text.resolve_font(font);
     }
+    cx.background_spawn(async move {
+        for font in fonts {
+            text.prewarm_fonts(&[font]);
+        }
+    })
+    .detach();
 }
 
 pub fn drawn() -> FontdbResolver {

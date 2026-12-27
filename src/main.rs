@@ -173,9 +173,7 @@ fn main() {
         if let Err(error) = cx.text_system().add_fonts(fonts::all()) {
             eprintln!("Gemma could not load its fonts: {error}");
         }
-        let text = cx.text_system().clone();
-        cx.background_spawn(async move { fonts::warm(&text) })
-            .detach();
+        fonts::warm(cx);
         gpui_component::init(cx);
         Editor::bind_keys(cx);
         Editor::dress(cx);

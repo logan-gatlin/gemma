@@ -117,7 +117,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
   function fieldFor(name: string, { label, ...own }: Writing, dress: Dress = {}): Element {
     const spot = spotOf(name), { key, path, output, port, sort } = spot, last = path?.at(-1), said = label ?? (last === undefined ? currentCard().label(key, output) : /^\d+$/.test(last) ? "" : last[0].toUpperCase() + last.slice(1));
     return elastic(usual, (width, height, name, words) => (name === "none" && sort === "screen" && !output ? makings.words : makings[sort])(spot, name === "none" || label === undefined && name === "rail" && port && !path ? "" : said, width, height, own, { ...dress, ...given({ size: pixelsOf(words?.font_size), color: words?.color as string | undefined }) }), {
-      part: partOf(spot), label: label ?? (output && currentCard().outputs.length < 2 ? undefined : said), lines: true, least: leastPane * (sort === "vector" ? spot.kinds[0].length ?? 1 : 1),
+      part: partOf(spot), label: label ?? (output && currentCard().outputs.length < 2 ? undefined : said), lines: true, scales: output && sort === "screen", least: leastPane * (sort === "vector" ? spot.kinds[0].length ?? 1 : 1),
     });
   }
 
@@ -148,7 +148,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     p.show(value, 5, 5, width - 10, height - 10);
   });
   const screen = (value: unknown, { width, height }: Partial<Size> = {}) => {
-    const part = elastic(usual, (width, height = Math.round(0.58 * width)) => ({ width, height, root: glass(value, width, height) }));
+    const part = elastic(usual, (width, height = Math.round(0.58 * width)) => ({ width, height, root: glass(value, width, height) }), { scales: true });
     if (width !== undefined) part.width(width);
     return height === undefined ? part : part.height(height);
   };
@@ -159,7 +159,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       if (label) p.show(label, paneEdge, 0, from, height, { size: labelSize, align: "start", color: "quiet" });
       p.show(value, paneEdge + from, 0, width - 2 * paneEdge - from, height, { align: "end", size, ...look });
     }) };
-  }, { label });
+  }, { label, scales: !!screenOf(value) });
 
   function numberAt(name: string) {
     const spot = spotOf(name), kind = spot.kinds.find(({ type }) => type === "number"), { span: [low, high] = [kind?.min, kind?.max] } = kind ?? {}, value = isNumber(spot.value) ? spot.value : null;
@@ -174,8 +174,10 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     const place = numberAt(name), { low, high, value, rules, driven, pull, key } = place;
     return elastic(knobSize, (width, height = width) => {
       const side = Math.min(width, height), face: Element = driven ? dialFace(value, [low, high], side) : knobFace(value, [low, high], side).cursor("ns-resize");
-      return { width, height, root: pulled(face, pull(press("scrub", { binding: key, rules }))) };
-    }, { least: knobSize, part: partOf(place) });
+      const root = pulled(face, pull(press("scrub", { binding: key, rules })));
+      if (width === height) return { width, height, root };
+      return laid([lay(root.sizeFull(), (width - side) / 2, (height - side) / 2, side, side)], width, height);
+    }, { least: knobSize, scales: true, part: partOf(place) });
   };
   const knob = (name: string) => {
     const part = knobFor(name);
@@ -196,7 +198,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       const scale = Math.min(width / usual, (height ?? Infinity) / side), high = side * scale, left = (width - usual * scale) / 2;
       const [dial, bar] = colors.mixing(shade, part => !driven && press("action", { name: "$gemma.color", data: given({ binding: key, part, path: at || undefined, scale }) }), wired);
       return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
-    }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
+    }, { brings: broughtBy(spot), least: usual, scales: true, part: partOf(spot) });
   };
   const lineOf = (name: string) => fieldFor(name, {}).seat!;
   return { field, fieldFor, optionsOf, lineOf, onlyNamed, screen, readout, knob, knobFor, fader, wheel };

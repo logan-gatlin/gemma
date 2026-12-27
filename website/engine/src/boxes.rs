@@ -110,6 +110,15 @@ pub struct Style {
     border: [f32; 4],
 }
 
+impl Style {
+    pub(super) fn fixed(&self) -> bool {
+        let size = self.place.size;
+        [size.width, size.height]
+            .into_iter()
+            .all(|side| side.tag() == taffy::style::CompactLength::LENGTH_TAG)
+    }
+}
+
 fn number(told: &Value) -> Option<f32> {
     let text = told.as_str()?;
     let rem = text

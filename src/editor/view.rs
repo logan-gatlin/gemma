@@ -1253,7 +1253,7 @@ impl Render for Editor {
                 afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
             });
             if seen
-                && !requested.contains(&wire.to.node)
+                && (self.film.is_some() || !requested.contains(&wire.to.node))
                 && let Some(source) = source
                 && requested.insert(source.node.clone())
             {

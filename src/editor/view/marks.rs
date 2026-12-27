@@ -400,15 +400,17 @@ impl Cuts {
         (((place - self.phase()).round() + self.phase()) * step).exp2()
     }
 
-    fn fit(&self, shape: &Rc<Shape>, scale: f32, pixels: f32) -> bool {
+    fn fit(&self, shape: &Rc<Shape>, scale: f32, pixels: f32, fixed: bool) -> bool {
         let shown = self.shown.replace(true);
-        let fits = |made: &Made| made.pixels == pixels && made.fits.contains(&scale);
+        let fits = |made: &Made| {
+            made.pixels == pixels && (made.scale == scale || !fixed && made.fits.contains(&scale))
+        };
         let mut last = self.last.borrow_mut();
         if last.as_deref().is_some_and(fits) {
             return false;
         }
         let made = Made::find(shape, self.key, fits).unwrap_or_else(|| {
-            let (scale, part) = if shown {
+            let (scale, part) = if shown && !fixed {
                 (self.step(scale), 1.)
             } else {
                 (scale, self.phase() * 0.5 + 0.5)
@@ -530,7 +532,7 @@ impl Mark {
                 }
             }
             Stamp::Shape(shape, cuts) => {
-                cuts.fit(shape, pose.scale, pixels);
+                cuts.fit(shape, pose.scale, pixels, window.isolated());
                 if let Some(made) = &*cuts.last.borrow()
                     && let Some(cut) = &made.cut
                 {
@@ -727,7 +729,7 @@ impl Sheet {
         let pixels = window.scale_factor();
         for (path, [layer, mark]) in cutout.shapes.iter().enumerate() {
             if let Stamp::Shape(shape, cuts) = &self.layers[*layer].marks[*mark].stamp
-                && cuts.fit(shape, scale, pixels)
+                && cuts.fit(shape, scale, pixels, window.isolated())
                 && let Some(made) = &*cuts.last.borrow()
             {
                 let cut = made.cut.clone();
@@ -902,7 +904,7 @@ mod tests {
             let steps = (0..=40).chain((0..40).rev());
             let anew = steps.filter(|step| {
                 let scale = 2.3_f32.powf(*step as f32 / 40.);
-                let anew = cuts.fit(shape, scale, 1.);
+                let anew = cuts.fit(shape, scale, 1., false);
                 let made = cuts.last.borrow().as_ref().map(|made| made.scale);
                 assert!(made.is_some_and(|made| (0.75..=2.).contains(&(scale / made))));
                 anew
@@ -918,7 +920,7 @@ mod tests {
         let known = || MADE.with_borrow(|made| made.values().map(Vec::len).sum::<usize>());
         let cut = |shape: &Rc<Shape>, scale| {
             let cuts = Cuts::of(shape);
-            cuts.fit(shape, scale, 1.);
+            cuts.fit(shape, scale, 1., false);
             cuts
         };
         let first = cut(&bar(3.), 1.);
@@ -929,7 +931,7 @@ mod tests {
         assert_eq!(known(), 3);
         drop((first, third));
         assert_eq!(known(), 2);
-        assert!(second.fit(&bar(3.), 4., 1.));
+        assert!(second.fit(&bar(3.), 4., 1., false));
         assert_eq!(known(), 1);
         drop((second, fourth));
         assert_eq!(known(), 0);

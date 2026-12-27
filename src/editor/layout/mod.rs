@@ -85,7 +85,7 @@ const MAX_TITLE: f32 = 318.;
 
 pub(super) fn piece(surface: &Surface, own: Option<gpui::Size<Pixels>>) -> Option<Bounds<Pixels>> {
     let extent = if surface.width <= 0. {
-        own?.map(|side| side * 1.02 + px(1.))
+        own?
     } else {
         size(px(surface.width), px(surface.height))
     };
@@ -198,7 +198,7 @@ mod tests {
         let clip = json!({"overflow":{"x":"Hidden","y":"Hidden"}});
         let shown: Card = serde_json::from_value(json!({"root":{"children":[
             {"style":clip,"children":[{"style":clip,"children":[{"part":"a"}]}]},
-            {"part":"b"}
+            {"part":"b","style":{"size":{"width":"100px","height":"60px"}}}
         ]}}))
         .unwrap();
         let spec = gemma::Interface::default();

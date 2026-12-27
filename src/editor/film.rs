@@ -151,6 +151,7 @@ impl Editor {
                     let film = self.film.as_mut().unwrap();
                     film.frame += 1;
                     film.phase = Phase::Exposing(problems, crop);
+                    window.isolate_frame();
                     look();
                 }
                 cx.notify();
@@ -242,11 +243,9 @@ impl Editor {
         let Some(film) = &self.film else {
             return editor.into_any_element();
         };
-        let drawn = match film.phase {
-            Phase::Loading | Phase::Settling => None,
-            Phase::Exposing(_, crop) => Some(crop),
+        let Phase::Exposing(_, Bounds { origin, size }) = film.phase else {
+            return self.pulse().into_any_element();
         };
-        let Bounds { origin, size } = drawn.unwrap_or_default();
         let marks = film.mark().enumerate().map(|(i, lit)| {
             let color = rgb(if lit { 0xffffff } else { 0 });
             div()

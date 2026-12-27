@@ -74,7 +74,7 @@ function pieces({ root, face }: Whole, layers: readonly Layers[] = []) {
       child = { style: { overflow, corner_radii: rounding(radius) }, children: [placed(child, bounds, x, y)] };
       bounds = [x, y, w, h];
     }
-    if (rounds.length && bounds.every((side, i) => side === visible[i])) return child;
+    if (bounds.every((side, i) => side === visible[i])) return child;
     return { style: { overflow }, children: [placed(child, bounds, visible[0], visible[1])] };
   }
   boxes.forEach((box, i) => {
@@ -96,9 +96,9 @@ function pieces({ root, face }: Whole, layers: readonly Layers[] = []) {
   function piece(key: string, room: number) {
     const data = found.get(key), seat = data && seats.get(data);
     if (!data) return;
-    if (seat) return { surface: surface(seat.make(seat.least === seat.width ? seat.width : room, seat.height, "none"), "~" + key), least: seat.least };
+    if (seat && !seat.scales) return { surface: surface(seat.make(room, seat.height, "none"), "~" + key), least: seat.least };
     const { margin, inset, align_self, position, size, flex_grow, flex_shrink, flex_basis, ...style } = data.style ?? {}, own = unplugged(data), [width, height] = ["width", "height"].map(side => pixelsOf((size as Style | undefined)?.[side]));
-    return { surface: { ...width && height && { width, height }, root: { ...own, style: { ...style, position: "Relative", size: { width: "100%", height: "100%" } } } }, least: width ?? 0 };
+    return { surface: { ...width && height && { width, height }, root: { ...own, style: { ...style, position: "Relative", size: { width: "100%", height: "100%" } } } }, least: seat?.least ?? width ?? 0 };
   }
   const line = (key: string) => {
     const own = found.get(key), seat = own && seats.get(own);

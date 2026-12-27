@@ -1241,7 +1241,7 @@ impl Editor {
             || controls.learning.as_ref().is_some_and(held)
     }
 
-    pub(super) fn pulse(&self) -> impl IntoElement + use<> {
+    pub(in crate::editor) fn pulse(&self) -> impl IntoElement + use<> {
         self.canvas.pulse.clone()
     }
 }
