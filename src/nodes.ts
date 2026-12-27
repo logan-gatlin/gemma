@@ -1,7 +1,7 @@
 import { fileFilters, light, plural } from "../libraries/core/internal.ts";
 import type { Kind, Mesh, Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Drawing } from "../libraries/graphics/drawing.ts";
-import type { Options } from "./simulation.ts";
+import type { Options, Progress } from "./simulation.ts";
 import type { Canvas, Config, Doer, Draft, Entry, Fail, Given, Kinds, Mode, Order, Outside, Pixels, Plan, RanAt, Results, Sample, Samples, Seen, Shared, Sight, Simulation, Source, State, Step, Wants } from "./types.ts";
 
 interface Module { readonly default: Parameters<Kinds["register"]>[1] }
@@ -193,16 +193,16 @@ export default (given: Given) => {
       warned.push([maker, message]);
       return true;
     },
-    begin(clock, ...seen) {
+    begin(clock, scope, ...seen) {
       watch.moment = clock;
       if (graph.compiled) savers.frame(clock.ms, mute);
       if (mode !== "live") addresses.refresh();
-      else if (seen.length) wake(addresses.turn(clock.tick), ...seen);
+      else if (scope === undefined && seen.length) wake(addresses.turn(clock.tick), ...seen);
     },
   });
   function tidy(sim: Pick<Simulation, "plan">, state: State, waits = false) {
-    const sims = [{ plan: sim.plan, state }, ...[graph.live, graph.compiled, pending?.draft].filter(sim => !!sim)];
-    pictures.tidy(sims, [...grabbedStarts(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds(), ...radio.holds(), ...poses.values().map(({ handle }) => handle)], waits);
+    const sims = [{ plan: sim.plan, state }, ...groups.drafts(), ...[graph.live, graph.compiled, pending?.draft].filter(sim => !!sim)];
+    pictures.tidy(sims, [...grabbedStarts(), ...groups.held(), ...exposed.values().flatMap(ports => ports.values()), ...savers.holds(), ...radio.holds(), ...poses.values().map(({ handle }) => handle)], waits);
     pictures.share(() => sims.flatMap(({ plan, state: { samples } }) => plan.values().filter(({ media }) => media.stores)
       .map(({ id, spread }) => [id, items.memoryOf(samples.get(id)?.previous?.state ?? null, spread.length)] as const).toArray()));
   }
@@ -402,7 +402,11 @@ export default (given: Given) => {
   }
 
   function sounds({ state: { clock, samples }, speakers }: Pick<Simulation, "state" | "speakers">) {
-    const beat = sound.collect(clock.tick, clocks.position(clock), speakers.flatMap(({ id }) => samples.get(id)?.played ?? []));
+    const beat = sound.collect(clock.tick, clocks.position(clock), speakers.flatMap(({ id }) => samples.get(id)?.played ?? []), id => {
+      if (graph.compiled) return clock.tick;
+      const step = graph.live.plan.get(id);
+      return step && groups.clock(step.entry.owner).tick;
+    });
     return beat ? [beat] : [];
   }
 
@@ -433,7 +437,7 @@ export default (given: Given) => {
   function changedByHand(before: Plan | undefined, plan: Plan, entries: readonly Entry[]) {
     if (!before) presses.length = 0;
     else {
-      const gone = (id: string) => !plan.has(id) || before.get(id)?.def.request !== plan.get(id)?.def.request;
+      const gone = (id: string) => !plan.has(id) || before.get(id)?.entry.owner !== plan.get(id)?.entry.owner || before.get(id)?.def.request !== plan.get(id)?.def.request;
       for (let i = presses.length - 1; i >= 0; i--) {
         const press = presses[i];
         for (const id of press.changes.keys()) if (gone(id)) press.changes.delete(id);
@@ -447,14 +451,14 @@ export default (given: Given) => {
         const keys = Object.keys(next.values).filter(key => (id === action || typeof next.values[key] === "boolean") && !sameValue(next.values[key], was.values[key]));
         if (keys.length) changes.set(id, { before: Object.fromEntries(keys.map(key => [key, was.values[key]])), step: next });
       }
-      if (changes.size) presses.push({ changes, hand: !!action || !!pending });
+      if (changes.size) presses.push({ changes, hand: !!action || waiting() });
     }
     action = undefined;
   }
 
   function admit(press: Press, { plan }: Simulation) {
     const admitted: Plan = new Map();
-    for (const [id, { step }] of press.changes) admitted.set(id, step);
+    for (const [id, { step }] of press.changes) if (plan.has(id)) admitted.set(id, step);
     const earlier = new Map<string, Record<string, unknown>>();
     for (const press of presses) for (const [id, { before }] of press.changes) {
       if (admitted.has(id)) continue;
@@ -469,20 +473,62 @@ export default (given: Given) => {
     return admitted;
   }
 
-  let owed = 0;
-  function* advance(time: number | null, options: Options) {
-    const news = film.news().union(eyes.news(addresses.changed)).union(savers.news()).union(addresses.news());
-    if (news.size) revive(news);
-    const tick = graph.live.target(time, options.mode) > graph.live.state.clock.tick;
-    const press = tick ? presses.shift() : undefined, live = graph.live;
-    pressed = press?.again;
+  function takePress(plan: Plan) {
+    for (const [i, press] of presses.entries()) {
+      const changes = new Map([...press.changes].filter(([id]) => plan.has(id)));
+      const again = press.again && plan.has(press.again) ? press.again : undefined;
+      if (!changes.size && !again) continue;
+      for (const id of changes.keys()) press.changes.delete(id);
+      if (again) press.again = undefined;
+      if (!press.changes.size && !press.again) presses.splice(i, 1);
+      return { changes, again };
+    }
+  }
+
+  function start(live: Simulation, time: number | null, options: Options) {
+    const tick = live.target(time, options.mode) > live.state.clock.tick;
+    const press = tick ? takePress(live.plan) : undefined, requested = press?.again;
     if (press) {
       const admitted = admit(press, live);
-      if (pressed) admitted.set(pressed, admitted.get(pressed) ?? live.plan.get(pressed)!);
+      if (requested) admitted.set(requested, admitted.get(requested) ?? live.plan.get(requested)!);
       options = { ...options, admitted, limit: 1 };
     }
-    const batch = yield* live.advance(time, options), { state, progress } = batch;
-    if (pressed && state.retry?.has(pressed) && graph.live.plan.has(pressed)) again(pressed, true);
+    function done() {
+      if (requested && live.state.retry?.has(requested) && graph.live.plan.has(requested)) again(requested, true);
+      if (options.admitted) {
+        const restored = [...options.admitted].filter(([id, step]) => step !== live.plan.get(id));
+        if (restored.length) revive(restored.map(([id]) => id));
+      }
+    }
+    return { work: live.advance(time, options), done, again: requested };
+  }
+
+  const groups = make.groups({
+    Simulation, clocks, watch, sameValue, live: () => graph.live, radio: () => radio, start,
+    pressing(id) { pressed = id; }, waiting: id => background.running(id),
+  });
+  const waiting = () => !!pending || groups.pending();
+
+  function pollNews() {
+    const news = film.news().union(eyes.news(addresses.changed)).union(savers.news()).union(addresses.news());
+    if (news.size) revive(news);
+  }
+
+  function* advance(time: number | null, options: Options) {
+    pollNews();
+    const live = graph.live;
+    if (time === null && options.mode === "exact" && groups.enabled()) {
+      wake(addresses.turn(live.state.clock.tick + 1), live.state.samples);
+      let progress = groups.play(null, options, false);
+      while (groups.pending()) {
+        yield groups.drafts().find(draft => draft.state.held);
+        progress = groups.play(null, options, true);
+      }
+      return flush(progress, graph.live.steps);
+    }
+    const job = start(live, time, options);
+    pressed = job.again;
+    const batch = yield* job.work, { state, progress } = batch;
     pressed = undefined;
     live.state = state;
     if (live !== graph.live) {
@@ -490,13 +536,13 @@ export default (given: Given) => {
       progress.io_changed = true;
       progress.look = 0;
     }
-    if (options.admitted) {
-      const restored = [...options.admitted].filter(([id, step]) => step !== live.plan.get(id));
-      if (restored.length) {
-        revive(restored.map(([id]) => id));
-        progress.look = 0;
-      }
-    }
+    job.done();
+    return flush(progress, batch.steps);
+  }
+
+  let owed = 0;
+  function flush(progress: Progress, steps: readonly Step[]) {
+    if (graph.live.state.edited) progress.look = 0;
     for (const reels of [film, eyes, sound]) reels.flush(ranAt(graph.live));
     addresses.flush(ranAt(graph.live));
     const look = addresses.poll(), opening = sound.opening() + film.waiting() + addresses.busy() + (graph.live.began === undefined ? savers.busy() : 0);
@@ -510,7 +556,7 @@ export default (given: Given) => {
     if (look !== undefined) progress.look = Math.max(0, Math.min(progress.look ?? Infinity, look / 1000));
     if (presses.length || addresses.stirs()) progress.next ??= clocks.position(graph.live.state.clock, 1);
     const before = owed;
-    owed = graph.live.owes(batch.steps);
+    owed = graph.live.owes(steps);
     if (owed) progress.look = 0.016;
     if (owed < before) progress.io_changed = true;
     if (sound.follows()) progress.look = Math.min(progress.look ?? 1, 1);
@@ -576,6 +622,21 @@ export default (given: Given) => {
       return orLate(pending.poll);
     }
     const { mode = "live", hold } = options, order = mode === "live" ? hold ? "calm" : "tick" : hold ? "held" : "still";
+    if (mode === "live" && (groups.enabled() && options.mode || groups.pending())) {
+      return orLate(() => inMode("live", () => patiently(() => {
+        exposed.clear();
+        addresses.poll();
+        pollNews();
+        const { clock } = graph.live.state;
+        const at = time ?? clocks.position(clock);
+        if (clock.tick < 0 || at > clocks.position(clock)) wake(addresses.turn(clock.tick + 1), graph.live.state.samples);
+        const progress = groups.play(at, { ...options, mode: "live", limit: 1 }, options.mode !== "live");
+        const live = graph.live;
+        progress.io_changed ||= background.reported();
+        const beats = progress.steps ? sounds(live) : [];
+        return JSON.stringify({ ...flush(progress, live.steps), pending: groups.pending(), separate: true, beats, ...about() });
+      }, order)));
+    }
     const work = ticks(time, options, slice), active: Pending = { poll };
     function poll(): string {
       if (pending) learned = true;
@@ -602,6 +663,11 @@ export default (given: Given) => {
     exposed.clear();
     const end = clocks.wall() + slice, beats = [], exact = options.mode === "exact";
     let steps = 0, io_changed = false;
+    while (groups.pending()) {
+      const progress = inMode("live", () => groups.play(clocks.position(graph.live.state.clock), { mode: "live", limit: 1 }, true));
+      if (progress.steps) beats.push(...sounds(graph.live));
+      if (groups.pending()) yield;
+    }
     while (exact && addresses.pending()) yield;
     for (;;) {
       const progress = yield* advance(time, steps && !slice && options.limit ? { ...options, limit: options.limit - steps } : options);
@@ -618,9 +684,12 @@ export default (given: Given) => {
   }
 
   function wake(ids: Iterable<string>, ...seen: readonly (Samples | undefined)[]) {
-    for (const id of ids) for (const samples of seen) {
-      const sample = samples?.get(id);
-      if (sample) samples?.set(id, { ...sample, raw: undefined, timed: 1 });
+    for (const id of ids) {
+      groups.wake(id);
+      for (const samples of seen) {
+        const sample = samples?.get(id);
+        if (sample) samples?.set(id, { ...sample, raw: undefined, timed: 1 });
+      }
     }
   }
 
@@ -689,14 +758,16 @@ export default (given: Given) => {
 
   function* refresh(requested: readonly string[], time: number | null) {
     const visible = new Set(requested), needed = [...requested, ...pages.ids()];
-    const ready = pending || presses.length && time !== null && graph.live.target(time) === graph.live.state.clock.tick ? undefined : yield* graph.live.advance(time, { requested: needed });
+    const { live } = graph;
+    const showing = groups.enabled() && live.state.clock.tick >= 0 && !live.state.edited;
+    const ready = waiting() || showing || presses.length && time !== null && live.target(time) === live.state.clock.tick ? undefined : yield* live.advance(time, { requested: needed });
     const { state, progress } = ready ?? { state: graph.live.state, progress: { next: null } };
     const steps = graph.live.demand(needed);
     const samples = state.observed ?? state.samples;
     const errors = Object.create(null), updates = Object.create(null), next = new Map();
     for (const { id } of steps) {
       const sample = samples.get(id);
-      if (!sample && !pending && !state.retry?.has(id)) continue;
+      if (!sample && !waiting() && !state.retry?.has(id)) continue;
       const error = sample?.error ?? faultOf(id);
       if (error) errors[id] = error;
       const value = expose(id, sample?.value ?? emptyOutputs(stepOf(id).outputs));
@@ -712,7 +783,7 @@ export default (given: Given) => {
     return response;
   }
 
-  const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation });
+  const cards = make.cards({ ...shared, ...values, ...kinds, ...media, ...steps, background, seen, tidy, faultOf, works, Simulation, groups });
   const { grabbedStarts, letGo, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, paintSnapshot, describe } = cards;
 
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
@@ -828,9 +899,13 @@ export default (given: Given) => {
           published.clear();
         }
         forgetRows(next.plan);
-        for (const { id, def } of graph.live.plan.values()) if (next.plan.get(id)?.def.request !== def.request) addresses.leave(id);
+        for (const { id, def, entry } of graph.live.plan.values()) {
+          const current = next.plan.get(id);
+          if (current?.def.request !== def.request || current.entry.owner !== entry.owner) addresses.leave(id);
+        }
         changedByHand(prior?.plan, next.plan, config);
         graph.live = next;
+        groups.install(!prior);
         background.sync(graph.live.plan);
         return;
       }
@@ -857,6 +932,7 @@ export default (given: Given) => {
           step.timeout = step.displayTimeout = step.past = undefined;
         }
         graph.live = new Simulation(graph.live.plan, graph.live.hz);
+        groups.install(true);
         background.sync();
         sound.reset();
         film.reset();

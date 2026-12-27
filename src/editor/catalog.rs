@@ -219,14 +219,9 @@ impl NodeKind {
             Ok(staged) => return Ok(staged),
             Err(trace) => trace,
         };
-        let inert = live
-            .recover_ports()
-            .ok()
-            .map(|spec| {
-                let none = std::collections::BTreeSet::new();
-                Self::inert(None, &spec.config, &spec.inputs, &none, &spec.outputs)
-            })
-            .unwrap_or_else(|| "export default {}".into());
+        let ports = live.recover_ports().unwrap_or_default();
+        let name = serde_json::json!(live.name(stem).unwrap_or_else(|| split(stem).1));
+        let inert = format!("export default {{ ...{ports}, name: {name}, display: () => [] }}");
         let key = format!("#placeholder#{stem}");
         live.register_at(&key, &inert, None)
             .map_err(Self::diagnostic)?;
@@ -247,7 +242,7 @@ impl NodeKind {
     }
 
     fn inert(
-        name: Option<&str>,
+        name: &str,
         config: &gemma::Config,
         inputs: &gemma::Ports,
         groups: &std::collections::BTreeSet<&str>,
@@ -255,8 +250,8 @@ impl NodeKind {
     ) -> String {
         use gemma::Shape;
         use serde_json::{Map, json};
-        let free = |shape: &Shape| Shape::Optional {
-            optional: shape.clone().into(),
+        let free = Shape::Optional {
+            optional: Shape::Any.into(),
         };
         let single = |key: &str| {
             let group = key.trim_end_matches(|c: char| c.is_ascii_digit());
@@ -271,21 +266,22 @@ impl NodeKind {
             .iter()
             .filter(|(key, _)| single(key))
             .map(|(key, shape)| {
-                let port = config.get(key).map(|value| match value.is_null() {
-                    true => json!(free(shape)),
-                    false => json!({"input": shape, "value": value}),
-                });
-                (key.clone(), port.unwrap_or_else(|| json!(shape)))
+                let port = if config.contains_key(key) {
+                    &free
+                } else {
+                    shape
+                };
+                (key.clone(), json!(port))
             })
             .collect();
-        let row = json!({"input": free(&Shape::Any), "value": 0});
+        let row = json!({"input": free, "value": 0});
         let rows: String = groups
             .iter()
             .map(|group| format!(", {}: () => ({row})", json!(group)))
             .collect();
         format!(
-            "export default {{ {}settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
-            name.map_or_else(String::new, |name| format!("name: {}, ", json!(name))),
+            "export default {{ name: {}, settings: {}, inputs: {{ ...{}{rows} }}, outputs: {}, display: () => [] }}",
+            json!(name),
             json!(settings),
             json!(ports),
             json!(outputs),
@@ -440,7 +436,10 @@ impl Catalog {
             let existing = self.entries.iter().find(|(_, entry)| entry.stem == *stem);
             if let Some((key, entry)) = existing
                 && (doc.live.metadata(key).is_some()
-                    || !entry.rejected.as_ref().is_some_and(|r| r.placeholder))
+                    || !entry.rejected.as_ref().is_some_and(|r| r.placeholder)
+                    || !entry.interface.inputs.is_empty()
+                    || !entry.interface.outputs.is_empty()
+                    || !entry.interface.config.is_empty())
             {
                 continue;
             }
@@ -481,7 +480,7 @@ impl Catalog {
             };
             let name = original.as_ref().map(|entry| entry.metadata.name.clone());
             let name = name.unwrap_or_else(|| format!("Missing · {stem}"));
-            let source = NodeKind::inert(Some(&name), &config, &inputs, &groups, &outputs);
+            let source = NodeKind::inert(&name, &config, &inputs, &groups, &outputs);
             doc.live
                 .register_at(&key, &source, None)
                 .map_err(NodeKind::diagnostic)?;
@@ -1208,7 +1207,30 @@ mod tests {
         files
             .nodes
             .insert("repeat".into(), "export default {".into());
-        let (doc, catalog) = with_starter(files);
+        files.nodes.insert(
+            "broken".into(),
+            r#"export default {
+                name: "Bad display",
+                inputs: { file: input(address(".txt"), "") },
+                outputs: { places: array(transform(3)) },
+                display() { missing(); }
+            }"#
+            .into(),
+        );
+        let (mut doc, mut catalog) = Catalog::open(files).unwrap();
+        let mut scene = crate::editor::workspace::Workspace::bare();
+        scene.graph.nodes.push(gemma::Node::new("a", "broken"));
+        scene.apply(&mut doc, &mut catalog).unwrap();
+        let broken = &catalog.entries["broken"];
+        let trace = &broken.rejected.as_ref().unwrap().trace;
+        assert!(
+            trace.contains("missing") && trace.contains("at display"),
+            "{trace}"
+        );
+        assert_eq!(broken.metadata.name, "Bad display");
+        let ports = &doc.live.interfaces()["a"];
+        assert_eq!(ports.inputs["file"], gemma::Shape::Address);
+        assert!(ports.outputs.contains_key("places"));
         assert!(catalog.entries["repeat"].rejected.is_some());
         assert!(catalog.entries["color"].rejected.is_none());
         assert_eq!(doc.graph.connections.len(), 2);

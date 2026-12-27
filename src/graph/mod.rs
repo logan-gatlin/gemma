@@ -177,6 +177,8 @@ pub enum GraphError {
 #[derive(Clone)]
 pub(crate) struct Step<'a> {
     pub node: &'a Node,
+    pub owner: String,
+    pub via: BTreeMap<String, Vec<(String, bool)>>,
     pub sources: BTreeMap<String, Endpoint>,
     pub broadcast: Option<Endpoint>,
     pub late: BTreeSet<String>,
@@ -204,6 +206,8 @@ impl<'a> Step<'a> {
     pub fn new(node: &'a Node) -> Self {
         Self {
             node,
+            owner: String::new(),
+            via: BTreeMap::new(),
             sources: BTreeMap::new(),
             broadcast: None,
             late: BTreeSet::new(),
@@ -324,6 +328,22 @@ impl Graph {
             return Err(GraphError::SimulationRate(self.ticks));
         }
         let routes = self.routes()?;
+        let marked: BTreeSet<_> = self
+            .groups
+            .iter()
+            .filter(|group| group.independent)
+            .map(|group| group.id.as_str())
+            .collect();
+        let owner = |id: &str| {
+            let mut home = routes.home(id);
+            while let Some(parent) = home {
+                if marked.contains(parent) {
+                    return parent.to_owned();
+                }
+                home = routes.home(parent);
+            }
+            String::new()
+        };
         let mut index = BTreeMap::new();
         let mut steps = Vec::with_capacity(self.nodes.len());
         for (i, node) in self.nodes.iter().enumerate() {
@@ -334,6 +354,7 @@ impl Graph {
                 .and_then(|name| self.feed(&name))
                 .and_then(|source| routes.source(source))
                 .cloned();
+            step.owner = owner(&node.id);
             steps.push(step);
         }
         let cables = self.connections.iter().map(|wire| (&wire.from, &wire.to));
@@ -354,6 +375,12 @@ impl Graph {
             match routes.source(from) {
                 Some(source) => {
                     target.sources.insert(to.port.clone(), source.clone());
+                    if !marked.is_empty() {
+                        let via = routes.way(from, to, &owner);
+                        if !via.is_empty() {
+                            target.via.insert(to.port.clone(), via);
+                        }
+                    }
                     if late {
                         target.late.insert(to.port.clone());
                     }

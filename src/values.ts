@@ -43,7 +43,13 @@ export default (api: Shared) => {
   function plain(value: unknown, path: string): asserts value is Record<string, unknown> {
     const prototype = value !== null && typeof value === "object" ? Object.getPrototypeOf(value) : undefined;
     if (prototype !== Object.prototype && prototype !== null) {
-      if (path === "answer" && value instanceof Promise) fail(path, "expected a plain object, not a promise. Write async in front of execute");
+      if (path === "answer") {
+        if (value instanceof Promise) {
+          value.catch(() => {});
+          throw new Retold("execute gave back a promise. Write async in front of it.");
+        }
+        if (Object.prototype.toString.call(value) === "[object Generator]") throw new Retold("execute gave back a generator. Write async in front of it.");
+      }
       fail(path, "expected a plain object" + (value === undefined ? ". Did you forget to return it?" : ""));
     }
   }

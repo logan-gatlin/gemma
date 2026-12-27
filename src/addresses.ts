@@ -773,7 +773,8 @@ export default (api: Surroundings) => {
       }
       return true;
     }
-    if (!attempt()) later.push(attempt);
+    const visit = () => radio.within(run?.draft.scope, attempt);
+    if (!visit()) later.push(visit);
   }
 
   function flush(ranAt: RanAt) {

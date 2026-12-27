@@ -1043,6 +1043,7 @@ mod tests {
             }
         };
         let group = |id: &str, members: &[&str]| NodeGroup {
+            independent: false,
             id: id.into(),
             name: id.into(),
             members: members.iter().map(ToString::to_string).collect(),

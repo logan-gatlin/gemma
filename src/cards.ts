@@ -3,7 +3,7 @@ import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/cor
 import type { Background, Body, Built, Clock, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
-  readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
+  readonly groups: ReturnType<typeof import("./groups.ts").default>; readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
   tidy(sim: Simulation, state: State): void; faultOf(id: string): string | null | undefined; works(step: Step | undefined, sample: Seen | undefined): boolean;
 }
 interface Shipped { readonly text?: string; readonly build?: (current: () => object) => Toolkit }
@@ -27,7 +27,7 @@ interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [
 interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<unknown> }
 interface Painting {
   readonly first: number;
-  readonly fresh?: boolean; readonly whole?: boolean; readonly clock: Clock; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
+  readonly fresh?: boolean; readonly whole?: boolean; readonly clock: Clock & { readonly groups?: Table<Clock> }; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
   readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, memory: Results | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
   readonly motion?: boolean; readonly windows?: Windows; readonly held: readonly string[]; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>; readonly ahead?: Ahead;
 }
@@ -201,7 +201,7 @@ export default (api: Surroundings) => {
   const SHARE = 1 / 8, PAUSE = 500;
 
   function lookAt(step: Step, root: Seen, { raw, inputs = {}, value, item = [] }: Seen, memory: Results, name: string, { wait, count }: { readonly wait?: boolean; readonly count: number }) {
-    const { id, settings, runner, spread, media: { looks } } = step, old = looks?.[name], basis = [settings, inputs, value, memory], moment = graph.live.state.clock;
+    const { id, settings, runner, spread, media: { looks } } = step, old = looks?.[name], basis = [settings, inputs, value, memory], moment = api.groups.clock(step.entry.owner);
     if (old && !old.late && sameValue(old.basis, basis) && (old.moment === undefined || old.moment === moment.tick)) return;
     const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], settings) ? count / SHARE : 1) : 0;
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
@@ -345,7 +345,7 @@ export default (api: Surroundings) => {
       const inputs = sample?.inputs, value = sample?.value ?? null;
       const { item, all, busy = works(step, sample) } = sample ?? {};
       const views = pictures.shownIn(id), memory = heldBy(step, sample, wants), looks = looksOf(step, sample);
-      if (step) offered.set(ticket, { step, sample, clock: state.clock, memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
+      if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
       ticket++;
       const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
       late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background;
@@ -417,7 +417,7 @@ export default (api: Surroundings) => {
       "[" + JSON.stringify(id) + "," + row.text + "," + JSON.stringify(row.media) + "," + row.plain + "]").join() + "]," +
       JSON.stringify({
         media: contents, blocks: counts,
-        clock: state.clock, errors,
+        clock: { ...state.clock, groups: api.groups.moments() }, errors,
         sample: inspect ? carried(inspect, samples) : undefined,
         flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
@@ -523,7 +523,7 @@ export default (api: Surroundings) => {
     if (!screen || !face || face.step.id !== step.id) return;
     const { clock, sample } = face, again = key <= (pressed.get(step.id) ?? 0);
     const basis: Step = { ...(again ? step : face.step), layout: undefined, clockTick: undefined };
-    const { state } = graph.live, current = again && state.clock.tick === clock.tick ? seen(step, (state.observed ?? state.samples).get(step.id), everything) : undefined;
+    const { state } = graph.live, current = again && api.groups.clock(step.entry.owner).tick === clock.tick ? seen(step, (state.observed ?? state.samples).get(step.id), everything) : undefined;
     const cache = sample && {
       ...sample, memory: current ? memoryOf(step, current) : face.memory,
       inputs: again ? localValues(sample.inputs ?? {}, step.locals, step.wired) : sample.inputs,
@@ -578,9 +578,9 @@ export default (api: Surroundings) => {
   const AGAIN = "$gemma.again", EDIT = "$gemma.edit", built = (name: string) => Object.hasOwn(toolkit.settingActions, name) && toolkit.settingActions[name];
 
   function uiAction(step: Step, name: string, values: Hand | null, screen: Screen | null) {
-    const { samples, observed = samples, clock } = graph.live.state;
+    const { samples, observed = samples } = graph.live.state;
     const updates = name.startsWith("$gemma.hand ") ? handed(step, name, values ?? {}, screen)
-      : act(step, name, values, clock, () => seen(step, observed.get(step.id) ?? graph.live.glance(step.id)));
+      : act(step, name, values, api.groups.clock(step.entry.owner), () => seen(step, observed.get(step.id) ?? graph.live.glance(step.id)));
     if (Object.keys(updates).length) pressed.set(step.id, latest);
     return updates;
   }
@@ -782,7 +782,8 @@ export default (api: Surroundings) => {
       for (const number of shown.media.keys()) if (!used.has(number)) shown.media.delete(number);
       for (const [key, [numbers]] of shown.lists) if (!numbers.every(number => used.has(number))) shown.lists.delete(key);
     }
-    const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, clock)), clock);
+    const moment = (id: string) => clock.groups?.[graph.live.plan.get(id)?.entry.owner ?? ""] ?? clock;
+    const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, moment(visible[0]))), moment(visible[0]));
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, waits = false;
@@ -807,7 +808,7 @@ export default (api: Surroundings) => {
       pictures.asked.clear();
       unmet.clear();
       if (!old && step.layout?.hands.size) step.layout = undefined;
-      const display = describe(step, cache, clock, frame, windows, pulled, opened, asked, tickets.get(id)), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
+      const display = describe(step, cache, moment(id), frame, windows, pulled, opened, asked, tickets.get(id)), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
@@ -1071,7 +1072,7 @@ export default (api: Surroundings) => {
           if ("input" in location) anchor("input", location.input as string);
           if ("output" in location) anchor("output", location.output as string);
           if ("at" in location && !(location.at !== undefined && location.at >= 0 && location.at <= 1))
-            fail("ports", "expected a position from 0 to 1");
+            fail("ports." + (location.input ?? location.output), "expected a position from 0 to 1");
         }
         function place(slot: Slot, ends: Ends) {
           if (slot.element) (slot.element.anchors ??= []).push(ends);

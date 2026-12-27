@@ -204,9 +204,9 @@ export default (api: Surroundings) => {
     if (!thread.suspended && !resident) thread.timer = setTimeout(() => thread.known || close(thread), IDLE);
   }
 
-  function threadFor(step: Doer) {
+  function threadFor({ step, draft }: Errand) {
     const thread = threads.get(step.id);
-    if (thread?.run || !thread?.suspended && threads.values().filter(({ id, run, suspended }) => run && !suspended && !run.closing && !addresses.waits(id)).toArray().length >= THREADS) return;
+    if (thread?.run || !thread?.suspended && threads.values().filter(({ id, run, suspended }) => run && run.draft.scope === draft.scope && !suspended && !run.closing && !addresses.waits(id)).toArray().length >= THREADS) return;
     if (thread?.request === step.def.request) return thread;
     if (thread) {
       finish(thread, true);
@@ -217,7 +217,7 @@ export default (api: Surroundings) => {
 
   function post(thread: Thread, run: Errand) {
     const { step, clock, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.stampsOf(step.id) } satisfies Task);
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.radio.within(run.draft.scope, () => addresses.stampsOf(step.id)) } satisfies Task);
     clearTimeout(thread.timer);
     thread.run = run;
     if (run.draft.plan) run.document = api.plan();
@@ -226,14 +226,14 @@ export default (api: Surroundings) => {
   }
 
   function ordered(run: Errand) {
-    return jobs.values().find(other => !other.reply && !other.cancelled) !== run;
+    return jobs.values().find(other => other.draft.scope === run.draft.scope && !other.reply && !other.cancelled) !== run;
   }
 
   function pump() {
     for (const run of jobs.values()) {
       if (run.cancelled || run.reply) continue;
       if (!run.thread) {
-        const thread = threadFor(run.step);
+        const thread = threadFor(run);
         if (!thread) continue;
         post(thread, run);
       }
@@ -244,7 +244,7 @@ export default (api: Surroundings) => {
   function conclude(run: Errand | undefined, reply: Reply) {
     if (run) run.reply = reply;
     pump();
-    if (run?.draft.plan && !jobs.values().some(job => !job.reply)) watch.ready?.();
+    if (run?.draft.plan && !jobs.values().some(job => job.draft.scope === run.draft.scope && !job.reply)) watch.ready?.();
   }
 
   function cancel(run: Errand<Doer>) {
@@ -332,14 +332,14 @@ export default (api: Surroundings) => {
   function sync(plan?: Plan, stop = true) {
     for (const run of jobs.values()) {
       const step = plan?.get(run.step.id);
-      if (!step || step.def.request !== run.step.def.request || !sameValue(step.outputs, run.step.outputs)) {
+      if (!step || step.entry.owner !== run.step.entry?.owner || step.def.request !== run.step.def.request || !sameValue(step.outputs, run.step.outputs)) {
         if (!run.cancelled) cancel(run);
         jobs.delete(run.step.id);
       } else check(run);
     }
     for (const thread of threads.values()) if (!thread.run) {
       const step = plan?.get(thread.id), run = thread.suspended;
-      if (step?.def.request !== thread.request || run && !sameValue(step.outputs, run.step.outputs)) finish(thread, stop);
+      if (step?.def.request !== thread.request || run && (step.entry.owner !== run.step.entry?.owner || !sameValue(step.outputs, run.step.outputs))) finish(thread, stop);
       else if (run) check(run);
     }
     pump();
@@ -356,9 +356,10 @@ export default (api: Surroundings) => {
     }
   }
 
-  function running() {
-    for (const [id, run] of jobs) if (!run.cancelled && !run.reply && run.item?.read && addresses.moved(id, run.seen, run.item.files, run.item)) invalidate(run);
-    return !!closing.size || jobs.values().some(run => !run.reply && (!run.cancelled || run.thread?.run === run));
+  function running(scope?: string) {
+    for (const [id, run] of jobs) if (!run.cancelled && !run.reply && run.item?.read && addresses.radio.within(run.draft.scope, () => addresses.moved(id, run.seen, run.item?.files, run.item))) invalidate(run);
+    const here = (run?: Errand) => scope === undefined || run?.draft.scope === scope;
+    return closing.values().some(thread => scope === undefined || api.plan().get(thread.id)?.entry.owner === scope) || jobs.values().some(run => here(run) && !run.reply && (!run.cancelled || run.thread?.run === run));
   }
 
   function wait(step: Doer, inputs: Results | null, clock: Clock, draft: Draft, previous?: Memory | null) {

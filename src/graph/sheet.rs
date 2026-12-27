@@ -185,6 +185,8 @@ pub struct Item {
     pub ends: Option<[Spot; 2]>,
     #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
     pub nodes: Option<Items>,
+    #[serde(deserialize_with = "there", skip_serializing_if = "Option::is_none")]
+    pub independent: Option<bool>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
@@ -505,6 +507,7 @@ impl Opening {
                 ("settings", grouped && item.settings.is_some()),
                 ("outputs", !grouped && item.outputs.is_some()),
                 ("ends", !grouped && item.ends.is_some()),
+                ("independent", !grouped && item.independent.is_some()),
             ] {
                 if stray {
                     return flaw(&[word], format!("unknown field `{word}`"));
@@ -561,6 +564,7 @@ impl Opening {
             if let Some(nodes) = item.nodes {
                 let leaving = item.outputs.unwrap_or_default();
                 let group = NodeGroup {
+                    independent: item.independent.unwrap_or_default(),
                     name: item.name.unwrap_or_else(|| id.clone()),
                     members: vec![],
                     inputs,
@@ -861,6 +865,7 @@ impl Sheet {
                     };
                     let spot = |id: String| self.places.get(&id).copied();
                     item.name = Some(group.name.clone());
+                    item.independent = group.independent.then_some(true);
                     item.inputs = ports(&group.inputs, &mut inputs);
                     let leaving = ports(&group.outputs, &mut leaving);
                     item.outputs = Some(leaving).filter(|leaving| !leaving.is_empty());

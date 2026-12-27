@@ -1,7 +1,7 @@
 import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
-import type { Canvas, Clocks, Core, Disk, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
+import type { Canvas, Core, Disk, Dispatch, Entry, Files, Order, Registering, Weaver } from "../src/types.ts";
 import { AsyncLocalStorage, Atoms, Buffer, Bun, makeProcess, ports as joined, realmOf, scopeOf, sources, came, missing, stirred, wall, type Asset, type Joined, type Missed, type Realm } from "./shims.ts";
 import { stand } from "./stand.ts";
 import { weaver } from "./weaver.ts";
@@ -17,7 +17,7 @@ export interface Scene { readonly kinds: Table<number>; readonly live: readonly 
 interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
-interface Went { readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
+interface Went { readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
 interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
@@ -29,16 +29,14 @@ const denied = {
 const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page can't open network sockets" : "A web page can't reach devices yet";
 
 class Memory extends ArrayBuffer {}
-let time: Clocks | undefined;
 
 export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mode: "page" | "rehearsal") {
   const homes = new Map<number, Asset>(), asset: Asset = (path, whole) => {
     const [, home, file] = /^\/at\/(\d+)\/(.*)$/s.exec(path) ?? [], own = homes.get(Number(home));
     return home ? own?.(file, whole) ?? own?.("/" + file, whole) : shared(path);
   };
-  const realm = globalThis, builtin = sources({ asset, webgpu, mode }), process = makeProcess(builtin), far = new Map<string, ReturnType<Joined["channel"]>[0]>(), { channel, settled } = joined();
+  const builtin = sources({ asset, webgpu, mode }), process = makeProcess(builtin), far = new Map<string, ReturnType<Joined["channel"]>[0]>(), { channel, settled } = joined();
   const given = (outer: Ground, self: Ground, require: Grounds[7] = builtin): Grounds => [outer, self, Memory, Bun, process, Buffer, Atoms, require];
-  const { clock, telling } = base(...given(realm, realm)), told = telling({ budget: () => 2000, here: () => "/gemma/" }), clocks = time ??= clock(AsyncLocalStorage);
 
   function helped({ parts: { helpers }, foresee }: Outlook, url: string | URL, core: Core) {
     const [mark, begin] = helpers[new URL(url).pathname];
@@ -55,7 +53,17 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
   }
 
   function instance(hz: number, kinds: Scene["kinds"], requests: readonly Registering[], own: Home) {
-    const files = sources({ asset: (path, whole) => asset(path, whole) ?? own.asset(path, whole), webgpu, mode }), outer = realmOf(), ports: ReturnType<typeof helped>[] = [], { core, ui, ...parts } = engine(...given(outer, outer));
+    const files = sources({ asset: (path, whole) => asset(path, whole) ?? own.asset(path, whole), webgpu, mode }), outer = realmOf(), ports: ReturnType<typeof helped>[] = [];
+    outer.Date = class extends Date {};
+    outer.performance = new Proxy({}, {
+      get(local, key) {
+        if (Object.hasOwn(local, key)) return Reflect.get(local, key);
+        const value = Reflect.get(performance, key);
+        return typeof value === "function" ? value.bind(performance) : value;
+      },
+    });
+    const { clock, telling } = base(...given(outer, outer)), clocks = clock(AsyncLocalStorage);
+    const { core, ui, ...parts } = engine(...given(outer, outer));
     outer[Symbol.for("gemma.core")] = core;
     outer[Symbol.for("gemma.image")] = decode;
     outer[Symbol.for("gemma.less")] = own.less;
@@ -69,7 +77,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     const packed = () => made ??= own.parts.nodes(...given(outer, outer, name => name === "@gemma/core" ? core : files(name)), ...words.map(name => core[name]));
     const rehearsal = mode === "rehearsal";
     const bench = stand({
-      load: name => parts[name], core, clocks, telling: told, wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
+      load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
       graphics: file => packed().graphics[file], opened: own.opened, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
@@ -126,7 +134,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
           if (typeof went !== "string") {
             if (went.watched) hear(went.watched);
             for (const [name, value] of went.published ?? []) own.publish?.(name, value);
-            if (went.pending) { await stirred(8); continue; }
+            if (went.pending && !(went.separate && went.reached && (went.steps || over))) { await stirred(went.separate ? 1 : 8); continue; }
             if (missed && held !== null) late = { went, missed };
             if (went.reached || over && !exact) return went;
           }

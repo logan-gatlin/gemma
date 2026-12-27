@@ -15,8 +15,8 @@ interface Take {
 }
 interface Film { at: string; readonly turn: number }
 interface Keeper {
-  readonly id: string; readonly takes: Set<Take>; turn: number; seen: Record<string, unknown>; film: Film | null; name: string | null; trouble: string | null; refused: boolean; asked: number; gone: boolean;
-  complain(words: string | null): void;
+  readonly id: string; readonly takes: Set<Take>; turn: number; film: Film | null; name: string | null; trouble: string | null; asked: number; gone: boolean;
+  pressed?: boolean; high?: boolean; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
 }
 interface News { readonly free?: number; readonly stage?: string; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels {
@@ -34,8 +34,8 @@ export default (api: Surroundings) => {
   const time = () => fixed ?? wall();
 
   const idle: Saver = Object.freeze({
-    playing: false, seconds: null, busy: false, refused: false, name: null, saved: null,
-    turned: () => null, start() {}, picture() {}, sound() {}, text() {}, finish() {}, complain() {},
+    playing: false, seconds: null, busy: false, name: null, saved: null,
+    trigger: () => null, start() {}, picture() {}, sound() {}, text() {}, finish() {},
   });
 
   const passed = (take: Take) => (take.ended ?? time()) - take.began;
@@ -214,10 +214,7 @@ export default (api: Surroundings) => {
     return saver.takes.values().find(lasts);
   }
 
-  function complain(this: Keeper, words: string | null) {
-    this.trouble = words;
-    this.refused = words !== null;
-  }
+  const faultOf = (saver: Keeper) => saver.refused?.reason ?? saver.trouble;
 
   function open(saver: Keeper, ...given: Parameters<typeof make>) {
     try {
@@ -230,9 +227,8 @@ export default (api: Surroundings) => {
   }
 
   function face(saver: Keeper): Saver {
-    const seen = Object.create(saver.seen) as Keeper["seen"];
-    let on: boolean | undefined, begun = false, refused: boolean | undefined, name: string | undefined;
-    return Object.freeze({
+    let on: boolean | undefined, begun = false, name: string | undefined;
+    return Object.freeze<Saver>({
       get playing() { return performing; },
       get seconds() {
         const take = now(saver);
@@ -241,21 +237,28 @@ export default (api: Surroundings) => {
         return on || !take ? 0 : passed(take) / 1000;
       },
       get busy() { return begun || saver.takes.size > 0; },
-      get refused() { return refused ?? saver.refused; },
       get name() { return name ?? saver.name; },
       get saved() { return saver.film ? fileAddress(saver.film.at) : null; },
-      turned<T>(name: string, value: T) {
-        const old = seen[name] ?? false;
-        seen[name] = value;
-        note(() => { saver.seen[name] = value; });
-        return old === value ? null : value;
+      trigger(pressed, input, file, check) {
+        const key = pressed && !saver.pressed, high = input === true, { refused } = saver;
+        const recording = now(saver), stop = key || saver.high && !high;
+        const cable = performing && high && (!saver.high || refused?.input === true);
+        const start = !recording && (key || cable);
+        const reason = start || refused && !refused.input && refused.file === file ? check() : null;
+        note(() => {
+          saver.pressed = pressed;
+          saver.high = high;
+          saver.refused = reason && (start || reason === refused?.reason) ? { input: cable, file, reason } : undefined;
+        });
+        if (recording) return stop ? "stop" : null;
+        return start && !reason ? "start" : null;
       },
       start(path: string, setting?: string) {
         const file = resolve(fileName(path));
-        [on, begun, refused, name] = [true, true, false, basename(file)];
+        [on, begun, name] = [true, true, basename(file)];
         note(() => {
           finish(now(saver));
-          saver.complain(null);
+          saver.trouble = null;
           if (open(saver, file, ++saver.turn, setting)) saver.name = basename(file);
         });
       },
@@ -309,17 +312,13 @@ export default (api: Surroundings) => {
         on = false;
         note(() => finish(now(saver)));
       },
-      complain(words: string | null) {
-        refused = words !== null;
-        note(() => saver.complain(words));
-      },
     });
   }
 
   function here() {
     const spot = quiet ? undefined : place();
     if (!spot) return idle;
-    const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, seen: Object.create(null), film: null, name: null, trouble: null, refused: false, asked: 0, gone: false, complain };
+    const key = JSON.stringify(spot), known: Keeper = savers.get(key) ?? { id: spot[0], takes: new Set(), turn: 0, film: null, name: null, trouble: null, asked: 0, gone: false };
     note(() => { savers.set(key, Object.assign(known, { asked: wall(), gone: false })); });
     return face(known);
   }
@@ -333,15 +332,18 @@ export default (api: Surroundings) => {
   const each = (visit: (take: Take) => void) => savers.values().forEach(({ takes }) => takes.forEach(visit));
 
   function play(value: boolean) {
+    if (performing !== value) for (const saver of savers.values()) if (saver.refused) {
+      if (!value && saver.refused.input) saver.refused = undefined;
+      else if (value && !saver.refused.input) touched.add(saver.id);
+    }
     performing = value;
-    if (value) for (const saver of savers.values()) if (saver.refused) saver.complain(null);
     if (!value) each(finish);
     return savers.values().some(({ takes }) => takes.size);
   }
 
   function reset() {
     each(finish);
-    for (const saver of savers.values()) saver.seen = Object.create(null);
+    for (const saver of savers.values()) saver.pressed = saver.high = saver.refused = undefined;
   }
 
   function move(place: (path: string) => string, from: string, to: string, copied: boolean) {
@@ -403,14 +405,16 @@ export default (api: Surroundings) => {
 
   return {
     here, ran, news, play, reset, move, flush, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
-    fault: (id: string) => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble,
+    fault(id: string) {
+      for (const saver of savers.values()) if (saver.id === id && faultOf(saver)) return faultOf(saver);
+    },
     frame(ms: number, mute: boolean) {
       fixed = ms;
       quiet = mute;
       performing = !mute;
     },
     pending: () => leaving.size > 0 || savers.values().some(saver => saver.takes.values().some(take => !lasts(take) || take.wanted || take.flights.length)),
-    faults: () => savers.values().flatMap(({ id, trouble }) => trouble ? [[id, trouble] as [string, string]] : []).toArray(),
+    faults: () => savers.values().flatMap(saver => faultOf(saver) ? [[saver.id, faultOf(saver)] as [string, string]] : []).toArray(),
     clear() {
       close();
       fixed = undefined;

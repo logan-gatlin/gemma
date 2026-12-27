@@ -107,6 +107,26 @@ impl Live {
         json!(self.graph.results()[id])
     }
 
+    fn play(&mut self, at: u64) -> Progress {
+        self.graph.play_to(Duration::from_millis(at)).unwrap()
+    }
+
+    #[track_caller]
+    fn await_value(&mut self, at: u64, id: &str, expected: Value) {
+        until(|| {
+            self.play(at);
+            let got = self.read(id);
+            if got == expected {
+                Ok(())
+            } else {
+                Err(format!(
+                    "{id} at {at} gave {got}, {:?}",
+                    self.graph.errors()
+                ))
+            }
+        });
+    }
+
     fn error(&self, id: &str) -> &str {
         self.graph.errors().get(id).map_or("", String::as_str)
     }
@@ -586,6 +606,10 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     let plain =
         "export default { outputs: { n: number() }, execute: () => Promise.resolve({ n: 1 }) }";
     nodes.push(("plain", plain));
+    nodes.push((
+        "yields",
+        "export default { outputs: { n: number() }, *execute() { yield { n: 1 }; } }",
+    ));
     let graph = |fail: bool| {
         let cases = cases.iter().map(|(kind, ..)| {
             let node = json!({"kind":kind,"settings":{"fail":fail}});
@@ -593,6 +617,7 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
         });
         let mut nodes: Value = cases.collect();
         nodes["plain"] = json!({"kind":"plain"});
+        nodes["yields"] = json!({"kind":"yields"});
         json!({"nodes":nodes})
     };
     let mut live = lab.live(&nodes, graph(false));
@@ -623,6 +648,11 @@ fn a_failed_run_clears_the_outputs_and_the_next_value_can_succeed() {
     assert_eq!(
         live.error("plain"),
         "execute gave back a promise. Write async in front of it."
+    );
+    assert_eq!(live.read("yields"), json!({"n":null}));
+    assert_eq!(
+        live.error("yields"),
+        "execute gave back a generator. Write async in front of it."
     );
 }
 
@@ -2119,6 +2149,238 @@ fn recovery_can_leave_the_last_accepted_output_untouched() {
 }
 
 #[test]
+fn only_a_marked_group_can_finish_a_tick_while_another_is_working() {
+    let lab = Lab::new();
+    let slow = "export default { inputs: { x: number() }, outputs: { n: number() },
+        async execute({ x }) {
+            log('start');
+            while (!existsSync('go')) {}
+            return { n: x ?? -1 };
+        } }";
+    let read = "export default { inputs: { a: number(), b: number() }, outputs: { n: number(), m: number() },
+        execute: ({a,b}) => ({ n: a ?? -2, m: b ?? -3 }) }";
+    let nodes = [TICK, ("slow", slow), ("read", read)];
+    let graph = json!({"nodes":{
+        "clock":{"kind":"tick"},
+        "g":{"independent":true,"inputs":{"x":"clock.n"},"outputs":{"one":"slow.n","two":"in.x"},
+            "nodes":{"slow":{"kind":"slow","inputs":{"x":"in.x"}}}},
+        "end":{"kind":"read","inputs":{"a":"g.one","b":"g.two"}}
+    }});
+    let mut live = lab.live(&nodes, graph.clone());
+    assert!(live.play(0).pending);
+    assert_eq!(lab.logs(1), "start ");
+    for ms in [0, 12, 57, 150] {
+        live.await_value(ms, "clock", json!({"n":ms}));
+        assert_eq!(live.read("end"), json!({"n":-2,"m":-3}));
+    }
+    lab.create("go");
+    assert!(live.graph.settle(LONG).unwrap());
+    live.await_value(160, "end", json!({"n":-1,"m":-3}));
+    live.await_value(200, "clock", json!({"n":200}));
+    assert!(live.graph.settle(LONG).unwrap());
+    live.await_value(205, "end", json!({"n":160,"m":160}));
+    assert!(live.graph.errors().is_empty(), "{:?}", live.graph.errors());
+    drop(live);
+    let mut engine = lab.engine(&nodes);
+    let mut film = engine.compile(&plan(graph)).unwrap();
+    assert_eq!(
+        json!(film.run_at(Duration::ZERO).unwrap()["end"]),
+        json!({"n":0,"m":0})
+    );
+}
+
+#[test]
+fn time_in_a_marked_group_begins_at_its_first_answer_and_includes_later_waits() {
+    let lab = Lab::new();
+    let slow = "export default { outputs: { n: number(), d: number(), i: number() },
+        async *execute() {
+            for (let i=0;; i++) {
+                log('turn' + i);
+                await file('go' + i);
+                yield { n: performance.now(), d: delta(), i };
+            }
+        }}";
+    let mut live = lab.live(
+        &[TICK, ("slow", slow)],
+        json!({"nodes":{
+            "clock":{"kind":"tick"},
+            "g":{"independent":true,"nodes":{"slow":{"kind":"slow"}}}
+        }}),
+    );
+    assert!(live.play(0).pending);
+    for (i, start, end, time, d) in [
+        (0, 0, 700, 0, 0.),
+        (1, 720, 900, 20, 0.02),
+        (2, 950, 1330, 250, 0.23),
+    ] {
+        live.await_value(start, "clock", json!({"n":start}));
+        lab.logs(i + 1);
+        lab.create(&format!("go{i}"));
+        assert!(live.graph.settle(LONG).unwrap());
+        live.await_value(end, "clock", json!({"n":end}));
+        let value = live.read("slow");
+        assert!((value["n"].as_f64().unwrap() - f64::from(time)).abs() < 1e-9);
+        assert_eq!(value["i"], i);
+        assert!((value["d"].as_f64().unwrap() - d).abs() < 1e-10);
+    }
+    lab.create("go3");
+    live.step();
+    assert_eq!(live.read("slow"), json!({"n":251,"d":0.001,"i":3}));
+}
+
+#[test]
+fn a_marked_group_can_pass_the_parent_and_use_its_own_last_value() {
+    let lab = Lab::new();
+    let slow = "export default { outputs: { n: number() }, async execute(){ await file('free'); return {n:1} }}";
+    let fast = "export default { outputs: { n: number(), i:number() },
+        execute(_,last){return {n:performance.now(),i:(last.i??-1)+1}}
+    }";
+    let mut live = lab.live(
+        &[("fast", fast), ("slow", slow)],
+        json!({"nodes":{
+            "slow":{"kind":"slow"},
+            "g":{"independent":true,"nodes":{"fast":{"kind":"fast"},"pair":{"kind":"fast"}}}
+        }}),
+    );
+    for (index, at) in [0, 13, 99, 213].into_iter().enumerate() {
+        assert!(live.play(at).pending);
+        for id in ["fast", "pair"] {
+            assert_eq!(live.read(id), json!({"n":at,"i":index}));
+        }
+    }
+    lab.create("free");
+    live.step();
+    for id in ["fast", "pair"] {
+        let read = live.read(id);
+        assert_eq!(read["i"], 4);
+        assert_eq!(read["n"], 214);
+    }
+}
+
+#[test]
+fn a_marked_group_shares_channels_when_its_whole_tick_is_ready() {
+    let lab = Lab::new();
+    let send = "import { write } from '@gemma/core'; export default {outputs:{ n:number() }, async *execute(){
+        for (let n = 1;; n++) {
+            write('channel:test', n);
+            log('started'+n);
+            await file('go'+n);
+            yield { n };
+        }
+    }}";
+    let receive = "import { read } from '@gemma/core'; export default { outputs:{ value:number() },
+        execute(){ return { value:read('channel:test') ?? -1 }; }
+    }";
+    let mut live = lab.live(
+        &[("send", send), ("receive", receive)],
+        json!({"nodes":{
+            "a":{"kind":"receive"},
+            "g":{"independent":true,"nodes":{"b":{"kind":"send"}}}
+        }}),
+    );
+    assert!(live.play(0).pending);
+    live.await_value(0, "a", json!({"value":-1}));
+    for (i, before) in [-1, 1].into_iter().enumerate() {
+        lab.logs(i + 1);
+        let time = (i as u64 + 1) * 10;
+        assert!(live.play(time).pending);
+        assert_eq!(live.read("a")["value"], before);
+        lab.create(&format!("go{}", i + 1));
+        assert!(live.graph.settle(LONG).unwrap());
+        live.await_value(time + 1, "a", json!({"value":i+1}));
+        if i == 0 {
+            assert!(live.play(time + 2).pending);
+        }
+    }
+}
+
+#[test]
+fn a_waiting_group_holds_the_picture_and_mesh_it_started_with() {
+    let lab = Lab::new();
+    let source = "export default { outputs:{ picture:texture(), shape:mesh({position:vector(3)}), n:number() },
+        execute(){
+            const n=performance.now();
+            return { picture:{ width:1, height:1, data:()=>new Uint8Array([n,0,0,255]) },
+                shape:{ position:[n,1,2,3,4,5,6,7,8] }, n };
+        }
+    }";
+    let check = "export default { inputs:{ picture:texture(), shape:mesh({position:vector(3)}) }, outputs:{ result:any() },
+        async execute({picture,shape}){
+            if(!picture || !shape) return {result:[]};
+            log('received');
+            await file('view');
+            return {result:[picture.data[0],shape.position[0]]};
+        }
+    }";
+    let nodes = [("source", source), ("check", check)];
+    let graph = json!({"nodes":{
+        "a":{"kind":"source"},
+        "g":{"independent":true,"inputs":{"pic":"a.picture","mesh":"a.shape"},
+            "nodes":{"b":{"kind":"check","inputs":{"picture":"in.pic","shape":"in.mesh"}}}}
+    }});
+    let mut live = lab.live(&nodes, graph.clone());
+    live.play(0);
+    assert!(live.graph.settle(LONG).unwrap());
+    live.await_value(0, "b", json!({"result":[]}));
+    for at in [10, 20, 30] {
+        assert!(live.play(at).pending);
+        assert_eq!(live.read("a")["n"], at);
+        assert_eq!(live.read("b"), json!({"result":[]}));
+    }
+    assert_eq!(lab.logs(1), "received ");
+    lab.create("view");
+    live.await_value(30, "b", json!({"result":[0,0]}));
+    live.await_value(40, "b", json!({"result":[30,30]}));
+    drop(live);
+    let mut engine = lab.engine(&nodes);
+    let mut film = engine.compile(&plan(graph)).unwrap();
+    for n in 0..3 {
+        let outputs = film.run_at(Duration::from_millis(n)).unwrap();
+        assert_eq!(outputs["b"]["result"], json!([n, n]));
+    }
+}
+
+#[test]
+fn removing_the_last_mark_keeps_a_waiting_parent_run() {
+    let lab = Lab::new();
+    let slow = "export default { outputs: { n:number() }, async execute(_,last) {
+        log('begin'); await file('end'); return { n:(last.n??0)+1 };
+    }}";
+    let plan = |marked| {
+        json!({"nodes":{"slow":{"kind":"slow"},
+        "g":{"independent":marked,"nodes":{"clock":{"kind":"tick"}}}}})
+    };
+    let mut live = lab.live(&[TICK, ("slow", slow)], plan(true));
+    live.await_value(0, "clock", json!({"n":0}));
+    assert_eq!(lab.logs(1), "begin ");
+    live.update(plan(false));
+    lab.create("end");
+    live.await_value(0, "slow", json!({"n":1}));
+    assert_eq!(lab.log(), "begin ");
+}
+
+#[test]
+fn changing_the_mark_keeps_each_parent_nodes_memory() {
+    let lab = Lab::new();
+    let count = "export default { outputs: { n:number() }, execute(_,last) {
+        performance.now(); return { n:(last.n??0)+1 };
+    }}";
+    let plan = |marked| {
+        json!({"nodes":{
+        "a":{"kind":"count"},"b":{"kind":"count"},
+        "g":{"independent":marked,"nodes":{"clock":{"kind":"tick"}}}}})
+    };
+    let mut live = lab.live(&[TICK, ("count", count)], plan(false));
+    for (n, marked) in [false, true, true, false].into_iter().enumerate() {
+        live.update(plan(marked));
+        live.step();
+        for id in ["a", "b"] {
+            assert_eq!(live.read(id)["n"], n + 1, "{id} with mark {marked}");
+        }
+    }
+}
+
+#[test]
 fn a_cancelled_write_is_visible_only_to_the_call_that_made_it() {
     let lab = Lab::new();
     let sender = "import { read, write } from '@gemma/core';
@@ -2183,4 +2445,45 @@ fn a_skipped_item_holds_the_gap_and_the_next_omission_recovers_its_output() {
     live.step();
     assert_eq!(live.read("a"), json!({"y":[10]}));
     assert_eq!(live.error("a"), "");
+}
+
+#[test]
+fn a_waiting_group_does_not_publish_a_sender_that_was_replaced() {
+    let lab = Lab::new();
+    let send = "import { write } from '@gemma/core'; export default { outputs:{ x:number() },
+        execute(){ write('channel:X',700); return { x:1 }; }
+    }";
+    let blank = "export default { outputs:{ x:number() }, execute(){ return { x:2 }; } }";
+    let delay = "export default { inputs:{ x:number() }, outputs:{}, async execute({x}){
+        log(x); await file('go');
+    }}";
+    let hear = "import { read } from '@gemma/core'; export default { outputs:{ x:number() },
+        execute(){ return { x:read('channel:X') ?? -1 }; }
+    }";
+    let scene = |kind| {
+        json!({"nodes":{
+            "r":{"kind":"hear"},
+            "g":{"independent":true,"nodes":{
+                "a":{"kind":kind},"b":{"kind":"delay","inputs":{"x":"a.x"}}
+            }}
+        }})
+    };
+    let mut live = lab.live(
+        &[
+            ("send", send),
+            ("blank", blank),
+            ("delay", delay),
+            ("hear", hear),
+        ],
+        scene("send"),
+    );
+    live.await_value(0, "r", json!({"x":-1}));
+    assert_eq!(lab.logs(1), "1 ");
+    live.update(scene("blank"));
+    lab.create("go");
+    assert!(live.graph.settle(LONG).unwrap());
+    live.play(0);
+    live.await_value(10, "a", json!({"x":2}));
+    live.play(20);
+    assert_eq!(live.read("r"), json!({"x":-1}));
 }

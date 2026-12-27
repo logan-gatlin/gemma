@@ -29,8 +29,42 @@ export default (api: Surroundings) => {
   let sent = new Map<string, Voice>();
   let announced = new Map<string, readonly [id: string, kind: Kind]>();
 
-  function merge(table: Band, changes: Band, film = false) {
+  interface Air { readonly intake: Band; readonly current: Band; left?: Set<string> }
+  const lanes = new Map<string, Air>();
+  let local: Air | undefined;
+  const published = (key: string) => is(key) || key.startsWith("page:");
+  const tableFor = (name: string) => local && published(name) ? local.current : live;
+
+  function begin(id: string) {
+    const intake = new Map(live.entries().filter(([key]) => published(key)));
+    lanes.set(id, { intake, current: new Map(intake) });
+  }
+
+  function within<T>(id: string | undefined, visit: () => T) {
+    const prior = local;
+    local = id === undefined ? undefined : lanes.get(id);
+    try { return visit(); } finally { local = prior; }
+  }
+
+  function finish(id: string, members?: ReadonlyMap<string, Step>) {
+    const air = lanes.get(id);
+    lanes.delete(id);
+    if (!air || !members) return;
+    const owns = ([node]: Spot) => members.has(node) && !air.left?.has(node);
+    for (const name of new Set([...air.intake.keys(), ...air.current.keys()])) {
+      const before = air.intake.get(name), after = air.current.get(name);
+      if (before === after) continue;
+      const voices = new Map(live.get(name));
+      for (const [key, voice] of before ?? []) if (owns(voice.spot) && !after?.has(key)) voices.delete(key);
+      for (const [key, voice] of after ?? []) if (owns(voice.spot) && voice !== before?.get(key)) voices.set(key, voice);
+      if (voices.size) live.set(name, voices);
+      else live.delete(name);
+    }
+  }
+
+  function merge(destination: Band, changes: Band, film = false) {
     for (const [name, voices] of changes) {
+      const table = destination === live ? tableFor(name) : destination;
       if (voices.size) table.set(name, voices);
       else {
         const former = film && is(name) && top(table.get(name));
@@ -38,7 +72,7 @@ export default (api: Surroundings) => {
         table.delete(name);
       }
     }
-    return table;
+    return destination;
   }
 
   function changes(write = false) {
@@ -56,7 +90,7 @@ export default (api: Surroundings) => {
   }
 
   function voicesFor(name: string, call?: Call) {
-    const voices = live.get(name), change = call?.sent.get(name);
+    const voices = tableFor(name).get(name), change = call?.sent.get(name);
     if (!call || !change) return voices;
     const next = new Map(voices);
     if (change.voice) next.set(call.key, change.voice);
@@ -68,7 +102,8 @@ export default (api: Surroundings) => {
 
   function band(item?: Active) {
     const call = item && calls.get(item), ahead = call ? proposals(call) : item ? undefined : changes();
-    return ahead ? merge(new Map(live), ahead) : live;
+    const base = local ? merge(new Map(live.entries().filter(([key]) => !published(key))), local.current) : live;
+    return ahead ? merge(new Map(base), ahead) : base;
   }
 
   function top(voices?: ReadonlyMap<string, Voice>) {
@@ -77,7 +112,8 @@ export default (api: Surroundings) => {
     return last;
   }
 
-  const winner = (name: string, item?: Active) => top(item ? voicesFor(name, calls.get(item)) : changes()?.get(name) ?? live.get(name));
+  const winner = (name: string, item?: Active) => top(item ? voicesFor(name, calls.get(item)) : changes()?.get(name) ?? tableFor(name).get(name));
+
   function channels(item?: Active) {
     const from = band(item), names = [...from.keys()].filter(is).sort();
     const value = Object.freeze(names.map(name => name.slice(prefix.length)));
@@ -114,8 +150,8 @@ export default (api: Surroundings) => {
 
   function claim(name: string, spot: Spot, value: unknown, run?: Run) {
     const call = run?.item && is(name) ? calls.get(run.item) : undefined;
-    const table = !call && changes(true) || live, key = call?.key ?? JSON.stringify(spot);
-    const voices = new Map(call ? voicesFor(name, call) : table.get(name) ?? live.get(name)), old = voices.get(key);
+    const air = tableFor(name), table = !call && changes(true) || air, key = call?.key ?? JSON.stringify(spot);
+    const voices = new Map(call ? voicesFor(name, call) : table.get(name) ?? air.get(name)), old = voices.get(key);
     const before = top(voices), by = watch.node?.draft;
     if (value === null) voices.delete(key);
     else if (!old || !sameValue(old.value, value)) {
@@ -127,7 +163,7 @@ export default (api: Surroundings) => {
     }
     if (call) call.sent.set(name, { voice: voices.get(key), offered: value !== null || !!call.sent.get(name)?.offered });
     else if (old === voices.get(key)) return false;
-    else if (voices.size || table !== live) table.set(name, voices);
+    else if (voices.size || table !== air) table.set(name, voices);
     else table.delete(name);
     return top(voices) !== before;
   }
@@ -406,11 +442,14 @@ export default (api: Surroundings) => {
   }
 
   function arrange(steps: readonly Step[], number: number, reads: Reads) {
-    if (number !== tick) {
-      tick = number;
-      past = new Map(band());
-      for (const [id, batch] of writing) latest.set(id, batch);
-      writing.clear();
+    if (local || number !== tick) {
+      tick = local ? undefined : number;
+      past = local?.intake ?? new Map(band());
+      for (const { id } of steps) {
+        const batch = writing.get(id);
+        if (batch) latest.set(id, batch);
+        writing.delete(id);
+      }
       turn++;
     } else if (steps === arranged) return order;
     if (steps !== arranged || !schedule) schedule = prepare(steps);
@@ -449,8 +488,9 @@ export default (api: Surroundings) => {
   }
 
   function reset() {
+    lanes.clear();
     live.clear();
-    past.clear();
+    past = new Map();
     readers.clear();
     writers.clear();
     latest.clear();
@@ -474,9 +514,10 @@ export default (api: Surroundings) => {
   }
 
   return {
-    read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
+    begin, within, finish, read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
     released,
     leave(id: string) {
+      for (const air of lanes.values()) (air.left ??= new Set()).add(id);
       latest.delete(id);
       writing.delete(id);
       if (readers.delete(id)) schedule = undefined;
@@ -501,7 +542,7 @@ export default (api: Surroundings) => {
         live.set(place(name), voices);
       }
     },
-    holds: () => [live, past].flatMap(from => [...from.values()].flatMap(voices => [...voices.values()].map(({ value }) => value))),
+    holds: () => [live, past, ...lanes.values().flatMap(air => [air.current, air.intake])].flatMap(from => [...from.values()].flatMap(voices => [...voices.values()].map(({ value }) => value))),
     senders, announce,
     publish() {
       const next = new Map<string, Voice>(), news: [string, unknown][] = [];
@@ -520,7 +561,7 @@ export default (api: Surroundings) => {
       if (news.length) return news;
     },
     type(name: string) {
-      const voice = top((watch.node ? past : live).get(unescapeName(name)));
+      const voice = top((watch.node ? local?.intake ?? past : live).get(unescapeName(name)));
       return voice && shape(voice);
     },
   };

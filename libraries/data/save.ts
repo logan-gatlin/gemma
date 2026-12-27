@@ -61,17 +61,12 @@ export default node({
   },
   outputs: { savedFile: output(string(), "The path of the file, once it is written.") },
   execute(given) {
-    const saver = openSaver(), key = saver.turned("key", given.savePressed), cable = saver.turned("save", given.save === true);
-    if (saver.seconds !== null) {
-      if (key || cable === false) saver.finish();
-      else {
-        saver.picture(given.image ?? null);
-        saver.sound(given.sound ?? null);
-      }
-    } else if (key || cable && saver.playing || saver.refused) {
-      const trouble = hindrance(given, saver);
-      saver.complain(trouble);
-      if (!trouble && (key || cable)) begin(given, saver);
+    const saver = openSaver(), change = saver.trigger(given.savePressed, given.save, given.file ?? "", () => hindrance(given, saver));
+    if (change === "start") begin(given, saver);
+    else if (change === "stop") saver.finish();
+    else if (saver.seconds !== null) {
+      saver.picture(given.image ?? null);
+      saver.sound(given.sound ?? null);
     }
     const { seconds, busy, name, saved } = saver;
     return { savedFile: saved, seconds: seconds === null ? null : Math.floor(seconds), busy, name };

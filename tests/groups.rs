@@ -63,6 +63,7 @@ fn group(id: &str, members: &[&str], inputs: &[&str], outputs: &[&str]) -> NodeG
     let [members, inputs, outputs] =
         [members, inputs, outputs].map(|names| names.iter().map(ToString::to_string).collect());
     NodeGroup {
+        independent: false,
         id: id.into(),
         name: id.into(),
         members,
@@ -424,7 +425,8 @@ fn a_file_cannot_hold_groups_that_make_no_sense() {
 
 #[test]
 fn groups_are_saved_with_the_graph() {
-    let graph = nested();
+    let mut graph = nested();
+    graph.groups[0].independent = true;
     let saved = serde_json::to_string(&graph).unwrap();
     assert!(serde_json::from_str::<Graph>(&saved).unwrap().same(&graph));
 }

@@ -271,7 +271,7 @@ impl Playback {
             return Some(Duration::ZERO);
         }
         let paused = !self.status.running;
-        if self.held || !paused && self.progress.next.is_some() {
+        if self.held || !paused && self.progress.next.is_some() && !self.progress.pending {
             return None;
         }
         let results = (paused && self.progress.running > 0).then_some(RESULTS);
@@ -303,6 +303,13 @@ impl Playback {
             self.restart(now);
         }
         let previous = self.progress;
+        if previous.pending && previous.next.is_none() {
+            let waited = now.saturating_duration_since(self.seen.max(self.measurement.0));
+            self.measurement.0 += waited;
+            if let Some(since) = &mut self.slow_since {
+                *since += waited;
+            }
+        }
         self.progress = progress;
         self.seen = now;
         self.status.presents = progress.presents;
@@ -657,6 +664,42 @@ mod tests {
             );
         }
         assert!(clock.status.slow);
+    }
+
+    #[test]
+    fn waiting_for_a_node_counts_towards_time_but_not_load() {
+        let start = Instant::now();
+        let mut clock = Playback::new(start);
+        clock.observe(
+            start,
+            Progress {
+                tick: Some(0),
+                ..tick(0., 0.01)
+            },
+        );
+        for i in 1..=50 {
+            let time = i * 130;
+            let now = start + Duration::from_millis(time);
+            clock.observe(
+                now - Duration::from_millis(120),
+                Progress {
+                    pending: true,
+                    next: None,
+                    ..clock.progress
+                },
+            );
+            clock.observe(
+                now,
+                Progress {
+                    tick: Some(i),
+                    steps: 1,
+                    ..tick(time as f64 / 1000., 0.01)
+                },
+            );
+            assert!(!clock.status.slow);
+        }
+        assert_eq!(clock.status.position, 6.5);
+        assert!((clock.status.speed - 1.).abs() < 1e-6);
     }
 
     #[test]

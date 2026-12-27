@@ -106,12 +106,12 @@ export default node({
   },
   execute(given, { tape }: { readonly tape?: State }) {
     const { recordPressed, trim, value = null, record, time, progress } = given, file = given.file ?? "", saver = openSaver();
-    const key = saver.turned("key", recordPressed), cable = saver.turned("record", record === true), state = { ...tape ?? fresh };
-    const awake = !!file || !!state.reel || !!state.held || key || cable, now = awake ? performance.now() / 1000 : 0;
+    const change = saver.trigger(recordPressed, record, file, () => hindrance(value, saver)), state = { ...tape ?? fresh };
+    const awake = !!file || !!state.reel || !!state.held || change, now = awake ? performance.now() / 1000 : 0;
     if (file !== state.file) Object.assign(state, { file, began: now, position: null, held: null, full: state.held && state.full });
     if (state.reel) {
       let { reel } = state;
-      const on = saver.seconds !== null, stops = key || cable === false, at = now - reel.began;
+      const on = saver.seconds !== null, stops = change === "stop", at = now - reel.began;
       if (on && !stops) {
         if (at >= longest) state.full = "10 min";
         else reel = state.reel = recorded(reel, value, at, saver);
@@ -122,14 +122,10 @@ export default node({
         saver.finish();
         Object.assign(state, { reel: null, held: { value: reel.first, strip: reel.strip, until: null } });
       }
-    } else if (key || cable && saver.playing || saver.refused) {
-      const trouble = hindrance(value, saver);
-      saver.complain(trouble);
-      if (!trouble && (key || cable)) {
-        mkdirSync("assets", { recursive: true });
-        saver.start("assets/tape.json", "file");
-        Object.assign(state, { reel: recorded({ first: value, began: now, at: -1, size: 0, strip: blank }, value, 0, saver), held: null, full: null });
-      }
+    } else if (change === "start") {
+      mkdirSync("assets", { recursive: true });
+      saver.start("assets/tape.json", "file");
+      Object.assign(state, { reel: recorded({ first: value, began: now, at: -1, size: 0, strip: blank }, value, 0, saver), held: null, full: null });
     }
     if (state.held && !saver.busy) {
       const until = state.held.until ?? now + patience;

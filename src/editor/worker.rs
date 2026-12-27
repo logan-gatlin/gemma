@@ -184,6 +184,7 @@ pub enum Edit {
     OpenInput(Endpoint),
     RemoveInput(Endpoint),
     Group(Vec<String>, Pos, Vec<super::Socket>),
+    Independent(String),
     Ungroup(String),
     Rename(String, String),
     AddPort(String),
@@ -273,6 +274,7 @@ impl Edit {
             Self::OpenInput(_) => "add input",
             Self::RemoveInput(_) => "delete input",
             Self::Group(..) => "group",
+            Self::Independent(_) => "independent",
             Self::Ungroup(_) => "ungroup",
             Self::Rename(..) => "rename",
             Self::AddPort(_) => "add port",
@@ -646,6 +648,7 @@ fn evaluate(doc: &mut Document, catalog: &mut Catalog, edit: Edit) -> Reply {
         Edit::Group(ids, p, closed) => doc
             .group(&ids, &closed)
             .map(|id| edited.added = Some((id, p))),
+        Edit::Independent(id) => doc.independent(&id),
         Edit::Ungroup(id) => doc.ungroup(&id),
         Edit::Rename(id, name) => doc.rename(&id, &name),
         Edit::AddPort(end) => doc

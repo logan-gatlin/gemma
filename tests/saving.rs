@@ -602,10 +602,10 @@ fn each_take_gets_its_own_samples_even_when_a_tick_is_longer_than_the_buffer() {
         engine.register_at(kind, source, None).unwrap();
     }
     let graph = serde_json::from_value(json!({"ticks":1,"nodes":{
-        "pulse":{"kind":"pulse"},"tone":{"kind":"hum"},
+        "pulse":{"kind":"pulse"},"tone":{"kind":"hum"},"reference":{"kind":"hum"},
         "gap":{"kind":"gap","inputs":{"tone":"tone.sound"}},
         "cut":{"kind":"save","settings":{"file":"cut.wav","save":true},"inputs":{"sound":"gap.sound"}},
-        "all":{"kind":"save","settings":{"file":"all.wav","save":true},"inputs":{"sound":"tone.sound"}},
+        "all":{"kind":"save","settings":{"file":"all.wav","save":true},"inputs":{"sound":"reference.sound"}},
         "one":{"kind":"save","settings":{"file":"one.wav"},"inputs":{"sound":"tone.sound","save":"pulse.on"}}
     }})).unwrap();
     let mut film = engine.compile(&graph).unwrap();

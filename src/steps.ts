@@ -2,7 +2,7 @@ import type { Kind, Sound, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
-interface Ticking { resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
+interface Ticking { readonly scope?: string; resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
@@ -343,10 +343,6 @@ export default (api: Shared & Values & Kinds & Media) => {
     let answer: unknown;
     try {
       answer = def.execute(given, last);
-      if (answer instanceof Promise) {
-        answer.catch(() => {});
-        throw new Retold("execute gave back a promise. Write async in front of it.");
-      }
     } catch (error) {
       close(draft, hands);
       throw error;
@@ -601,7 +597,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       const slots = mapRecord(declares, "inputs", slot => ({ ...slot, kind: common(slot.kind) }));
       const limits = Object.fromEntries(connected.map(name => [name, common(spread.filter(ports => ports.includes(name)).reduce<Kind>(kind => array(kind), slots[name].kind))]));
       const settings: Config = Object.freeze(Object.fromEntries(Object.entries(values).filter(([name]) => !Object.hasOwn(inputs, name) || spec.stray?.includes(name))));
-      const structure = JSON.stringify([kind, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
+      const structure = JSON.stringify([kind, entry.owner, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
       const alike = old?.structure === structure && old.def.execute === def.execute ? old : undefined, reusable = alike && (alike.timeout ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
       const members = new Set(Object.values(names).flat());
       const media: Step["media"] = reusable?.media ?? {
@@ -714,7 +710,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     const required = strict && (graph.compiled?.required?.has(step.id) ?? true);
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
     const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
-    const notes: (() => void)[] = [], draft: Draft = { notes, required, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan };
+    const notes: (() => void)[] = [], draft: Draft = { notes, required, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan, scope: state.scope };
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {

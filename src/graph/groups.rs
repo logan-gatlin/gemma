@@ -13,6 +13,7 @@ const OUTLET: &str = "out";
 pub struct NodeGroup {
     pub id: String,
     pub name: String,
+    pub independent: bool,
     pub members: Vec<String>,
     pub inputs: Vec<String>,
     pub outputs: Vec<String>,
@@ -63,6 +64,36 @@ impl Routes {
 
     pub fn late(&self, from: &Endpoint, to: &Endpoint) -> bool {
         self.late.contains(to) || self.passed(from).any(|port| self.feeds[port].late)
+    }
+
+    pub(super) fn way(
+        &self,
+        from: &Endpoint,
+        to: &Endpoint,
+        owner: &impl Fn(&str) -> String,
+    ) -> Vec<(String, bool)> {
+        let mut route = Vec::new();
+        for port in self.passed(from) {
+            let feed = &self.feeds[port];
+            route.push((owner(&port.node), feed.late));
+        }
+        route.reverse();
+        route.push((owner(&to.node), self.late.contains(to)));
+        let start = self
+            .source(from)
+            .map_or_else(String::new, |source| owner(&source.node));
+        let mut path = Vec::<(String, bool)>::new();
+        for (id, late) in route {
+            if let Some((_, delay)) = path.last_mut().filter(|(last, _)| *last == id) {
+                *delay |= late;
+            } else if id != start || late || !path.is_empty() {
+                path.push((id, late));
+            }
+        }
+        if path.len() == 1 && path[0].0 == start {
+            path.clear();
+        }
+        path
     }
 
     pub(super) fn passed<'a>(&'a self, from: &'a Endpoint) -> impl Iterator<Item = &'a Endpoint> {

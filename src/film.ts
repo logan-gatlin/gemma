@@ -140,9 +140,9 @@ export default (api: Reels & { readonly program: string; first(): boolean }) => 
   const late = ({ turn, facts, error, wish, shown }: Read) => !error && (!facts || !!wish && (shown?.turn !== turn || !covers(shown.span, wish.at)));
   const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), refused());
 
-  return { open, news, flush: look, waiting, used: () => readers.size > 0, loading: () => !!first, reading(current: boolean) {
-    if (current && first?.()) return true;
+  return { open, news, flush: look, waiting, used: () => readers.size > 0, loading: () => !!first, reading() {
+    const reading = first!;
     first = undefined;
-    return false;
+    return reading;
   }, reset() { first = undefined; reset(); }, patient(value: boolean) { patient = value; } };
 };

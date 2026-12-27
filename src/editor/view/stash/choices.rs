@@ -163,6 +163,7 @@ impl Editor {
         ];
         let mut own = self.setting_choices(cards);
         let text = match cards {
+            [id] if graph.group(id).is_some() => "Group",
             [_] => "Name and save",
             _ => "Variants",
         };
@@ -188,7 +189,13 @@ impl Editor {
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
             list.push(export.placed(Art::Export, PINK, 2));
-            list.push(ungroup);
+            let independent = graph.group(group).is_some_and(|group| group.independent);
+            let text = if independent {
+                "Run with parent"
+            } else {
+                "Run independently"
+            };
+            list.push(Choice::new(Item::Independent(group.clone()), text));
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
             if let Some((id, _)) = self.node_at(at) {
@@ -222,6 +229,9 @@ impl Editor {
         }
         if let [card] = cards {
             list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
+            if graph.group(card).is_some() {
+                list.push(Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G"));
+            }
         }
         let Some((id, kind)) = node else {
             return list;

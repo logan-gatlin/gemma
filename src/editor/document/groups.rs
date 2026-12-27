@@ -144,6 +144,7 @@ impl Document {
         let names: Vec<_> = self.graph.groups.iter().map(|group| &group.name).collect();
         let mut next = self.next_id;
         let mut group = NodeGroup {
+            independent: false,
             id: fresh_id(&self.graph, "group", &mut next),
             name: free_name("Group", &names),
             members: ids.to_vec(),
@@ -231,6 +232,17 @@ impl Document {
         self.commit(graph)?;
         self.next_id = next;
         Ok(id)
+    }
+
+    pub fn independent(&mut self, id: &str) -> Result<(), Refusal> {
+        let mut graph = self.graph.clone();
+        let group = graph
+            .groups
+            .iter_mut()
+            .find(|group| group.id == id)
+            .ok_or(GROUP_GONE)?;
+        group.independent = !group.independent;
+        self.commit(graph)
     }
 
     pub fn ungroup(&mut self, id: &str) -> Result<(), Refusal> {
@@ -798,6 +810,7 @@ mod tests {
             let mut graph = Graph {
                 connections: wires.into(),
                 groups: vec![NodeGroup {
+                    independent: false,
                     id: "g".into(),
                     name: "G".into(),
                     members: vec!["b".into()],

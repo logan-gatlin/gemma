@@ -124,16 +124,14 @@ export interface Saver {
   readonly playing: boolean;
   readonly seconds: number | null;
   readonly busy: boolean;
-  readonly refused: boolean;
   readonly name: string | null;
   readonly saved: string | null;
-  turned<T>(name: string, value: T): T | null;
+  trigger(pressed: boolean, input: boolean | null | undefined, file: string, check: () => string | null): "start" | "stop" | null;
   start(path: string, setting?: string): void;
   picture(picture: Picture | null): void;
   sound(sound: Sound | null): void;
   text(words: string, end?: string, seal?: (seconds: number) => string): void;
   finish(): void;
-  complain(words: string | null): void;
 }
 
 interface Tools {

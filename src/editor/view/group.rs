@@ -199,7 +199,11 @@ impl Editor {
         let named = self.name_field(&Input::Name(Target::new(&group.id, "")), 16., scale, cx);
         let name = named.map(|field| field.flex_1().h(u(23.)));
         let header = instruments::header(
-            symbol("group.svg", u(16.), IVORY),
+            if group.independent {
+                super::art::picture(super::art::Art::Clock, 26. * scale).into_any_element()
+            } else {
+                symbol("group.svg", u(16.), IVORY).into_any_element()
+            },
             name.unwrap_or_else(|| {
                 let shown = title.map_or(&*group.name, |title| title);
                 let shown = self.film_waits(&group.id).unwrap_or(shown);
@@ -323,6 +327,12 @@ impl Editor {
         let current = open.last()?;
         let graph = &self.worker.snapshot.graph;
         let name = |id: &str| graph.group(id).map_or("", |group| group.name.as_str());
+        let clock = |id: &str| {
+            graph
+                .group(id)
+                .filter(|group| group.independent)
+                .map(|_| super::art::picture(super::art::Art::Clock, 17.))
+        };
         let slash = || div().flex_none().text_color(rgb(FADED)).child("/");
         let mut trail = row().min_w_0().gap(px(2.)).text_size(px(13.)).child(
             row()
@@ -352,6 +362,8 @@ impl Editor {
         for (depth, text) in around.take(open.len()).enumerate() {
             let mut crumb = row()
                 .id(("crumb", depth))
+                .gap(px(4.))
+                .children(depth.checked_sub(1).and_then(|i| clock(&open[i])))
                 .min_w_0()
                 .h(px(26.))
                 .px(px(8.))
@@ -394,6 +406,8 @@ impl Editor {
                 .rounded_full()
                 .cursor(CursorStyle::IBeam)
                 .font_weight(FontWeight::MEDIUM)
+                .gap(px(4.))
+                .children(clock(current))
                 .hover(|s| s.bg(rgb(CREASE)))
                 .child(
                     one_line(div())

@@ -9,7 +9,7 @@ interface Rules { readonly fixed?: Table<string | readonly string[]>; readonly n
 interface Fixed { readonly kind: string; file?: string; turn?: number; longest?: number; [name: string]: unknown }
 interface Voice { readonly key: string; fixed: Fixed; sources: readonly Voice[]; numbers: readonly Level[]; readonly handle: Sound; loop?: boolean; number: number; fresh: boolean; changed: boolean; sent: readonly Level[] }
 type Shape = Pick<Voice, "fixed" | "sources" | "numbers" | "loop">;
-interface Tap { readonly voice: Voice; readonly ring: Float32Array; at: number; rate: number; until: number; heard?: Heard; users?: Map<object, Hear> }
+interface Tap { readonly voice: Voice; readonly ring: Float32Array; at: number; rate: number; readonly owners: Map<string, number>; heard?: Heard; users?: Map<object, Hear> }
 interface Clip extends SoundFile { readonly error?: string; readonly whole?: boolean; readonly turn?: number }
 interface Beat {
   readonly tick: number; readonly time: number; readonly afresh: boolean; set?: (readonly [voice: number, about: Fixed, numbers: readonly Level[]])[]; drop?: number[];
@@ -222,9 +222,15 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return devices;
   }
 
-  function collect(tick: number, time: number, played: readonly Played[]) {
+  function collect(tick: number, time: number, played: readonly Played[], finished: (id: string) => number | undefined) {
     const now = played.flatMap(({ sound, device }) => gather(sound).map((voice): typeof heard[number] => [device ?? "", voice]));
-    for (const [voice, tap] of taps) if (tap.until < tick) taps.delete(voice);
+    for (const [voice, tap] of taps) {
+      for (const [id, last] of tap.owners) {
+        const at = finished(id);
+        if (at === undefined || last < at) tap.owners.delete(id);
+      }
+      if (!tap.owners.size) taps.delete(voice);
+    }
     const ears = [...taps.keys()];
     const heardMoved = now.length !== heard.length || now.some(([device, voice], i) => device !== heard[i][0] || voice !== heard[i][1]);
     const moved = heardMoved || !sameList(ears, tapped);
@@ -277,8 +283,8 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function tapOf(sound: Sound, tick: number) {
     const voice = voiceOf(sound);
     let tap = taps.get(voice);
-    if (!tap) taps.set(voice, tap = { voice, ring: new Float32Array(4 * HELD), at: 0, rate: 0, until: 0 });
-    tap.until = tick + 1;
+    if (!tap) taps.set(voice, tap = { voice, ring: new Float32Array(4 * HELD), at: 0, rate: 0, owners: new Map() });
+    tap.owners.set(owner!, tick + 1);
     return tap;
   }
 

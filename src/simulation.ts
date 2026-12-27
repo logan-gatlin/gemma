@@ -1,6 +1,7 @@
 import type { Clock, Given, Mode, Pictures, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
 
 export interface Options {
+  readonly scope?: string; readonly document?: Plan; readonly intake?: ReadonlyMap<Source, unknown>;
   readonly admitted?: Plan; readonly requested?: readonly string[]; readonly strict?: boolean; readonly limit?: number; readonly hold?: boolean; readonly awake?: boolean; readonly before?: boolean; readonly mode?: Mode;
   committed?(samples: Samples, time: number): unknown;
 }
@@ -10,7 +11,7 @@ export interface Progress {
 }
 interface Surroundings extends Pick<Pictures, "failedIn">, Pick<Steps, "evaluate" | "stuckAt" | "resolveValues" | "each">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Given, "troubleOf" | "clocks" | "Retold" | "watch"> {
   arrange(steps: readonly Step[], tick: number): readonly Step[]; before(step: Step): readonly string[] | undefined; stale(files?: Sample["files"]): boolean;
-  detached(id: string, maker: string, message: string): boolean; live(): Plan; loading(): boolean; reading(current: boolean): boolean; begin(clock: Clock, ...seen: readonly (Samples | undefined)[]): void; repeats(): boolean; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
+  detached(id: string, maker: string, message: string): boolean; live(): Plan; loading(): boolean; reading(): () => boolean; begin(clock: Clock, scope: string | undefined, ...seen: readonly (Samples | undefined)[]): void; repeats(): boolean; outdated(files?: Sample["files"]): boolean; tidy(sim: object, state: object, waits: boolean): void;
 }
 
 export default (api: Surroundings) => {
@@ -25,7 +26,7 @@ export default (api: Surroundings) => {
     return aligned ? nearest : Math.floor(time * hz);
   }
 
-  type Past = ReadonlyMap<string, Results | undefined>;
+  interface Past extends ReadonlyMap<string, Results | undefined> { readonly intake?: ReadonlyMap<Source, unknown> }
   interface State {
     clock: Clock; retry?: ReadonlySet<string>; readonly samples: Samples; late: Past; next: Past; edited?: boolean; observed?: Samples; previews?: Samples; held?: { id: string; message: string; resume?: () => Sample | undefined };
   }
@@ -34,7 +35,9 @@ export default (api: Surroundings) => {
     return { clock: clocks.fixed(-1, hz), samples: new Map(), late: new Map(), next: new Map() };
   }
 
-  function valueOf({ node, port, late }: Source, samples: Samples, past: Past) {
+  function valueOf(from: Source, samples: Samples, past: Past) {
+    if (from.via && past.intake) return past.intake.get(from) ?? null;
+    const { node, port, late } = from;
     return (late ? past.get(node) : samples.get(node)?.value)?.[port] ?? null;
   }
 
@@ -149,10 +152,10 @@ export default (api: Surroundings) => {
   }
 
   const prepared = new WeakMap<readonly Step[], ReturnType<typeof batches>>();
-  function* runTick(steps: readonly Step[], state: State, from: Samples, strict: boolean, hold: boolean, exact: boolean, plan: Plan | undefined, preview?: "look" | "edit", admitted?: Plan) {
+  function* runTick(steps: readonly Step[], state: State, from: Samples, strict: boolean, hold: boolean, exact: boolean, plan: Plan | undefined, preview?: "look" | "edit", admitted?: Plan, scope?: string) {
     const { samples, clock, late, edited, observed: previews = state.previews, held } = state;
-    if (preview) begin(clock);
-    else begin(clock, samples, previews);
+    if (preview) begin(clock, scope);
+    else begin(clock, scope, samples, previews);
     const order = api.arrange(steps, clock.tick);
     let groups = prepared.get(order);
     if (!groups) prepared.set(order, groups = batches(order));
@@ -161,7 +164,7 @@ export default (api: Surroundings) => {
     let skipped: Set<string> | undefined = held && state.retry ? new Set(state.retry) : undefined;
     const skip = (id: string) => { (skipped ??= new Set()).add(id); };
     const still = (step: Step, sample?: Sample) => sample && !admitted?.has(step.id) && !state.retry?.has(step.id) && !changed(step, samples, late, clock.tick, sample, exact) ? seen(step, samples, late, sample) : undefined;
-    const how: Parameters<typeof evaluate>[5] = { edited, ticking: !preview, plan, exact };
+    const how: Parameters<typeof evaluate>[5] = { edited, ticking: !preview, plan, exact, scope };
     for (const group of groups) {
       let later: Map<Step, () => Sample | undefined> | undefined;
       const visit = (step: Step, finish?: () => Sample | undefined) => {
@@ -173,7 +176,7 @@ export default (api: Surroundings) => {
         if (!finish && skipped && step.wires.some(([, wire]) => !wire.late && skipped!.has(wire.node))) return skip(step.id);
         if ((!finish || !step.def.background) && plan && plan !== api.live()) {
           const current = api.live().get(step.id);
-          if (!current || current.def.request !== step.def.request || !sameValue(current.outputs, step.outputs)) return skip(step.id);
+          if (!current || current.entry.owner !== step.entry.owner || current.def.request !== step.def.request || !sameValue(current.outputs, step.outputs)) return skip(step.id);
         }
         const { id } = step, committed = samples.get(id);
         const old = preview ? previews?.get(id) ?? committed : committed;
@@ -199,6 +202,7 @@ export default (api: Surroundings) => {
       run(group, samples, strict, visit);
       if (later) {
         yield plan && { plan, state };
+        watch.moment = clock;
         run([...later.keys()], samples, strict, step => visit(step, later!.get(step)));
       }
       if (state.held) break;
@@ -253,7 +257,7 @@ export default (api: Surroundings) => {
       const previews: Samples = state.previews = new Map();
       for (const step of this.steps) {
         const old = prior.plan.get(step.id), cache = prior.state.samples.get(step.id), preview = shown.get(step.id);
-        if (!old) continue;
+        if (!old || step.entry.owner !== old.entry.owner) continue;
         if (old.signature === step.signature && (old === step || old.media.reads.fits(old.values, step.values))) {
           const kept = (sample: Sample) => old === step ? sample : refreshed(step, sample);
           if (preview) previews.set(step.id, kept(preview));
@@ -336,7 +340,7 @@ export default (api: Surroundings) => {
     }
 
     *advance(seconds: number | null | undefined, { admitted, requested, strict = false, limit = Infinity,
-      hold = false, awake: shown = false, committed, mode }: Options = {}) {
+      hold = false, awake: shown = false, committed, mode, document = this.plan, intake, scope }: Options = {}) {
       const exact = !hold && mode !== undefined && mode !== "live";
       const { hz } = this;
       const target = this.target(seconds, mode);
@@ -351,12 +355,13 @@ export default (api: Surroundings) => {
           const { clock } = state;
           state.clock = seconds != null && (mode === "live" || clock.elapsed) ? clocks.live(clock, hz, seconds)
             : clocks.fixed(clock.tick + 1, hz, this.began, clock.elapsed);
-          state.late = state.next;
+          state.late = intake ? Object.assign(new Map(state.next), { intake }) : state.next;
         }
-        yield* runTick(admitted?.size ? scheduled(this.plan, admitted) : this.steps, state, base.samples, strict, hold, exact, this.compiled ? undefined : this.plan, undefined, admitted);
+        yield* runTick(admitted?.size ? scheduled(this.plan, admitted) : this.steps, state, base.samples, strict, hold, exact, this.compiled ? undefined : document, undefined, admitted, scope);
         if (state.held) {
           if (api.loading()) {
-            do yield; while (api.reading(this.plan === api.live()));
+            const reading = api.reading();
+            do yield scope === undefined ? undefined : { plan: this.plan, state }; while (document === api.live() && reading());
             continue;
           }
           if (exact && !this.compiled) {
@@ -370,7 +375,7 @@ export default (api: Surroundings) => {
         state.next = this.heldIn(state.samples);
         tidy(this, state, true);
         steps++;
-        if (committed?.(state.samples, clocks.position(state.clock)) || !this.compiled && this.plan !== api.live()) break;
+        if (committed?.(state.samples, clocks.position(state.clock)) || !this.compiled && document !== api.live()) break;
       }
       const owed = exact && !steps && target === state.clock.tick && wanted.some(({ id }) => state.samples.get(id)?.late);
       if (owed) {

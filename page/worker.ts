@@ -237,7 +237,7 @@ class Scene {
       this.ahead = behind;
       const went = await world.advance(this.time + passed, !this.shown);
       if (this.closed) return;
-      this.time = went.time;
+      this.time = went.separate && this.began ? this.time + passed : went.time;
       if (!this.began && went.reached) {
         this.began = true;
         this.last = this.near === SEEN ? wall() : null;

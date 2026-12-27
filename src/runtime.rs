@@ -197,6 +197,8 @@ struct PortCache {
 
 struct Seen {
     node: Node,
+    owner: String,
+    via: BTreeMap<String, Vec<(String, bool)>>,
     sources: BTreeMap<String, Endpoint>,
     late: BTreeSet<String>,
     held: BTreeSet<String>,
@@ -244,6 +246,8 @@ impl Seen {
         let own = |(shape, undecided): (&Shape, bool)| (shape.clone(), undecided);
         Self {
             node: step.node.clone(),
+            owner: step.owner.clone(),
+            via: step.via.clone(),
             sources: step.sources.clone(),
             late: step.late.clone(),
             held: step.held.clone(),
@@ -257,6 +261,8 @@ impl Seen {
         let fed = self.fed.iter().map(Option::as_ref);
         let fed = fed.map(|fed| fed.map(|(shape, undecided)| (shape, *undecided)));
         self.node == *step.node
+            && self.owner == step.owner
+            && self.via == step.via
             && self.sources == step.sources
             && self.late == step.late
             && self.held == step.held
@@ -745,7 +751,7 @@ impl Engine {
                 let late = step.late.contains(port);
                 (
                     port,
-                    json!({"node": from.node, "port": from.port, "late": late}),
+                    json!({"node": from.node, "port": from.port, "late": late, "via": step.via.get(port)}),
                 )
             });
             let sources: BTreeMap<_, _> = sources.collect();
@@ -754,6 +760,7 @@ impl Engine {
                 "typed": inputs.typed,
                 "id": step.node.id,
                 "kind": step.node.kind,
+                "owner": step.owner,
                 "sources": sources,
                 "held": step.held,
                 "ring": feedback,
@@ -1212,7 +1219,7 @@ impl LiveGraph {
         let _ = self.engine.request(json!(["letGo"]));
     }
 
-    pub fn recover_ports(&mut self) -> Result<Interface, Error> {
+    pub fn recover_ports(&mut self) -> Result<serde_json::Value, Error> {
         let result = self
             .engine
             .request(json!(["recoverPorts"]))

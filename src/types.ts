@@ -12,6 +12,7 @@ import type clock from "./clock.ts";
 import type doors from "./doors.ts";
 import type envoy from "./envoy.ts";
 import type film from "./film.ts";
+import type groups from "./groups.ts";
 import type helper from "./helper.ts";
 import type items from "./items.ts";
 import type kinds from "./kinds.ts";
@@ -168,7 +169,7 @@ export type Config = Table<unknown>;
 export type Role = "optional" | "override";
 export type Reading = InstanceType<Values["Reading"]>;
 export type Way = Parameters<Lists["turn"]>[0];
-export interface Source { readonly node: string; readonly port: string; readonly late?: boolean }
+export interface Source { readonly node: string; readonly port: string; readonly late?: boolean; readonly via?: readonly (readonly [owner: string, late: boolean])[] | null }
 export type Wire = readonly [name: string, from: Source];
 export interface Group { readonly shape: Kind; readonly words?: string; readonly members: readonly string[]; readonly row: number; readonly stays?: boolean; readonly min?: number; readonly role?: Role }
 export interface FileSlot {
@@ -181,6 +182,7 @@ export interface Spec {
   readonly locals?: Config; readonly roles?: Table<Role>; readonly unused?: readonly string[]; readonly vacant?: readonly string[]; readonly stray?: readonly string[]; readonly refused?: Table<Refused>; readonly labels: { readonly title?: string; readonly inputs: Table<string>; readonly outputs?: Table<string> }; readonly words?: object;
 }
 export interface Entry {
+  readonly owner?: string;
   readonly signature?: string; readonly id: string; readonly kind: string; readonly sources: Table<Source>; readonly actual: Table<Kind>; readonly held?: readonly string[]; readonly ring?: boolean;
   readonly typed: Table<Kind>; readonly unsure?: readonly string[]; readonly single?: readonly string[]; readonly turns?: Table<Way | undefined>; readonly spread?: readonly (readonly string[])[]; readonly doors?: readonly string[];
   readonly interface: Spec;
@@ -225,6 +227,7 @@ export interface Owner {
 export interface Draft {
   accept?(): void; dependency?: Fault;
   past?: Memory | null;
+  scope?: string;
   close?: (() => void)[];
   resume?(): Results; waitLate?(message: string): Promise<void>;
   trail?: Trail; slot?: number; turn?: Owner; open?: readonly number[]; cleanup?: string[]; skipped?: boolean; draining?(active: boolean): void; using?(turn: Owner): void;
@@ -353,7 +356,7 @@ export interface Toolkit extends Pick<Core, "ui"> {
   pieces(card: Widget): Pieces;
 }
 export interface Makes {
-  readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;
+  readonly groups: typeof groups; readonly background: typeof background; readonly cameras: typeof cameras; readonly cards: typeof cards; readonly doors: typeof doors; readonly addresses: typeof addresses; readonly envoy: typeof envoy; readonly schemes: typeof schemes; readonly radio: typeof radio; readonly film: typeof film; readonly helper: typeof helper; readonly items: typeof items;
   readonly kinds: typeof kinds; readonly late: typeof late; readonly live: typeof live; readonly media: typeof media; readonly pace: typeof pace; readonly pages: typeof pages; readonly pictures: ReturnType<typeof pictures>; readonly rows: typeof rows; readonly saver: typeof saver; readonly simulation: typeof simulation;
   readonly sound: typeof sound; readonly steps: typeof steps; readonly values: typeof values;
 }

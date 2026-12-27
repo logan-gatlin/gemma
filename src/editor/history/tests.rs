@@ -368,6 +368,7 @@ async fn every_edit_can_be_undone_and_redone_and_the_file_follows() {
         vec![]
     ));
     let group = desk.worker.snapshot.graph.groups[0].clone();
+    press!(Edit::Independent(group.id.clone()));
     press!(Edit::Rename(group.id.clone(), "Sum".into()));
     press!(Edit::AddPort(group.inlet()));
     let new = desk.worker.snapshot.graph.groups[0].inputs.last().unwrap();

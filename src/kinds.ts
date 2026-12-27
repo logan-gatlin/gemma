@@ -79,8 +79,8 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   const ANY = core.any(), ONE = { type: "one" as string } as Kind;
   const taken = (kind: Kind): Kind => ![kind, ...kind.union ?? []].some(({ type }) => type === "any") ? bare(kind) : kind.union?.some(({ type }) => type === "array" || type === "points") ? ANY : ONE;
 
-  function slotOf(given: unknown, form: Form, path: string): Slot {
-    const { [form]: raw, value = null, words = "", label, check, ...rest } = (typeof given === "object" && given && Object.hasOwn(given, form) ? given : { [form]: given }) as Table<unknown>, [unknown] = Object.keys(rest);
+  function slotOf(given: Config, form: Form, path: string): Slot {
+    const { [form]: raw, value = null, words = "", label, check, ...rest } = given, [unknown] = Object.keys(rest);
     if (unknown !== undefined) fail(path, "unexpected " + unknown);
     if (typeof words !== "string") fail(path, "expected words that say what it does");
     if (label !== undefined && (typeof label !== "string" || !label.trim())) fail(path, "expected a label to print");
@@ -90,18 +90,19 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   }
 
   const made = new Set<unknown>(Object.values(core));
-  function portsOf(declared: unknown, form: "input" | "output" | "setting", read = slotOf): Record<string, Slot | Row> {
+  function portsOf<T>(declared: unknown, form: Form, read: (given: Config, form: Form, path: string) => T): Record<string, T | ((i: number, count: number) => T)> {
     const side = form + "s";
     return Object.fromEntries(Object.entries(record(declared, side)).filter(([, given]) => form === "output" ? given !== false : given !== undefined && given !== null && given !== false).map(([key, given]) => {
       const path = side + "." + key;
       if (form !== "setting" && key.startsWith(">")) fail(path, "the name of a port can't begin with >");
       if (key === "error") fail(path, "a port or setting can't be called error. That is where a node says what is wrong");
       if (Array.isArray(given)) fail(path, `expected a type or ${form}(…)`);
-      if (typeof given !== "function") return [key, read(given, form, path)];
+      const one = (value: unknown) => read((typeof value === "object" && value && Object.hasOwn(value, form) ? value : { [form]: value }) as Config, form, path);
+      if (typeof given !== "function") return [key, one(given)];
       if (made.has(given)) fail(path, "expected a type. Did you mean " + given.name + "()?");
       if (form !== "input") fail(path, "only a group of inputs grows");
       if (!key.trim()) fail(path, "expected a name for the group");
-      return [key, (i, count) => read(given(i, count), form, path)];
+      return [key, (i, count) => one(given(i, count))];
     }));
   }
 
@@ -368,7 +369,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     });
     const open = typeof settings === "function" || typeof inputs === "function";
     function declaring<T>(given: Config | ((values: Config) => Config), form: Form): (values: Config) => T {
-      const whole = (ports: Config) => portsOf(ports, form) as T;
+      const whole = (ports: Config) => portsOf(ports, form, slotOf) as T;
       if (typeof given === "function") return values => whole(given(values));
       const ports = whole(given);
       return () => ports;
@@ -412,27 +413,29 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   }
 
   function recoverPorts() {
-    const { settings = {}, inputs = {}, outputs = {} } = lastDefinition ?? {}, found: Record<Form, Record<string, Slot>> = { setting: {}, input: {}, output: {} };
-    const lenient = (value: unknown, form: Form, path: string): Slot => {
-      try { return slotOf(value, form, path); } catch { return { kind: ANY, value: null, words: "", free: false, held: false }; }
+    const { settings = {}, inputs = {}, outputs = {} } = lastDefinition ?? {};
+    const config: Record<string, unknown> = {}, types: Record<string, Kind> = {};
+    const lenient = (given: Config, form: Form, path: string) => {
+      try { return { slot: slotOf(given, form, path), type: given[form] ?? ANY }; }
+      catch { return { slot: slotOf({ [form]: ANY }, form, path), type: ANY }; }
     };
-    const config: Record<string, unknown> = {}, values = () => ({ ...config });
     const read = (given: Config | ((values: Config) => Config), form: Form) => {
+      const found: Record<string, unknown> = Object.create(null);
       try {
-        for (const [key, port] of Object.entries(portsOf(typeof given === "function" ? given(values()) : given, form, lenient))) {
-          const slot = typeof port === "function" ? port(0, 1) : port;
-          found[form][key] = slot;
+        for (const [key, port] of Object.entries(portsOf(typeof given === "function" ? given({ ...config }) : given, form, lenient))) {
+          const { slot, type } = typeof port === "function" ? port(0, 1) : port;
+          found[key] = { [form]: type, value: slot.value, words: slot.words, label: slot.label };
+          if (form === "input") types[key] = slot.kind;
           if (slot.held && slot.value !== null) config[key] = slot.value;
         }
       } catch {}
+      return found;
     };
-    within({ types: {}, def: { names: {} } }, () => {
-      read(settings, "setting");
-      read(inputs, "input");
-      within({ types: mapRecord(found.input, "inputs", ({ kind }) => kind), def: { names: {} } }, () => read(outputs, "output"));
+    return within({ types: {}, def: { names: {} } }, () => {
+      const kept = { settings: read(settings, "setting"), inputs: read(inputs, "input") };
+      for (const key of Object.keys(kept.inputs)) delete kept.settings[key];
+      return JSON.stringify({ ...kept, outputs: within({ types, def: { names: {} } }, () => read(outputs, "output")) });
     });
-    const kinds = (ports: Table<Slot>, form = bare) => mapRecord(ports, "ports", ({ kind }) => form(kind));
-    return JSON.stringify({ config, inputs: kinds(found.input, taken), outputs: kinds(found.output) });
   }
 
   const scalars = ["number", "boolean", "string"], options = {

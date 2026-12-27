@@ -102,7 +102,7 @@ async function bundled(entry: string, plugins: Bun.BunPlugin[], options: Options
   return outputs[0].text();
 }
 
-const own = (text: string, more: readonly string[] = []) => `function (${[...given, ...more].join(", ")}) { const module = { exports: {} }, exports = module.exports;\n(() => {\n${text}\n})();\nreturn module.exports; }`;
+const own = (text: string, more: readonly string[] = []) => `function (${[...given, ...more].join(", ")}) { const { performance, Date } = globalThis, module = { exports: {} }, exports = module.exports;\n(() => {\n${text}\n})();\nreturn module.exports; }`;
 const unnamed = (text: string) => housed([...rooms].filter(([room]) => dirname(room) !== room).sort(([a], [b]) => b.length - a.length)
   .reduce((text, [room, place]) => text.replaceAll(quoted(room), quoted(place)).replaceAll(quoted(room + sep).slice(0, -1), quoted(place + "/").slice(0, -1)), text)
   .replace(/"(\/[^"\\\n]+)(?=")/g, (whole, path: string) => isPlace(path) ? quoted(placeOf(path)).slice(0, -1) : whole), hides(homedir()));

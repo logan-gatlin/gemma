@@ -168,6 +168,7 @@ pub(super) enum Item {
     Open(String),
     Name(String),
     Group,
+    Independent(String),
     Ungroup,
     Replace,
     Deselect(String),
@@ -291,6 +292,7 @@ impl Item {
             Self::Export(_) => (Art::Export, ORANGE, 2),
             Self::Turn(Page::Export) => (Art::Export, CREAM, 8),
             Self::Turn(Page::Ship) => (Art::Export, ORANGE, 5),
+            Self::Independent(_) => (Art::Clock, VIOLET, 8),
             Self::Ungroup => (Art::Ungroup, CREAM, 8),
             Self::Browse(_) => (Art::Library, SKY, 8),
             Self::Packages => (Art::Package, YELLOW, 7),
@@ -1199,6 +1201,7 @@ impl Editor {
             Item::Open(group) => self.enter_group(&group, view),
             Item::Name(card) => self.begin_rename(&card),
             Item::Group => self.group_selection(),
+            Item::Independent(id) => self.worker.queue(Edit::Independent(id)),
             Item::Ungroup => self.ungroup_selection(),
             Item::Replace => self.toggle_library(true, None, window, cx),
             Item::Deselect(id) => {
