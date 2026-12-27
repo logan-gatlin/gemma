@@ -379,7 +379,7 @@ export default (api: Surroundings) => {
       }
       job.result = undefined;
     }
-    live.state = { ...state, samples, observed };
+    live.state = { ...state, samples, observed, edited: true };
     return true;
   }
 
@@ -416,7 +416,7 @@ export default (api: Surroundings) => {
     progress.io_changed ||= reported;
     reported = false;
     if (delivered && !progress.steps) {
-      state.edited = progress.io_changed = true;
+      progress.io_changed = true;
       progress.next ??= (tick + 1) / live.hz;
     }
     progress.running = unfinished(live.busy);

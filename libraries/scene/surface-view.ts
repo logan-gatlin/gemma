@@ -1,14 +1,14 @@
-import { gp, instruments, ui, type Action, type Mesh, type Numbers, type Tools, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { gp, typeOf, type Mesh, type Numbers, type Pull, type Sets, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { bounds, flatten, markup } from "@gemma/graphics";
-import { pin as peg } from "@gemma/graphics/board.ts";
+import { canvas, moved, type Pen } from "@gemma/ui";
+import { handle } from "@gemma/graphics/board.ts";
 import { gathered, repaint, type Drawing } from "@gemma/graphics/drawing.ts";
 import { about } from "@gemma/graphics/pass.ts";
-import { along, distance, inverse, locate, plan, pose, type Faces, type Pieces } from "./attachment.ts";
+import { along, distance, inverse, plan, type Faces, type Pieces } from "./attachment.ts";
 import { cut } from "./clipping.ts";
 import { allOf } from "./moved.ts";
-import { behind, lookAround, orbit, shade } from "./orbit.ts";
-import { previewBox } from "./primitives.ts";
+import { behind, orbit, shade, spin } from "./orbit.ts";
 import type { Contour, Knot, Matrix } from "@gemma/graphics/knots.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -20,11 +20,9 @@ type Scene = ReturnType<typeof stage>;
 interface Corner { readonly uv: Vector2; readonly at: Vector3 }
 type Corners = readonly [Corner, Corner, Corner];
 interface Struck { readonly away: number; readonly depth: number; readonly id: number; readonly size: Vector2; readonly uv: Vector2 }
-interface Start { readonly mesh?: Mesh | null; readonly face: number | null; readonly across: number | null; readonly up: number | null; readonly rotation: number | null }
-export interface Drag extends Pick<Action, "dx" | "dy" | "turned" | "settled"> { readonly start: Start; readonly config: { readonly rotation: number }; readonly connected: readonly string[] }
 interface Solid {
   readonly mesh: Mesh | null; readonly view: Vector2; readonly height: number; readonly chosen?: number; readonly pieces?: Pieces | null; readonly placed?: Transform<3> | null;
-  readonly preview: boolean; readonly held?: boolean; readonly fixed?: boolean;
+  readonly preview: boolean; readonly face?: number | null; readonly rotation?: number | null;
 }
 const { abs, atan2, ceil, floor, hypot, max, min, PI, round } = Math, { cross, dot, minus, mix, plus, times } = vectors;
 const degree = PI / 180, arm = 40;
@@ -145,7 +143,7 @@ function stage(mesh: Mesh, view: Vector2, height: number) {
 
 function painted({ parts, on }: Scene, faces: Faces, pieces: Pieces | null | undefined) {
   const open = faces.some(({ neighbors }) => neighbors.includes(null));
-  const front = (points: readonly Vector3[]) => facing(points)[2] > 1e-6, { mint } = instruments;
+  const front = (points: readonly Vector3[]) => facing(points)[2] > 1e-6, mint = "#77ebd6";
   const paint = (d: string, color: string) => `<path d="${d}" fill="${color}" stroke="${color}" stroke-width=".6"/>`;
   const edge = (d: string, near = false) => d && `<path d="${d}" fill="none" stroke="${mint}" stroke-opacity="${near ? 0.8 : 0.3}" stroke-width="1.2" stroke-linejoin="round"/>`;
   const flip = (points: readonly Vector3[]) => points.map(([x, y]): Vector2 => [x, -y]), art = new Map(pieces?.map(({ face, drawing }) => [face, drawing] as const));
@@ -183,66 +181,97 @@ function painted({ parts, on }: Scene, faces: Faces, pieces: Pieces | null | und
   return drawn.toSorted((a, b) => a.depth - b.depth).map(({ svg }) => svg).join("");
 }
 
-function* marks(scene: Scene, faces: Faces) {
+function* marks(scene: Scene, faces: Faces, stand: ReturnType<typeof footing> | null | undefined) {
   for (const { id, i, shape } of scene.parts) {
     const outline = faces[i].corners.map(([u, v]) => shape.flat ? shape.flat(u, v) : shape.nodes[round(u * steps)]?.[round(v * steps)]);
-    const found = outline.filter(point => !!point), points = found.length < outline.length ? [] : found.map(scene.on), at = points.length > 0 && facing(points)[2] > 0 && mark(points);
-    if (at && struck(scene, faces, at)?.id === id) yield { id, at };
+    const points = outline.filter(point => !!point).map(scene.on);
+    if (points.length !== outline.length || !points.length || facing(points)[2] <= 0) continue;
+    for (let i = 0; i < points.length; i++) {
+      const at = mark(points);
+      if (!at) break;
+      if (stand && stand.tips.some(([x, y]) => {
+        const [u, v] = [at[0] - stand.foot[0], at[1] - stand.foot[1]], t = clamp((x * u + y * v) / (x * x + y * y || 1));
+        return hypot(u - t * x, v - t * y) < 15;
+      })) {
+        points.push(...points.splice(0, 1));
+        continue;
+      }
+      if (struck(scene, faces, at)?.id === id) yield { id, at };
+      break;
+    }
   }
 }
 
 const footing = ({ look, on }: Scene, { x, y, z, origin }: Transform<3>) => ({
   foot: on(origin), near: look(z)[2] > 0, tips: [x, y, z].map(axis => times(look(axis), arm)),
 });
-const upright = (tip: Numbers) => hypot(tip[0], tip[1]) > 11;
-
-export function tag(p: Tools, [x, y]: Vector2, id: number, chosen: boolean, ink: string, size: number) {
-  if (chosen) p.draw.circle(x, y, 8.5, { fill: instruments.amber, shadow: p.cast(1) });
-  p.text(String(id), x, y + 4, chosen ? "#1a2023" : ink, size);
+export function tag(p: Pen, [x, y]: Vector2, id: number, chosen: boolean, ink: string, size: number) {
+  if (chosen) p.circle(x, y, 8.5, { fill: "#ffb45c", lift: 1 });
+  p.show(String(id), x - 16, y - 9, 32, 18, { color: chosen ? "#1a2023" : ink, size });
 }
 
-export function solid({ mesh, view, height, chosen, pieces, placed, preview, held, fixed }: Solid) {
+export function pin(move: (pull: Pull, anywhere: boolean) => { readonly face?: number; readonly across: number; readonly up: number } | undefined): Sets {
+  const free = (["across", "up"] as const).filter(key => !typeOf(key)), anywhere = free.length === 2 && !typeOf("face");
+  const pick = memo((p: Pull) => p.dx || p.dy ? move(p, anywhere) : undefined);
+  const keys = anywhere ? ["face", ...free] as const : free.length ? free : ["across", "up"] as const;
+  return Object.fromEntries(keys.map(key => [key, (p: Pull) => pick(p)?.[key]]));
+}
+
+export function turn(rotation: number, ways: Vector4, tip: Vector2): Sets {
+  let near = rotation;
+  return { rotation: ({ dx, dy }) => {
+    if (!dx && !dy && near === rotation) return;
+    const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;
+    if (!Number.isFinite(degrees)) return;
+    near = degrees + 360 * round((near - degrees) / 360);
+    return moved(rotation, near - rotation, 1, { stops: 45 });
+  } };
+}
+
+export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
+  handle(p, at, { cross, dot: cross ? "#fffdf3" : "#ff7a66", onDrag });
+  p.circle(...at, 11, { onDrag, cursor: "grab" });
+}
+
+export function solid({ mesh, view, height, chosen, pieces, placed, preview, face, rotation }: Solid) {
   const [cx, cy] = [width / 2, height / 2], faces = mesh ? about(mesh).faces : [], scene = mesh && faces.length ? stage(mesh, view, height) : null;
-  const layer = (paint: (p: Tools) => void) => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
-  const board = gp.div().sizeFull().relative().child(layer(p => {
-    p.well(0, 0, width, height);
-    if (!scene) p.note("—");
+  const board = gp.div().size(width, height).relative().overflowHidden().child(canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!scene) p.show(null, 0, 0, width, height);
   }));
-  const tall = min(width, height);
-  if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, faces, pieces)}</svg>`, { width, height: tall })
-    .absolute().left(0).top(cy - tall / 2));
-  const stand = scene && placed ? footing(scene, placed) : null, spot: Vector2 = stand ? [cx + stand.foot[0], cy - stand.foot[1]] : [cx, cy];
+  if (!scene) return board;
+  const tall = min(width, height), opacity = preview ? 0.48 : 1;
+  board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, faces, pieces)}</svg>`, { width, height: tall })
+    .absolute().left(0).top(cy - tall / 2).opacity(opacity));
+  const stand = placed && footing(scene, placed), spot: Vector2 = stand ? [cx + stand.foot[0], cy - stand.foot[1]] : [cx, cy];
   const end = (tip: Numbers): Vector2 => [spot[0] + tip[0], spot[1] - tip[1]];
-  board.child(layer(p => {
-    if (scene) for (const { id, at: [x, y] } of marks(scene, faces)) {
-      if (id !== chosen) p.text(String(id), cx + x, cy - y + 5, "#0c1517b0", 12);
-      tag(p, [cx + x, cy - y], id, id === chosen, instruments.ivory, 12);
-    }
-    if (preview) p.veil();
-    if (!stand) return;
-    const dim = stand.near ? "" : "70";
+  board.child(canvas(width, height, p => {
+    for (const { id, at: [x, y] } of marks(scene, faces, stand)) tag(p, [cx + x, cy - y], id, id === chosen, "#fffdf3", 12);
+  }).absolute().inset(0).opacity(opacity));
+  return board.child(canvas(width, height, p => {
+    p.rect(0, 0, width, height, { onDrag: spin(view), cursor: "grab" });
+    if (!stand || rotation === null || rotation === undefined) return;
+    const dim = stand.near ? "" : "70", colors = ["#ff7a66", "#5fdc92", "#6fb4ff"];
     for (const [i, tip] of [...stand.tips.entries()].toSorted(([, a], [, b]) => a[2] - b[2])) {
-      if (stand.near) p.line(...spot, ...end(tip), "#0c1517c0", 4.6);
-      p.line(...spot, ...end(tip), instruments.axisGlow[i] + dim, 2.4);
+      if (stand.near) p.path([spot, end(tip)], { stroke: "#0c1517c0", width: 4.6 });
+      p.path([spot, end(tip)], { stroke: colors[i] + dim, width: 2.4 });
     }
-    if (upright(stand.tips[0])) p.bead(...end(stand.tips[0]), 5.4, !!fixed, instruments.axisGlow[0]);
-    peg(p, spot, { cross: true, locked: held });
-  }));
-  board.child(gp.div().absolute().inset(0).onDrag(ui.action("look"), { follows: true }));
-  if (stand && upright(stand.tips[0])) board.child(instruments.grip(end(stand.tips[0]), !fixed && "turn"));
-  if (stand) board.child(instruments.grip(spot, !held && "pin"));
-  return ui.fixed(width, height, board);
+    const [x, y] = stand.tips;
+    if (hypot(x[0], x[1]) > 16) {
+      const c = Math.cos(rotation * degree) / arm, s = Math.sin(rotation * degree) / arm;
+      const flat = (i: number) => c * x[i] - s * y[i], up = (i: number) => s * x[i] + c * y[i];
+      grip(p, end(x), turn(rotation, [flat(0), flat(1), up(0), up(1)], [x[0], x[1]]));
+    }
+    grip(p, spot, pin(({ dx, dy }, anywhere) => {
+      const best = struck(scene, faces, [stand.foot[0] + dx, stand.foot[1] - dy], anywhere ? undefined : face);
+      if (!best) return;
+      const [across, up] = best.uv.map((n, i) => fraction(n, best.size[i] * scene.scale));
+      return { face: best.id, across, up };
+    }), true);
+  }).absolute().inset(0));
 }
 
-export function begun({ start, connected }: Pick<Drag, "start" | "connected">) {
-  const mesh = connected.includes("mesh") ? start.mesh : previewBox(), { face, across: u, up: v, rotation } = start;
-  const spot = mesh ? locate(about(mesh).faces, { face, u, v }) : null;
-  return { found: mesh && spot && { mesh, spot }, face, u, v, rotation, free: (["face", "across", "up"] as const).filter(key => !connected.includes(key)) };
-}
-export function turn({ config, dx, dy, turned }: Drag, ways: Vector4, tip: Vector2) {
-  const [x, y] = along(inverse([...ways, 0, 0]), plus(tip, [dx, -dy])), degrees = atan2(y, x) / degree;
-  return Number.isFinite(degrees) ? { rotation: turned(degrees, config.rotation) } : {};
-}
+export const fraction = (n: number, length: number) => moved(0, n * length, 1 / length, { stops: 0.5 });
 
 function* triangles({ parts, on }: Scene, faces: Faces, only?: number | null) {
   const { cells } = plan(faces);
@@ -287,22 +316,3 @@ function struck(scene: Scene, faces: Faces, hand: Vector2, only?: number | null)
   }
   return best;
 }
-
-export const actions = (height: number) => ({
-  look: lookAround,
-  pin(drag: Drag & { readonly start: { readonly view: Vector2 } }) {
-    const { start: { view }, dx, dy, settled } = drag, { found, face, free } = begun(drag), placed = found && pose(found.mesh, found.spot, 0);
-    if (!found || !placed || !dx && !dy) return {};
-    const { mesh } = found, scene = stage(mesh, view, height), [x, y] = scene.on(placed.origin), hand: Vector2 = [x + dx, y - dy];
-    const best = struck(scene, about(mesh).faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
-    if (!best) return {};
-    const { uv, size } = best, [u, v] = uv.map((n, i) => settled(n, 1 / (size[i] * scene.scale), 0.5)), next = { face: best.id, across: u, up: v };
-    return Object.fromEntries(free.map(key => [key, next[key]])) as Partial<typeof next>;
-  },
-  turn(drag: Drag & { readonly start: { readonly view: Vector2 } }) {
-    const { found, rotation } = begun(drag), [flat, now] = found && rotation !== null ? [0, rotation].map(angle => pose(found.mesh, found.spot, angle)) : [];
-    if (!found || !flat || !now || !drag.dx && !drag.dy) return {};
-    const { look } = stage(found.mesh, drag.start.view, height), [x, y, tip] = [flat.x, flat.y, now.x].map(look);
-    return turn(drag, [x[0], x[1], y[0], y[1]], [tip[0] * arm, tip[1] * arm]);
-  },
-});

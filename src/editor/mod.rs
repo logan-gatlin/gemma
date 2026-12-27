@@ -1270,9 +1270,6 @@ impl Editor {
             }
             self.save_as_it_is(cx);
         }
-        if full_layout || !changed.is_empty() {
-            self.update_hover();
-        }
         if !changed.is_empty() {
             let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
             self.canvas.owe(groups.into_iter().chain(changed));
@@ -1294,7 +1291,6 @@ impl Editor {
         }
         self.check_levels();
         self.relayout();
-        self.update_hover();
         cx.notify();
         Change::All
     }
@@ -1735,19 +1731,16 @@ impl Editor {
             }
             self.drag = Some(Drag::Marquee { anchor: p, kept });
         }
-        self.update_hover();
         cx.notify();
     }
 
-    fn update_hover(&mut self) -> bool {
+    fn update_hover(&mut self, cx: &gpui::App) -> bool {
         let mut port = None;
         let mut wire = None;
         if !self.away
             && self.drag.is_none()
             && self.wire_source.is_none()
-            && self.picker.is_none()
-            && !self.shows_choices()
-            && !self.authoring.editing()
+            && self.canvas_focused(cx)
             && !self.panel_up()
         {
             if let Some((_, socket)) = self.node_at(self.pointer) {
@@ -1764,8 +1757,7 @@ impl Editor {
             let sockets = [&self.hovered_port, &port].into_iter().flatten();
             self.canvas.owe(sockets.map(|s| s.endpoint.node.clone()));
         }
-        let repaint =
-            changed_port || self.hovered_wire.is_some() || wire.is_some() || self.touches_others();
+        let repaint = changed_port || self.hovered_wire.is_some() || wire.is_some();
         self.hovered_port = port;
         self.hovered_wire = wire;
         repaint
@@ -1773,7 +1765,7 @@ impl Editor {
 
     fn pointer_left(&mut self, cx: &mut Context<Self>) {
         self.away = true;
-        if self.update_hover() {
+        if self.update_hover(cx) {
             self.redraw(cx);
         }
     }
@@ -1785,7 +1777,10 @@ impl Editor {
         }
         self.pointer = e.position;
         let held = self.drag.is_some() || self.wire_source.is_some();
-        if !held && self.picker.is_none() && (self.update_hover() | self.resighted(window, cx)) {
+        if !held
+            && self.picker.is_none()
+            && (self.update_hover(cx) || self.touches_others() || self.resighted(window, cx))
+        {
             self.redraw(cx);
         }
     }
@@ -1928,7 +1923,6 @@ impl Editor {
         let drag = match drag {
             Drag::Control(control) => {
                 self.finish_control(*control, e.position, e.modifiers.shift);
-                self.update_hover();
                 cx.notify();
                 return;
             }
@@ -1976,7 +1970,6 @@ impl Editor {
         } else if self.laid.is_some() {
             self.cancel_wire();
         }
-        self.update_hover();
         cx.notify();
     }
 

@@ -1025,7 +1025,7 @@ mod tests {
       "kind": "@gemma/basics#color",
       "name": "Warm",
       "at": [0, -80],
-      "settings": { "transmits": "Warm", "hue": 20, "description": 42 },
+      "settings": { "transmits": "channel:Warm", "hue": 20, "description": 42 },
       "closed": ["hue", ">color"],
       "brought": "lantern"
     },

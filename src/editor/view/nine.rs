@@ -448,6 +448,7 @@ impl Editor {
             choices.wish
         };
         choices.center = settled(wish, view);
+        Self::aim_at_tile(choices, cx);
         let (center, moved) = (choices.center, choices.moved);
         let room = Bounds::from_corners(
             pos(EDGE_ROOM, BAR + EDGE_ROOM),
@@ -535,33 +536,37 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         self.pointer = at;
-        let Some(choices) = self.choices() else {
-            return;
-        };
-        let far = (at - choices.from).magnitude() as f32;
-        let held = choices.held && pressed == Some(MouseButton::Right);
-        let aside = (choices.center - choices.from).magnitude() as f32 > HEART / 2.;
-        let still = if aside { 3. * STILL } else { STILL };
-        let moved = choices.moved || far > still;
-        let (form, way) = (&choices.now.bloom.form, at - choices.center);
-        let mark = match held {
-            _ if !moved => choices.mark,
-            true => form.aim(way, FLICK, f32::INFINITY),
-            false => form.aim(way, HEART, form.reach() + BEYOND),
-        };
         let Some(choices) = self.choices_mut() else {
             return;
         };
         let was = choices.under();
-        (choices.held, choices.moved, choices.mark) = (held, moved, mark);
+        let aside = (choices.center - choices.from).magnitude() as f32 > HEART / 2.;
+        let still = if aside { 3. * STILL } else { STILL };
+        choices.moved |= (at - choices.from).magnitude() as f32 > still;
+        choices.held &= pressed == Some(MouseButton::Right);
         choices.pointer = at;
-        let under = choices.under();
+        Self::aim_at_tile(choices, cx);
+        if was != choices.under() {
+            cx.notify();
+        }
+    }
+
+    fn aim_at_tile(choices: &mut Choices, cx: &mut Context<Self>) {
+        let at = choices.pointer;
+        if choices.moved {
+            let (form, way) = (&choices.now.bloom.form, at - choices.center);
+            choices.mark = if choices.held {
+                form.aim(way, FLICK, f32::INFINITY)
+            } else {
+                form.aim(way, HEART, form.reach() + BEYOND)
+            };
+        }
         let leads = |seat: usize| {
             let choice = choices.now.seen[seat].as_ref();
             choice.is_some_and(|choice| choice.item.leads())
         };
-        let onward = match under {
-            Some(Under::Seat(seat)) if held && leads(seat) => Some(seat),
+        let onward = match choices.under() {
+            Some(Under::Seat(seat)) if choices.held && leads(seat) => Some(seat),
             _ => None,
         };
         let rests = choices.rest.as_ref().is_some_and(|(place, seat, _)| {
@@ -575,9 +580,6 @@ impl Editor {
                 });
                 (at, seat, paused)
             });
-        }
-        if was != under {
-            cx.notify();
         }
     }
 

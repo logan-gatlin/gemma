@@ -50,6 +50,7 @@ impl Editor {
         &mut self,
         target: Target,
         of: Outlet,
+        prefix: String,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
@@ -59,7 +60,7 @@ impl Editor {
             let found = found.await;
             let _ = this.update_in(cx, |this, window, cx| {
                 if this.address_setting(&target).is_some() {
-                    this.open_choices(Whose::Device(target, of, found), at, window, cx);
+                    this.open_choices(Whose::Device(target, of, prefix, found), at, window, cx);
                 }
             });
         }));
@@ -77,11 +78,14 @@ impl Editor {
         &self,
         target: &Target,
         of: Outlet,
+        prefix: &str,
         found: &[String],
     ) -> Vec<Choice> {
-        let device = self.address_setting(target).unwrap_or_default();
+        let address = self.address_setting(target).unwrap_or_default();
+        let name = gemma::address::unescape(address.strip_prefix(prefix).unwrap_or_default());
+        let device = name.as_ref();
         let choice = |name: &str, text: &str| {
-            let item = Item::Device(target.clone(), name.to_owned());
+            let item = Item::Device(target.clone(), gemma::address::of(prefix, name));
             Choice {
                 chosen: name == device,
                 ..Choice::new(item, text)
@@ -105,7 +109,7 @@ impl Editor {
             };
             list.push(choice(device, device).under(trouble.into()));
         }
-        if of == Outlet::Camera && cfg!(target_os = "linux") {
+        if prefix.is_empty() && of == Outlet::Camera && cfg!(target_os = "linux") {
             if let Some(kind) = screen_kind(device) {
                 list.push(choice(device, kind));
             }

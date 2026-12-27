@@ -239,7 +239,7 @@ impl Editor {
             }
             let id = &self.order[placed.card];
             let seat = self.seat(placed.extent);
-            let hit = match self.canvas.targets(id) {
+            let hit = match self.canvas.targets(id, seat) {
                 Some(live) if self.wire_source.is_none() => live.port(at, button),
                 _ => self
                     .targets(id, self.wire_source.is_some())

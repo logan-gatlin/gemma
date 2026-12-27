@@ -373,28 +373,29 @@ async fn a_pin_on_the_solid_follows_the_pointer() {
     let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
     let across = 1.6 * 115. / 3_f64.sqrt();
     let aside = [0.25 * across, -0.3 * across];
-    for (from, action, way, found) in [
-        (json!({}), "pin", aside, json!({"across":0.75,"up":0.8})),
-        (json!({}), "pin", [9. * across, 0.], json!({"across":1})),
+    let (turn, pin) = (2, 4);
+    for (from, grip, way, found) in [
+        (json!({}), pin, aside, json!({"across":0.75,"up":0.8})),
+        (json!({}), pin, [9. * across, 0.], json!({"across":1})),
         (
             json!({"view":[45,0]}),
-            "pin",
+            pin,
             [across / 2_f64.sqrt(), 0.],
             json!({"face":1}),
         ),
-        (json!({}), "turn", [-40., -40.], json!({"rotation":90})),
+        (json!({}), turn, [-40., -40.], json!({"rotation":90})),
         (
             json!({"rotation":350}),
-            "turn",
+            turn,
             [0., 20.],
             json!({"rotation":326}),
         ),
-        (json!({}), "pin", [0., 0.], json!({})),
+        (json!({}), pin, [0., 0.], json!({})),
     ] {
         hand.set(place.clone());
         hand.set(from);
-        assert_eq!(hand.drag(action, [0., 0.], &[way]), found);
+        assert_eq!(hand.pull(grip, &[way]), found);
     }
     hand.wire(&[["face", "value", "a", "face"], ["v", "value", "a", "up"]]);
-    assert_eq!(hand.drag("pin", [0., 0.], &[aside]), json!({"across":0.75}));
+    assert_eq!(hand.pull(pin, &[aside]), json!({"across":0.75}));
 }

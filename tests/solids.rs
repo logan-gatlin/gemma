@@ -1046,11 +1046,8 @@ async fn hand(kind: &str, inputs: &Value, config: Value) -> Hand {
     Hand::new(editor(kind).await, graph(kind, inputs, config))
 }
 
-fn pull(hand: &mut Hand, action: &str, by: [f64; 2]) -> (Value, [f64; 2]) {
-    let from = hand.grip(action).unwrap();
-    let changed = hand.drag(action, [0., 0.], &[by.map(|n| 0.4 * n), by]);
-    let to = hand.grip(action).unwrap();
-    (changed, [to[0] - from[0], to[1] - from[1]])
+fn pull(hand: &mut Hand, grip: usize, by: [f64; 2]) -> Value {
+    hand.pull(grip, &[by.map(|n| 0.4 * n), by])
 }
 
 #[tokio::test]
@@ -1058,36 +1055,40 @@ async fn a_pulled_end_of_a_solid_stays_under_the_pointer() {
     let shapes = library("", "return outlines;").await;
     let inputs = json!({"path":shapes["square"]});
     let mut solid = hand("extrude", &inputs, json!({"depth":100})).await;
-    let [back, front] = ["pullBack", "pullFront"].map(|part| solid.grip(part).unwrap());
-    let long = (front[0] - back[0]).hypot(front[1] - back[1]);
-    let way = [(front[0] - back[0]) / long, (front[1] - back[1]) / long];
-    for (action, side) in [("pullFront", 1.), ("pullBack", -1.)] {
+    let (back, front) = (2, 4);
+    let grips = solid.grips("drag");
+    let [a, b] = [back, front].map(|i| grips[i].1);
+    let long = (b[0] - a[0]).hypot(b[1] - a[1]);
+    let way = [(b[0] - a[0]) / long, (b[1] - a[1]) / long];
+    for (grip, side) in [(front, 1.), (back, -1.)] {
         for pixels in [6., -6.] {
             solid.set(json!({"depth":100}));
             let by = way.map(|n| side * pixels * n);
-            let (patch, went) = pull(&mut solid, action, by);
+            let patch = pull(&mut solid, grip, by);
+            let to = solid.grips("drag")[grip].1;
+            let went = [0, 1].map(|i| to[i] - grips[grip].1[i]);
             let depth = patch["depth"].as_f64().unwrap();
             assert_eq!(depth > 100., pixels > 0., "{patch}");
             assert_eq!(depth % 1., 0., "{patch}");
             let off = (went[0] - by[0]).hypot(went[1] - by[1]);
-            assert!(off < 1., "{action}: {went:?} for {by:?}");
+            assert!(off < 1., "{grip}: {went:?} for {by:?}");
         }
     }
-    let (patch, _) = pull(&mut solid, "pullFront", way.map(|n| -900. * n));
+    let patch = pull(&mut solid, front, way.map(|n| -900. * n));
     assert_eq!(patch, json!({"depth":0}));
-    assert_eq!(solid.drag("pullBack", [0., 0.], &[]), json!({}));
+    assert_eq!(solid.pull(back, &[]), json!({}));
 
     let mesh = solid.output("mesh").clone();
-    let patch = solid.drag("look", [0., 0.], &[[20., 20.]]);
+    let patch = solid.pull(0, &[[20., 20.]]);
     assert_eq!(patch["view"], json!([20, 36]));
     assert_eq!(*solid.output("mesh"), mesh);
     solid.set(json!({"view":[0, 0]}));
-    assert_eq!(solid.grip("pullFront"), None);
+    assert_eq!(solid.grips("drag").len(), 1);
 
     let mut inputs = inputs;
     inputs["depth"] = json!(30);
     let mut solid = hand("extrude", &inputs, json!({})).await;
-    assert_eq!(solid.grip("pullFront"), None);
+    assert_eq!(solid.grips("drag").len(), 1);
 }
 
 #[tokio::test]
@@ -1096,25 +1097,27 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
     let inputs = json!({"path":shapes["ways"]["straight"],"profile":shapes["profiles"]["bar"]});
     let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
     let share = |tube: &Hand, key: &str| tube.setting(key).as_f64().unwrap();
-    let [from, to] = ["pullStart", "pullEnd"].map(|part| tube.grip(part).unwrap());
+    let (start, end) = (2, 4);
+    let grips = tube.grips("drag");
+    let [from, to] = [start, end].map(|i| grips[i].1);
     let long = to[0] - from[0];
     assert!(long > 100. && (to[1] - from[1]).abs() < 1e-6);
-    for (action, key, by, expected) in [
-        ("pullEnd", "end", [-0.25 * long, 30.], 0.75),
-        ("pullStart", "start", [0.4 * long, -8.], 0.4),
-        ("pullStart", "start", [0.9 * long, 0.], 0.75),
-        ("pullStart", "start", [-2. * long, 0.], 0.),
-        ("pullEnd", "end", [2. * long, 0.], 1.),
+    for (grip, key, by, expected) in [
+        (end, "end", [-0.25 * long, 30.], 0.75),
+        (start, "start", [0.4 * long, -8.], 0.4),
+        (start, "start", [0.9 * long, 0.], 0.75),
+        (start, "start", [-2. * long, 0.], 0.),
+        (end, "end", [2. * long, 0.], 1.),
     ] {
-        let (patch, _) = pull(&mut tube, action, by);
+        let patch = pull(&mut tube, grip, by);
         assert!((share(&tube, key) - expected).abs() < 0.011, "{patch}");
     }
-    for (by, start, end) in [(0.2, 0.5, 0.7), (-0.2, 0.3, 0.5)] {
+    for (by, low, high) in [(0.2, 0.5, 0.7), (-0.2, 0.3, 0.5)] {
         tube.set(json!({"start":0.5,"end":0.5}));
-        let (patch, _) = pull(&mut tube, "pullEnd", [by * long, 0.]);
+        let patch = pull(&mut tube, start, [by * long, 0.]);
         let found = [share(&tube, "start"), share(&tube, "end")];
         assert!(
-            (found[0] - start).abs() + (found[1] - end).abs() < 0.02,
+            (found[0] - low).abs() + (found[1] - high).abs() < 0.02,
             "{patch}"
         );
     }
@@ -1126,16 +1129,18 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
     assert_eq!(*tube.output("mesh"), whole);
     tube.set(json!({"end":0.99}));
     assert_ne!(*tube.output("mesh"), whole);
-    let start = tube.grip("pullStart").unwrap();
+    let first = tube.grips("drag")[start].1;
     for (end, roll) in [(0.3, 0.), (0.9, 45.), (0., 0.)] {
         tube.set(json!({"end":end,"rotation":roll,"start":0}));
-        assert_eq!(tube.grip("pullStart").unwrap(), start);
+        assert_eq!(tube.grips("drag")[start].1, first);
     }
 
-    let (rim, arm) = ([54.5, 30.5], 24.);
+    let arm = 24.;
     let mut turn = |from: f64, ways: &[[f64; 2]]| {
         tube.set(json!({"rotation":from}));
-        tube.drag("turnDie", rim, ways)["rotation"].clone()
+        let grips = tube.grips("drag");
+        let (name, [x, y]) = grips.last().unwrap();
+        tube.drag(name, [x + arm, *y], ways)["rotation"].clone()
     };
     assert_eq!(turn(0., &[[-arm, -arm]]), 90);
     assert_eq!(turn(20.5, &[[-arm, arm]]), -69);
@@ -1151,8 +1156,8 @@ async fn the_ends_of_a_tube_slide_on_the_path_and_the_die_turns() {
     let mut inputs = inputs;
     inputs["end"] = json!(0.5);
     let mut tube = hand("sweep", &inputs, json!({"view":[0, 90]})).await;
-    assert_eq!(tube.grip("pullEnd"), None);
-    let (patch, _) = pull(&mut tube, "pullStart", [long, 0.]);
+    assert_eq!(tube.grips("drag").len(), 4);
+    let patch = pull(&mut tube, start, [long, 0.]);
     assert_eq!(patch, json!({"start":0.5}));
 }
 

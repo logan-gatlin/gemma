@@ -1,4 +1,4 @@
-import { any, color, gp, setting, type Color, type Kind, type Numbers, type Tools, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { any, color, setting, type Color, type Kind, type Numbers, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 
 export type Stop = readonly [at: number, r: number, g: number, b: number, a: number];
@@ -71,9 +71,4 @@ export function grabbed(spots: readonly Vector2[], stops: Numbers, held: number,
   const last = spots.length - 1, end = [last, 0].find(i => stack.includes(i)), inner = stack.filter(i => i > 0 && i < last);
   if (end !== undefined && !(abs(forward) > abs(aside))) return end;
   return (forward < 0 ? inner.find(i => stops[i] > 0) : inner.findLast(i => stops[i] < 1)) ?? end;
-}
-
-export function drop(p: Tools, at: Vector2, [r, g, b]: Color, radius: number, locked = false) {
-  p.bead(...at, radius, locked);
-  p.draw.circle(...at, radius - 2.5, { fill: gp.hex([r, g, b]), stroke: "#ffffffb0", strokeWidth: 0.7 });
 }

@@ -15,8 +15,8 @@ export default node({
   inputs: { value: input(union(any(), array(any())), null, "The value to send.") },
   outputs: {},
   execute({ transmits, value }, last) {
-    if (last.transmits && last.transmits !== transmits) write("channel:" + last.transmits.replaceAll("?", "%3F"), null);
-    if (transmits) write("channel:" + transmits.replaceAll("?", "%3F"), value);
+    if (last.transmits && last.transmits !== transmits) write(last.transmits, null);
+    if (transmits) write(transmits, value);
     return {};
   },
   display: ({ ports: { value } }) => radio("transmits", value.value, value.shape),

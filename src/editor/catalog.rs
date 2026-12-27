@@ -1197,11 +1197,11 @@ mod tests {
         let (_folder, paths) = Paths::fixture();
         let (mut doc, mut catalog) = with_starter(paths.read().unwrap());
         for wave in [TRANSMITS, RECEIVES] {
-            let node = serde_json::json!({"kind":format!("no-{wave}"), "settings":{wave:"Signal"}});
+            let node = serde_json::json!({"kind":format!("no-{wave}"), "settings":{wave:"channel:Signal%3F"}});
             let file = serde_json::json!({"nodes":{"a":node}}).to_string();
             let file = Workspace::parse(file.as_bytes()).unwrap();
             file.apply(&mut doc, &mut catalog).unwrap();
-            assert_eq!(doc.graph.nodes[0].channel(), Some("Signal"));
+            assert_eq!(doc.graph.nodes[0].channel().as_deref(), Some("Signal?"));
             assert!(doc.live.interfaces()["a"].wave() == Some(wave));
         }
     }

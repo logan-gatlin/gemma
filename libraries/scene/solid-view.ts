@@ -1,13 +1,15 @@
-import { gp, instruments, ui, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, type Drawing, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
-import { behind, counts, orbit, scaleBar, shade } from "./orbit.ts";
+import { canvas, type Pen } from "@gemma/ui";
+import { handle } from "@gemma/graphics/board.ts";
+import { behind, measures, orbit, shade, spin } from "./orbit.ts";
 import { digits } from "./viewer.ts";
 import type { Cap, Section, Spot, Wall } from "./section.ts";
 
 type Points = readonly Vector2[];
 type Line = readonly [Vector2, Vector2];
 type Ends = readonly (readonly Line[])[];
-type Drawn = NonNullable<Parameters<Tools["draw"]["path"]>[1]>;
+type Drawn = NonNullable<Parameters<Drawing["path"]>[1]>;
 type Normal = { normal(stop: Spot): Vector3 }["normal"];
 interface Span { readonly points: Points; readonly low: number; readonly high: number; rank?: number }
 interface Mark { readonly at: Vector2; readonly ring: number }
@@ -18,11 +20,10 @@ export interface Body {
   readonly bands: readonly { readonly plan: Points; readonly toward: Numbers; readonly normal: Normal }[];
   place(point: number, ring: number): Vector3; flat(point: number): Vector2; outward(end: boolean): Vector3; onCap(point: Vector2, end: boolean): Vector3; wallId(wall: Wall): number; capId(cap: Cap, end: boolean): number;
 }
-export interface Handle { readonly at: Vector2; readonly way?: Vector2 | null; readonly action?: string | false }
-interface Glass { readonly preview: boolean; readonly mesh: Mesh | null; readonly scale?: number; readonly note: string | null }
+export interface Handle { readonly at: Vector2; readonly way?: Vector2 | null; readonly onDrag: Sets }
+interface Glass { readonly view: Vector2; readonly preview: boolean; readonly mesh?: Mesh | null; readonly error?: string | null; readonly scale?: number; readonly note: string | null }
 const { abs, floor, hypot, max, min } = Math, { dot, mix, plus, unit } = vectors;
 const width = 322, height = 228, center = [width / 2, 106], radius = 94;
-const jacks = { path: 24, mesh: 109 };
 const mostPaths = 4000, mostSides = 8000, mostCells = 400, mostPairs = 2e5;
 
 const spanOf = ({ stops }: Wall): Vector2 => [stops[0].u, stops[stops.length - 1].u];
@@ -106,14 +107,14 @@ export function rimsOf({ corners }: Cap) {
   return loops;
 }
 
-export const paintSolid = (p: Tools, look: Sight, bodies: readonly Body[]) => [true, false].some(sorted => {
+export const paintSolid = (draw: Drawing, look: Sight, bodies: readonly Body[]) => [true, false].some(sorted => {
   const paths = picture(look, bodies, sorted);
   if (paths.length > mostPaths) return false;
-  for (const [d, options] of paths) p.draw.path(d, options);
+  for (const [d, options] of paths) draw.path(d, options);
   return true;
 });
 function picture(eye: Sight, bodies: readonly Body[], sorted: boolean) {
-  const { ivory, mint } = instruments, { at, look, scale, toward } = eye, seen: Seen[] = [], paths: [string, Drawn][] = [];
+  const ivory = "#fffaef", mint = "#77f0d3", { at, look, scale, toward } = eye, seen: Seen[] = [], paths: [string, Drawn][] = [];
   const fill = (d: string, options: Drawn) => paths.push([d, options]), path = (d: string, stroke: string, strokeWidth: number) => fill(d, { stroke, strokeWidth, round: true });
   const order = (shapes: readonly Points[], times: number, way: Numbers, open?: boolean) => sorted && shapes.length > 1 && shapes.length ** 2 * times <= mostPairs ? layers(shapes, way, open) : [shapes.map((_, i) => i)];
   const lines = (pieces: readonly string[], color: string, weight: number) => {
@@ -254,30 +255,23 @@ function picture(eye: Sight, bodies: readonly Body[], sorted: boolean) {
   return paths;
 }
 
-export function solidGlass({ preview, mesh, scale, note }: Glass, paint: (p: Tools) => void, handles: readonly Handle[] = [], measure?: (p: Tools) => void) {
-  const { amber, tint } = instruments, fault = instruments.faultOf();
-  const panel = instruments.face(width, height, p => {
-    const { draw } = p;
-    p.well(0, 0, width, height);
-    if (fault) return instruments.complain(p, fault);
-    paint(p);
-    if (preview && !note) p.veil();
-    if (mesh) counts(p, mesh);
-    if (scale) scaleBar(p, scale);
+export function solidGlass({ view, preview, mesh, scale, note, error }: Glass, paint: (draw: Drawing) => void, handles: readonly Handle[] = [], measure?: (p: Pen) => void) {
+  const board = gp.div().relative().size(width, height).overflowHidden()
+    .child(canvas(width, height, p => p.rect(0, 0, width, height, "glass")));
+  if (!error) board.child(gp.canvas(({ draw }) => paint(draw), { width, height }).absolute().inset(0).opacity(preview ? 0.48 : 1));
+  const glass = canvas(width, height, p => {
+    p.rect(0, 0, width, height, { onDrag: spin(view), cursor: "grab" });
+    if (error || note) return void p.show(error || note, 6, 0, width - 12, height, { color: error ? "#ff7a66" : "#b1c4c4", size: 13 });
+    measures(p, width, height, scale, mesh);
     measure?.(p);
-    p.note(note);
-    handles.forEach(({ at: [x, y], way, action }, i) => {
-      if (handles.slice(i + 1).some(({ at }) => hypot(at[0] - x, at[1] - y) < 4)) return;
-      if (!way) return p.bead(x, y, 5.8, !action, amber);
-      const head = gp.trail([[8, 0], [-4.5, 6], [-2, 0], [-4.5, -6]]
-        .map(([far, side]): Vector2 => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
-      if (!action) return p.driven(head);
-      draw.path(head, { fill: "#12191b", stroke: "#12191b", strokeWidth: 2.6, round: true });
-      draw.path(head, { fill: tint(amber, 0.15) });
-    });
+    for (const { at: [x, y], way, onDrag } of handles) {
+      if (way) {
+        const head = gp.trail([[10, 0], [-6, 7], [-3, 0], [-6, -7]]
+          .map(([far, side]): Vector2 => [x + far * way[0] - side * way[1], y + far * way[1] + side * way[0]]), true);
+        p.path(head, { fill: "handle", stroke: "#ffb45c", color: "#ffb45c", width: 1.3, onDrag });
+      } else handle(p, [x, y], { dot: "hand", onDrag });
+      p.circle(x, y, 11, { onDrag, cursor: "grab" });
+    }
   });
-  const glass = gp.div().sizeFull().relative()
-    .child(gp.div().absolute().inset(0).child(panel).onDrag(ui.action("look"), { follows: true }))
-    .children(fault ? [] : handles.map(({ at, action }) => instruments.grip(at, action, undefined, 18)));
-  return instruments.mount(ui.fixed(width, height, glass), { path: jacks.path }, { mesh: jacks.mesh });
+  return board.child(glass.absolute().inset(0)).ports({ input: "path", at: 0.3 }).ports({ output: "mesh" });
 }

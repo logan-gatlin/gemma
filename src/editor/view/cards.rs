@@ -149,7 +149,7 @@ struct Shown {
     source: Option<Source>,
     runs: Runs,
     live: Option<Slot<Live>>,
-    places: Option<targets::Places>,
+    places: Option<(Bounds<Pixels>, targets::Places)>,
 }
 
 impl Shown {
@@ -243,9 +243,11 @@ impl Live {
         let build = profiler::node_span("card: build", id);
         let card = self.editor.update(cx, |editor, cx| {
             let card = editor.card(id, Cut::Whole, cx);
+            let at = editor.seen_at(id).expect("a card");
+            let seat = editor.seat(editor.layouts[id].bounds + at);
             let places = targets::Places::default();
             if let Some(shown) = editor.canvas.cards.get_mut(id) {
-                shown.places = Some(places.clone());
+                shown.places = Some((seat, places.clone()));
             }
             editor.targets(id, false).apply(card, places)
         });
@@ -482,9 +484,9 @@ pub(in crate::editor) struct Canvas {
 }
 
 impl Canvas {
-    pub(super) fn targets(&self, id: &str) -> Option<&targets::Targets> {
-        let shown = self.cards.get(id)?;
-        shown.places.as_ref()?.get().map(Rc::as_ref)
+    pub(super) fn targets(&self, id: &str, seat: Bounds<Pixels>) -> Option<&targets::Targets> {
+        let (before, places) = self.cards.get(id)?.places.as_ref()?;
+        (*before == seat).then_some(places)?.get().map(Rc::as_ref)
     }
 
     pub fn new(cx: &mut Context<Editor>) -> Self {

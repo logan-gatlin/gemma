@@ -1,7 +1,7 @@
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
-import { cacheFolder, fileFault } from "../libraries/core/internal.ts";
-import type { Picture } from "../libraries/core/index.ts";
+import { cacheFolder, fileFault, unescapeName } from "../libraries/core/internal.ts";
+import type { Outlet, Picture } from "../libraries/core/index.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
 export type Kind = "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page";
@@ -12,7 +12,8 @@ export type Raw = Uint8Array | readonly Dirent[];
 export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean }
 export interface Held { readonly issue?: string; readonly charset?: string; readonly value?: unknown; readonly fault?: string }
 type Parsed = Source & { readonly more: boolean };
-interface Scheme { readonly kind?: Kind; readonly takes?: true | "inside"; readonly alone?: boolean; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
+type Picker = Outlet | "channel" | "line" | "single";
+interface Scheme { readonly kind?: Kind; readonly read: Picker; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
 
 export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "using" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture }) => {
   "use strict";
@@ -20,11 +21,46 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
   const { join } = process.getBuiltinModule("node:path");
   const table = process.env?.GEMMA_READS;
   const carried: Record<string, string> | undefined = table && JSON.parse(process.getBuiltinModule("node:fs").readFileSync(table, "utf8"));
-  const schemes: Readonly<Record<string, Scheme | undefined>> = Object.assign(Object.create(null), {
-    http: { kind: "web" }, https: { kind: "web" }, midi: { kind: "news", takes: true }, serial: { kind: "news", takes: true, speed: 9600 }, udp: { kind: "news", takes: true, most: 65_507 },
-    ws: { kind: "news", takes: true, socket: true }, wss: { kind: "news", takes: true, socket: true }, pad: { kind: "state" }, key: { kind: "state", alone: true }, mouse: { kind: "state", alone: true },
-    camera: { kind: "sight", takes: true }, screen: { kind: "sight", takes: true }, window: { kind: "sight" }, channel: { kind: "channel", takes: "inside" }, page: { kind: "page", takes: api.inputs ? "inside" : true }, sound: {},
-  });
+  const schemes: Readonly<Record<string, Scheme | undefined>> = {
+    "http:": { kind: "web", read: "line", write: null },
+    "https:": { kind: "web", read: "line", write: null },
+    "midi:": { kind: "news", read: "midiInput", write: "midi" },
+    "serial:": { kind: "news", read: "serial", write: "serial", speed: 9600 },
+    "udp:": { kind: "news", read: "line", write: "line", most: 65_507 },
+    "ws:": { kind: "news", read: "line", write: "line", socket: true },
+    "wss:": { kind: "news", read: "line", write: "line", socket: true },
+    "pad:": { kind: "state", read: "line", write: null },
+    "key:": { kind: "state", read: "single", write: null },
+    "mouse:": { kind: "state", read: "single", write: null },
+    "camera:": { kind: "sight", read: "camera", write: "camera" },
+    "screen:": { kind: "sight", read: "line", write: "line" },
+    "window:": { kind: "sight", read: "line", write: null },
+    "channel:": { kind: "channel", read: "channel", write: "channel" },
+    "page:": { kind: "page", read: "line", write: "line" },
+    "sound:": { read: "microphone", write: "sound" },
+  };
+
+  function picker(address: string, save = false, path = "address") {
+    const scheme = schemes[address] ?? fail(path, 'unknown address beginning "' + address + '"');
+    return save ? scheme.write ?? fail(path, address + " can only be read") : scheme.read;
+  }
+
+  function entered(prefix: string, text: string) {
+    const scheme = schemes[prefix], name = text.trim();
+    if (!name) return "";
+    if (scheme?.kind === "web" || scheme?.socket) return name.startsWith(prefix) ? name : prefix + (name.startsWith("//") ? "" : "//") + name;
+    if (scheme?.read === "single") return prefix;
+    return prefix + name.replaceAll("%", "%25").replaceAll("?", "%3F");
+  }
+
+  function printed(address: string) {
+    const prefix = address.slice(0, address.indexOf(":") + 1), scheme = schemes[prefix];
+    if (!scheme) return address;
+    if (scheme.kind === "web" || scheme.socket) return address.slice(prefix.length + 2);
+    if (scheme.read === "single") return prefix.slice(0, -1);
+    return unescapeName(address.slice(prefix.length));
+  }
+
   const { compare } = new Intl.Collator("en", { numeric: true, sensitivity: "base" });
 
   const isOne = (...kinds: readonly Kind[]) => ({ kind }: Pick<Source, "kind">) => kinds.includes(kind);
@@ -37,11 +73,11 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
   function parse(address: unknown, id: string, what: "write", mode: Mode): Parsed | null;
   function parse(address: unknown, id: string, what: "read" | "write", mode?: Mode): Parsed | null {
     if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
-    const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[scheme.toLowerCase()], writes = what === "write";
-    const { kind, takes, alone, speed, most, socket } = known ?? {};
-    if (mode === "rehearsal" && takes !== "inside") return null;
+    const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
+    const { kind, write, speed, most, socket } = known ?? {}, alone = known?.read === "single";
+    if (mode === "rehearsal" && kind !== "channel" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
-    if (known && !takes && writes) throw `This address can only be read: ${address.trim()}`;
+    if (known && !write && writes) throw `This address can only be read: ${address.trim()}`;
     if (kind && (kind === "web" || socket)) {
       const plain = writes ? address.trim().replace(/[?&]append$/, "") : address.trim(), name = URL.parse(plain)?.href.split("#")[0];
       if (!name) throw `This is no web address: ${plain}`;
@@ -61,7 +97,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (kind === "page" && !writes) api.using?.(id);
     const folder = !kind && path.endsWith("/");
     if (folder && writes) throw `This is a folder: ${path}`;
-    const name = /^file:\/\//i.test(path) && !head ? path : head + path.replace(/%3F/gi, "?") + rate, inside = !kind && !writes && !folder && carried?.[digest(name)];
+    const name = /^file:\/\//i.test(path) && !head ? path : head + (kind ? unescapeName(path) : path.replace(/%3F/gi, "?")) + rate, inside = !kind && !writes && !folder && carried?.[digest(name)];
     return { name: inside || name, whole: !!speed, most, kind: kind ?? (folder ? "folder" : "file"), more: added && kind !== "sight" };
   }
 
@@ -139,5 +175,5 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (source.kind === "file") (effects.paths ??= new Set()).add(source.name);
   }
 
-  return { parse, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
+  return { picker, entered, printed, parse, observed, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight };
 };

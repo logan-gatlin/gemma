@@ -78,6 +78,9 @@ declare global {
     kindOf(key: string): Kind | undefined;
     sketch(drawing: unknown): Size & { readonly middle: Vector2; markup(sheet: Size & { readonly scale: number; readonly center: Vector2; readonly id: string }): string };
     plural: typeof internal.plural;
+    readonly picker: engine.Schemes["picker"];
+    readonly entered: engine.Schemes["entered"];
+    readonly printed: engine.Schemes["printed"];
     readonly fileFilters: typeof internal.fileFilters;
     readonly light: typeof internal.light;
   }

@@ -1,6 +1,6 @@
-import { gp, input, instruments, node, number, output, texture, ui, type Picture, type Port, type Tools, type Vector2 } from "@gemma/core";
-import { pin } from "./board.ts";
-import { middle } from "./ring.ts";
+import { gp, input, node, number, output, texture, typeOf, type Picture, type Vector2 } from "@gemma/core";
+import { field, moved, plate } from "@gemma/ui";
+import { grip, guide, middle, preview } from "./ring.ts";
 import { spread } from "./spread.ts";
 
 const { abs, cos, max, min, PI, sign, sin, sqrt } = Math;
@@ -15,22 +15,6 @@ const open = PI / 4;
 const at = (r: number, turn: number): Vector2 => [x + r * cos(turn), y + r * sin(turn)];
 const arc = (r: number, sweep: 0 | 1) => `${r} ${r} 0 0 ${sweep} ${at(r, sweep ? open : -open).join(" ")}`;
 const dashes = Array.from({ length: 6 }, (_, i) => gp.trail([i, i + 0.55].map(n => at(still, (2 * n / 5.55 - 1) * open)))).join("");
-
-function edges(ports: { readonly image: Port<Picture>; readonly amount: Port }, amount: number | null) {
-  const image = ports.image.value, locked = ports.amount.connected, { amber, ivory, mint } = instruments;
-  if (amount === null || !image) return {};
-  const reach = reachOf(amount, image), color = locked ? mint : amber;
-  return {
-    paint(p: Tools) {
-      if (amount) p.draw.path(`M${at(still, -open).join(" ")}A${arc(still, 1)}L${at(reach, open).join(" ")}A${arc(reach, 0)}Z`, { fill: color + "60" });
-      p.guide(dashes, ivory);
-      p.guide(`M${at(reach, -open).join(" ")}A${arc(reach, 1)}`, color, 1.8);
-      if (!locked) p.ways(x + reach, y, 6.5, color);
-      pin(p, [x + reach, y], { locked, dot: amber });
-    },
-    grips: [instruments.grip([x + reach, y], !locked && "pull")],
-  };
-}
 
 export default node({
   name: "Thicken",
@@ -50,18 +34,19 @@ export default node({
     if (!image || amount === null) return null;
     return { image: spread(image, amount) };
   },
-  actions: {
-    pull({ start: { image, amount }, dx, moved }) {
-      if (!image || amount === null) return {};
-      const reach = reachOf(amount, image);
-      return { amount: moved(amount, dx, way => amountOf(reach + way, image), { stops: [0] }) };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context;
-    return [
-      ui.ports(instruments.picturePanel(outputs.image, edges(ports, instruments.sample(context, "amount"))), { input: "image", output: "image" }),
-      ui.number("amount", { step: 1 }),
-    ];
+  display({ amount }, { image }) {
+    const face = preview(image, p => {
+      if (!image || amount === null) return;
+      const reach = reachOf(amount, image), locked = !!typeOf("amount");
+      if (amount) p.path(`M${at(still, -open).join(" ")}A${arc(still, 1)}L${at(reach, open).join(" ")}A${arc(reach, 0)}Z`,
+        { fill: locked ? "cable" : "hand", opacity: 0.38 });
+      p.path(dashes, { stroke: "bright", width: 1.6 });
+      guide(p, `M${at(reach, -open).join(" ")}A${arc(reach, 1)}`, locked);
+      grip(p, [x + reach, y], { amount: ({ dx }) => {
+        const way = reach + dx - still;
+        return !dx ? undefined : abs(way) < 3 ? 0 : moved(0, way, amountOf(still + way, image) / way);
+      } });
+    }).ports({ input: "image", output: "image" });
+    return plate(face, field("amount", { step: 1 }));
   },
 });

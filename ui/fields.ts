@@ -84,7 +84,12 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
         if (shows && words.page) Object.assign(words.page, { sheet: true, shows });
         return box(width, words.page ? 19 * words.page.rows + (language ? 18 : shows ? 43 : 36) : 56, new Element({ words }).sizeFull().data);
       }
-      const made = pane(spot.value ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") });
+      const single = singleAddress(spot.kinds[0]);
+      if (single) {
+        const keys = ui.select(spot.key, { ...single, label, width });
+        return select({ ...keys, inset: besides(keys, width) }, spot.value ?? "", spot.driven) as Made;
+      }
+      const made = pane(printedText(spot.value, spot.kinds[0]) ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") });
       return box(width, made.height, made.root);
     },
     color(spot, label, width, height = line) {

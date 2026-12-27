@@ -9,7 +9,7 @@ export default node({
   name: "Receiver", description: "The value of a channel, wherever it is sent from",
   tags: ["wireless", "radio", "receive", "channel", "listen", "variable", "global", "remote", "share", "named", "cable", "wire", "reroute", "tunnel"],
   settings: { receives: setting(address("channel:")) },
-  outputs: ({ receives }) => ({ value: output(receives && typeOf("channel:" + receives) || any(), "What the transmitter of the channel sends now.") }),
-  execute: ({ receives }) => ({ value: receives ? read("channel:" + receives.replaceAll("?", "%3F")) : null }),
-  display: ({ outputs, config: { receives } }) => radio("receives", outputs.value, receives ? typeOf("channel:" + receives) : undefined),
+  outputs: ({ receives }) => ({ value: output(receives && typeOf(receives) || any(), "What the transmitter of the channel sends now.") }),
+  execute: ({ receives }) => ({ value: receives ? read(receives) : null }),
+  display: ({ outputs, config: { receives } }) => radio("receives", outputs.value, receives ? typeOf(receives) : undefined),
 });

@@ -1,17 +1,14 @@
-import { type Gappy, input, instruments, node, number, output, ui, type Hand, type Tools, type Vector2, type Vector4 } from "@gemma/core";
+import { input, node, number, output, typeOf, type Vector2, type Vector4 } from "@gemma/core";
+import { field, moved, plate, steady, travel, type Pen } from "@gemma/ui";
 import { dense } from "@gemma/core/internal.ts";
 import { stepsOf, Surface } from "./surface.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { viewSetting } from "./orbit.ts";
 import { path, polygon } from "@gemma/graphics";
 import { paintSolid, sight, solidGlass, type Sight } from "./solid-view.ts";
 import { capId, extrude, kept, sections, wallId } from "./solids.ts";
 import { fits } from "./trace.ts";
-import type { Path } from "@gemma/graphics/knots.ts";
 
 interface Ruler { readonly back: Vector2; readonly front: Vector2; readonly ends: readonly [Vector2, Vector2]; beside(point: Vector2, far: number, on?: number): Vector2 }
-interface Pull extends Pick<Hand, "dx" | "dy" | "moved"> {
-  readonly start: { readonly path: Gappy<Path> | null; readonly depth: number | null; readonly curveSteps: number | null; readonly view: Vector2 }; readonly connected: readonly string[];
-}
 const { ceil, hypot, log, max, min } = Math;
 
 const example = polygon({ width: 255, height: 255, sides: 6, cornerRadius: 18 });
@@ -44,18 +41,10 @@ function caliper(look: Sight, [left, bottom, width, height]: Vector4, depth: num
   return { back, front, beside, ends: [beside(back, 9, -11), beside(front, 9, 11)] };
 }
 
-function measured({ path, text }: Tools, { back, front, beside, ends }: Ruler) {
-  const { ivory, low } = instruments, line = (points: readonly Vector2[]) => "M" + points.map(at => at.map(n => n.toFixed(2)).join(" ")).join("L");
-  path(line([beside(back, 5), beside(back, 13)]) + line([beside(front, 5), beside(front, 13)]) + line(ends), low, 1);
-  const [x, y] = beside([(back[0] + front[0]) / 2, (back[1] + front[1]) / 2], 22);
-  text("D", x, y + 4, ivory, 12);
+function measured(p: Pen, { back, front, beside, ends }: Ruler) {
+  for (const end of [back, front]) p.path([beside(end, 5), beside(end, 13)], { stroke: "#b1c4c4", width: 1 });
+  p.path(ends, { stroke: "#b1c4c4", width: 1 });
 }
-
-const pull = ({ start, connected, dx, dy, moved }: Pull, side: number) => {
-  const { depth } = start, path = connected.includes("path") ? dense(start.path) : example;
-  const box = path && sections(path, shown(start.curveSteps)).box, axis = box && depth !== null && along(lookAt(start.view, box, reachOf(box, depth)));
-  return axis ? { depth: moved(depth, side * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 }) } : {};
-};
 
 export default node({
   name: "Extrude",
@@ -79,16 +68,13 @@ export default node({
     if (contours.length && !contours.some(contour => contour.closed)) throw "The path is open";
     return { mesh: solids(sections(path, stepsOf(curveSteps)), depth) };
   },
-  actions: { look: event => lookAround(event), pullBack: event => pull(event, -1), pullFront: event => pull(event, 1) },
-  display(context) {
-    const { config, ports } = context, preview = !ports.path.connected;
-    const given = preview ? example : ports.path.value, path = given && fits(given) ? given : null;
-    const { depth, curveSteps } = instruments.samples(context, ["depth", "curveSteps"]), deep = depth ?? 0;
-    const drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
-    const note = !path || depth === null ? "—" : box ? null : "The area is 0", need = box && reachOf(box, max(deep, config.depth));
-    const look = need && box && lookAt(config.view, box, instruments.travel("reach", context.keep(need, reach => reach >= need)));
-    const ruler = look && box && caliper(look, box, deep);
-    const glass = solidGlass({ preview, mesh: context.outputs.mesh, scale: look ? look.scale : undefined, note }, p => {
+  display({ view, path: given, depth, curveSteps }, { mesh, error }) {
+    const preview = !typeOf("path"), shape = error ? null : dense(given), path = preview ? example : shape && fits(shape) ? shape : null;
+    const deep = depth ?? 0, drawn = path && sections(path, shown(curveSteps)), box = drawn && depth !== null ? drawn.box : null;
+    const note = !path || depth === null ? "—" : box ? null : "The area is 0";
+    const need = box && reachOf(box, deep), look = need && box ? lookAt(view, box, travel("reach", steady(need, old => old >= need))) : null;
+    const ruler = look && box && caliper(look, box, deep), axis = look && along(look);
+    const glass = solidGlass({ view, preview, mesh, error, scale: look?.scale, note }, p => {
       if (!look || !drawn) return;
       const { x, y } = drawn;
       paintSolid(p, look, [{
@@ -98,11 +84,9 @@ export default node({
         outward: end => [0, 0, end ? 1 : -1], onCap: ([x, y], end) => [x, y, (end ? 0.5 : -0.5) * deep],
         wallId: wall => wallId(drawn, wall), capId: (cap, end) => capId(drawn, cap, end),
       }]);
-    }, ruler ? ruler.ends.map((at, end) => ({ at, action: !ports.depth.connected && (end ? "pullFront" : "pullBack") })) : [], p => { if (ruler) measured(p, ruler); });
-    return [
-      glass,
-      ui.number("depth"),
-      ui.number("curveSteps"),
-    ];
+    }, ruler && axis ? ruler.ends.map((at, end) => ({ at, onDrag: { depth: ({ dx, dy }) => {
+      if (dx || dy) return moved(deep, (end ? 1 : -1) * (dx * axis.way[0] + dy * axis.way[1]), 2 / axis.unit, { min: 0 });
+    } } })) : [], p => { if (ruler) measured(p, ruler); });
+    return plate(glass, field("depth"), field("curveSteps"));
   },
 });

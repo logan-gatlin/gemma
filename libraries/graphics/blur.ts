@@ -1,6 +1,7 @@
-import { input, instruments, node, number, output, texture, ui, union, vector, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { input, node, number, output, texture, union, vector, type Numbers, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { foreseePass, pass } from "./shading.ts";
-import { pull, ring } from "./ring.ts";
+import { ring } from "./ring.ts";
 
 export const fold = `var<private> whole: vec2f;
 fn fold(at: vec2f) -> vec2f {
@@ -95,13 +96,7 @@ export default node({
     if (!image || radius === null) return null;
     return { image: blur(image, sides(radius)) };
   },
-  actions: { pull },
-  display(context) {
-    const { ports, outputs } = context, radius = instruments.sample(context, "radius");
-    return [
-      ui.ports(instruments.picturePanel(outputs.image, ring(ports, radius === null ? null : sides(radius))), { input: "image", output: "image" }),
-      typeof radius === "object" && radius ? ui.vector("radius")
-        : ui.number("radius", { step: 1 }),
-    ];
+  display({ radius }, { image }) {
+    return plate(ring(image, radius), field("radius", { step: 1 }));
   },
 });

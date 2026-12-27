@@ -51,7 +51,7 @@ function lettered(named, wanted) {
 
 const BREAK = "<!--break-->";
 const REST = `${BREAK}<script>if(!document.hidden&&!location.hash&&performance.getEntriesByType("navigation")[0]?.type==="navigate"&&!performance.getEntriesByType("paint").length){let left=5;const url=URL.createObjectURL(new Blob(["pause()"],{type:"text/javascript"}));requestAnimationFrame(()=>{left=0});(globalThis.pause=()=>{if(left-->0)document.write('<script src="'+url+'"><\\/script>')})()}</script>`;
-const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { href_matches: { pathname: to } }, eagerness: "eager" }] })}</script></template><script>addEventListener("load",()=>setTimeout(()=>{if(HTMLScriptElement.supports?.("speculationrules"))document.head.append(document.querySelector("#next").content);else fetch("${to}",{priority:"low"}).then(answer=>answer.blob()).catch(()=>{})},300))</script>`;
+const ahead = to => `<template id="next"><script type="speculationrules">${JSON.stringify({ prefetch: [{ urls: [to], eagerness: "immediate" }], prerender: [{ where: { href_matches: { pathname: to } }, eagerness: "eager" }] })}</script></template><script>addEventListener("load",()=>setTimeout(()=>fetch("${to}",{priority:"low"}).then(answer=>answer.blob()).catch(()=>{}).then(()=>{if(HTMLScriptElement.supports?.("speculationrules"))document.head.append(document.querySelector("#next").content)}),300))</script>`;
 const strange = (...bodies) => [...new Set(bodies.join(""))].filter(sign => sign > "~").join("");
 const styled = (files, ...paths) => paths.map(path => small(text(site(path))).replace(/url\("(art\/\w+\.svg)"\)/g, (_, file) => `url("${drawn(files.get("docs/" + file).text ?? text(site("docs/" + file)))}")`)).join("");
 const versioned = (code, versions) => Object.entries(versions).reduce((code, [name, version]) => code.replaceAll(name, `${name}?v=${version}`), code);
@@ -70,9 +70,9 @@ async function docs(files) {
   const whole = ALL + strange(plain(html), search);
   const first = lettered(family => family.replace(" ", "") + 0, [
     ["Besley", 400, told(html, ".intro .lead")], ["Besley", 800, told(html, ".docs", ".group", ".spine > span", "h1")],
-    ["Noto Sans", 400, "Search" + told(html, ".intro .note")], ["Noto Sans", 500, "/" + told(html, ".all b")], ["Noto Sans", 700, told(html, ".list")],
+    ["Noto Sans", 400, "Search" + told(html, ".intro .note", ".show p")], ["Noto Sans", 500, "/" + told(html, ".all b")], ["Noto Sans", 700, told(html, ".list")],
     ["Cascadia Mono", 400, "0123456789" + told(html, ".intro code")],
-  ]);
+  ]) + lettered(family => family, [["Noto Sans", 700, told(html, ".intro .shown")], ["Adwaita Sans", 400, told(html, ".intro .shown")]]);
   const rest = lettered(family => family, [
     ["Besley", "400 900", told(html, "h2", "h3", "h4", ".lead", ".prose")], ["Noto Sans", 400, whole], ["Noto Sans", 500, whole], ["Noto Sans", 700, whole], ["Cascadia Mono", "400 700", whole], ["Adwaita Sans", 400, told(html, ".shown")],
   ]);
@@ -80,10 +80,10 @@ async function docs(files) {
   const code = versioned(reader, { "painter.js": print(painter), "search.json": print(search) });
   const page = swap(html.replace(/<link rel="preload"[^>]*>\s*/g, ""),
     ['<link rel="icon" href="../icon.svg">', ICON],
-    ['<link rel="stylesheet" href="docs.css">', `<style>${styled(files, "docs/docs.css")}${own}</style>${first}`],
+    ['<link rel="stylesheet" href="docs.css"><link rel="stylesheet" href="card.css"><link rel="stylesheet" href="plate.css">', `<style>${styled(files, "docs/docs.css", "docs/card.css", "docs/plate.css")}${own}</style>${first}`],
     ['<script src="fold.js"></script>', `<script>${inline(fold)}</script>`],
     ['<script type="module" src="reader.js"></script>', ""],
-    ['<link rel="stylesheet" href="card.css"><link rel="stylesheet" href="plate.css">', `${REST}<style>${styled(files, "docs/card.css", "docs/plate.css")}</style>${rest}`],
+    ['<svg class="hidden"', `${REST}${rest}<svg class="hidden"`],
     ["</body>", `<script type="module">${inline(code)}</script>${ahead("/")}</body>`],
   );
   return { "/docs/": printed(page, files, "docs/").split(BREAK), "/docs/painter.js": [painter], "/docs/search.json": [search] };

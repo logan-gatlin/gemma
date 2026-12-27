@@ -1,18 +1,15 @@
-import { gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { gp, input, node, number, output, texture, typeOf, union, vector, type Vector2 } from "@gemma/core";
 import { filled, vectors } from "@gemma/core/internal.ts";
-import { hub, pin } from "./board.ts";
-import { later } from "./pass.ts";
-import { lever, middle } from "./ring.ts";
+import { field, moved, plate, readout } from "@gemma/ui";
+import { isPicture, later } from "./pass.ts";
+import { grip, guide, lever, middle, preview } from "./ring.ts";
+import { extent } from "./size.ts";
 import { smearer } from "./smear.ts";
 import { stream } from "./stream.ts";
 import { measured, pushOf, reachOf } from "./warp.ts";
 
-const { atan2, cos, hypot, sin } = Math, full = 100, { plus, times } = vectors;
+const { hypot } = Math, full = 100, { plus, times } = vectors;
 const line = smearer("input motion: vec2f;\nfn moved(at: vec2f, t: f32) -> vec2f { return at + t * motion; }\n");
-const tipOf = ([x, y]: Vector2, image: Picture): Vector2 => {
-  const length = hypot(x, y), long = lever.armOf(length, image), way: Vector2 = length ? [x / length, -y / length] : [1, 0];
-  return times(way, long);
-};
 
 export default node({
   name: "Motion Blur",
@@ -40,31 +37,21 @@ export default node({
     const [x, y] = motion.map(n => n * amount);
     return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
   },
-  actions: {
-    aim({ start: { image, motion }, dx, dy, settled }) {
-      if (!image || !motion || "width" in motion || !dx && !dy) return {};
-      const [x, y] = plus(tipOf(motion, image), [dx, dy]), long = hypot(x, y), unit = lever.radiusOf(long, image) / long;
-      const aimed: Vector2 = unit ? [settled(x * unit, unit, [0]), settled(-y * unit, unit, [0])] : [0, 0];
-      return { motion: aimed };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value, motion = instruments.sample(context, "motion"), locked = ports.motion.connected;
-    const shown = image && motion && !("width" in motion), [x, y] = middle, away = shown ? tipOf(motion, image) : null, color = locked ? instruments.mint : instruments.amber;
-    const tip = away ? plus(middle, away) : middle, angle = away ? atan2(away[1], away[0]) : 0;
-    const arrow = away ? {
-      paint(p: Tools) {
-        p.guide(gp.trail([[x - away[0], y - away[1]], tip]), color, 2);
-        hub(p, middle, color);
-        p.head(tip[0] + 8.5 * cos(angle), tip[1] + 8.5 * sin(angle), angle, color);
-        pin(p, tip, { locked, dot: instruments.amber });
-      },
-      grips: [instruments.grip(tip, !locked && "aim")],
-    } : {};
-    return [
-      ui.ports(instruments.picturePanel(outputs.image, arrow), { input: "image", output: "image" }),
-      motion && "width" in motion ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { step: 1 }),
-      ui.number("amount", { min: 0 }),
-    ];
+  display({ motion }, { image }) {
+    const face = preview(image, p => {
+      if (!image || !motion || isPicture(motion)) return;
+      const scale = lever(image), length = hypot(...motion), long = scale.arm(length);
+      const way: Vector2 = length ? [motion[0] / length, -motion[1] / length] : [1, 0];
+      const away = times(way, long), tip = plus(middle, away);
+      guide(p, gp.trail([plus(middle, away, -1), tip]), !!typeOf("motion"), middle);
+      grip(p, tip, { motion: ({ dx, dy }) => {
+        if (!dx && !dy) return;
+        const [x, y] = plus(away, [dx, dy]), arm = hypot(x, y), unit = arm && scale.radius(arm) / arm;
+        return [moved(0, x, unit, { stops: [0] }), moved(0, -y, unit, { stops: [0] })];
+      } });
+    }).ports({ input: "image", output: "image" });
+    const direction = isPicture(motion) ? readout(extent(motion), { color: "cable" }).ports({ input: "motion" })
+      : field("motion", { names: ["Across", "Up"], step: 1 });
+    return plate(face, direction, field("amount", { min: 0 }));
   },
 });

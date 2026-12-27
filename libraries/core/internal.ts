@@ -11,6 +11,9 @@ export const endings = {
   Texts: ["txt", "csv", "tsv", "json", "geojson", "xml", "rss", "atom", "svg", "html", "htm", "md", "log", "srt", "vtt", "ics", "gpx", "kml", "yaml", "yml"],
 };
 
+export const unescapeName = (name: string) => name.replace(/%3F/gi, "?").replaceAll("%25", "%");
+export const addressName = (address: string) => unescapeName(address.slice(address.indexOf(":") + 1));
+
 const familiar: Table<string> = { "image/*": "Images", "video/*": "Films", "audio/*": "Sounds", "model/*": "Models", "text/*": "Texts" };
 export function fileFilters(address: string) {
   const found = new Map<string, readonly string[]>();

@@ -24,7 +24,7 @@
     }
   },
   "sound-input": {
-    "chosen": { "settings": { "device": "Scarlett 2i2 USB Analog Stereo" }, "after": 0.5 }
+    "chosen": { "settings": { "device": "sound:Studio microphone" }, "after": 0.5 }
   },
   "strike": {
     "overlapping": {
@@ -108,7 +108,7 @@
         "sound3": "sound-3.sound",
         "sound4": "sound-4.sound"
       },
-      "settings": { "device": "Starship/Matisse HD Audio Controller Digital Stereo (IEC958)" },
+      "settings": { "device": "sound:Studio monitors" },
       "after": 0.5,
       "nodes": {
         "beat": { "kind": "sound", "settings": { "file": "tests/sounds/beat.opus" } },

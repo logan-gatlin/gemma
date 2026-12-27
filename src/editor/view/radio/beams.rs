@@ -106,7 +106,7 @@ impl Tag {
 impl Editor {
     fn tuned_to(&self, id: &str) -> Option<Channel> {
         let graph = &self.worker.snapshot.graph;
-        graph.channel(self.worker.snapshot.node(id)?.channel()?)
+        graph.channel(&self.worker.snapshot.node(id)?.channel()?)
     }
 
     pub(in crate::editor::view) fn card_of<'a>(&'a self, id: &'a str) -> Option<&'a str> {

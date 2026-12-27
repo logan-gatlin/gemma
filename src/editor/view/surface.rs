@@ -452,8 +452,8 @@ impl<'a> Tree<'a> {
                         this.choose_channel(target.clone(), window, cx);
                         return;
                     }
-                    if let Press::Device { of, .. } = &action {
-                        this.choose_device(target.clone(), *of, window, cx);
+                    if let Press::Device { of, prefix, .. } = &action {
+                        this.choose_device(target.clone(), *of, prefix.clone(), window, cx);
                         return;
                     }
                     let next = match &action {
@@ -619,7 +619,6 @@ impl Editor {
         let mut settle = |display: &Display, layout: &mut CardLayout, spec: &gemma::Interface| {
             layout.resolve_nested(spec, width, |asked| measure(asked, display, window, cx))
         };
-        let mut changed = false;
         for (id, layout) in self.layouts.iter_mut() {
             let Some(display) = self.worker.previews.displays.get(id) else {
                 continue;
@@ -629,7 +628,6 @@ impl Editor {
                 self.canvas.owe([id.clone()]);
                 let seat = self.crowd.entry(id.clone());
                 seat.or_insert(Placement::Grown(before));
-                changed = true;
             }
         }
         let (mut resized, mut open) = (false, vec![]);
@@ -648,9 +646,6 @@ impl Editor {
         if resized {
             self.meet_faces();
             self.showroom.restale();
-        }
-        if changed {
-            self.update_hover();
         }
         for (kind, places) in open {
             self.draw_listed(kind, &places, cx);

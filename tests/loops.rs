@@ -12,8 +12,8 @@ const NODES: [(&str, &str); 9] = [
     ("same", "export default { inputs: { x: number() }, outputs: { y: number() }, execute: ({ x }) => ({ y: x }) }"),
     ("slow", "export default { inputs: { x: number() }, outputs: { y: number() }, async execute({ x }) { return { y: (x ?? 0) + 1 }; } }"),
     ("rows", "export default { settings: { list: setting(any(), []) }, outputs: { list: array(array(number())) }, execute: ({ list }) => ({ list }) }"),
-    ("sender", "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: any() }, outputs: {}, execute({ transmits, value }) { write('channel:' + transmits, value); } }"),
-    ("receiver", "import { read } from '@gemma/core'; export default { settings: { receives: setting(string()) }, outputs: { value: any() }, execute: ({ receives }) => ({ value: read('channel:' + receives) }) }"),
+    ("sender", "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: any() }, outputs: {}, execute({ transmits, value }) { write(transmits, value); } }"),
+    ("receiver", "import { read } from '@gemma/core'; export default { settings: { receives: setting(string()) }, outputs: { value: any() }, execute: ({ receives }) => ({ value: read(receives) }) }"),
 ];
 
 fn live(graph: &Graph) -> LiveGraph {
@@ -98,10 +98,10 @@ fn a_loop_closes_at_the_edge_of_a_group_and_on_a_channel() {
         ("~", json!([[1, null, "null"], [2, 1, "1"], [3, 2, "2"]])),
     ] {
         let graph = every_ms(json!({
-            "send": {"kind": "sender", "settings": {"transmits": "Air"}, "inputs": {"value": format!("{into}a.y")}},
+            "send": {"kind": "sender", "settings": {"transmits": "channel:Air"}, "inputs": {"value": format!("{into}a.y")}},
             "a": {"kind": "plus", "inputs": {"x": "hear.value"}},
-            "hear": {"kind": "receiver", "settings": {"receives": "Air"}},
-            "too": {"kind": "receiver", "settings": {"receives": "Air"}},
+            "hear": {"kind": "receiver", "settings": {"receives": "channel:Air"}},
+            "too": {"kind": "receiver", "settings": {"receives": "channel:Air"}},
             "told": {"kind": "told", "inputs": {"x": "too.value"}}
         }));
         assert_eq!(
@@ -129,11 +129,11 @@ fn items_of_a_list_go_round_a_loop_each_with_its_own_memory() {
 fn a_ring_of_channels_starts_at_the_same_card_in_any_order_of_the_file() {
     let nodes = json!({
         "a": {"kind": "plus", "inputs": {"x": "hear-a.value"}},
-        "send-a": {"kind": "sender", "settings": {"transmits": "One"}, "inputs": {"value": "a.y"}},
-        "hear-a": {"kind": "receiver", "settings": {"receives": "Two"}},
+        "send-a": {"kind": "sender", "settings": {"transmits": "channel:One"}, "inputs": {"value": "a.y"}},
+        "hear-a": {"kind": "receiver", "settings": {"receives": "channel:Two"}},
         "b": {"kind": "plus", "inputs": {"x": "hear-b.value"}},
-        "send-b": {"kind": "sender", "settings": {"transmits": "Two"}, "inputs": {"value": "b.y"}},
-        "hear-b": {"kind": "receiver", "settings": {"receives": "One"}}
+        "send-b": {"kind": "sender", "settings": {"transmits": "channel:Two"}, "inputs": {"value": "b.y"}},
+        "hear-b": {"kind": "receiver", "settings": {"receives": "channel:One"}}
     });
     let mut graph = every_ms(nodes);
     for _ in 0..2 {

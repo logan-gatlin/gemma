@@ -68,8 +68,8 @@ impl Snapshot {
         }
         passed.push(&node.id);
         let end = if let Some(id) = node.transmits() {
-            let channel = self.graph.channel(id)?;
-            let heard: Vec<_> = self.graph.receivers(id).map(|node| &node.id).collect();
+            let channel = self.graph.channel(&id)?;
+            let heard: Vec<_> = self.graph.receivers(&id).map(|node| &node.id).collect();
             let wires = self.wires(|from| heard.contains(&&from.node));
             let ends = wires.filter_map(|wire| self.end(wire, passed)).collect();
             shared(ends, &channel.name, &node.id)

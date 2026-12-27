@@ -55,7 +55,7 @@ pub(super) enum Whose {
     Thing(Thing),
     Package(String, String),
     Module(PathBuf),
-    Device(Target, Outlet, Vec<String>),
+    Device(Target, Outlet, String, Vec<String>),
     Port(Socket),
     Cable(Connection),
     Between(WireSource, Endpoint, Vec<Between>),
@@ -879,7 +879,9 @@ impl Editor {
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
             (Whose::Channel(id), _) => self.channel_choices(id),
-            (Whose::Device(target, of, found), _) => self.device_choices(target, *of, found),
+            (Whose::Device(target, of, prefix, found), _) => {
+                self.device_choices(target, *of, prefix, found)
+            }
         };
         let heart = level.heart.clone();
         nine::arrange(

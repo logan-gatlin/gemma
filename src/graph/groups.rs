@@ -224,7 +224,7 @@ impl Graph {
                 .iter()
                 .find(|node| node.id == id)
                 .and_then(Node::receives)
-                .and_then(|name| self.sender(name));
+                .and_then(|name| self.sender(&name));
             next.extend(sender.map(|sender| sender.id.clone()));
             next.extend(sources.map(|from| from.node.clone()));
             found.insert(id);

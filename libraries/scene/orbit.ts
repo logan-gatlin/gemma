@@ -1,5 +1,6 @@
-import { gp, instruments, setting, transforms, vector, type Action, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, setting, transforms, vector, type Action, type Mesh, type Numbers, type Sets, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { plural, vectors } from "@gemma/core/internal.ts";
+import { moved, roundUp, type Pen } from "@gemma/ui";
 import { about } from "@gemma/graphics/pass.ts";
 
 export type Eye = ReturnType<typeof orbit>;
@@ -35,7 +36,22 @@ export function scaleBar({ path, text, height }: Pick<Tools, "path" | "text" | "
   text(instruments.numberText(length, { digits: 6 }), 12, y - 5, color, 11, "start");
 }
 
-export function counts({ text, width, height }: Pick<Tools, "text" | "width" | "height">, mesh: Mesh) {
+export function spin([around, above]: Vector2): Sets {
+  return { view: ({ dx, dy, shift }) => {
+    if (!dx && !dy) return;
+    const pace = 0.6, turn = around - dx * pace;
+    const next = [moved(around - 360 * round(turn / 360), -dx, pace), moved(above, dy, pace, { min: -90, max: 90 })];
+    return !shift && next.every((n, i) => abs(n - home[i]) < 4) ? home : next;
+  } };
+}
+
+export function measures(p: Pen, width: number, height: number, scale?: number, mesh?: Mesh | null) {
+  if (scale) {
+    const length = roundUp(20 / scale);
+    p.path(`M12 ${height - 16}v5h${gp.round(length * scale)}v-5`, { stroke: "#b1c4c4", width: 1.4 });
+    p.show(length, 12, height - 34, 72, 17, { color: "#b1c4c4", size: 11, align: "start" });
+  }
+  if (!mesh) return;
   const { vertices, faces } = about(mesh);
-  text(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, width - 12, height - 11, instruments.low, 11, "end");
+  p.show(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, 86, height - 24, width - 98, 20, { color: "#b1c4c4", size: 11, align: "end" });
 }

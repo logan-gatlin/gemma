@@ -1,4 +1,4 @@
-import { gp, instruments, ui, type Box, type Drawing as Draw, type Face, type Hand, type Numbers, type Sets, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
+import { gp, instruments, ui, type Box, type Drawing as Draw, type Face, type Numbers, type Sets, type Size, type Tools, type Vector2, type Vector4, type View } from "@gemma/core";
 import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { canvas, moved, roundUp, steady as hold, travel, type Look, type Pen } from "@gemma/ui";
 import { data, markup, once, type Drawing, type Sheet } from "./drawing.ts";
@@ -50,19 +50,11 @@ export function fitBoard(size: Size, box: Vector4 | null, chosen: number | null)
 }
 
 export const kept = (n: number, limit: number, from = 0) => ({ min: Math.min(n, -limit - from), max: Math.max(n, limit - from) });
-function shifted(position: Vector2, size: Size, square: number, dx: number, dy: number, move: typeof moved) {
-  const most = limits(size, square);
-  const slide = (way: number, axis: 0 | 1) => move(position[axis], way, square / pitch, kept(position[axis], most[axis]));
-  return [slide(dx, 0), slide(-dy, 1)] as const;
+export function slide(position: Vector2, size: Ruled): Sets {
+  const most = limits(size, size.square);
+  const shift = (way: number, axis: 0 | 1) => moved(position[axis], way, size.square / pitch, kept(position[axis], most[axis]));
+  return { position: ({ dx, dy }) => dx || dy ? [shift(dx, 0), shift(-dy, 1)] : undefined };
 }
-export const slide = (position: Vector2, size: Ruled): Sets => ({
-  position: ({ dx, dy }) => dx || dy ? shifted(position, size, size.square, dx, dy, moved) : undefined,
-});
-interface Sliding extends Pick<Hand, "dx" | "dy" | "moved"> { readonly start: { readonly position: Vector2 | null }; readonly data: { readonly square: number } }
-export const slid = (size: Size) => ({ start: { position }, dx, dy, moved, data: { square } }: Sliding) => {
-  if (!position || !dx && !dy) return {};
-  return { position: shifted(position, size, square, dx, dy, moved) };
-};
 
 interface Surface { readonly draw: Draw }
 export const blank = ({ draw }: Surface, { width, height }: Size) => draw.rect(0, 0, width, height, { fill: gp.linear("#f7f3e4", "#ebe6d2") });
@@ -174,13 +166,6 @@ export function arrow({ draw }: Surface, from: Vector2, to: Vector2, color: stri
   const [x, y] = ahead, head = Math.min(8, length), at = (back: number, aside: number) => plus(to, [x * back - y * aside, y * back + x * aside], -head);
   draw.line(...from, ...at(0.7, 0), { color, width: weight, round: true });
   draw.path(gp.trail([to, at(1, 0.5), at(1, -0.5)], true), { fill: color });
-}
-
-export function slats() {
-  const steel = gp.canvas(({ draw, width, height }) => {
-    for (let i = 0; i < 3; i++) draw.rect(0, i * height / 3, width, height / 3 - 0.8, { fill: gp.linear("#f2f5f3", "#97a3a7") });
-  }, { width: 100, height: 22 }).size("auto").absolute().inset(3);
-  return gp.div().sizeFull().relative().rounded(4).bg("#202628").child(steel);
 }
 
 function ruler({ draw }: Surface, width: number, height: number, square: number) {

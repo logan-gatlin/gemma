@@ -54,11 +54,11 @@
     "clock": { "kind": "@gemma/motion#clock" },
     "b": { "kind": "@gemma/basics#number", "settings": { "value": 3 } },
     "b-2": { "kind": "@gemma/basics#number", "settings": { "value": 1.0 } },
-    "receiver": { "kind": "receiver", "settings": { "receives": "color" } },
+    "receiver": { "kind": "receiver", "settings": { "receives": "channel:color" } },
     "transmitter": {
       "kind": "transmitter",
       "inputs": { "value": "sent.item" },
-      "settings": { "transmits": "color" }
+      "settings": { "transmits": "channel:color" }
     },
     "close": { "kind": "@gemma/basics#toggle", "settings": { "on": false } }
   }

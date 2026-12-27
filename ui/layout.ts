@@ -136,18 +136,17 @@ function ruled({ min, max, step, unit }: Partial<Shape> = {}, own: Limits & { re
 }
 const rulesOf = (key: string, { path, ...own }: Limits & { readonly path?: Path; readonly words?: boolean }, base?: Limits) => ruled(numeric(key, path), own, base);
 
+const printedText = (value: unknown, kind?: Kind) => typeof value === "string" && kind?.address?.endsWith(":") ? media().printed(value) : value;
+const singleAddress = (kind?: Kind) => kind?.address?.endsWith(":") && media().picker(kind.address, kind.save) === "single" ? { options: ["", kind.address], labels: ["Off", "On"] } : undefined;
 const endingsOf = (key: string) => media().fileFilters(textOf(key)?.address ?? "");
-const devices: Table<readonly [Outlet, Outlet]> = { "sound:": ["microphone", "sound"], "camera:": ["camera", "camera"], "midi:": ["midiInput", "midi"], "serial:": ["serial", "serial"] };
 function chosen(key: string): Press | undefined {
   const { address, save } = textOf(key) ?? {};
   if (!address) return;
   if (address === "/") return ui.folder(key);
-  if (address === "channel:") return press("channel", { binding: key });
-  return address.endsWith(":") ? ui.device(key) : save ? ui.target(key) : ui.file(key);
-}
-function deviceOf(key: string) {
-  const { address = "", save } = textOf(key) ?? {};
-  return Object.hasOwn(devices, address) ? devices[address][save ? 1 : 0] : "sound";
+  if (!address.endsWith(":")) return save ? ui.target(key) : ui.file(key);
+  const of = media().picker(address, save);
+  if (of === "channel") return press("channel", { binding: key });
+  if (of !== "line" && of !== "single") return ui.device(key, of);
 }
 
 const emptyOf = ({ type, of }: Press & { readonly of?: string }) =>
@@ -182,7 +181,12 @@ const ui = Object.freeze({
   window: (binding, monitor) => press("window", { binding, monitor }),
   sign: (binding, { top = 0 } = {}) => gp.div().absolute().left(0).right(0).top(top).height(34)
     .cursor("pointer").onPress(press("channel", { binding: named(binding) })),
-  device: (binding, of = deviceOf(binding)) => press("device", { binding, of }),
+  device(binding, of) {
+    const { address, save } = textOf(binding) ?? {};
+    const kind = of ?? (address && media().picker(address, save));
+    if (!kind || kind === "channel" || kind === "line" || kind === "single") throw TypeError("Expected a device address");
+    return press("device", { binding, of: kind, prefix: address ?? "" });
+  },
   file(binding, { filters = endingsOf(binding) } = {}) {
     const word = /^\w+$/;
     if (!Array.isArray(filters) || !filters.every(([name, extensions]: readonly [string, readonly string[]]) =>
@@ -238,6 +242,8 @@ function settingOf(key: string, value: unknown, context: Face, words: Naming) {
   if (only(({ type }) => type === "vector")) return at(bare(ui.vector(key)));
   if (only(({ literal }) => typeof literal === "string") || typeof value === "boolean") return ui.select(key, { label });
   const text = only(({ type }) => type === "string") ? kinds[0] : undefined;
+  const single = singleAddress(text);
+  if (single) return ui.select(key, { ...single, label });
   if (text?.rows || text?.language) return at(ui.textEditor(key));
   if (text || typeof value === "string") return ui.textLine(key);
   if (typeof value === "number" || value === null && numeric(key)) return ui.number(key);

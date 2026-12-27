@@ -386,25 +386,18 @@ async fn points_of_a_tone_curve_come_with_a_pull_on_the_line_and_go_with_a_right
         let near = |(a, b): (&[f64; 2], &[f64; 2])| (0..2).all(|i| (a[i] - b[i]).abs() < 0.01);
         assert!(found.iter().zip(&wanted).all(near), "{found:?}");
     };
-    let pull = |action, i, [dx, dy]: [f64; 2]| {
-        (
-            action,
-            json!({"gesture":"drag","begin":i,"data":{"at":0.5,"i":1},"x":6,"y":6,"dx":dx,"dy":dy}),
-        )
-    };
-    for way in [[0., 0.], [17.4, -42.6]] {
-        let (action, event) = pull("add", way == [0., 0.], way);
-        hand.act(action, event);
-    }
+    let (line, at) = &hand.grips("drag")[0];
+    hand.drag(line, *at, &[[17.4, -42.6]]);
     close(hand.setting("red"), [[0., 0.], [0.6, 0.7], [1., 1.]]);
-    for way in [[0., 0.], [900., -900.]] {
-        let (action, event) = pull("pull", way == [0., 0.], way);
-        hand.act(action, event);
-    }
+    let (_, at) = &hand.grips("rightPress")[1];
+    let drag = hand.grips("drag");
+    let grip = drag.iter().rev().find(|(_, p)| p == at).unwrap();
+    hand.drag(&grip.0, *at, &[[900., -900.]]);
     close(hand.setting("red"), [[0., 0.], [0.996, 1.], [1., 1.]]);
     assert_eq!(hand.setting("selected"), 1);
     for left in [2, 2] {
-        hand.act("remove", json!({"data":{"i":0}}));
+        let first = &hand.grips("rightPress")[0].0;
+        hand.act(first, json!({}));
         assert_eq!(hand.setting("red").as_array().unwrap().len(), left);
     }
     assert_eq!(hand.setting("selected"), 0);

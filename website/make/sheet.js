@@ -32,7 +32,7 @@ async function topic(page, tint) {
 
 export async function sheet(all) {
   const { front, groups, pages } = all, told = words(front.lead.children);
-  const { defs, jack } = await plugs();
+  const { rings, defs, jack } = await plugs();
   all.files.set("docs/art/jack.svg", { text: jack });
   const papers = await Promise.all(groups.map(async ({ title, id, pages: listed }, i) => paper(
     el("section", { class: "chapter", id, style: `--tint:${TINTS[i]}` }, el("h2", null, title)),
@@ -41,10 +41,10 @@ export async function sheet(all) {
   return el("html", { lang: "en" },
     el("head", null, raw(`<meta charset="utf-8">\n<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">`),
       el("title", null, "Gemma docs"), raw(html(el("meta", { name: "description", content: told })).replace("></meta>", ">")),
-      raw(`<meta name="theme-color" content="#1a4470">\n<link rel="icon" href="../icon.svg">\n<link rel="preload" as="font" href="../fonts/besley.woff2" type="font/woff2" crossorigin>\n<link rel="preload" as="font" href="fonts/noto-regular.woff2" type="font/woff2" crossorigin>\n<link rel="preload" as="font" href="../fonts/cascadia.woff2" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="docs.css">\n<script src="fold.js"></script>\n<script type="module" src="reader.js"></script>`)),
-    el("body", null, raw(defs), side(all),
+      raw(`<meta name="theme-color" content="#1a4470">\n<link rel="icon" href="../icon.svg">\n<link rel="preload" as="font" href="../fonts/besley.woff2" type="font/woff2" crossorigin>\n<link rel="preload" as="font" href="fonts/noto-regular.woff2" type="font/woff2" crossorigin>\n<link rel="preload" as="font" href="../fonts/cascadia.woff2" type="font/woff2" crossorigin>\n<link rel="stylesheet" href="docs.css"><link rel="stylesheet" href="card.css"><link rel="stylesheet" href="plate.css">${rings}\n<script src="fold.js"></script>\n<script type="module" src="reader.js"></script>`)),
+    el("body", null, side(all),
       el("main", null,
         paper(el("section", { class: "intro", id: "top" }, el("header", null, heading("h1", front.title), el("p", { class: "lead" }, front.inline(front.lead.children))), el("div", { class: "show" }, await front.several(front.parts[0].ahead)))),
-        raw(`<link rel="stylesheet" href="card.css"><link rel="stylesheet" href="plate.css">`),
+        raw(defs),
         papers)));
 }

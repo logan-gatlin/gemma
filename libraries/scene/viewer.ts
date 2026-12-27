@@ -1,17 +1,16 @@
-import { gp, instruments, ui, type Face, type Hand, type Mesh, type Numbers, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, typeOf, type Mesh, type Numbers, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
+import { canvas, moved, steady, travel, type Pen } from "@gemma/ui";
+import { handle } from "@gemma/graphics/board.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { allOf } from "./moved.ts";
-import { behind, counts, orbit, scaleBar, shade } from "./orbit.ts";
+import { behind, measures, orbit, shade, spin } from "./orbit.ts";
 import { surfacePoints } from "./surface.ts";
 
 export type Dimension = "width" | "height" | "depth";
-export interface Pull { readonly key: Dimension; readonly way: Vector2; readonly unit: number }
-type Context = Face<Readonly<Record<Dimension, number>> & { readonly view: Vector2 }, Readonly<Record<Dimension, Port<number>>>>;
 type Spot = NonNullable<ReturnType<ReturnType<typeof surfacePoints>>>;
-interface Viewing { readonly mesh: Mesh | null; readonly flat: boolean; effective(read: (key: Dimension) => number | null): readonly (number | null)[] }
 const width = 290;
-const height = 254, center: Vector2 = [width / 2, 121], jack = 72;
+const height = 254, center: Vector2 = [width / 2, 121];
 const { dot, plus } = vectors;
 
 const arc = (x: number, y: number, rx: number, ry: number, from: number, to: number) => Array.from({ length: 25 }, (_, i): Vector2 => {
@@ -31,20 +30,13 @@ export const digits: readonly (readonly (readonly Vector2[])[])[] = [
   [[[-0.17, -0.5], [0.12, -0.16], ...arc(0, 0.2, 0.29, 0.3, -20, -380)]],
 ];
 
-export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
-  const { config } = context;
-  const sizes = effective(key => instruments.sample(context, key)).map(n => Math.max(0, n ?? 0));
-  const { right, up, toward, look } = orbit(config.view);
-
-  const saved = effective(key => config[key]);
-  const reach = Math.hypot(...sizes.map((n, axis) => Math.max(n, saved[axis] ?? 0))) / 2 || 1;
-  const need = 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2), scale = 105 / instruments.travel("reach", context.keep(need, reach => reach >= need));
-  const handles: { readonly point: Vector2; readonly w: number; readonly h: number; readonly locked: boolean; readonly data: Pull }[] = [];
+export function viewer(view: Vector2, mesh: Mesh | null | undefined, flat: boolean, dimensions: readonly (number | null)[]) {
+  const sizes = dimensions.map(n => Math.max(0, n ?? 0)), { right, up, toward, look } = orbit(view);
+  const reach = Math.hypot(...sizes) / 2 || 1;
+  const need = 2 ** (Math.ceil(Math.log2(Math.max(1e-15, reach)) * 2) / 2), scale = 105 / travel("reach", steady(need, old => old >= need));
   const place = (p: Numbers): Vector2 => [center[0] + scale * dot(p, right), center[1] - scale * dot(p, up)];
-
-  const { low, ivory, amber, mint } = instruments;
-  const gauges = mesh ? [0, 1, 2].slice(0, flat ? 2 : 3).map(measure).filter(gauge => !!gauge) : [];
-  function measure(axis: number) {
+  const occupied: Vector2[] = [];
+  function measure(p: Pen, axis: number) {
     const dir: Vector2 = [right[axis], -up[axis]], norm = Math.hypot(...dir), way = vectors.times(dir, 1 / norm);
     if (norm < 0.08) return;
     const [i, k] = [0, 1, 2].filter(other => other !== axis);
@@ -64,40 +56,38 @@ export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
     let out = [way[1], -way[0]];
     if (out[0] * (middle[0] - center[0]) + out[1] * (middle[1] - center[1]) < 0) out = out.map(n => -n);
     const beside = ([x, y]: Vector2, far: number): Vector2 => [x + out[0] * far, y + out[1] * far];
-    const [mx, my] = beside(middle, 21);
-    const x = Math.min(width - 32, Math.max(31, mx)), y = Math.min(height - 14, Math.max(13, my));
+    const [mx, my] = beside(middle, 24);
+    const x = Math.min(width - 32, Math.max(31, mx)), y = Math.min(height - 33, Math.max(13, my));
     const key = (["width", "height", "depth"] as const)[axis];
-    const locked = context.ports[key].connected;
-    const color = locked ? mint : amber;
-    const drag = (point: Vector2, sign: number, w: number, h: number) => handles.push({ point, w, h, locked, data: { key, way, unit: 2 * sign / (scale * norm) } });
-    drag(beside(from, 7), -1, 16, 16);
-    drag(beside(to, 7), 1, 16, 16);
-    if (long >= 19) {
-      drag([x, y], 1, 54, 18);
-      if (!locked && !flat && Math.abs(toward[axis]) > 0.1) {
-        const side = Math.sign(toward[axis]);
-        drag(place(sizes.map((n, i) => i === axis ? n * side / 2 : 0)), side, 28, 28);
-      }
+    const color = typeOf(key) ? "cable" : "hand";
+    const drag = (side: number): Sets => ({ [key]: ({ dx, dy }) => moved(sizes[axis], dx * way[0] + dy * way[1], 2 * side / (scale * norm), { min: 0 }) });
+    if (!flat && long >= 19 && !typeOf(key) && Math.abs(toward[axis]) > 0.1) {
+      const side = Math.sign(toward[axis]);
+      p.circle(...place(sizes.map((n, i) => i === axis ? n * side / 2 : 0)), 14, { onDrag: drag(side), cursor: "grab" });
     }
-    return (p: Tools) => {
-      const { draw, text, path } = p;
-      path([[beside(from, 4), beside(from, 10)], [beside(to, 4), beside(to, 10)], [beside(from, 7), beside(to, 7)]].map(line => gp.trail(line)).join(""), low, 1);
-      for (const end of [from, to]) p.bead(...beside(end, 7), 4.4, locked, amber);
-      if (long < 19) return;
-      draw.rect(x - 27, y - 9, 54, 18, { radius: 3, fill: instruments.glass, stroke: color });
-      text("WHD"[axis], x - 22, y + 4, color, 11, "start");
-      p.number(sizes[axis], { x: x - 10, y, width: 33, color: locked ? mint : ivory, size: 12, digits: 4 });
-    };
+    const a = beside(from, 10), b = beside(to, 10);
+    p.path([a, b], { stroke: "quiet", width: 1 });
+    for (const [i, end] of [a, b].entries()) {
+      if (occupied.some(at => Math.hypot(...vectors.minus(end, at)) < 16)) continue;
+      occupied.push(end);
+      const onDrag = drag(i ? 1 : -1);
+      handle(p, end, { r: 5.6, dot: color, onDrag });
+      p.circle(...end, 10, { onDrag, cursor: "grab" });
+    }
+    if (long < 32 || occupied.some(([u, v]) => Math.abs(x - u) < 35 && Math.abs(y - v) < 16)) return;
+    occupied.push([x, y]);
+    p.rect(x - 27, y - 10, 54, 20, { radius: 3, fill: "#101c20", stroke: color });
+    p.show("WHD"[axis], x - 24, y - 10, 12, 20, { color, size: 11 });
+    p.show(sizes[axis], x - 10, y - 10, 33, 20, { color: "bright", size: 12, align: "end" });
+    p.rect(x - 27, y - 10, 54, 20, { onDrag: drag(1), cursor: "grab" });
   }
 
-  const panel = instruments.face(width, height, p => {
-    const { draw, path } = p;
-    p.well(0, 0, width, height);
-    if (!mesh) return p.note("—");
-    counts(p, mesh);
-    scaleBar(p, scale);
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, { fill: "glass", onDrag: spin(view), cursor: "grab" });
+    if (!mesh) return void p.show(null, 0, 0, width, height);
     paintMesh(mesh);
-    for (const gauge of gauges) gauge(p);
+    measures(p, width, height, scale, mesh);
+    for (const axis of flat ? [0, 1] : [0, 1, 2]) measure(p, axis);
 
     function paintMesh(mesh: Mesh) {
       const { faces, vertices } = about(mesh), [position, normal] = allOf(mesh, ["position", "normal"]);
@@ -137,9 +127,9 @@ export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
           }
         }
       });
-      for (const [color, d] of fills) draw.path(d, { fill: color, stroke: color, strokeWidth: 0.6 });
-      if (cells) path(cells, mint + "48", 0.7);
-      if (edges) path(edges, mint, 1.6);
+      for (const [color, d] of fills) p.path(d, { fill: color, stroke: color, width: 0.6 });
+      if (cells) p.path(cells, { stroke: "cable", width: 0.7, opacity: 0.28 });
+      if (edges) p.path(edges, { stroke: "cable", width: 1.6 });
       paintDigits(mesh);
     }
 
@@ -154,15 +144,9 @@ export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
         const [left, end, bottom, top] = frame.map(spot => place(spot.position));
         const small = Math.min(Math.hypot(end[0] - left[0], end[1] - left[1]) / 0.6, Math.hypot(top[0] - bottom[0], top[1] - bottom[1]));
         if (small < 9) continue;
-        path(digits[id].map(stroke => gp.trail(stroke.map(on).filter(spot => spot !== null).map(({ position }) => place(position)))).join(""),
-          ivory, Math.min(2.2, 0.6 + small * 0.05));
+        p.path(digits[id].map(stroke => gp.trail(stroke.map(on).filter(spot => spot !== null).map(({ position }) => place(position)))).join(""),
+          { stroke: "bright", width: Math.min(2.2, 0.6 + small * 0.05) });
       }
     }
-  });
-  const board = gp.div().relative().sizeFull().child(panel.absolute().inset(0).onDrag(ui.action("look"), { follows: true }));
-  board.children(handles.map(({ point, w, h, locked, data }) => instruments.grip(point, !locked && "resize", data, [w, h])));
-  return ui.ports(ui.fixed(width, height, board), { output: "mesh", at: jack / height });
+  }).ports({ output: "mesh" });
 }
-
-export const resize = ({ start, dx, dy, moved, data: { key, way, unit } }: Pick<Hand, "dx" | "dy" | "moved"> & { readonly start: Readonly<Record<Dimension, number | null>>; readonly data: Pull }) =>
-  ({ [key]: moved(start[key] ?? 0, dx * way[0] + dy * way[1], unit, { min: 0 }) });

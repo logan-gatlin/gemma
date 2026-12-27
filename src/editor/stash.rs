@@ -84,7 +84,7 @@ impl Saved {
     }
 
     pub fn tuned(channel: &Channel, kind: &NodeKind) -> Self {
-        let config = [(RECEIVES.to_owned(), json!(channel.name))];
+        let config = [(RECEIVES.to_owned(), json!(Channel::address(&channel.name)))];
         Self {
             path: PathBuf::from("channel").join(&channel.name),
             name: channel.name.clone(),

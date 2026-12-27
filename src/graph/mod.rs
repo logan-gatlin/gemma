@@ -7,6 +7,7 @@ use thiserror::Error;
 
 use crate::{Interface, Interfaces, Ports, Shape, Values, words};
 
+pub mod address;
 mod channels;
 mod groups;
 mod loops;
@@ -304,7 +305,7 @@ impl<'a> Step<'a> {
                 .get(&from.node)
                 .and_then(|spec| spec.outputs.get(&from.port))
         {
-            typed.insert(format!("channel:{channel}"), shape.clone());
+            typed.insert(Channel::address(&channel), shape.clone());
         }
         Ok(InputShapes {
             levels,
@@ -330,7 +331,7 @@ impl Graph {
             let mut step = Step::new(node);
             step.broadcast = node
                 .receives()
-                .and_then(|name| self.feed(name))
+                .and_then(|name| self.feed(&name))
                 .and_then(|source| routes.source(source))
                 .cloned();
             steps.push(step);

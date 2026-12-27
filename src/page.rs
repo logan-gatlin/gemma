@@ -1022,7 +1022,7 @@ mod tests {
                     "text": { "kind": "@gemma/basics#text", "settings": { "text": "quokka text" } },
                     "serial": { "kind": "@gemma/devices#serial", "settings": { "device": "quokka" } },
                     "sender": { "kind": "@gemma/signals#transmitter", "inputs": { "value": "text.text" },
-                        "settings": { "transmits": "quokka channel" } },
+                        "settings": { "transmits": "channel:quokka channel" } },
                 } },
             },
         });

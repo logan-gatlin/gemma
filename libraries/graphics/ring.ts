@@ -1,17 +1,22 @@
-import { gp, instruments, type Hand, type Picture, type Port, type Tools, type Vector2 } from "@gemma/core";
+import { gp, typeOf, type Picture, type Sets, type Vector2 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
-import { hub, pin } from "./board.ts";
+import { canvas, moved, type Pen, type Place } from "@gemma/ui";
+import { handle } from "./board.ts";
 
-const { abs, atan2, cos, hypot, max, PI, round, sin, sqrt } = Math;
+const { abs, atan2, hypot, max, PI, round, sqrt } = Math;
 const width = 266, height = 154;
 export const middle: Vector2 = [width / 2, height / 2];
-const largest = (image: Picture | null) => max(...image ? [image.width, image.height] : [1920]) / 2;
-const armed = (least: number, most: number) => ({
-  armOf: (radius: number, image: Picture | null) => least + (most - least) * sqrt(clamp(radius / largest(image))),
-  radiusOf: (long: number, image: Picture | null) => largest(image) * clamp((long - least) / (most - least)) ** 2,
-});
-const beam = armed(0, width / 2 - 14);
-export const lever = armed(16, height / 2 - 14);
+
+export function lever(image: Picture, least = 16, most = height / 2 - 14) {
+  const largest = max(image.width, image.height) / 2, span = most - least;
+  return {
+    arm: (radius: number) => least + span * sqrt(clamp(radius / largest)),
+    radius(long: number) {
+      const part = clamp((long - least) / span);
+      return moved(0, part * span, part * largest / span, { min: 0, max: largest });
+    },
+  };
+}
 
 export function polar(old: Vector2, to: Vector2) {
   const long = hypot(...old), grown = hypot(...to) - long, turned = atan2(to[1], to[0]) - atan2(old[1], old[0]);
@@ -19,29 +24,33 @@ export function polar(old: Vector2, to: Vector2) {
   return { grown: abs(grown) < 0.3 * along ? 0 : grown, angle: along < 0.3 * abs(grown) ? 0 : angle };
 }
 
-export function heads(p: Tools, [x, y]: Vector2, out: number, along: boolean, across: boolean) {
-  for (const angle of [...along ? [out] : [], ...across ? [out + PI / 2, out - PI / 2] : []])
-    p.head(x + 9 * cos(angle), y + 9 * sin(angle), angle, instruments.amber);
+export function preview(image: Picture | null | undefined, paint: (p: Pen, frame: Place) => void, tall = height) {
+  return canvas(width, tall, p => {
+    p.rect(0, 0, width, tall, "glass");
+    const frame = p.show(image, 5, 5, width - 10, tall - 10);
+    if (image) p.rect(4, 4, width - 8, tall - 8, {}, () => paint(p, frame));
+  });
 }
 
-type Pulling = Pick<Hand, "dx" | "moved"> & { readonly start: { readonly image: Picture | null; readonly radius: number | Vector2 | null } };
-export function pull({ start: { image, radius }, dx, moved }: Pulling) {
-  if (typeof radius !== "number") return {};
-  const long = beam.armOf(radius, image);
-  return { radius: moved(radius, dx, way => beam.radiusOf(long + way, image)) };
+export function guide(p: Pen, path: string, locked: boolean, center?: Vector2) {
+  const stroke = locked ? "cable" : "hand";
+  p.path(path, { stroke: "#090f13ad", width: 3.5 });
+  p.path(path, { stroke, width: 1.7 });
+  if (center) p.circle(...center, 3, { fill: stroke, stroke: "#101415" });
 }
 
-export function ring(ports: { readonly image: Port<Picture>; readonly radius: Port }, radii: Vector2 | null) {
-  const image = ports.image.value, locked = ports.radius.connected, color = locked ? instruments.mint : instruments.amber;
-  if (!radii || !image) return {};
-  const [x, y] = middle, [across, up] = radii.map(n => beam.armOf(n, image));
-  return {
-    paint(p: Tools) {
-      p.guide(gp.oval(middle, across, up) + `M${x + across} ${y}H${x}` + (radii[0] === radii[1] ? "" : `V${y - up}`), color, 1.8);
-      hub(p, middle, color);
-      if (!locked) across < 26 ? p.head(x + across + 9, y, 0, color) : p.ways(x + across, y, 6.5, color);
-      pin(p, [x + across, y], { locked, dot: instruments.amber });
-    },
-    grips: [instruments.grip([x + across, y], !locked && "pull")],
-  };
+export function grip(p: Pen, at: Vector2, onDrag: Sets, cross = false) {
+  handle(p, at, { r: 8, cross, dot: Object.keys(onDrag).every(name => typeOf(name)) ? "cable" : cross ? "bright" : "hand", onDrag });
+  p.circle(...at, 13, { onDrag, cursor: "grab" });
+}
+
+export function ring(image: Picture | null | undefined, radius: number | Vector2 | null) {
+  return preview(image, p => {
+    if (radius === null || !image) return;
+    const beam = lever(image, 0, width / 2 - 14), [x, y] = middle;
+    const [a, b] = typeof radius === "number" ? [radius, radius] : radius, across = beam.arm(a), up = beam.arm(b);
+    const oval = across && up ? gp.oval(middle, across, up) : "";
+    guide(p, oval + `M${x + across} ${y}H${x}` + (a === b ? "" : `V${y - up}`), !!typeOf("radius"), middle);
+    grip(p, [x + across, y], { radius: ({ dx }) => dx && typeof radius === "number" ? beam.radius(across + dx) : undefined });
+  }).ports({ input: "image", output: "image" });
 }

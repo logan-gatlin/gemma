@@ -19,7 +19,7 @@ const SMALL: f32 = 0.64;
 const LOOSE: &str = "Without category";
 
 pub(in crate::editor::view) struct Channels {
-    card: Option<String>,
+    target: Option<Target>,
     search: Entity<InputState>,
     scroll: ScrollHandle,
     mark: Option<String>,
@@ -28,7 +28,7 @@ pub(in crate::editor::view) struct Channels {
 
 impl Channels {
     pub fn card(&self) -> Option<&String> {
-        self.card.as_ref()
+        self.target.as_ref().map(|target| &target.node)
     }
 }
 
@@ -93,7 +93,7 @@ impl Editor {
 
     pub(in crate::editor::view) fn open_channels(
         &mut self,
-        card: Option<String>,
+        target: Option<Target>,
         at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
@@ -111,7 +111,7 @@ impl Editor {
         })
         .detach();
         let list = Channels {
-            card,
+            target,
             search,
             scroll: ScrollHandle::new(),
             mark: None,
@@ -224,12 +224,17 @@ impl Editor {
     }
 
     fn take_channel(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let card = self.channels().and_then(|list| list.card.clone());
+        let target = self.channels().and_then(|list| list.target.clone());
         self.shut_popup(window, cx);
-        if let Some(card) = card {
+        if let Some(Target { node, key }) = target {
+            if matches!(key.as_str(), TRANSMITS | RECEIVES) {
+                return self
+                    .worker
+                    .queue(Edit::Radio(Radio::Tune(node, id.to_owned())));
+            }
             return self
                 .worker
-                .queue(Edit::Radio(Radio::Tune(card, id.to_owned())));
+                .set_field(&node, &key, Channel::address(id).into());
         }
         if let Some(end) = self.worker.snapshot.sender(id).map(|node| node.id.clone()) {
             self.visit(&end, window.viewport_size());
@@ -362,9 +367,13 @@ impl Editor {
 
     fn line_row(&self, line: &Line, list: &Channels, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = line.name.clone();
-        let own = list.card.as_deref();
-        let own = own.and_then(|card| self.worker.snapshot.node(card));
-        let chosen = own.and_then(Node::channel) == Some(&line.name);
+        let chosen = list
+            .target
+            .as_ref()
+            .and_then(|target| self.address_setting(target))
+            .and_then(Channel::from_address)
+            .as_deref()
+            == Some(&line.name);
         let marked = list.mark.as_ref() == Some(&line.name);
         let (ground, words, side) = match chosen {
             true => (INK, CREAM, ASH),
@@ -504,7 +513,11 @@ impl Editor {
             };
             said(words).px(px(10.)).py(px(8.))
         });
-        let card = list.card.clone().filter(|card| self.sends(card));
+        let card = list
+            .target
+            .as_ref()
+            .filter(|target| target.key == TRANSMITS && self.sends(&target.node))
+            .map(|target| target.node.clone());
         let new = card.map(|card| {
             button(
                 "New channel",

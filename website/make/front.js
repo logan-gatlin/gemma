@@ -21,13 +21,13 @@ async function drawn(name, files, wrong) {
 }
 
 export async function page(files = new Map(), wrong = []) {
-  const [wave, live, { defs, jack }] = await Promise.all([drawn("wave", files, wrong), drawn("petals", files, wrong), plugs()]), count = name => project(name).example.nodes.length;
+  const [wave, live, { rings, defs, jack }] = await Promise.all([drawn("wave", files, wrong), drawn("petals", files, wrong), plugs()]), count = name => project(name).example.nodes.length;
   files.set("docs/art/jack.svg", { text: jack });
   const fills = {
     icon: logo(), bud: bud(families.map(({ id }) => id)),
     nodes: homes.size, fall: count("fall"), tide: count("tide"), latest: `${version}, ${name}`,
     wave: `<div class="floor" data-cables='${JSON.stringify(wave.example.cables.map(({ from, to }) => [from.node, from.port, to.node, to.port]))}'>${named(html(canvas(wave.made)))}</div>`,
-    live: `<figure class="floor" id="petals">${named(html(canvas(live.made)))}</figure><script type="application/json">${JSON.stringify({ ...live.example, id: "petals" }).replaceAll("<", "\\u003c")}</script>`, defs,
+    live: `<figure class="floor" id="petals">${named(html(canvas(live.made)))}</figure><script type="application/json">${JSON.stringify({ ...live.example, id: "petals" }).replaceAll("<", "\\u003c")}</script>`, defs: rings + defs,
   };
   return text(at("website/site/index.html")).replace(/(<(\w+)(?: class="\w+")? data-fill="(\w+)"[^>]*>)/g, (open, _, tag, key) => open + fills[key]);
 }

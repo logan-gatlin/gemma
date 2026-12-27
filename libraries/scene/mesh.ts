@@ -1,9 +1,10 @@
-import { choice, input, node, number, output, ui, setting } from "@gemma/core";
+import { choice, input, node, number, output, setting } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
-import { lookAround, viewSetting } from "./orbit.ts";
+import { field, plate } from "@gemma/ui";
+import { viewSetting } from "./orbit.ts";
 import { largest, surfaceOf } from "./primitives.ts";
 import { Surface } from "./surface.ts";
-import { resize, viewer, type Dimension, type Pull } from "./viewer.ts";
+import { viewer, type Dimension } from "./viewer.ts";
 
 const finest = 256, shapes = ["Box", "Sphere", "Plane"] as const, dimensions = ["width", "height", "depth"] as const;
 
@@ -19,7 +20,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M9 1.8 15.4 5.3V12.7L9 16.2 2.6 12.7V5.3ZM2.6 5.3 9 8.8l6.4-3.5M9 8.8v7.4"/>
   </svg>`,
-  types: {} as { data: { resize: Pull } },
   settings: { shape: setting(choice(...shapes), "Box"), view: viewSetting },
   inputs: ({ shape }) => ({
     width: input(number(), 100, "How wide it is."),
@@ -35,17 +35,12 @@ export default node({
     if (divisions !== null) atMost(divisions, finest, "divisions");
     return { mesh: surfaceOf(shape, size, divisions) };
   },
-  actions: { look: event => lookAround(event), resize: event => resize(event) },
-  display(context) {
-    const { shape } = context.config, flat = shape === "Plane";
-    const wired = Object.values(context.ports).some(port => port?.connected);
-    const mesh = context.outputs.mesh || wired ? context.outputs.mesh
-      : surfaceOf(shape, sizesOf(shape, key => context.config[key]), stepsOf(context.config.divisions));
-    return [
-      viewer(context, { mesh, flat, effective: read => sizesOf(shape, read) }),
-      ui.select("shape"),
-      ...dimensions.map(key => ui.number(key, { min: 0, step: 1 })),
-      ui.number("divisions", { max: finest }),
-    ];
+  display(given, { mesh }) {
+    const { shape, view } = given, flat = shape === "Plane";
+    return plate(
+      viewer(view, mesh, flat, sizesOf(shape, key => given[key])), field("shape", { label: "" }),
+      ...dimensions.map(key => (key !== "depth" || !flat) && field(key, { min: 0, step: 1 })),
+      field("divisions", { max: finest }),
+    );
   },
 });

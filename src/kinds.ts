@@ -13,7 +13,7 @@ type Written = Partial<Omit<Def, "name">> & {
   downloads?(): Def["assets"];
 };
 
-export default (api: Shared & Values & { onAir(name: string): Kind | undefined }) => {
+export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
   const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
@@ -475,7 +475,13 @@ export default (api: Shared & Values & { onAir(name: string): Kind | undefined }
       if (!free) fail(path, "only an input, a setting or a field of a struct can be optional");
       Object.assign(made, { optional: within(optional, ".optional") });
     }
-    if (type === "address") Object.assign(made, { type: "string", address: parts.address ?? "" });
+    if (type === "address") {
+      const { address, save } = parts;
+      if (typeof address !== "string") fail(path, "expected a file filter or an address beginning");
+      if (save !== undefined && typeof save !== "boolean") fail(path + ".save", "expected a boolean");
+      if (address.endsWith(":")) api.picker(address, save, path);
+      Object.assign(made, { type: "string" });
+    }
     if (options[type].some(key => key === "union")) {
       const members = (Array.isArray(union) ? union : fail(path + ".union", "expected a list of types")).map((item, i) => within(item, `.union[${i}]`));
       if (!members.length) fail(path, "expected at least one type");

@@ -28,14 +28,15 @@ const rim = ([{ disk, ramp, shadow, color }], lip) => shadow ? `0 ${fine(shadow[
 
 export async function plugs() {
   const { problem, socket, cap, boots, rings } = await face("fittings");
-  if (problem) return { defs: "", jack: "" };
+  if (problem) return { rings: "", defs: "", jack: "" };
   const lip = Math.max(...socket.map(({ disk }) => disk)), own = new Map(), all = new Map(), shape = shapes(all);
   const group = (id, parts) => el("g", { id }, parts.map(shape));
   const groups = [group("cap", cap.filter(({ lines }) => !lines)), group("mark", cap.filter(({ lines }) => lines)), ...Object.entries(boots).map(([side, parts]) => group("boot-" + side, parts))];
   const styles = Object.entries(rings).map(([role, parts]) => `--${role}:${rim(parts, lip)}`).join(";");
   const eye = socket.map(shapes(own));
   return {
-    defs: `<style>:root{${styles}}</style>` + html(el("svg", { class: "hidden", "aria-hidden": "true" }, el("defs", null, [...all.values()], groups))),
+    rings: `<style>:root{${styles}}</style>`,
+    defs: html(el("svg", { class: "hidden", "aria-hidden": "true" }, el("defs", null, [...all.values()], groups))),
     jack: html(el("svg", { xmlns: "http://www.w3.org/2000/svg", viewBox: [-lip, -lip, 2 * lip, 2 * lip].map(fine).join(" "), width: fine(2 * lip), height: fine(2 * lip) }, [...own.values()], eye)),
   };
 }

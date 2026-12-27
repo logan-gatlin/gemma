@@ -27,10 +27,10 @@ const ABOVE: &str = "export default {
 }";
 
 const SENDER: &str = "import { write } from '@gemma/core'; export default { settings: { transmits: setting(string()) }, inputs: { value: union(any(), array(any())) }, outputs: {},
-    execute({ transmits, value }) { if (transmits) write('channel:' + transmits, value); },
+    execute({ transmits, value }) { if (transmits) write(transmits, value); },
 }";
 const RECEIVER: &str = "import { read } from '@gemma/core'; export default { settings: { receives: setting(string()) }, outputs: { value: any() },
-    execute: ({ receives }) => ({ value: receives ? read('channel:' + receives) : null }),
+    execute: ({ receives }) => ({ value: receives ? read(receives) : null }),
 }";
 
 fn engine() -> Engine {
@@ -125,10 +125,10 @@ async fn cables_run_through_groups_as_if_they_were_not_there() {
 
     let mut air = nested();
     let waves = json!({
-        "first":{"kind":"receiver","settings":{"receives":"sum"}},
-        "second":{"kind":"receiver","settings":{"receives":"sum"}},
-        "late":{"kind":"sender","settings":{"transmits":"sum"}},
-        "tower":{"kind":"sender","settings":{"transmits":"sum"}}
+        "first":{"kind":"receiver","settings":{"receives":"channel:sum"}},
+        "second":{"kind":"receiver","settings":{"receives":"channel:sum"}},
+        "late":{"kind":"sender","settings":{"transmits":"channel:sum"}},
+        "tower":{"kind":"sender","settings":{"transmits":"channel:sum"}}
     });
     air.nodes.splice(0..0, graph(waves).nodes);
     air.groups[0].members.push("tower".into());

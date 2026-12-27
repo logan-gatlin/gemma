@@ -1,4 +1,5 @@
-import { gp, instruments, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, typeOf, type Drawing, type Vector2, type Vector3 } from "@gemma/core";
+import { canvas, moved } from "@gemma/ui";
 import { filled } from "@gemma/core/internal.ts";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { paintSolid, rimsOf, sight, thinned, type Body, type Sight } from "./solid-view.ts";
@@ -83,39 +84,45 @@ function tubes(steps: number, { join }: Pick<Setup, "join">, { path, profile, ro
 
 const flat = ({ at }: Sight, lines: readonly (readonly { readonly x: number; readonly y: number }[])[]) => thinned(lines.map(points => points.map(({ x, y }) => at([x, y, 0])))).map(line => gp.trail(line)).join("");
 
-export function paintSweep(p: Tools, look: Sight & { readonly out: number }, config: Setup, values: { readonly [K in keyof Swept]: Swept[K] | null } & { readonly path: Path }) {
+export function paintSweep(draw: Drawing, look: Sight & { readonly out: number }, config: Setup, values: { readonly [K in keyof Swept]: Swept[K] | null } & { readonly path: Path }) {
   const { path } = values;
   const whole = tracks(path, 16).filter(({ length }) => length).map(({ sides }) => sides.flatMap(({ stops }) => stops));
-  p.path(flat(look, whole), gp.fade(instruments.low, 0.6), 1.2);
+  draw.path(flat(look, whole), { stroke: "#9fb1b199", strokeWidth: 1.2, round: true });
   if (!filled(values)) return;
   const fewest = tubes(1, config, values, look);
   for (let steps = shown(config); fewest && steps; steps >>= 1) {
     const found = steps > 1 ? tubes(steps, config, values, look) : fewest;
-    if (found && paintSolid(p, look, found)) return;
+    if (found && paintSolid(draw, look, found)) return;
   }
-  p.path(flat(look, rails(path, 1, config.join, values.start, values.end).map(({ rings }) => rings)), "#4f9f8a", max(1.5, 2 * look.out * look.scale));
+  draw.path(flat(look, rails(path, 1, config.join, values.start, values.end).map(({ rings }) => rings)), { stroke: "#4f9f8a", strokeWidth: max(1.5, 2 * look.out * look.scale), round: true });
 }
 
-export const die = 61;
-const middle = die / 2, seat = 23, hole = 17.5;
-export function dieFace(config: Pick<Setup, "curveSteps">, profile: Path | null, rotation: number | null, locked: boolean) {
+const die = 77, middle = die / 2, seat = 30, hole = 23;
+export function dieFace(config: Pick<Setup, "curveSteps">, profile: Path | null, rotation: number | null) {
   const { x, y, caps, walls } = profile ? profiles(profile, config) : { x: [], y: [], caps: [], walls: [] };
-  return instruments.face(die, die, p => {
-    const { draw, path, disc } = p, { mint } = instruments;
+  const wired = typeOf("rotation") !== undefined, edge = wired ? "cable" : "#fff6dc90";
+  let near = rotation ?? 0;
+  return canvas(die, die, p => {
     const on = (far: number, degrees: number): Vector2 => [middle + far * cos(degrees * PI / 180), middle - far * sin(degrees * PI / 180)];
-    disc(middle, middle, 29);
-    path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 26 : 28, 15 * i)])).join(""), "#4d585c", 1);
-    draw.circle(middle, middle, seat, { fill: "#20272a" });
-    if (locked) p.handle(middle - seat + 1, middle - seat + 1, 2 * seat - 2, 2 * seat - 2, seat - 1, true);
-    else disc(middle, middle, seat - 1, "brass", { shadow: false });
+    p.circle(middle, middle, middle - 1, "steel");
+    p.path(Array.from({ length: 24 }, (_, i) => gp.trail([on(seat + 1, 15 * i), on(i % 6 ? 33 : 36, 15 * i)])).join(""), { stroke: "#4d585c" });
+    p.circle(middle, middle, seat, { fill: wired ? "glass" : "brass", onDrag: { rotation: ({ from, dx, dy }) => {
+      if (rotation === null || !dx && !dy && near === rotation) return;
+      const x = from.x - middle, y = middle - from.y, a = x + dx, b = y - dy;
+      if (hypot(a, b) < 3) return;
+      const angle = rotation + Math.atan2(b * x - a * y, a * x + b * y) * 180 / PI;
+      near = angle + 360 * Math.round((near - angle) / 360);
+      return moved(rotation, near - rotation, 1, { stops: 45 });
+    } }, cursor: wired ? undefined : "grab" });
+    if (wired) p.circle(middle, middle, seat - 2, { stroke: "cable", width: 1.3 });
     if (rotation === null) return;
     const scale = hole / (reachOf({ x, y }) || 1), [c, s] = [cos, sin].map(f => f(rotation * PI / 180) * scale);
     const at = (point: number): Vector2 => [middle + c * x[point] - s * y[point], middle - s * x[point] - c * y[point]];
     const cut = thinned(caps.flatMap(rimsOf).map(loop => loop.map(at))).map(loop => gp.trail(loop, true)).join("");
-    if (cut) draw.path(cut, { fill: "#0e1416", stroke: "#fff6dc90", strokeWidth: 0.8 });
+    if (cut) p.path(cut, { fill: "#0e1416", stroke: edge, width: 0.8 });
     const slits = thinned(walls.filter(wall => wall.open).map(({ stops }) => stops.map(stop => at(stop.point)))).map(line => gp.trail(line)).join("");
-    if (slits) path(slits, "#fff6dc90", 4), path(slits, "#0e1416", 2.6);
-    if (cut || slits) draw.circle(middle, middle, 1.5, { fill: mint });
-    path(gp.trail([on(seat - 4.2, rotation), on(seat - 1.6, rotation)]), locked ? mint : "#d8402c", 2.4);
+    if (slits) p.path(slits, { stroke: edge, width: 4 }), p.path(slits, { stroke: "#0e1416", width: 2.6 });
+    if (cut || slits) p.circle(middle, middle, 1.5, wired ? "cable" : "#8fd0c0");
+    p.path([on(seat - 5, rotation), on(seat - 2, rotation)], { stroke: wired ? "cable" : "#d8402c", width: 2.4 });
   });
 }

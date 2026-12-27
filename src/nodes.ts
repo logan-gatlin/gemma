@@ -23,7 +23,8 @@ export default (given: Given) => {
     wait: (...job) => background.wait(...job),
   };
   const values = make.values(shared);
-  const kinds = make.kinds({ ...shared, ...values, onAir: name => radio.type(name) });
+  const schemes = make.schemes({ ...given, fail: values.fail, picture: value => values.checkedValue(given.core.texture(), value, "write") as Picture });
+  const kinds = make.kinds({ ...shared, ...values, picker: schemes.picker, onAir: name => radio.type(name) });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
   const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, Reading } = values, fail: Fail = values.fail;
@@ -419,7 +420,6 @@ export default (given: Given) => {
     learned = true;
   }
 
-  const schemes = make.schemes({ ...given, fail, picture: value => values.checkedValue(given.core.texture(), value, "write") as Picture });
   const radio = make.radio({ ...values, watch, core: given.core, using: given.using });
   const addresses = make.addresses({ ...given, fail, schemes, radio, pack, unpack, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: sound.place, eyes, monitor: pages.monitor, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
@@ -509,7 +509,7 @@ export default (given: Given) => {
         clocks.available();
         return outside.read(address);
       }) as Outside["read"], get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
-      typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, fileFilters, light,
+      typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, fileFilters, light, picker: schemes.picker, entered: schemes.entered, printed: schemes.printed,
       get card() { return pictures.card; },
     }),
   });

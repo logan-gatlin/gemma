@@ -1,3 +1,4 @@
+import { unescapeName } from "../libraries/core/internal.ts";
 import type { Kind } from "../libraries/core/index.ts";
 import type { Doer, Errand, Given, Spot, Step, Values } from "./types.ts";
 
@@ -180,8 +181,8 @@ export default (api: Surroundings) => {
       for (const [name, { kind }] of Object.entries(slots)) if (kind.address === prefix) {
         (kind.save ? writers : readers).add(id);
         const key = settings?.[name];
-        if (typeof key !== "string" || !key.trim()) continue;
-        const address = prefix + key.trim();
+        if (typeof key !== "string" || !is(key)) continue;
+        const address = unescapeName(key);
         if (kind.save) sending.push([address, i]);
         else {
           if (!receiving.has(i)) receiving.set(i, new Set());
@@ -466,7 +467,7 @@ export default (api: Surroundings) => {
       if (news.length) return news;
     },
     type(name: string) {
-      const voice = top((watch.node ? past : live).get(name));
+      const voice = top((watch.node ? past : live).get(unescapeName(name)));
       return voice && shape(voice);
     },
   };

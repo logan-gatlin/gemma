@@ -1,6 +1,7 @@
-import { input, instruments, node, number, output, texture, ui } from "@gemma/core";
+import { input, node, number, output, texture } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
-import { pull, ring } from "./ring.ts";
+import { field, plate } from "@gemma/ui";
+import { ring } from "./ring.ts";
 import { surface } from "./surface.ts";
 
 export default node({
@@ -22,13 +23,7 @@ export default node({
     const { image, radius, tolerance } = given;
     return { image: surface(image, radius, tolerance) };
   },
-  actions: { pull },
-  display(context) {
-    const { ports, outputs } = context, radius = instruments.sample(context, "radius");
-    return [
-      ui.ports(instruments.picturePanel(outputs.image, ring(ports, radius === null ? null : [radius, radius])), { input: "image", output: "image" }),
-      ui.number("radius", { step: 1 }),
-      ui.number("tolerance"),
-    ];
+  display({ radius }, { image }) {
+    return plate(ring(image, radius), field("radius", { step: 1 }), field("tolerance"));
   },
 });

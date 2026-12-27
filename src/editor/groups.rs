@@ -625,7 +625,6 @@ impl Editor {
             }
         }
         self.settle_view();
-        self.update_hover();
         false
     }
 
@@ -734,7 +733,6 @@ impl Editor {
         };
         self.settle_view();
         self.camera = whole;
-        self.update_hover();
     }
 
     pub(super) fn look_over(&mut self, at: Pos, view: gpui::Size<Pixels>) {

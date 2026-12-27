@@ -95,13 +95,17 @@ pub fn signs(graph: &Graph, routes: &Routes, specs: &Interfaces) -> Value {
     let hex = |color: u32| format!("#{color:06x}");
     let sign = |(id, spec): (&String, &std::sync::Arc<Interface>)| {
         let wave = spec.wave()?;
-        let Some(name) = spec.config[wave].as_str() else {
+        let Some(name) = spec.config[wave]
+            .as_str()
+            .and_then(gemma::Channel::from_address)
+        else {
             let (color, ink) = (hex(DEAD), hex(colors::CREAM));
             return Some((
                 id.clone(),
                 json!({ "name": CHOOSE, "arrow": ARROW, "color": color, "ink": ink }),
             ));
         };
+        let name = name.as_ref();
         let from = graph.feed(name).and_then(|end| routes.source(end));
         let kind = |id: &str| graph.nodes.iter().find(|node| node.id == id);
         let kind = from.and_then(|from| Some(&kind(&from.node)?.kind));

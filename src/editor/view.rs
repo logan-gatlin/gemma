@@ -1071,14 +1071,13 @@ impl Editor {
                 let held = [e.modifiers.shift, e.modifiers.secondary(cx)];
                 this.scroll(e.delta, held, least);
                 this.carry();
-                this.update_hover();
                 this.redraw(cx);
             }))
     }
 }
 
 impl Editor {
-    fn canvas_focused(&self, cx: &gpui::App) -> bool {
+    pub(super) fn canvas_focused(&self, cx: &gpui::App) -> bool {
         self.popup.is_none() && self.canvas_shown(cx)
     }
 
@@ -1153,13 +1152,11 @@ impl Render for Editor {
         let (mechanical, relayout) = self.cables.advance(now);
         if relayout {
             self.relayout();
-            self.update_hover();
         }
         self.resolve_layout(window, cx);
         if self.part_cards() {
             let groups: Vec<_> = self.group_cards().map(str::to_owned).collect();
             self.canvas.owe(groups);
-            self.update_hover();
         }
         if !self.hidden {
             self.catch_up(window, cx);
@@ -1186,26 +1183,19 @@ impl Render for Editor {
         } else {
             Vec::new()
         };
-        if self.viewport.update(&mut self.camera, view, &opening) {
-            self.update_hover();
-        }
+        self.viewport.update(&mut self.camera, view, &opening);
         let settled = self.crowd.is_empty() && self.worker.shows_faces();
         let mut camera = self.camera;
         let mut viewport = std::mem::take(&mut self.viewport);
         let framed = settled && viewport.settle(&mut camera, || self.canvas_bounds());
         (self.camera, self.viewport) = (camera, viewport);
-        if framed {
-            self.update_hover();
-        }
         self.follow_look(opened || framed, cx);
         let mut viewport = Bounds::new(Pos::default(), view);
         if let Some(roof) = self.browser.read(cx).roof(view) {
             viewport.size.height = viewport.size.height.min(px(roof));
         }
         let flies = self.fly(now);
-        if flies && !self.aloft() {
-            self.update_hover();
-        }
+        self.update_hover(cx);
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
         let world = self.camera.unproject_bounds(viewport);

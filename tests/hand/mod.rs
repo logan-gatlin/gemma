@@ -65,25 +65,9 @@ impl Hand {
         json!(face)
     }
 
-    pub fn grip(&mut self, action: &str) -> Option<[f64; 2]> {
-        fn part<'a>(tree: &'a Value, action: &str) -> Option<&'a Value> {
-            match tree {
-                Value::Object(map) => {
-                    if map.get("drag").is_some_and(|drag| drag["name"] == action) {
-                        return Some(tree);
-                    }
-                    map.values().find_map(|value| part(value, action))
-                }
-                Value::Array(list) => list.iter().find_map(|value| part(value, action)),
-                _ => None,
-            }
-        }
-        let face = self.face();
-        let inset = &part(&face, action)?["style"]["inset"];
-        Some(["left", "top"].map(|side| {
-            let text = inset[side].as_str().unwrap();
-            text.trim_end_matches("px").parse().unwrap()
-        }))
+    pub fn pull(&mut self, grip: usize, ways: &[[f64; 2]]) -> Value {
+        let (name, at) = &self.grips("drag")[grip];
+        self.drag(name, *at, ways)
     }
 
     pub fn grips(&mut self, way: &str) -> Vec<(String, [f64; 2])> {

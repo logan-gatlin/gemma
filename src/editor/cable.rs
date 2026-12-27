@@ -1312,6 +1312,24 @@ mod tests {
     }
 
     #[test]
+    fn a_short_pull_keeps_both_edges_between_the_plugs() {
+        let source = leaves(Pos::default());
+        for y in 0..=6 {
+            let head = Head::pulled(source, pos(92., y as f32), 1.);
+            let bounds = Bounds::from_corners(source.at, head.shoulder).dilate(px(2. * RADIUS));
+            let path = WirePath::to_head(source, head, None, 1., 1.).raised(1.);
+            for stroke in path.strokes() {
+                let spine = stroke.spine();
+                for coat in wires::Look::LIVE.coats(path.paint_scale) {
+                    for at in stroke.edges(&spine, &coat).into_iter().flatten() {
+                        assert!(bounds.contains(&at.into()), "{at:?} at y={y}");
+                    }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn returning_plug_docks_at_the_center_even_when_another_branch_remains() {
         let clear_at = Instant::now();
         let dock_at = clear_at + motion::span(REEL);

@@ -188,10 +188,11 @@ impl Editor {
 
     pub(super) fn sign(&self, id: &str, spec: &gemma::Interface) -> Option<Sign> {
         let wave = spec.wave()?;
-        let Some(name) = spec.config[wave].as_str() else {
+        let Some(name) = spec.config[wave].as_str().and_then(Channel::from_address) else {
             return Some(Sign::choose());
         };
         let snapshot = &self.worker.snapshot;
+        let name = name.as_ref();
         let channel = snapshot.channel(name).unwrap_or_else(|| Channel {
             name: name.to_owned(),
             ..Channel::default()
@@ -211,7 +212,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_channels(Some(target.node), self.pointer, window, cx);
+        self.open_channels(Some(target), self.pointer, window, cx);
     }
 
     pub(super) fn make_wireless(&mut self, wires: Vec<Connection>, view: gpui::Size<Pixels>) {

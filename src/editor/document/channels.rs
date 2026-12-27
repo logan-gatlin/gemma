@@ -46,13 +46,14 @@ pub fn channel_name(graph: &Graph, old: &str, wish: &str) -> Result<String, Stri
 
 fn tune(graph: &mut Graph, id: &str, key: &str, channel: &str) -> Result<(), String> {
     for node in &mut graph.nodes {
-        if key == TRANSMITS && node.transmits() == Some(channel) {
+        if key == TRANSMITS && node.transmits().as_deref() == Some(channel) {
             node.retune(|_| None);
         }
     }
     let mut nodes = graph.nodes.iter_mut();
     let node = nodes.find(|node| node.id == id).ok_or(NODE_GONE)?;
-    node.config.insert(key.to_owned(), channel.into());
+    node.config
+        .insert(key.to_owned(), Channel::address(channel).into());
     Ok(())
 }
 
@@ -60,7 +61,7 @@ pub(super) fn part_channels(graph: &mut Graph, new: &HashSet<&String>) {
     let sent = |new: &dyn Fn(&&Node) -> bool| -> HashSet<_> {
         let nodes = graph.nodes.iter().filter(new);
         nodes
-            .filter_map(|node| node.transmits().map(str::to_owned))
+            .filter_map(|node| node.transmits().map(|name| name.into_owned()))
             .collect()
     };
     let come = sent(&|node| new.contains(&node.id));
@@ -138,7 +139,7 @@ impl Document {
             ..channel
         };
         let mut nodes = graph.nodes.iter_mut();
-        let sender = nodes.rfind(|node| node.transmits() == Some(old));
+        let sender = nodes.rfind(|node| node.transmits().as_deref() == Some(old));
         told.tell(&mut sender.ok_or(CHANNEL_GONE)?.config);
         for node in &mut graph.nodes {
             node.retune(|channel| Some(if channel == old { &name } else { channel }.to_owned()));

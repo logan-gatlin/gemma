@@ -1284,17 +1284,18 @@ fn custom_nodes_can_construct_measure_and_render_drawings() {
 fn a_node_of_another_library_shows_a_path_on_the_board() {
     let (_folder, mut engine) = project();
     let source = r##"
-        import { ui, setting, number } from "@gemma/core";
+        import { setting, number } from "@gemma/core";
+        import { plate } from "@gemma/ui";
         import { ellipse, path } from "@gemma/graphics";
-        import { board, outline, view } from "@gemma/graphics/board.ts";
+        import { plot, outline, view } from "@gemma/graphics/board.ts";
         export default {
             settings: { square: setting(number(), 50) },
             outputs: { path: path() },
             execute: () => ({ path: ellipse({ width: 100, height: 100 }) }),
-            display({ config, outputs }) {
-                const size = { width: 212, height: 110, square: config.square };
-                const face = board(size, p => outline(p, outputs.path, view(size), size, "#6db8ff"));
-                return [ui.ports(face, { output: "path" })];
+            display({ square }, { path }) {
+                const size = { width: 212, height: 110, square };
+                const face = plot({ ...size, lines: p => outline(p, path, view(size), size, "#6db8ff") });
+                return plate(face.ports({ output: "path" }));
             },
         };"##;
     engine.register_at("disc", source, None).unwrap();

@@ -1,11 +1,12 @@
-import { array, choice, gp, input, instruments, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3, setting, number } from "@gemma/core";
+import { array, choice, gp, input, node, number, output, setting, texture, typeOf, vector, type Pull, type Sets, type Vector2, type Vector3 } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
-import { pin } from "./board.ts";
+import { canvas, moved, plate, row, screen } from "@gemma/ui";
+import { handle } from "./board.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass, shaded } from "./shading.ts";
 import { histogram, skyline } from "./tones.ts";
 
-const { abs, hypot, max, min } = Math;
+const { abs, max, min } = Math;
 const names = ["All", "Red", "Green", "Blue", "Alpha"] as const;
 type Name = typeof names[number];
 type Key = Lowercase<Name>;
@@ -71,29 +72,29 @@ function sample(points: Line, at: number) {
   return r * r * (1 + 2 * t) * y + t * t * (3 - 2 * t) * w + t * r * long * (r * a - t * b);
 }
 
-const rail = 62, seat = instruments.jack, graph = { width: 200, height: 5 * seat + 4 }, room = { x: 13, y: 13, w: graph.width - 26, h: graph.height - 26 };
-const place = ([x, y]: Vector2): Vector2 => [room.x + room.w * x, room.y + room.h * (1 - y)], bead = 6;
+const rail = 62, seat = 47, graph = { width: 200, height: 5 * seat + 4 }, room = { x: 13, y: 13, w: graph.width - 26, h: graph.height - 26 };
+const place = ([x, y]: Vector2): Vector2 => [room.x + room.w * x, room.y + room.h * (1 - y)];
 const held = ([x, y]: Vector2) => place([clamp(x), clamp(y)]);
-const inks: Record<Key, string> = { all: instruments.amber, red: instruments.axisGlow[0], green: instruments.axisGlow[1], blue: instruments.axisGlow[2], alpha: instruments.ivory };
+const inks: Record<Key, string> = { all: "hand", red: "x", green: "y", blue: "z", alpha: "bright" };
 const trail = (points: Line) => gp.trail(Array.from({ length: 101 }, (_, i) => held([i / 100, sample(points, i / 100)])));
-const shown = ({ channel }: { readonly channel: Name }) => keyOf(channel);
 const span = (points: Line, i: number) => [i ? points[i - 1][0] + gap : 0, i < points.length - 1 ? points[i + 1][0] - gap : 1];
 
-function moved(points: Line, i: number, { dx, dy, moved }: Pick<Hand, "dx" | "dy" | "moved">) {
+function shifted(points: Line, i: number, { dx, dy }: Pull) {
   const [least, most] = span(points, i), [x, y] = points[i];
   return points.with(i, [moved(x, dx, 1 / room.w, { min: least, max: max(least, most) }), moved(y, -dy, 1 / room.h, { min: 0, max: 1, stops: [0, 1] })]);
 }
 
-function beads(points: Line) {
-  const places: number[] = [], pitch = 9;
-  let [a, b] = held([0, sample(points, 0)]), ahead = pitch / 2;
-  for (let i = 1; i <= 200; i++) {
-    const [c, d] = held([i / 200, sample(points, i / 200)]), length = hypot(c - a, d - b);
-    for (; ahead <= length; ahead += pitch) places.push((i - 1 + ahead / length) / 200);
-    ahead -= length;
-    [a, b] = [c, d];
-  }
-  return places;
+function added(key: Key, points: Line): Sets {
+  const insert = ({ from }: Pull) => {
+    const x = Math.round(1000 * clamp((from.x - room.x) / room.w)) / 1000;
+    if (points.some(([other]) => abs(other - x) < gap)) return;
+    const i = points.filter(([other]) => other < x).length;
+    return { i, next: points.toSpliced(i, 0, [x, clamp(sample(points, x))]) };
+  };
+  return {
+    selected: pull => insert(pull)?.i,
+    [key]: pull => { const at = insert(pull); return at && shifted(at.next, at.i, pull); },
+  };
 }
 
 const curved = (what: string) => input(array(vector(2)), straight, `The curve for ${what}, as points from 0 to 1.`);
@@ -116,7 +117,6 @@ export default node({
     alpha: curved("alpha"),
   },
   outputs: { image: output(texture(), "The changed picture.") },
-  types: {} as { data: { pull: { readonly i: number }; add: { readonly at: number }; remove: { readonly i: number } } },
   execute(given) {
     foreseePass(() => [colored]);
     for (const shape of [{}, single]) foreseePass(() => tonesOf().map(counted), shape);
@@ -133,55 +133,39 @@ export default node({
     return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
       ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
   },
-  actions: {
-    pull({ start, data: { i }, ...hand }) {
-      const key = shown(start), points = start[key] && pointsOf(start[key]);
-      return points ? { selected: i, ...hand.dx || hand.dy ? { [key]: moved(points, i, hand) } : {} } : {};
-    },
-    add({ start, data: { at }, from, settled, ...hand }) {
-      const key = shown(start), points = start[key] && pointsOf(start[key]), x = settled(clamp(at + (from.x - bead) / room.w), 0.001);
-      if (!points || points.some(([other]) => abs(other - x) < gap)) return {};
-      const next = points.findIndex(([other]) => other > x), i = next < 0 ? points.length : next;
-      return { selected: i, [key]: moved(points.toSpliced(i, 0, [x, settled(clamp(sample(points, x)), 0.001)]), i, hand) };
-    },
-    remove({ config, data: { i } }) {
-      const key = shown(config), { selected } = config;
-      return config[key].length <= 2 ? {} : { [key]: config[key].toSpliced(i, 1), selected: i > selected ? selected : max(0, selected - 1) };
-    },
-  },
-  display(context) {
-    const { ports, outputs, config } = context, image = ports.image.value, key = shown(config), locked = ports[key].connected;
-    const curves = new Map(keys.flatMap(key => {
-      const line = instruments.sample(context, key);
-      return line ? [[key, pointsOf(line)] as const] : [];
-    }));
-    const points = curves.get(key), chosen = points ? min(Math.floor(config.selected), points.length - 1) : 0, pins = points?.map(held) ?? [];
-    const counts = image && instruments.faultOf(image) === null ? histogram(image, holdsNumbers(kindOf(image)) ? "Level" : config.channel) : null;
-    const scope = instruments.face(graph.width, graph.height, p => {
-      p.well(0, 0, graph.width, graph.height);
-      if (counts) p.draw.path(skyline(counts, room), { fill: instruments.tint(inks[key], -0.35) + "70" });
-      p.graticule(room.x, room.y, room.x + room.w, room.y + room.h, 4, 4);
-      for (const [other, line] of curves) if (other !== key) p.path(trail(line), inks[other] + "60", 1.2);
-      if (!points) return p.note("—");
-      p.guide(trail(points), inks[key], 2);
-      pins.forEach((at, i) => pin(p, at, { locked, dot: i === chosen ? instruments.amber : instruments.ivory }));
-      p.draw.circle(...pins[chosen], 9.5, { stroke: locked ? instruments.mint : instruments.amber, strokeWidth: 1.8 });
+  display(given, last) {
+    const { image, channel, selected } = given, key = keyOf(channel), locked = !!typeOf(key);
+    const points = given[key] && pointsOf(given[key]), chosen = points ? min(Math.floor(selected), points.length - 1) : 0;
+    const counts = image && histogram(image, holdsNumbers(kindOf(image)) ? "Level" : channel);
+    const scope = canvas(graph.width, graph.height, p => {
+      p.rect(0, 0, graph.width, graph.height, "glass");
+      if (counts) p.path(skyline(counts, room), { fill: inks[key], opacity: 0.3 });
+      for (let i = 0; i <= 4; i++) p.path(`M${room.x + i * room.w / 4} ${room.y}v${room.h}M${room.x} ${room.y + i * room.h / 4}h${room.w}`, { stroke: "faint", opacity: 0.45 });
+      for (const other of keys) if (other !== key && given[other])
+        p.path(trail(pointsOf(given[other])), { stroke: inks[other], width: 1.2, opacity: 0.42 });
+      if (!points) return p.show(null, 0, 0, graph.width, graph.height);
+      const line = trail(points);
+      p.path(line, { stroke: "#0b1013a0", width: 4 });
+      p.path(line, { stroke: inks[key], width: 2, ...!locked && { cursor: "DragCopy", onDrag: added(key, points) } });
+      points.forEach((point, i) => {
+        const [x, y] = held(point);
+        const onDrag: Sets = { ...!locked && { selected: i }, [key]: pull => pull.dx || pull.dy ? shifted(points, i, pull) : undefined };
+        const remove = points.length > 2 ? { [key]: points.toSpliced(i, 1), selected: i > chosen ? chosen : max(0, chosen - 1) } : {};
+        if (i === chosen) p.circle(x, y, 11, { stroke: locked ? "cable" : "hand", width: 2 });
+        handle(p, [x, y], { r: 8, onDrag, dot: i === chosen ? "hand" : "bright" });
+        p.circle(x, y, 12, { onDrag, cursor: "grab", onRightPress: !locked && remove });
+      });
     });
-    if (locked || !points) scope.locked();
-    else scope.children(beads(points).map(at => instruments.grip(held([at, sample(points, at)]), "add", { at }, 2 * bead).cursor("DragCopy")))
-      .children(pins.map((at, i) => instruments.grip(at, "pull", { i }).onRightPress(ui.action("remove", { i }))));
-    const field = (axis: 0 | 1) => {
+    const choices = canvas(rail, graph.height, p => p.show(channel, 0, 0, rail, graph.height,
+      { type: "channel", onPress: { channel: ({ value }) => value } }));
+    keys.forEach((input, i) => choices.ports({ input, at: (2 + (i + 0.5) * seat) / graph.height }));
+    const width = rail + graph.width + 7;
+    const pair = canvas(width, 30, p => [0, 1].forEach(axis => {
       const [least, most] = axis || !points ? [0, 1] : span(points, chosen);
-      return ui.number(key, { path: [chosen, axis], from: points?.[chosen][axis], label: "XY"[axis], min: least, max: max(least, most), format: "percentage" });
-    };
-    const choice = ui.select("channel", { width: rail, pitch: seat });
-    return [
-      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
-      ui.row([
-        keys.reduce((part, input, i) => ui.ports(part, { input, at: (2 + (i + 0.5) * seat) / graph.height }), choice),
-        ui.fixed(graph.width, graph.height, scope),
-      ], { gap: "tight" }),
-      ui.row([field(0), field(1)], { gap: "joined" }),
-    ];
+      p.show(points?.[chosen][axis], axis * 138, 0, 131, 30, {
+        type: `${key}.${chosen}.${axis}`, label: "XY"[axis], unit: "%", min: least, max: max(least, most),
+      });
+    }));
+    return plate(screen(last.image, { width, height: 156 }).ports({ input: "image", output: "image" }), row(choices, scope), pair);
   },
 });

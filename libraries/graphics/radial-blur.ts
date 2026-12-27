@@ -1,10 +1,10 @@
-import { gp, input, instruments, node, number, output, texture, ui, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
+import { gp, input, node, number, output, texture, typeOf, vector, type Pull, type Vector2 } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
-import { pin } from "./board.ts";
-import { heads, polar } from "./ring.ts";
+import { field, moved, plate } from "@gemma/ui";
+import { grip, guide, polar, preview } from "./ring.ts";
 import { smearer } from "./smear.ts";
 
-const { abs, atan2, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
+const { abs, cos, hypot, log, max, min, PI, round, sin } = Math, degrees = 180 / PI;
 const swirl = smearer(`input center: vec2f;
 input spin: f32;
 input zoom: f32;
@@ -14,14 +14,7 @@ fn moved(at: vec2f, t: f32) -> vec2f {
   return center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));
 }
 `);
-const face = { width: 266, height: 166 }, rest = 44, frameOf = (image: Picture) => gp.fit(image, face, 5);
-
-function stage(image: Picture, position: Vector2, spin: number, zoom: number) {
-  const middle = gp.within(frameOf(image).at(position), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
-  const at = (angle: number, reach: number): Vector2 => [middle[0] + side * reach * cos(angle), middle[1] - side * reach * sin(angle)];
-  const long = rest * (1 + zoom), angle = spin / degrees;
-  return { middle, side, at, long, angle, start: at(0, rest), knob: at(angle, long) };
-}
+const size = { width: 266, height: 166 }, rest = 44;
 
 export default node({
   name: "Radial Blur",
@@ -44,43 +37,28 @@ export default node({
     const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },
-  actions: {
-    move({ start: { image, position }, dx, dy, moved }) {
-      if (!image || !position) return {};
-      const unit = 1 / frameOf(image).scale;
-      return { position: [moved(position[0], dx, unit, { stops: [0] }), moved(position[1], -dy, unit, { stops: [0] })] };
-    },
-    pull({ config, start, dx, dy, moved, turned }) {
-      if (!filled(start) || !dx && !dy) return {};
-      const { image, position, spin, zoom } = start, { side, long, angle } = stage(image, position, spin, zoom);
-      const old: Vector2 = [long * cos(angle), long * sin(angle)], way = polar(old, [old[0] + side * dx, old[1] - side * dy]);
-      return {
-        ...way.angle && { spin: turned(spin + way.angle * degrees, config.spin) },
-        zoom: moved(zoom, way.grown, 1 / rest, { stops: [0], min: 0 }),
-      };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value, now = instruments.samples(context, ["position", "spin", "zoom"]);
-    const shown = image && filled(now) && stage(image, now.position, now.spin, now.zoom), { amber, ivory, mint } = instruments;
-    const still = ports.position.connected, locked = ports.spin.connected && ports.zoom.connected;
-    const handle = shown ? {
-      paint(p: Tools) {
-        const { middle, side, at, long, angle, start, knob } = shown, turns = min(2 * PI, abs(angle)), way = angle < 0 ? -1 : 1, count = max(2, round(turns * 12));
-        const arc = turns > 0.02 ? gp.trail(Array.from({ length: count + 1 }, (_, i) => at(way * turns * i / count, long))) : "";
-        p.guide(gp.trail([middle, start]), ivory + "90", 1.2);
-        p.guide(arc + gp.trail([middle, knob]), locked ? mint : amber, 2);
-        heads(p, knob, atan2(-side * sin(angle), side * cos(angle)), !ports.zoom.connected, !ports.spin.connected);
-        pin(p, middle, { r: 6, locked: still, cross: true });
-        pin(p, knob, { locked, dot: amber });
-      },
-      grips: [instruments.grip(shown.middle, !still && "move"), instruments.grip(shown.knob, !locked && "pull")],
-    } : {};
-    return [
-      ui.ports(instruments.picturePanel(outputs.image, { ...face, ...handle }), { input: "image", output: "image" }),
-      ui.vector("position", ["X", "Y"], { step: 1 }),
-      ui.number("spin", { step: 1 }),
-      ui.number("zoom"),
-    ];
+  display({ position, spin, zoom }, { image }) {
+    const face = preview(image, (p, frame) => {
+      if (!position || spin === null || zoom === null) return;
+      const center = gp.within(frame.at(position), size, 13), [x, y] = center;
+      const long = rest * (1 + zoom), angle = spin % 360 / degrees, unit = 1 / frame.scale;
+      const at = (a: number, r = long): Vector2 => [x + r * cos(a), y - r * sin(a)];
+      const turns = min(360, abs(spin)) / degrees, count = max(2, round(turns * 12)), way = spin < 0 ? -1 : 1;
+      const start = [0, -way, way, 2].map(i => (x > size.width * 0.62 ? PI : 0) + i * PI / 2).find(a => {
+        const [u, v] = gp.within(at(a + angle), size, 13);
+        return hypot(u - x, v - y) >= rest - 0.01;
+      })!;
+      const arc = turns > 0.02 ? gp.trail(Array.from({ length: count + 1 }, (_, i) => at(start + way * turns * i / count))) : "";
+      const tip = gp.within(at(start + angle), size, 13), old: Vector2 = [tip[0] - x, y - tip[1]];
+      p.path([center, at(start, rest)], { stroke: "#ffffff99", width: 1.2 });
+      guide(p, arc + gp.trail([center, tip]), !!typeOf("spin") && !!typeOf("zoom"));
+      const turn = ({ dx, dy }: Pull) => polar(old, [old[0] + dx, old[1] - dy]);
+      grip(p, tip, {
+        spin: pull => moved(spin, turn(pull).angle * degrees, 1, { stops: 45 }),
+        zoom: pull => moved(zoom, turn(pull).grown, 1 / rest, { min: 0, stops: [0] }),
+      });
+      grip(p, center, { position: ({ dx, dy }) => [moved(position[0], dx, unit, { stops: [0] }), moved(position[1], -dy, unit, { stops: [0] })] }, true);
+    }, size.height).ports({ input: "image", output: "image" });
+    return plate(face, field("position", { step: 1 }), field("spin", { step: 1 }), field("zoom"));
   },
 });

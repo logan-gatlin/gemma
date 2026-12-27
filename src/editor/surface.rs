@@ -140,10 +140,9 @@ impl Primitive {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, Deserialize, PartialEq)]
+#[derive(Clone, Copy, Debug, Deserialize, PartialEq)]
 #[serde(rename_all = "camelCase")]
 pub enum Outlet {
-    #[default]
     Sound,
     Microphone,
     Camera,
@@ -186,8 +185,8 @@ pub enum Press {
     },
     Device {
         binding: String,
-        #[serde(default)]
         of: Outlet,
+        prefix: String,
     },
     Window {
         binding: String,

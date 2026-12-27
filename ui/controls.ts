@@ -163,6 +163,8 @@ function editedWords(event: Changed) {
 }
 function editSetting(event: Changed & { readonly kind?: Kind }) {
   const { config, start, binding, path, rules, text, pixels, first, kind } = event, held = valueAt(config[binding], path);
+  const prefix = kindsAt(kind, readPath(path)).find(part => part.address?.endsWith(":"))?.address;
+  if (prefix && typeof text === "string") return { [binding]: replaceAt(config[binding], path, media().entered(prefix, text)) };
   const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
   const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
   const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.typed(text, held as Color | null);
@@ -194,8 +196,10 @@ function lower(w: Widget, env: Env, at: string): Widget {
       const peers = Array.isArray(list) && list.length < 5 && list.every(Number.isFinite) ? list : [];
       return tied(pane(value, field, { ...w, key: at, unused, peers, wrong, format: rules.profile, unit: rules.unit, sign: w.sign as readonly Command[] | undefined }), w);
     }
-    case "textLine":
-      return tied(pane(fault ? said(fault.value) : held, live ? null : { binding: key, path: "" }, { ...w, press: w.press && press(w.press.type, w.press), wrong }), w);
+    case "textLine": {
+      const text = printedText(held, textOf(key));
+      return tied(pane(fault ? said(fault.value) : text, live ? null : { binding: key, path: "" }, { ...w, press: w.press && press(w.press.type, w.press), wrong }), w);
+    }
     case "select":
       return tied(select(w, w.from === undefined ? held : w.from, live, fault), w);
     default:

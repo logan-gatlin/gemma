@@ -427,6 +427,9 @@ impl WirePath {
                     let control = control.out(out);
                     let (a, b) = (a.out(out) - control, b.out(out) - control);
                     let (area, chord) = (a.cross(b), b - a);
+                    if a.dot(b) > out * out {
+                        return false;
+                    }
                     between.clone().all(|p| {
                         let p = p.out(out) - control;
                         let (s, t) = (p.cross(b) / area, a.cross(p) / area);

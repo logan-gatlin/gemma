@@ -1,17 +1,18 @@
-import { array, choice, input, instruments, node, number, output, ui, setting, optional } from "@gemma/core";
+import { array, choice, input, node, number, output, setting, optional, typeOf } from "@gemma/core";
+import { column, field, plate, readout, row, words } from "@gemma/ui";
 import { dense, plural } from "@gemma/core/internal.ts";
 import { drawing, ellipse, polygon } from "@gemma/graphics";
 import { stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { locate, Pieces, pieces, spread, type Faces } from "./attachment.ts";
-import { actions, mat } from "./net-view.ts";
+import { mat } from "./net-view.ts";
 import { viewSetting } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
 import { kept } from "./solids.ts";
 import { Surface } from "./surface.ts";
-import { actions as sights, solid, width } from "./surface-view.ts";
+import { solid, width } from "./surface-view.ts";
 import { net, unfold } from "./unfolding.ts";
 
-const low = 203, least = 0.001;
+const low = 230, least = 0.001;
 const sticker: Drawing = { layers: [
   { path: ellipse({ width: 127, height: 127 }), fill: [1, 0.42, 0.2, 1] },
   { path: polygon({ width: 77, height: 77, sides: 3 }), fill: [1, 0.93, 0.6, 1] },
@@ -24,15 +25,12 @@ const wrapped = kept((faces: Faces, face: number, u: number, v: number, rotation
   return { drawingPieces: pieces(faces, cuts), flatNet: net(faces, cuts, { unit, bare: sheet === "Clear" }) };
 });
 
-const words = (text?: string | null, color = instruments.dim) => instruments.screen(28, p =>
-  p.text(text ?? "—", 10, 18.6, text ? color : instruments.dim, 13, "start", width - 20), width);
-function covered(faces: Faces | undefined, pieces: Pieces | null) {
-  if (!pieces) return words();
-  const names = pieces.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);
-  return names.length ? words(plural(names.length, "piece") + ": " + names.join(", "), instruments.mint) : words();
+function covered(faces: Faces | undefined, pieces: Pieces | null | undefined) {
+  const names = pieces?.map(({ face }) => faces?.find(({ id }) => id === face)?.name).filter(name => name !== undefined);
+  if (!names?.length) return null;
+  const list = names.join(", ");
+  return plural(names.length, "piece") + (list.length > 20 ? "" : " · " + list);
 }
-const sized = (faces: Faces | null, unit: number) => faces?.length ? words("Drawing, " + unfold(faces).size
-  .map(n => instruments.numberText(n * unit, { digits: 6 })).join(" × ") + " px", instruments.mint) : words();
 
 export default node({
   name: "Wrap Drawing",
@@ -61,40 +59,27 @@ export default node({
     if (!mesh || face === null || across === null || up === null || rotation === null || scale === null) return null;
     return wrapped(mesh.faces ?? [], face, across, up, rotation, 1 / scale, sheet, ...dense(stacked(Object.values(drawing))));
   },
-  actions: { ...actions, look: sights(low).look },
-  display(context) {
-    const { config, ports, error } = context, locked = (key: "mesh" | "across" | "up" | "rotation") => ports[key].connected;
-    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
-    const { face, across: u, up: v, rotation, scale } = instruments.samples(context, ["face", "across", "up", "rotation", "scale"]), unit = 1 / (scale ?? 1);
-    const spot = mesh && locate(mesh.faces ?? [], { face, u, v }), cut = context.outputs.drawingPieces;
-    const given = stacked(ports.drawing.map(({ value }) => value)), tried = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
-      : mesh && face !== null && u !== null && v !== null && rotation !== null && scale !== null
-        ? instruments.attempt(() => wrapped(mesh.faces ?? [], face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker])) : null;
-    const jacks = ["mesh", ...ports.drawing.map(({ name }) => name), "drawing"], { jack } = instruments;
-    const shown = tried && "flatNet" in tried ? tried : null, fault = error ?? (tried && "fault" in tried ? tried.fault : null);
-    return [ui.row([
-      ui.column([
-        instruments.mount(solid({ preview, mesh, chosen: spot?.face, view: config.view, height: Math.max(low, jack * jacks.length - 7), pieces: shown?.drawingPieces }),
-          Object.fromEntries(jacks.map((input, i) => [input, 14 + jack * i]))),
-        ui.column([
-          ui.number("face"),
-          ui.number("across"),
-          ui.number("up"),
-          ui.number("rotation", { step: 1 }),
-          ui.number("scale"),
-        ]),
-      ], { gap: "section" }),
-      ui.column([
-        mat({
-          preview, mesh, spot, rotation, net: shown?.flatNet, unit, bare: config.sheet === "Clear",
-          held: locked("across") && locked("up"), fixed: locked("rotation"),
-        }),
-        ui.column([
-          ui.ports(fault ? words(fault, instruments.red) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
-          ui.ports(sized(context.outputs.flatNet && mesh && (mesh.faces ?? []), unit), { output: "flatNet" }),
-          ui.select("sheet", { label: "Backing" }),
-        ]),
-      ], { gap: "section" }),
-    ], { gap: "section", align: "start" })];
+  display({ mesh: given, view, face, across: u, up: v, rotation, scale, drawing, sheet }, last) {
+    const preview = !typeOf("mesh"), mesh = preview ? previewBox() : given, faces = mesh?.faces ?? [], unit = 1 / (scale ?? 1);
+    const spot = mesh && locate(faces, { face, u, v });
+    let drawingPieces = dense(last.drawingPieces), flatNet = dense(last.flatNet), error = last.error;
+    if (preview && mesh && face !== null && u !== null && v !== null && rotation !== null && scale !== null) {
+      try {
+        const drawings = dense(stacked(Object.values(drawing)));
+        ({ drawingPieces, flatNet } = wrapped(faces, face, u, v, rotation, unit, sheet, ...drawings.length ? drawings : [sticker]));
+      } catch (fault) { error = String(fault); }
+    }
+    const inputs = ["mesh", ...Object.keys(drawing), "drawing"], height = Math.max(low, 47 * inputs.length);
+    const board = solid({ preview, mesh, chosen: spot?.face, view, height, pieces: drawingPieces });
+    inputs.forEach((input, i) => board.ports({ input, at: (20 + 47 * i) / height }));
+    const size = last.flatNet && faces.length ? unfold(faces).size.map(n => words(n * unit)).join(" × ") + " px" : null;
+    return plate(row(
+      column(board, ...["face", "across", "up", "rotation", "scale"].map(key => field(key, { label: "", ...key === "rotation" && { step: 1 } }))).width(width),
+      column(
+        mat({ preview, mesh, spot, rotation, net: flatNet, unit, bare: sheet === "Clear", u, v }),
+        readout(error ?? covered(faces, preview ? null : drawingPieces), { color: error ? "fault" : "cable" }).ports({ output: "drawingPieces" }),
+        readout(size, { color: "cable" }).ports({ output: "flatNet" }), field("sheet", { label: "Backing" }),
+      ).width(width),
+    ).style({ align_items: "FlexStart" }));
   },
 });

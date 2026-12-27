@@ -454,14 +454,12 @@ impl Editor {
         self.panel_view.lifted = None;
         self.panel_view.up = !self.panel_view.up;
         self.panel_view.since = Instant::now();
-        self.update_hover();
         cx.notify();
     }
 
     pub(super) fn leave_panel(&mut self) {
         if std::mem::take(&mut self.panel_view.up) {
             self.panel_view.since = Instant::now();
-            self.update_hover();
         }
     }
 

@@ -1,4 +1,6 @@
-import { glance, gp, input, instruments, node, output, texture, ui, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
+import { gp, input, node, output, texture, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
+import { sampled } from "./monitor.ts";
 import { foresee } from "./foresee.ts";
 import { alike, compute, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -166,13 +168,12 @@ function motionOf(now: readonly Picture[], before: readonly Picture[] | null, { 
   return compute({ width, height, code: spread, images: [calm], targets });
 }
 
-const face = { width: 266, height: 154 }, rim = 5, cell = 14;
+const cell = 14;
 
-function arrows(motion: Picture) {
-  const seen = glance(motion);
-  if (!seen) return [];
-  const { width, height, data } = seen, [left, top, w, h] = gp.fit(seen, face, rim).box;
-  const columns = max(1, Math.round(w / cell)), rows = max(1, Math.round(h / cell)), found: Vector4[] = [];
+function arrows(motion: Picture, seen: NonNullable<ReturnType<typeof sampled>>, [left, top, w, h]: Vector4) {
+  const { width, height, data } = seen;
+  const columns = max(1, Math.round(w / cell)), rows = max(1, Math.round(h / cell));
+  let path = "";
   for (let row = 0; row < rows; row++) for (let column = 0; column < columns; column++) {
     const sum = [0, 0];
     for (let i = 0; i < 16; i++) {
@@ -182,9 +183,11 @@ function arrows(motion: Picture) {
     const share = hypot(...sum) / motion.width, length = hypot(...sum);
     if (share < 2.5e-4) continue;
     const reach = 0.95 * cell * min(1, 0.25 + (share / 0.02) ** 0.5 * 0.75), [x, y] = sum.map(n => n / length * reach / 2);
-    found.push([left + (column + 0.5) * w / columns, top + (row + 0.5) * h / rows, x, y]);
+    const a = left + (column + 0.5) * w / columns, b = top + (row + 0.5) * h / rows;
+    const tip: Vector2 = [a + x, b + y], u = a + 0.3 * x, v = b + 0.3 * y;
+    path += gp.trail([[a - x, b - y], tip]) + gp.trail([[u - 0.45 * y, v + 0.45 * x], tip, [u + 0.45 * y, v - 0.45 * x]]);
   }
-  return found;
+  return path;
 }
 
 export default node({
@@ -205,22 +208,17 @@ export default node({
     const older = before && levels && alike(before, image) ? levels : null, next = levelsOf(image);
     return { ...motionOf(next, older, image), levels: next, at: performance.now() / 1000, moving: !!older };
   },
-  display({ ports, outputs, error }) {
-    const image = ports.image.value, motion = outputs.motionMap, fault = motion ? instruments.faultOf(motion) : error;
-    const marks = motion && !fault ? arrows(motion) : [];
-    return [
-      ui.ports(instruments.picturePanel(image, {
-        ...face, ...fault && { fault },
-        paint(p) {
-          for (const [color, width] of [["#0b1013c0", 3.4], [instruments.amber, 1.5]] as const) {
-            const line = marks.map(([x, y, a, b]) => {
-              const tip: Vector2 = [x + a, y + b], back = [-0.7 * a, -0.7 * b], wing = [-0.45 * b, 0.45 * a];
-              return gp.trail([[x - a, y - b], tip]) + gp.trail([[tip[0] + back[0] + wing[0], tip[1] + back[1] + wing[1]], tip, [tip[0] + back[0] - wing[0], tip[1] + back[1] - wing[1]]]);
-            }).join("");
-            if (line) p.path(line, color, width);
-          }
-        },
-      }), { input: "image", output: "motionMap" }),
-    ];
+  display({ image }, { motionMap, error }) {
+    const seen = motionMap && sampled(motionMap);
+    return plate(canvas(266, 154, p => {
+      p.rect(0, 0, 266, 154, "glass");
+      const frame = p.show(error ? null : motionMap && seen === undefined ? motionMap : image, 5, 5, 256, 144);
+      if (!seen || !motionMap) return;
+      const path = arrows(motionMap, seen, frame.box);
+      if (path) {
+        p.path(path, { stroke: "#0b1013c0", width: 3.4 });
+        p.path(path, { stroke: "hand", width: 1.5 });
+      }
+    }).ports({ input: "image", output: "motionMap" }));
   },
 });

@@ -1,5 +1,7 @@
-import { gp, input, instruments, node, number, output, texture, ui } from "@gemma/core";
-import { clamp, filled } from "@gemma/core/internal.ts";
+import { gp, input, node, number, output, texture, typeOf, type Pull, type Sets, type Vector2 } from "@gemma/core";
+import { clamp, filled, memo } from "@gemma/core/internal.ts";
+import { canvas, column, field, moved, plate, roundUp, row, screen } from "@gemma/ui";
+import { guide } from "./ring.ts";
 import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.ts";
@@ -18,12 +20,12 @@ const counted = (level: string) => lines + `fn draw(at: vec2f) -> vec4f {
   let c = textureLoad(image, vec2i(at), 0);
   return vec4f(pow(saturate((${level} - black) / span), 1.0 / gamma));
 }`;
-const { abs, log2, max, sign } = Math;
+const { abs, log2, max } = Math;
 const steepest = 10, least = 1e-6;
 const spanOf = (black: number, white: number) => abs(white - black) < least ? least : white - black;
 
-const rail = 86, row = instruments.jack, chart = { width: 180, height: 3 * row }, full = { x: 11, y: 7, w: chart.width - 22, h: chart.height - 33 }, short = { ...full, y: full.y + 11, h: full.h - 11 };
-
+const width = 306, rail = 102, chart = { width: width - rail - 7, height: 130 };
+const full = { x: 14, y: 9, w: chart.width - 28, h: chart.height - 43 }, short = { ...full, y: full.y + 12, h: full.h - 12 };
 const keys = ["black", "gamma", "white"] as const, shades = ["#14191b", "#8d9798", "#fbfcf8"];
 const placesOf = ({ black, gamma, white }: Record<typeof keys[number], number>) => [black, black + (white - black) * 0.5 ** gamma, white];
 
@@ -36,7 +38,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linejoin="round">
     <path d="M1.8 11.5C4 11.5 4.6 3 7.4 3s2.8 5 4.6 5 2.4 3.5 4.2 3.5Z" fill="currentColor" fill-opacity=".35"/><path d="m3.4 13.6 1.7 2.6H1.7ZM14.6 13.6l1.7 2.6h-3.4Z" fill="currentColor" stroke="none"/>
   </svg>`,
-  types: {} as { data: { slide: { readonly low: number; readonly high: number } } },
   inputs: {
     image: input(texture(), null, "The picture to change."),
     black: input(number(), 0, "What becomes black: everything this dark or darker, from 0 to 1, or a distance in a depth map."),
@@ -51,59 +52,44 @@ export default node({
     const values = { image, black, span: spanOf(black, white), gamma };
     return { image: later(image, [image], () => (holdsNumbers(kindOf(image)) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values)).image) };
   },
-  actions: {
-    slide({ connected, start: values, data: { low, high }, from, dx, moved }) {
-      const free = keys.filter(key => !connected.includes(key));
-      if (!dx || !filled(values, ...keys)) return {};
-      const wide = high - low, places = placesOf(values).map(place => clamp((place - low) / wide)), press = (from.x - full.x) / full.w;
-      const away = (key: typeof keys[number]) => {
-        const i = keys.indexOf(key);
-        return abs(places[i] - press) - (i === 1 ? 0 : 0.002) - 0.001 * sign(dx) * sign(i - 1);
+  display(given, last) {
+    const { image } = given, numeric = !!image && holdsNumbers(kindOf(image)), room = numeric ? short : full;
+    const { low, high, counts } = image ? survey(image) : { low: 0, high: 1, counts: null };
+    const wide = high - low, foot = room.y + room.h, free = keys.filter(key => !typeOf(key));
+    const scope = canvas(chart.width, chart.height, p => {
+      p.rect(0, 0, chart.width, chart.height, "glass");
+      if (numeric) [low, high].forEach((end, i) => p.show(end, room.x + i * room.w / 2, 4, room.w / 2, 16,
+        { color: "quiet", size: 12, align: i ? "end" : "start" }));
+      for (let i = 0; i <= 4; i++) p.path(`M${room.x + room.w * i / 4} ${room.y}V${foot}`, { stroke: "faint", opacity: 0.42 });
+      if (counts) p.path(skyline(counts, room), { fill: "#7fcfba" });
+      p.rect(room.x, foot + 4, room.w, 7, ["#000000", "#ffffff", 90]);
+      if (!filled(given, ...keys)) return;
+      const { black, white, gamma } = given, span = spanOf(black, white), unit = wide / room.w;
+      const line = Array.from({ length: 81 }, (_, i): Vector2 => [room.x + room.w * i / 80,
+        foot - room.h * clamp((low + wide * i / 80 - black) / span) ** (1 / gamma)]);
+      guide(p, gp.trail(line), !free.length);
+      const places = placesOf(given).map(value => clamp((value - low) / wide) * room.w);
+      const selected = memo(({ from, dx }: Pull) => {
+        const order = dx < 0 ? [0, 2, 1] : [2, 0, 1], distance = (i: number) => abs(places[i] + room.x - from.x);
+        return order.filter(i => free.includes(keys[i])).sort((a, b) => distance(a) - distance(b))[0];
+      });
+      const slide = (i: number) => (pull: Pull) => {
+        const { dx } = pull;
+        if (!dx || selected(pull) !== i) return;
+        const at = low + places[i] * unit;
+        if (i !== 1) return moved(at, dx, unit, { min: low, max: high });
+        const part = (at + dx * unit - black) / span;
+        return moved(0, -100 * log2(max(1e-9, part)), 0.01, { min: 1 / steepest, max: steepest, stops: [1] });
       };
-      const key = free.sort((a, b) => away(a) - away(b))[0];
-      if (!key) return {};
-      const at = low + wide * places[keys.indexOf(key)], unit = wide / full.w;
-      if (key !== "gamma") return { [key]: moved(at, dx, unit, { min: low, max: high }) };
-      const part = (way: number) => (at + way * unit - values.black) / spanOf(values.black, values.white);
-      return { gamma: moved(values.gamma, dx, way => -log2(max(1e-9, part(way)))) };
-    },
-  },
-  display(context) {
-    const { ports, outputs } = context, image = ports.image.value;
-    const values = instruments.samples(context, keys), known = filled(values);
-    const { low, high, counts } = image && instruments.faultOf(image) === null ? survey(image) : { low: 0, high: 1, counts: null }, wide = high - low;
-    const numeric = !!image && holdsNumbers(kindOf(image)), room = numeric ? short : full, places = known ? placesOf(values) : [];
-    const x = (value: number) => room.x + room.w * clamp((value - low) / wide), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
-    const scope = instruments.face(chart.width, chart.height, p => {
-      const { draw } = p, { grid, amber, mint } = instruments;
-      p.well(0, 0, chart.width, chart.height);
-      p.graticule(room.x, room.y, room.x + room.w, foot, 4, 2);
-      if (counts) draw.path(skyline(counts, room), { fill: "#7fcfba" });
-      if (numeric) [low, high].forEach((end, i) => p.text(instruments.markText(end), room.x + i * room.w, room.y - 4, instruments.low, 11, i ? "end" : "start"));
-      if (known) {
-        let line = "";
-        for (let i = 0; i <= 60; i++) {
-          const value = low + wide * i / 60, part = clamp((value - values.black) / spanOf(values.black, values.white));
-          line += `${i ? "L" : "M"}${x(value).toFixed(1)} ${(foot - room.h * part ** (1 / values.gamma)).toFixed(1)}`;
-        }
-        p.guide(line, fixed ? mint : amber);
+      const onDrag: Sets = Object.fromEntries(keys.map((key, i) => [key, slide(i)]));
+      for (const i of [1, 0, 2]) {
+        const at = room.x + places[i], y = foot + 19;
+        p.path(`M${at} ${y - 13}l7 9h-14Z`, { fill: typeOf(keys[i]) ? "cable" : "bright" });
+        p.circle(at, y, 8.5, { fill: "handle", color: shades[i], stroke: "quiet", width: 1, onDrag: typeOf(keys[i]) ? { [keys[i]]: slide(i) } : onDrag, cursor: "ew-resize" });
       }
-      draw.rect(room.x, foot + 4, room.w, 6, { radius: 1, fill: gp.linear("#000000", "#ffffff", 90), stroke: grid, strokeWidth: 0.8 });
-      for (const i of [1, 0, 2]) if (known) {
-        const at = x(places[i]), top = foot + 6, locked = ports[keys[i]].connected;
-        const tip = (grow: number) => `M${at} ${top - grow}L${at + 6 + grow} ${top + 11 + grow}H${at - 6 - grow}Z`;
-        draw.path(tip(1.4), { fill: locked ? mint : "#e8eeec" });
-        draw.path(tip(0), { fill: shades[i] });
-      }
+      p.rect(0, 0, chart.width, chart.height, { cursor: "ew-resize", onDrag });
     });
-    if (known) scope.cursor("ew-resize").onDrag(!fixed && ui.action("slide", { low, high }));
-    const field = (key: typeof keys[number], i: number) => ui.number(key, {
-      width: rail, height: row, inset: 26, ...key === "gamma" ? {} : numeric ? { step: gp.roundUp(wide / 200) } : { format: "percentage" },
-      sign: ({ draw, height }, { color }) => draw.path(`M10 ${height / 2 + 6}l6 -11l6 11Z`, { fill: shades[i], stroke: color, strokeWidth: 1.2 }),
-    });
-    return [
-      ui.ports(instruments.picturePanel(outputs.image), { input: "image", output: "image" }),
-      ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, scope)], { gap: "joined" }),
-    ];
+    const controls = keys.map(key => field(key, { label: "", ...key === "gamma" ? {} : numeric ? { step: roundUp(wide / 200) } : { unit: "%" } }).size(rail, 34));
+    return plate(screen(last.image, { width, height: 176 }).ports({ input: "image", output: "image" }), row(column(...controls), scope));
   },
 });

@@ -7,7 +7,7 @@ import { centered, coverage, level, stencil, type Channel } from "./pixels.ts";
 const feed = { width: 92, height: 60 }, height = 2 * feed.height + 14, taps = 2;
 
 export function sampled(image: Picture) {
-  try { return glance(image); } catch { return null; }
+  try { return glance(image); } catch { return undefined; }
 }
 
 export function levels(mask: Picture, frame: Size, settings: { readonly channel: Channel; readonly invert?: boolean }) {

@@ -1,9 +1,10 @@
-import { input, instruments, node, number, output, transform, ui, type Mesh } from "@gemma/core";
+import { input, node, number, output, transform, typeOf, type Mesh } from "@gemma/core";
+import { field, plate, readout, words } from "@gemma/ui";
 import { locate, pose, type Faces, type Seat } from "./attachment.ts";
 import { viewSetting } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
 import { Surface } from "./surface.ts";
-import { actions, solid, width } from "./surface-view.ts";
+import { solid } from "./surface-view.ts";
 
 const height = 230;
 
@@ -15,12 +16,10 @@ function standing(mesh: Mesh, spot: Seat | null, face: number, rotation: number)
 
 function spotted(faces: Faces | undefined, spot: Seat | null, u: number | null, v: number | null, fault: string | null | undefined) {
   const name = faces?.find(({ id }) => id === spot?.face)?.name ?? "—";
-  return instruments.screen(28, p => {
-    if (fault || !spot) return p.text(fault ?? "—", 10, 18.6, fault ? instruments.red : instruments.dim, 13, "start", width - 20);
-    const pair = (x: number | null, y: number | null) => [x, y].map(n => instruments.numberText(n, { format: "percentage" })).join(", ");
-    const at = pair(spot.u, spot.v);
-    p.text(at === pair(u, v) ? name : `${name}  (${at})`, 10, 18.6, instruments.mint, 13, "start", width - 20);
-  }, width);
+  if (fault || !spot) return readout(fault ?? null, { color: fault ? "fault" : "quiet" });
+  const pair = (x: number | null, y: number | null) => [x, y].map(n => words(n, "%")).join(", ");
+  const at = pair(spot.u, spot.v);
+  return readout(at === pair(u, v) ? name : `${name}  (${at})`, { color: "cable" });
 }
 
 export default node({
@@ -45,24 +44,16 @@ export default node({
     const spot = locate(mesh.faces ?? [], { face, u: across, v: up });
     return standing(mesh, spot, face, rotation);
   },
-  actions: actions(height),
-  display(context) {
-    const { config, ports, error } = context, locked = (key: keyof typeof ports) => ports[key].connected;
-    const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
-    const { face, across: u, up: v, rotation } = instruments.samples(context, ["face", "across", "up", "rotation"]), spot = mesh && locate(mesh.faces ?? [], { face, u, v });
-    const tried = !preview ? { transform: context.outputs.transform, fault: error }
-      : mesh && face !== null && u !== null && v !== null && rotation !== null ? instruments.attempt(() => standing(mesh, spot, face, rotation)) : {};
-    const placed = "transform" in tried ? tried.transform : null, fault = "fault" in tried ? tried.fault : null;
-    return [
-      ui.ports(solid({
-        mesh, view: config.view, height, placed, preview, chosen: spot?.face,
-        held: locked("across") && locked("up"), fixed: locked("rotation"),
-      }), { input: "mesh" }),
-      ui.ports(spotted(mesh?.faces, spot, u, v, fault), { output: "transform" }),
-      ui.number("face"),
-      ui.number("across"),
-      ui.number("up"),
-      ui.number("rotation", { step: 1 }),
-    ];
+  display({ mesh: given, view, face, across: u, up: v, rotation }, { transform, error }) {
+    const preview = !typeOf("mesh"), mesh = preview ? previewBox() : given, spot = mesh && locate(mesh.faces ?? [], { face, u, v });
+    let placed = transform, fault = error;
+    if (preview && mesh && face !== null && u !== null && v !== null && rotation !== null) {
+      try { placed = standing(mesh, spot, face, rotation).transform; } catch (error) { fault = String(error); }
+    }
+    return plate(
+      solid({ mesh, view, height, placed, preview, chosen: spot?.face, face, rotation }).ports({ input: "mesh" }),
+      spotted(mesh?.faces, spot, u, v, fault).ports({ output: "transform" }),
+      field("face"), field("across"), field("up"), field("rotation", { step: 1 }),
+    );
   },
 });
