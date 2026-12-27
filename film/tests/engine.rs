@@ -10,8 +10,8 @@ export default {
         const film = openFilm(path), time = times[Math.min(times.length - 1, Math.floor(performance.now() / 1000 + 1e-6))];
         const picture = film?.show(time);
         if (!picture) return null;
-        const bytes = readBuffer(picture, 'rgba8'), row = 8 * film.width;
-        return { number: Array.from({ length: 16 }, (_, i) => bytes[4 * (row + 16 * i + 8)] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
+        const light = picture.data, row = 8 * film.width;
+        return { number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 16 * i + 8)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
 const TIMES: [f64; 6] = [0., 2.5, 0.31, 2.95, 2.9, 1.2];

@@ -1,5 +1,6 @@
+import type { Picture } from "../libraries/core/index.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
-import type { Columns, Draft, Fail, Frame, Late, Pictures, Pixels, Remote, Shared, Values } from "./types.ts";
+import type { Derived, Draft, Fail, Fault, Frame, Late, Pictures, Remote, Shared, Values } from "./types.ts";
 
 interface Surroundings extends Pick<Shared & Values, "clocks" | "enter" | "graph" | "leave" | "probe" | "Retold" | "trace" | "troubleOf" | "watch">, Pick<Pictures, "grow" | "hold" | "isPlain"> { readonly fail: Fail }
 
@@ -9,34 +10,55 @@ export default (api: Surroundings) => {
 
   const pairOf = ({ both, whole, at, outer }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
 
-  class Undrawn<T extends Pixels | Columns> implements Late<T> {
+  const making = new Set<object>();
+  let preparing = false;
+  watch.interrupted = () => {
+    making.clear();
+    preparing = false;
+  };
+  function prepare<T>(work: () => T) {
+    const before = preparing;
+    preparing = true;
+    try {
+      return work();
+    } catch (error) {
+      if (error instanceof Retold && error.failed) return error;
+      throw error;
+    } finally {
+      preparing = before;
+    }
+  }
+
+  function notice(error: InstanceType<typeof Retold>) {
+    if (watch.blame) watch.blame(error, preparing);
+    else if (watch.run) {
+      if (!preparing) watch.run.readFault ??= { by: error.by, message: error.message };
+    } else if (error.failed && (!preparing || !graph.compiled)) graph.live?.blame(error);
+  }
+
+  class Undrawn<T extends object> implements Late<T> {
     readonly remote: Remote | null;
     readonly size: number;
     samples: T | null;
     #make: (() => T) | null;
-    #maker?: Frame | null;
-    #clock?: Frame["clock"];
-    #all?: Frame["all"];
-    timed = false;
-    age = 0;
+    #maker?: Pick<Frame, "id" | "step" | "raw"> | null;
     #layered?: boolean;
     #expired?: string;
+    readFault?: Fault;
+    failed?: InstanceType<typeof Retold>;
     readonly #outlives?: () => unknown;
     #kept?: unknown;
-    constructor(make: (() => T) | null, size: number, samples: T | null = null, remote: Remote | null = null, outlives?: () => unknown) {
-      this.#make = make;
+    constructor(make: (() => T) | null, size: number, samples: T | null = null, remote: Remote | null = null, outlives?: () => unknown, user = false) {
+      this.#make = user && make ? () => clocks.data(make) : make;
       this.#outlives = outlives;
       this.remote = remote;
       this.size = size;
       this.samples = samples;
       const { node } = watch;
       if (!make || !node?.raw) return;
-      this.#maker = node;
-      if (remote || outlives) return;
-      node.step.media.makes = true;
-      this.#all = node.all ?? (node.draft && pairOf(node.draft));
+      const { id, step, raw } = node;
+      this.#maker = { id, step, raw };
     }
-    get open() { return !!this.#all; }
     get layered() {
       return this.#layered ??= !this.#outlives && !!this.#maker?.raw?.some(value => !isPlain(value));
     }
@@ -44,49 +66,61 @@ export default (api: Surroundings) => {
     #run<R>(work: () => R) {
       const frame = this.#maker, maker = frame ? graph.live.plan.get(frame.id) : undefined, expired = this.#expired ?? (this.#outlives ? null : maker?.timeout?.error);
       if (expired) throw new Retold(expired);
-      const reader = watch.node, own = frame && reader !== frame ? frame : null, shut = !!reader?.shut;
+      const reader = watch.node, own = frame, shut = !!reader?.shut;
       if (reader) reader.shut = false;
-      const clock = this.#clock ?? own?.clock;
-      if (own) enter(own.step, own.raw, { data: this, clock, all: this.#all });
+      if (own) enter(own.step, own.raw, { data: this });
       const start = probe.on ? probe.now() : 0;
       try {
-        const result = own && clock ? clocks.within(clock, work, () => { own.step.media.timed = this.timed = true; }) : work();
+        const result = work();
+        if (this.failed) throw this.failed;
         if (own) watch.finished++;
         return result;
+      } catch (error) {
+        if (frame && !this.remote && !troubleOf(error).passing) {
+          this.failed = error instanceof Retold && error.by ? error : new Retold(trace(error), frame.id, this);
+          this.#shut();
+          return this.#fault();
+        }
+        throw error;
       } finally {
+        const needed = watch.node?.proofs;
         if (own) leave(reader);
+        if (own && reader && needed) for (const proof of needed) (reader.proofs ??= new Set()).add(proof);
         if (reader) reader.shut = shut;
         if (probe.on && maker && maker.id !== reader?.id) probe.add("execute", maker.id, start);
       }
     }
+    #fault(): never {
+      notice(this.failed!);
+      throw this.failed;
+    }
     read() {
-      if (!this.samples) {
-        this.samples = this.#run(this.#make ?? fail("media", "nothing makes it"));
-        if (!this.timed) this.#shut();
-        grow(this.size);
+      const reader = watch.node?.data;
+      try {
+        if (this.readFault) notice(new Retold(this.readFault.message, this.readFault.by));
+        if (this.failed) return this.#fault();
+        if (making.has(this)) {
+          this.failed = new Retold("The function for data cannot read the picture it is making.", this.#maker?.id, this);
+          return this.#fault();
+        }
+        if (!this.samples) {
+          making.add(this);
+          try {
+            this.samples = this.#run(this.#make ?? fail("media", "nothing makes it"));
+          } finally {
+            making.delete(this);
+          }
+          this.#shut();
+          grow(this.size);
+        }
+        return this.samples;
+      } finally {
+        const fault = this.readFault ?? this.failed;
+        if (reader && reader !== this && fault) reader.readFault ??= { by: fault.by, message: fault.message };
       }
-      return this.samples;
     }
     #shut() {
       this.#make = this.#maker = null;
-      this.#all = undefined;
-    }
-    end() {
-      try {
-        this.read();
-      } catch (error) {
-        if (troubleOf(error).passing) return;
-        this.expire(trace(error));
-      }
-      this.#shut();
-    }
-    again(clock: Frame["clock"]) {
-      const next = new Undrawn<T>(this.#make, this.size, null, null, this.#outlives);
-      next.#maker = this.#maker;
-      next.#clock = clock;
-      next.#all = this.#all;
-      next.age = this.age;
-      return next;
     }
     keep() {
       const { remote } = this;
@@ -100,7 +134,7 @@ export default (api: Surroundings) => {
         hold(this.#kept);
         this.#maker = null;
       }
-      if (this.layered) this.read();
+      if (this.layered) prepare(() => this.read());
     }
     glance(...view: Parameters<Remote["glance"]>) {
       return this.#run(() => this.remote?.glance(...view));
@@ -119,13 +153,23 @@ export default (api: Surroundings) => {
         this.read();
         return null;
       } catch (error) {
-        if (!this.#maker) throw error;
+        if (!this.#maker && !this.failed) throw error;
         return trace(error);
       }
     }
   }
 
-  const isLate = <T extends Pixels | Columns>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
+  class Unmade extends Undrawn<Picture> {
+    readonly from: Derived | null;
+    constructor(make: (() => Picture) | null, from: Derived | null = null, user = false) {
+      super(make, 0, null, null, from ? () => from.sources : undefined, user);
+      this.from = from;
+    }
+    override get origin() { return this.from?.sources ?? super.origin; }
+  }
 
-  return { Undrawn, isLate, pairOf };
+  const isLate = <T extends object>(data: Late<T> | T | undefined): data is Late<T> => data instanceof Undrawn;
+  const isUnmade = (data: unknown): data is Unmade => data instanceof Unmade;
+
+  return { prepare, Undrawn, Unmade, isLate, isUnmade, pairOf };
 };

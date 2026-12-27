@@ -1,4 +1,6 @@
-import { input, instruments, node, number, output, ui } from "@gemma/core";
+import { input, node, number, output } from "@gemma/core";
+import { plate } from "@gemma/ui";
+import { dial } from "./dial.ts";
 import { pendulum } from "./pendulum.ts";
 
 export default node({
@@ -9,13 +11,8 @@ export default node({
     const at = performance.now() / 1000, phase = (start + (before ?? 0) * (at - since)) % 1;
     return { value: rate === null ? null : (1 - Math.cos(2 * Math.PI * phase)) / 2, phase, ...rate !== before && { start: phase, since: at } };
   },
-  display(context, { phase = 0 }) {
-    const swing = pendulum(context.outputs.value, instruments.sample(context, "rate"), phase);
-    return [
-      ui.ports(swing, { output: "value" }),
-      ui.ports(instruments.encoder(context, "rate", { min: 0, step: 0.01 }), { input: "rate" }),
-    ];
-  },
+  display: ({ rate }, { value = null, phase = 0 }) =>
+    plate(pendulum(value, rate, phase).ports({ output: "value" }), dial("rate", rate, [0, 2], 0.01)),
 
   description: "Swing smoothly between 0 and 1",
   tags: ["pulse", "time", "sine", "swing", "wave", "signal", "lfo", "oscillate", "back and forth", "ping pong", "up and down", "blink", "flash", "strobe", "sine wave"],

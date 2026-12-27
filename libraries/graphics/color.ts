@@ -1,7 +1,7 @@
-import { boolean, color, gp, input, node, number, output, setting, type Color, type Pull, type Vector2 } from "@gemma/core";
+import { boolean, color, gp, input, node, number, output, setting, type Pull, type Vector2, type Vector4 } from "@gemma/core";
 import { canvas, fader, field, moved, plate, row } from "@gemma/ui";
 import { joined, read, split, type Shade } from "./shades.ts";
-import { colorOf } from "./stops.ts";
+import { rgbaColor } from "./stops.ts";
 
 const side = 188, half = side / 2, reach = 78, top = half - reach, strip = 214, bar = 26;
 
@@ -21,10 +21,10 @@ export default node({
       ...alpha && { opacity: input(share, opacity, "How solid the color is, from 0 for clear to 1.") },
     };
   },
-  outputs: ({ alpha }) => ({ color: output(colorOf(alpha), "The color.") }),
+  outputs: { color: output(rgbaColor, "The color.") },
   execute({ hue, saturation, brightness, opacity, alpha }) {
     if (hue === null || saturation === null || brightness === null || alpha && opacity === null) return null;
-    const solid = joined({ hue: hue / 360, saturation, brightness }), color: Color = alpha ? [...solid, opacity ?? 1] : solid;
+    const solid = joined({ hue: hue / 360, saturation, brightness }), color: Vector4 = [...solid, alpha ? opacity ?? 1 : 1];
     return { color };
   },
   display({ alpha, hue, saturation, brightness }, { color }) {

@@ -5,12 +5,7 @@ import { ask } from "../website/make/kit.js";
 import { contents, pages as gathered } from "./pages.js";
 
 const waiting = new Map([
-  ["Swatch", "complete records"],
-  ["Triangle", "complete records"],
-  ["Pair", "complete records"],
-  ["Test tone", "complete records"],
-  ["Seal", "complete records"],
-  ["Lettering", "complete records"],
+  ["Test tone", "sound as samples"],
   ["Page level", "addresses"],
   ["Drag point", "addresses"],
   ["Hold middle C", "waiting"],

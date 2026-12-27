@@ -21,7 +21,7 @@ export default (api: { readonly sharing: Sharing; readonly doors: Doors; seen(id
     if (shown !== old) return null;
     const following = (place: number) => 4 * ((old >> 2) % LAST + 1) + place;
     const free = [0, 1, 2].find(n => n !== (old & 3) && n !== read - 1) ?? 0, newest = following(free);
-    if (image) sharing.write({ file, at: 12 + 8 * free, size: 8 }, Int32Array.of(image.texture.width, image.texture.height));
+    if (image) sharing.write({ file, at: 12 + 8 * free, size: 8 }, Int32Array.of(image.width, image.height));
     return {
       place: { file, at: HEAD + free * size, size, last: { at: 4, value: newest } },
       done: () => Object.assign(page, { newest }),

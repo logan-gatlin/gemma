@@ -1,5 +1,6 @@
-import { any, input, node, number, output, ui, union, array, typeOf } from "@gemma/core";
+import { any, input, node, number, output, union, array, typeOf } from "@gemma/core";
 import { forward } from "@gemma/core/internal.ts";
+import { field, plate } from "@gemma/ui";
 import { hourglass, period } from "./hourglass.ts";
 
 interface Change { readonly at: number; readonly value: unknown }
@@ -47,10 +48,7 @@ export default node({
     }
     return { value: result, came: value, rows: left, flow: left.length || now < end ? { start, end } : null };
   },
-  display: (_, { flow = null }) => [
-    ui.ports(hourglass(flow), { input: "value", output: "value" }),
-    ui.number("delay", { width: 148 }),
-  ],
+  display: (_, { flow = null }) => plate(hourglass(flow).ports({ input: "value", output: "value" }), field("delay").width(148)),
   icon: `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M3 2h12M3 16h12M4.5 2v2.5L9 9l4.5-4.5V2M4.5 16v-2.5L9 9l4.5 4.5V16M7 14h4"/>
   </svg>`,

@@ -1,5 +1,6 @@
 import type { Mesh, Numbers, Vector2, Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { createSurface, gridColumns } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
@@ -39,8 +40,7 @@ function pointOf(side: Cube, s: number, t: number, round: boolean) {
   return round ? unit(point) ?? point : point;
 }
 
-const weigh = (made: Mesh | Grid) => "vertices" in made ? made.vertices : made.face.length;
-function remember<T extends Mesh | Grid>(cache: Map<string, T>, key: string, build: () => T) {
+function remember<T>(cache: Map<string, T>, key: string, weigh: (made: T) => number, build: () => T) {
   const result = cache.get(key) ?? build();
   cache.delete(key);
   let room = 1e6 - weigh(result);
@@ -52,7 +52,7 @@ function remember<T extends Mesh | Grid>(cache: Map<string, T>, key: string, bui
 }
 
 const patterns = new Map<string, Grid>();
-const pattern = (shape: string, divisions: number) => remember(patterns, shape + divisions, () => {
+const pattern = (shape: string, divisions: number) => remember(patterns, shape + divisions, ({ face }) => face.length, () => {
   const round = shape === "Sphere", line = lines(divisions, round);
   return gridColumns((shape === "Plane" ? sides.slice(0, 1) : sides).map(side => ({
     id: side.id, columns: divisions, rows: divisions,
@@ -118,7 +118,7 @@ export function surfaceOf(shape: string, size: readonly (number | null)[], divis
   const known = size.filter(n => n !== null);
   if (divisions === null || known.length < size.length || Math.max(...known) > largest) return null;
   const settings = [shape, known.map(n => Math.max(0, n)), divisions] as const;
-  return remember(recent, JSON.stringify(settings), () => build(...settings));
+  return remember(recent, JSON.stringify(settings), made => about(made).vertices, () => build(...settings));
 }
 
 export const previewBox = () => surfaceOf("Box", [100, 100, 100], 1) as Mesh;

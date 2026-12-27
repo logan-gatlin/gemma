@@ -1,4 +1,5 @@
-import { boolean, input, instruments, node, number, output, ui } from "@gemma/core";
+import { boolean, input, node, number, output } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { countdown } from "./alarm-face.ts";
 import { keys } from "./transport.ts";
 
@@ -28,11 +29,7 @@ export default node({
       ringing: rang !== null && (due === null || rang === now), remaining: due !== null ? due - now : rang === null ? null : 0,
     };
   },
-  display: (context, { rings }) => [
-    instruments.mount(countdown(context.outputs.remaining, rings), {}, { remaining: 14, ringing: 14 + instruments.jack }),
-    ui.number("duration"),
-    keys.display(context, 248),
-  ],
+  display: (given, { remaining = null, ringing = null, rings }) => plate(countdown(remaining, ringing, rings), field("duration"), ...keys.display(given, 248)),
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <circle cx="9" cy="9.5" r="6"/>
     <path d="M9 6v3.5l2.5 1.5M5 14l-1.5 2.5M13 14l1.5 2.5M1.4 5Q1.7 2 5 1.4M13 1.4Q16.3 2 16.6 5"/>

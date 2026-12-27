@@ -32,13 +32,18 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   };
   const rulesOf: Table<Rules | undefined> = kinds;
   const HELD = 1 << 13, KEPT = 3000;
-  const inside = new WeakMap<object, Voice>(), voices = new Map<string, Voice>(), taps = new Map<Voice, Tap>();
+  const inside = new WeakMap<object, Voice | null>(), voices = new Map<string, Voice>(), taps = new Map<Voice, Tap>();
   const files = new Map<string, Clip>(), users = new Map<string, Map<string, number>>(), asked = new Map<string, boolean>();
   const trail: (string | number)[] = [], turned = new Set<Voice>(), drafts = new Map<string, Voice>(), shapes = new Map<Voice, Shape>();
   let owner: string | undefined, count = 0, serial = 0, afresh = true;
   let playing = new Map<Voice, number>(), heard: (readonly [device: string, voice: Voice])[] = [], tapped: Voice[] = [], loose = false;
 
   const isSound = (value: unknown): value is Sound => inside.has(value as object);
+
+  function fromCard(value: Sound) {
+    inside.set(value, null);
+    return Object.freeze(value);
+  }
 
   function enter(id: string, whole: boolean) {
     owner = id;
@@ -185,12 +190,12 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
   function describe(sound: Sound): object {
     const voice = inside.get(sound) ?? fail("describeSound", "expected a sound"), { fixed: { kind, turn: _, longest: __, ...about }, sources, numbers, loop } = shapes.get(voice) ?? voice;
     const rules = rulesOf[kind];
-    return {
+    return freezeTree({
       kind, ...about,
       ...rules?.numbers ? Object.fromEntries(rules.numbers.map((name, i) => [name, numbers[i]])) : { levels: numbers },
       ...(rules?.one || rules?.many) && { from: sources.map(source => describe(source.handle)) },
       ...kind === "clip" && { loop: loop ?? null, seconds: files.get(about.file ?? "")?.seconds ?? null },
-    };
+    });
   }
 
   function gather(value: unknown): Voice[] {
@@ -312,7 +317,7 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     loose = true;
   }
 
-  return { isSound, asks: () => asked.size > 0, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
+  return { isSound, fromCard, asks: () => asked.size > 0, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
     owner = undefined;
     if (!whole) taking();
   } };

@@ -233,7 +233,7 @@ async fn a_fold_leaves_a_dot_whole_on_paper_and_a_cut_parts_it() {
             return { size: [right - left, top - bottom].map(n => n / unit), dashes };
         });
         const dot = spread(faces, [disc(0.2)], locate(faces, { face: 0, u: 0.5, v: 0.5 }), { angle: 0, scale: 1 });
-        const order = net(faces, dot, { unit: 100 }).layers.map(({ fill, stroke }) => stroke ? stroke.dash ? "fold" : "cut" : fill[1] ? "paper" : "dot");
+        const order = net(faces, dot, { unit: 100 }).layers.map(({ fill, stroke }) => stroke ? stroke.dash.length ? "fold" : "cut" : fill[1] ? "paper" : "dot");
         return { whole, parted: parted.length, folds: folds.length, outlines: outlines.map(points => [points.length, area([points])]), size, sheets, order, gap, lost };"#,
     )
     .await;

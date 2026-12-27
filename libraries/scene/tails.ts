@@ -1,16 +1,17 @@
-import { number, vector, type Bounds, type Points } from "@gemma/core";
+import { number, points, vector, type Bounds, type Points, type ValueOf } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { columnOf, computeColumns, createPoints, isColumn, type Column } from "@gemma/graphics/pass.ts";
-import { dressed, onlyDots, tableOf, told, type Table3D } from "./dots.ts";
+import { computeColumns, fromRecord, isColumn, type Column } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
+import { dressed, onlyDots, tableOf, told, toldOf, type Table3D } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
 import { namesOf, paired } from "./names.ts";
 import { bindings, each, group, settings, threeOf } from "./on-card.ts";
-import { seatsOf, usable, withoutGaps, type Listed, type Places } from "./places.ts";
+import { seatsOf, usable, withoutGaps, type Places } from "./places.ts";
 import { around } from "./surface.ts";
-import type { Lines } from "./shapes.ts";
+import { linksShape, type Lines } from "./shapes.ts";
 
-type Rows = Points<{ readonly id: number; readonly died: number }>;
+type Rows = ValueOf<typeof named>;
 interface Linked { readonly each: number; readonly length: number; readonly links: Lines["links"] }
 interface Since { readonly from: number; readonly box: Bounds }
 export interface Tail {
@@ -18,6 +19,7 @@ export interface Tail {
   readonly each?: number; readonly step?: number; readonly phase?: number; readonly faint?: boolean; readonly widest?: number;
 }
 const { ceil, log2, max } = Math, most = 500_000, none = new Float32Array(8), wide = 5;
+const named = points({ id: number(), died: number() }), older = points({ past: vector(3) }), worn = points({ looks: vector(wide) });
 export const bare: Tail = Object.freeze({ tick: 0, live: 0, rows: null, past: null, looks: null, links: null, box: [] });
 
 const aging = `fn ageOf(k: u32) -> f32 { return select(settings.phase + f32(k - 1u) * settings.step, 0.0, k == 0u); }`;
@@ -83,7 +85,7 @@ function linksFor(old: Linked | null, count: number, each: number): Linked {
   const room = 2 ** ceil(log2(count)), length = room * (each - 1);
   if (old?.length === length && old.each === each) return old;
   const { one, two } = computeColumns({ code: linking, groups: ceil(length / group), numbers: Float32Array.of(length, each, 0, 0), tables: [], columns: { one: length, two: length } });
-  return { each, length, links: createPoints({ from: number(), to: number() }, { from: one, to: two }, length) };
+  return { each, length, links: fromRecord(linksShape, { length, from: one, to: two }) };
 }
 
 function follow({ rows, live, tick: last }: Tail, ids: ArrayLike<number>, tick: number, span: number) {
@@ -99,7 +101,7 @@ function follow({ rows, live, tick: last }: Tail, ids: ArrayLike<number>, tick: 
   };
   for (let row = live; row < old.length; row++) keep(row, lost[row]);
   for (const row of gone) keep(row, last);
-  return { count, rows: ways.slice(0, 2 * count), names: createPoints({ id: number(), died: number() }, { id: id.subarray(0, count), died: died.subarray(0, count) }, count) };
+  return { count, rows: ways.slice(0, 2 * count), names: fromRecord(named, { length: count, id: id.subarray(0, count), died: died.subarray(0, count) }) };
 }
 
 function layout(count: number, span: number) {
@@ -107,8 +109,8 @@ function layout(count: number, span: number) {
   return { each: ceil(span / step) + 2, step };
 }
 
-function boxesOf(old: readonly Since[] | null, given: Listed, table: Table3D, tick: number, span: number) {
-  if (isColumn(table.position) && !given.box) return null;
+function boxesOf(old: readonly Since[] | null, table: Table3D, tick: number, span: number) {
+  if (isColumn(table.position) && !toldOf(table.position)?.box) return null;
   const kept = old?.filter(({ from }) => tick - from < span) ?? [], box = table.count ? table.box : null;
   return box ? [...kept, { from: tick, box }] : kept;
 }
@@ -118,7 +120,7 @@ export function trailed(elements: Places, state: Tail, { span, width, ticks }: {
   const all = withoutGaps(elements), given = usable(onlyDots(all)), { length: live } = given;
   atMost(live, most, "points");
   const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
-  if (!count) return { state: { ...bare, tick }, lines: { points: dressed(), links: createPoints({ from: number(), to: number() }, { from: [], to: [] }, 0), width } };
+  if (!count) return { state: { ...bare, tick }, lines: { points: dressed(), links: fromRecord(linksShape, { length: 0, from: [], to: [] }), width } };
   const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, length = each * count, groups = ceil(length / group);
   const kept = computeColumns({
     code: keeping, groups, numbers: Float32Array.of(length, live, each, step, phase, state.each ?? 1, 1 / (state.step ?? 1), state.phase ?? 1, ticks, table.sizes ? 1 : 0, table.paints ? 1 : 0, 0),
@@ -129,15 +131,16 @@ export function trailed(elements: Places, state: Tail, { span, width, ticks }: {
     code: drawing, groups, numbers: Float32Array.of(length, each, step, phase, span, 0, 0, 0), tables: [kept.next, kept.nextLooks, rows],
     columns: { position: 3 * length, scale: length, color: 4 * length, opacity: length },
   });
-  const faint = table.faint || !!state.faint && count > live, widest = max(live ? table.widest : 0, count > live ? state.widest ?? 0 : 0);
+  const box = boxesOf(state.box, table, tick, span), faint = table.faint || !!state.faint && count > live, widest = max(live ? table.widest : 0, count > live ? state.widest ?? 0 : 0);
+  told(drawn.position, { box: around(box?.map(({ box }) => box) ?? []) });
   told(drawn.scale, { least: 0, widest });
   told(drawn.opacity, { faint, clear: false });
-  const links = linksFor(state.links, count, each), box = boxesOf(state.box, given, table, tick, span);
+  const links = linksFor(state.links, count, each);
   return {
     state: {
       tick, live, each, step, phase, faint, widest, links, box, rows: names,
-      past: createPoints({ past: vector(3) }, { past: kept.next }, length), looks: createPoints({ looks: vector(wide) }, { looks: kept.nextLooks }, count),
+      past: fromRecord(older, { length, past: kept.next }), looks: fromRecord(worn, { length: count, looks: kept.nextLooks }),
     },
-    lines: { points: dressed(drawn, length, { box: around(box?.map(({ box }) => box) ?? []) ?? undefined }), links: links.links, width },
+    lines: { points: dressed(drawn, length), links: links.links, width },
   };
 }

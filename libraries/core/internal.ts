@@ -1,6 +1,7 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Filled, Kind, Numbers, Picture, Points, Port, Remembered, Same, Size, Sound, Table, Vector3, Vectors, Writing } from "./types.ts";
+import type { Press, Pull } from "./face.ts";
+import type { Color, Filled, Kind, Numbers, Picture, Placed, Points, Port, Remembered, Same, Size, Sound, Table, Transform, Transforms, Vector2, Vector3, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -128,6 +129,7 @@ export interface Saver {
 }
 
 interface Tools {
+  mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
   plot(): Curve | undefined;
   forward<T = unknown>(input: string): T;
   column(input: string, field: string, type: "number"): readonly (number | null)[] | null;
@@ -154,6 +156,7 @@ interface Tools {
   warn(words: string): void;
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
+export const mediaIn = tool("mediaIn");
 const plot = tool("plot");
 export const forward = tool("forward");
 export const column = tool("column");
@@ -198,6 +201,17 @@ export function atMost(count: number, most: number, things: string) {
 }
 
 export const each = <V extends Numbers>(v: V, change: (n: number, i: number) => number) => v.map(change) as Same<V>;
+export type Rows = { [i: number]: number };
+type Tuple = Numbers | [];
+export interface Vectors {
+  plus<V extends Tuple>(a: V, b: Numbers, share?: number): Same<V>;
+  minus<V extends Tuple>(a: V, b: Numbers): Same<V>;
+  times<V extends Tuple>(a: V, share: number): Same<V>;
+  mix<V extends Tuple>(a: V, b: Numbers, share: number): Same<V>;
+  dot(a: Numbers, b: Numbers): number;
+  cross(a: Vector3, b: Vector3): Vector3;
+  unit<V extends Tuple>(v: V): Same<V> | null;
+}
 export const vectors: Vectors = Object.freeze({
   plus: <V extends Numbers>(a: V, b: Numbers, share = 1) => each(a, (n, i) => n + share * b[i]),
   minus: <V extends Numbers>(a: V, b: Numbers) => each(a, (n, i) => n - b[i]),
@@ -211,8 +225,145 @@ export const vectors: Vectors = Object.freeze({
   },
 });
 
+export interface Spaces {
+  identity<N extends 2 | 3>(dimensions: N): Transform<N>;
+  axes(x: number, y: number, z: number): Float64Array;
+  axes<T extends Rows>(x: number, y: number, z: number, into: T): T;
+  solid(t: Transform): Transform<3>;
+  point(t: Transform<2>, p: Vector2): Vector2;
+  point(t: Transform, p: Vector3): Vector3;
+  point(t: Transform<3>, p: Vector2 | Vector3): Vector3;
+  point(t: Transform, p: Vector2 | Vector3): Vector2 | Vector3;
+  direction(t: Transform<2>, v: Vector2): Vector2;
+  direction(t: Transform, v: Vector3): Vector3;
+  direction(t: Transform<3>, v: Vector2 | Vector3): Vector3;
+  direction(t: Transform, v: Vector2 | Vector3): Vector2 | Vector3;
+  normal(t: Transform<2>, n: Vector2): Vector2;
+  normal(t: Transform, n: Vector3): Vector3;
+  normal(t: Transform<3>, n: Vector2 | Vector3): Vector3;
+  normal(t: Transform, n: Vector2 | Vector3): Vector2 | Vector3;
+  rotation<N extends 2 | 3>(t: Transform<N>): Transform<N>;
+  matrix(t: Transform): number[];
+}
+export const { transforms, spaces } = (() => {
+  const { plus, times, dot, cross, unit } = vectors;
+  type Way = Vector2 | Vector3;
+  const isFlat = (t: Transform): t is Transform<2> => t.z === undefined;
+  const lift = (v: Way): Vector3 => v.length === 2 ? [v[0], v[1], 0] : v;
+  const clean = <V extends Numbers>(v: V) => each(v, n => n || 0);
+  const plane = (x: Vector2, y: Vector2, origin: Vector2): Transform<2> => ({ x: clean(x), y: clean(y), origin: clean(origin) });
+  const space = (x: Vector3, y: Vector3, z: Vector3, origin: Vector3): Transform<3> => ({ x: clean(x), y: clean(y), z: clean(z), origin: clean(origin) });
+  const solid = (t: Transform) => isFlat(t) ? space(lift(t.x), lift(t.y), [0, 0, 1], lift(t.origin)) : t;
+
+  const quarters = [1, 0, -1, 0];
+  function circle(degrees: number, side: 0 | 1) {
+    const angle = degrees % 360, quarter = angle / 90;
+    return quarter === Math.trunc(quarter) ? quarters[quarter + 4 - side & 3] : side ? Math.sin(angle * Math.PI / 180) : Math.cos(angle * Math.PI / 180);
+  }
+  function axes(a: number, b: number, c: number): Float64Array;
+  function axes<T extends Rows>(a: number, b: number, c: number, into: T): T;
+  function axes(a: number, b: number, c: number, into: Rows = new Float64Array(9)) {
+    const cx = circle(a, 0), sx = circle(a, 1), cy = circle(b, 0), sy = circle(b, 1), cz = circle(c, 0), sz = circle(c, 1);
+    into[0] = cz * cy, into[1] = sz * cy, into[2] = -sy;
+    into[3] = cz * sy * sx - sz * cx, into[4] = sz * sy * sx + cz * cx, into[5] = cy * sx;
+    into[6] = cz * sy * cx + sz * sx, into[7] = sz * sy * cx - cz * sx, into[8] = cy * cx;
+    return into;
+  }
+
+  const level = ({ x, y }: Transform<2>, v: Vector2): Vector2 => [x[0] * v[0] + y[0] * v[1], x[1] * v[0] + y[1] * v[1]];
+  function deep(t: Transform, v: Way): Vector3 {
+    const { x, y, z } = solid(t), [a, b, c] = lift(v), along = (i: 0 | 1 | 2) => x[i] * a + y[i] * b + z[i] * c;
+    return [along(0), along(1), along(2)];
+  }
+  const direction = (t: Transform, v: Way) => isFlat(t) && v.length === 2 ? level(t, v) : deep(t, v);
+  const point = (t: Transform, p: Way) => isFlat(t) && p.length === 2 ? plus(level(t, p), t.origin) : plus(deep(t, p), lift(t.origin));
+
+  function from({ position = [0, 0], rotation = 0, scale = 1, pivot = [0, 0] }: Placed = {}): Transform {
+    if (typeof rotation === "number" && position.length === 2 && pivot.length === 2 && (typeof scale === "number" || scale.length === 2)) {
+      const [across, up] = typeof scale === "number" ? [scale, scale] : scale, c = circle(rotation, 0), s = circle(rotation, 1);
+      const x = times([c, s], across), y = times([-s, c], up), held = level(plane(x, y, position), pivot);
+      return plane(x, y, [position[0] + pivot[0] - held[0], position[1] + pivot[1] - held[1]]);
+    }
+    const [a, b, c, d, e, f, g, h, i] = typeof rotation === "number" ? axes(0, 0, rotation) : axes(...rotation), p = lift(position), v = lift(pivot);
+    const [across, up, out = 1] = typeof scale === "number" ? [scale, scale, scale] : scale;
+    const x = times([a, b, c], across), y = times([d, e, f], up), z = times([g, h, i], out), held = deep(space(x, y, z, p), v);
+    return space(x, y, z, [p[0] + v[0] - held[0], p[1] + v[1] - held[1], p[2] + v[2] - held[2]]);
+  }
+
+  function join(parent: Transform, child: Transform): Transform {
+    if (isFlat(parent) && isFlat(child)) return plane(level(parent, child.x), level(parent, child.y), plus(level(parent, child.origin), parent.origin));
+    const { x, y, z, origin } = solid(child);
+    return space(deep(parent, x), deep(parent, y), deep(parent, z), plus(deep(parent, origin), lift(parent.origin)));
+  }
+
+  function sides({ x, y, z }: Transform<3>) {
+    const rows = [cross(y, z), cross(z, x), cross(x, y)] as const;
+    return { rows, volume: dot(x, rows[0]) };
+  }
+  const area = ({ x, y }: Transform<2>) => x[0] * y[1] - x[1] * y[0];
+  const thin = (volume: number, axes: readonly Way[]) => !(Math.abs(volume) > 1e-12 * axes.reduce((n, axis) => n * Math.hypot(...axis), 1));
+
+  function inverse(t: Transform): Transform | null {
+    if (isFlat(t)) {
+      const { x, y, origin } = t, volume = area(t);
+      if (thin(volume, [x, y])) return null;
+      return plane([y[1] / volume, -x[1] / volume], [-y[0] / volume, x[0] / volume], [-dot([y[1], -y[0]], origin) / volume, -dot([-x[1], x[0]], origin) / volume]);
+    }
+    const { rows: [a, b, c], volume } = sides(t), { origin } = t, axis = (i: 0 | 1 | 2): Vector3 => [a[i] / volume, b[i] / volume, c[i] / volume];
+    return thin(volume, [t.x, t.y, t.z]) ? null : space(axis(0), axis(1), axis(2), [-dot(a, origin) / volume, -dot(b, origin) / volume, -dot(c, origin) / volume]);
+  }
+
+  function normal(t: Transform, n: Way): Way {
+    const whole = <V extends Way>(v: V) => {
+      const length = Math.hypot(...v);
+      return each(v, c => (length ? c / length : 0) || 0);
+    };
+    if (isFlat(t) && n.length === 2) {
+      const { x, y } = t, sign = area(t) < 0 ? -1 : 1;
+      return whole([sign * y[1] * n[0] - sign * x[1] * n[1], -sign * y[0] * n[0] + sign * x[0] * n[1]]);
+    }
+    const { rows: [a, b, c], volume } = sides(solid(t)), [u, v, w] = lift(n), sign = volume < 0 ? -1 : 1;
+    const turned = (i: 0 | 1 | 2) => sign * a[i] * u + sign * b[i] * v + sign * c[i] * w;
+    return whole([turned(0), turned(1), turned(2)]);
+  }
+
+  function rotation(t: Transform): Transform {
+    if (isFlat(t)) {
+      const x = unit(t.x) ?? unit([t.y[1], -t.y[0]]) ?? [1, 0];
+      return plane(x, [-x[1], x[0]], [0, 0]);
+    }
+    const x = unit(t.x) ?? unit(cross(t.y, t.z)) ?? [1, 0, 0];
+    const across = (v: Vector3) => unit(plus(v, x, -dot(v, x)));
+    const y = across(t.y) ?? across(cross(t.z, x)) ?? across([0, 1, 0]) ?? [0, 0, 1];
+    return space(x, y, cross(x, y), [0, 0, 0]);
+  }
+
+  function matrix(t: Transform) {
+    const { x, y, z, origin } = solid(t);
+    return [...x, 0, ...y, 0, ...z, 0, ...origin, 1];
+  }
+
+  const identity = (dimensions: 2 | 3) => from(dimensions === 3 ? { rotation: [0, 0, 0] } : {});
+  return {
+    transforms: Object.freeze({ from, join, inverse }) as Transforms,
+    spaces: Object.freeze({ identity, axes, solid, point, direction, normal, rotation, matrix }) as Spaces,
+  };
+})();
+
 export function clipboard<T extends Writing>(options: T, pieces: readonly { readonly text: string; readonly blank?: "open" | "filled" }[]): T {
   return { ...options, [Symbol.for("gemma.clipboard")]: pieces };
+}
+
+export function cellEdit(pull: Pull): { readonly path: readonly (string | number)[]; readonly text: string; readonly gesture: "type" | "drag" | "paste" | "go" } {
+  return Reflect.get(pull, Symbol.for("gemma.cell"));
+}
+
+export function palette(name: string, color: Color | null, binding: string, change: (color: Color) => unknown): Press {
+  return Reflect.get(globalThis, Symbol.for("gemma.ui")).palette(name, color, binding, change);
+}
+
+export function readHex(text: string): Color {
+  return Reflect.get(globalThis, Symbol.for("gemma.ui")).readHex(text);
 }
 
 export const keyboard = (() => {

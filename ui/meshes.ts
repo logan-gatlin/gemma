@@ -14,7 +14,7 @@ const modelled = (() => {
   }
 
   function painted(mesh: Mesh, columns: number, rows: number) {
-    const { out, box: [left, low, right, high], count } = turned(media().readBuffer(mesh, "position")), pixels = new Uint8Array(4 * columns * rows), depth = new Float32Array(columns * rows).fill(-Infinity);
+    const { out, box: [left, low, right, high], count } = turned(mesh.position), pixels = new Uint8Array(4 * columns * rows), depth = new Float32Array(columns * rows).fill(-Infinity);
     const scale = min((columns - 12) / (right - left), (rows - 12) / (high - low)), size = scale < Infinity ? scale : 1, step = 9 * max(1, ceil(count / 3 / most));
     const place = (i: number) => [columns / 2 + size * (out[i] - (left + right) / 2), rows / 2 - size * (out[i + 1] - (low + high) / 2), size * out[i + 2]];
     if (left <= right) for (let i = 0; i + 8 < out.length; i += step) {

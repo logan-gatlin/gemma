@@ -1,8 +1,9 @@
-import { any, array, equalValues, gp, input, instruments, node, output, struct, ui, union, type Kind, type Press, type Tools, setting, number, typeOf } from "@gemma/core";
-import { dense, column } from "@gemma/core/internal.ts";
+import { any, array, equalValues, input, node, output, struct, union, type Kind, setting, number, typeOf } from "@gemma/core";
+import { canvas, plate, words, type Pen } from "@gemma/ui";
+import { dense, column, clamp } from "@gemma/core/internal.ts";
 import { gather, given, isColor, isRecord, isType, look, measure, pickFrom, shapeOf, tintAt, trouble, typeAt, type Path, type Picked } from "./records.ts";
 
-const width = 280, bar = 28, pitch = 22, rows = 7, strip = 46, lane = 14;
+const width = 296, bar = 32, pitch = 27, rows = 7, strip = 51, lane = 24;
 const glass = 8 + rows * pitch, bed = bar + 3 + glass;
 
 const isPath = (path: unknown): path is Path => Array.isArray(path) && path.every(step => step === true || typeof step === "string" || Number.isInteger(step) && step >= 0);
@@ -21,15 +22,18 @@ function portFor(path: Path, taken: readonly string[]) {
   }
 }
 
-function route(path: Path, size: number, room: number) {
+const plain = (text: string) => text.slice(0, 100).toWellFormed().replace(/^<svg/, "\u200b<svg");
+const wide = (p: Pen, text: string, size: number) => p.show(plain(text), 0, 0, undefined, 18, { size, opacity: 0 }).box[2];
+
+function route(p: Pen, path: Path, size: number, room: number) {
   const names = path.filter(step => step !== true).map(String), parts = names.map(name => name.length > 36 ? name.slice(0, 35).toWellFormed() + "…" : name);
   let from = 0;
   const written = () => (from ? "… › " : "") + parts.slice(from).join(" › ");
-  while (from < parts.length - 1 && instruments.measure(written()) * size > room) from++;
-  return written();
+  while (from < parts.length - 1 && wide(p, written(), size) > room) from++;
+  return plain(written()) || "Everything";
 }
 
-const brief = (value: unknown): string => Array.isArray(value) ? `[${list(value, 4)}]` : isRecord(value) ? measure(value) : instruments.caption(value, { digits: 6, letters: 60 });
+const brief = (value: unknown): string => Array.isArray(value) ? `[${list(value, 4)}]` : isRecord(value) ? measure(value) : plain(words(value));
 const list = (items: readonly unknown[], most = 8) => items.slice(0, most).map(brief).join(", ") + (items.length > most ? ", …" : "");
 const values = (value: unknown) => !Array.isArray(value) ? brief(value) : value.length ? list(value) : measure(value);
 
@@ -43,24 +47,14 @@ function preview(data: unknown, path: Path, tint: ReturnType<typeof tintAt>): Gl
   return { inner, nested, words: nested ? measure(first) : list(plain ? first : found) };
 }
 
-function swatches(p: Tools, shades: readonly unknown[], x: number, y: number, room: number, way = -1) {
-  const wide = 20, pitch = wide + 3, some = shades.slice(0, Math.max(1, Math.min(8, Math.floor((room + 3) / pitch))));
-  if (way < 0) x -= some.length * pitch - 3;
-  some.forEach((shade, i) => isColor(shade) ? p.swatch(shade, x + i * pitch, y - 6, wide, 12) : p.text("—", x + i * pitch + wide / 2, y + 4, instruments.dim, 12, "middle"));
-}
-
-function share(name: string, words: string, room: number) {
-  const wide = 13 * instruments.measure(name) + 12, rest = 12.5 * instruments.measure(words) + 4;
-  return wide + rest <= room ? wide : Math.max(Math.min(wide, 0.45 * room), room - rest);
-}
-
-function drop({ config: { picks } }: { readonly config: { readonly picks: readonly Picked[] } }, port: string) {
-  return { picks: picks.filter(pick => pick.port !== port) };
+function swatches(p: Pen, shades: readonly unknown[], x: number, y: number, room: number, start = false) {
+  const some = shades.slice(0, Math.max(1, Math.min(8, Math.floor((room + 3) / 23))));
+  if (!start) x -= some.length * 23 - 3;
+  some.forEach((shade, i) => p.show(isColor(shade) ? shade : null, x + i * 23, y - 7, 20, 14));
 }
 
 export default node({
   name: "Pick",
-  types: {} as { data: { toggle: { path: Path; tint?: ReturnType<typeof tintAt> }; remove: string; enter: Path; scroll: number } },
   settings: {
     picks: setting(any() as Kind<readonly Picked[]>, [], "", { check(picks: readonly Picked[]) {
       const known = Array.isArray(picks) && picks.every(({ port, path, type, lists }) => typeof port === "string" && port && !port.includes(".") &&
@@ -77,79 +71,64 @@ export default node({
     const whole = every === true && typeof name === "string" && !rest.length && !lists && type !== "color" ? column("data", name, type as "any") : null;
     return [port, whole ?? pickFrom(data, pick)];
   })),
-  actions: {
-    toggle(event) {
-      const { config: { picks }, inputs: { data }, data: { path, tint } } = event, old = picks.find(pick => equalValues(pick.path, path));
-      if (old) return drop(event, old.port);
-      return { picks: [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }] };
-    },
-    remove: event => drop(event, event.data),
-    enter: ({ data }) => ({ place: data, top: 0 }),
-    leave({ inputs: { data }, config }) {
-      const { place } = look(data, config.place);
-      return { place: look(data, place.slice(0, -1)).place, top: 0 };
-    },
-    scroll: ({ start, dy, data: most }) => ({ top: Math.max(0, Math.min(most, Math.round(start.top + dy * (most + rows) / glass))) }),
-  },
-  display({ config: { picks, place, top: wanted }, ports, outputs }) {
-    const { mint, amber, low, dim, red, ink } = instruments, { value: data, shape } = ports.data;
-    const isPicked = (path: Path) => picks.some(pick => equalValues(pick.path, path)), toggled = (path: Path, tint: ReturnType<typeof tintAt>) => ui.action("toggle", { path, ...tint && { tint } });
-    const seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0, most = Math.max(0, count - rows), top = Math.min(Math.floor(wanted), most);
-    const shown = Array.from({ length: Math.min(rows, count) }, (_, i) => {
-      const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step];
-      const tint = tintAt(shape, path, data);
-      return { step, path, tint, y: bar + 7 + i * pitch, picked: isPicked(path), ...preview(data, path, tint) };
-    });
-    const everything = isPicked([]), right = width - (most ? lane + 8 : 8), deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0];
-    const paper = instruments.face(width, bed, p => {
-      p.well(0, 0, width, bar);
-      p.well(0, bar + 3, width, glass);
-      if (deep) p.path("M17 9l-5 5 5 5", amber, 2.2);
-      const size = data === null ? "" : measure(whole, seen.steps?.length), taken = Math.min(130, 13 * instruments.measure(size) + 4), room = width - taken - 48;
-      if (data !== null && !deep) p.lamp(everything, 16, bar / 2, 4, amber);
-      if (data !== null) p.text(deep ? route(seen.place, 13, room) : "Everything", 28, 18.5, everything && !deep ? "#ffffff" : low, 13, "start", room);
-      p.text(size, width - 12, 18.5, mint, 13, "end", taken);
-      p.note(!count && "—", { y: bar + 3 + glass / 2 });
-      for (const { step, y, picked, words = "", number, inner, nested, shades } of shown) {
-        const base = y + 15.5, end = right - (inner ? 16 : 2), name = String(step).slice(0, 80), part = share(name, words, end - 28);
-        p.lamp(picked, 16, y + 11, 4, amber);
-        p.text(name, 28, base, picked ? "#ffffff" : low, 13, "start", part - 8);
-        if (shades) swatches(p, shades, end, y + pitch / 2, end - 28 - Math.min(part, 0.45 * end));
-        else if (number !== undefined) p.number(number, { x: 28 + part, y: y + pitch / 2, width: end - 28 - part, size: 12.5 });
-        else p.text(words, end, base, nested || words === "—" ? dim : mint, 12.5, "end", end - 28 - part);
-        if (inner) p.path(`M${right - 9} ${y + 6.5}l4.5 4.5-4.5 4.5`, amber, 2);
+  display({ picks: chosen, place: path, top: wanted, data }, last) {
+    const picks = dense(chosen), place = dense(path);
+    const shape = typeOf("data"), seen = look(data, place), count = seen.steps?.length ?? seen.count ?? 0;
+    const most = Math.max(0, count - rows), top = Math.min(Math.floor(wanted), most), right = width - (most ? lane + 8 : 8);
+    const deep = seen.place.length > 0, whole = gather(data, seen.place, 1)[0], height = bed + strip * picks.length;
+    const remove = (port: string) => picks.filter(pick => pick.port !== port);
+    const picked = (path: Path) => picks.find(pick => equalValues(pick.path, path));
+    const toggle = (path: Path, tint = tintAt(shape, path, data)) => ({ picks: () => {
+      const old = picked(path);
+      return old ? remove(old.port) : [...picks, { port: portFor(path, picks.map(({ port }) => port)), path, ...typeAt(data, path, tint) }];
+    } });
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, bar, "glass");
+      p.rect(0, bar + 3, width, glass, "glass");
+      if (data != null) {
+        const size = plain(measure(whole, seen.steps?.length)), room = width - Math.min(130, wide(p, size, 13) + 4) - 48;
+        if (deep) p.path("M19 10l-6 6 6 6", { stroke: "hand", width: 2 });
+        else p.show(!!picked([]), 7, 9, 20, 14, { color: "hand" });
+        p.show(route(p, seen.place, 13, room), 32, 0, room, bar, { size: 13, align: "start", color: "quiet" });
+        p.show(size, 36 + room, 0, width - room - 48, bar, { size: 13, align: "end", color: "cable" });
+        p.rect(0, 0, width, bar, { onPress: deep ? { place: look(data, seen.place.slice(0, -1)).place, top: 0 } : toggle([]) });
       }
-      if (most) p.rail(width - lane - 2, bar + 9, 8, glass - 12, rows / count, top / most);
-    });
-    const face = gp.div().sizeFull().relative().child(paper.absolute().inset(0));
-    const key = (x: number, y: number, w: number, h: number, action: Press) => face.child(gp.div().absolute().left(x).top(y).size(w, h).rounded(3)
-      .hover(look => look.bg("#ffffff17")).onPress(action));
-    if (deep) key(4, 3, width - 100, bar - 6, ui.action("leave"));
-    else if (data !== null) key(5, 3, width - 10, bar - 6, toggled([], tintAt(shape, [], data)));
-    for (const { path, tint, y, inner, nested } of shown) {
-      const toggle = toggled(path, tint), enter = ui.action("enter", path), split = nested ? 26 : inner ? right - 22 : right;
-      key(5, y, split - 5, pitch, toggle);
-      if (split < right) key(split, y, right - split, pitch, enter);
-    }
-    if (most) face.child(gp.div().absolute().left(width - lane - 6).top(bar + 3).size(lane + 6, glass).cursor("ns-resize").onDrag(ui.action("scroll", most), { follows: true }));
-    const rack = picks.map(pick => {
-      const wrong = data === null ? null : trouble(data, given(shape, pick)), value = outputs[pick.port], tint = tintAt(shape, pick.path, data);
-      const plate = instruments.face(width, strip - 3, p => {
-        p.well(0, 0, width, strip - 3);
-        p.cross(16, strip / 2 - 1.5, low, 4);
-        p.text(route(pick.path, 12, width - 48) || "Everything", 32, 17, low, 12, "start", width - 42);
-        if (!wrong && value && tint && !tint.lists) return swatches(p, gather(data, pick.path, 9), 32, 29.5, width - 42, 1);
-        if (!wrong && typeof value === "number") return p.number(value, { x: 32, y: 29.5, width: width - 42, align: "start", size: 14 });
-        p.text(wrong ?? values(value), 32, 34.5, wrong ? red : value === null ? dim : mint, 14, "start", width - 42);
+      if (!count) p.show(null, 0, bar + 3, width, glass);
+      for (let i = 0; i < Math.min(rows, count); i++) {
+        const step = seen.steps ? seen.steps[top + i] : top + i, path = [...seen.path, step], tint = tintAt(shape, path, data);
+        const { inner, nested, number, shades, words = "" } = preview(data, path, tint), y = bar + 7 + i * pitch;
+        const name = plain(String(step)), on = !!picked(path), end = right - (inner ? 22 : 2), room = end - 32;
+        const part = Math.min(wide(p, name, 13) + 12, Math.max(room * 0.44, room - (shades ? shades.length * 23 : wide(p, words, 13) + 4)));
+        p.show(on, 7, y + 6.5, 20, 14, { color: "hand" });
+        p.show(name, 32, y, part - 8, pitch, { size: 13, align: "start", color: on ? "bright" : "quiet" });
+        if (shades) swatches(p, shades, end, y + pitch / 2, room - part);
+        else p.show(number ?? plain(words), 32 + part, y, room - part, pitch, { size: 13, align: "end", color: nested || words === "—" ? "faint" : "cable" });
+        if (inner) p.path(`M${right - 12} ${y + 9}l4.5 4.5-4.5 4.5`, { stroke: "hand", width: 2 });
+        const split = nested ? 30 : inner ? right - 24 : right;
+        p.rect(3, y, split - 3, pitch, { onPress: toggle(path, tint) });
+        if (inner) p.rect(split, y, right - split, pitch, { onPress: { place: path, top: 0 } });
+      }
+      if (most) {
+        const x = width - 28, start = bar + 30, track = glass - 54, span = Math.max(18, track * rows / count);
+        p.rect(x + 8, start, 9, track, "hole");
+        p.rect(x + 9, start + top / most * (track - span), 7, span, { radius: 3, fill: "steel" });
+        p.rect(x, start, 24, track, { cursor: "ns-resize", onDrag: { top: ({ dy }) => clamp(Math.round(top + dy * most / (track - span)), 0, most) } });
+        for (const dir of [-1, 1]) p.show(dir < 0 ? "▴" : "▾", x, dir < 0 ? start - 24 : start + track, 24, 24, { color: "quiet", size: 18, onPress: { top: clamp(top + dir, 0, most) } });
+      }
+      picks.forEach((pick, i) => {
+        const { port, path } = pick, y = bed + i * strip + 5, value = last[port], tint = tintAt(shape, path, data);
+        const wrong = data == null ? null : trouble(data, given(shape, pick));
+        p.rect(0, y, width, strip - 5, "glass");
+        p.show("×", 3, y, 27, strip - 5, { size: 18, color: "quiet", onPress: { picks: () => remove(port) } });
+        p.show(route(p, path, 12, width - 44), 32, y + 4, width - 44, 16, { size: 12, color: "quiet", align: "start" });
+        if (!wrong && value && tint && !tint.lists) swatches(p, gather(data, path, 9), 32, y + 30, width - 44, true);
+        else p.show(wrong ?? (typeof value === "number" ? value : plain(values(value))), 32, y + 20, width - 44, 20, {
+          color: wrong ? "fault" : value == null ? "faint" : "cable", align: "start", size: 14,
+        });
       });
-      const row = gp.div().sizeFull().relative().child(plate.absolute().inset(0)).child(gp.div().absolute().left(4).top(3).size(24, strip - 9).rounded(3)
-        .hover(look => look.bg("#ffffff17")).onPress(ui.action("remove", pick.port)));
-      return instruments.mount(ui.fixed(width, strip, row), {}, { [pick.port]: (strip - 3) / 2 });
-    });
-    return [ui.column([
-      instruments.mount(ui.fixed(width, bed, face), { data: bar + 3 + glass / 2 }),
-      ...picks.length ? rack : [ui.fixed(width, 24, gp.row().sizeFull().justifyCenter().child(gp.text(data !== null ? "Click a value to give it a port" : "").fontSize(13).color(ink)))],
-    ], { gap: "tight" })];
+    }).ports({ input: "data", at: (bar + 3 + glass / 2) / height });
+    picks.forEach(({ port }, i) => panel.ports({ output: port, at: (bed + i * strip + 28) / height }));
+    return plate(panel);
   },
 
   description: "Take values out of a record or a list of records",

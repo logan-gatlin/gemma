@@ -66,7 +66,7 @@ fn the_subject_stays_and_the_rest_turns_clear() {
                 x >= 20 && y < 14 ? 100 : 255,
             ];
             const data = Array.from({ length: 2400 }, (_, i) => pixel(i % 60, Math.floor(i / 60)));
-            return { image: createTexture({ width: 60, height: 40 }, Uint8Array.from(data.flat())) };
+            return { image: { width: 60, height: 40, data: Uint8Array.from(data.flat()) } };
         },
     };";
     let cut = format!(

@@ -1,33 +1,8 @@
-import { any, boolean, gp, input, instruments, node, output, ui, type Port, type Vector2, union, array, typeOf } from "@gemma/core";
+import { any, array, boolean, gp, input, node, output, type Vector2, typeOf, union } from "@gemma/core";
+import { canvas, plate, travel } from "@gemma/ui";
+import { reading } from "./reading.ts";
 
-const width = 176, height = 118, live = 19, slip = 88, left = 30;
-const from = left + 9, to = width - 9, column = to - 8, top = 62, out = 112, tooth = (to - from) / 30;
-
-function sheet(end: number, dx: number, dy: number) {
-  const teeth = Array.from({ length: 31 }, (_, i): Vector2 => [to - i * tooth + dx, end + dy - (i % 2 ? 2.6 : 0)]);
-  return gp.trail([[from + dx, top + dy], [to + dx, top + dy], ...teeth], true);
-}
-
-interface Printer { readonly ports: { readonly value: Port; readonly trigger: Port }; readonly outputs: { readonly stored: unknown } }
-const printer = ({ ports: { value, trigger }, outputs }: Printer) => instruments.face(width, height, p => {
-  const { draw, line } = p, { linear } = gp, stored = outputs.stored;
-  p.well(0, 0, width, 2 * live);
-  const figure = { x: from + 8, width: column - from - 8, size: 22, digits: 10, shape: value.shape };
-  p.value(value.value, { ...figure, y: live });
-  p.lamp(trigger.value, 12, slip, 6);
-
-  p.opening(left, 48, width - left, 24);
-  draw.rect(left + 3, 50, width - left - 6, 17, { radius: 4, fill: linear("#4a5559", "#0b1012") });
-  line(left + 8, 54, width - 8, 54, "#93a0a333", 2);
-  const end = instruments.travel("paper", stored == null ? 69 : out);
-  draw.path(sheet(end, 0.6, 2.2), { fill: "#0b101330" });
-  draw.path(sheet(end, 0, 0.8), { fill: "#8f8b78" });
-  draw.path(sheet(end, 0, 0), { fill: "#f6f3e6" });
-  draw.rect(from, top, to - from, 9, { fill: linear("#2b282280", "#2b282200") });
-  const print = slip + end - out;
-  if (stored != null && print >= top + 11) p.value(stored, { ...figure, y: print, color: "#2b2822" });
-  p.lip(left, 48, width - left, 24);
-});
+const width = 196, height = 118, slip = 88, left = 42, right = width - 8, top = 62;
 
 export default node({
   name: "Sample", accent: "#61e3c2",
@@ -41,7 +16,18 @@ export default node({
   execute({ value, trigger }, { trigger: before }) {
     if (trigger && before === false) return { stored: value };
   },
-  display: context => [instruments.mount(ui.fixed(width, height, printer(context)), { value: live, trigger: slip }, { stored: slip })],
+  display: ({ value, trigger }, { stored }) => plate(canvas(width, height, p => {
+    p.rect(0, 0, width, 38, "glass");
+    reading(p, value, 10, 19, width - 20, 30, 21);
+    p.show(trigger ?? false, 0, slip - 12, 28, 24);
+    p.rect(left - 8, 48, width - left + 8, 24, "hole");
+    p.rect(left - 5, 50, width - left + 2, 17, { radius: 4, fill: ["#4a5559", "#0b1012"] });
+    const end = travel("paper", stored == null ? 69 : 112);
+    const teeth = Array.from({ length: 31 }, (_, i): Vector2 => [right - i * (right - left) / 30, end - i % 2 * 2.6]);
+    p.path(gp.trail([[left, top], [right, top], ...teeth], true), { fill: "#f6f3e6", lift: 1.5 });
+    p.rect(left, top, right - left, Math.min(end - top - 3, 9), ["#2b282280", "#2b282200"]);
+    if (stored != null && end >= top + 38) reading(p, stored, left + 7, end - 24, right - left - 14, 28, 21, "#2b2822");
+  }).ports({ input: "value", at: 19 / height }).ports({ input: "trigger", output: "stored", at: slip / height })),
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 4h14.4M4.4 4v11.4l1.6-1.5 1.5 1.5L9 13.9l1.5 1.5 1.5-1.5 1.6 1.5V4M7 8.4h4"/>
   </svg>`,

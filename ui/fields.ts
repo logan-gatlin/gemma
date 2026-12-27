@@ -22,8 +22,7 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
     if (typeof value === "number") return "number";
     if (typeof value === "boolean") return "choice";
     if (typeof value === "string") return "text";
-    const { texture, sound, mesh, layers } = Object(value) as Table<unknown>;
-    return texture || sound || mesh || layers ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
+    return screenOf(value) ? "screen" : value == null ? sorts.find(([sort, test]) => sort !== "choice" && sort !== "screen" && kinds.some(test))?.[0] ?? "words" : "words";
   }
   function fitting(kinds: readonly Kind[], value: unknown) {
     const fit = kinds.filter(({ type, length }) => Array.isArray(value) ? type === "vector" && length === value.length : type === typeof value);
@@ -67,15 +66,14 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
         return lay(number(one, names[i] ?? "XYZW"[i] ?? String(i), wide, height, own, dress, values), `${100 * i * (wide + spacing.joined) / width}%`, 0, `${100 * wide / width}%`, height);
       }), width, height));
     },
-    choice(spot, label, width, height = line, { names = spot.kinds.find(({ type }) => type === "boolean")?.names }, dress) {
+    choice(spot, label, width, height = line, { names = spot.kinds.find(({ type }) => type === "boolean")?.names }) {
       const { kinds, key, at, value, output, driven } = spot, { options, labels } = optionsOf(kinds, names);
-      if (output && typeof value !== "string") return box(width, height, instruments.face(width, height, p => {
+      if (output && (!options.length || kinds.every(kind => kind.type === "boolean"))) return box(width, height, instruments.face(width, height, p => {
         p.well(0, 0, width, height);
         if (label) paintLabel(p.draw, paneEdge, height / 2 + 0.364 * labelSize, label);
         p.lamp(value, width - 17, height / 2);
       }).build(width, height));
-      if (output) return box(width, height, pane(value ?? null, undefined, { ...dress, label, width, height }).root);
-      const keys = ui.select(key, { options, labels, label, width });
+      const keys = ui.select(output ? ">" + key : key, { options, labels, label, width });
       return select({ ...keys, ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
     },
     text(spot, label, width, height, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {

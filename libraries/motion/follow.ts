@@ -48,9 +48,10 @@ export function follow(given: { readonly value: Followed | null } & Table<unknow
   const { value: aim } = given, { gap: gaps, speed: speeds, result: previous = null, target: prior } = last, held = dense(previous);
   if (aim === null) return { result: null, target: null };
   if (Object.values(given).includes(null)) return null;
-  const listed = Array.isArray(aim), type = listed && typeOf("value"), target = parts(aim);
+  const listed = Array.isArray(aim), type = listed && typeOf("value"), isColor = !!type && colored(type);
+  const target = isColor && listed && aim.length === 3 ? [...aim, 1] : parts(aim);
   const known = prior != null && gaps && speeds && Array.isArray(prior) === listed ? { gap: gaps, speed: speeds } : null, before = known ? parts(prior!) : target;
-  const { gap, speed, value } = chasedAll(known, before, target, !!type && colored(type), move), result = listed ? value : value[0];
+  const { gap, speed, value } = chasedAll(known, before, target, isColor, move), result = listed ? value : value[0];
   const was = held !== null && Array.isArray(held) === listed ? parts(held) : null;
   const same = was !== null && value.length === was.length && value.every((n, k) => n === was[k]);
   const moving = !same || !known || target.some((n, k) => n !== before[k]);
@@ -58,7 +59,7 @@ export function follow(given: { readonly value: Followed | null } & Table<unknow
   if (moving !== last.moving) traced(aim, result);
   else if (moving) traced(aim, result, rate);
   else traced();
-  return { result: same ? held : result, gap, speed, moving, target: aim };
+  return { result: same ? held : result, gap, speed, moving, target: listed ? target : aim };
 }
 
 const width = 212, height = 92, edge = 5, now = width - 13, rate = 24;

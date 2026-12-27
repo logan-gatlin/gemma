@@ -1,11 +1,11 @@
-import { number, string, transforms, vector, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
-import { atMost, filled, keysOf } from "@gemma/core/internal.ts";
+import { number, points, string, vector, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { atMost, filled, keysOf, spaces } from "@gemma/core/internal.ts";
 import { layersOf, together } from "@gemma/graphics";
 import { ruler, type Path } from "@gemma/graphics/knots.ts";
 import { isFlat, scatter, type Guide } from "./scatter.ts";
 import { fitting, stopAt } from "./trace.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
-import { createPoints } from "@gemma/graphics/pass.ts";
+import { about, fromRecord } from "@gemma/graphics/pass.ts";
 
 export type Layout = typeof layouts[number];
 export type Plane = keyof typeof planes;
@@ -43,7 +43,7 @@ export const gap = (spacing: number | Numbers, i: number) => typeof spacing === 
 
 const stands: Record<Exclude<Layout, "Scatter">, (settings: Standing) => Stand> = {
   Line({ length, spacing, rotation }) {
-    const step = gap(spacing, 0), [x, y] = transforms.axes(0, 0, rotation, way);
+    const step = gap(spacing, 0), [x, y] = spaces.axes(0, 0, rotation, way);
     return { length, id: String, stand(i, spot) {
       const along = (i - middle(length)) * step;
       spot.x = x * along, spot.y = y * along, spot.lean = rotation;
@@ -53,13 +53,13 @@ const stands: Record<Exclude<Layout, "Scatter">, (settings: Standing) => Stand> 
     const outward = plane === "Floor" ? 90 : -90;
     return { length, id: String, stand(i, spot) {
       const around = rotation + 360 * i / length;
-      transforms.axes(0, 0, around, way);
+      spaces.axes(0, 0, around, way);
       spot.x = way[0] * radius, spot.y = way[1] * radius, spot.lean = around + outward;
     } };
   },
   Grid({ length, count, spacing, rotation }) {
     const columns = max(1, whole(count)), lines = Math.ceil(length / columns), [across, down] = [gap(spacing, 0), gap(spacing, 1)];
-    const [a, b, , c, d] = transforms.axes(0, 0, rotation, way);
+    const [a, b, , c, d] = spaces.axes(0, 0, rotation, way);
     return { length, id: i => i % columns + "," + floor(i / columns), stand(i, spot) {
       const column = i % columns, u = (column - middle(columns)) * across, v = (middle(lines) - (i - column) / columns) * down;
       spot.x = a * u + c * v, spot.y = b * u + d * v, spot.lean = rotation;
@@ -100,7 +100,7 @@ function numbered(length: number, id: (i: number) => string) {
   if (id === String && last?.length === length) return last.columns;
   const order = new Float64Array(length), index = new Float64Array(length);
   for (let i = 0; i < length; i++) order[i] = i, index[i] = i / max(1, length - 1);
-  const { columns } = createPoints({ id: string(), order: number(), index: number() }, { id: Array.from({ length }, (_, i) => id(i)), order, index });
+  const { columns } = about(fromRecord(points({ id: string(), order: number(), index: number() }), { length, id: Array.from({ length }, (_, i) => id(i)), order, index }));
   if (id === String) last = { length, columns };
   return columns;
 }
@@ -114,7 +114,7 @@ export function arrange({ layout, plane, turn, guide = null, items, count = 0, r
   atMost(wanted, limit, "places");
   if (layout === "Scatter") {
     const { length, ...columns } = scatter(guide as Guide, { count: wanted, seed: settings.seed, laid, follow: turn !== "Upright" });
-    return createPoints(fields, { ...numbered(length, String), ...columns });
+    return fromRecord(points(fields), { length, ...numbered(length, String), ...columns });
   }
   const [ox, oy, oz] = layout === "Path" ? [0, 0, 0] : originOf(settings.position, plane);
   const { length, id, stand } = stands[layout]({ ...settings, guide, length: wanted });
@@ -127,5 +127,5 @@ export function arrange({ layout, plane, turn, guide = null, items, count = 0, r
     if (turn !== "Upright") rotation[k + (laid ? 1 : 2)] = spot.lean;
   }
   if (!(max(abs(ox), abs(oy), abs(oz)) < 1e30)) throw faraway;
-  return createPoints(fields, columns);
+  return fromRecord(points(fields), { length, ...columns });
 }

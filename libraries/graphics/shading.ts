@@ -1,13 +1,13 @@
-import type { Numbers, Picture, Table, Vector2 } from "@gemma/core";
 import { foresee } from "./foresee.ts";
-import { passes, shaderOf, whole, type Passes, type PixelShader } from "./pass.ts";
-import { feed, framed, isPicture, language, packed, structOf, type Fed, type Program } from "./program.ts";
+import { texture, type Numbers, type Picture, type PictureSource, type Table, type Vector2 } from "@gemma/core";
+import { isPicture, passes, shaderOf, take, whole, type Passes, type PixelShader } from "./pass.ts";
+import { feed, framed, language, packed, structOf, type Fed, type Program } from "./program.ts";
 import { pixels } from "./size.ts";
 
-type Given = Fed | null | undefined;
+type Given = Fed | PictureSource | null | undefined;
 export type Inputs = Table<Given>;
-type Sized<T> = T extends { readonly size: Numbers } ? "size" : { [K in keyof T]-?: T[K] extends Picture ? K : never }[keyof T];
-type Open<T> = { [K in keyof T]-?: null extends T[K] ? Extract<T[K], Picture> extends never ? K : never : never }[keyof T];
+type Sized<T> = T extends { readonly size: Numbers } ? "size" : { [K in keyof T]-?: T[K] extends PictureSource ? K : never }[keyof T];
+type Open<T> = { [K in keyof T]-?: null extends T[K] ? Extract<T[K], PictureSource> extends never ? K : never : never }[keyof T];
 export interface Answer { readonly image: Picture; readonly [output: string]: Picture }
 type Answered<T> = [Extract<T[keyof T], null | undefined>] extends [never] ? Answer : [Sized<T>] extends [never] ? Answer | null : [Open<T>] extends [never] ? Answer : Answer | null;
 type Shape = Pick<Passes, "corners"> & Pick<PixelShader, "net" | "format">;
@@ -31,10 +31,12 @@ export const codeOf = ({ code, fields, also }: Program, shape: Shape = {}) => sh
 
 export const foreseePass = (codes: () => readonly string[], shape?: Shape) => foresee(() => codes().map(code => codeOf(program(code), shape)));
 
+const isRecord = (value: unknown) => typeof value === "object" && value !== null && !isPicture(value);
 export function shaded<const T extends Inputs>(code: string, inputs: T, shape?: Shape): Answered<T>;
-export function shaded(code: string, inputs: Inputs, shape: Shape = {}) {
-  const made = program(code), { fault, textures } = made, { size } = inputs;
+export function shaded(code: string, handed: Inputs, shape: Shape = {}) {
+  const made = program(code), { fault, textures } = made, inputs: Record<string, Given> = { ...handed }, { size } = inputs;
   if (fault !== null) throw fault;
+  for (const { name } of textures) if (isRecord(inputs[name])) inputs[name] = take(texture(), inputs[name], name);
   const given = size === null ? null : feed(made, inputs);
   if (!given) return null;
   if (size === undefined && !textures.length) throw TypeError("A shader without a texture needs a size: [width, height]");

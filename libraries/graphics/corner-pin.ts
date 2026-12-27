@@ -47,7 +47,7 @@ function through([a, b, c, d]: Points): readonly Vector3[] {
 }
 
 function pinned(image: Picture, points: Points) {
-  const { width, height } = image.texture, way = sideOf(points);
+  const { width, height } = image, way = sideOf(points);
   if (!way) return pass(nothing, { size: [width, height] }).image;
   const corners = points.map(([x, y]): Vector2 => [x, -y]), [across, down, depth] = through(corners);
   const edges = corners.map((p, i) => {
@@ -62,7 +62,7 @@ function pinned(image: Picture, points: Points) {
   return pass(code(images.length), { ...layered(images), across, down, depth, edges }).image;
 }
 
-const face = { width: 266, height: 182 }, near = 26, frameOf = ({ texture }: Picture) => gp.fit(texture, face, 26);
+const face = { width: 266, height: 182 }, near = 26, frameOf = (image: Picture) => gp.fit(image, face, 26);
 
 export default node({
   name: "Corner Pin",
@@ -84,23 +84,23 @@ export default node({
     foreseePass(() => [nothing]);
     foreseeCopies(code);
     if (!image || !corners) return null;
-    const points = cornersOf(corners, image.texture);
-    return { image: `${points}` === `${own(image.texture)}` ? image : pinned(image, points) };
+    const points = cornersOf(corners, image);
+    return { image: `${points}` === `${own(image)}` ? image : pinned(image, points) };
   },
   actions: {
     pull({ start: { image, corners }, data: { i }, dx, dy, moved }) {
       if (!image || !corners || !dx && !dy) return { selected: i };
-      const points = cornersOf(corners, image.texture), home = own(image.texture)[i], unit = 1 / frameOf(image).scale;
+      const points = cornersOf(corners, image), home = own(image)[i], unit = 1 / frameOf(image).scale;
       const pulled = (way: number, k: 0 | 1) => moved(points[i][k], way, unit, { stops: [home[k]] });
       return { selected: i, corners: points.with(i, [pulled(dx, 0), pulled(-dy, 1)]) };
     },
     move({ start: { image, corners }, dx, dy, moved }) {
       if (!image || !corners || !dx && !dy) return {};
       const unit = 1 / frameOf(image).scale, by = [moved(0, dx, unit), moved(0, -dy, unit)];
-      return { corners: cornersOf(corners, image.texture).map(point => plus(point, by)) };
+      return { corners: cornersOf(corners, image).map(point => plus(point, by)) };
     },
     place({ config, inputs: { image }, path, value }) {
-      const [i, axis] = path.map(Number), points = image ? cornersOf(config.corners, image.texture) : config.corners;
+      const [i, axis] = path.map(Number), points = image ? cornersOf(config.corners, image) : config.corners;
       if (!points[i]) return {};
       const [x, y] = points[i];
       return { corners: points.with(i, axis ? [x, value] : [value, y]) };
@@ -108,7 +108,7 @@ export default node({
   },
   display(context) {
     const { ports, outputs, config } = context, selected = Math.floor(config.selected), image = ports.image.value, result = outputs.image, locked = ports.corners.connected;
-    const given = instruments.sample(context, "corners"), points = image && given && (!given.length || given.length > 3) ? cornersOf(given, image.texture) : null;
+    const given = instruments.sample(context, "corners"), points = image && given && (!given.length || given.length > 3) ? cornersOf(given, image) : null;
     const frame = image && points && frameOf(image), spots = frame && points ? points.map(frame.at) : [], fault = frame && !result && context.error;
     const middle = spots.reduce<Vector2>((sum, at) => plus(sum, at, 1 / 4), [0, 0]), pins = spots.map(spot => {
       const away = minus(spot, middle), length = hypot(...away);

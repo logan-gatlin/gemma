@@ -35,10 +35,10 @@ function pictures() {
     return !!words;
   }
 
-  function extent(picture: Picture, gray?: boolean): string;
-  function extent(picture: Picture | null, gray?: boolean): string | null;
-  function extent(picture: Picture | null, gray = false) {
-    return picture && (gray && picture.texture.format.startsWith("rgba") ? "Brightness of " : "") + picture.texture.width + " × " + picture.texture.height;
+  function extent(picture: PictureSource, gray?: boolean): string;
+  function extent(picture: PictureSource | null, gray?: boolean): string | null;
+  function extent(picture: PictureSource | null, gray = false) {
+    return picture && (gray && (media().about(media().forDisplay(picture)).texture.format ?? "rgba8").startsWith("rgba") ? "Brightness of " : "") + picture.width + " × " + picture.height;
   }
 
   const faultOf: Instruments["faultOf"] = picture => picture ? media().mediaError(picture) : media().nodeError();

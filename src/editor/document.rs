@@ -1181,7 +1181,7 @@ mod tests {
                   samples: vector(2),
                 }),
                 outputs: () => ({out:vector(2)}),
-                execute: ({ image }) => ({out:image ? Array(image.texture.width).fill(1) : null})
+                execute: ({ image }) => ({out:image ? Array(image.width).fill(1) : null})
             }
         "#,
             )

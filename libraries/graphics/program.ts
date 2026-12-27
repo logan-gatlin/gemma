@@ -1,8 +1,9 @@
-import { array, boolean, color, createTexture, gp, input, instruments, number, string, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
+import { array, boolean, color, gp, input, instruments, number, string, texture, ui, vector, type Color, type Face, type Input, type Kind, type Limits, type Numbers, type Picture, type Port, type Table, type Vector2, optional } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
+import { rgba } from "./stops.ts";
 import { field } from "@gemma/ui";
 import type { Stored } from "./pass-worker.ts";
-import { check, levelsOf, paintedOf } from "./pass.ts";
+import { check, fromRecord, isPicture, kindOf, levelsOf, paintedOf } from "./pass.ts";
 
 type Worth = number | boolean | Numbers | Color;
 export type Fed = Worth | readonly Worth[] | Float32Array | Picture;
@@ -27,8 +28,7 @@ fn toLight(color: vec4f) -> vec4f { return vec4f(linearRGB(color.rgb) * color.a,
 export const framed = `var<private> size: vec2f;
 fn toPixel(position: vec2f) -> vec2f { return 0.5 * size + vec2f(position.x, -position.y); }
 fn fromMiddle(at: vec2f) -> vec2f { return vec2f(at.x - 0.5 * size.x, 0.5 * size.y - at.y); }`;
-const levels = new Map([["gray", levelsOf], ["map", (picture: Picture | null) => picture?.texture.format === "rg32f" ? picture : paintedOf(picture)]]);
-export const isPicture = (value: unknown): value is Picture => typeof value === "object" && !!value && "texture" in value;
+const levels = new Map([["gray", levelsOf], ["map", (picture: Picture | null) => picture && kindOf(picture) === "rg32f" ? picture : paintedOf(picture)]]);
 const first = (one: string) => new RegExp(`^=${gap}(${one})`);
 const range = (one: string) => new RegExp(`^(?:${gap},${gap}(?<least>${one})[ \\t]+to[ \\t]+(?<highest>${one}))?(?:${gap}(?<unit>%|°|[A-Za-z]{1,4}))?$`);
 const inks = (hex: string) => (hex.match(/[0-9A-Fa-f]{2}/g) ?? []).map(pair => parseInt(pair, 16) / 255);
@@ -38,8 +38,10 @@ const rowOf = (...counts: readonly number[]) => (value: unknown) => {
 };
 const one = (value: unknown) => rowOf(1)([value]), inkOf = rowOf(3, 4);
 function lit(value: unknown) {
-  const ink = inkOf(value), alpha = ink?.[3] ?? 1;
-  return ink && [...ink.slice(0, 3).map(n => light.linear(n) * alpha), alpha];
+  const ink = inkOf(value);
+  if (!ink) return null;
+  const [r, g, b, alpha] = rgba(ink as Color);
+  return [light.linear(r) * alpha, light.linear(g) * alpha, light.linear(b) * alpha, alpha];
 }
 
 const vec = (count: number): Sort => ({
@@ -258,7 +260,7 @@ function evenly(value: number) {
   let made = flat.get(value);
   if (!made) {
     if (flat.size === 64) flat.clear();
-    flat.set(value, made = createTexture({ width: 1, height: 1, format: "r32f" }, [value]));
+    flat.set(value, made = fromRecord(texture(), { width: 1, height: 1, data: Float32Array.of(value) }));
   }
   return made;
 }

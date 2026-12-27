@@ -1,5 +1,5 @@
 use crate::common::{close, graph, library_node, wire, wired};
-use crate::hand::Hand;
+use crate::hand::{Hand, controls};
 use gemma::{Engine, Graph, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::{f64::consts::PI, fs, time::Duration};
@@ -875,7 +875,7 @@ async fn a_cel_stacks_its_drawings_on_a_sheet_of_whole_pixels() {
     live.refresh(&ids).unwrap();
     assert_eq!(
         live.results()["cel"]["image"]["texture"],
-        json!({"format":"rgba8","width":100,"height":1})
+        json!({"width":100,"height":1})
     );
 }
 
@@ -886,15 +886,14 @@ async fn what_a_layer_leaves_out_has_its_usual_value() {
         const size = { width: 40, height: 40 }, turn = { x: [0, 2], y: [-2, 0], origin: [3, 4] };
         const line = d.polyline([[-10, -10], [10, 10], [10, 0]]), spot = d.ellipse({ width: 9, height: 9 });
         const fade = { gradient: "Linear", from: [-10, 0], to: [10, 0], stops: [[0, 1, 0, 0], [1, 0, 0, 1]] };
-        const short = { layers: [{ path: line, stroke: { paint: [1, 0, 0], width: 4 } }, { path: spot, fill: fade }] };
+        const short = d.drawings.from([{ path: line, stroke: { paint: [1, 0, 0], width: 4 } }, { path: spot, fill: fade }]);
         const long = { layers: [{ path: line, stroke: { ...plain, paint: [1, 0, 0, 1], width: 4 } },
             { path: spot, fill: { ...fade, stops: fade.stops.map(stop => [...stop, 1]) } }] };
-        const [one, two] = [short, long].map(drawing =>
-            JSON.stringify([d.markup(drawing, size), Array.from(d.pixels([drawing], size)), d.bounds(drawing), d.layersOf(d.transformed(drawing, turn))]));
-        return one === two;"#,
+        return [short, long].map(drawing =>
+            [d.markup(drawing, size), Array.from(d.pixels([drawing], size)), d.bounds(drawing), d.layersOf(d.transformed(drawing, turn))]);"#,
     )
     .await;
-    assert_eq!(result, true);
+    assert_eq!(result[0], result[1]);
 }
 
 const OUTLINE: &str = "import { path, polyline } from 'ROOT/libraries/graphics/index.ts';
@@ -934,19 +933,33 @@ impl Board {
             };
             engine.register(kind, source).await.unwrap();
         }
-        let mut hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
-        hand.data = json!({"square":100});
+        let hand = Hand::new(engine, serde_json::from_value(graph).unwrap());
         Self { hand, middle }
     }
 
-    fn pull(&mut self, action: &str, from: [f64; 2], by: [f64; 2]) -> Value {
+    fn press(&mut self, row: usize, key: usize) -> Option<Value> {
+        let face = self.face();
+        let keys = controls(&face["widgets"][0]["face"]["children"][row], "press");
+        let (name, _) = *keys.get(key)?;
+        Some(self.act(name, json!({"gesture":"press","begin":true})))
+    }
+
+    fn pin(&mut self, i: usize, by: [f64; 2]) -> Value {
+        let mut pins = self.grips("drag");
+        pins.dedup_by_key(|(_, spot)| *spot);
+        let (name, at) = &pins[i];
+        self.pull(name, *at, by)
+    }
+
+    fn draw(&mut self, [x, y]: [f64; 2], by: [f64; 2]) -> Value {
+        let [left, top] = self.middle;
+        let name = &self.grips("drag")[0].0;
+        self.pull(name, [left + x * 0.22, top - y * 0.22], by)
+    }
+
+    fn pull(&mut self, name: &str, from: [f64; 2], by: [f64; 2]) -> Value {
         let pixels = |[x, y]: [f64; 2], part: f64| [0.22 * part * x, -0.22 * part * y];
-        let ([x, y], [left, top]) = (pixels(from, 1.), self.middle);
-        self.drag(
-            action,
-            [left + x, top + y],
-            &[pixels(by, 0.5), pixels(by, 1.)],
-        )
+        self.drag(name, from, &[pixels(by, 0.5), pixels(by, 1.)])
     }
 }
 
@@ -977,17 +990,18 @@ async fn quick_presses_on_the_scale_of_a_board_all_count() {
 async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     let graph = json!({"nodes":{"n":{"kind":"shape"}}});
     let mut hand = Board::new(&["shape"], graph, STILL).await;
-    assert_eq!(hand.pull("move", STILL, STILL), json!({}));
-    let moved = hand.pull("move", STILL, [102., 48.]);
+    assert_eq!(hand.pin(1, STILL), json!({}));
+    let moved = hand.pin(1, [102., 48.]);
     assert_eq!(moved, json!({"position":[100, 50]}));
-    let far = hand.pull("move", STILL, [9e3, 0.]);
+    let far = hand.pin(1, [9e3, 0.]);
     assert_eq!(far, json!({"position":[400, 50]}));
     assert!(!hand.face().to_string().contains(r#""1k""#));
     hand.set(json!({"position":[1500, 0]}));
     assert!(hand.face().to_string().contains(r#""1k""#));
-    let sized = hand.pull("resize", STILL, [50., -25.]);
+    hand.set(json!({"position":[0, 0], "square":100}));
+    let sized = hand.pin(0, [50., -25.]);
     assert_eq!(sized, json!({"width":500, "height":350}));
-    let shut = hand.pull("resize", STILL, [-900., 0.]);
+    let shut = hand.pin(0, [-900., 0.]);
     assert_eq!(shut, json!({"width":0}));
 
     let line = json!({"shape":"Line","position":[0,0],"width":400,"height":300});
@@ -996,12 +1010,12 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
         json!([0, 1].map(|i| [knots[i][0].clone(), knots[i][1].clone()]))
     };
     hand.set(line.clone());
-    hand.pull("first", STILL, [-52., -23.]);
+    hand.pin(0, [-52., -23.]);
     assert_eq!(ends(&hand), json!([[-250, -175], [200, 150]]));
-    hand.pull("first", STILL, [503., 0.]);
+    hand.pin(0, [503., 0.]);
     assert_eq!(ends(&hand), json!([[255, -175], [200, 150]]));
     hand.set(line.clone());
-    hand.pull("last", STILL, [0., 7.7]);
+    hand.pin(1, [0., 7.7]);
     assert_eq!(ends(&hand), json!([[-200, -150], [200, 160]]));
 
     let graph = json!({"nodes":{
@@ -1009,7 +1023,7 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
         "k":{"kind":"fixed","settings":{"value":600}}
     }});
     let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
-    hand.pull("last", STILL, [80., 40.]);
+    hand.pin(1, [80., 40.]);
     assert_eq!(ends(&hand), json!([[-300, -150], [300, 190]]));
 
     let graph = json!({"nodes":{
@@ -1018,7 +1032,7 @@ async fn a_shape_follows_its_pins_and_the_other_end_of_a_line_stays() {
     }});
     let mut hand = Board::new(&["shape", "fixed"], graph, STILL).await;
     assert_eq!(ends(&hand), json!([[-190, -140], [210, 160]]));
-    hand.pull("last", STILL, [40., 0.]);
+    hand.pin(1, [40., 0.]);
     assert_eq!(ends(&hand), json!([[-230, -140], [250, 160]]));
 }
 
@@ -1031,14 +1045,14 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         serde_json::from_value(hand.output("path")["contours"][0]["knots"][i].clone()).unwrap()
     };
 
-    let press = hand.pull("draw", [-295., -110.], STILL);
+    let press = hand.draw([-295., -110.], STILL);
     assert_eq!(press, json!({"selected":0}));
-    let drag = hand.pull("draw", [-295., -110.], [52., 23.]);
+    let drag = hand.draw([-295., -110.], [52., 23.]);
     assert_eq!(
         drag,
         json!({"points":[[-250,-75],[-100,100],[100,-100],[300,100]]})
     );
-    let grown = hand.pull("draw", [-600., 300.], [20., -40.]);
+    let grown = hand.draw([-600., 300.], [20., -40.]);
     assert_eq!(*hand.setting("selected"), 0);
     assert_eq!(
         grown["points"],
@@ -1051,29 +1065,29 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
         ])
     );
     hand.set(json!({"points":start,"bends":[],"selected":3}));
-    let grown = hand.pull("draw", [600., 0.], STILL);
+    let grown = hand.draw([600., 0.], STILL);
     assert_eq!(grown["selected"], 4);
     assert_eq!(grown["points"][4], json!([600, 0]));
     assert_eq!(grown["bends"], json!([null, null, null, null, null]));
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":3}));
-    let added = hand.pull("draw", STILL, STILL);
+    let added = hand.draw(STILL, STILL);
     assert_eq!(added["selected"], 2);
     close(&added["points"][2], &json!([0, 0]), 0.1);
     assert_eq!(added["points"].as_array().unwrap().len(), 5);
     let corners = json!(["Sharp", "Sharp", "Sharp", "Sharp"]);
     hand.set(json!({"points":start,"bends":corners,"handles":[],"selected":3}));
-    let added = hand.pull("draw", [-200., 6.], STILL);
+    let added = hand.draw([-200., 6.], STILL);
     close(&added["points"][1], &json!([-197, 3]), 0.1);
     assert_eq!(added["bends"][1], "Sharp");
-    let grown = hand.pull("draw", [0., 300.], STILL);
+    let grown = hand.draw([0., 300.], STILL);
     assert_eq!(grown["bends"].as_array().unwrap().len(), 6);
     assert_eq!(grown["bends"][2], "Sharp");
     let arch = json!({"points":[[-300,0],[300,0]],"bends":["Free","Smooth"],
         "handles":[[0,0,100,300],[-200,150,0,0]],"selected":0});
     hand.set(arch.clone());
     let before = hand.output("path").clone();
-    let added = hand.pull("draw", [-60., 168.], STILL);
+    let added = hand.draw([-60., 168.], STILL);
     assert_eq!(added["bends"], json!(["Free", "Smooth", "Smooth"]));
     let after = hand.output("path");
     let drift = library(&format!(
@@ -1088,7 +1102,7 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
 
     hand.set(json!({"points":start,"bends":[],"handles":[],"selected":1}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
-    let bent = hand.pull("draw", [x + ox, y + oy], [30., 60.]);
+    let bent = hand.draw([x + ox, y + oy], [30., 60.]);
     assert_eq!(bent["bends"], json!([null, "Smooth"]));
     assert_eq!(bent["handles"][0], Value::Null);
     let [nx, ny, nix, niy, nox, noy] = knot(&hand, 1);
@@ -1098,39 +1112,37 @@ async fn a_curve_is_drawn_bent_and_taken_apart_on_its_paper() {
     assert!((nix.hypot(niy) - ix.hypot(iy)).abs() < 1e-6);
     hand.set(json!({"bends":["Auto", "Free"]}));
     let [x, y, ix, iy, ox, oy] = knot(&hand, 1);
-    hand.pull("draw", [x + ix, y + iy], [-50., 50.]);
+    hand.draw([x + ix, y + iy], [-50., 50.]);
     let [.., nix, niy, nox, noy] = knot(&hand, 1);
     assert!((nix - ix + 50.).abs() <= 2.5 && (niy - iy - 50.).abs() <= 2.5);
     assert_eq!([nox, noy], [ox, oy]);
 
     let square = json!([[-200, -200], [200, -200], [200, 200], [-200, 200]]);
     hand.set(json!({"points":square,"bends":corners,"handles":[],"selected":1,"ends":"Closed"}));
-    let added = hand.pull("draw", [-400., 0.], STILL);
+    let added = hand.draw([-400., 0.], STILL);
     assert_eq!(added["selected"], 4);
     assert_eq!(added["points"][4], json!([-400, 0]));
     hand.set(json!({"bends":["Sharp","Auto","Free","Sharp","Auto"],"handles":[null,null,[1,2,3,4]],"selected":1}));
-    let press = json!({"gesture":"press","x":0.5,"y":0.5});
-    let removed = hand.act("remove", press.clone());
+    let removed = hand.press(2, 1).unwrap();
     assert_eq!(removed["selected"], 0);
     assert_eq!(removed["bends"], json!(["Sharp", "Free", "Sharp", "Auto"]));
     assert_eq!(removed["handles"], json!([null, [1, 2, 3, 4], null, null]));
     for left in (0..4).rev() {
-        let removed = hand.act("remove", press.clone());
+        let removed = hand.press(2, 1).unwrap();
         assert_eq!(removed["points"].as_array().unwrap().len(), left);
     }
-    assert_eq!(hand.act("remove", press.clone()), json!({}));
+    assert!(hand.press(2, 1).is_none());
     assert_eq!(*hand.output("path"), json!({"contours":[]}));
-    let first = hand.pull("draw", [100., 50.], STILL);
+    let first = hand.draw([100., 50.], STILL);
     assert_eq!(first["points"], json!([[100, 50]]));
 
-    let sharp = json!({"gesture":"press","data":"Sharp","x":0.5,"y":0.5});
     hand.set(json!({"points":start,"bends":["Free"],"selected":2}));
-    let one = hand.act("bend", sharp.clone());
+    let one = hand.press(1, 0).unwrap();
     assert_eq!(one, json!({"bends":["Free", null, "Sharp"]}));
-    assert_eq!(hand.act("all", press.clone()), json!({"selected":null}));
-    let all = hand.act("bend", sharp);
+    assert_eq!(hand.press(2, 0).unwrap(), json!({"selected":null}));
+    let all = hand.press(1, 0).unwrap();
     assert_eq!(all, json!({"bend":"Sharp","bends":[],"handles":[]}));
-    assert_eq!(hand.act("remove", press)["points"], json!([]));
+    assert_eq!(hand.press(2, 1).unwrap()["points"], json!([]));
 }
 
 #[tokio::test]
@@ -1149,12 +1161,11 @@ async fn a_cable_moves_the_points_of_a_curve_and_leaves_its_bends() {
     assert_eq!(knots.as_array().unwrap().len(), 3);
     assert_eq!(knots[1], json!([0, 200, -80, 0, 0, 120]));
 
-    let chosen = hand.pull("draw", [5., 195.], [60., 60.]);
+    let chosen = hand.draw([5., 195.], [60., 60.]);
     assert_eq!(chosen, json!({"selected":1}));
-    assert_eq!(hand.pull("draw", [0., -300.], STILL), json!({}));
-    let press = json!({"gesture":"press","x":0.5,"y":0.5});
-    assert_eq!(hand.act("remove", press), json!({}));
-    let bent = hand.pull("draw", [0., 320.], [50., 0.]);
+    assert_eq!(hand.draw([0., -300.], STILL), json!({}));
+    assert!(hand.press(2, 1).is_none());
+    let bent = hand.draw([0., 320.], [50., 0.]);
     assert_eq!(bent["handles"][1], json!([-80, 0, 50, 120]));
 
     assert!(hand.face().to_string().contains(r#""text":"200""#));

@@ -525,7 +525,7 @@ async function upload(batch: Batch, { spills, pictures }: Client, { id, width, h
     pictures.set(id, await filled(data, columnUse()));
     return;
   }
-  const direct = load.slot || !format.startsWith("rgba"), item = await surface(width, height, storage[format], { mips: mipsFor(batch, id, { width, height }) });
+  const direct = load.slot || format !== "rgba8", item = await surface(width, height, storage[format], { mips: mipsFor(batch, id, { width, height }) });
   const raw = direct ? item : await surface(width, height, storage[format]);
   const line = data.byteLength / height, rows = portioned(line, height);
   for (let top = 0; top < height; top += rows) {
@@ -764,9 +764,9 @@ async function read(batch: Batch, { pictures }: Client, { id, slot, width, heigh
   if (picture.binding) return copyList(batch, picture.item.thing, slot);
   if (width === undefined) return () => settle(slot, -4);
   const { thing } = picture.item, whole = thing.width === width && thing.height === height;
-  const numeric = format.endsWith("32f");
-  if (whole && numeric) return copy(batch, thing, slot);
-  const film = format === "nv12", name = film ? "film" : numeric ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
+  const exact = format.endsWith("f");
+  if (whole && exact && thing.format === storage[format]) return copy(batch, thing, slot);
+  const film = format === "nv12", name = film ? "film" : exact ? "pick" : format === "rgbx8" ? "lay" : whole ? "part" : "shrink";
   const goal = { width, height: film ? 1.5 * height : height, format: storage[format] }, line = depths[goal.format] * width, rows = portioned(lined(line), goal.height);
   const small = await surface(width, rows, goal.format);
   batch.spent.push(small);

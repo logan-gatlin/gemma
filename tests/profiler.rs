@@ -18,9 +18,9 @@ async fn a_recording_tells_which_node_is_slow() {
     engine.register("slow", source(3)).await.unwrap();
     engine.register("quick", source(0)).await.unwrap();
     let picture = "export default { outputs:{image:texture()}, display: ({outputs}) => (glance(outputs.image), []),
-        execute: () => (performance.now(), ({ image: createTexture({width:1,height:1}, () => { Bun.sleepSync(3); return new Uint8Array(4); }) })) }";
+        execute: () => (performance.now(), ({ image: { width:1,height:1, data: () => { Bun.sleepSync(3); return new Uint8Array(4); } } })) }";
     let reader = "export default { inputs: { image:texture() }, outputs:{n:number()},
-        execute: ({ image }) => ({n:readBuffer(image)[0]}) }";
+        execute: ({ image }) => ({n:image.data[0]}) }";
     engine.register("picture", picture).await.unwrap();
     engine.register("reader", reader).await.unwrap();
     let graph: Graph = serde_json::from_str(

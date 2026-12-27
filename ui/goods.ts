@@ -1,10 +1,17 @@
+function screenOf(value: unknown) {
+  if (!value || typeof value !== "object") return;
+  const medium = media().mediaIn(value, false);
+  if (medium) return medium === "points" ? undefined : medium;
+  if ("width" in value && "height" in value && "data" in value) return "texture";
+  if ("layers" in value && Array.isArray(value.layers)) return "drawing";
+}
+
 function goods() {
   const card = "#fbfaf4", print = "#23211c", shade = "#0b1013";
   interface Manner { readonly digits?: number; readonly bare?: boolean; readonly letters?: number; readonly whole?: number; readonly shape?: Kind }
-  type Told = Partial<Picture & Sound & { readonly mesh: unknown }> | null | undefined;
   const colored = (shape?: Kind) => members(shape).some(({ name }) => name === "color");
   const isColor = (value: unknown, shape?: Kind): value is Color => Array.isArray(value) && colored(shape);
-  const drawn = (value: unknown): value is Picture => !!(value as Told)?.texture;
+  const drawn = (value: unknown): value is Picture => screenOf(value) === "texture";
   const broken = (value: unknown) => drawn(value) && media().mediaError(value) !== null;
   const pictured = (value: unknown): value is Picture => drawn(value) && !broken(value);
   const isVector = (value: unknown): value is Numbers => Array.isArray(value) && value.length > 1 && value.length < 5 && value.every(Number.isFinite);
@@ -28,8 +35,8 @@ function goods() {
   }
 
   function thing(value: object, shape?: Kind) {
-    const { texture, mesh, sound } = value as NonNullable<Told>, holds = ({ fields }: Kind) => fields && Object.keys(fields).every(key => fields[key].optional || Object.hasOwn(value, key));
-    const name = texture ? "image" : mesh ? "mesh" : sound ? "sound" : members(shape).find(holds)?.name ?? "value";
+    const medium = media().mediaIn(value, false), holds = ({ fields }: Kind) => fields && Object.keys(fields).every(key => fields[key].optional || Object.hasOwn(value, key));
+    const name = drawn(value) ? "image" : heard(value) ? "sound" : medium ?? members(shape).find(holds)?.name ?? "value";
     return name[0].toUpperCase() + name.slice(1);
   }
 
@@ -69,7 +76,7 @@ function goods() {
     return told ? value.map(part).join(", ") : media().plural(value.length, members(shape).find(({ items }) => items)?.items?.name ?? "item");
   }
 
-  const heard = (value: unknown): value is Sound => (value as Told)?.sound !== undefined;
+  const heard = (value: unknown): value is Sound => screenOf(value) === "sound";
   const ripple: Instruments["ripple"] = ({ voice }) => {
     const own = Array.from(voice).reduce((sum, letter) => (31 * sum + letter.charCodeAt(0)) % 9973, 0);
     const part = (k: number) => (own * k) % 1, [a, b, c] = [part(0.618034), part(0.754878), part(0.56984)];
@@ -97,8 +104,8 @@ function goods() {
   function on(p: Pick<Tools, "draw" | "text" | "path" | "number">): Pick<Tools, "picture" | "swatch" | "wave" | "value"> {
     const { draw } = p;
     const picture: Tools["picture"] = (image, x, y, width, height, { align = "middle", opacity = 1, backed } = {}) => {
-      const [, top, w, h] = gp.fit(image.texture, { x, y, width, height }).box, left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align];
-      if (backed && image.texture.format.startsWith("rgba") && media().view(image)) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
+      const [, top, w, h] = gp.fit(image, { x, y, width, height }).box, left = x + (width - w) * { start: 0, middle: 0.5, end: 1 }[align];
+      if (backed && media().view(image)?.format.endsWith("a8")) draw.checks(left + 1, top + 1, w - 2, h - 2, Math.max(3, Math.min(8, h / 4)), opacity);
       draw.image(image, left, top, w, h, { opacity });
     };
 

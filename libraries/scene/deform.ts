@@ -1,7 +1,8 @@
 import { input, node, output, ui, type Mesh, setting, string, typeOf } from "@gemma/core";
 import { light, memo, plural } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { columnOf, computeColumns } from "@gemma/graphics/pass.ts";
+import { about, computeColumns } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { arrived, feed, language, packed, row, structOf, type Program } from "@gemma/graphics/program.ts";
 import { grainOf, moved, originOf, outOf, sharings } from "./moved.ts";
 import { look, real, threeOf } from "./on-card.ts";
@@ -69,7 +70,7 @@ fn gemmaMove(@builtin(global_invocation_id) id: vec3u) {
 });
 
 function deform(mesh: Mesh, made: Program, { numbers, images, lists }: NonNullable<ReturnType<typeof feed>>) {
-  const count = mesh.vertices, { grain, out } = wants(made);
+  const count = about(mesh).vertices, { grain, out } = wants(made);
   return computeColumns({
     code: moving(made), entry: "gemmaMove", groups: Math.ceil(count / 256), numbers: packed(made, numbers, [count, 0, 0, 0]), images, smooth: true,
     tables: [...lists, columnOf(mesh, "position"), columnOf(mesh, "normal"), ...grain ? [grainOf(originOf(mesh))] : [], ...out ? [outOf(mesh)] : []],
@@ -97,12 +98,12 @@ export default node({
     foresee(() => [moving(made), ...wants(made).out ? sharings : []]);
     const fed = feed(made, arrived(made, given));
     if (!mesh || !fed) return null;
-    return { result: mesh.vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
+    return { result: about(mesh).vertices ? moved(mesh, () => deform(mesh, made, fed)) : mesh };
   },
   display(context) {
     const { value: mesh } = context.ports.mesh, { inputs } = program(context.config.source);
     return [
-      ui.ports(ui.readout(mesh && plural(mesh.vertices / 3, "triangle")), { input: "mesh", output: "result" }),
+      ui.ports(ui.readout(mesh && plural(about(mesh).vertices / 3, "triangle")), { input: "mesh", output: "result" }),
       page(),
       ...inputs.map(field => ui.ports(row(context, field), { input: field.name })),
     ];

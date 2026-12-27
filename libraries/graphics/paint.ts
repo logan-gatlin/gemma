@@ -1,7 +1,7 @@
 import { choice, color, gp, input, instruments, node, number, output, ui, vector, type Color, type Table, type Vector2, type Vector4, setting, optional, typeOf } from "@gemma/core";
 import { dense, plural } from "@gemma/core/internal.ts";
 import { board, clip, fitted, glass, picture, slats, squareRule, view } from "./board.ts";
-import { boxOf, caps, drawing, joins, recall, type Layer } from "./drawing.ts";
+import { boxOf, caps, drawing, drawings, joins, recall, type Sketch } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { ellipse } from "./outlines.ts";
 import { drop, grabbed, places, rgba, stopsSetting, tint } from "./stops.ts";
@@ -30,8 +30,8 @@ function rod(config: Pick<Brush, "gradient" | "linear" | "radial">, path: Path) 
 
 const usedOf = (names: readonly string[], fills: Inks["fill"]) => names.filter((_, i) => fills[i]);
 
-function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset = 0 }: Inks, names: readonly string[]) {
-  const layer: { -readonly [K in keyof Layer]: Layer[K] } = { path }, colors = fill.filter(color => color != null).map(rgba);
+function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, dashOffset: offset }: Inks, names: readonly string[]) {
+  const layer: { -readonly [K in keyof Sketch]: Sketch[K] } = { path }, colors = fill.filter(color => color != null).map(rgba);
   if (colors.length > 1 && closed(path)) {
     const { from, to } = rod(config, path), at = places(config.stops, usedOf(names, fill));
     layer.fill = { gradient: config.gradient, from, to, stops: colors.map((color, i) => [at[i], ...color]) };
@@ -39,7 +39,7 @@ function painted(path: Path, config: Brush, { fill, stroke, thickness, dash, das
   if (thickness !== null && thickness > 0 && stroke && dash && offset !== null) layer.stroke = {
     paint: rgba(stroke), width: thickness, offset, dash: dash[1] > 0 ? dash : [], cap: config.cap, join: config.join,
   };
-  return { layers: [layer] };
+  return drawings.from([layer]);
 }
 
 export default node({

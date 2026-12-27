@@ -689,13 +689,13 @@ fn a_node_with_memory_repeats_nothing_until_its_trigger_changes() {
 #[test]
 fn compiled_graphs_and_single_executions_wait_for_the_result() {
     let lab = Lab::within(LONG);
-    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: any(), n: number() },
+    let job = "export default { inputs: { n: input(number(), 1) }, outputs: { depth: texture(), n: number() },
         async execute({ n }) {
             log(exporting() && n);
             if (n < 0) throw Error('negative');
             if (n === 0) await new Promise(() => {});
             await Bun.sleep(5);
-            return { depth: createTexture({ format: 'r32f', width: 2, height: 1 }, [n, 2]), n: 2 * n };
+            return { depth: { width: 2, height: 1, data: new Float32Array([n, 2]) }, n: 2 * n };
         } }";
     let timed = "export default { inputs: { n: number() }, outputs: { ms: number() },
         async execute({ n }) { await 0; return { ms: n + performance.now() }; } }";
@@ -751,24 +751,25 @@ fn compiled_graphs_and_single_executions_wait_for_the_result() {
 fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
     let lab = Lab::new();
     let source =
-        "export default { outputs: { mesh: mesh({ position: vector(3) }), picture: texture() },
+        "export default { outputs: { mesh: mesh({ position: vector(3) }), picture: texture(), empty: points({ position: vector(3) }) },
         execute: () => ({
-            mesh: createMesh({ position: vector(3) }, { position: [1, 2, 3] }),
-            picture: createTexture({ width: 1, height: 1 }, () => new Uint8Array([9, 8, 7, 255])),
+            mesh: { position: [1, 2, 3, 4, 5, 6, 7, 8, 9], label: { kind: 'mesh' } },
+            empty: { length: 0, position: [], weight: [], label: 'empty' },
+            picture: { width: 1, height: 1, label: 'picture', data: () => new Uint8Array([9, 8, 7, 255]) },
         }) }";
     let job = "export default {
         settings: { scale: setting(number(), 2) },
-        inputs: { mesh: mesh({ position: vector(3) }), picture: texture() },
+        inputs: { mesh: mesh({ position: vector(3) }), picture: texture(), empty: points({ position: vector(3) }) },
         outputs: {
             mesh: mesh({ position: vector(3) }), same: mesh({ position: vector(3) }), red: number(),
             data: struct({ picture: texture(), text: string() }),
         },
-        async execute({ mesh, picture, scale }) {
-            const position = readBuffer(mesh, 'position').map(n => n * scale);
-            const [red] = readBuffer(picture);
+        async execute({ mesh, picture, empty, scale }) {
+            const position = mesh.position.map(n => n * scale);
+            const [red] = picture.data;
             return {
-                mesh: createMesh({ position: vector(3) }, { position }), same: mesh, red: red / 255,
-                data: { picture, text: '\\0 5' },
+                mesh: { position }, same: mesh, red: red / 255,
+                data: { picture, text: '\\0 5', labels: [mesh.label.kind, picture.label, empty.label, empty.position.length + empty.weight.length] },
             };
         } }";
     let watch = "export default { inputs: { same: any() }, execute({ same }) { log(same ? 'mesh' : 'none'); return {}; } }";
@@ -778,7 +779,7 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
             "watch":{"kind":"watch","inputs":{"same":"job.same"}},
             "job":{
                 "kind":"job",
-                "inputs":{"mesh":"source.mesh","picture":"source.picture"},
+                "inputs":{"mesh":"source.mesh","picture":"source.picture","empty":"source.empty"},
                 "settings":{"scale":scale}
             }
         }})
@@ -794,10 +795,14 @@ fn media_cross_to_the_thread_and_back_without_new_handles_for_old_data() {
         let position = live.graph.read_buffer("job", "mesh", Some("position"));
         assert_eq!(
             position.unwrap(),
-            MediaBuffer::F32([1., 2., 3.].map(|n| n * scale).into())
+            MediaBuffer::F32((1..=9).map(|n| n as f32 * scale).collect())
         );
         assert_eq!(outputs["red"], 9. / 255.);
         assert_eq!(outputs["data"]["text"], "\0 5");
+        assert_eq!(
+            outputs["data"]["labels"],
+            json!(["mesh", "picture", "empty", 0])
+        );
         let source = live.read("source");
         assert_eq!(outputs["same"], source["mesh"]);
         assert_eq!(outputs["data"]["picture"], source["picture"]);
@@ -815,14 +820,15 @@ fn media_on_demand_are_made_and_moved_once_for_all_runs() {
         }});
         export default {{ outputs: ports, execute: () => ({{
             mesh: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, () => {{ log('mesh'); return {{ x: [1, 2, 3] }}; }}, 1),
-            picture: createTexture({{ width: 2, height: 2 }}, () => {{ log('picture'); return new Uint8Array(16); }}),
+            picture: {{ width: 2, height: 2, data: () => {{ log('picture'); return new Uint8Array(16); }} }},
         }}) }}"
     );
     let job = format!(
         "{ports} export default {{ settings: {{ scale: setting(number(), 1) }}, inputs: ports, outputs: {{ ...ports, scaled: ports.mesh }},
             async execute(given) {{
                 if (!given.mesh) return null;
-                const columns = () => ({{ x: readBuffer(given.mesh, 'x').map(x => x * given.scale) }});
+                const {{ mesh, scale }} = given;
+                const columns = () => ({{ x: mesh.x.map(x => x * scale) }});
                 return {{ mesh: given.mesh, picture: given.picture, scaled: globalThis[Symbol.for('gemma.media')].lateMesh({{ x: vector(3) }}, columns, 1) }};
             }} }}"
     );
@@ -873,15 +879,18 @@ fn a_busy_card_gets_the_samples_of_its_ports() {
     for (reads, shown) in [
         ("x(ports.given.value)", ["true:5", "false:5"]),
         ("x(outputs.mesh)", ["true:none", "false:6"]),
-        ("outputs.mesh?.vertices", ["true:undefined", "false:1"]),
+        (
+            "outputs.mesh && Object.hasOwn(outputs.mesh, 'x') ? 1 : undefined",
+            ["true:undefined", "false:1"],
+        ),
     ] {
         let lab = Lab::new();
         let job = format!(
             "{port} export default {{ inputs: {{ given: port.mesh }}, outputs: port,
                 async execute() {{ await file('go'); return late(6); }},
                 display({{ ports, outputs, busy }}) {{
-                    const x = mesh => mesh ? readBuffer(mesh, 'x')[0] : 'none';
-                    return [ui.field(gp.text(busy + ':' + {reads}))];
+                    const x = mesh => mesh ? mesh.x[0] : 'none';
+                    return [ui.field(gp.text(busy + ':' + ({reads})))];
                 }} }}"
         );
         let graph = json!({"nodes":{
@@ -984,23 +993,22 @@ fn a_preview_is_made_for_who_looks_and_again_when_something_changed() {
 #[test]
 fn a_run_over_a_list_reports_too_and_names_the_item_that_failed() {
     let lab = Lab::new();
-    let list =
-        "export default { outputs: { all: array(number()) }, execute: () => ({ all: [4, 5] }) }";
-    let job = "export default { inputs: { x: number() }, outputs: { n: number() },
-        async execute({ x }) {
-            report({ seen: x });
+    let list = "export default { outputs: { all: array(number()), image: texture() }, execute: () => ({ all: [4, 5], image: { width: 1, height: 1, data: Uint8Array.of(4) } }) }";
+    let job = "export default { inputs: { x: number(), image: texture() }, outputs: { n: number() },
+        async execute({ x, image }) {
+            report({ seen: Float32Array.of(x), preview: image });
             await file('go');
             if (x === 5) throw RangeError('no luck');
             return { n: x };
         },
-        display: ({ error }, { seen }) => [ui.field(gp.text(seen + ':' + error))] }";
+        display: ({ error }, { seen, preview }) => [ui.field(gp.text(seen?.[0] + ':' + error + ':' + (preview && glance(preview)?.data[0])))] }";
     let graph = json!({"nodes":{
         "list":{"kind":"list"},
-        "job":{"kind":"job","inputs":{"x":"list.all"}}
+        "job":{"kind":"job","inputs":{"x":"list.all","image":"list.image"}}
     }});
     let mut live = lab.live(&[("list", list), ("job", job)], graph);
     live.step();
-    for text in ["4:null", "4:Item 1: no luck"] {
+    for text in ["4:null:4", "4:Item 1: no luck:4"] {
         until(|| {
             live.look();
             let frame = look(&mut live.graph, &["job".into()], None);
@@ -1047,11 +1055,10 @@ fn an_input_that_cannot_be_made_is_no_run_to_remember() {
 fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
     let lab = Lab::within(Duration::from_millis(200));
     let source = "export default { settings: { ends: setting(boolean(), false) }, outputs: { picture: texture() },
-        execute: ({ ends }) => ({ picture: createTexture({ width: 1, height: 1 },
-            () => { while (!ends) Bun.sleepSync(1); return new Uint8Array(4); }) }) }";
+        execute: ({ ends }) => ({ picture: { width: 1, height: 1, data: () => { while (!ends) Bun.sleepSync(1); return new Uint8Array(4); } } }) }";
     let job = "export default { inputs: { picture: texture() }, outputs: { size: number() },
         async execute({ picture }) {
-            return picture && { size: readBuffer(picture).length };
+            return picture && { size: picture.data.length };
         } }";
     let graph = |ends: bool| {
         json!({"nodes":{
@@ -1067,6 +1074,28 @@ fn a_picture_that_never_ends_costs_a_tick_but_no_run() {
     live.settle();
     let faults = json!(live.graph.errors());
     assert_eq!((live.read("job"), faults), (json!({"size":4}), json!({})));
+}
+
+#[test]
+fn a_spread_picture_crosses_a_worker_behind_a_record_port() {
+    let lab = Lab::new();
+    let source = "export default { outputs: { picture: texture() },
+        execute: () => ({ picture: { width: 1, height: 1, data: Uint8Array.of(7), desk: 'wood' } }) }";
+    let spread = "export default { inputs: { picture: texture() }, outputs: { copy: struct({ width: number() }) },
+        execute: ({ picture }) => ({ copy: { ...picture, tag: 6 } }) }";
+    let job = "export default { inputs: { copy: struct({ width: number() }) }, outputs: { picture: texture(), info: any() },
+        async execute({ copy }) { return { picture: copy, info: [copy.data[0], copy.tag, copy.desk] }; } }";
+    let kinds = [("source", source), ("spread", spread), ("job", job)];
+    let mut live = lab.live(
+        &kinds,
+        json!({"nodes":{
+            "a":{"kind":"source"}, "b":{"kind":"spread","inputs":{"picture":"a.picture"}},
+            "c":{"kind":"job","inputs":{"copy":"b.copy"}}
+        }}),
+    );
+    live.step();
+    live.settle();
+    assert_eq!(live.read("c")["info"], json!([7, 6, "wood"]));
 }
 
 #[test]
@@ -1349,11 +1378,11 @@ fn native_output_never_reaches_the_responses() {
             worker.onerror = reject;
         }});
         worker.terminate();
-        export default {{ outputs: {{ n: number(), calm: any(), big: any() }}, execute() {{
+        export default {{ outputs: {{ n: number(), calm: any(), big: texture() }}, execute() {{
             const calm = [answer, shout("line\n"), shout("m12\n"), shout("j part ")];
             const child = Bun.spawnSync(["sh", "-c", "printf 'e part of a child '"], {{ stdio: ["ignore", "inherit", "inherit"] }});
             console.log("console");
-            const big = createTexture({{ format: "r32f", width: 600, height: 500 }}, new Float32Array(300_000).fill(performance.now()));
+            const big = {{ width: 600, height: 500, data: new Float32Array(300_000).fill(performance.now()) }};
             return {{ n: performance.now(), calm: [...calm, child.success], big }};
         }} }}"#
     );

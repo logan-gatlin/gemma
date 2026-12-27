@@ -1,5 +1,6 @@
 import { gp, instruments, setting, transforms, vector, type Action, type Mesh, type Numbers, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { plural, vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 
 export type Eye = ReturnType<typeof orbit>;
 const { abs, hypot, max, min, round } = Math, { dot } = vectors;
@@ -34,6 +35,7 @@ export function scaleBar({ path, text, height }: Pick<Tools, "path" | "text" | "
   text(instruments.numberText(length, { digits: 6 }), 12, y - 5, color, 11, "start");
 }
 
-export function counts({ text, width, height }: Pick<Tools, "text" | "width" | "height">, { vertices, faces }: Mesh) {
+export function counts({ text, width, height }: Pick<Tools, "text" | "width" | "height">, mesh: Mesh) {
+  const { vertices, faces } = about(mesh);
   text(`${plural(vertices / 3, "triangle")}, ${plural(faces.length, "face")}`, width - 12, height - 11, instruments.low, 11, "end");
 }

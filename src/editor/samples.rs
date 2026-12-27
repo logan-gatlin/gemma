@@ -107,7 +107,7 @@ export default {
     async execute({ file }) {
         if (!file) return null;
         const bytes = await Bun.file(watchFile(file)).bytes();
-        return { image: createTexture({ width: 1, height: 1 }, bytes.slice(0, 4)) };
+        return { image: { width: 1, height: 1, data: bytes.slice(0, 4) } };
     },
     display: () => [ui.textLine("file", { press: ui.file("file", { filters: [["Pictures", ["png"]]] }) })],
 };"#,

@@ -63,7 +63,7 @@ export default (api: Surroundings) => {
       id, controller, signal, step, watches: [], busy: 0, complaint: null, serial: 0, reads: new Reading(Object.keys(step.values)), turn: {}, ready: Promise.resolve(undefined),
     };
     sessions.set(id, session);
-    const config = new Proxy(session, new Configured(name => session.reads.note(name))) as unknown as Config;
+    const config = new Configured(name => session.reads.note(name)).open(session) as Config;
     function emit(value: unknown) {
       if (signal.aborted) return false;
       try {

@@ -262,7 +262,8 @@ fn light_above_white_and_fine_steps_come_out_of_the_file_unharmed() {
     for (x, y) in [(0, 0), (3, 9), (12, 15)] {
         let pixel = pixels[(y + 2) * width as usize + x + 4];
         let alpha = if x < 8 { 0.5 } else { 1. };
-        assert_eq!(pixel, [y as f32 / 2., x as f32 / 4., 3., alpha]);
+        let wanted = [y as f32 / 2., x as f32 / 4., 3., 1.].map(|n| n * alpha);
+        assert_eq!(pixel, wanted);
     }
     let (_, pixels) = lab.light("deep.png");
     assert_eq!((pixels[0], pixels[1][0]), ([0., 0., 0., 1.], 1.));

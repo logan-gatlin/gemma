@@ -1,19 +1,18 @@
-import { array, input, instruments, node, number, output, texture, ui, type Vector3, optional } from "@gemma/core";
+import { array, input, instruments, node, number, output, texture, ui, optional } from "@gemma/core";
 import { plural } from "@gemma/core/internal.ts";
 import { resample, resampling } from "@gemma/graphics/resample.ts";
 import { foreseePass } from "@gemma/graphics/shading.ts";
 import { countsOf, thingRows } from "./panels.ts";
 import { foreseePaint, paint } from "./painting.ts";
 import { mostDetail } from "./shadows.ts";
-import { calledIn, isAmbient, lightFrom, lightShape, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
+import { calledIn, isAmbient, lightFrom, light, lights, sceneShape, shaderShape, standard, thingsOf, thingsShape, type Light } from "./shapes.ts";
 import { clearSky } from "./sky.ts";
-import { cameraShape, mapSize, plain } from "./view.ts";
+import { cameraShape, mapSize, stand, viewOf } from "./view.ts";
 
 const pane = 284, glass = 222;
-const white: Vector3 = [1, 1, 1];
-const sun: Light = { toward: lightFrom(-20, 50), color: white, intensity: 0.85, size: 3, shadows: true };
+const sun = lights.from({ toward: lightFrom(-20, 50), intensity: 0.85, size: 3, shadows: true });
 
-const sky = (intensity: number): Light => ({ color: white, intensity, image: clearSky() });
+const sky = (intensity: number) => lights.from({ intensity, image: clearSky() });
 const lit = (lights: readonly Light[]) => lights.some(isAmbient) ? lights : [...lights, sky(0.2)];
 
 export default node({
@@ -28,7 +27,7 @@ export default node({
   inputs: {
     camera: input(optional(cameraShape), null, "The camera to look through."),
     object: () => input(optional(thingsShape), null, "A mesh, dots, lines or a list of objects to draw."),
-    light: () => input(optional(array(lightShape)), null, "A light that shines on them."),
+    light: () => input(optional(array(light())), null, "A light that shines on them."),
     surfaceShader: input(optional(shaderShape), null, "Your own code for how every surface looks."),
     detail: input(number({ min: 0, max: 1, span: [0, 1], unit: "%" }), 1, "How finely the picture is drawn; less is softer and faster."),
   },
@@ -41,12 +40,12 @@ export default node({
   execute(given) {
     foreseePaint();
     foreseePass(() => [resampling("cubic")]);
-    const { camera = plain, detail, surfaceShader = standard } = given, object = Object.values(given.object), light = Object.values(given.light).filter(lamps => lamps !== undefined);
+    const { camera = stand, detail, surfaceShader = standard } = given, object = Object.values(given.object), light = Object.values(given.light).filter(lamps => lamps !== undefined);
     const shining = light.flat().filter(lamp => lamp !== null), told = { objects: countsOf(object), shadows: mostDetail(shining) };
     if (!camera || detail === null || !object.some(Boolean) || light.length && !light.some(Boolean) || !surfaceShader) return { image: null, depthMap: null, objectMap: null, scene: null, ...told };
-    const size = mapSize(camera), rough = mapSize(camera, detail);
+    const view = viewOf(camera), size = mapSize(view), rough = mapSize(view, detail);
     const lamps = light.length ? lit(shining) : [sun, sky(0.35)];
-    const objects = thingsOf(object), { image, maps } = paint(camera, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
+    const objects = thingsOf(object), { image, maps } = paint(view, rough, objects, lamps, surfaceShader, calledIn(object, 1)), made = maps(size);
     return { image: rough.height < size.height ? resample(image, [size.width, size.height]) : image, ...made, scene: { camera, objects, ...made }, ...told };
   },
   display(context, { objects, shadows = 1 }: { readonly objects?: readonly (string | null)[]; readonly shadows?: number }) {

@@ -266,12 +266,12 @@ fn other_packages_can_import_the_camera_and_surface_apis() {
     put(
         &root,
         "nodes/probe.js",
-        r#"import { cameraShape, project, unproject } from "@gemma/scene";
+        r#"import { camera, project, unproject } from "@gemma/scene";
            import { createSurface, gridColumns, Surface, surfacePoints } from "@gemma/scene/surface.ts";
            export default {
                outputs: { found: boolean() },
                execute: () => ({
-                   found: ![cameraShape, project, unproject, createSurface, gridColumns, Surface, surfacePoints].includes(undefined),
+                   found: ![camera, project, unproject, createSurface, gridColumns, Surface, surfacePoints].includes(undefined),
                }),
            };"#,
     );
@@ -291,7 +291,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
         &root,
         "nodes/names.js",
         r#"
-        import { array, number, readBuffer, string, struct } from "@gemma/core";
+        import { array, number, string, struct } from "@gemma/core";
         import { arrange, fields } from "@gemma/scene/layouts.ts";
         const ring = { layout: "Ring", count: 4, radius: 2, rotation: 90, position: [0, 0, 0], plane: "Wall", turn: "Follow" };
         export default {
@@ -299,7 +299,7 @@ fn a_node_of_a_project_uses_the_layouts_of_the_scene_library() {
             outputs: { names: array(string()), first: array(number()) },
             execute: ({ elements }) => ({
                 names: elements.map(({ id }) => id),
-                first: Array.from(readBuffer(arrange(ring), "position").slice(0, 3)),
+                first: Array.from(arrange(ring).position.slice(0, 3)),
             }),
         };"#,
     );

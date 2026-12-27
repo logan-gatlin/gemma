@@ -11,19 +11,19 @@ use std::{
 };
 
 const PAINT: &str =
-    "export default { outputs: { image: texture(18, 16) }, execute() {
+    "export default { outputs: { image: texture() }, execute() {
     const data = new Float16Array(18 * 16 * 4).fill(1);
     for (let i = 0; i < 288; i++) data[4 * i] = performance.now() % 256 / 255, data[4 * i + 1] = 4.5;
-    return { image: createTexture({ width: 18, height: 16, format: 'rgba16f' }, data) };
+    return { image: { width: 18, height: 16, data } };
 } }";
 const DRAWN: &str = "import { pass } from 'ROOT/libraries/graphics/index.ts';
-export default { outputs: { image: texture(16, 16) }, execute: () => pass(`fn draw(at: vec2f) -> vec4f {
+export default { outputs: { image: texture() }, execute: () => pass(`fn draw(at: vec2f) -> vec4f {
         return select(vec4f(0.5, 0, 0, 0.5), vec4f(0, 0.2159, 1, 1), at.x > 8.0);
     }`, { size: [16, 16] }) }";
-const LAID: &str = "export default { outputs: { image: texture(16, 16) }, execute() {
+const LAID: &str = "export default { outputs: { image: texture() }, execute() {
     const data = new Uint8Array(16 * 16 * 4);
     for (let i = 0; i < 256; i++) data.set(i % 16 < 8 ? [255, 0, 0, 128] : [0, 128, 255, 255], 4 * i);
-    return { image: createTexture({ width: 16, height: 16 }, data) };
+    return { image: { width: 16, height: 16, data } };
 } }";
 const HUM: &str = "export default { outputs: { sound: sound() }, execute: () => ({
     sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }";

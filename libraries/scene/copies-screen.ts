@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, ui, type Bounds, type Box, type Face, type Hand, type Off, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Bounds, type Box, type Face, type Hand, type Off, type Picture, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { picture } from "@gemma/graphics/board.ts";
 import { front, orbit, scaleBar, type Eye } from "./orbit.ts";
@@ -67,7 +67,7 @@ function solidIn(told: Told, floor: Floor | undefined, keep: Face["keep"] | unde
   return { told, eye, frame, at, near, corner: floor && near ? cornerOf(told, eye, at, floor.level) : null };
 }
 export function solidScreen(told: Told | null | undefined, { veiled, error, floor, keep }: { readonly veiled?: boolean; readonly error?: string | null; readonly floor?: Floor; readonly keep?: Face["keep"] } = {}) {
-  const fault = error ?? (told?.picture && mediaError(told.picture)), solid = told && solidIn(told, floor, keep), corner = fault ? null : solid?.corner;
+  const fault = error ?? (told?.picture && instruments.faultOf(told.picture)), solid = told && solidIn(told, floor, keep), corner = fault ? null : solid?.corner;
   const face = instruments.face(width, height, p => {
     p.well(0, 0, width, height);
     if (fault) return instruments.complain(p, fault);

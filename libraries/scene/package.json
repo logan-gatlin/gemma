@@ -4,7 +4,7 @@
   "type": "module",
   "description": "Transform geometry and project it through a camera",
   "exports": {
-    ".": "./view.ts",
+    ".": "./index.ts",
     "./surface.ts": "./surface.ts",
     "./layouts.ts": "./layouts.ts"
   },

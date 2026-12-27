@@ -1,8 +1,8 @@
 import { any, createSound, number, sound, union, typeOf, type Kind, type Sound } from "@gemma/core";
-import { kindsOf } from "@gemma/core/internal.ts";
+import { kindsOf, mediaIn } from "@gemma/core/internal.ts";
 
 export type Either = number | Sound;
-export const either = union(number(), sound()), isSound = (value: unknown): value is Sound => typeof value === "object" && value !== null && "sound" in value;
+export const either = union(number(), sound()), isSound = (value: unknown): value is Sound => mediaIn(value, false) === "sound";
 
 export function kindOf(names: readonly string[], others: readonly string[] = []) {
   if (![...names, ...others].some(name => typeOf(name))) return either;

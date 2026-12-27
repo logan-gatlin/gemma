@@ -1,10 +1,10 @@
-import { boolean, color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Picture, optional } from "@gemma/core";
+import { boolean, color, gp, input, instruments, node, number, output, texture, ui, type Picture, optional } from "@gemma/core";
 import { glass } from "./rows.ts";
-import { lightShape } from "./shapes.ts";
+import { light, lights } from "./shapes.ts";
 
 const wide = 212, high = 28, rim = 3;
 function surroundings(picture: Picture | null) {
-  if (picture && mediaError(picture)) return instruments.picturePanel(picture, { width: wide, height: high });
+  if (picture && instruments.faultOf(picture)) return instruments.picturePanel(picture, { width: wide, height: high });
   const w = wide - 2 * rim, h = high - 2 * rim, ink = { stroke: instruments.dim, strokeWidth: 1.4 };
   const view = gp.div().sizeFull().relative().child(glass(draw => {
     if (picture) return;
@@ -30,10 +30,10 @@ export default node({
     image: input(optional(texture()), null, "The surroundings that shine and are mirrored, as a picture all around."),
     corners: input(boolean({ names: ["Even", "Dark corners"] }), true, "Whether less of this light gets into corners and gaps."),
   },
-  outputs: { light: output(lightShape, "The light, for Render.") },
+  outputs: { light: output(light(), "The light, for Render.") },
   execute({ intensity, color, image, corners }) {
     return intensity === null || !color || corners === null || image === null ? null
-      : { light: { color: [color[0], color[1], color[2]], intensity, corners, ...(image && { image }) } };
+      : { light: lights.from({ color, intensity, corners, ...(image && { image }) }) };
   },
   display: context => [
     ui.ports(ui.number("intensity"), { input: "intensity", output: "light" }),

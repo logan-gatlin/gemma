@@ -15,19 +15,22 @@ type Written = Partial<Omit<Def, "name">> & {
 
 export default (api: Shared & Values) => {
   "use strict";
-  const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
+  const { core, lists, watch, record, exactKeys, mapRecord, snapshot, sameValue, sentenceOf, sentence, checkedValue, named, mediaIn, limited, memberOf, trace, troubleOf, sure = false } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
   const definitions = new Map<string, Def>();
   let lastDefinition: Written | null;
   const clearDefinition = () => { lastDefinition = null; };
 
   function suited(kind: Kind, value: unknown, key: string) {
+    let fits;
     try {
-      return freezeTree(limited(kind, checkedValue(kind, value, key)));
+      fits = freezeTree(limited(kind, checkedValue(kind, value, key)));
     } catch (error) {
       if (error instanceof TypeError) throw sentenceOf(sentence(key), kind, value);
       throw error;
     }
+    if (mediaIn(fits)) fail(key, "an image, a mesh, a sound or a long list only travels on cables");
+    return fits;
   }
 
   const isAsync = (made: unknown) => Object.prototype.toString.call(made) === "[object AsyncFunction]";
@@ -123,7 +126,10 @@ export default (api: Shared & Values) => {
   function typeOf(name: string): Kind | Table<Kind | undefined> | undefined {
     const { types, def: { names }, read }: Facts = asked ?? watch.node?.step ?? fail("typeOf", "only the functions of a node can ask for a type");
     read?.add(name);
-    if (Object.hasOwn(types, name)) return types[name].literal === null ? undefined : named(types[name]);
+    if (Object.hasOwn(types, name)) {
+      if (!asked && watch.node?.display && !watch.node.step.wired.has(name)) return;
+      return types[name].literal === null ? undefined : named(types[name]);
+    }
     if (Object.hasOwn(names, name)) return freezeTree(Object.fromEntries(names[name].map(key => [key, typeOf(key) as Kind | undefined])));
   }
 

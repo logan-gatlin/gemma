@@ -1,13 +1,14 @@
-import { gp, input, instruments, node, number, output, transform, ui, vector, type Part, type Tools, type Transform, type Vector2, type View, setting } from "@gemma/core";
+import { all, gp, input, node, number, output, transform, vector, type Transform, type Vector2, type View, setting, typeOf } from "@gemma/core";
+import { canvas, field, plate, type Pen } from "@gemma/ui";
 import { dense, vectors } from "@gemma/core/internal.ts";
-import { apart, arrow, board, fitted, outline, squareRule, view } from "./board.ts";
+import { apart, fitBoard, outline, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure } from "./measure.ts";
-import { carriage, inside, neat, practice, pull, stand, type Rail } from "./rail.ts";
+import { carriage, inside, neat, practice, rider, stand, type Rail } from "./rail.ts";
 
-const { abs, atan2, floor } = Math, { axisInk, axisGlow } = instruments, { plus } = vectors;
-const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = instruments.jack;
+const { abs, atan2, floor } = Math, { plus } = vectors;
+const sheet = { width: 264, height: 154 }, accent = "#b18cff", row = 47;
 
 function survey(path: Path, at: number | null) {
   const line = measure(path), { length } = line;
@@ -17,38 +18,49 @@ function survey(path: Path, at: number | null) {
 
 const frame = ({ position, tangent, normal }: NonNullable<ReturnType<ReturnType<typeof measure>["at"]>>) => tangent && normal && { x: tangent, y: normal, origin: position };
 
-function cross(p: Tools, at: Vector2, [x, y]: Vector2, length: number) {
-  arrow(p, at, plus(at, [y, -x], length), axisInk[1]);
-  arrow(p, at, plus(at, [x, y], length), axisInk[0]);
+function cross(p: Pen, at: Vector2, [x, y]: Vector2, length: number) {
+  const arrow = (way: Vector2, color: string) => {
+    const end = plus(at, way, length), base = plus(end, way, -7), normal = [-way[1], way[0]];
+    p.path([at, plus(end, way, -4)], { stroke: color, width: 2.2 });
+    p.path(gp.trail([end, plus(base, normal, 3.6), plus(base, normal, -3.6)], true), { fill: color });
+  };
+  arrow([y, -x], "y");
+  arrow([x, y], "x");
 }
 
-function crowd(p: Tools, transforms: readonly Transform<2>[], to: View) {
+function crowd(p: Pen, transforms: readonly Transform<2>[], to: View) {
   const spots = transforms.map(({ origin, x: [x, y] }) => ({ at: to.at(origin), way: [x, -y] as const })).filter(({ at }) => inside(at, sheet));
+  if (!spots.length) return;
   const few = apart(spots.map(({ at }) => at)) >= 20, r = few ? 3.6 : 2;
   if (few) for (const { at, way } of spots) cross(p, at, way, 17);
-  p.draw.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
+  p.path(spots.map(({ at }) => gp.oval(at, r)).join(""), { fill: "#0f1416" });
 }
 
 const lines = ["transform", "position", "tangent", "normal", "distance", "length"] as const;
 type Line = typeof lines[number];
-const inks: Partial<Record<Line, string>> = { tangent: axisGlow[0], normal: axisGlow[1] };
-function register(results: { readonly [K in Line]: number | Vector2 | Transform<2> | null }) {
-  const { dim } = instruments, width = sheet.width, names = lines, right = width - 12;
-  const panel = instruments.face(width, names.length * row, p => {
-    p.well(0, 0, width, p.height);
-    p.path(names.slice(1).map((_, i) => `M10 ${(i + 1) * row}H${width - 10}`).join(""), instruments.grid, 1);
-    names.forEach((name, i) => {
-      const y = (i + 0.5) * row, value = results[name], ink = inks[name];
-      if (ink) arrow(p, [12, y], [30, y], ink);
-      if (value === null) return p.text("—", right, y + 5, dim, 14, "end");
-      if (typeof value === "number") return p.number(value, { x: 12, y, width: right - 12, size: 15, digits: 9 });
-      if ("origin" in value) return [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI].map(n => abs(n) < 1e-9 ? 0 : n).forEach((n, i, peers) =>
-        p.number(n, { x: 12 + i * 82, y, width: i < 2 ? 70 : right - 176, label: "XY∠"[i], size: 13, digits: 4, peers, unit: i < 2 ? "" : "°" }));
-      const trace = 1e-13 * (name === "position" ? Number(results.length) : 1);
-      value.map(n => abs(n) < trace ? 0 : n).forEach((n, axis, peers) => p.number(n, { x: 82 + axis * 88, y, width: 82, label: "XY"[axis], size: 15, digits: 6, peers }));
+function register(results: { readonly [K in Line]?: number | Vector2 | Transform<2> | null }) {
+  const { width } = sheet;
+  const panel = canvas(width, lines.length * row, p => {
+    p.rect(0, 0, width, lines.length * row, "glass");
+    lines.forEach((name, i) => {
+      const y = i * row, value = results[name], middle = y + row / 2;
+      if (i) p.path([[10, y], [width - 10, y]], { stroke: "#2c4144" });
+      if (name === "normal" || name === "tangent") {
+        const color = name === "tangent" ? "x" : "y";
+        p.path(`M12 ${middle}h13`, { stroke: color, width: 2.2 });
+        p.path(`M23 ${middle - 4}l8 4l-8 4Z`, { fill: color });
+      }
+      if (!value || typeof value === "number") return p.show(value ?? null, 12, y, width - 24, row, { align: "end", size: 15 });
+      const turn = "origin" in value, numbers = turn ? [...value.origin, atan2(value.x[1], value.x[0]) * 180 / Math.PI] : value;
+      const trace = turn ? 1e-9 : 1e-13 * (name === "position" ? Number(results.length) : 1), room = turn ? 81 : 100;
+      numbers.forEach((n, j) => {
+        const x = width - 9 - (numbers.length - j) * room;
+        p.show("XY∠"[j], x, y, 11, row, { size: 12, color: ["x", "y", "quiet"][j] });
+        p.show(abs(n) < trace ? 0 : n, x + 13, y, room - 17, row, { align: "end", size: turn ? 13 : 15, unit: j === 2 ? "°" : "" });
+      });
     });
   });
-  return names.reduce((part, output, i) => ui.ports(part, { output, at: (i + 0.5) / names.length }), ui.fixed(width, names.length * row, panel) as Part);
+  return lines.reduce((part, output, i) => part.ports({ output, at: (i + 0.5) / lines.length }), panel);
 }
 
 export default node({
@@ -73,7 +85,6 @@ export default node({
     distance: output(number(), "How far that is from the start, along the path."),
     length: output(number(), "How long the whole path is."),
   },
-  types: {} as { data: { ride: { readonly square: number } } },
   execute({ path, progress }) {
     if (path === null) return null;
     const { place, length } = survey(dense(path), progress);
@@ -82,40 +93,31 @@ export default node({
       transform: place && frame(place), distance: place && place.distance, length,
     };
   },
-  actions: {
-    ride({ config, start, connected, data: { square }, dx, dy, settled }) {
-      const path = connected.includes("path") ? dense(start.path) : practice;
-      const { line, length } = path ? survey(path, null) : { line: null, length: 0 };
-      if (!line || !length || start.progress === null || !dx && !dy) return {};
-      const { scale } = view({ ...sheet, square });
-      const at = settled(pull(line as Rail, start.progress, config.progress, [dx, dy], scale), 1 / (length * scale), 1);
-      return { progress: at < 0 || at > 1 ? neat(at - floor(at)) : at };
-    },
-  },
-  display(context) {
-    const { ports, outputs, allOutputs } = context, path = ports.path.connected ? ports.path.value : practice, at = instruments.sample(context, "progress");
-    const size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, to = view(size), wired = ports.progress.connected;
-    const found = path && instruments.attempt(() => survey(path, at)), fault = found && "fault" in found ? found.fault : undefined, { line, place, length } = found && "line" in found ? found : { line: null, place: null, length: 0 };
-    const spot = line && place && length > 0 && at !== null && stand(line as Rail, at, 0, to), shown = spot && inside(spot.place, sheet) ? spot : null;
-
-    const face = board({ ...size, note: !path && "—", fault }, p => {
+  display({ path: input, square, progress }, last) {
+    const path = typeOf("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), square), to = view(size);
+    const results = all()[1], others = Array.isArray(results.transform) ? results.transform.filter((t, i) => i !== results.item && t) : [];
+    const found = path && !last.error ? survey(path, progress) : null;
+    const face = plot({ ...size, lines(p) {
       outline(p, path, to, sheet, accent, { trace: true });
-      if (place && line) outline(p, line.slice(0, place.distance), to, sheet, accent);
-      const others = allOutputs.transform.filter((_, i) => i !== context.item).filter(transform => transform !== null);
+      if (found?.place) outline(p, found.line.slice(0, found.place.distance), to, sheet, accent);
+    } }, p => {
+      if (!found) return void p.show(null, 0, 0, sheet.width, sheet.height);
       if (others.length) crowd(p, others, to);
-      if (path === practice) p.veil({ ground: instruments.paper });
-      if (!shown) return;
-      const { place: at, along } = shown, ink = carriage(p, at, along, wired);
-      cross(p, at, along, 36);
-      p.draw.circle(...at, 3.4, { fill: "#0f1416" });
-      p.draw.circle(...at, 2.2, { fill: ink });
-    }, shown ? [instruments.grip(shown.place, !wired && "ride", { square: size.square }, 26).id("carriage")] : []);
-
-
-    return [
-      ui.ports(face, { input: "path" }),
-      ui.number("progress", { min: 0, max: 1 }),
-      register(outputs),
-    ];
+      if (path === practice) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.45 });
+      if (!found.place || !found.length || progress === null) return;
+      const line = found.line as Rail, { place, along } = stand(line, progress, 0, to);
+      if (!inside(place, sheet)) return;
+      const ink = carriage(p, place, along, !!typeOf("progress"));
+      cross(p, place, along, 36);
+      p.circle(...place, 3.4, "#0f1416");
+      p.circle(...place, 2.2, ink);
+      const move = rider(line, progress, to.scale);
+      p.circle(...place, 13, { id: "carriage", cursor: "grab", onDrag: { progress: pull => {
+        if (!pull.dx && !pull.dy) return progress;
+        const at = move(pull);
+        return at < 0 || at > 1 ? neat(at - floor(at)) : at;
+      } } });
+    });
+    return plate(face.ports({ input: "path" }), field("progress", { min: 0, max: 1 }), register(last));
   },
 });

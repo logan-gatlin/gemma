@@ -13,7 +13,7 @@ export interface Source { readonly name: string; readonly kind: Kind; readonly l
 export interface Held { readonly value?: unknown; readonly fault?: string }
 interface Scheme { readonly kind?: Kind; readonly takes?: boolean; readonly alone?: boolean; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
 
-export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick<Values, "fail">) => {
+export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick<Values, "fail"> & { picture(value: unknown): Picture }) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
   const { join } = process.getBuiltinModule("node:path");
@@ -61,7 +61,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize"> & Pick
 
   function cast(source: Source, value: unknown): Value | null {
     if (value === null) return null;
-    if (sight(source)) return (value as Partial<Picture>).texture ? value as Picture : fail("write", "expected a texture");
+    if (sight(source)) return api.picture(value);
     if (local(source)) {
       if (typeof value !== "string" && !(value instanceof Uint8Array)) fail("write", "expected a text or bytes for a file");
       return Buffer.from(value as Uint8Array);

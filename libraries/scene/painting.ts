@@ -11,7 +11,7 @@ import { drawn, shadowsOf, sceneView } from "./shadows.ts";
 import { seenIn } from "./seen.ts";
 import { airs, hazeOf } from "./sky.ts";
 import { arrange, lit, paintsOf, type Arranged, type Objects, type Part } from "./things.ts";
-import { depthMatrix, scaleAt, type Camera } from "./view.ts";
+import { depthMatrix, scaleAt, type View } from "./view.ts";
 import { casting, gather, measuring, packing, shading } from "./wgsl.ts";
 import { geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { boxings, originOf } from "./moved.ts";
@@ -24,16 +24,16 @@ const nearest = 1e-12, brightness = 400 ** 2;
 function lampsOf(lamps: readonly Light[], firsts: ReadonlyMap<Light, readonly [number, number]>, eye: Vector3) {
   const data = new Float32Array(new SharedArrayBuffer(64 * max(1, lamps.length)));
   lamps.forEach((lamp, i) => {
-    const { toward = [0, 0, 0], color, intensity, position, cone = 360, size = 0, corners = true } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
+    const { toward = [0, 0, 0], color, intensity, position, cone, size, corners } = lamp, [first = 0, count = 0] = firsts.get(lamp) ?? [];
     data.set([
-      ...toward, isAmbient(lamp) ? 1 + Number(!!lamp.image) : 0, ...color.map(lit), position ? intensity * brightness : intensity,
+      ...toward, isAmbient(lamp) ? 1 + Number(!!lamp.image) : 0, lit(color[0]), lit(color[1]), lit(color[2]), position ? intensity * brightness : intensity,
       ...(position ? vectors.minus(position, eye) : [0, 0, 0]), Number(!!position), isAmbient(lamp) ? Number(corners) : cos(cone * PI / 360), first, count, position ? size / 2 : tan(size * PI / 360),
     ], 16 * i);
   });
   return data;
 }
 
-export function matrixOf(camera: Camera, { span: [low, high], guessed }: Pick<Arranged, "span" | "guessed">) {
+export function matrixOf(camera: View, { span: [low, high], guessed }: Pick<Arranged, "span" | "guessed">) {
   const { near, far, eye, angle } = camera;
   if (angle) return depthMatrix(camera, eye, max(near, nearest), high > far ? far : Infinity);
   const pad = low <= high ? (high - low) * (guessed ? 1 : 1e-3) + 1e-6 * high : 0, start = max(near, low - pad), end = min(far, high + pad);
@@ -69,7 +69,7 @@ export function arrived(objects: Objects): Objects {
 
 export const foreseePaint = () => foresee(() => [shading(program(standard.source)), measuring, casting, corner + packing, cornering, ...airs(), ...boxings, ...seatings, ...usings]);
 export const stageOf = (part: Pick<Part, "wires" | "cut">, stage: string) => stage + (part.wires ? "Line" : part.cut ? "Cut" : "");
-export function paint(camera: Camera, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
+export function paint(camera: View, size: Size & { readonly least?: number }, things: Objects, lamps: readonly Light[], shader: Shader, called?: (index: number) => string) {
   const { eye } = camera, far = min(camera.far, farthest), share = size.height / camera.frame[1];
   const objects = arrived(things), scene = arrange(objects, looks.last, shader, camera, depth => share * scaleAt(camera, depth), { least: size.least, called });
   const { sheet, sights, firsts } = shadowsOf(objects, scene, lamps, camera);
@@ -80,7 +80,7 @@ export function paint(camera: Camera, size: Size & { readonly least?: number }, 
   const placed = (picture: Picture | Inner | null | undefined) => picture ? at(images, picture) : null;
   const [sky, ...more] = lamps.filter(isAmbient).map(({ image }) => image).filter(image => !!image);
   if (more.length) throw "Only one light can have a picture. Mix the pictures first";
-  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners !== false && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
+  const corners = lamps.some(lamp => isAmbient(lamp) && lamp.corners && lamp.intensity > 0) && scene.parts.some(part => !part.clear && !part.wires) ? cornering : null;
   const { image } = draw({
     ...across(size), images, targets: { image: "rgba16f" }, gather, corners, sheet: 0, around: sky ? [placed(sky), placed(hazeOf(sky))] : [null, null], samples: 4, clear: [0],
     parts: scene.parts.map(part => ({

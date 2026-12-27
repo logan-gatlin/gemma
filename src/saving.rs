@@ -119,9 +119,8 @@ fn deep(picture: &Picture, paper: &mut Cursor<Vec<u8>>) -> Result<(), Failure> {
     let pixels = picture.pixels.as_chunks::<8>().0;
     let channels = SpecificChannels::rgba(|at: Vec2<usize>| {
         let pixel = pixels[at.1 * size.0 + at.0].as_chunks::<2>().0;
-        let [red, green, blue, alpha] = [0, 1, 2, 3].map(|i| f16::from_le_bytes(pixel[i]).to_f32());
-        let light = [red, green, blue].map(|light| f16::from_f32(light * alpha));
-        (light[0], light[1], light[2], f16::from_f32(alpha))
+        let [red, green, blue, alpha] = [0, 1, 2, 3].map(|i| f16::from_le_bytes(pixel[i]));
+        (red, green, blue, alpha)
     });
     let image = exr::image::Image::from_encoded_channels(size, Encoding::SMALL_LOSSLESS, channels);
     Ok(image.write().to_buffered(paper)?)

@@ -1,7 +1,7 @@
-import { color, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Table, type Vector3, type Vector4, optional } from "@gemma/core";
+import { color, gp, input, instruments, node, number, output, texture, ui, type Color, type Table, optional } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
-import { colorAt, drop, finer, fresh, inked, ramp, ramped, seeThrough, stopsSetting, type Stop } from "./stops.ts";
-import { toneOf, tonesOf } from "./pass.ts";
+import { colorAt, drop, finer, fresh, inked, ramp, ramped, rgbaColor, stopsSetting, type Stop } from "./stops.ts";
+import { later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
 import { bars, histogram } from "./tones.ts";
 
@@ -33,15 +33,18 @@ export default node({
   },
   outputs: {
     image: output(texture(), "The recolored picture."),
-    placeColor: output(color(), "The color at the place.", { label: "Color" }),
+    placeColor: output(rgbaColor, "The color at the place.", { label: "Color" }),
   },
   types: {} as { data: { slide: { readonly i: number } } },
   execute({ image, place, color, stops }) {
     foreseePass(() => tonesOf(colored).map(code));
     const colors = Object.values(color), shade = shaded(colors, Object.keys(color), stops);
     if (!shade) return null;
-    const [r, g, b, a] = colorAt(stopped(shade), clamp(place ?? 0)), picked: Vector3 | Vector4 = seeThrough(colors) ? [r, g, b, a] : [r, g, b];
-    return { placeColor: place === null ? null : picked, image: image ? pass(code(toneOf(image, colored)), { image, ...inked(shade.colors, shade.stops) }).image : null };
+    const picked = colorAt(stopped(shade), clamp(place ?? 0));
+    return {
+      placeColor: place === null ? null : picked,
+      image: image ? later(image, [image], () => pass(code(toneOf(image, colored)), { image, ...inked(shade.colors, shade.stops) }).image) : null,
+    };
   },
   actions: {
     pick: ({ start, dx, moved }) => ({ place: moved(clamp(start.place ?? 0), dx, 1 / room.w, { min: 0, max: 1 }) }),
@@ -57,7 +60,7 @@ export default node({
     const { ports, outputs, config } = context, image = ports.image.value, wired = ports.place.connected, loose = !wired && !ports.image.connected;
     const place = wired || loose ? instruments.sample(context, "place") : null;
     const shade = shaded(ports.color.map(({ value }) => value), ports.color.map(({ name }) => name), config.stops);
-    const counts = image && mediaError(image) === null ? histogram(image, "Level") : null, x = (level: number) => room.x + room.w * level;
+    const counts = image && instruments.faultOf(image) === null ? histogram(image, "Level") : null, x = (level: number) => room.x + room.w * level;
     const beads = shade ? shade.used.map((_, i) => ({ at: [x(shade.stops[i]), bar.y + bar.h / 2] as const, color: shade.colors[i] })) : [];
     const face = instruments.face(strip.width, strip.height, p => {
       const { draw } = p, foot = room.y + room.h;

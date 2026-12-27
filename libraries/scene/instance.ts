@@ -1,5 +1,6 @@
 import { array, choice, input, instruments, mesh, node, output, ui, union, vector, setting, typeOf, type Vector3 } from "@gemma/core";
 import { dense, plural } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { drawing } from "@gemma/graphics";
 import { boxOf, copied, copiesOf, geometryOf, holds, isMesh, type Geometry, type Solid } from "./copies.ts";
 import { flatScreen, solidScreen } from "./copies-screen.ts";
@@ -17,7 +18,7 @@ const sampleGrid = Array.from({ length: 9 }, (_, i): Vector3 => [(i % 3 - 1) * 1
 const spotsOf = (places: Places | Frames) => isFrames(places) ? placesOf(places.filter(place => place !== null).map(({ origin }) => origin)) : withoutGaps(places);
 const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), places, "Origin").copies;
 
-const countOf = { triangle: (thing: Geometry) => "vertices" in thing ? thing.vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing ? thing.length : 0 };
+const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing ? thing.length : 0 };
 const solidsIn = (value: Solid | readonly (Solid | null)[]) => (Array.isArray(value) as boolean ? value as readonly (Solid | null)[] : [value as Solid]).filter(thing => thing !== null);
 function kindOf(value: Original) {
   if ("layers" in value) return "Drawing";

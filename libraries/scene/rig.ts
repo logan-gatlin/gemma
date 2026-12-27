@@ -1,7 +1,9 @@
-import { array, createMesh, mesh, number, optional, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Rows, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
-import { dense, atMost, keysOf, memo } from "@gemma/core/internal.ts";
-import { awaited, columnOf, computeColumns, type Data } from "@gemma/graphics/pass.ts";
-import { moved, numbersOf as readOf } from "./moved.ts";
+import { array, mesh, number, optional, points, string, struct, vector, type Gappy, type Bounds, type Mesh, type Numbers, type Points, type Table, type Transform, type ValueOf, type Vector2 } from "@gemma/core";
+import { dense, atMost, keysOf, memo, type Rows } from "@gemma/core/internal.ts";
+import { about, awaited, computeColumns, fromRecord, type Data } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
+import { floats } from "./dots.ts";
+import { moved, numbersOf } from "./moved.ts";
 import { around, boundsOf, meshBox } from "./surface.ts";
 import { rowOf, spanOf } from "./recipe.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -10,7 +12,8 @@ export type Rig = Gappy<ValueOf<typeof rigShape>>;
 export type Pose = ReturnType<typeof pose>;
 export type Bare = Omit<Rig, "animations">;
 export interface Rigged<R extends Bare = Bare> { readonly geometry: Mesh; readonly rig: R }
-type Bodied = Bare & { readonly points: Mesh };
+type Bodied = Bare & { readonly points: Points };
+type Skinned = Bodied & { readonly skin: Points };
 type File = Pick<Rig, "nodes" | "tracks" | "numbers">;
 interface Stand { readonly translation?: Numbers; readonly rotation?: Numbers; readonly scale?: Numbers; readonly matrix?: Numbers }
 interface Node extends Required<Omit<Stand, "matrix">> { readonly parent: number }
@@ -26,21 +29,24 @@ const tables = {
   tracks: { animation: number(), node: number(), path: number(), mode: number(), count: number(), width: number(), times: number(), values: number() },
   numbers: { value: number() },
   bones: { node: number(), way: vector(12) },
+  skin: { joint: number(), weight: number() },
+  body: { position: vector(3), normal: vector(3) },
 };
-const points = mesh({ position: vector(3), normal: vector(3) });
 export const rigShape = struct({
   animations: array(struct({ name: string(), seconds: number(), box: array(vector(2)) })),
-  nodes: mesh(tables.nodes), tracks: mesh(tables.tracks), numbers: mesh(tables.numbers),
-  node: number(), points: optional(points), bones: optional(mesh(tables.bones)), targets: optional(points), weights: optional(array(number())),
+  nodes: points(tables.nodes), tracks: points(tables.tracks), numbers: points(tables.numbers),
+  node: number(), points: optional(points(tables.body)), skin: optional(points(tables.skin)), bones: optional(points(tables.bones)),
+  targets: optional(points(tables.body)), weights: optional(array(number())),
 }, "rig");
 
-export const table = (kind: keyof typeof tables, rows: readonly Table<number | Numbers>[]) => createMesh(tables[kind], Object.fromEntries(Object.keys(tables[kind]).map(name => [name, Float32Array.from(rows.flatMap(row => row[name]))])), rows.length);
-export const numbersOf = (value: Float32Array) => createMesh(tables.numbers, { value });
+export const table = <K extends keyof typeof tables>(kind: K, length: number, columns: Table<ArrayLike<number>>) => fromRecord(points(tables[kind]), { length, ...columns });
+export const listed = <K extends keyof typeof tables>(kind: K, rows: readonly Table<number | Numbers>[]) =>
+  table(kind, rows.length, Object.fromEntries(Object.keys(tables[kind]).map(name => [name, Float64Array.from(rows.flatMap(row => row[name]))])));
 
-const held = (table: Mesh, name: string) => columnOf(table, name) as Float32Array;
-const rowsOf = <T,>(handle: Mesh) => {
-  const columns = Object.entries(handle.mesh).map(([name, type]) => [name, type.type === "number" ? 0 : type.length as number, held(handle, name)] as const);
-  return Array.from({ length: handle.vertices }, (_, i) =>
+const held = (table: Points, name: string) => columnOf(table, name) as Float64Array;
+const rowsOf = <T,>(table: Points) => {
+  const { points: kinds, length } = about(table as Points<Table<unknown>>), columns = Object.entries(kinds).map(([name, { items, length }]) => [name, items ? length as number : 0, held(table, name)] as const);
+  return Array.from({ length }, (_, i) =>
     Object.fromEntries(columns.map(([name, width, data]) => [name, width ? Array.from(data.subarray(width * i, width * (i + 1))) : data[i]]))) as unknown as readonly T[];
 };
 
@@ -78,7 +84,7 @@ function turned(a: Numbers, b: Numbers, share: number) {
   return a.map((n, k) => u * n + v * side * b[k]);
 }
 
-function valueAt({ times, values, width, mode, path }: Channel & { readonly times: Float32Array; readonly values: Float32Array }, at: number) {
+function valueAt({ times, values, width, mode, path }: Channel & { readonly times: Float64Array; readonly values: Float64Array }, at: number) {
   const cubic = modes[mode] === "CUBICSPLINE", step = cubic ? 3 * width : width;
   const read = (i: number, part = cubic ? 1 : 0) => Array.from(values.subarray(i * step + part * width, i * step + (part + 1) * width));
   let low = 0, high = times.length - 1;
@@ -96,12 +102,12 @@ function valueAt({ times, values, width, mode, path }: Channel & { readonly time
   return a.map((n, k) => (2 * c - 3 * s + 1) * n + (c - 2 * s + t) * long * leave[k] + (3 * s - 2 * c) * b[k] + (c - s) * long * arrive[k]);
 }
 
-const tracksOf = memo((tracks: Mesh) => Map.groupBy(rowsOf<Track>(tracks), ({ animation }) => animation));
+const tracksOf = memo((tracks: Points) => Map.groupBy(rowsOf<Track>(tracks), ({ animation }) => animation));
 
-const nodesOf = memo((nodes: Mesh) => ({ rows: rowsOf<Node>(nodes), way: held(nodes, "way") }));
+const nodesOf = memo((nodes: Points) => ({ rows: rowsOf<Node>(nodes), way: held(nodes, "way") }));
 
 export function pose({ nodes, tracks, numbers }: File, animation: number, at: number) {
-  const pool = held(numbers, "value"), moves = new Map<number, Partial<Record<keyof typeof paths, Numbers>>>(), { rows, way } = nodesOf(nodes), ways = new Float64Array(12 * rows.length), own = new Float64Array(12), folds = new Map<Mesh, Float64Array>();
+  const pool = held(numbers, "value"), moves = new Map<number, Partial<Record<keyof typeof paths, Numbers>>>(), { rows, way } = nodesOf(nodes), ways = new Float64Array(12 * rows.length), own = new Float64Array(12), folds = new Map<Points, Float64Array>();
   for (const { node, count, times, values, ...track } of tracksOf(tracks).get(animation) ?? []) {
     moves.set(node, { ...moves.get(node), [names[track.path]]: valueAt({ ...track, times: pool.subarray(times, times + count), values: pool.subarray(values) }, at) });
   }
@@ -112,7 +118,7 @@ export function pose({ nodes, tracks, numbers }: File, animation: number, at: nu
   }
   return {
     ways, placement: (node: number) => placementOf(ways, node), weights: (node: number) => moves.get(node)?.weights,
-    bones(bones: Mesh) {
+    bones(bones: Points) {
       let made = folds.get(bones);
       if (!made) folds.set(bones, made = matricesOf(bones, ways));
       return made;
@@ -120,13 +126,13 @@ export function pose({ nodes, tracks, numbers }: File, animation: number, at: nu
   };
 }
 
-function matricesOf(bones: Mesh, ways: Float64Array) {
+function matricesOf(bones: Points, ways: Float64Array) {
   const node = held(bones, "node"), way = held(bones, "way"), out = new Float64Array(way.length);
   node.forEach((node, i) => node < 0 ? out.set(way.subarray(12 * i, 12 * i + 12), 12 * i) : join(ways, 12 * node, way, 12 * i, out, 12 * i));
   return out;
 }
 
-function pushed(points: Mesh, targets: Mesh, weights: Numbers) {
+function pushed(points: Points, targets: Points, weights: Numbers) {
   const [position, normal] = ["position", "normal"].map(name => {
     const data = held(points, name), size = data.length, out = new Float32Array(new SharedArrayBuffer(4 * size)), moves = held(targets, name);
     out.set(data);
@@ -175,21 +181,21 @@ function codeOf(width: number, bones: number) {
   return made;
 }
 
-function bent(geometry: Mesh, points: Mesh, body: Body, matrices: Numbers | Float64Array = []) {
-  const count = geometry.vertices, skin = matrices.length ? [columnOf(points, "joints"), columnOf(points, "weights")] : [];
+function bent(geometry: Mesh, { points, skin }: Bodied, body: Body, matrices: Numbers | Float64Array = []) {
+  const count = about(geometry).vertices, grips = skin ? ["joint", "weight"].map(name => floats(columnOf(skin, name))) : [];
   const numbers = new Float32Array(4 + matrices.length);
   numbers[0] = count;
   numbers.set(matrices, 4);
   const { places: position, sides: normal } = computeColumns({
-    code: codeOf(skin.length && skin[0].length / points.vertices, matrices.length / 12), groups: ceil(count / 256), numbers,
-    tables: [columnOf(geometry, "point"), body.position, body.normal, ...skin], columns: { places: 3 * count, sides: 3 * count },
+    code: codeOf(skin ? skin.length / points.length : 0, matrices.length / 12), groups: ceil(count / 256), numbers,
+    tables: [columnOf(geometry, "point"), body.position, body.normal, ...grips], columns: { places: 3 * count, sides: 3 * count },
   });
   return { position, normal };
 }
 
-const [touched, gripped] = [0, 0.05].map(least => memo((points: Mesh) => {
-  const position = held(points, "position"), joints = held(points, "joints"), weights = held(points, "weights"), boxes = new Map<number, [Side, Side, Side]>();
-  const width = joints.length / points.vertices;
+const [touched, gripped] = [0, 0.05].map(least => memo((skin: Points) => memo((points: Points) => {
+  const position = held(points, "position"), joints = held(skin, "joint"), weights = held(skin, "weight"), boxes = new Map<number, [Side, Side, Side]>();
+  const width = skin.length / points.length;
   joints.forEach((joint, k) => {
     if (!(weights[k] > least)) return;
     const box = boxes.get(joint) ?? three((): Side => [Infinity, -Infinity]), at = 3 * floor(k / width);
@@ -201,30 +207,30 @@ const [touched, gripped] = [0, 0.05].map(least => memo((points: Mesh) => {
     }
   });
   return boxes;
-}));
+})));
 
-const reaches = memo((targets: Mesh) => {
+const reaches = memo((targets: Points) => {
   const position = held(targets, "position");
   return (size: number) => Array.from({ length: position.length / size }, (_, i) => boundsOf(position.subarray(i * size, (i + 1) * size)));
 });
 function swollen(box: Bounds, { points, targets }: Bodied, weights: Numbers): Bounds {
   if (!targets) return box;
-  const moves = reaches(targets)(3 * points.vertices);
+  const moves = reaches(targets)(3 * points.length);
   const grown = (axis: number, end: 0 | 1) => box[axis][end] + weights.reduce((sum, weight, i) => sum + weight * moves[i][axis][weight < 0 ? 1 - end : end], 0);
   return three((axis): Vector2 => [grown(axis, 0), grown(axis, 1)]);
 }
-const boneBox = (reach: typeof touched, rig: Bodied, weights: Numbers, matrices: Float64Array) =>
-  around([...reach(rig.points)].map(([joint, box]) => spanOf(swollen(box, rig, weights), rowOf(placementOf(matrices, joint)))));
+const boneBox = (reach: typeof touched, rig: Skinned, weights: Numbers, matrices: Float64Array) =>
+  around([...reach(rig.skin)(rig.points)].map(([joint, box]) => spanOf(swollen(box, rig, weights), rowOf(placementOf(matrices, joint)))));
 
 export function posed({ geometry, rig }: Rigged, { placement, weights, bones: bend }: Pose): { readonly geometry: Mesh; readonly placement?: Transform<3> } {
-  const { node, points, bones, targets } = rig;
+  const { node, points, skin, bones, targets } = rig;
   if (!points) return { geometry, placement: placement(node) };
-  if (bones) atMost(bones.vertices, mostBones, "bones");
+  if (bones) atMost(bones.length, mostBones, "bones");
   const swells = weights(node) ?? dense(rig.weights ?? []), matrices = bones && bend(bones);
-  const body = targets ? pushed(points, targets, swells) : { position: held(points, "position"), normal: held(points, "normal") };
-  const box = matrices ? boneBox(touched, { ...rig, points }, swells, matrices) ?? undefined : boundsOf(body.position);
+  const own = targets && pushed(points, targets, swells), body = own ?? { position: floats(held(points, "position")), normal: floats(held(points, "normal")) };
+  const box = matrices && skin ? boneBox(touched, { ...rig, points, skin }, swells, matrices) ?? undefined : boundsOf(own?.position ?? held(points, "position"));
   return {
-    geometry: moved(geometry, () => bent(geometry, points, body, matrices), { box, closed: geometry.closed }),
+    geometry: moved(geometry, () => bent(geometry, { ...rig, points }, body, matrices), { box, closed: geometry.closed }),
     ...(!bones && { placement: placement(node) }),
   };
 }
@@ -232,15 +238,16 @@ export function posed({ geometry, rig }: Rigged, { placement, weights, bones: be
 export async function stood(still: Rigged, pose: Pose) {
   const { geometry, ...rest } = posed(still, pose);
   if (geometry === still.geometry) return { geometry, ...rest };
-  await Promise.all(Object.keys(geometry.mesh).map(name => awaited(columnOf(geometry, name))));
-  const columns = Object.fromEntries(Object.keys(geometry.mesh).map(name => [name, readOf(geometry, name)]));
-  return { geometry: createMesh(geometry.mesh, columns, geometry.vertices, { faces: geometry.faces, box: boundsOf(columns.position), closed: geometry.closed }), ...rest };
+  const { mesh: kinds, faces, closed } = about(geometry), names = Object.keys(kinds);
+  await Promise.all(names.map(name => awaited(columnOf(geometry, name))));
+  const columns = Object.fromEntries(names.map(name => [name, numbersOf(geometry, name)]));
+  return { geometry: fromRecord(mesh(kinds), { ...columns, faces, box: boundsOf(columns.position), closed }), ...rest };
 }
 
 const steps = 24;
 export const roomOf = ({ geometry, rig }: Rigged, poses: readonly Pose[]) => around(poses.map(({ placement, weights, bones: bend }) => {
-  const { node, points, bones, targets } = rig, swells = weights(node) ?? dense(rig.weights ?? []);
-  if (bones && points) return boneBox(gripped, { ...rig, points }, swells, bend(bones));
+  const { node, points, skin, bones, targets } = rig, swells = weights(node) ?? dense(rig.weights ?? []);
+  if (bones && points && skin) return boneBox(gripped, { ...rig, points, skin }, swells, bend(bones));
   return spanOf(targets && points ? boundsOf(pushed(points, targets, swells).position) : meshBox(geometry), rowOf(placement(node)));
 })) ?? boundsOf([]);
 export const posesOf = (rig: File, animation: number, seconds: number) => Array.from({ length: steps }, (_, i) => pose(rig, animation, seconds * i / (steps - 1)));

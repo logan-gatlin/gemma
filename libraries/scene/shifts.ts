@@ -1,5 +1,7 @@
 import { transforms, type Size, type Transform } from "@gemma/core";
-import { columnOf, draw, type Data } from "@gemma/graphics/pass.ts";
+import { spaces } from "@gemma/core/internal.ts";
+import { about, draw, type Data } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
 import { dotsOf } from "./dots.ts";
 import { placement, type Seats } from "./laid.ts";
@@ -11,11 +13,11 @@ import { drawn, none, sceneView } from "./shadows.ts";
 import { standard } from "./shapes.ts";
 import { arrange, type Objects } from "./things.ts";
 import { shifting } from "./wgsl.ts";
-import type { Camera } from "./view.ts";
+import type { View } from "./view.ts";
 
 interface Past { readonly normal?: Data; readonly wires: readonly Data[] }
 type Pasts = Map<Geometry, { readonly was: Geometry; readonly past: Past | null }>;
-const still = transforms.identity(3), solid = (transform: Transform | undefined) => transforms.solid(transform ?? still), unknown = Array<number>(20).fill(0), alone = placement(still);
+const still = spaces.identity(3), solid = (transform: Transform | undefined) => spaces.solid(transform ?? still), unknown = Array<number>(20).fill(0), alone = placement(still);
 
 function numbered(places: readonly Seats[], old: readonly Seats[]) {
   if (places.length !== old.length) return null;
@@ -32,12 +34,12 @@ function pastOf(geometry: Geometry, old: Geometry): Past | null {
   if (!isMesh(geometry)) return isMesh(old) ? null : { wires: [dotsOf(old).columns.position, paired(namesOf(geometry), namesOf(old)).from] };
   if (!isMesh(old)) return null;
   const [now, last] = [geometry, old].map(recipeOf), [base, was] = [now?.base ?? geometry, last?.base ?? old];
-  if (base !== was && (base.vertices !== was.vertices || originOf(base) !== originOf(was))) return null;
+  if (base !== was && (about(base).vertices !== about(was).vertices || originOf(base) !== originOf(was))) return null;
   const from = numbered(now?.places ?? [], last?.places ?? []);
   return from?.length === (now?.count ?? 1) ? { normal: columnOf(was, "position"), wires: [(last?.laid ?? alone).drawn.spots, from] } : null;
 }
 
-export function shiftsOf(camera: Camera, size: Size, things: Objects, old: Objects) {
+export function shiftsOf(camera: View, size: Size, things: Objects, old: Objects) {
   const pasts: Pasts = new Map(), moving: Solid[] = [], models = things.flatMap((thing, i) => {
     const last = old[i];
     if (!thing || !last) return unknown;
@@ -49,12 +51,12 @@ export function shiftsOf(camera: Camera, size: Size, things: Objects, old: Objec
       if (known.was !== was || !known.past) return unknown;
       moving[i] = thing;
     }
-    return [...transforms.matrix(transforms.join(solid(before), inverse)), Number(geometry !== was), 0, 0, 0];
+    return [...spaces.matrix(transforms.join(solid(before), inverse)), Number(geometry !== was), 0, 0, 0];
   });
   return { models: models.length ? models : unknown, shifts: moving.length ? shiftMap(camera, size, moving, old, pasts) : null };
 }
 
-function shiftMap(camera: Camera, { width, height }: Size, moving: Objects, old: Objects, pasts: Pasts) {
+function shiftMap(camera: View, { width, height }: Size, moving: Objects, old: Objects, pasts: Pasts) {
   const things = Array.from<Solid | null | undefined, Solid | null>(moving, thing => thing ?? null), scene = arrange(things, old, standard, camera, () => 1), clear = [0];
   if (!scene.parts.length) return null;
   const views = [{ values: sceneView(matrixOf(camera, scene), camera, 0, { width, height }) }], seen = seenIn(scene, views);

@@ -1,5 +1,6 @@
-import { array, gp, input, instruments, mediaError, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Vector2, type Vector3, address } from "@gemma/core";
+import { array, gp, input, instruments, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Transform, type Vector2, type Vector3, address } from "@gemma/core";
 import { again, plural, signal, vectors, watchFile } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { readModel, stampOf } from "./model-file.ts";
 import { lookAround, orbit, scaleBar, viewSetting } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
@@ -8,9 +9,9 @@ import { materialShape, placement } from "./shapes.ts";
 import type { Solid } from "./model-plain.ts";
 
 const { max } = Math, { minus } = vectors, pane = { width: 290, height: 254, rim: 24 }, { width, height } = pane;
-type Piece = Solid & { readonly geometry: Mesh };
+type Piece = Solid & { readonly geometry: Mesh; readonly placement: Transform };
 interface Known { readonly file?: string | null; readonly objects?: readonly Piece[] | null; readonly files?: readonly (readonly [path: string, stamp: string])[]; readonly lacks?: readonly unknown[]; readonly parts?: number; readonly moves?: number; readonly triangles?: number }
-const part = struct({ name: string(), geometry: mesh({ position: vector(3), normal: vector(3) }), placement: optional(placement), material: optional(materialShape), rig: optional(rigShape) }, "object") as Kind<Piece>;
+const part = struct({ name: string(), geometry: mesh({ position: vector(3), normal: vector(3) }), placement, material: optional(materialShape), rig: optional(rigShape) }, "object") as Kind<Piece>;
 
 export default node({
   name: "Model",
@@ -31,13 +32,13 @@ export default node({
     const { files, lacks, objects } = anew ? await readModel(file, signal(), watchFile) : { files: old, lacks: lacked, objects: known };
     if (!anew) files.forEach(([path]) => watchFile(path));
     return {
-      objects, files, lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig?.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + geometry.vertices / 3, 0),
+      objects, files, lacks, parts: objects.length, moves: objects.find(({ rig }) => rig)?.rig?.animations.length ?? 0, triangles: objects.reduce((sum, { geometry }) => sum + about(geometry).vertices / 3, 0),
       picture: ({ view }, { objects }) => objects && portrait(objects.filter(object => object !== null), view, pane),
     };
   },
   actions: { look: lookAround },
   display({ outputs: { objects }, busy, error }, { picture, lacks = [], parts = 0, moves = 0, triangles = 0 }) {
-    const seen: ReturnType<typeof portrait> | null = objects && picture, fault = busy ? null : error ?? (seen && mediaError(seen.picture));
+    const seen: ReturnType<typeof portrait> | null = objects && picture, fault = busy ? null : error ?? (seen && instruments.faultOf(seen.picture));
     const panel = instruments.face(width, height, p => {
       const { mint, low } = instruments;
       p.well(0, 0, width, height);

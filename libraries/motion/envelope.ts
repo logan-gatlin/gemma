@@ -1,4 +1,5 @@
-import { boolean, gp, input, instruments, node, number, output, ui, type Port, type Remembered, type Vector2, setting, optional, delta } from "@gemma/core";
+import { boolean, gp, input, node, number, output, type Sets, type Vector2, setting, optional, delta } from "@gemma/core";
+import { canvas, field, moved, plate } from "@gemma/ui";
 import { clamp, filled } from "@gemma/core/internal.ts";
 import { key } from "./transport.ts";
 
@@ -50,25 +51,41 @@ function bead({ stage, level = 0, from = 0 }: Partial<State>, { start, attack, d
   return stage === "sustain" ? [(decay[0] + sustain[0]) / 2, y] : [between(sustain, release, 1 - level / from), y];
 }
 
-function screen(values: { readonly [K in Name]: number | null }, ports: { readonly [K in Name]: Port }, state: Partial<State> & Remembered) {
-  const { mint, amber, ivory } = instruments, at = filled(values) ? corners(values) : null;
-  const free = (name: Name) => !ports[name].connected || name === "decay" && !ports.sustain.connected;
-  const face = instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    p.graticule(left, top, width - left, bottom, 6, 4);
-    if (!at) return p.note("—");
-    const points = Object.values(at), line = gp.trail(points);
-    p.draw.path(line + "Z", { fill: gp.fade(mint, 0.12) });
-    p.trace(line, mint, 2.2);
+function screen(values: Record<Name, number | null>, state: Partial<State>) {
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    for (let i = 0; i <= 6; i++) {
+      const x = left + (width - 2 * left) * i / 6;
+      p.path([[x, top], [x, bottom]], { stroke: "faint", opacity: 0.6 });
+    }
+    for (let i = 0; i <= 4; i++) {
+      const y = top + tall * i / 4;
+      p.path([[left, y], [width - left, y]], { stroke: "faint", opacity: 0.6 });
+    }
+    if (!filled(values)) return void p.show(null, 0, 0, width, height);
+    const at = corners(values), line = gp.trail(Object.values(at));
+    p.path(line + "Z", { fill: "cable", opacity: 0.12 });
+    p.path(line, { stroke: "cable", width: 2.2, glow: 3 });
     if (state.stage && state.stage !== "idle") {
       const [x, y] = bead(state, at);
-      p.line(x, y, x, bottom, gp.fade(ivory, 0.5), 1.2);
-      p.draw.circle(x, y, 4, { fill: ivory });
+      p.path([[x, y], [x, bottom]], { stroke: "bright", opacity: 0.5 });
+      p.circle(x, y, 4, "bright");
     }
-    for (const name of times) p.bead(...at[name], 6.5, !free(name), amber);
-  });
-  const grips = at ? times.map(name => instruments.grip(at[name], free(name) && "pull", name).cursor(name === "decay" ? "grab" : "ew-resize")) : [];
-  return ui.fixed(width, height, gp.div().sizeFull().relative().child(face).children(grips));
+    for (const name of times) {
+      const from = stretch(values[name]), cursor = name === "decay" ? "grab" : "ew-resize";
+      const onDrag: Sets = {
+        [name]: ({ dx }) => {
+          if (!dx) return;
+          const share = Math.max(0, Math.min(Math.max(from, farthest), from + dx / lane));
+          return Number((middle * share / (1 - share)).toPrecision(4));
+        },
+        ...name === "decay" && { sustain: ({ dy }) => moved(values.sustain, -dy, 1 / tall, { min: 0, max: 1 }) },
+      };
+      const [x, y] = at[name], grip = name === "decay" && y < top + 18 ? Math.max(x, at.attack[0] + 20) : x;
+      p.circle(grip, y, 7, { fill: "handle", color: "hand", cursor, onDrag });
+      p.circle(grip, y, 11, { cursor, onDrag });
+    }
+  }).ports({ output: "value" });
 }
 
 export default node({
@@ -78,7 +95,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 15 5.4 3l3 5.4h4L16.2 15"/>
   </svg>`,
-  types: {} as { data: { pull: typeof times[number] } },
   settings: { startPressed: setting(boolean(), false) },
   inputs: {
     start: input(optional(boolean()), null, "Rises when this turns on, and falls when it turns off."),
@@ -93,23 +109,6 @@ export default node({
     const on = !!start || startPressed, state = advance({ stage, level, from }, on, values, stage === (on ? "sustain" : "idle") ? 0 : delta());
     return { ...state, value: state.level };
   },
-  actions: {
-    pull({ start, dx, dy, moved, data: name }) {
-      const last = start[name];
-      if (last === null || start.sustain === null) return {};
-      const from = stretch(last), time = (way: number) => {
-        const share = Math.max(0, Math.min(Math.max(from, farthest), from + way / lane));
-        return middle * share / (1 - share);
-      };
-      return { [name]: moved(last, dx, time), ...name === "decay" && { sustain: moved(start.sustain, -dy, 1 / tall, { min: 0, max: 1 }) } };
-    },
-  },
-  display(context, last) {
-    const { config, ports } = context;
-    return [
-      ui.ports(screen(instruments.samples(context, names), ports, last), { output: "value" }),
-      ui.ports(key("start", config.startPressed || ports.start.value === true, width), { input: "start" }),
-      ...names.map(name => ui.number(name)),
-    ];
-  },
+  display: ({ start, startPressed, ...values }, { stage, level, from }) =>
+    plate(screen(values, { stage, level, from }), key("start", startPressed || start === true, width), ...names.map(name => field(name))),
 });

@@ -328,15 +328,13 @@ pub fn compare(picture: &Picture, colors: &[Vec3], name: &str) -> Seen {
         }
         parts.retain(|part| part.2.is_some());
         let alpha: f64 = parts.iter().map(|part| part.0).sum();
-        assert!(
-            (f64::from(picture.light[4 * i + 3]) - alpha).abs() < 5e-3,
-            "{at}"
-        );
+        let opacity = f64::from(picture.light[4 * i + 3]);
+        assert!((opacity - alpha).abs() < 5e-3, "{at}");
         if alpha == 0. {
             assert_eq!(picture.pixel(i), [0; 4], "{at}");
             continue;
         }
-        for channel in 0..3 {
+        for (channel, &light) in picture.light[4 * i..4 * i + 3].iter().enumerate() {
             let mut ends = [0.; 2];
             for &(share, there, tap) in &parts {
                 let known = there.near.iter().chain(&spot.near);
@@ -347,7 +345,7 @@ pub fn compare(picture: &Picture, colors: &[Vec3], name: &str) -> Seen {
             }
             let give = if mixed { 0.05 } else { 0. };
             let ends = [ends[0] - give, ends[1] + give].map(display);
-            let level = display(f64::from(picture.light[4 * i + channel]));
+            let level = display(f64::from(light) / opacity);
             let slack = 0.5 + level / 1024.;
             assert!(
                 (ends[0] - slack..=ends[1] + slack).contains(&level),

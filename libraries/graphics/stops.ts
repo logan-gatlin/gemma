@@ -6,9 +6,8 @@ type Held = Readonly<Record<string, number>>;
 const { abs, hypot, max } = Math;
 
 type Colors = readonly (Color | null | undefined)[];
-export const seeThrough = (colors: Colors) => colors.some(color => color?.length === 4);
 
-export const colorOf = (clear: boolean) => color().union?.[clear ? 1 : 0] as Kind<Color>;
+export const rgbaColor = color().union?.[1] as Kind<Vector4>;
 
 export const rgba = ([r, g, b, a = 1]: Color): Vector4 => [r, g, b, clamp(a)];
 

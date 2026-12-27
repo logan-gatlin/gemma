@@ -4,15 +4,15 @@ import { draw, type Inner } from "@gemma/graphics/pass.ts";
 import { fitShadows, type Room } from "./shadow-fit.ts";
 import { seenIn, type Seen } from "./seen.ts";
 import { sameList, type Arranged, type Objects, type Part } from "./things.ts";
-import { aim, createCamera, depthMatrix, type Camera, type Setting } from "./view.ts";
+import { aim, cameras, depthMatrix, viewOf, type Camera, type View } from "./view.ts";
 import { casting, packing } from "./wgsl.ts";
 import { placedOf, type Solid } from "./copies.ts";
 import type { Light } from "./shapes.ts";
 
 interface Caster extends Light { readonly toward: Vector3 }
 interface Lamp extends Caster { readonly position: Vector3 }
-interface Sight extends Pick<Setting, "lens" | "position" | "target"> { readonly angle?: number; readonly height?: number; readonly far: number; readonly margin: number; readonly soft: number; readonly spread: number }
-interface Laid extends ReturnType<typeof viewOf> { readonly layer: number; readonly area: Vector4; readonly told: string }
+interface Sight extends Pick<Camera, "position" | "target" | "lens">, Partial<Pick<Camera, "angle" | "height">> { readonly far: number; readonly margin: number; readonly soft: number; readonly spread: number }
+interface Laid extends ReturnType<typeof aimed> { readonly layer: number; readonly area: Vector4; readonly told: string }
 interface Entry { readonly told: readonly string[]; readonly objects: Objects; readonly sheet: Inner }
 const { abs, atan, ceil, floor, hypot, log2, max, min, PI, round, tan } = Math, { dot, minus, mix, plus, times } = vectors;
 const sides: readonly Vector3[] = [[1, 0, 0], [-1, 0, 0], [0, 1, 0], [0, -1, 0], [0, 0, 1], [0, 0, -1]], room = 2048, sheets = 32, fewest = 64, row = 32, usual = 0.05, widest = 0.15, grid = 32, crowd = 128, start = 1e-5;
@@ -23,11 +23,11 @@ const samePlace = (a: Transform | undefined, b: Transform | undefined) => a === 
 function sameThing(a: Solid | null, b: Solid | null) {
   if (a === b || !a || !b) return a === b;
   const [one, two] = [placedOf(a), placedOf(b)], [look, other] = [one.material, two.material];
-  return one.geometry === two.geometry && samePlace(one.placement, two.placement) && (["image", "repeat", "alpha"] as const).every(key => look?.[key] === other?.[key]) && look?.tint[3] === other?.tint[3];
+  return one.geometry === two.geometry && samePlace(one.placement, two.placement) && (["image", "alpha"] as const).every(key => look?.[key] === other?.[key]) && sameList(look?.repeat, other?.repeat) && look?.tint[3] === other?.tint[3];
 }
 
 const marginFor = (soft: number) => min(widest, usual * 2 ** (max(0, ceil(2 * log2(0.3 * soft / usual))) / 2));
-const isLamp = (light: Caster): light is Lamp => !!light.position, isRound = ({ cone = 360 }: Light) => cone > 170, isCaster = (light: Light): light is Caster => !!light.shadows && !!light.toward;
+const isLamp = (light: Caster): light is Lamp => !!light.position, isRound = ({ cone }: Light) => cone > 170, isCaster = (light: Light): light is Caster => !!light.shadows && !!light.toward;
 function roomOf(rooms: Numbers, first: number, count: number): Room {
   const middle = [0, 0, 0], reach = [0, 0, 0];
   for (let k = 0; k < 3; k++) {
@@ -62,14 +62,14 @@ function gapTo(rooms: readonly Room[], spot: Numbers) {
 }
 
 function lampViews(lamp: Lamp, scene: Arranged, rooms: readonly Room[], eye: Vector3) {
-  const { position, toward, cone = 360, size = 0 } = lamp, around = isRound(lamp), margin = marginFor(size / 2 / gapTo(rooms, minus(position, eye))), inside = 1 - 4 * margin, half = tan((around ? 90 : cone) * PI / 360) / inside;
+  const { position, toward, cone, size } = lamp, around = isRound(lamp), margin = marginFor(size / 2 / gapTo(rooms, minus(position, eye))), inside = 1 - 4 * margin, half = tan((around ? 90 : cone) * PI / 360) / inside;
   const long = 1.01 * max(0.1, aheadOf(scene, minus(position, eye))), far = even(long, long);
   return (around ? sides : [times(toward, -1)]).map((axis): Sight => ({
     lens: "Perspective", position, target: plus(position, axis), angle: atan(half) / PI * 360, far, margin, soft: size / 2, spread: size / 2 / (start * far) / (2 * half),
   }));
 }
 
-function sunViews({ toward, size = 0 }: Caster, rooms: readonly Room[], camera: Camera, points: number) {
+function sunViews({ toward, size }: Caster, rooms: readonly Room[], camera: View, points: number) {
   const { eye } = camera, axes = aim([0, 0, 0], times(toward, -1), [0, 1, 0]);
   if (!axes) return [];
   const { right, up, forward } = axes, soft = tan(size / 2 * radians), margin = marginFor(soft);
@@ -84,12 +84,12 @@ function sunViews({ toward, size = 0 }: Caster, rooms: readonly Room[], camera: 
   });
 }
 
-function viewOf({ soft, spread, margin, far, ...settings }: Sight, points: number) {
-  const near = far * start, camera = createCamera({ up: [0, 1, 0], frame: [points, points], clip: [near, far], angle: 0, height: 1, ...settings });
-  return { camera, near, far, soft, spread, margin, levels: 1 + ceil(log2(margin * points)), points, point: (camera.angle ? 2 * tan(camera.angle * PI / 360) : camera.height) / points };
+function aimed({ soft, spread, margin, far, ...camera }: Sight, points: number) {
+  const near = far * start, view = viewOf(cameras.from({ ...camera, frame: [points, points], clip: [near, far] }));
+  return { camera: view, near, far, soft, spread, margin, levels: 1 + ceil(log2(margin * points)), points, point: (view.angle ? 2 * tan(view.angle * PI / 360) : view.height) / points };
 }
 
-export const sceneView = (matrix: Numbers, camera: Camera, count: number, { width, height, least = 0 }: Size & { readonly least?: number }, far = camera.far) => Float32Array.of(
+export const sceneView = (matrix: Numbers, camera: View, count: number, { width, height, least = 0 }: Size & { readonly least?: number }, far = camera.far) => Float32Array.of(
   ...matrix, ...camera.eye, Number(camera.angle > 0), ...camera.forward, count, width, height, camera.near, far, least, width, 0, 0);
 
 export const drawn = ({ runs }: Seen, part: Part) => {
@@ -102,7 +102,7 @@ export const drawn = ({ runs }: Seen, part: Part) => {
 
 const slotFor = (points: number) => 2 ** ceil(log2(points));
 const viewsOf = (lamp: Light) => lamp.position ? isRound(lamp) ? 6 : 1 : 4;
-const pointsOf = ({ detail = 1 }: Light) => max(fewest, round(room * min(1, detail)));
+const pointsOf = ({ detail }: Light) => max(fewest, round(room * min(1, detail)));
 export function mostDetail(lamps: readonly Light[]) {
   const wants = lamps.filter(({ shadows }) => shadows).map(lamp => [viewsOf(lamp), pointsOf(lamp)]);
   let points = room;
@@ -111,15 +111,15 @@ export function mostDetail(lamps: readonly Light[]) {
 }
 
 const castersOf = ({ parts }: Arranged) => parts.filter(({ bare }) => !bare), hasVeils = (scene: Arranged) => castersOf(scene).some(({ veiled }) => veiled);
-function laidOut(views: readonly ReturnType<typeof viewOf>[]) {
+function laidOut(views: readonly ReturnType<typeof aimed>[]) {
   const open = new Map<number, { readonly layer: number; at: number }>();
   let layers = 0;
   return views.map((view): Laid => {
-    const { points, camera, far, levels } = view, slot = slotFor(points), across = room / slot;
+    const { points, camera, levels } = view, slot = slotFor(points), across = room / slot;
     let spot = open.get(slot);
     if (!spot || spot.at === across ** 2) open.set(slot, spot = { layer: layers++, at: 0 });
     const at = spot.at++, { layer } = spot, area: Vector4 = [at % across * slot, floor(at / across) * slot, points, points];
-    return { ...view, layer, area, told: JSON.stringify([camera.matrix, far, layer, area, levels]) };
+    return { ...view, layer, area, told: JSON.stringify([camera, layer, area, levels]) };
   });
 }
 function cast(scene: Arranged, views: readonly Laid[], layers: number, eye: Vector3, { sheet, told }: Partial<Entry> = {}) {
@@ -150,13 +150,13 @@ function castFor(objects: Objects, scene: Arranged, views: readonly Laid[], eye:
   return sheet;
 }
 
-export function shadowsOf(objects: Objects, scene: Arranged, lamps: readonly Light[], camera: Camera) {
-  const casting = castersOf(scene).length ? lamps.filter(isCaster) : [], { eye } = camera, firsts = new Map<Light, readonly [number, number]>(), views: ReturnType<typeof viewOf>[] = [];
+export function shadowsOf(objects: Objects, scene: Arranged, lamps: readonly Light[], camera: View) {
+  const casting = castersOf(scene).length ? lamps.filter(isCaster) : [], { eye } = camera, firsts = new Map<Light, readonly [number, number]>(), views: ReturnType<typeof aimed>[] = [];
   const rooms = casting.length ? roomsOf(scene) : [], most = room * mostDetail(casting);
   for (const lamp of casting) {
     const own = min(most, pointsOf(lamp)), made = isLamp(lamp) ? lampViews(lamp, scene, rooms, eye) : sunViews(lamp, rooms, camera, own);
     firsts.set(lamp, [views.length, made.length]);
-    views.push(...made.map(view => viewOf(view, own)));
+    views.push(...made.map(sight => aimed(sight, own)));
   }
   if (!views.length) return { sheet: null, sights: none, firsts };
   const placed = laidOut(views), sheet = castFor(objects, scene, placed, eye), below = hasVeils(scene) ? sheetsOf(placed) : 0, sights = new Float32Array(new SharedArrayBuffer(4 * row * views.length));

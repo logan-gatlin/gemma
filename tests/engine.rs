@@ -98,7 +98,11 @@ async fn mix_weights_use_opacity_and_ignore_invisible_colors() {
             json!([0, 0, 1, 0.5]),
             json!([0.75, 0, 0.25, 0.5]),
         ),
-        (json!([1, 0, 0]), json!([0, 0, 1]), json!([0.75, 0, 0.25])),
+        (
+            json!([1, 0, 0]),
+            json!([0, 0, 1]),
+            json!([0.75, 0, 0.25, 1]),
+        ),
     ] {
         let inputs = Values::from([("color0".into(), left), ("color1".into(), right)]);
         let result = engine.execute("mix", &config, &inputs).unwrap();
@@ -884,6 +888,43 @@ async fn what_the_card_has_proven_for_a_list_stays_known_whatever_was_there_befo
 }
 
 #[tokio::test]
+async fn what_the_card_has_proven_for_pictures_that_a_node_reads_stays_known_too() {
+    let many = "const proofs = new Map();
+        export default { outputs: { images: array(texture()) }, execute() {
+            performance.now();
+            const { card } = globalThis[Symbol.for('gemma.media')];
+            setImmediate(() => Bun.gc(true));
+            const numbers = i => () => {
+                const known = proofs.get(i)?.deref(), proof = known ?? { i };
+                card.needs(proof);
+                proofs.set(i, new WeakRef(proof));
+                if (!known) throw card.trouble('late');
+                return new Uint8Array(4);
+            };
+            return { images: Array.from({ length: 20 }, (_, i) => ({ width: 1, height: 1, data: numbers(i) })) };
+        } }";
+    let read = "export default { inputs: { images: array(texture()) }, outputs: { bytes: number() },
+        execute: ({ images }) => ({ bytes: images.reduce((sum, { data }) => sum + data.length, 0) }) }";
+    let mut engine = Engine::new().unwrap();
+    engine.register("many", many).await.unwrap();
+    engine.register("read", read).await.unwrap();
+    let graph = graph(json!({
+        "ticks": 10,
+        "nodes": {
+            "many": {"kind": "many"},
+            "read": {"kind": "read", "inputs": {"images": "many.images"}}
+        }
+    }));
+    let (mut live, ids) = (engine.live(&graph).unwrap(), ["read".to_owned()]);
+    for tick in 0..=20 {
+        let time = Duration::from_millis(100 * tick);
+        live.advance_to(time, 1).unwrap();
+        live.refresh_at(&ids, time).unwrap();
+    }
+    assert_eq!(live.results()["read"]["bytes"], 80);
+}
+
+#[tokio::test]
 async fn a_step_with_a_late_node_leaves_no_trace_until_it_is_whole() {
     let mut live = late_node("if (n === 1 && ++tries < 3) throw card.trouble('late');").await;
     assert_eq!(live.step().unwrap().tick, Some(0));
@@ -904,14 +945,20 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     let make = "export default {
         outputs: { list: array(texture()) },
         execute: () => ({ list: Object.entries({ rgba8: [255, 128, 0, 51], rgba16f: [2, 0.25, -1, 1], r8: [51], r32f: [0.25], rg32f: [0.25, -3] })
-            .map(([format, samples]) => createTexture({ width: 1, height: 1, format }, samples)) }),
+            .map(([format, samples]) => ({ width: 1, height: 1, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(samples) })) }),
     }";
-    let read = "const show = image => ['rgba8', 'rgba16f', 'r8', 'r32f', 'rg32f']
-        .map(format => Array.from(readBuffer(image, format), n => Math.round(1000 * n) / 1000).join()).join(' ');
+    let read = "const show = image => Object.entries({ rgba8: Uint8Array, rgba16f: Float16Array, r8: Uint8Array, r32f: Float32Array, rg32f: Float32Array })
+        .map(([format, List]) => {
+            const list = globalThis[Symbol.for('gemma.media')].pixelsAs(image, format);
+            return list.constructor === List && Array.from(list, n => Math.round(1000 * n) / 1000).join();
+        }).join(' ');
     export default {
         inputs: { image: texture() }, outputs: { text: string() },
         execute: ({ image }) => ({ text: show(image) }),
-        display: ({ ports: { image } }) => [ui.field(gp.text(['rgba8', 'r8'].map(format => glance(image.value, format).data.join()).join(' ')))],
+        display: ({ ports: { image } }) => [ui.field(gp.text(image.all.map(one => {
+            const data = glance(one)?.data ?? [];
+            return data.constructor.name + ' ' + Array.from(data, n => Math.round(1000 * n) / 1000).join();
+        }).join(' ')))],
     }";
     engine.register("make", make).await.unwrap();
     engine.register("read", read).await.unwrap();
@@ -927,7 +974,7 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     assert_eq!(
         live.results()["read"]["text"],
         json!([
-            "255,128,0,51 1,0.216,0,0.2 33 0.128 1,0.216",
+            "255,128,0,51 0.2,0.043,0,0.2 33 0.128 1,0.216",
             "255,137,0,255 2,0.25,-1,1 193 0.756 2,0.25",
             "124,124,124,255 0.2,0.2,0.2,1 51 0.2 0.2,0.2",
             "137,137,137,255 0.25,0.25,0.25,1 64 0.25 0.25,0.25",
@@ -936,7 +983,8 @@ async fn every_picture_fits_every_picture_port_and_reads_in_every_format() {
     );
     let frame = look(&mut live, &["read".into()], None);
     let card = frame.displays["read"].to_string();
-    assert!(card.contains("255,128,0,51 33"), "{card}");
+    let small = "Uint8Array 255,128,0,51 Uint8Array 255,137,0,255 Uint8Array 51 Float32Array 0.25 Float32Array 0.25,-3";
+    assert!(card.contains(small), "{card}");
 }
 
 #[tokio::test]
@@ -1115,7 +1163,7 @@ async fn a_long_list_of_scalars_is_checked_once_and_still_has_to_fit() {
 }
 
 #[tokio::test]
-async fn points_hand_on_the_columns_they_do_not_change() {
+async fn spreading_points_preserves_unchanged_columns() {
     let mut engine = Engine::new().unwrap();
     for (kind, source) in [
         (
@@ -1131,9 +1179,9 @@ async fn points_hand_on_the_columns_they_do_not_change() {
             r#"export default {
                 inputs: { list: points({ position: vector(3) }) }, outputs: () => ({ list: typeOf("list") }),
                 execute({ list }) {
-                    const position = readBuffer(list, 'position');
+                    const position = list.position.slice();
                     for (let i = 0; i < position.length; i += 3) position[i] += 1;
-                    return { list: createPoints(list.points, { ...list.columns, position }) };
+                    return { list: { ...list, position } };
                 },
             }"#,
         ),
@@ -1142,7 +1190,7 @@ async fn points_hand_on_the_columns_they_do_not_change() {
             "export default {
                 inputs: { a: points({ position: vector(3), size: optional(number()) }), b: points({ position: vector(3) }) },
                 outputs: { same: any() },
-                execute: ({ a, b }) => ({ same: Object.keys(a.columns).filter(name => a.columns[name] === b.columns[name]) }),
+                execute: ({ a, b }) => ({ same: Object.keys(a).filter(name => name !== 'length' && equalValues(a[name], b[name])) }),
             }",
         ),
     ] {
@@ -1176,10 +1224,10 @@ async fn points_travel_inside_a_struct() {
     let mut engine = Engine::new().unwrap();
     let kinds = "const dots = struct({ dots: points({ position: vector(3) }) });";
     let source = "export default { outputs: { thing: dots }, execute: () => ({ thing: {
-        dots: createPoints({ position: vector(3) }, { position: Float64Array.from({ length: 3000 }, (_, i) => i) }),
+        dots: { length: 1000, position: Float64Array.from({ length: 3000 }, (_, i) => i) },
     } }) }";
     let reader = "export default { inputs: { thing: dots }, outputs: { sum: number(), length: number() },
-        execute: ({ thing: { dots } }) => ({ length: dots.length, sum: readBuffer(dots, 'position').reduce((a, b) => a + b) }) }";
+        execute: ({ thing: { dots } }) => ({ length: dots.length, sum: dots.position.reduce((a, b) => a + b) }) }";
     for (kind, code) in [("source", source), ("reader", reader)] {
         engine
             .register(kind, format!("{kinds}{code}"))
@@ -1220,7 +1268,8 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         round.deep = round;
         const kinds = {
             gappy: [struct({ id: number(), hue: optional(vector(3)) }), i => i % 2 ? { id: i } : { id: i, hue: [i, 0, 1] },
-                { id: NaN }, { id: 5, hue: [1, 2] }, { id: 5, more: ':2' }, { hue: [1, 2, 3] }, { id: 5, hue: undefined }, null],
+                { id: NaN }, { id: 5, hue: [1, 2] }, { id: 5, more: ':2' }, { hue: [1, 2, 3] }, null],
+            open: [struct({ id: number(), hue: optional(vector(3)) }), i => ({ id: i, hue: i % 2 ? undefined : [i, 0, 1] })],
             nullable: [struct({ at: union(vector(2), literal(null)), kind: union(literal('dot'), literal('line')) }), i => ({ at: i % 2 ? null : [i, 1], kind: 'dot' }),
                 { at: 'x', kind: 'dot' }, { at: null, kind: 'box' }, { at: [1, Infinity], kind: 'line' }],
             nested: [struct({ place: struct({ x: number() }), tags: array(string()) }), i => ({ place: { x: i }, tags: Array(i % 3).fill('a') }),
@@ -1253,7 +1302,13 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
         execute: ({ count }) => ({ list: Array.from({ length: count }, (_, i) => i) }) }";
     engine.register("count", count).await.unwrap();
     engine.register("kinds", source).await.unwrap();
-    for (kind, faults) in [("gappy", 6), ("nullable", 3), ("nested", 3), ("loose", 4)] {
+    for (kind, faults) in [
+        ("gappy", 5),
+        ("open", 0),
+        ("nullable", 3),
+        ("nested", 3),
+        ("loose", 4),
+    ] {
         for (wrong, each) in (0..=faults).flat_map(|wrong| [(wrong, false), (wrong, true)]) {
             let mut run = |count: usize| {
                 let config = json!({"kind": kind, "count": count, "wrong": wrong});
@@ -1278,9 +1333,12 @@ async fn a_wrong_item_is_named_in_a_list_of_any_length() {
             let short = run(10);
             let more = [("gappy", 3), ("nested", 1)].contains(&(kind, wrong));
             match &short {
-                Ok(list) if more => assert!(!json!(list[5]).to_string().contains(":2")),
+                Ok(list) if more => match kind {
+                    "gappy" => assert_eq!(list[5]["more"], ":2"),
+                    _ => assert_eq!(list[5]["place"]["y"], 2),
+                },
                 Ok(list) => {
-                    let gap = each || (kind, wrong) == ("gappy", 6);
+                    let gap = each || (kind, wrong) == ("gappy", 5);
                     assert!(wrong == 0 || gap && list[5].is_null(), "{kind} {wrong}");
                 }
                 Err(error) => {
@@ -3095,6 +3153,28 @@ async fn a_value_of_unknown_type_is_checked_where_it_arrives() {
         assert_eq!(found.is_some(), error.is_some(), "{value}: {found:?}");
         assert!(error.is_none_or(|text| found.unwrap().contains(text)));
     }
+}
+
+#[tokio::test]
+async fn a_face_sees_no_type_after_the_cable_comes_out() {
+    let mut engine = Engine::new().unwrap();
+    engine.register("double", DOUBLE).await.unwrap();
+    let source = r#"export default {
+        inputs: { x: optional(any()) },
+        display: () => gp.text(typeOf("x")?.type ?? "empty"),
+    }"#;
+    engine.register("face", source).await.unwrap();
+    let mut g = graph(json!({"nodes":{
+        "s":{"kind":"double"}, "f":{"kind":"face","inputs":{"x":"s.n"}}
+    }}));
+    let mut live = engine.live(&g).unwrap();
+    let mut shown = |g: &Graph| {
+        live.update(g).unwrap();
+        look(&mut live, &["f".into()], None).displays["f"]["widgets"][0]["root"]["text"].clone()
+    };
+    assert_eq!(shown(&g), "number");
+    g.connections.clear();
+    assert_eq!(shown(&g), "empty");
 }
 
 #[tokio::test]

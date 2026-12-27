@@ -1,9 +1,9 @@
-import { vector, type Bounds, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { points, vector, type Bounds, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { columnIn, floats, middlesOf, toldOf, type Held } from "./dots.ts";
 import { joinedOnCard, row, spotsOnCard } from "./on-card.ts";
 import { product, rowOf, rowsOf, spanOf } from "./recipe.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { createPoints, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { fromRecord, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
 import { eachName, isTable, type Frames, type Listed, type Settled } from "./places.ts";
 
 interface Sizes { readonly least: number; readonly widest: number; readonly longest: number; readonly spans?: readonly Vector2[] }
@@ -11,7 +11,7 @@ interface Drawn<T = Data> { readonly spots: T; readonly faint: boolean; readonly
 type Span = (box: Bounds | null, position?: Float32Array) => Bounds | null;
 export type Laid = LaidHere | LaidOnCard;
 export type Seats = Listed | Frames;
-const { abs, hypot, max, min, sqrt } = Math;
+const { abs, hypot, max, min, sqrt } = Math, spotted = points({ spots: vector(4) });
 
 function sizesIn(rows: Float64Array): Sizes {
   let least = Infinity, widest = 0, longest = 0;
@@ -59,7 +59,7 @@ class LaidOnCard {
   get rows() { return this.#rows ??= Float64Array.from(this.drawn.spots.read()); }
   get table() {
     const { spots } = this.drawn;
-    return createPoints({ spots: vector(4) }, { spots }, spots.length / 4);
+    return fromRecord(spotted, { length: spots.length / 4, spots });
   }
 }
 

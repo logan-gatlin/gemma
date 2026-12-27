@@ -1,5 +1,7 @@
-import { mesh, number, readBuffer, transforms, vector, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { mesh, number, vector, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
+import { spaces, vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
+import { numbersOf } from "./moved.ts";
 import { row } from "./on-card.ts";
 import { colorWidth } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -12,12 +14,12 @@ export const added = { copy: number(), color: vector(4) };
 export const withCopies = (attributes: Table<Kind>) => mesh({ ...attributes, ...added });
 
 export function rowsOf(places: Settled | Frames, [a, b, c]: Vector3) {
-  if (!isTable(places)) return product(Float64Array.from(places.flatMap(frame => frame ? [...rowOf(frame)] : [])), rowOf({ ...transforms.identity(3), origin: [-a, -b, -c] }));
-  const rows = new Float64Array(row * places.length), { position, rotation, scale, color, opacity } = eachName(name => readBuffer(places, name));
+  if (!isTable(places)) return product(Float64Array.from(places.flatMap(frame => frame ? [...rowOf(frame)] : [])), rowOf({ ...spaces.identity(3), origin: [-a, -b, -c] }));
+  const rows = new Float64Array(row * places.length), { position, rotation, scale, color, opacity } = eachName(name => numbersOf(places, name));
   const way = new Float64Array(9);
   for (let i = 0; i < places.length; i++) {
     const at = row * i, k = 3 * i, u = scale[k], v = scale[k + 1], w = scale[k + 2];
-    transforms.axes(rotation[k], rotation[k + 1], rotation[k + 2], way);
+    spaces.axes(rotation[k], rotation[k + 1], rotation[k + 2], way);
     for (let n = 0; n < 3; n++) {
       const x = way[n] * u, y = way[3 + n] * v, z = way[6 + n] * w;
       rows[at + n] = x;
@@ -32,10 +34,10 @@ export function rowsOf(places: Settled | Frames, [a, b, c]: Vector3) {
 }
 
 export function rowOf(transform: Transform) {
-  const { x, y, z, origin } = transforms.solid(transform);
+  const { x, y, z, origin } = spaces.solid(transform);
   return Float64Array.of(...x, 1, ...y, 0, ...z, 0, ...origin, 0, 0, 0, 0, 0);
 }
-export const still = rowOf(transforms.identity(3));
+export const still = rowOf(spaces.identity(3));
 
 export function product(outer: Float64Array, inner: Float64Array) {
   const rows = new Float64Array(outer.length * inner.length / row);
@@ -92,7 +94,7 @@ export function facing({ x, y, z }: Transform<3>) {
 }
 
 export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base" | "laid" | "each">) {
-  const count = base.vertices, places = rows.length / row, total = count * places, columns: Record<string, Float32Array> = {};
+  const { mesh: kinds, vertices: count } = about(base), places = rows.length / row, total = count * places, columns: Record<string, Float32Array> = {};
   if (total > 3 * mostTriangles)
     throw `This needs the triangles of every copy, ${(total / 3).toLocaleString("en")} in all. At most ${mostTriangles.toLocaleString("en")} work.`;
   const maps = Array.from({ length: places }, (_, k) => {
@@ -100,7 +102,7 @@ export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base"
     return { transform, mirrored, position: [transform.x, transform.y, transform.z, transform.origin] as const, normal: [...normal, [0, 0, 0]] as const };
   });
   function reader(name: string, width: number) {
-    const plain = readBuffer(base, name);
+    const plain = numbersOf(base, name);
     let turned: Float32Array | undefined;
     return ({ mirrored }: { readonly mirrored: boolean }) => {
       if (!mirrored) return plain;
@@ -111,7 +113,7 @@ export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base"
       return made;
     };
   }
-  for (const [name, spec] of Object.entries(base.mesh)) {
+  for (const [name, spec] of Object.entries(kinds)) {
     if (name in added) continue;
     const width = spec.type === "number" ? 1 : spec.length as number, read = reader(name, width), column = columns[name] = new Float32Array(width * total);
     const moves = width === 3 && (name === "position" || name === "normal");
@@ -126,7 +128,7 @@ export function merged({ base, laid: { rows }, each }: Pick<Recipe<Mesh>, "base"
         if (unit) {
           const length = sqrt(u * u + v * v + w * w);
           if (length) u /= length, v /= length, w /= length;
-          else [u, v, w] = transforms.direction(rotation ??= transforms.rotation<3>(map.transform), [a, b, c]);
+          else [u, v, w] = spaces.direction(rotation ??= spaces.rotation<3>(map.transform), [a, b, c]);
         }
         column[start + i] = u, column[start + i + 1] = v, column[start + i + 2] = w;
       }

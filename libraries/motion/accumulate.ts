@@ -1,4 +1,5 @@
-import { boolean, input, instruments, node, number, output, ui, optional, delta } from "@gemma/core";
+import { boolean, input, node, number, output, optional, delta } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { dashboard } from "./dashboard.ts";
 
 function add(sum: number, rest: number, more: number) {
@@ -25,5 +26,5 @@ export default node({
     const more = held ? 0 : (before ?? 0) * delta(), next = more ? add(sum, rest, more) : { sum, rest };
     return { ...next, total: next.sum + next.rest };
   },
-  display: context => [ui.number("rate"), dashboard(instruments.sample(context, "rate"), context.outputs.total)],
+  display: ({ rate, reset }, { total = null }) => plate(field("rate"), dashboard(rate, total, reset)),
 });

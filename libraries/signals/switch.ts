@@ -1,5 +1,7 @@
-import { any, boolean, gp, input, instruments, literal, node, number, output, ui, union, type Kind, type Port, type Tools, setting, optional, array, string, typeOf } from "@gemma/core";
+import { any, boolean, input, literal, node, number, output, union, type Kind, setting, optional, array, string, typeOf } from "@gemma/core";
 import { forward } from "@gemma/core/internal.ts";
+import { canvas, plate, travel } from "@gemma/ui";
+import { reading } from "./reading.ts";
 
 type Index = number | boolean | null;
 function selected(cases: readonly unknown[], names: readonly string[], latched: string | null, index?: Index) {
@@ -8,59 +10,7 @@ function selected(cases: readonly unknown[], names: readonly string[], latched: 
   return n !== null && Number.isSafeInteger(n) && n >= 0 && n < names.length ? n : -1;
 }
 
-const pitch = instruments.jack, window = 96, track = 52, rod = 32, row = (i: number) => (i + 1.5) * pitch;
-
-function post({ draw }: Pick<Tools, "draw">, x: number, y: number, r: number) {
-  draw.circle(x, y, r + 1, { fill: "#34332f", shadow: { y: 1.4, blur: 2, color: "#11111170" } });
-  draw.circle(x, y, r, { fill: gp.linear("#ffe4a9", "#a06a2e") });
-  draw.circle(x, y, r * 0.55, { fill: gp.linear("#87542b", "#edc280") });
-}
-
-function blade(p: Tools, y: number) {
-  p.line(rod, y + 2, 10, y + 2, "#171c2060", 9);
-  p.line(rod, y, 10, y, "#464e50", 9);
-  p.line(rod, y - 0.7, 10, y - 0.7, "#a0a7a9", 7);
-  p.line(rod, y - 2, 10, y - 2, "#f3f6f0", 2.5);
-  post(p, 10, y, 3.5);
-  post(p, rod, y, 6.5);
-}
-
-const pane = (height: number, y: number, value: unknown, shape?: Kind, chosen = false) => ui.fixed(window, height, instruments.face(window, height, p => {
-  p.well(0, y - 16, window, 32);
-  p.value(value, { x: 8, y, width: window - 16, size: 15, shape });
-  if (chosen) p.line(9, y + 11, window - 9, y + 11, instruments.amber, 1.6);
-}));
-
-const header = ({ connected, value }: Port<number | boolean>, position: number) => ui.fixed(window, pitch, instruments.face(window, pitch, p => {
-  const number = connected ? value === null ? null : Number(value) : position < 0 ? null : position;
-  p.well(0, pitch / 2 - 15, window, 30);
-  p.number(number, { x: 8, width: window - 16, size: 15 });
-}));
-
-const rail = (count: number, position: number, locked: boolean, latched: boolean) => instruments.face(track, (count + 1) * pitch, p => {
-  const bottom = row(count - 1), tap = row((count - 1) / 2), paint = "#626c6f", auto = !locked && !latched;
-  (locked ? ["By", "Index"] : ["First", "filled"]).forEach((word, i) => p.text(word, rod, 9 + 11 * i, locked ? "#167863" : auto ? instruments.ink : paint, 11));
-  if (auto) p.line(rod - 13, 24, rod + 13, 24, instruments.amber, 2);
-  p.line(rod, tap, track, tap, paint, 3);
-  p.line(rod, pitch, rod, bottom, "#edf0ed", 8);
-  p.line(rod, pitch - 1, rod, bottom - 1, "#515a5e", 7);
-  p.line(rod, pitch, rod, bottom, "#252d2e", 4);
-  for (let i = 0; i < count; i++) {
-    p.line(0, row(i), 10, row(i), paint, 2.6);
-    post(p, 10, row(i), 4);
-  }
-  const y = Math.min(bottom, instruments.travel("contact", position < 0 ? pitch : row(position)));
-  if (y > pitch) blade(p, y);
-  if (locked) p.handle(rod - 11, y - 9, 22, 18, 5, true);
-  else {
-    p.draw.rect(rod - 11, y - 9, 22, 19, { radius: 5, fill: "#303739", shadow: { y: 2, blur: 3, color: "#11111170" } });
-    p.draw.rect(rod - 10, y - 8, 20, 15, { radius: 4, fill: latched ? gp.linear("#ffd796", "#da8f37") : gp.linear("#fcfcf6", "#aeb6b7") });
-  }
-  for (const dy of [-4, -1, 2]) {
-    if (!locked) p.line(rod - 6, y + dy + 1, rod + 6, y + dy + 1, "#ffffffa0", 1);
-    p.line(rod - 6, y + dy, rod + 6, y + dy, locked ? instruments.mint : "#33373885", 1);
-  }
-});
+const pitch = 47, pane = 96, rail = 64, axis = pane + rail / 2, row = (i: number) => (i + 1.5) * pitch;
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
@@ -84,25 +34,36 @@ export default node({
     const names = Object.keys(cases), at = selected(Object.values(cases), names, chosen, index);
     return at < 0 ? null : { selected: forward(names[at]) };
   },
-  actions: {
-    slide({ names, y }) {
-      return { chosen: names.case[Math.min(names.case.length, Math.floor(y / pitch)) - 1] ?? null };
-    },
-  },
-  display(context) {
-    const { config: { chosen }, ports } = context, cases = ports.case, names = cases.map(({ name }) => name), locked = ports.index.connected;
-    const position = selected(cases.map(({ value }) => value), names, chosen, locked ? ports.index.value : undefined);
-    const slider = rail(cases.length, position, locked, chosen !== null && names.includes(chosen));
-    return [
-      ui.row([
-        ui.column([
-          ui.ports(header(ports.index, position), { input: "index" }),
-          ...cases.map(({ name, value, shape }, i) => ui.ports(pane(pitch, pitch / 2, value, shape, i === position), { input: name })),
-        ], { gap: "joined" }),
-        ui.fixed(track, (cases.length + 1) * pitch, slider.cursor("ns-resize").onDrag(!locked && ui.action("slide"))),
-        ui.ports(pane(2 * pitch, 1.5 * pitch, context.outputs.selected, cases[position]?.shape), { output: "selected", at: 0.75 }),
-      ], { gap: "joined", align: "center" }),
-      instruments.addInput("case"),
-    ];
+  display({ chosen, index, case: cases }, { selected: result }) {
+    const names = Object.keys(cases), values = Object.values(cases), count = names.length, height = pitch * (count + 1), tap = row((count - 1) / 2);
+    const position = selected(values, names, chosen, index), locked = index !== undefined, auto = !locked && !names.includes(chosen ?? "");
+    const slider = canvas(2 * pane + rail, height, p => {
+      const box = (value: unknown, x: number, y: number) => {
+        p.rect(x, y - 17, pane, 34, "glass");
+        reading(p, value, x + 8, y, pane - 16, 26, 16);
+      };
+      box(locked ? index == null ? null : Number(index) : position < 0 ? null : position, 0, pitch / 2);
+      box(result, pane + rail, tap);
+      p.show("Auto", pane + 7, 6, rail - 14, 30, { fill: auto ? "down" : "key", onPress: !locked && { chosen: null } });
+      p.path([[axis, tap], [pane + rail, tap]], { stroke: "steel", width: 4 });
+      p.rect(axis - 4, pitch - 4, 8, row(count - 1) - pitch + 8, "hole");
+      names.forEach((name, i) => {
+        const y = row(i);
+        box(values[i], 0, y);
+        if (position === i) p.rect(9, y + 12, pane - 18, 1.5, "hand");
+        p.path([[pane, y], [pane + 10, y]], { stroke: "steel", width: 3 });
+        p.circle(pane + 10, y, 4.5, "brass");
+        if (!locked) p.rect(0, y - pitch / 2, pane, pitch, { onPress: { chosen: name } });
+      });
+      const y = Math.min(row(count - 1), travel("contact", position < 0 ? pitch : row(position)));
+      if (y > pitch) p.path([[pane + 10, y], [axis, y]], { stroke: "steel", width: 8 });
+      p.rect(axis - 12, y - 10, 24, 20, { fill: locked ? "handle" : auto ? "steel" : "brass", radius: 5, lift: 1 });
+      for (const offset of [-4, 0, 4]) p.rect(axis - 7, y + offset, 14, 1.2, locked ? "cable" : "quiet");
+      if (!locked) p.rect(pane, 36, rail, height - 36, { cursor: "ns-resize", onDrag: {
+        chosen: ({ y }) => names[Math.min(count, Math.floor(y / pitch)) - 1] ?? null,
+      } });
+    }).ports({ input: "index", at: pitch / 2 / height }).ports({ output: "selected", at: tap / height }).ports({ input: "case", at: 1 });
+    names.forEach((input, i) => slider.ports({ input, at: row(i) / height }));
+    return plate(slider);
   },
 });

@@ -1,5 +1,5 @@
 import { choice, gp, input, instruments, node, output, texture, transform, transforms, ui, type Picture, type Transform, type Vector2, setting } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { spaces, vectors } from "@gemma/core/internal.ts";
 import { clip, pin } from "./board.ts";
 import { edgeKinds, resample, resampling, taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
@@ -17,11 +17,11 @@ input reach: vec2f;
   return cover.x * cover.y * taps(place, reach);
 }`;
 const nothing = "fn draw(at: vec2f) -> vec4f { return vec4f(0); }";
-const still = transforms.identity(2);
+const still = spaces.identity(2);
 const { atan2, cos, floor, hypot, log2, max, PI, round, sin } = Math, { minus, plus } = vectors;
 
 function place(image: Picture, through: Transform<2>, edges: Edges) {
-  const { width, height } = image.texture, back = transforms.inverse(through), size = [width, height];
+  const { width, height } = image, back = transforms.inverse(through), size = [width, height];
   if (!back || ![back.x, back.y, back.origin].flat().every(Number.isFinite)) return pass(nothing, { size }).image;
   const halved = [through.x, through.y].map(axis => max(0, -log2(hypot(...axis))));
   const small = size.map((n, i) => max(1, round(n / 2 ** floor(halved[i]))));
@@ -35,7 +35,7 @@ function place(image: Picture, through: Transform<2>, edges: Edges) {
 }
 
 const face = { width: 266, height: 182, foot: 16 }, ring = 34, near = ring + 13, room = { width: face.width, height: face.height - face.foot };
-const inside = (spot: Vector2) => gp.within(spot, room, 10), frameOf = ({ texture }: Picture) => gp.fit(texture, room, 30);
+const inside = (spot: Vector2) => gp.within(spot, room, 10), frameOf = (image: Picture) => gp.fit(image, room, 30);
 const flipped = ({ x, y }: Transform<2>) => x[0] * y[1] < x[1] * y[0];
 const angleOf = (through: Transform<2>) => (flipped(through) ? atan2(-through.y[0], through.y[1]) : atan2(through.x[1], through.x[0])) * 180 / PI;
 const tidy = (n: number) => Number(n.toFixed(6)) || 0;
@@ -43,7 +43,7 @@ const tidied = ([x, y]: Vector2): Vector2 => [tidy(x), tidy(y)];
 const shaped = (through: Transform<2>, by: (axis: Vector2) => Vector2) => ({ ...through, x: tidied(by(through.x)), y: tidied(by(through.y)) });
 
 function stage(image: Picture, through: Transform<2>) {
-  const frame = frameOf(image), at = (point: Vector2) => frame.at(transforms.point(through, point)), { width, height } = image.texture;
+  const frame = frameOf(image), at = (point: Vector2) => frame.at(spaces.point(through, point)), { width, height } = image;
   const middle = inside(at([0, 0])), corners = [[-1, -1], [1, -1], [1, 1], [-1, 1]].map(([x, y]) => at([x * width / 2, y * height / 2]));
   const angle = angleOf(through) * PI / 180;
   const pins = corners.map(corner => {
@@ -94,7 +94,7 @@ export default node({
       const { middle, knob } = stage(image, transform), arm = minus(knob, middle), old = angleOf(transform);
       const [from, to] = [arm, plus(arm, [dx, dy])].map(([x, y]) => atan2(-y, x) * 180 / PI);
       const by = transforms.from({ rotation: settled(old + to - from, 1, 45) - old });
-      return { transform: shaped(transform, axis => transforms.direction(by, axis)) };
+      return { transform: shaped(transform, axis => spaces.direction(by, axis)) };
     },
   },
   display(context) {

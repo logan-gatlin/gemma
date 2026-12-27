@@ -1,5 +1,5 @@
 import { join, sep } from "node:path";
-import type { Trouble } from "./types.ts";
+import type { Late, Trouble } from "./types.ts";
 
 export default ({ budget, here }: { budget(): number; here(): string }) => {
   const moves: (readonly [from: string, to: string])[] = [];
@@ -8,9 +8,13 @@ export default ({ budget, here }: { budget(): number; here(): string }) => {
 
   class Retold extends Error {
     readonly text: string;
-    constructor(text: string) {
+    readonly by?: string;
+    readonly failed?: Late<unknown>;
+    constructor(text: string, by?: string, failed?: Late<unknown>) {
       super(text);
       this.text = text;
+      this.by = by;
+      this.failed = failed;
     }
   }
 

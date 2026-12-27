@@ -1,7 +1,8 @@
-import { createTexture, type Size, type Vector2, type Vector4 } from "@gemma/core";
+import { array, number, struct, texture, vector, type Gappy, type Size, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
-import { channel, layerOf, type Drawing, type Gradient } from "./drawing.ts";
+import { channel, drawing, layerOf, lookOf, stacked, type Drawing, type Gradient, type Layer } from "./drawing.ts";
 import { flatten } from "./knots.ts";
+import { fromRecord, take } from "./pass.ts";
 import { Edges, scan } from "./raster.ts";
 import { colorAt, type Stop } from "./stops.ts";
 import { dash, rings } from "./stroke.ts";
@@ -80,12 +81,12 @@ function checked({ width, height, scale = 1, center = [0, 0] }: Options): View {
   return { width, height, scale, center };
 }
 
-export function pixels(drawings: readonly Drawing[], options: Options) {
+export function pixels(drawings: Gappy<readonly Drawing[]>, options: Options) {
   const view = checked(options), { width, height, scale, center } = view;
   const out = new Uint8Array(4 * width * height), words = new Uint32Array(out.buffer);
   const x = width / 2 - scale * center[0], y = height / 2 + scale * center[1];
-  for (const layer of drawings.flatMap(drawing => drawing.layers)) {
-    const { path, fill, stroke } = layerOf(layer);
+  for (const layer of stacked(drawings.map(drawing => drawing?.layers))) {
+    const made = layerOf(layer as Layer), { path } = made, { fill, stroke } = lookOf(made);
     if (fill) {
       const edges = new Edges(height);
       for (const { closed, points } of flatten(path, tolerance / scale)) if (closed) edges.ring(points, scale, x, y);
@@ -101,7 +102,8 @@ export function pixels(drawings: readonly Drawing[], options: Options) {
   return out;
 }
 
-export function picture(drawings: readonly Drawing[], options: Options) {
-  const view = checked(options);
-  return createTexture({ width: view.width, height: view.height }, () => pixels(drawings, view));
+const painting = struct({ art: array(drawing()), view: struct({ width: number(), height: number(), scale: number(), center: vector(2) }) });
+export function paint(drawings: Gappy<readonly Drawing[]>, options: Options) {
+  const { art, view } = take(painting, { art: drawings, view: checked(options) }, "paint");
+  return fromRecord(texture(), { width: view.width, height: view.height, data: () => pixels(art, view) });
 }

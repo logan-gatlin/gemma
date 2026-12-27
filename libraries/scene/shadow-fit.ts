@@ -1,6 +1,6 @@
 import type { Numbers, Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
-import type { Camera, Pose } from "./view.ts";
+import type { View } from "./view.ts";
 
 type Span = [low: number, high: number];
 interface Plane { readonly way: Vector3; readonly at: number }
@@ -103,13 +103,13 @@ const none: Span = [Infinity, -Infinity], join = ([a, b]: Span, [c, d]: Span): S
 const wholeSpan = (way: Vector3, rooms: readonly Room[]) => rooms.reduce((span, room) => join(span, spanAlong(way, room)), none);
 const between = (way: Vector3, [low, high]: Span): Plane[] => [{ way, at: low }, { way: times(way, -1), at: -high }];
 
-function sightPlanes({ right, up, forward, angle, height, frame, near, far }: Camera) {
+function sightPlanes({ right, up, forward, angle, height, frame, near, far }: View) {
   const half = angle ? tan(angle * PI / 360) : height / 2, wide = half * frame[0] / frame[1];
   const sides: readonly (readonly [Vector3, number])[] = [[right, wide], [times(right, -1), wide], [up, half], [times(up, -1), half]];
   return [...between(forward, [near, far]), ...sides.map(([way, half]) => angle ? { way: plus(times(forward, half), way), at: 0 } : { way, at: -half })];
 }
 
-export function fitShadows(rooms: readonly Room[], camera: Camera, { right, up, forward }: Pick<Pose, "right" | "up" | "forward">, soft: number) {
+export function fitShadows(rooms: readonly Room[], camera: View, { right, up, forward }: Pick<View, "right" | "up" | "forward">, soft: number) {
   const deep = wholeSpan(forward, rooms), blur = soft * (deep[1] - deep[0]), sight = sightPlanes(camera);
   const flats = rooms.filter(room => room.flat), alone = flats.length <= few ? flats : [];
   const seen = rooms.map(room => {

@@ -1,7 +1,7 @@
-import { input, instruments, node, number, output, ui, union, optional } from "@gemma/core";
+import { input, node, number, output, union, optional, typeOf } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 import { filled } from "@gemma/core/internal.ts";
 import { place, positionOf } from "./elements.ts";
-import { bent, draw } from "./follow.ts";
 import { level, smallest, startOf, terrain } from "./terrain.ts";
 import { perlin } from "./perlin.ts";
 
@@ -24,15 +24,20 @@ export default node({
     const look = { size: given.size === undefined ? startOf(place) : given.size, detail, seed };
     return at && filled(look) ? { value: level(at, look) } : null;
   },
-  actions: { slide: terrain.slide },
-  display(context) {
-    const { place, size, detail, seed } = instruments.samples(context, ["place", "size", "detail", "seed"]), start = startOf(place);
-    return [
-      terrain(context, { place: positionOf(place), start, size: size ?? start, detail, seed }),
-      ui.number("size", { from: context.ports.size.connected ? undefined : size ?? start }),
-      bent("detail", (p, plot) =>
-        draw(p, plot, t => perlin([4 + 3 * t], plot.value, 1))),
-      ui.number("seed"),
-    ];
+  display({ place, size, detail, seed }, { value = null }) {
+    const start = startOf(place), rough = canvas(212, 40, p => {
+      const wired = !!typeOf("detail");
+      p.rect(0, 0, 212, 40, wired ? "glass" : "paper");
+      if (detail !== null) p.path(Array.from({ length: 51 }, (_, i) => [10 + i * 2.1, 32 - 24 * perlin([4 + 3 * i / 50], detail, 1)] as const),
+        { stroke: wired ? "cable" : "bright", width: 2 });
+      p.show(detail, 119, 0, 93, 40, { type: "detail", fill: "#00000000" });
+    }).ports({ input: "detail" });
+    return plate(
+      terrain(positionOf(place), value, start, { size: size === undefined ? start : size, detail, seed }),
+      size === undefined ? canvas(212, 28, p => p.show(start, 0, 0, 212, 28, {
+        id: "size", type: number({ min: smallest }), onPress: { size: ({ value }) => value },
+      })).ports({ input: "size" }) : field("size"),
+      rough, field("seed"),
+    );
   },
 });

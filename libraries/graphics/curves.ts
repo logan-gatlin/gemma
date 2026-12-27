@@ -1,7 +1,7 @@
-import { array, choice, gp, input, instruments, mediaError, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3, setting, number } from "@gemma/core";
+import { array, choice, gp, input, instruments, node, output, texture, ui, vector, type Hand, type Vector2, type Vector3, setting, number } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
-import { holdsNumbers, toneOf, tonesOf } from "./pass.ts";
+import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass, shaded } from "./shading.ts";
 import { histogram, skyline } from "./tones.ts";
 
@@ -130,8 +130,8 @@ export default node({
       points.forEach(([x, y], i) => knots.push([x, y, ways[i]]));
     }
     const bend = { image, lines, knots };
-    if (!holdsNumbers(image.texture.format)) return pass(colored, bend);
-    return shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {});
+    return { image: later(image, [image], () => (holdsNumbers(kindOf(image))
+      ? shaded(counted(toneOf(image)), bend, curves.slice(1).every(plain) ? single : {}) : pass(colored, bend)).image) };
   },
   actions: {
     pull({ start, data: { i }, ...hand }) {
@@ -156,7 +156,7 @@ export default node({
       return line ? [[key, pointsOf(line)] as const] : [];
     }));
     const points = curves.get(key), chosen = points ? min(Math.floor(config.selected), points.length - 1) : 0, pins = points?.map(held) ?? [];
-    const counts = image && mediaError(image) === null ? histogram(image, holdsNumbers(image.texture.format) ? "Level" : config.channel) : null;
+    const counts = image && instruments.faultOf(image) === null ? histogram(image, holdsNumbers(kindOf(image)) ? "Level" : config.channel) : null;
     const scope = instruments.face(graph.width, graph.height, p => {
       p.well(0, 0, graph.width, graph.height);
       if (counts) p.draw.path(skyline(counts, room), { fill: instruments.tint(inks[key], -0.35) + "70" });

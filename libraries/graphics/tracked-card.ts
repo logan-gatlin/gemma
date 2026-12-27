@@ -1,4 +1,4 @@
-import { gp, instruments, readBuffer, ui, type Face, type Numbers, type Picture, type Points, type Size, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Face, type Numbers, type Picture, type Points, type Size, type Table, type Vector2, type Vector3 } from "@gemma/core";
 import { offer, work, workHeight, type About, type Working } from "./model-card.ts";
 import type { Part } from "./onnx-files.ts";
 
@@ -15,7 +15,7 @@ export interface Sheet {
 }
 
 const spots = (list: Joints, size: Size) => {
-  const place = readBuffer(list, "position"), { at } = gp.fit(size, glass, rim);
+  const place = list.position, { at } = gp.fit(size, glass, rim);
   return Array.from({ length: list.length }, (_, i) => at([place[3 * i], place[3 * i + 1]]));
 };
 const line = (chain: Numbers, at: readonly Vector2[]) => "M" + chain.map(i => at[i].map(n => n.toFixed(1)).join(" ")).join("L");
@@ -24,7 +24,7 @@ export function picture(image: Picture | null, figures: readonly Figure[], chain
   return instruments.picturePanel(image, { ...glass, ...options, paint({ draw, path, text }) {
     if (!image) return;
     for (const { list, lit, tag } of figures) {
-      const at = spots(list, image.texture), bones = chains.map(chain => line(chain, at)).join("");
+      const at = spots(list, image), bones = chains.map(chain => line(chain, at)).join("");
       path(bones, dark, 4);
       path(bones, mint, 1.6);
       for (const i of lit) {
@@ -60,7 +60,7 @@ export function board(height: number, figures: readonly Sheet[], chains: readonl
 }
 
 const signed = (n: number) => `${round(n)}`.replace("-", "−");
-const words = (value: Joints | Vector2 | null) => value === null ? "—" : "points" in value ? `${value.length} points` : value.map(signed).join(", ");
+const words = (value: Joints | Vector2 | null) => value === null ? "—" : "position" in value ? `${value.length} points` : value.map(signed).join(", ");
 
 export const rack = (names: readonly string[], outputs: Table<Joints | Vector2 | null>) => names.map(name => {
   const value = outputs[name], plate = instruments.face(wide, strip - 3, p => {

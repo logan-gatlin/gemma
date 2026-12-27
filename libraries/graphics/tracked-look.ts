@@ -1,19 +1,25 @@
 import type { Picture, Size } from "@gemma/core";
 import { clamp, light } from "@gemma/core/internal.ts";
-import { columnOf } from "./pass.ts";
+import { kindOf } from "./pass.ts";
+import { columnOf } from "./internal.ts";
 import type { Spot } from "./tracked-find.ts";
 
-const { ceil, cos, max, min, sin } = Math, slack = 0.2;
+const { ceil, cos, max, min, sin } = Math, slack = 0.2, full = 0x3c00;
 const bytes = Uint8Array.from({ length: 256 }, (_, n) => n);
 const halves = Uint8Array.from(new Float16Array(Uint16Array.from({ length: 65536 }, (_, n) => n).buffer), n => 255 * light.display(clamp(n || 0)) + 0.5);
 
 export interface Look extends Size { readonly data: Uint8Array | Uint16Array; readonly levels: Uint8Array }
 
+function opaque(image: Picture) {
+  if (kindOf(image) !== "rgba16f") return null;
+  const { buffer, byteOffset, length } = columnOf(image, "rgba16f"), data = new Uint16Array(buffer, byteOffset, length);
+  for (let i = 3; i < length; i += 4) if (data[i] !== full) return null;
+  return data;
+}
+
 export function look(image: Picture): Look {
-  const { width, height, format } = image.texture;
-  if (format !== "rgba16f") return { width, height, data: columnOf(image, "rgba8"), levels: bytes };
-  const { buffer, byteOffset, length } = columnOf(image, format);
-  return { width, height, data: new Uint16Array(buffer, byteOffset, length), levels: halves };
+  const { width, height } = image, whole = opaque(image);
+  return { width, height, ...whole ? { data: whole, levels: halves } : { data: columnOf(image, "rgba8"), levels: bytes } };
 }
 
 export function sample({ width, height, data, levels }: Look, { x, y, size, turn = 0 }: Spot, pixels: number, { bare = false, low = 0 }: { readonly bare?: boolean; readonly low?: number } = {}) {

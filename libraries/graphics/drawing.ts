@@ -1,7 +1,7 @@
 import { array, choice, number, optional, struct, union, vector, type Numbers, type Transform, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { clamp, memo } from "@gemma/core/internal.ts";
 import { bounds as pathBounds, mapped as mappedPath, path, type Contour, type Knot, type Matrix, type Path } from "./knots.ts";
-import { finer, type Stop } from "./stops.ts";
+import { finer, rgba, type Stop } from "./stops.ts";
 import { dash, outline, penOf } from "./stroke.ts";
 
 const { abs, hypot, max, min, round, sqrt } = Math;
@@ -14,9 +14,9 @@ const type = { ...struct({
     path: union(array(struct({ path: path(), at: vector(6) })), path()),
     fill: optional(paint),
     stroke: optional(struct({
-      paint, width: number(), dash: optional(array(number())), offset: optional(number()),
-      cap: optional(choice(...caps)), join: optional(choice(...joins)),
-    })),
+      paint, width: number(), dash: array(number()), offset: number(),
+      cap: choice(...caps), join: choice(...joins),
+    }, "stroke")),
   })),
 }, "drawing"), type: "drawing" } as const;
 export const drawing = () => type;
@@ -32,18 +32,28 @@ const { isFrozen } = Object, sure = new WeakSet(), spots = [0, 1, 2, 3, 4, 5];
 const held = (value: object, keys: Iterable<PropertyKey>) => isFrozen(value) && [...keys].every(key => Object.getOwnPropertyDescriptor(value, key)?.writable === false);
 const lasting = (contour: Contour) => sure.has(contour) || held(contour, ["closed", "knots"]) && held(contour.knots, contour.knots.keys()) &&
   contour.knots.every(knot => held(knot, spots)) && !!sure.add(contour);
-const lasts = (path: Path) => sure.has(path) || held(path, ["contours"]) && held(path.contours, path.contours.keys()) && path.contours.every(lasting) && !!sure.add(path);
+const lasts = (path: Path) => sure.has(path) || held(path, ["contours"]) && held(path.contours, path.contours.keys()) && path.contours.every(contour => !contour || lasting(contour)) && !!sure.add(path);
 export const once = <T>(build: (contour: Contour) => T) => {
   const known = memo(build);
   return (contour: Contour) => lasting(contour) ? known(contour) : build(contour);
 };
 
 const isColor = (paint: Paint | Inked): paint is Vector3 | Vector4 => Array.isArray(paint);
-const inked = (paint: Paint): Inked => isColor(paint) ? paint.length === 4 ? paint : [...paint, 1]
-  : { ...paint, stops: paint.stops.map((stop): Stop => stop.length === 5 ? stop : [...stop, 1]) };
+const inked = (paint: Paint): Inked => isColor(paint) ? rgba(paint)
+  : { ...paint, stops: paint.stops.map(([at, r, g, b, a]): Stop => [at, ...rgba([r, g, b, a])]) };
 export const lookOf = ({ fill, stroke }: Omit<Layer, "path">) => ({
-  ...(fill && { fill: inked(fill) }), ...(stroke && { stroke: { ...penOf(stroke), paint: inked(stroke.paint) } }),
+  ...(fill && { fill: inked(fill) }), ...(stroke && { stroke: { ...stroke, paint: inked(stroke.paint) } }),
 });
+
+type Pen = NonNullable<Layer["stroke"]>;
+export type Sketch = Omit<Layer, "stroke"> & { readonly stroke?: Pick<Pen, "paint" | "width"> & Partial<Pen> };
+export const drawings = {
+  from(layers: readonly (Sketch | null)[]): Drawing {
+    return { layers: layers.filter(layer => layer !== null).map(({ stroke, fill, ...rest }) => ({
+      ...rest, ...lookOf({ fill, stroke: stroke && penOf(stroke) }),
+    })) };
+  },
+};
 
 export function repaint<P extends Paint | Inked>(paint: P, matrix: Matrix): P {
   if (isColor(paint)) return paint;
@@ -64,7 +74,8 @@ export const chain = ([a, b, c, d, e, f]: Matrix, [g, h, i, j, k, l]: Matrix): M
   [a * g + c * h, b * g + d * h, a * i + c * j, b * i + d * j, a * k + c * l + e, b * k + d * l + f];
 export const still: Matrix = [1, 0, 0, 1, 0, 0];
 const isPath = <T extends object>(value: Path | T): value is Path => "contours" in value;
-export const partsOf = (path: Layer["path"]): readonly Part[] => isPath(path) ? [{ path, at: still }] : path;
+const unbroken = (path: Path): Path => path.contours.every(Boolean) ? path : { ...path, contours: path.contours.filter(Boolean) };
+export const partsOf = (path: Layer["path"]): readonly Part[] => isPath(path) ? [{ path: unbroken(path), at: still }] : path.filter(Boolean);
 export function frozen<T>(value: T): T {
   if (value === null || typeof value !== "object" || isFrozen(value)) return value;
   Object.values(value).forEach(frozen);
@@ -79,10 +90,10 @@ function placed({ path, at }: Part) {
   return last && ++last.sights > 2 && lasts(path) ? last.contours = frozen(contours) : contours;
 }
 export const stacked = <T>(lists: readonly (readonly (T | null)[] | null | undefined)[]) => lists.flatMap(list => list ?? []).filter(item => item !== null);
-export const gathered = (path: Layer["path"]): Path => isPath(path) ? path : { contours: path.flatMap(placed) };
-const onePath = (path: Layer["path"]): Path => isPath(path) ? path : { contours: path.flatMap(({ path, at }) => mappedPath(path, at).contours) };
-export const layerOf = (layer: Layer) => ({ path: onePath(layer.path), ...lookOf(layer) });
-export const layersOf = ({ layers }: Drawing) => layers.map(layerOf);
+export const gathered = (path: Layer["path"]): Path => isPath(path) ? unbroken(path) : { contours: partsOf(path).flatMap(placed) };
+const onePath = (path: Layer["path"]): Path => isPath(path) ? unbroken(path) : { contours: partsOf(path).flatMap(({ path, at }) => mappedPath(path, at).contours) };
+export const layerOf = (layer: Layer) => ({ ...layer, path: onePath(layer.path) });
+export const layersOf = ({ layers }: Drawing) => layers.filter(Boolean).map(layerOf);
 
 export function mapped(value: Path, matrix: Matrix): Path;
 export function mapped(value: Drawing, matrix: Matrix): Drawing;
@@ -92,7 +103,7 @@ export function mapped(value: Path | Drawing, matrix: Matrix) {
   if (isPath(value)) return mappedPath(value, matrix);
   const scale = sqrt(abs(matrix[0] * matrix[3] - matrix[1] * matrix[2]));
   return {
-    layers: value.layers.map(layer => {
+    ...value, layers: value.layers.filter(Boolean).map(layer => {
       const { fill, stroke } = lookOf(layer);
       return {
         path: partsOf(layer.path).map(({ path, at }) => ({ path, at: chain(matrix, at) })),
@@ -115,7 +126,7 @@ const reach = { Flat: 0, Round: 1, Square: Math.SQRT2 };
 
 export function bounds(value: Path | Drawing) {
   if (isPath(value)) return pathBounds(value);
-  return value.layers.flatMap(layer => {
+  return value.layers.filter(Boolean).flatMap(layer => {
     const { path, fill, stroke } = layerOf(layer), box = pathBounds(path);
     if (!box) return [];
     const shut = path.contours.filter(contour => contour.closed);
@@ -132,7 +143,7 @@ export function bounds(value: Path | Drawing) {
 export const boxOf = memo((value: Path | Drawing): Vector4 => bounds(value) ?? [0, 0, 0, 0]);
 
 const texts = once((): string[] => []);
-export const data = ({ contours }: Path, digits = 2) => contours.map(contour => texts(contour)[digits] ??= written(contour, digits)).join("");
+export const data = ({ contours }: Path, digits = 2) => contours.filter(Boolean).map(contour => texts(contour)[digits] ??= written(contour, digits)).join("");
 
 function written({ closed, knots }: Contour, digits: number) {
   if (!knots.length) return "";
@@ -204,7 +215,8 @@ function trim() {
 }
 
 export type Recall = <T>(key: string, make: (path: Path) => T) => T;
-export function recall(path: Path): Recall {
+export function recall(given: Path): Recall {
+  const path = unbroken(given);
   let numbers: Float64Array | null | undefined = fixed.get(path);
   if (!numbers && again(markOf(path))) {
     numbers = numbersOf(path);
@@ -241,18 +253,18 @@ export function markup({ layers }: Drawing, { width, height, scale = 1, center =
       ? `cx="${x1}" cy="${y1}" r="${r}"` : `x1="${x1}" y1="${y1}" x2="${x2}" y2="${y2}"`}>${stops}</${kind}Gradient>`);
     return `${name}="url(#${key})"`;
   };
-  const shapes = layers.map(layer => {
-    const { fill, stroke } = lookOf(layer), { width = 0, cap = "Flat", join = "Sharp", offset = 0 } = stroke ?? {}, whole = gathered(layer.path);
+  const shapes = layers.filter(Boolean).map(layer => {
+    const { fill, stroke } = lookOf(layer), whole = gathered(layer.path);
     const area = ({ contours }: Path) => {
       const closed = { contours: contours.filter(contour => contour.closed) };
       return closed.contours.length ? data(closed, digits) : null;
     };
-    const steady = whole.contours.every(lasting), look: Recall = steady && !(width > 0) ? (_, make) => make(whole) : recall(whole);
+    const steady = whole.contours.every(lasting), look: Recall = steady && !(stroke && stroke.width > 0) ? (_, make) => make(whole) : recall(whole);
     let text = "";
     const inside = !fill ? null : steady ? area(whole) : look(`area ${digits}`, area);
     if (fill && inside !== null) text += `<path d="${inside}" ${use(fill, "fill")}/>`;
-    if (stroke && width > 0) {
-      const pattern = [...stroke.dash], pen = [scale, width, cap, join], cut = [digits, offset, ...pattern];
+    if (stroke && stroke.width > 0) {
+      const { width, cap, join, offset } = stroke, pattern = [...stroke.dash], pen = [scale, width, cap, join], cut = [digits, offset, ...pattern];
       const line = look(`line ${cut}`, path => {
         const line = dash(path, pattern, offset), long = line.contours.reduce((sum, { knots }) => sum + knots.length, 0) > 500;
         return long ? data(line, digits) : line;

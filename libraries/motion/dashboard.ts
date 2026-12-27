@@ -1,4 +1,5 @@
-import { gp, instruments, ui, type Vector2 } from "@gemma/core";
+import { gp, type Vector2 } from "@gemma/core";
+import { canvas, travel } from "@gemma/ui";
 
 const width = 212, height = 150, gauge = 100, total = 129, middle = width / 2, pivot = 88, reach = 64, stop = 1.15;
 const dial = (angle: number, radius: number): Vector2 => [middle + radius * Math.sin(angle), pivot - radius * Math.cos(angle)];
@@ -11,27 +12,22 @@ const minor = marks.flatMap(n => [0.2, 0.5, 2, 5].map(part => tick(lean(n * part
 const rim = `M${gp.point(dial(-stop, reach))}A${reach} ${reach} 0 0 1 ${gp.point(dial(stop, reach))}`;
 const base = `M1 ${pivot + 2}H${middle - 22}Q${middle - 15} ${pivot + 2} ${middle - 13} ${pivot - 4}Q${middle - 8} ${pivot - 13} ${middle} ${pivot - 13}T${middle + 13} ${pivot - 4}Q${middle + 15} ${pivot + 2} ${middle + 22} ${pivot + 2}H${width - 1}V${gauge - 1}H1Z`;
 
-export function dashboard(rate: number | null, sum: number | null) {
-  const { face, ink, mint, travel } = instruments, { linear } = gp;
-  const panel = face(width, height, p => {
-    const { draw, path, line, text } = p;
-    p.opening(0, 0, width, gauge);
-    draw.rect(1, 1, width - 2, gauge - 2, { radius: 3, fill: linear("#ece7d2", "#fbf8ea") });
-    path(minor, "#59584f", 1);
-    path(major + rim, "#59584f", 1.6);
+export function dashboard(rate: number | null, sum: number | null, reset?: boolean | null) {
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, gauge, "paper");
+    p.path(minor, { stroke: "quiet" });
+    p.path(major + rim, { stroke: "quiet", width: 1.6 });
     for (const n of [0, ...marks]) {
-      const [x, y] = dial(lean(n), reach + 10 + 6 * Math.abs(Math.sin(lean(n))));
-      text(String(n).replace("-", "−"), x, y + 4, ink, 11.5);
+      const angle = lean(n);
+      p.show(String(n).replace("-", "−"), ...dial(angle, reach + 11 + 6 * Math.abs(Math.sin(angle))), undefined, undefined, { size: 12 });
     }
-    const angle = travel("needle", rate === null ? -1.45 : lean(rate), 300, rate !== null);
-    const [from, to] = [dial(angle, 15), dial(angle, reach - 3)];
-    line(from[0], from[1] + 2.5, to[0], to[1] + 2.5, "#0b10132c", 2.8);
-    line(...from, ...to, "#c62d18", 2.8);
-    draw.path(base, { fill: "#1b2224" });
-    p.screw(middle, pivot, 4.8);
-    p.lip(0, 0, width, gauge);
-    p.well(0, gauge + 8, width, height - gauge - 8);
-    p.number(sum, { x: 12, y: total, width: width - 24, size: 25, digits: 9, color: mint });
-  });
-  return instruments.mount(ui.fixed(width, height, panel), { reset: total }, { total });
+    const angle = travel("needle", rate === null ? -1.45 : lean(rate), 300);
+    if (rate !== null) p.path([dial(angle, 12), dial(angle, reach - 3)], { stroke: "fault", width: 2.8, lift: 2 });
+    p.path(base, { fill: "#1b2224" });
+    p.circle(middle, pivot, 4.8, "screw");
+    p.rect(0, gauge + 8, width, height - gauge - 8, "glass");
+    if (reset !== undefined) p.show(reset, 6, total - 12, 24, 24);
+    const left = reset === undefined ? 12 : 32;
+    p.show(sum, left, gauge + 8, width - left - 12, height - gauge - 8, { size: 25, align: "end" });
+  }).ports({ input: "reset", output: "total", at: total / height });
 }

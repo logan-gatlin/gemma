@@ -47,8 +47,8 @@ export async function tracked({ image, count }: Tracking, last: Followed, model:
   const steps = await model.open(() => {}), { look } = await import("./tracked-look.ts");
   told(null);
   if (!image || count === null) return null;
-  const at = performance.now() / 1000, { width, height } = image.texture, fresh = !last.state || image !== last.image || count !== last.count;
-  const known = last.image?.texture.width === width && last.image.texture.height === height ? last.state : null;
+  const at = performance.now() / 1000, { width, height } = image, fresh = !last.state || image !== last.image || count !== last.count;
+  const known = last.image?.width === width && last.image.height === height ? last.state : null;
   const state = follow(known ?? nothing, { view: look(image), fresh, now: at, most: max(0, floor(count)), thorough }, steps);
   if (state.open) againIn(0.1);
   return { state, seen: visible(state, at) };

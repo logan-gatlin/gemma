@@ -2,7 +2,7 @@ import { light } from "../libraries/core/internal.ts";
 import type { Format, Kind, Mesh, Picture, Samples, Size, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Slot } from "../libraries/graphics/pass-worker.ts";
 import type { Place } from "../libraries/graphics/shared.ts";
-import type { Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Values, View, Watch } from "./types.ts";
+import type { About, Buffers, Desk, Fail, Far, Flaw, Late, Lists, Media, Passes, Pixel, Pixels, Plan, Sample, Sheet, Sight, Simulation, Step, Telling, Ticket, Values, View, Watch } from "./types.ts";
 
 type Handle = Picture | Mesh | Far;
 type Visit = (handle: Handle) => void;
@@ -14,13 +14,13 @@ interface Spot { handle: Picture; room: string; shown?: View; asked?: Asked }
 interface Asked { readonly handle: Picture; readonly room: Vector2 }
 interface Row extends Map<string, Spot> { room?: string }
 interface Surroundings {
-  readonly lists: Lists; readonly buffers: Buffers; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
-  readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
+  readonly lists: Lists; readonly buffers: Buffers; readonly about: About; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly isUnmade: Media["isUnmade"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
+  readonly drawn: { last: unknown }; isSound(value: unknown): boolean; wall(): number; goOn(quietly?: boolean): boolean;
 }
 
 export default (memory: number) => (api: Surroundings) => {
   "use strict";
-  const { lists, buffers, sheet, watch, wall, isLate, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
+  const { lists, buffers, about, sheet, watch, wall, isSound, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
   const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -127,6 +127,22 @@ export default (memory: number) => (api: Surroundings) => {
     if (!Object.hasOwn(formats, name)) fail("texture", "expected rgba8, rgba16f, r8, r32f or rg32f");
     return formats[name as Format];
   }
+  const formatFor = (data: unknown, count: number) => (Object.keys(formats) as Format[]).find(format => data instanceof formats[format].Type && data.length === count * formats[format].channels);
+
+  const isPicture = (value: unknown): value is Picture => "texture" in (about.get(value as object) ?? {});
+  const shapeOf = (handle: Picture) => about.get(handle).texture;
+  const unmadeOf = (handle: Picture) => {
+    const data: unknown = buffers.get(handle);
+    return isUnmade(data) ? data : null;
+  };
+  function known(handle: Picture): Picture | null {
+    const late = unmadeOf(handle);
+    return late ? late.samples && known(late.samples) : handle;
+  }
+  function real(handle: Picture): Picture {
+    const late = unmadeOf(handle);
+    return late ? real(late.read()) : handle;
+  }
 
   class Seen {
     readonly view: Sight | null;
@@ -154,6 +170,9 @@ export default (memory: number) => (api: Surroundings) => {
     if (value === null || typeof value !== "object") return 1;
     const known = weights.get(value);
     if (known) return known;
+    const extra = lists.extraOf(value);
+    if (extra && visit) weigh(extra, visit);
+    if (isSound(value) || Array.isArray(value) && lists.supplied(value)) return NaN;
     if (lists.isPacked(value) || lists.isTable(value)) {
       if (visit) lists.far(value).forEach(visit);
       return NaN;
@@ -162,13 +181,8 @@ export default (memory: number) => (api: Surroundings) => {
       visit?.(value);
       return NaN;
     }
-    if (lists.isColumn(value)) {
-      const weight = 1024 + (value.byteLength >> 3);
-      solid.add(value);
-      weights.set(value, weight);
-      return weight;
-    }
-    let weight = 1, most = 0;
+    if (lists.isTyped(value)) return lists.isColumn(value) ? 1024 + (value.byteLength >> 3) : NaN;
+    let weight = extra ? NaN : 1, most = 0;
     for (const item of Array.isArray(value) ? value : value instanceof Map ? value.values() : Object.values(value)) {
       const own = typeof item === "number" ? 1 : weigh(item, visit);
       weight += own;
@@ -183,10 +197,10 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   const know = (value: object, weight: number) => weights.set(value, weight);
-  const isSolid = (value: unknown) => solid.has(value as object);
+  const isSolid = (value: unknown) => lists.isTyped(value) || solid.has(value as object);
   const isPlain = (value: unknown) => weigh(value) > 0;
   const isLight = (value: unknown) => weigh(value) < HEAVY;
-  const isHeavy = (value: unknown) => weigh(value) >= HEAVY && (typeof value === "string" || weights.has(value as object));
+  const isHeavy = (value: unknown) => weigh(value) >= HEAVY && (typeof value === "string" || lists.isTyped(value) || weights.has(value as object));
 
   function carries(spec: Kind, listed: boolean): boolean {
     const any = (specs?: Table<Kind> | readonly Kind[]) => !!specs && Object.values(specs).some(spec => carries(spec, listed));
@@ -201,26 +215,27 @@ export default (memory: number) => (api: Surroundings) => {
     return ids;
   }
 
-  const far = (handle: object): handle is Far => "desk" in handle;
-  const sum = (parts: readonly { readonly byteLength: number }[]) => parts.reduce((bytes, part) => bytes + part.byteLength, 0);
-  function bytesOf(handle: Picture | Mesh) {
-    const copies = sum(turned.get(handle)?.values().toArray() ?? []), late = lateOf(handle);
-    if (late) return copies + (late.samples || "mesh" in handle && late.layered ? late.size : 0) + (late.remote?.bytes ?? 0);
-    return copies + ("mesh" in handle ? sum(columnsOf(handle)) : (buffers.get(handle) as Pixels).byteLength);
+  const far = lists.isFar;
+  function bytesOf(given: Picture | Mesh) {
+    const handle = isPicture(given) ? known(given) : given;
+    if (!handle) return 0;
+    const late = lateOf(handle), own = isPicture(handle) ? [(late ? late.samples : buffers.get(handle)) as Pixels | null].filter(data => !!data) : columnsOf(handle);
+    const bytes = [...own, ...turned.get(handle)?.values() ?? []].reduce((sum, part) => sum + part.byteLength, 0);
+    return bytes + (late?.remote?.bytes ?? 0) + (!own.length && !isPicture(handle) && late?.layered ? late.size : 0);
   }
 
   function lateOf(handle: Picture | Mesh): Late<unknown> | null {
-    const data = "mesh" in handle ? buffers.get(handle) : buffers.get(handle);
+    const data = buffers.get(handle);
     return isLate(data) ? data : null;
   }
 
-  function openIn(value: unknown) {
-    const found = new Set<Late<unknown>>();
+  function failedIn(value: unknown, id: string) {
+    let found: Late<unknown> | undefined;
     weigh(value, handle => {
-      const late = far(handle) ? null : lateOf(handle);
-      if (late?.open) found.add(late);
+      const late = !found && !far(handle) && lateOf(handle);
+      if (late && late.failed?.by === id) found = late;
     });
-    return found;
+    return found?.failed;
   }
 
   function columnsOf(handle: Mesh) {
@@ -228,11 +243,13 @@ export default (memory: number) => (api: Surroundings) => {
     return Object.values((isLate(data) ? data.samples : data) ?? {});
   }
 
-  function keep(handle: Handle) {
-    if (far(handle)) return handle.keep();
+  function keep(handle: Handle, read = false): void {
+    if (far(handle)) return void (read ? handle.read() : handle.keep());
     const late = lateOf(handle);
-    if (late && !late.samples) late.keep();
-    if ("mesh" in handle) for (const column of columnsOf(handle)) if (far(column)) column.keep();
+    if (isUnmade(late) && (read || late.from)) return keep(late.read(), read);
+    if (read) late?.read();
+    else if (late && !late.samples) late.keep();
+    if (!isPicture(handle)) for (const column of columnsOf(handle)) if (far(column)) keep(column, read);
   }
 
   function hold(value: unknown): number {
@@ -240,15 +257,17 @@ export default (memory: number) => (api: Surroundings) => {
     const known = held.get(value);
     if (known) return known;
     if (lists.isTable(value)) return hold(lists.tableOf(value));
-    if (lists.isColumn(value)) return value.byteLength;
+    if (lists.isTyped(value)) return value.byteLength;
+    const extra = lists.extraOf(value);
+    let bytes = extra ? hold(extra) : 0;
     if (buffers.has(value)) {
       keep(value);
-      return bytesOf(value);
+      return bytes + bytesOf(value);
     }
-    let bytes = 32;
+    bytes += 32;
     if (lists.isPacked(value)) {
       const far = lists.far(value);
-      far.forEach(keep);
+      for (const column of far) keep(column);
       bytes += lists.sizeOf(value, hold) * (far.length ? 1 : OPENED);
     } else for (const item of Array.isArray(value) ? value : Object.values(value)) bytes += (Array.isArray(value) ? FROZEN : 16) + (typeof item === "number" ? 0 : hold(item));
     if (bytes >= HEAVY && Object.isFrozen(value)) held.set(value, bytes);
@@ -275,13 +294,7 @@ export default (memory: number) => (api: Surroundings) => {
     }
   }
 
-  function land(value: unknown) {
-    weigh(value, handle => {
-      if (far(handle)) return handle.read();
-      lateOf(handle)?.read();
-      if ("mesh" in handle) for (const column of columnsOf(handle)) if (far(column)) column.read();
-    });
-  }
+  const land = (value: unknown) => weigh(value, handle => keep(handle, true));
 
   function handlesOf(sample: Sample) {
     let known = scans.get(sample);
@@ -300,8 +313,9 @@ export default (memory: number) => (api: Surroundings) => {
       alive.add(handle);
       if (far(handle)) return handle.sources.forEach(add);
       if (!buffers.has(handle)) return;
-      if ("mesh" in handle) columnsOf(handle).forEach(add);
+      if (!isPicture(handle)) columnsOf(handle).forEach(add);
       const late = lateOf(handle);
+      if (isUnmade(late) && late.samples) return add(late.samples);
       if (!late || late.samples) return;
       if (late.remote) late.remote.sources.forEach(add);
       else weigh(late.origin ?? null, add);
@@ -330,7 +344,7 @@ export default (memory: number) => (api: Surroundings) => {
     if (fresh < SLACK && taken <= memory && !desks.values().some(desk => desk.restless)) return;
     const alive = living(sims, extra);
     taken = fresh = 0;
-    for (const handle of alive) taken += buffers.has(handle) ? "texture" in handle ? bytesOf(handle) : 0 : far(handle) ? handle.bytes : 0;
+    for (const handle of alive) taken += isPicture(handle) ? unmadeOf(handle) ? 0 : bytesOf(handle) : far(handle) ? handle.bytes : 0;
     for (const desk of desks) desk.tend(alive, memory - taken, waits);
   }
 
@@ -349,6 +363,7 @@ export default (memory: number) => (api: Surroundings) => {
     return data instanceof Type ? data : new Type(data.buffer, data.byteOffset, data.byteLength / Type.BYTES_PER_ELEMENT);
   }
 
+  const holdsLight = (format: Format) => format === "rgba16f";
   const entry = (format: Format): (c: number) => number => format === "rgba8" ? c => light.bytes[c] : formats[format].most === 1 ? c => c : c => c / 255;
 
   function filled(pairs: Pixels) {
@@ -371,26 +386,26 @@ export default (memory: number) => (api: Surroundings) => {
     if (from === "bgra8") return turn(swapped(data as Uint8Array), "rgba8", to);
     const { most, channels: step } = formats[from], { Type, most: full, channels } = formats[to], bytes = Object.is(Type, Uint8Array);
     const colored = step === 4, count = data.length / step, same = (n: number) => n;
+    const share = holdsLight(from) ? (opacity: number) => 1 / Math.max(opacity, 1e-5) : holdsLight(to) ? (opacity: number) => opacity / most : () => 1;
     const enter = entry(from), leave = bytes ? shade : same, level = bytes ? (n: number) => 255 * part(n) + 0.5 : same;
-    if (step === 2 && channels > 1) return turn(filled(data), "rgba16f", to);
+    if (step === 2 && channels > 1) return to === "rgba16f" ? Float16Array.from(filled(data)) : turn(filled(data), "rgba16f", to);
     if (channels === 2) {
       const out = new Float32Array(2 * count);
-      for (let i = 0; i < count; i++) for (let k = 0; k < 2; k++) out[2 * i + k] = enter(data[step * i + (colored ? k : 0)]);
+      for (let i = 0; i < count; i++) for (let k = 0; k < 2; k++) out[2 * i + k] = enter(data[step * i + (colored ? k : 0)]) * (colored ? share(data[4 * i + 3]) : 1);
       return out;
     }
     if (channels === 1) {
       const out = new Type(count), painted = bytes ? (n: number) => shade(n) / 255 : light.display;
       const tone: (at: number) => number = step === 1 ? at => enter(data[at]) : step === 2 ? at => Math.hypot(data[at], data[at + 1])
-        : at => painted(light.brightness(enter(data[at]), enter(data[at + 1]), enter(data[at + 2]))) * data[at + 3] / most;
+        : at => painted(light.brightness(enter(data[at]), enter(data[at + 1]), enter(data[at + 2])) * share(data[at + 3])) * data[at + 3] / most;
       for (let i = 0; i < count; i++) out[i] = level(tone(step * i));
       return out;
     }
     const out = new Type(4 * count);
     for (let i = 0, at = 0; i < out.length; i += 4, at += step) {
       if (colored) {
-        out[i] = leave(enter(data[at]));
-        out[i + 1] = leave(enter(data[at + 1]));
-        out[i + 2] = leave(enter(data[at + 2]));
+        const part = share(data[at + 3]);
+        for (let k = 0; k < 3; k++) out[i + k] = leave(enter(data[at + k]) * part);
         out[i + 3] = level(data[at + 3] / most);
       } else {
         out[i] = out[i + 1] = out[i + 2] = leave(enter(data[at]));
@@ -405,14 +420,15 @@ export default (memory: number) => (api: Surroundings) => {
     return isLate(data) ? data.read() : data ?? fail("resource", "expected a live resource handle");
   }
 
-  function read<F extends Format>(handle: Picture, format: F): Samples[F];
-  function read(handle: Picture, format: Format) {
-    const data = buffers.get(handle), own = handle.texture.format;
+  function read<F extends Format>(handle: Picture, format?: F): Samples[F];
+  function read(given: Picture, format?: Format) {
+    const handle = real(given), data = buffers.get(handle), own = shapeOf(handle).format;
+    if (!format || format === own) return ownOf(handle);
     formatOf(format);
-    if (format === own) return ownOf(handle);
     let copies = turned.get(handle);
     if (!copies) turned.set(handle, copies = new Map());
     let copy = copies.get(format);
+    if (copy && isLate(data) && data.readFault) data.read();
     if (!copy) {
       const drawn = own === "rgba16f" && format === "rgba8" && isLate(data) && data.turned(format);
       copy = drawn ? drawn.slice() : turn(ownOf(handle), own, format);
@@ -429,7 +445,7 @@ export default (memory: number) => (api: Surroundings) => {
 
   function* shrinking({ width, height, format }: Size & { readonly format: Format }, data: Pixels, columns: number, rows: number): Generator<void, Shrunk> {
     const size = { width: columns, height: rows };
-    if (columns === width && rows === height && format !== "rgba16f") return { ...size, format, data };
+    if (columns === width && rows === height && !holdsLight(format)) return { ...size, format, data };
     const spots = (count: number, size: number, taps: number) => Int32Array.from({ length: count * taps }, (_, i) => Math.floor((i + 0.5) * size / (count * taps)));
     if (holdsNumbers(format)) {
       const { channels } = formats[format], across = spots(columns, width, 1), down = spots(rows, height, 1);
@@ -454,10 +470,10 @@ export default (memory: number) => (api: Surroundings) => {
     for (let row = 0, i = 0; row < rows; row++, yield) for (let x = 0; x < across.length; x += tapsX, i += 4) {
       let r = 0, g = 0, b = 0, a = 0;
       for (let y = row * tapsY; y < (row + 1) * tapsY; y++) for (let k = x; k < x + tapsX; k++) {
-        const at = 4 * (down[y] * width + across[k]), alpha = data[at + 3];
-        r += enter(data[at]) * alpha;
-        g += enter(data[at + 1]) * alpha;
-        b += enter(data[at + 2]) * alpha;
+        const at = 4 * (down[y] * width + across[k]), alpha = data[at + 3], part = holdsLight(format) ? 1 : alpha;
+        r += enter(data[at]) * part;
+        g += enter(data[at + 1]) * part;
+        b += enter(data[at + 2]) * part;
         a += alpha;
       }
       if (!a) continue;
@@ -484,14 +500,16 @@ export default (memory: number) => (api: Surroundings) => {
     return [side(width), side(height)];
   }
 
-  function ask(handle: Picture, room: Vector2, wait: boolean, carded: boolean): Item | undefined {
-    const data = buffers.get(handle), size = fit(handle.texture, room);
+  function ask(given: Picture, room: Vector2, wait: boolean, carded: boolean): Item | undefined {
+    const open = unmadeOf(given);
+    if (!wait && open?.from && !open.samples && !open.from.desk.free) return undefined;
+    const handle = real(given), data = buffers.get(handle), shape = shapeOf(handle), size = fit(shape, room);
     if (isLate(data) && !data.samples && data.remote) {
-      const { format } = handle.texture, to = { format: holdsNumbers(format) ? format : "bgra8" as const, place: (size: number) => sheet.take(size) };
+      const { format } = shape, to = { format: holdsNumbers(format) ? format : "bgra8" as const, place: (size: number) => sheet.take(size) };
       const ticket = data.glance(...size, wait, carded ? to : undefined);
       return ticket && { ticket, place: ticket.place };
     }
-    const work = shrinking(handle.texture, ownOf(handle), ...size);
+    const work = shrinking(shape, ownOf(handle), ...size);
     const ticket = { place: undefined, done: () => true, take(wait: boolean) {
       const view = worked(work, wait ? Infinity : wall() + SLICE);
       return view && carded && view.format === "rgba8" ? { ...view, format: "bgra8", data: swapped(view.data as Uint8Array) } : view;
@@ -528,7 +546,10 @@ export default (memory: number) => (api: Surroundings) => {
     return item.view ?? undefined;
   }
 
-  const stale = ({ error, passing, handle }: View) => !!error && (passing || !!lateOf(handle)?.samples);
+  function stale({ error, passing, handle }: View) {
+    const own = known(handle);
+    return !!error && (passing || !!own && lateOf(own)?.samples !== null);
+  }
 
   const under = ({ handle, room }: Asked) => cards.get(handle)?.has(room.join());
 
@@ -558,7 +579,8 @@ export default (memory: number) => (api: Surroundings) => {
       else wishes.set(id, again);
     }
     for (const [path, { shown }] of old ?? []) if (shown?.data && !next.has(path)) {
-      const handle = { texture: shown.handle.texture } as Picture;
+      const handle = Object.freeze({}) as Picture;
+      about.set(handle, about.get(shown.handle));
       next.set(path, { handle, room: shown.room, shown: { ...shown, handle } });
     }
     rows.set(id, next);
@@ -593,7 +615,7 @@ export default (memory: number) => (api: Surroundings) => {
       if (parts.has(handle)) continue;
       const other = !!shown && (shown.by ?? id) !== id;
       if (other) blames.push(shown);
-      parts.set(handle, shown && !other ? shown : blank(handle));
+      parts.set(handle, shown && !(other && shown.passing) ? shown : blank(handle));
     }
     return { parts, blames, list: [...parts.values()], late: late(id) };
   }
@@ -608,7 +630,7 @@ export default (memory: number) => (api: Surroundings) => {
   const want = (handle: object, pixels = false) => asked.set(handle, pixels || !!asked.get(handle));
 
   function viewOf(handle: Picture, pixels = false): Sight | null {
-    if (!handle?.texture || !buffers.has(handle)) fail("glance", "expected a picture");
+    if (!isPicture(handle)) fail("glance", "expected a picture");
     const seen = seenOf(handle);
     if (seen?.unread) {
       want(handle, pixels);
@@ -621,17 +643,16 @@ export default (memory: number) => (api: Surroundings) => {
     return view as Sight | null;
   }
 
-  function glance(handle: Picture, format: Format = "rgba8") {
+  function glance(handle: Picture) {
     const view = viewOf(handle, true);
     if (!view) return null;
-    formatOf(format);
-    const { width, height, format: own } = view, samples = view.data as Pixels | null | undefined;
+    const { width, height, format: own } = view, samples = view.data as Pixels | null | undefined, { format } = shapeOf(handle), kind = formats[format].channels === 4 ? "rgba8" : format;
     if (!samples) {
       missing.push(view.number);
       want(handle, true);
       return null;
     }
-    return { width, height, format, data: own === format ? samples.slice() : turn(samples, own, format) };
+    return { width, height, data: own === kind ? samples.slice() : turn(samples, own, kind) };
   }
 
   function comes(handle: Picture) {
@@ -648,11 +669,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   function pose(id: string, wanted: Picture) {
-    const stands = (handle: Picture) => lateOf(handle)?.remote?.stands ?? true;
+    const stands = (handle: Picture) => lateOf(real(handle))?.remote?.stands ?? true;
     const last = stands(wanted) ? undefined : rows.get(id)?.values().find(({ handle, shown }) => handle === wanted && !!shown && !shown.error && buffers.has(shown.handle))?.shown;
-    const handle = last?.handle ?? wanted, { width, height } = handle.texture;
+    const handle = real(last?.handle ?? wanted), { width, height } = shapeOf(handle);
     let ticket: Ticket | undefined;
-    return { handle, late: !stands(handle) || !!last, take() {
+    return { handle, late: !!last, take() {
       const data = buffers.get(handle);
       if (!isLate(data) || data.samples || !data.remote) return read(handle, "rgba8");
       ticket ??= data.glance(width, height, false);
@@ -673,7 +694,7 @@ export default (memory: number) => (api: Surroundings) => {
         return undefined;
       }
       sitting.handle = undefined;
-      if (view.data && telling(view.data as Pixels)) {
+      if (view.data && view.format === "rgba8" && telling(view.data as Pixels)) {
         sitting = { at: 0 };
         return view;
       }
@@ -683,11 +704,11 @@ export default (memory: number) => (api: Surroundings) => {
   }
 
   return {
-    Seen, ROOM, TINY, fits, card: Object.freeze({ wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
+    Seen, ROOM, TINY, fits, card: Object.freeze({ column: lists.register, isColumn: lists.isFar, wait, stand, answer, trouble, words, goOn: (quietly?: boolean) => (patience === "tick" || patience === "calm") && goOn(quietly), get patient() { return patience === "export" && !!watch.waits; }, get hurried() { return hurries(); }, get strict() { return patience === "still" || patience === "export"; }, get maker() { return watch.node?.id; }, drawn, wall, needs(proof: object) { const holder = watch.node ?? watch.run; if (holder) (holder.proofs ??= new Set()).add(proof); } }), patient(kind: Order) {
       const before = patience;
       patience = kind;
       return before;
-    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, bytesOf, formatOf, read, swapped, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, openIn,
+    }, renew() { desks.forEach(desk => desk.renew()); }, isCarrier, isPicture, shapeOf, bytesOf, formatOf, formatFor, known, real, read, swapped, turn, samplesOf, receive, find: weigh, isPlain, isLight, isHeavy, isSolid, know, hold, remember, share, land, tidy, flush, rest, sweep, follow, shownIn, late, blank, roomFor, viewOf, glance, missing, asked, want, shrink, comes, faultOf, pose, portrait, failedIn,
     enlist: (desk: Desk) => desks.add(desk), grow(bytes: number) { fresh += bytes; }, leave(id: string) {
       rows.delete(id);
       wishes.delete(id);

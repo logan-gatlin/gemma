@@ -1,5 +1,7 @@
-import { gp, instruments, readBuffer, ui, type Face, type Hand, type Mesh, type Numbers, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, instruments, ui, type Face, type Hand, type Mesh, type Numbers, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
+import { allOf } from "./moved.ts";
 import { behind, counts, orbit, scaleBar, shade } from "./orbit.ts";
 import { surfacePoints } from "./surface.ts";
 
@@ -98,9 +100,8 @@ export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
     for (const gauge of gauges) gauge(p);
 
     function paintMesh(mesh: Mesh) {
-      const { faces } = mesh;
-      const [position, normal] = readBuffer(mesh, ["position", "normal"]);
-      const n = Math.round(Math.sqrt(mesh.vertices / 6 / faces.length)), step = Math.ceil(n / 16);
+      const { faces, vertices } = about(mesh), [position, normal] = allOf(mesh, ["position", "normal"]);
+      const n = Math.round(Math.sqrt(vertices / 6 / faces.length)), step = Math.ceil(n / 16);
       const ticks: number[] = [];
       for (let i = 0; i < n; i += step) ticks.push(i);
       ticks.push(n);
@@ -144,7 +145,7 @@ export function viewer(context: Context, { mesh, flat, effective }: Viewing) {
 
     function paintDigits(mesh: Mesh) {
       const find = surfacePoints(mesh), facing = (spot: Spot | null): spot is Spot => !!spot && dot(spot.normal, toward) > 0.05;
-      for (const { id, size } of mesh.faces) {
+      for (const { id, size } of about(mesh).faces) {
         const tall = 0.42 * Math.min(...size);
         if (!tall) continue;
         const on = ([x, y]: Vector2) => find(id, 0.5 + x * tall / size[0], 0.5 + y * tall / size[1]);

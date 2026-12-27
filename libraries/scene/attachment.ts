@@ -5,8 +5,9 @@ import { chain, mapped, repaint, still, type Drawing, type Paint } from "@gemma/
 import { area, beside, crop, cut, flipped, line, off, type Line } from "./clipping.ts";
 import { surfacePoints } from "./surface.ts";
 import type { Contour, Matrix, Path } from "@gemma/graphics/knots.ts";
+import type { Built } from "@gemma/graphics/pass.ts";
 
-export type Faces = Mesh["faces"];
+export type Faces = Built["faces"];
 export interface Spot { readonly cell: number; readonly point: Vector2; readonly turn: Vector4; readonly lost?: boolean }
 export type Seat = NonNullable<ReturnType<typeof locate>>;
 export type Turned = Pick<Spot, "turn">;

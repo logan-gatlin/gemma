@@ -1,7 +1,7 @@
-import { delta, glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Table, type Vector2 } from "@gemma/core";
+import { delta, glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Vector2 } from "@gemma/core";
 import { clamp, vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
-import { budget, paintedOf } from "./pass.ts";
+import { budget, paintedOf, pixelsAs, roomOf } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 import { pixels } from "./size.ts";
@@ -12,7 +12,6 @@ interface Sheet { readonly age: number; readonly image: Picture | null }
 
 const { ceil, floor, hypot, log, max, min, round } = Math, { plus } = vectors;
 const most = 120, group = 13;
-const strides: Table<number> = { rgba16f: 8, r8: 1 };
 
 const codes = new Map<string, string>();
 function codeOf(count: number, first: boolean, last: boolean) {
@@ -51,10 +50,10 @@ function cut(shelf: readonly Kept[], map: Picture, span: number, tick: number) {
 }
 
 const wishes = { tick: -1, all: 0, now: 0 };
-function roomFor({ texture: { width, height, format } }: Picture, span: number, tick: number) {
-  const wish = min(most, ceil(span) + 2), bytes = width * height * (strides[format] ?? 4);
+function roomFor(image: Picture, span: number, tick: number) {
+  const wish = min(most, ceil(span) + 2);
   if (tick !== wishes.tick) Object.assign(wishes, { tick, all: wishes.now, now: 0 });
-  wishes.now += wish * bytes;
+  wishes.now += wish * roomOf(image);
   return max(3, floor(wish * min(1, budget.card / 2 / max(wishes.all, wishes.now))));
 }
 
@@ -121,7 +120,7 @@ export default node({
     const { ports, outputs } = context, image = ports.image.value, map = ports.map.value, result = outputs.image;
     const delay = instruments.sample(context, "delay"), locked = ports.delay.connected, fault = instruments.faultOf(result);
     const shown = image && map && delay !== null && kept > 0, part = shown ? share(delay) : 0;
-    const [, , w, h] = shown ? gp.fit(image.texture, box).box : [0, 0, 0, 0];
+    const [, , w, h] = shown ? gp.fit(image, box).box : [0, 0, 0, 0];
     const back = (age: number): Vector2 => [box.left + age * part * way[0], box.bottom - h + age * part * way[1]];
     const corner = (age: number) => plus(back(age), [w, h]), knob = corner(1);
     const face = instruments.face(width, well.height, p => {
@@ -154,9 +153,9 @@ export default node({
 });
 
 function lines(map: Picture, place: (at: Vector2, age: number) => Vector2) {
-  const seen = glance(map, "r8");
+  const seen = glance(map);
   if (!seen) return "M0 0";
-  const level = (x: number, y: number) => seen.data[min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width))] / 255;
+  const tones = pixelsAs(seen, "r8"), level = (x: number, y: number) => tones[min(seen.height - 1, floor(y * seen.height)) * seen.width + min(seen.width - 1, floor(x * seen.width))] / 255;
   const line = (spot: (t: number) => Vector2) => gp.trail(Array.from({ length: 33 }, (_, i) => {
     const at = spot(i / 32);
     return place(at, level(...at));

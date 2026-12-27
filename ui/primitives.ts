@@ -370,7 +370,8 @@ class Element implements Box {
   #held(data: Data, at: string) {
     const { hands, wired, known, serial } = currentCard();
     for (const [way, sets] of Object.entries(this.hands ?? {}) as [Way, Sets][]) {
-      const names = Object.keys(sets), name = `$gemma.hand ${way} ${at} ${serial}`, unknown = names.find(name => !known(name));
+      const cell = way === "press" && data.edit?.next;
+      const names = Object.keys(sets), name = `$gemma.hand ${cell ? "cell" : way} ${at} ${serial}`, unknown = names.find(name => !known(name));
       if (unknown !== undefined) throw Error("unknown setting " + unknown);
       names.forEach(name => currentCard().shown.add(name));
       if (names.length && names.every(wired)) {
@@ -383,7 +384,7 @@ class Element implements Box {
       hands.set(name, sets);
       if (way === "press" && data.edit) {
         const { binding, path, rules, ...edit } = data.edit, value = valueAt(currentCard().value(binding), path);
-        data.edit = given({ ...edit, binding, path, action: name, text: rules ? undefined : edit.text ?? data.text ?? value, rules: rules && { from: value as number, ...rules } });
+        data.edit = given({ ...edit, binding, path, action: name, text: rules && !rules.words ? undefined : edit.text ?? data.text ?? value, rules: rules && !rules.words ? { from: value as number, ...rules } : rules });
       } else data[way] = given({ type: "hand", name, area: this.area });
     }
   }
@@ -478,7 +479,7 @@ class Drawing implements Paper {
     this.rect(x, y, width, height, { fill: light });
     this.path(stripes.map(stripe => gp.trail(stripe.map(([a, b]) => [x + a, y + b]), true)).join(""), { fill: dark });
   }
-  image(picture: Picture, x: number, y: number, width: number, height: number, { opacity = 1 }: { readonly opacity?: number } = {}) {
+  image(picture: PictureSource, x: number, y: number, width: number, height: number, { opacity = 1 }: { readonly opacity?: number } = {}) {
     const near = Math.max(1, 64 / Math.max(width, height));
     const [w, h] = [width, height].map(n => Math.max(1, Math.min(1024, Math.round(n * near))));
     this.layers.push(this.commands,
@@ -516,10 +517,10 @@ function shrink(image: Picture, columns: number, rows: number) {
   if (close) [columns, rows] = [width, height];
   let pixels = view.print;
   if (!close || format !== "bgra8") {
-    const numbers = format.endsWith("32f") && (format === "rg32f" ? 2 : 1), seen = engine.glance(image, numbers ? format : "rgba8");
+    const seen = engine.glance(image), kind = format === "r32f" || format === "rg32f" ? format : "rgba8";
     if (!seen) return null;
-    const { data } = engine.shrink(seen, seen.data, columns, rows);
-    pixels = engine.print(numbers ? tinted(data, numbers) : data);
+    const { data } = engine.shrink({ ...seen, format: kind }, engine.pixelsAs(seen, kind), columns, rows);
+    pixels = engine.print(kind === "rgba8" ? data : tinted(data, kind === "rg32f" ? 2 : 1));
   }
   const small = { columns, rows, pixels };
   shrunk.set(image, { wanted, small });
@@ -574,10 +575,10 @@ const gp = Object.freeze({
     return new Element({ image: { markup, width, height } }).size(width, height);
   },
   image(picture, { width, height }: Size): Element {
-    if (!picture?.texture) throw TypeError("Expected a picture");
+    const image = media().forDisplay(picture);
     if (![width, height].every(n => Number.isInteger(n) && n >= 1 && n <= 1024))
       throw RangeError("Image dimensions must be integers from 1 to 1024");
-    const small = shrink(picture, Math.min(picture.texture.width, 2 * width), Math.min(picture.texture.height, 2 * height));
+    const small = shrink(image, Math.min(image.width, 2 * width), Math.min(image.height, 2 * height));
     return new Element(small ? { image: { width, height, ...small } } : {}).size(width, height);
   },
   canvas(paint: Painting["paint"], { width, height }: Partial<Size> = {}): Element {

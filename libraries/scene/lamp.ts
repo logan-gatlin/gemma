@@ -1,7 +1,7 @@
 import { input, instruments, node, number, output, typeOf, ui, vector } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
 import { aim, beam, lit, panel } from "./light-dial.ts";
-import { lightShape } from "./shapes.ts";
+import { light } from "./shapes.ts";
 
 export default node({
   name: "Lamp",
@@ -17,7 +17,7 @@ export default node({
     ...lit(!!shadows, Number(cone) < 360 || typeOf("cone") !== undefined),
     size: input(number({ min: 0 }), 40, "How large the lamp itself is; a larger one makes softer shadow edges."),
   }),
-  outputs: { light: output(lightShape, "The light, for Render.") },
+  outputs: { light: output(light(), "The light, for Render.") },
   execute(given) {
     if (!filled(given)) return null;
     const { position, cone } = given;

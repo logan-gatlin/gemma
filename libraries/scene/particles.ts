@@ -1,8 +1,10 @@
-import { array, input, instruments, node, number, optional, output, points, transforms, ui, vector, type Bounds, type Fields, type Kind, type Numbers, type Points, type Table, type Vector2, type Vector3, delta } from "@gemma/core";
-import { atMost, filled, keysOf, plural } from "@gemma/core/internal.ts";
-import { columnOf, createPoints, type Column } from "@gemma/graphics/pass.ts";
+import { array, input, instruments, node, number, optional, output, points, ui, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3, delta } from "@gemma/core";
+import { atMost, filled, keysOf, plural, spaces } from "@gemma/core/internal.ts";
+import { about, fromRecord, type Column } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
 import { solidScreen } from "./copies-screen.ts";
+import { told } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
 import { lookAround, orbit, viewSetting } from "./orbit.ts";
 import { forceRows } from "./panels.ts";
@@ -39,7 +41,7 @@ function births({ places, rate, life, velocity, spread, variation, seed }: Flow 
     if (!(age < span)) continue;
     const from = floor(chance(0) * places.length), c = 1 - chance(1) * (1 - least), s = sqrt(max(0, 1 - c * c)), turn = 2 * PI * chance(2), fast = speed * (1 - variation * chance(3));
     const [x, y, z] = way.map((n, k) => fast * (n * c + (side[k] * cos(turn) + up[k] * sin(turn)) * s));
-    transforms.axes(rotation[3 * from], rotation[3 * from + 1], rotation[3 * from + 2], axes);
+    spaces.axes(rotation[3 * from], rotation[3 * from + 1], rotation[3 * from + 2], axes);
     const go = [0, 1, 2].map(k => axes[k] * x + axes[3 + k] * y + axes[6 + k] * z);
     rows.push(...go.map((n, k) => position[3 * from + k] + n * age), ...go, age / span, 1 / span);
     at.push(from);
@@ -60,7 +62,7 @@ function without(data: Data, width: number, gone: readonly number[], count: numb
 }
 
 const start: State = Object.freeze({ living: null, reach: null, frame: null, step: 0, time: 0, serial: 0, owed: 0 });
-const types = { position: placed, id: number(), ...dress }, inner = { motion: vector(5), born: number(), life: number() }, nobody: Fresh = { at: [], own: { id: [], born: [], life: [] }, rows: new Float32Array(0) };
+const inner = { motion: vector(5), born: number(), life: number() }, nobody: Fresh = { at: [], own: { id: [], born: [], life: [] }, rows: new Float32Array(0) };
 const pick = <T,>(columns: Table<T>, names: readonly string[]) => Object.fromEntries(names.filter(name => columns[name]).map(name => [name, columns[name]]));
 
 let spare: Float64Array[] = Array(4).fill(new Float64Array(0));
@@ -82,7 +84,7 @@ function aged({ living, time }: Pick<State, "living" | "time">, room: number) {
 function looksOf(living: Listed | null, gone: readonly number[], at: readonly number[], places: Listed | null, count: number) {
   const kept = count - at.length, columns: Record<string, object> = {};
   for (const name of keysOf(looks)) {
-    const none = looks[name], width = none.length, known = kept > 0 && living ? living.columns[name] : undefined;
+    const none = looks[name], width = none.length, known = kept > 0 && living ? about(living).columns[name] : undefined;
     const from = at.length && places ? numbersOf(places, name) : [], seen = at.some(i => none.some((n, k) => from[width * i + k] !== n));
     if (known && !gone.length && !at.length) columns[name] = known;
     if (columns[name] || !known && !seen) continue;
@@ -103,16 +105,17 @@ function advance({ living, reach, frame, step, ...old }: State, { places, forces
   for (const name of keysOf(own)) own[name].set(fresh.own[name], kept);
   for (let i = 0; i < fresh.at.length; i++) age[kept + i] = fresh.rows[8 * i + 6];
   const count = kept + fresh.at.length, now = { time, serial: old.serial + due, owed: owed % 1, step: seconds };
-  if (!count) return { state: { ...now, living: null, reach: null, frame: null }, places: createPoints(types, { position: [], id: [], rotation: [], scale: [], color: [], opacity: [] }, 0) as Cloud, age: [] };
+  if (!count) return { state: { ...now, living: null, reach: null, frame: null }, places: fromRecord(points(spots), { length: 0, position: [], id: [], rotation: [], scale: [], color: [], opacity: [] }) as Cloud, age: [] };
   const { position, motion } = moved(living && { position: columnOf(living, "position") as Column, motion: columnOf(living, "motion") as Column }, gone, fresh.rows, count, seconds);
   const pushes = pushed(position, motion, forces, count, seconds), next = reached(position, pushes, count, seconds);
   const box = !living || step === seconds ? boxFrom(living && reach ? numbersOf(reach, "reach") : [], fresh.rows) : undefined;
+  told(position, { box });
   const columns: Record<string, object> = { position, motion: pushes, ...looksOf(living, gone, fresh.at, places, count) };
   for (const name of keysOf(own)) columns[name] = own[name].subarray(0, count);
-  const all = createPoints(pick({ ...types, ...inner }, Object.keys(columns)), columns, count), names = Object.keys(types);
+  const all = fromRecord(points({ ...spots, ...inner }), { length: count, ...columns }), names = Object.keys(spots);
   return {
-    state: { ...now, living: all, reach: createPoints({ reach: vector(6) }, { reach: next }), frame: box ? calmed(box, frame, seconds) : frame },
-    places: createPoints(pick(all.points as Table<Kind>, names), pick(all.columns as Table<object>, names), count, { box }) as unknown as Cloud, age: age.subarray(0, count) as unknown as Numbers,
+    state: { ...now, living: all, reach: fromRecord(points({ reach: vector(6) }), { length: next.length / 6, reach: next }), frame: box ? calmed(box, frame, seconds) : frame },
+    places: fromRecord(points(spots), { length: count, ...pick(about(all).columns, names) }), age: age.subarray(0, count) as unknown as Numbers,
   };
 }
 

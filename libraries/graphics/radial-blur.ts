@@ -14,7 +14,7 @@ fn moved(at: vec2f, t: f32) -> vec2f {
   return center + vec2f(p.x * cos(angle) + p.y * sin(angle), p.y * cos(angle) - p.x * sin(angle));
 }
 `);
-const face = { width: 266, height: 166 }, rest = 44, frameOf = ({ texture }: Picture) => gp.fit(texture, face, 5);
+const face = { width: 266, height: 166 }, rest = 44, frameOf = (image: Picture) => gp.fit(image, face, 5);
 
 function stage(image: Picture, position: Vector2, spin: number, zoom: number) {
   const middle = gp.within(frameOf(image).at(position), face, 9), side = middle[0] > face.width * 0.62 ? -1 : 1;
@@ -40,7 +40,7 @@ export default node({
   outputs: { image: output(texture(), "The smeared picture.") },
   execute(given) {
     if (!filled(given)) return null;
-    const { image, position, spin, zoom } = given, { width, height } = image.texture, angle = spin / degrees, grown = log(1 + zoom);
+    const { image, position, spin, zoom } = given, { width, height } = image, angle = spin / degrees, grown = log(1 + zoom);
     const [x, y] = position, far = hypot(width / 2 + abs(x), height / 2 + abs(y));
     return { image: swirl(image, far * hypot(angle, grown), { center: [width / 2 + x, height / 2 - y], spin: angle, zoom: grown }) };
   },

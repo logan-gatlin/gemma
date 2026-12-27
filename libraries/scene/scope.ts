@@ -1,5 +1,5 @@
-import { gp, instruments, transforms, ui, type Numbers, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { gp, instruments, ui, type Numbers, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import { spaces, vectors } from "@gemma/core/internal.ts";
 import { arrow } from "@gemma/graphics/board.ts";
 import { project } from "./stage.ts";
 import { coordinates, windowHeight } from "./table.ts";
@@ -15,7 +15,7 @@ const height = 150, square = 16;
 export function scope({ width = 254, frames, mechanism, before = [], after = [], faint = 0, kind, editable, solid, result, count, fault, note }: Showing) {
   const view = (v: Point): Vector2 => solid ? project(v.length === 2 ? [...v, 0] : v) : [v[0], -v[1]];
   const tips = (t: Transform): readonly Point[] => {
-    const { x, y, z, origin } = solid ? transforms.solid(t) : t;
+    const { x, y, z, origin } = solid ? spaces.solid(t) : t;
     return [x, y, ...solid && z ? [z] : []].map(axis => vectors.plus(origin, axis, 100));
   };
   const left = 8, foot = 24, half = [(width - 8 - left) / 2, (height - 8 - foot) / 2];

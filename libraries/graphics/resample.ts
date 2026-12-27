@@ -45,7 +45,7 @@ type Filter = "cubic" | "tent";
 export const resampling = (filter: Filter) => `${kernels}fn weigh(at: f32) -> f32 { return ${filter}(at); }\n${code}`;
 export function resample(image: Picture, [width, height]: Numbers, { start = [0, 0], length = [width, height], filter = "cubic" }: { readonly start?: Numbers; readonly length?: Numbers; readonly filter?: Filter } = {}): Picture {
   const shader = resampling(filter);
-  const wide = pass(shader, { size: [width, image.texture.height], image, way: [1, 0], start: start[0], long: length[0] }).image;
+  const wide = pass(shader, { size: [width, image.height], image, way: [1, 0], start: start[0], long: length[0] }).image;
   return pass(shader, { size: [width, height], image: wide, way: [0, 1], start: start[1], long: length[1] }).image;
 }
 
@@ -109,9 +109,9 @@ export const foreseeCopies = (code: (count: number) => string, shape?: Parameter
   foreseePass(() => Array.from({ length: mostCopies }, (_, i) => code(i + 1)), shape);
 };
 export function copies(image: Picture, steepest: number) {
-  const made = [image], count = min(mostCopies, ceil(log2(max(image.texture.width, image.texture.height))), max(1, ceil(log2(steepest))));
+  const made = [image], count = min(mostCopies, ceil(log2(max(image.width, image.height))), max(1, ceil(log2(steepest))));
   while (made.length < count) {
-    const { width, height } = made[made.length - 1].texture;
+    const { width, height } = made[made.length - 1];
     made.push(resample(made[made.length - 1], [max(1, ceil(width / 2)), max(1, ceil(height / 2))], { filter: "tent" }));
   }
   return made;

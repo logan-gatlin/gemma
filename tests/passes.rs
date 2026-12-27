@@ -64,8 +64,8 @@ const KINDS: &str = "
     export default {
         outputs: { seen: array(number()), faults: array(string()) },
         execute() {
-            const white = createTexture({ width: 19, height: 1 }, new Uint8Array(76).fill(255)), read = image => [...readBuffer(image, 'rgba16f')].filter((_, i) => i % 4 === 0);
-            const pair = createTexture({ width: 1, height: 1, format: 'rg32f' }, [3, 4]);
+            const white = { width: 19, height: 1, data: new Uint8Array(76).fill(255) }, read = image => [...image.data].filter((_, i) => i % 4 === 0);
+            const pair = { width: 1, height: 1, data: new Float32Array([3, 4]) };
             const inputs = {
                 factor: 3, turns: 16777217.8, on: true, way: [4, 5], ink: [1, 1, 1, 0.5], row: Float32Array.of(9, 8, 7), spots: [[1, 2, 3], [4, 5, 6]], empty: [], none: undefined, white,
                 held: 9, drift: [0, 9], free: undefined, shut: null, pair, gaps: [null, [7, 8]],
@@ -83,12 +83,12 @@ const GRAY: &str = "
     export default {
         settings: { format: setting(string(), 'r8'), level: setting(number(), 0) }, outputs: { image: texture() },
         execute: ({ format, level }) => ({
-            image: createTexture({ width: 4, height: 2, format }, Array(format === 'rgba16f' ? 32 : 8).fill(level)),
+            image: { width: 4, height: 2, data: format === 'rgba16f' ? new Float16Array(32).fill(level) : format === 'r32f' ? new Float32Array(8).fill(level) : new Uint8Array(8).fill(level) },
         }),
     };";
 const LEVELS: &str = "export default {
     outputs: { image: texture() },
-    execute: () => ({ image: createTexture({ width: 256, height: 1 }, Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255)) }),
+    execute: () => ({ image: { width: 256, height: 1, data: Uint8Array.from({ length: 1024 }, (_, i) => i % 4 < 3 ? i >> 2 : 255) } }),
 };";
 const ANSWERS: &str = "export default {
     outputs: { text: string() },
@@ -118,37 +118,39 @@ const TRAIL: &str = "
         },
     };";
 const STAGE: &str = "
+    import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     import { delta, transforms, vector } from '@gemma/core';
+    import { cameras, objects } from '@gemma/scene';
     import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
-    import { createCamera } from 'ROOT/libraries/scene/view.ts';
-    const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
+    const camera = cameras.from({ position: [0, 0, 5], target: [0, 0, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
     let geometry;
-    const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
+    const map = data => ({ width: 8, height: 1, data: Float32Array.from(data) });
     export default {
         outputs: { scene: sceneShape },
         execute() {
             const tick = Math.round(performance.now() / 1000 / delta());
-            geometry ??= createMesh({ position: vector(3), normal: vector(3) }, { position: Array(9).fill(0), normal: Array(9).fill(0) });
+            geometry ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: Array(9).fill(0), normal: Array(9).fill(0) });
             const thing = x => ({ geometry, placement: transforms.from({ position: [x, 0, 0] }) });
             return { scene: { camera, objects: [thing(tick), thing(0)],
                 depthMap: map([5, 5, 5, 5, 5, 5, 5, 4 + tick % 2]), objectMap: map([1, 1, 1, 0, 2, 2, 2, 2]) } };
         },
     };";
 const CROWD: &str = "
+    import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     import { delta } from '@gemma/core';
     import { copied } from 'ROOT/libraries/scene/copies.ts';
+    import { cameras, objects } from '@gemma/scene';
     import { sceneShape } from 'ROOT/libraries/scene/shapes.ts';
-    import { createCamera } from 'ROOT/libraries/scene/view.ts';
-    const camera = createCamera({ position: [0, 0, 5], target: [0, 0, 0], up: [0, 1, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
-    const map = data => createTexture({ width: 8, height: 1, format: 'r32f' }, data);
+    const camera = cameras.from({ position: [0, 0, 5], target: [0, 0, 0], frame: [8, 1], clip: [1, 9], lens: 'Orthographic', height: 1 });
+    const map = data => ({ width: 8, height: 1, data: Float32Array.from(data) });
     let square;
     export default {
         outputs: { scene: sceneShape },
         execute() {
-            square ??= createMesh({ position: vector(3), normal: vector(3) }, { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
+            square ??= fromRecord(mesh({ position: vector(3), normal: vector(3) }), { position: [-1, -1, 0, 1, -1, 0, 1, 1, 0, -1, -1, 0, 1, 1, 0, -1, 1, 0].map(n => n / 2), normal: Array(18).fill(1) });
             const [id, across, seen] = Math.round(performance.now() / 1000 / delta()) % 2 ? [[7, 8], [-2.5, 1.5], [0, 1, 0, 0, 0, 1, 0, 0]] : [[8, 9], [0.5, 3.5], [0, 0, 0, 0, 1, 0, 0, 1]];
-            const places = createPoints({ position: vector(3), id: number() }, { position: across.flatMap(x => [x, 0, 0]), id }, 2);
-            return { scene: { camera, objects: [{ geometry: copied(square, places, 'Origin').copies }], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
+            const places = across.map((x, i) => ({ position: [x, 0, 0], id: id[i] }));
+            return { scene: { camera, objects: [objects.from({ geometry: copied(square, places, 'Origin').copies })], depthMap: map(seen.map(n => n ? 5 : 9)), objectMap: map(seen) } };
         },
     };";
 const VIEW: &str = "
@@ -185,7 +187,7 @@ const DOOR: &str = "
     globalThis[name] = url => connect(String(url).endsWith('/pass-worker.ts') ? 'file://DIR/worker.js' : url);";
 const PHOTO: &str = "export default {
     outputs: { image: texture() },
-    execute: () => ({ image: createTexture({ width: 1024, height: 1024 }, Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255)) }),
+    execute: () => ({ image: { width: 1024, height: 1024, data: Uint8Array.from({ length: 4 << 20 }, (_, i) => i % 4 % 3 ? 0 : 255) } }),
 };";
 const TURNS: &str = "
     import 'DIR/door.js';
@@ -196,7 +198,7 @@ const TURNS: &str = "
     export default {
         settings: { times: setting(number(), 1) }, inputs: { image: texture() }, outputs: { image: texture() },
         execute: (given) => ({ image: Array(given.times).fill().reduce(image => pass(code, { image }).image, given.image) }),
-        display: ({ outputs: { image } }) => [ui.field(gp.text(image && (mediaError(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
+        display: ({ outputs: { image } }) => [ui.field(gp.text(image && (instruments.faultOf(image) ?? glance(image)?.data.slice(0, 4).join()) || 'nothing'))],
     };";
 const AGAIN: &str = "
     import 'DIR/door.js';
@@ -206,7 +208,7 @@ const AGAIN: &str = "
     export default {
         outputs: { text: string() },
         execute() {
-            const photo = createTexture({ width: 1024, height: 1024 }, new Uint8Array(4 << 20).fill(255)), told = [];
+            const photo = { width: 1024, height: 1024, data: new Uint8Array(4 << 20).fill(255) }, told = [];
             for (const places of [1, 9]) {
                 const { image } = pass(`input photo: texture;\ninput places: f32;\nfn draw(at: vec2f) -> vec4f { return textureLoad(photo, vec2i(at), 0) + places * 0.0; }`, { size: [8, 8], photo, places });
                 const ticket = pictureOf(image).glance(8, 8, true);
@@ -218,10 +220,11 @@ const AGAIN: &str = "
     };";
 const READER: &str = "export default {
     inputs: { image: texture() }, outputs: { text: string() },
-    async execute({ image }) { return { text: readBuffer(image).slice(0, 4).join() }; },
+    async execute({ image }) { return { text: glance(image).data.slice(0, 4).join() }; },
 };";
 const SWELL: &str = "
-    import { columnOf, computeColumns } from 'ROOT/libraries/graphics/pass.ts';
+    import { columnOf } from 'ROOT/libraries/graphics/internal.ts';
+    import { computeColumns } from 'ROOT/libraries/graphics/pass.ts';
     const code = `@group(0) @binding(1) var<storage, read> old: array<f32>;
         @group(0) @binding(2) var<storage, read_write> grown: array<f32>;
         @compute @workgroup_size(9) fn main(@builtin(global_invocation_id) id: vec3u) { grown[id.x] = old[id.x] + 1; }`;
@@ -232,13 +235,12 @@ const SWELL: &str = "
             const swollen = last => computeColumns({
                 code, groups: 1, tables: [last ? columnOf(last, 'position') : new Float32Array(9)], columns: { position: 9 },
             });
-            const attributes = { position: vector(3) };
-            return { mesh: createMesh(attributes, swollen(mesh), 3), dots: createPoints(attributes, swollen(dots)) };
+            return { mesh: swollen(mesh), dots: { length: 3, ...swollen(dots) } };
         },
     };";
 const POINTS: &str = "export default {
     inputs: { mesh: mesh({ position: vector(3) }), dots: array(struct({ position: vector(3) })) }, outputs: { text: string() },
-    async execute({ mesh, dots }) { return { text: [...readBuffer(mesh, 'position'), dots[2].position].join() }; },
+    async execute({ mesh, dots }) { return { text: [...mesh.position, dots[2].position].join() }; },
 };";
 const TORN: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
@@ -250,14 +252,15 @@ const EMPTY: &str =
     "export default { outputs: { image: texture() }, execute: () => ({ image: null }) };";
 
 const LINE: &str = "
+    import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     import { blur } from 'BLUR';
     export default {
         outputs: { radii: array(number()) },
         execute() {
             const width = 601, height = 32, middle = 300;
-            const line = createTexture({ width, height }, Uint8Array.from({ length: 4 * width * height }, (_, i) => (i >> 2) % width === middle ? 255 : 0));
+            const line = fromRecord(texture(), { width, height, data: Uint8Array.from({ length: 4 * width * height }, (_, i) => (i >> 2) % width === middle ? 255 : 0) });
             const radii = [2, 6, 40, 130].map(radius => {
-                const soft = readBuffer(blur(line, [radius, radius]), 'rgba16f');
+                const soft = blur(line, [radius, radius]).data;
                 let sum = 0, spread = 0;
                 for (let x = 0; x < width; x++) {
                     sum += soft[4 * x + 3];
@@ -270,13 +273,14 @@ const LINE: &str = "
     };";
 
 const BLURS: &str = "
+    import { fromRecord, pixelsAs } from 'ROOT/libraries/graphics/pass.ts';
     import { lens } from 'ROOT/libraries/graphics/lens.ts';
     import { smearer } from 'ROOT/libraries/graphics/smear.ts';
     import { stream } from 'ROOT/libraries/graphics/stream.ts';
     import { surface } from 'ROOT/libraries/graphics/surface.ts';
-    const width = 160, height = 100, flat = texel => createTexture({ width, height }, Uint8Array.from({ length: 4 * width * height }, (_, i) => texel(i >> 2)));
+    const width = 160, height = 100, flat = texel => fromRecord(texture(), { width, height, data: Uint8Array.from({ length: 4 * width * height }, (_, i) => texel(i >> 2)) });
     const white = flat(() => 255), glass = flat(() => 128), spot = flat(i => Math.hypot(i % width - 79.5, (i / width | 0) - 49.5) < 6 ? 255 : 0);
-    const motion = createTexture({ width, height, format: 'rg32f' }, Float32Array.from({ length: 2 * width * height }, (_, i) => i % 2 ? 0 : 60));
+    const motion = fromRecord(texture(), { width, height, data: Float32Array.from({ length: 2 * width * height }, (_, i) => i % 2 ? 0 : 60) });
     const line = smearer('fn moved(at: vec2f, t: f32) -> vec2f { return at + vec2f(60.0 * t, 0); }');
     const shape = { blades: 0, rotation: 0, highlights: 4 };
     const kinds = {
@@ -287,7 +291,7 @@ const BLURS: &str = "
     export default {
         outputs: { uneven: array(number()), reach: array(number()) },
         execute() {
-            const seen = image => readBuffer(image, 'rgba16f'), still = seen(glass);
+            const seen = image => pixelsAs(image, 'rgba16f'), still = seen(glass);
             const uneven = Object.values(kinds).map(blur => seen(blur(glass)).reduce((most, n, i) => Math.max(most, Math.abs(n - still[i])), 0));
             const reach = Object.values(kinds).map(blur => {
                 const soft = seen(blur(spot)), row = Array.from({ length: width }, (_, x) => soft[4 * (width * 50 + x) + 3]);
@@ -298,17 +302,17 @@ const BLURS: &str = "
     };";
 
 const HEAP: &str = "
-    import { budget, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
+    import { budget, fromRecord, onTheirWay } from 'ROOT/libraries/graphics/pass.ts';
     budget.card = 1 << 30;
-    const heap = [0, 1, 2].map(n => createTexture({ width: 2000, height: 1500 }, new Uint8Array(12e6).fill(n)));
+    const heap = [0, 1, 2].map(n => fromRecord(texture(), { width: 2000, height: 1500, data: new Uint8Array(12e6).fill(n) }));
     export default {
         outputs: { waiting: number(), heap: array(texture()) },
         execute: () => ({ waiting: onTheirWay(heap).size, heap }),
     };";
 
 const LARGE: &str = "
-    import { budget, compute } from 'ROOT/libraries/graphics/pass.ts';
-    const photo = () => createTexture({ width: 2048, height: 2048 }, new Uint8Array(16 << 20).fill(255)), [drawn, merged] = [photo(), photo()];
+    import { budget, compute, fromRecord } from 'ROOT/libraries/graphics/pass.ts';
+    const photo = () => fromRecord(texture(), { width: 2048, height: 2048, data: new Uint8Array(16 << 20).fill(255) }), [drawn, merged] = [photo(), photo()];
     const code = value => `@group(0) @binding(0) var seen: texture_storage_2d<r32float, write>;
         ${value}
         @compute @workgroup_size(8, 8) fn main() { textureStore(seen, vec2u(0), seenAt()); }`;
@@ -317,7 +321,7 @@ const LARGE: &str = "
         fn seenAt() -> vec4f { return textureSampleLevel(photo, smoothly, vec2f(0.5), 5.0); }`);
     const plain = code(`@group(0) @binding(1) var photo: texture_2d<f32>;
         fn seenAt() -> vec4f { return textureLoad(photo, vec2u(9), 0) / f32(textureNumLevels(photo)); }`);
-    const seen = (image, code, more) => readBuffer(compute({ width: 8, height: 8, images: [image], targets: { seen: 'r32f' }, code, ...more }).seen, 'r32f')[0];
+    const seen = (image, code, more) => compute({ width: 8, height: 8, images: [image], targets: { seen: 'r32f' }, code, ...more }).seen.data[0];
     export default {
         outputs: { seen: array(number()), taken: number() },
         execute() {
@@ -325,6 +329,46 @@ const LARGE: &str = "
             return { taken: taken / 2 ** 20, seen: [first, seen(drawn, plain), ...Array.from({ length: 4 }, () => seen(merged, plain, { once: true })), seen(merged, small, { mipmaps: true })] };
         },
     };";
+
+const OPEN: &str = "
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { fromRecord, kindOf, later, levelsOf } from 'ROOT/libraries/graphics/pass.ts';
+    const size = { width: 4, height: 2 }, made = globalThis.made = [];
+    const kinds = { rgba8: [Uint8Array, 32], r8: [Uint8Array, 8], rgba16f: [Float16Array, 32], r32f: [Float32Array, 8], rg32f: [Float32Array, 16] };
+    export default {
+        settings: { kind: setting(string(), 'r8') }, outputs: { image: texture() },
+        execute({ kind }) {
+            const [List, length] = kinds[kind], image = fromRecord(texture(), { ...size, data: () => {
+                made.push(kind);
+                return new List(length).fill(1);
+            } });
+            const code = right => `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0) * 0.0 + ${right ? 1 : 0}.0; }`;
+            return { image: levelsOf(later(size, [image], () => pass(code(kindOf(image) === kind), { image }).image)) };
+        },
+    };";
+const MOVING: &str = "
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return textureLoad(image, vec2i(at), 0); }`;
+    export default {
+        outputs: { image: texture() },
+        execute() {
+            const now = performance.now();
+            return pass(code, { image: { width: 1, height: 1, data: () => Uint8Array.of(now, 0, 0, 255) } });
+        },
+    };";
+const THERE: &str = "
+    import { pass } from 'ROOT/libraries/graphics/index.ts';
+    const code = `input image: texture;\nfn draw(at: vec2f) -> vec4f { return look(image, at); }`;
+    export default {
+        outputs: { light: array(number()), back: array(number()), shown: array(number()) },
+        execute() {
+            const { image } = pass(`fn draw(at: vec2f) -> vec4f { return vec4f(0.5, 0, 0, 0.5); }`, { size: [1, 1] });
+            const light = image.data, back = pass(code, { image: { width: 1, height: 1, data: Float16Array.of(0.5, 0, 0, 0.5) } }).image.data;
+            return { light, back, shown: glance(image).data };
+        },
+    };";
+const TALLY: &str =
+    "export default { outputs: { made: string() }, execute: () => ({ made: made.join() }) };";
 
 async fn library(kinds: &[&str]) -> Option<Engine> {
     if !graphics() {
@@ -541,11 +585,27 @@ async fn a_pass_reads_and_writes_light_whatever_its_picture_holds() {
 }
 
 #[tokio::test]
+async fn light_comes_off_the_card_and_goes_back_unchanged() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let source = THERE.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("there", source).await.unwrap();
+    let nodes = graph(json!({"there": {"kind": "there"}}));
+    let results = engine.compile(&nodes).unwrap().run().unwrap();
+    let light = json!([0.5, 0, 0, 0.5]);
+    let wanted = json!({"light": light, "back": light, "shown": [255, 0, 0, 128]});
+    assert_eq!(json!(results["there"]), wanted);
+}
+
+#[tokio::test]
 async fn a_blur_is_as_wide_as_its_radius_however_small_its_copies() {
     let Some(mut engine) = library(&[]).await else {
         return;
     };
-    let source = LINE.replace("BLUR", &node_path("blur"));
+    let source = LINE
+        .replace("ROOT", env!("CARGO_MANIFEST_DIR"))
+        .replace("BLUR", &node_path("blur"));
     engine.register("line", source).await.unwrap();
     let nodes = graph(json!({"line":{"kind":"line"}}));
     let mut live = engine.live(&nodes).unwrap();
@@ -865,6 +925,49 @@ async fn a_long_chain_leaves_the_photo_to_the_next_picture() {
 }
 
 #[tokio::test]
+async fn a_picture_of_an_open_kind_is_made_once_and_only_for_a_look() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let open = OPEN.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("open", open).await.unwrap();
+    engine.register("tally", TALLY).await.unwrap();
+    let kinds = ["rgba8", "r8", "rgba16f", "r32f", "rg32f"];
+    let tally = json!({"tally": {"kind": "tally"}});
+    let mut nodes = tally.clone();
+    for kind in kinds {
+        nodes[kind] = json!({"kind": "open", "settings": {"kind": kind}});
+    }
+    let mut plan = engine.compile(&graph(nodes)).unwrap();
+    assert_eq!(plan.run().unwrap()["tally"]["made"], "");
+    for _ in 0..2 {
+        for kind in kinds {
+            let image = plan.read_buffer(kind, "image", None).unwrap();
+            assert_eq!(first(image), [255; 4], "{kind}");
+        }
+    }
+    drop(plan);
+    let after = engine.compile(&graph(tally)).unwrap().run();
+    assert_eq!(after.unwrap()["tally"]["made"], kinds.join(","));
+}
+
+#[tokio::test]
+async fn a_picture_made_of_one_that_asks_for_the_time_moves() {
+    let Some(mut engine) = library(&[]).await else {
+        return;
+    };
+    let source = MOVING.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
+    engine.register("moving", source).await.unwrap();
+    let nodes = graph(json!({"moving":{"kind":"moving"}}));
+    let mut plan = engine.compile(&nodes).unwrap();
+    for at in [0, 50, 100, 200] {
+        plan.run_at(Duration::from_millis(at.into())).unwrap();
+        let image = plan.read_buffer("moving", "image", None).unwrap();
+        assert_eq!(first(image)[0], at);
+    }
+}
+
+#[tokio::test]
 async fn the_waiting_count_falls_by_one_live_and_is_zero_in_exports() {
     let Some(mut engine) = library(&[]).await else {
         return;
@@ -1121,7 +1224,7 @@ async fn thicken_moves_a_round_edge_by_its_amount() {
     };
     let disc = "
     const side = 200, cover = i => Math.min(1, Math.max(0, 30.5 - Math.hypot(i % side - 99.5, (i / side | 0) - 99.5)));
-    const image = createTexture({ width: side, height: side }, Uint8Array.from({ length: 4 * side * side }, (_, i) => 255 * cover(i >> 2)));
+    const image = { width: side, height: side, data: Uint8Array.from({ length: 4 * side * side }, (_, i) => 255 * cover(i >> 2)) };
     export default { outputs: { image: texture() }, execute: () => ({ image }) };";
     engine.register("disc", disc).await.unwrap();
     for amount in [3.5, 20., 60., -10.] {

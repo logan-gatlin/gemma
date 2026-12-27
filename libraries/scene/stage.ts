@@ -1,5 +1,5 @@
 import { gp, instruments, transforms, ui, type Hand, type Tools, type Transform, type Vector2, type Vector3 } from "@gemma/core";
-import { clamp, vectors } from "@gemma/core/internal.ts";
+import { clamp, spaces, vectors } from "@gemma/core/internal.ts";
 import { orbit } from "./orbit.ts";
 import { coordinates, free, needed, shrink, tag, whole, windowHeight } from "./table.ts";
 import { steady, type Scaled } from "@gemma/graphics/board.ts";
@@ -109,7 +109,7 @@ export function stage(face: Scaled, { position, rotation, scale, pivot, connecte
     const uniform: Vector3 = typeof scale === "number" ? [scale, scale, scale] : scale, k = shrink(uniform, largest);
     const basis = transforms.from({ rotation });
     const turned = transforms.from({ rotation, scale: times(uniform, k) });
-    const at = (v: Vector3) => px(plus(hub, transforms.direction(turned, plus(v, pivot, -1 / shown))));
+    const at = (v: Vector3) => px(plus(hub, spaces.direction(turned, plus(v, pivot, -1 / shown))));
     const tags: Tag[] = [];
     for (const [axis, key] of (["x", "y", "z"] as const).entries()) {
       const ray = project(basis[key]), length = Math.hypot(...ray);
@@ -141,7 +141,7 @@ export function stage(face: Scaled, { position, rotation, scale, pivot, connecte
 
       for (let i = 0; i < 3; i++) for (const sign of [-1, 1]) {
         const corner = (m: number, n: number) => { const v: [number, number, number] = [0, 0, 0]; v[i] = sign; v[(i + 1) % 3] = m; v[(i + 2) % 3] = n; return v; };
-        const normal = transforms.normal(turned, corner(0, 0));
+        const normal = spaces.normal(turned, corner(0, 0));
         if (dot(toward, normal) <= 1e-6) continue;
         const outline = [corner(-1, -1), corner(1, -1), corner(1, 1), corner(-1, 1)].map(at);
         draw.path(gp.trail(outline, true), {

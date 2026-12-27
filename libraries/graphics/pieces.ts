@@ -1,5 +1,5 @@
 import { array, number, string, struct, vector, type ValueOf, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
-import { drawing, frozen, gathered, lookOf, mapped, partsOf, type Drawing, type Look, type Part } from "./drawing.ts";
+import { drawing, drawings, frozen, gathered, lookOf, mapped, partsOf, type Drawing, type Look, type Part } from "./drawing.ts";
 import { typeset, type Printed } from "./typeset.ts";
 import type { Contour, Knot, Path } from "./knots.ts";
 
@@ -59,7 +59,7 @@ export function compose({ lines, rows, letters, unit }: Layout, by: Unit, fill: 
   for (const { parts, first } of all) for (const { text, position, path, placed, span: [a, b, c, d] } of parts) {
     const order = elements.length, before = seen.get(text) ?? 0;
     elements.push(frozen<Piece>({
-      id: text + "#" + before, index: count > 1 ? order / (count - 1) : 0, order, position, drawing: { layers: [{ path, fill }] }, text,
+      id: text + "#" + before, index: count > 1 ? order / (count - 1) : 0, order, position, drawing: drawings.from([{ path, fill }]), text,
       characters: [first.character + a, first.character + b], words: [first.word + c, first.word + d], lines: [first.line, first.line],
     }));
     seen.set(text, before + 1);
@@ -82,7 +82,7 @@ export function assemble(elements: readonly Standing[]): Drawing {
     if (last && flat(last) && flat(look) && last.fill.every((n, i) => n === look.fill[i])) last.path.push(...path);
     else layers.push({ path: [...path], ...look });
   }
-  return { layers };
+  return drawings.from(layers);
 }
 
 let example: readonly Piece[] | undefined;

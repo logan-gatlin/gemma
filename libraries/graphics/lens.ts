@@ -204,7 +204,7 @@ export function iris(blades: number, rotation: number) {
 }
 
 function layer(image: Picture, map: Picture | null | undefined, radius: number, glare: number, shape: ReturnType<typeof iris>, most: number, least: number) {
-  const { width, height } = image.texture, coarse = max(1, 2 * most / rows, width / 7800), fine = max(1, coarse / 2);
+  const { width, height } = image, coarse = max(1, 2 * most / rows, width / 7800), fine = max(1, coarse / 2);
   const [small, drawn] = [coarse, fine].map(by => [width, height].map(n => max(1, floor(n / by))));
   const [cell, grain] = [small, drawn].map(size => [width / size[0], height / size[1]]), given = { ...map && { map }, radius, cell };
   const { image: less, mass } = pass(shrink(!!map), { size: small, image, ...given, glare, least: least / 4 });

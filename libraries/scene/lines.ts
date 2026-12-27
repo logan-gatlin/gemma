@@ -1,14 +1,14 @@
-import { number } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
-import { columnOf, createPoints, isColumn, type Data } from "@gemma/graphics/pass.ts";
+import { about, fromRecord, isColumn, type Data } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { copiedDots, enough, floats, padded, tableOf } from "./dots.ts";
 import { linksOnCard, usedOnCard, type Ends } from "./on-card.ts";
 import type { Laid } from "./laid.ts";
-import type { Lines } from "./shapes.ts";
+import { linksShape, type Lines } from "./shapes.ts";
 
 const { max } = Math;
 type Links = Lines["links"];
-const columnsOf = (links: Links): Ends => [floats(columnOf(links, "from")), floats(columnOf(links, "to")), links.columns.opacity ? floats(columnOf(links, "opacity")) : null];
+const columnsOf = (links: Links): Ends => [floats(columnOf(links, "from")), floats(columnOf(links, "to")), about(links).columns.opacity ? floats(columnOf(links, "opacity")) : null];
 const fadesOf = memo((opacity: Data) => isColumn(opacity) ? { faint: true, clear: false } : { faint: opacity.some(n => n < 1), clear: opacity.every(n => n < 1) });
 
 export const linesOf = memo(({ points, links, width }: Lines) => {
@@ -24,6 +24,6 @@ export const linesOf = memo(({ points, links, width }: Lines) => {
 
 export function copiedLines({ points, links, width }: Lines, laid: Laid, count: number): Lines {
   const length = count * links.length, { from, to, opacity } = length ? linksOnCard(columnsOf(links), points.length, length) : { from: [], to: [], opacity: [] };
-  const fades = links.columns.opacity, kinds = { from: number(), to: number(), ...(fades && { opacity: number() }) };
-  return { points: copiedDots(points, laid, count), links: createPoints(kinds, { from, to, ...(fades && { opacity }) }, length), width };
+  const fades = about(links).columns.opacity;
+  return { points: copiedDots(points, laid, count), links: fromRecord(linksShape, { length, from, to, ...(fades && { opacity }) }), width };
 }

@@ -1,12 +1,11 @@
 import type { Picture } from "@gemma/core";
 import { light, memo } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { alike, compute, holdsNumbers, toneOf, tonesOf } from "@gemma/graphics/pass.ts";
+import { alike, compute, holdsNumbers, isPicture, kindOf, later, toneOf, tonesOf } from "@gemma/graphics/pass.ts";
 
 type Slot = Picture | typeof empty;
 const empty = Object.freeze({}), middle = 128 / 255, scale = 64;
-const isPicture = (slot: Slot): slot is Picture => "texture" in slot;
-const tints = ["c.rgb", "displayRGB(c.rgb / max(c.a, 1e-5))"], colorOf = ({ texture: { format } }: Picture) => tints[format === "r8" || holdsNumbers(format) ? 0 : 1];
+const tints = ["c.rgb", "displayRGB(c.rgb / max(c.a, 1e-5))"], colorOf = (picture: Picture) => kindOf(picture) === "r8" || holdsNumbers(kindOf(picture)) ? tints[0] : tints[1];
 
 const reading = (name: string, i: number, tone: string, tiled = false) => `@group(0) @binding(${i + 1}) var ${name}Picture: texture_2d<f32>;
 fn ${name}At(p: vec2i) -> vec3f {
@@ -20,9 +19,12 @@ fn ${name}(place: vec2f) -> vec3f {
   let part = at - floor(at);
   return mix(mix(${name}At(low), ${name}At(low + vec2i(1, 0)), part.x), mix(${name}At(low + vec2i(0, 1)), ${name}At(low + 1), part.x), part.y);
 }`;
-const merging = (images: readonly Picture[], fine: boolean, code: string) => {
-  const sizes = images.map(({ texture }) => texture);
-  return compute({ width: Math.max(...sizes.map(({ width }) => width)), height: Math.max(...sizes.map(({ height }) => height)), images, code, targets: { merged: fine ? "rgba16f" : "rgba8n" }, once: true }).merged;
+const merging = (images: readonly Picture[], build: () => readonly [boolean, string]) => {
+  const size = { width: Math.max(...images.map(p => p.width)), height: Math.max(...images.map(p => p.height)) };
+  return later({ ...size, once: true }, images, () => {
+    const [fine, code] = build();
+    return compute({ ...size, images, code, targets: { merged: fine ? "rgba16f" : "rgba8n" }, once: true }).merged;
+  });
 };
 const codeOf = (fine: boolean, tools: string, value: string) => `${light.wgsl}
 @group(0) @binding(0) var merged: texture_storage_2d<${fine ? "rgba16float" : "rgba8unorm"}, write>;
@@ -58,16 +60,22 @@ const all = (tone: Tone, tones: readonly Tone[]) => tone ? tones : [null];
 const fineCode = (fine: boolean, tint: Tone, tone: Tone) => codeOf(fine, [tint ? reading("facing", 0, tint) + "\n" + facing : "", tone ? reading("rough", tint ? 1 : 0, tone) : ""].join("\n"),
   `saturate(vec4f(${tint ? "wayAt(place)" : `vec2f(${middle}), 1.0`}, ${tone ? "rough(place).x" : "1.0"}))`);
 function finely(normal: Slot, rough: Slot) {
-  const images = [normal, rough].filter(isPicture), fine = images.some(({ texture }) => texture.format.endsWith("f")), tint = isPicture(normal) ? colorOf(normal) : null, tone = isPicture(rough) ? toneOf(rough) : null;
-  foresee(() => all(tint, tints).flatMap(tint => all(tone, tonesOf()).flatMap(tone => [true, false].map(fine => fineCode(fine, tint, tone)))));
-  return merging(images, fine, fineCode(fine, tint, tone));
+  const images = [normal, rough].filter(isPicture);
+  return merging(images, () => {
+    const fine = images.some(image => kindOf(image).endsWith("f")), tint = isPicture(normal) ? colorOf(normal) : null, tone = isPicture(rough) ? toneOf(rough) : null;
+    foresee(() => all(tint, tints).flatMap(tint => all(tone, tonesOf()).flatMap(tone => [true, false].map(fine => fineCode(fine, tint, tone)))));
+    return [fine, fineCode(fine, tint, tone)];
+  });
 }
 const raisedCode = (tiled: boolean, exact: boolean, high: Tone, tone: Tone) => codeOf(!!high, [high ? reading("rising", 0, high, tiled) + "\n" + rising(exact) : "", tone ? reading("metal", high ? 1 : 0, tone) : ""].join("\n"),
   `vec4f(${high ? "slopeAt(place)" : "vec3f(0)"}, ${tone ? "saturate(metal(place).x)" : "1.0"})`);
 const raised = (tiled: boolean) => (height: Slot, metal: Slot) => {
-  const high = isPicture(height) ? toneOf(height) : null, tone = isPicture(metal) ? toneOf(metal) : null;
-  foresee(() => all(high, tonesOf()).flatMap(high => all(tone, tonesOf()).flatMap(tone => [true, false].map(exact => raisedCode(tiled, exact, high, tone)))));
-  return merging([height, metal].filter(isPicture), !!high, raisedCode(tiled, !isPicture(height) || !isPicture(metal) || alike(height, metal), high, tone));
+  const images = [height, metal].filter(isPicture);
+  return merging(images, () => {
+    const high = isPicture(height) ? toneOf(height) : null, tone = isPicture(metal) ? toneOf(metal) : null;
+    foresee(() => all(high, tonesOf()).flatMap(high => all(tone, tonesOf()).flatMap(tone => [true, false].map(exact => raisedCode(tiled, exact, high, tone)))));
+    return [!!high, raisedCode(tiled, !isPicture(height) || !isPicture(metal) || alike(height, metal), high, tone)];
+  });
 };
 const paired = <T>(make: (one: Slot, two: Slot) => T) => {
   const known = memo((one: Slot) => memo((two: Slot) => isPicture(one) || isPicture(two) ? make(one, two) : null));

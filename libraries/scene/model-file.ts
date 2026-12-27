@@ -1,8 +1,10 @@
 import { beside } from "./model-sources.ts";
 import { stat } from "node:fs/promises";
 import { basename, extname } from "node:path";
-import { createTexture, type Mesh } from "@gemma/core";
+import { texture, type Mesh } from "@gemma/core";
 import { decodeImage, readBytes } from "@gemma/graphics/image-file.ts";
+import { fromRecord } from "@gemma/graphics/pass.ts";
+import { objects as things } from "./shapes.ts";
 import { readGltf } from "./model-gltf.ts";
 import { readObj, readPly, readStl, type Help, type Solid } from "./model-plain.ts";
 
@@ -48,14 +50,11 @@ export async function readModel(path: string, signal: AbortSignal, watchFile: (p
   try {
     const bytes = await readBytes(place, signal, path.trim()), name = basename(place, kind), help: Help = {
       fetch, lacks,
-      picture: (key, load, opaque) => once("picture " + key, () => see(load, async bytes => {
-        const { data, ...size } = await decodeImage(bytes, opaque);
-        return createTexture(size, data);
-      })),
+      picture: (key, load, opaque) => once("picture " + key, () => see(load, async bytes => fromRecord(texture(), await decodeImage(bytes, opaque)))),
       pixels: (key, load, use) => once("pixels " + key, () => see(load, async bytes => use(await decodeImage(bytes, true)))),
     };
     if (!read) throw empty;
-    const objects = (await read(bytes, name, help)).filter((solid): solid is Solid & { readonly geometry: Mesh } => !!solid.geometry);
+    const objects = (await read(bytes, name, help)).filter((solid): solid is Solid & { readonly geometry: Mesh } => !!solid.geometry).map(things.from);
     if (!objects.length) throw empty;
     return { objects, files: [...files], lacks: [...lacks] };
   } catch (reason) {

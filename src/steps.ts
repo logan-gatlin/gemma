@@ -8,8 +8,8 @@ export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
     core: { array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared,
-    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, snapshot, common, valued, limited, Reading, Handed, Recalled, portsOf, isolated, hand, pairOf, renewed,
-    longPorts, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, bundler, recording = () => null,
+    sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, portsOf, hand, pairOf,
+    longPorts, answerOf, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
   let now = 0;
@@ -179,18 +179,26 @@ export default (api: Shared & Values & Kinds & Media) => {
   const namesOf = (groups: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(groups).map(([key, { members }]) => [key, [...members]])));
   const tools: Record<string, (...given: never[]) => unknown> = {
     all() {
+      clocks.available();
       const { all, draft } = watch.node ?? {};
-      return (all ?? (draft ? pairOf(draft) : fail("all", "only the functions of a node can use it")))();
+      if (all) return all();
+      if (!draft) fail("all", "only the functions of a node can use it");
+      const [given, last] = pairOf(draft)();
+      const inputs = new Handed(), memory = new Handed();
+      const pair = Proxy.revocable([inputs.open(given), memory.open(last)], {});
+      const guard = new Proxy({}, { get() { void inputs.current; } });
+      (draft.close ??= []).push(() => { inputs.close(); memory.close(); pair.revoke(); });
+      return new Proxy(pair.proxy, guard);
     },
     plot() {
       const draft = items.selected(watch.node?.draft);
       if (draft && !graph.compiled) return draft.curve ??= { picks: items.picks };
     },
     forward: (input: string) => brought("forward", input),
-    column: (input: string, field: string, type?: string) => lists.lend(lists.columnOf(brought("column", input), field, type)),
+    column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     listen(value: Sound | null) {
       const { clock } = watch.node ?? {};
-      if (!clock || !own("listen")) fail("listen", "only execute can listen to a sound, and not in the background");
+      if (!clock || own("listen").runner?.def.background) fail("listen", "only execute can listen to a sound, and not in the background");
       if (value === null) return null;
       clocks.note();
       return sound.listen(value, clock.tick);
@@ -206,7 +214,7 @@ export default (api: Shared & Values & Kinds & Media) => {
     recorded: () => recording(watch.node?.id),
     record(make: () => unknown) { own("record", "ahead").recorded = make; },
     arrived: () => own("arrived", "answers").came ?? null,
-    signal: () => { outside().heed(); return own("signal", "background").signal; },
+    signal: () => { clocks.available(); outside().heed(); return own("signal", "background").signal; },
     again: () => !!own("again", "background").again,
     report(value: Results) {
       const draft = own("report", "background");
@@ -231,77 +239,101 @@ export default (api: Shared & Values & Kinds & Media) => {
   };
   for (const name of Object.keys(denied)) if (Object.hasOwn(tools, name)) tools[name] = () => { throw denied[name]; };
 
-  const none: Memory = { inputs: {}, outputs: {}, state: null };
+  function close(draft: Draft, hands: Runner["hands"]) {
+    hands.close();
+    if (draft.close) {
+      for (const revoke of draft.close) revoke();
+      draft.close.length = 0;
+    }
+  }
+
+  const none: Memory = { inputs: Object.freeze({}), outputs: {}, state: null };
   function handing({ def: { names }, wants, outputs, media }: Pick<Runner, "wants" | "outputs" | "media"> & { readonly def: Pick<Instance, "names"> }) {
-    const bundle = bundler(names), grouped = Object.keys(names).length > 0, bundled = new WeakMap<Results, Results>(), opened = new WeakMap<object, Results>();
+    const bundle = bundler(names), grouped = Object.keys(names).length > 0, bundled = new WeakMap<Results, Results>();
     const long = longPorts(wants), members = new Set(Object.values(names).flat()), bunches = new Set(Object.keys(names).filter(key => names[key].some(name => long.includes(name))));
     const taken = new Map(long.filter(name => !members.has(name)).map(name => [name, wants[name]])), held = new Map([...taken].filter(([name]) => !Object.hasOwn(outputs, name)).concat(longPorts(outputs).map(name => [name, outputs[name]])));
-    let brought: Results = none.inputs, copies: Map<string, readonly [from: object, copy: unknown]> | undefined;
     function bunch(inputs: Results, before?: Results | null) {
       if (!grouped || inputs === none.inputs) return inputs;
       let known = bundled.get(inputs);
       if (!known) bundled.set(inputs, known = bundle(inputs, before));
       return known;
     }
-    function open(value: object) {
-      let known = opened.get(value);
-      if (!known) opened.set(value, known = lists.view(value as Results, (item, name) => hand(wants[name], item)));
-      return known;
-    }
-    const giving = (specs: ReadonlyMap<string, Kind>, other: (value: object, name: string) => unknown) => (value: object, name: string) => {
+    const groups = new WeakMap<object, Results>();
+    const giving = (specs: ReadonlyMap<string, Kind>) => (value: object, name: string) => {
       const spec = specs.get(name);
-      return spec ? hand(spec, value) : bunches.has(name) ? open(value) : other(value, name);
+      if (!bunches.has(name)) return spec ? hand(spec, value) : lists.open(value);
+      let known = groups.get(value);
+      if (!known) groups.set(value, known = lists.view(value as Results, (item, name) => hand(wants[name], item)));
+      return known;
     };
-    function echo(name: string, before: unknown, given = brought) {
+    function echo(name: string, before: unknown, given: Results = none.inputs) {
       if (!Object.hasOwn(given, name) || Object.hasOwn(outputs, name)) return;
       const now = given[name];
       media.reads.note(name);
       if (now !== before && !sameValue(now, before)) clocks.echo();
     }
-    const note = (name: string) => media.reads.note(name), given = new Handed(note, giving(taken, value => value));
-    const recalled = new Recalled(outputs, (name, last) => {
+    const given = new Handed(name => media.reads.note(name), giving(taken)), open = giving(held);
+    const recalled = new Recalled(outputs, (name, { memory, brought }) => {
       if (!media.remembers) media.reads.heard?.("");
       media.remembers = true;
-      if (Object.hasOwn(brought, name)) echo(name, bunch(last.inputs)[name]);
-    }, giving(held, (value, name) => {
-      const known = copies?.get(name);
-      if (known?.[0] === value) return known[1];
-      const copy = isolated(lists.lend(value));
-      if (copy !== value) (copies ??= new Map()).set(name, [value, copy]);
-      return copy;
-    }), bunch);
-    function takes(now: Results) {
-      brought = now;
-      copies = undefined;
+      if (Object.hasOwn(brought, name)) echo(name, bunch(memory.inputs)[name], brought);
+    }, open, bunch);
+    const past = { memory: none, brought: none.inputs };
+    let remote: InstanceType<typeof Handed> | undefined;
+    function last(memory: Memory | null, worker = false, inputs: Results = none.inputs) {
+      if (!worker) {
+        past.memory = memory ?? none;
+        past.brought = grouped ? bunch(inputs) : inputs;
+        return recalled.open(past);
+      }
+      const values: Record<string, unknown> = memory ? { ...bunch(memory.inputs), ...memory.outputs, ...memory.state as Results } : {};
+      for (const name in values) {
+        const value = values[name];
+        if (value && typeof value === "object") values[name] = open(value, name);
+      }
+      remote = new Handed();
+      return remote.open(values);
     }
-    const last = (memory: Memory | null) => new Proxy(memory ?? none, recalled) as unknown as Results;
     return {
       echo,
       last,
+      close() {
+        given.close();
+        recalled.close();
+        remote?.close();
+        past.memory = none;
+        past.brought = none.inputs;
+      },
       give(inputs: Results, previous: Memory | null) {
-        const now = grouped ? bunch(inputs, previous && bunch(previous.inputs)) : inputs;
-        takes(now);
-        return new Proxy(now, given);
+        const brought = grouped ? bunch(inputs, previous && bunch(previous.inputs)) : inputs;
+        return given.open(brought);
       },
     };
   }
 
   function runNode(runner: Runner, inputs: Results, previous: Memory | null = null, draft: Draft = {}): Results | Promise<Results> {
-    const { def, hands } = runner;
+    const { def } = runner, hands = def.background ? handing(runner) : runner.hands;
     sound.begin();
     if (!draft.outer) {
       draft.runner = runner;
       draft.inputs = inputs;
     }
-    runner.media.remembers ??= false;
+    runner.media.remembers ??= def.background && def.execute.length > 1;
+    if (def.background && runner.media.remembers) runner.media.reads.heard?.("");
     if (watch.node) watch.node.draft = draft;
     if (def.saves) draft.saver = savers.here();
-    const given = hands.give(inputs, previous), last = hands.last(previous);
+    const given = hands.give(inputs, previous), last = hands.last(previous, def.background, inputs);
     if (!draft.whole) draft.both = [given, last];
-    const answer = def.execute(given, last);
+    let answer: unknown;
+    try {
+      answer = def.execute(given, last);
+    } catch (error) {
+      close(draft, hands);
+      throw error;
+    }
     if (def.background)
-      return (answer as Promise<unknown>).then(answer => endRun(runner, answer, previous, draft));
-    return endRun(runner, answer, previous, draft);
+      return (answer as Promise<unknown>).then(answer => endRun(runner, answer, previous, draft, hands), error => { close(draft, hands); throw error; });
+    return endRun(runner, answer, previous, draft, hands);
   }
 
   function lookWith(runner: Runner, show: Show, inputs: Results, memory: Memory) {
@@ -310,21 +342,37 @@ export default (api: Shared & Values & Kinds & Media) => {
     return { both, make: () => snapshot(show(...both) ?? null, "display", true) };
   }
 
-  function endRun(runner: Runner, answer: unknown, previous: Memory | null, draft: Draft) {
+  function endRun(runner: Runner, answer: unknown, previous: Memory | null, draft: Draft, hands: Runner["hands"]) {
     const { media, outputs } = runner;
-    const value = checkedOutputs(outputs, answer, previous, draft, media);
-    const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...answer as Results | null } : answer, previous?.state as Results | null, draft);
-    if (media.makes && previous) {
-      const made = draft.columns ? Object.values(draft.columns).map(column => column[draft.at!]) : value;
-      note(() => shorten(previous, [made, state]));
+    let given: unknown;
+    try {
+      given = answerOf(answer);
+    } finally {
+      close(draft, hands);
     }
+    const value = checkedOutputs(outputs, given, previous, draft, media);
+    const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...given as Results } : given, previous?.state as Results | null, draft);
+    if (media.makes && previous) note(() => shorten(previous, state));
     return value;
   }
 
-  const CHAIN = 256, madeOver = new WeakMap<object, Memory>();
-  const functionsIn = (state: unknown) => new Set(Object.values((state ?? {}) as Results).filter(value => typeof value === "function"));
+  const madeOver = new WeakMap<object, Memory>();
+  function functionsIn(state: unknown) {
+    const found = new Set<object>();
+    function visit(value: unknown) {
+      if (typeof value === "function") found.add(value);
+      else if (closures.has(value as object)) Object.values(value as object).forEach(visit);
+    }
+    Object.values((state ?? {}) as Results).forEach(visit);
+    return found;
+  }
+  function released(value: unknown, name: string): unknown {
+    if (typeof value === "function") return spent(name);
+    if (!closures.has(value as object)) return value;
+    return Object.freeze(Array.isArray(value) ? value.map(item => released(item, name)) : mapRecord(value as Results, name, released));
+  }
   const spent = (name: string) => () => fail(name, "a function in last can use what its own run held, but no function from before it");
-  function shorten(previous: Memory, [outputs, state]: readonly unknown[]) {
+  function shorten(previous: Memory, state: unknown) {
     const stand = functionsIn(state), needed = new Set<Memory>();
     for (const made of stand) {
       if (!madeOver.has(made)) madeOver.set(made, previous);
@@ -332,15 +380,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
     for (const made of functionsIn(previous.state)) {
       const memory = stand.has(made) ? undefined : madeOver.get(made);
-      if (memory && !needed.has(memory)) memory.state = Object.freeze(Object.fromEntries(Object.entries((memory.state ?? {}) as Results).map(([name, value]) => [name, typeof value === "function" ? spent(name) : value])));
+      if (memory && !needed.has(memory)) memory.state = Object.freeze(mapRecord((memory.state ?? {}) as Results, "last", released));
     }
-    const drawn = pictures.openIn([outputs, state]), gone = pictures.openIn([previous.outputs, previous.state]).difference(drawn);
-    let age = Math.max(0, ...gone.values().map(late => late.age));
-    if (age >= CHAIN) {
-      age = 0;
-      for (const late of gone) late.end();
-    }
-    for (const late of drawn) late.age ||= age + 1;
   }
 
   function remembered({ id, outputs, slots, def, media }: Runner, answer: unknown, old: Results | null = null, draft: Draft): Results | null {
@@ -351,8 +392,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (value === undefined) continue;
       if (Object.hasOwn(slots, name) || Object.hasOwn(def.names, name)) fail(name, "execute cannot change an input or a setting");
       if (name === "error" && value !== null && typeof value !== "string") fail(name, "expected a sentence, or null");
-      if (typeof value === "function") media.makes = true;
-      const kept = typeof value === "function" ? value : snapshot(value, name, true), was = old?.[name];
+      const kept = snapshot(value, name, media), was = old?.[name];
       if (kept === was) continue;
       grows ||= typeof was !== "number" || typeof kept !== "number";
       (state ??= { ...old })[name] = typeof kept === "object" && sameValue(kept, was) ? was : kept;
@@ -417,7 +457,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       const members = new Set(Object.values(names).flat());
       const media: Step["media"] = reusable?.media ?? {
         reads: alike?.media.reads ?? new Reading([...Object.keys(settings), ...Object.keys(inputs).filter(name => !members.has(name)), ...Object.keys(names)], heard),
-        remembers: alike?.media.remembers, stores: alike?.media.stores, timed: false, last: null, looks: def.execute === old?.def.execute ? old?.media.looks : undefined,
+        remembers: alike?.media.remembers, stores: alike?.media.stores, last: null, looks: def.execute === old?.def.execute ? old?.media.looks : undefined,
       };
       const runner: Runner = { id, def, slots, wants: inputs, outputs, media, hands: handing({ def, wants: inputs, outputs, media }) };
       const all = Object.keys(outputs);
@@ -494,6 +534,7 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   const isLate = (error: unknown) => troubleOf(error).passing === "late";
   function excuse(draft: Pick<Effects, "late" | "passing">, error: unknown, clock: Clock | null | undefined) {
+    if (error instanceof Retold && error.failed && error.by !== watch.node?.id) return;
     const { passing: passes } = troubleOf(error);
     if (passes === "late") {
       draft.late = true;
@@ -518,7 +559,7 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ proofs, weaver, lists, sameValue, renewed, emptyOutputs, freezeTree, troubleOf, excuse, admit, valued, Handed, pictures, spot: sound.spot, outside, clocks, bundler, isolated, now: () => watch.moment ?? null });
+  const items = make.items({ proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, spot: sound.spot, outside, clocks, bundler, now: () => watch.moment ?? null });
 
   function sentBy(step: Step, inputs: Results) {
     const given = portsOf(step, inputs);
@@ -584,6 +625,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due, recorded: draft.recorded, played, driven, drawn,
         previous: { inputs: taken, outputs: value, state: draft.state ?? null },
       };
+      if (!strict) sample.error = pictures.failedIn(value, step.id)?.message ?? sample.error;
       if (step.def.answers) [sample.came, sample.rows] = [old?.came, sentBy(step, inputs)];
       return sample;
     } catch (error) {
@@ -610,14 +652,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     }
   }
 
-  function renew({ media }: Step, old: Sample, clock: Clock): Sample {
-    media.timed = false;
-    const value = renewed(old.value, clock) as Results;
-    return value === old.value ? old : { ...old, value, tick: clock.tick, previous: old.previous && { ...old.previous, outputs: value } };
-  }
-
   return {
-    renew, carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
+    carry, note, stuckAt, enter, leave, each, disable, retry, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
     resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };

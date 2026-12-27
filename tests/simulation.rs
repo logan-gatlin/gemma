@@ -771,7 +771,7 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
     for (kind, source) in [
         (
             "seed",
-            "outputs: { y: texture() }, execute: () => ({ y: createTexture({ width: 2, height: 1 }, new Uint8Array(8)) })",
+            "outputs: { y: texture() }, execute: () => ({ y: { width: 2, height: 1, data: new Uint8Array(8) } })",
         ),
         (
             "either",
@@ -782,8 +782,8 @@ async fn a_loop_starts_from_a_seed_of_another_size() {
             "wider",
             "inputs: { x: texture() }, outputs: { y: texture() },
             execute({ x }) {
-                const width = x.texture.width + 1;
-                return { y: createTexture({ width, height: 1 }, new Uint8Array(4 * width)) };
+                const width = x.width + 1;
+                return { y: { width, height: 1, data: new Uint8Array(4 * width) } };
             }",
         ),
     ] {

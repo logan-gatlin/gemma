@@ -15,6 +15,7 @@ export default (given: Given) => {
   const shared: Shared = {
     ...given, graph,
     isSound: (value): value is Sound => sound.isSound(value),
+    fromRecord: (...given) => media.fromRecord(...given),
     enter: (...frame) => steps.enter(...frame),
     leave: outer => steps.leave(outer),
     locate: stack => cards.locate(stack),
@@ -25,12 +26,12 @@ export default (given: Given) => {
   const kinds = make.kinds({ ...shared, ...values });
   const media = make.media({ ...shared, ...values, ...kinds });
   const steps = make.steps({ ...shared, ...values, ...kinds, ...media });
-  const { buffers, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, whole, bundler, Reading, Handed } = values, fail: Fail = values.fail;
+  const { buffers, mediaIn, trace, strictly, emptyOutputs, portioned, Print, valueShape, checkedOutputs, limited, kept, sameValue, whole, bundler, Reading, Handed } = values, fail: Fail = values.fail;
   const { definitions, clearDefinition, register, recoverPorts, declared, print, resolveInputs, misfits, resolveOutputs, typeOf, kindOf, doubtful, judged } = kinds;
-  const { createTexture, createMesh, lateMesh, createPoints, columnOf, bufferFor, readBuffer, pack, opening, unpack, sizeOf, pictures } = media;
+  const { forDisplay, fromCard, lateTexture, lateMesh, fromRecord, columnOf, bufferFor, pixelsAs, pack, opening, unpack, sizeOf, briefly, pictures } = media, { isPicture } = pictures;
   const {
     each, disable, LIVE, warned, devices, sound, reels, viewer, film, eyes, savers, handing, tools, runNode, resolveValues, buildPlan,
-    carry, note, stuckAt, evaluate, renew, items,
+    carry, note, stuckAt, evaluate, items,
   } = steps;
 
   function telling(pixels: Pixels) {
@@ -78,9 +79,10 @@ export default (given: Given) => {
     }
   }
 
-  function inspected(id: string, work: () => void) {
+  function inspected(id: string, port: string, read: (handle: Picture | Mesh | undefined) => void) {
+    const visit = graph.compiled ? Simulation.checked : each;
     try {
-      patiently(work);
+      patiently(() => visit([exposed.get(id)?.get(port)], read));
     } catch (error) {
       const { passing, message } = troubleOf(error);
       throw passing === "late" ? stuckAt((graph.compiled ?? graph.live).plan.get(id), message) : error;
@@ -96,13 +98,12 @@ export default (given: Given) => {
     }
   }
 
-  const textured = (value: unknown): value is Picture => buffers.has(value) && "texture" in value;
   const exported = (): Compiled => graph.compiled ?? fail("compile", "no graph is compiled");
 
   function picture(ids: readonly string[], wait = false) {
     const { samples, observed = samples } = graph.live.state;
     const handles = ids.flatMap(id => Object.values(observed.get(id)?.value ?? {}).map(first))
-      .filter(textured).filter(({ texture }) => texture.format.startsWith("rgba"));
+      .filter(isPicture).filter(handle => pictures.known(handle) !== handle || pictures.shapeOf(handle).format.startsWith("rgba"));
     let view = undefined as Sight | null | undefined;
     each([handles], handles => { view = pictures.portrait(ids.join(), handles, wait, telling); });
     pictures.flush();
@@ -114,7 +115,7 @@ export default (given: Given) => {
   function pose(id: string, port: string) {
     const { samples, observed = samples } = graph.live.state, handle = observed.get(id)?.value?.[port];
     const late = feeders(graph.live, id, false).values().some(id => observed.get(id)?.late || background.isLate(observed.get(id)?.job));
-    if (!textured(handle)) return JSON.stringify([null, late]);
+    if (!isPicture(handle)) return JSON.stringify([null, late]);
     const pose = pictures.pose(id, handle);
     poses.set(++posed, pose);
     return JSON.stringify([posed, late || pose.late]);
@@ -126,14 +127,17 @@ export default (given: Given) => {
     poses.delete(number);
     const data = pose.take();
     pictures.flush();
-    if (data) return { json: JSON.stringify([pose.handle.texture.width, pose.handle.texture.height]), blocks: [data] };
+    if (data) {
+      const { width, height } = pictures.shapeOf(pose.handle);
+      return { json: JSON.stringify([width, height]), blocks: [data] };
+    }
     poses.set(number, pose);
     return JSON.stringify("late");
   }
 
   function hang(id: string, port: string, onto: Canvas, old: unknown) {
     const { samples, observed = samples } = graph.live.state, handle = first(observed.get(id)?.value?.[port]) ?? null;
-    if (!textured(handle)) return { handle: null };
+    if (!isPicture(handle)) return { handle: null };
     pace.shown(graph.live.state.tick);
     if (handle === old) return { handle: null };
     const { hang, pictureOf } = graphics("pass.ts");
@@ -170,13 +174,13 @@ export default (given: Given) => {
       if (typeof span === "number" && span > 0 && span < Infinity) seconds = Math.max(seconds ?? 0, span);
     }
     const resting = [...needed].filter(id => samples.get(id)?.came && inFilm(stepOf(id)));
-    const shown = first(observed.get(id)?.value?.[port]), { width, height } = textured(shown) ? shown.texture : { width: 0, height: 0 };
+    const shown = first(observed.get(id)?.value?.[port]), { width, height } = isPicture(shown) ? pictures.shapeOf(shown) : { width: 0, height: 0 };
     return JSON.stringify({ seconds, side: Math.max(width, height), sound: graph.live.speakers.length > 0, nodes: [...needed], shown: Object.fromEntries(resting.map(id => [id, samples.get(id)?.came])) });
   }
 
   const crowded = (count: number, bytes: number) => count >= 65536 || bytes >= 128 * 1024 * 1024;
   const Simulation = make.simulation({
-    evaluate, renew, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), repeats: () => !!graph.compiled && sound.asks(), settled: sound.taking, outdated: id => addresses.outdated(id), tidy, troubleOf, watch,
+    failedIn: pictures.failedIn, evaluate, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds: step => io.holds(step), awake: id => io.awake(id), repeats: () => !!graph.compiled && sound.asks(), settled: sound.taking, outdated: id => addresses.outdated(id), tidy, troubleOf, Retold, watch,
     begin(clock, ...seen) {
       watch.moment = clock;
       if (mode !== "live") addresses.refresh();
@@ -238,8 +242,8 @@ export default (given: Given) => {
         if (progress.reached) {
           const values: Record<string, unknown> = Object.create(null);
           for (const [id, { value }] of state.observed ?? state.samples)
-            if (!wanted) values[id] = lists.bare(expose(id, value));
-            else if (wanted.node === id) values[id] = expose(id, { [wanted.port]: value[wanted.port] ?? null });
+            if (!wanted) values[id] = briefly(expose(id, value));
+            else if (wanted.node === id) values[id] = briefly(expose(id, { [wanted.port]: value[wanted.port] ?? null }));
           const response = JSON.stringify({ values, wants, beats, warned });
           sim.state = state;
           beats.length = warned.length = 0;
@@ -257,7 +261,7 @@ export default (given: Given) => {
       const behind = upstream(plan, wires.filter(([port]) => port !== def.ahead).map(([, from]) => from.node));
       const moves = [...behind].find(id => {
         const step = plan.get(id);
-        return step && (step.held.length || step.def.connect || step.media.remembers || step.media.stores || step.media.timed || seenOf(id).timed);
+        return step && (step.held.length || step.def.connect || step.media.remembers || step.media.stores || seenOf(id).timed);
       });
       return [id, seenOf(id).recorded ? moves ?? null : id];
     }).toArray();
@@ -287,11 +291,11 @@ export default (given: Given) => {
     const { values: settings, slots, order, unused, locals, wants, facts: { types, def: { names } } } = now, connected = Object.freeze(cables.filter(name => Object.hasOwn(types, name)));
     const inputs = Object.fromEntries(order.filter(name => !unused.includes(name)).map(name => [name, connected.includes(name) ? limited(slots[name].kind, given[name]) : locals[name] ?? (slots[name].free ? undefined : null)]));
     const instance = { ...def, names, connected }, facts = { types, def: instance }, { outputs } = resolveOutputs(def, settings, types, names);
-    const clock = { tick: 0, hz: defaultHz }, media: Step["media"] = { reads: new Reading([]), remembers: true, timed: false, last: null }, own = Object.freeze(Object.fromEntries(Object.entries(settings).filter(([name]) => !Object.hasOwn(wants, name))));
+    const clock = { tick: 0, hz: defaultHz }, media: Step["media"] = { reads: new Reading([...order, ...Object.keys(settings)]), remembers: true, last: null }, own = Object.freeze(Object.fromEntries(Object.entries(settings).filter(([name]) => !Object.hasOwn(wants, name))));
     if (def.background && spawn)
       return background.wait({ id: kind, def: instance, outputs, call: [kind, config, given] }, null, clock, {});
     const runner = { id: kind, def: instance, slots, wants, outputs, media, hands: handing({ def: instance, wants, outputs, media }) };
-    steps.enter({ id: kind, ...facts } as Step, undefined, {});
+    steps.enter({ id: kind, ...facts, media } as Step, undefined, { clock });
     clocks.enter(clock);
     return runNode(runner, { ...own, ...inputs }, null, draft);
   }
@@ -422,7 +426,7 @@ export default (given: Given) => {
   const pace = make.pace(clocks.wall);
   const doors = make.doors({ clocks, trace, troubleOf, ready: workedOut, shown() { pace.shown(graph.live.state.tick); }, news: noticed, fitted(image, size, fit = graphics("resize.ts").whole) {
     const picture = fit(image, size);
-    if (!picture?.texture) fail("fit", "expected a picture");
+    if (!isPicture(picture)) fail("fit", "expected a picture");
     const remote = graphics("pass.ts").pictureOf(picture);
     pictures.enlist(remote.desk);
     return remote;
@@ -464,7 +468,7 @@ export default (given: Given) => {
     learned = true;
   }
 
-  const schemes = make.schemes({ ...given, fail });
+  const schemes = make.schemes({ ...given, fail, picture: value => values.checkedValue(given.core.texture(), value, "write") as Picture });
   const addresses = make.addresses({ ...given, fail, schemes, mode: () => mute ? "rehearsal" : mode, news: noticed, note, place: sound.place, see: eyes.read, useDevice: reels.useDevice, trouble: name => cameras.fault(name) ?? pages.fault(name), again: id => background.again(id) });
   let { outside }: { readonly outside: Outside } = addresses, envoy: ReturnType<typeof make.envoy> | undefined;
   const background = make.background({
@@ -484,7 +488,7 @@ export default (given: Given) => {
       const work = async () => {
         if (call) return await standalone(...call, draft);
         const step = buildPlan([id], entry ? [entry] : [], undefined, draft.heard).get(id) ?? fail(id, "unknown node");
-        steps.enter(step, Object.values(inputs), { draft });
+        steps.enter(step, Object.values(inputs), { draft, clock: task });
         draft.step = step;
         step.media.reads.take(draft.read ?? []);
         step.media.reads.begin();
@@ -523,7 +527,7 @@ export default (given: Given) => {
       if (error) errors[id] = error;
       const value = expose(id, sample.value);
       if (!visible.has(id)) continue;
-      if (published.get(id) !== value) updates[id] = lists.bare(value);
+      if (published.get(id) !== value) updates[id] = briefly(value);
       next.set(id, value);
     }
     const removed = Array.from(published.keys()).filter((id) => !next.has(id));
@@ -540,9 +544,9 @@ export default (given: Given) => {
   Object.defineProperty(globalThis, Symbol.for("gemma.media"), {
     value: Object.freeze({
       ...tools, delta: clocks.delta,
-      createTexture, createMesh, lateMesh, createPoints, readBuffer, columnOf, glance: (...given: Parameters<typeof pictures.glance>) => pictures.glance(...given), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError, nodeError, nodeWaits,
+      take: (kind: Kind, value: unknown, path: string) => values.checkedValue(kind, values.readOnce(value), path), fromCard, lateTexture, lateMesh, fromRecord: (kind: Kind, value: unknown, path: string) => fromRecord(kind, value, path, false), pixelsAs, columnOf, glance: (value: Picture) => pictures.glance(forDisplay(value)), shrink: (...given: Parameters<typeof pictures.shrink>) => pictures.shrink(...given), print: (bytes: Uint8Array) => new Print(pictures.swapped(bytes)), mediaError: (value: Picture) => mediaError(forDisplay(value)), mediaIn, forDisplay, nodeError, nodeWaits, about: (value: unknown) => lists.isTable(value) ? lists.short(value) : values.about.get(value as object), isPicture, known: pictures.known, real: pictures.real,
       view(handle: Picture) {
-        const view = pictures.viewOf(handle);
+        const view = pictures.viewOf(forDisplay(handle));
         if (view) view.print ??= new Print(view.data as Uint8Array, view.number);
         return view;
       },
@@ -550,7 +554,10 @@ export default (given: Given) => {
         const { boxOf, markup } = graphics("drawing.ts"), [left, low, right, high] = boxOf(drawing);
         return { width: right - left, height: high - low, middle: [(left + right) / 2, (low + high) / 2], markup: (sheet: Parameters<typeof markup>[1]) => markup(drawing, sheet) };
       },
-      get read() { return outside.read; }, get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
+      read: ((address: string) => {
+        clocks.available();
+        return outside.read(address);
+      }) as Outside["read"], get write() { return outside.write; }, get keep() { return outside.keep; }, get download() { return outside.download; },
       typeOf, kindOf, equalValues: sameValue, createSound: sound.create, describeSound: sound.describe, plural, fileFilters, light,
       get card() { return pictures.card; },
     }),
@@ -581,14 +588,14 @@ export default (given: Given) => {
         return;
       case "buffer": {
         let buffer = undefined as ReturnType<typeof bufferFor> | undefined;
-        inspected(arg, () => each([exposed.get(arg)?.get(config)], handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); }));
+        inspected(arg, config, handle => { buffer = bufferFor(handle as Picture | Mesh, values ?? undefined); });
         return buffer instanceof Float16Array ? Float32Array.from(buffer) : buffer;
       }
       case "filmed": {
         let view = null as ReturnType<typeof media.filmed> | null;
-        inspected(arg, () => each([exposed.get(arg)?.get(config)], handle => {
-          if (textured(handle)) view = media.filmed(handle);
-        }));
+        inspected(arg, config, handle => {
+          if (isPicture(handle)) view = media.filmed(handle);
+        });
         return view && { json: JSON.stringify(view.size), blocks: [view.data] };
       }
       case "picture": return picture(arg, config);
@@ -615,7 +622,7 @@ export default (given: Given) => {
         return JSON.stringify(resolveInputs(arg, config, values, extra, more));
       case "outputs": return JSON.stringify(resolveOutputs(known(arg), config, values, more as Table<readonly string[]>, extra));
       case "execute":
-        return inMode("exact", () => patiently(() => withFreshBuffers(() => JSON.stringify(lists.bare(expose(arg, standalone(arg, config, values) as Results))))));
+        return inMode("exact", () => patiently(() => withFreshBuffers(() => JSON.stringify(briefly(expose(arg, standalone(arg, config, values) as Results))))));
       case "previewPlan": {
         const plan = buildPlan(arg, config, graph.live.hz === values ? graph.live : undefined);
         forgetRows(plan);

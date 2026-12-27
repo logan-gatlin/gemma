@@ -122,11 +122,11 @@ export function brief(value, room = 90) {
   if (typeof value === "number") return exact.format(value).replace("∞", "Infinity");
   if (typeof value === "string") return JSON.stringify(value.length > room ? value.slice(0, room) + "…" : value);
   if (value === null || typeof value !== "object") return String(value);
-  if (value.texture) return `a picture, ${value.texture.width} × ${value.texture.height}`;
-  const list = Array.isArray(value) || ArrayBuffer.isView(value), items = list ? Array.from(value).map(item => ["", item]) : Object.entries(value).map(([key, item]) => [/^[\w$]+$/.test(key) ? key + ": " : JSON.stringify(key) + ": ", item]), shown = [];
+  if ("width" in value && "height" in value && "data" in value) return `a picture, ${value.width} × ${value.height}`;
+  const list = Array.isArray(value) || ArrayBuffer.isView(value), items = list ? Array.from(value).map(item => ["", { value: item }]) : Object.keys(value).map(key => [/^[\w$]+$/.test(key) ? key + ": " : JSON.stringify(key) + ": ", Object.getOwnPropertyDescriptor(value, key)]), shown = [];
   let left = room;
-  for (const [key, item] of items) {
-    const text = key + brief(item, left);
+  for (const [key, { get, value: item }] of items) {
+    const text = key + (get ? "…" : brief(item, left));
     if ((left -= text.length + 2) < 0 && shown.length) {
       shown.push("…");
       break;

@@ -366,7 +366,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     for (const kind of homes[0].notes.keys()) {
       const all = homes.map(({ notes }) => notes.get(kind)).filter(Boolean), { got, gave, times } = all.reduce((most, note) => (note.times ?? 0) > (most.times ?? 0) || !most.got ? note : most), reads = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
       for (const { reads: some } of all) for (const key in some) reads[key] = [...new Set([...reads[key] ?? [], ...some[key]])];
-      const values = part => part && typeof part === "object" && !Array.isArray(part) && !part.texture ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)])) : part == null ? {} : { "": brief(part) };
+      const values = part => part && typeof part === "object" && !Array.isArray(part) && !("width" in part && "height" in part && "data" in part) ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)])) : part == null ? {} : { "": brief(part) };
       const note = { times, got: values(got), gave: gave === null ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
       if (told.get(key) !== text) {
         told.set(key, text);

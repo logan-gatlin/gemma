@@ -158,10 +158,13 @@ async fn a_gray_typed_into_a_color_keeps_its_hue() {
 #[tokio::test]
 async fn a_color_pulled_out_of_an_input_begins_with_its_value() {
     let mut engine = library(&["color"]).await;
-    for color in [json!([0, 1, 0]), json!([0, 1, 0, 0.5])] {
+    for (color, opacity) in [
+        (json!([0, 1, 0]), json!(1)),
+        (json!([0, 1, 0, 0.5]), json!(0.5)),
+    ] {
         let g = graph(json!({"c":{"kind":"color","settings":{"color":color}}}));
         let result = engine.compile(&g).unwrap().run().unwrap();
-        assert_eq!(result["c"]["color"], color);
+        assert_eq!(result["c"]["color"], json!([0, 1, 0, opacity]));
     }
 }
 
@@ -175,11 +178,7 @@ async fn color_has_one_output_and_preserves_opacity_while_disabled() {
         let spec = &plan.interfaces()["c"];
         assert_eq!(spec.unused.contains("opacity"), !alpha);
         assert_eq!(spec.outputs.len(), 1);
-        let expected = if alpha {
-            json!([0, 1, 0, 0.25])
-        } else {
-            json!([0, 1, 0])
-        };
-        assert_eq!(plan.run().unwrap()["c"]["color"], expected);
+        let opacity = if alpha { json!(0.25) } else { json!(1) };
+        assert_eq!(plan.run().unwrap()["c"]["color"], json!([0, 1, 0, opacity]));
     }
 }

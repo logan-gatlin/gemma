@@ -1,6 +1,6 @@
 import { boolean, color, gp, input, instruments, number, typeOf, ui, type Color, type Face, type Hand, type Port, type Tools, type Vector2, type Vector3 } from "@gemma/core";
 import { keysOf, light as rules } from "@gemma/core/internal.ts";
-import { lightFrom } from "./shapes.ts";
+import { lightFrom, lights } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 interface Aimed { readonly rotation: number | null; readonly tilt: number | null; readonly intensity: number | null; readonly color: Color | null }
@@ -82,8 +82,8 @@ export function lit(shadows: boolean, aims = true) {
   const { rotation, tilt, shadowDetail, ...always } = aimed;
   return { ...aims && { rotation, tilt }, ...always, ...(shadows || typeOf("shadows") !== undefined) && { shadowDetail } };
 }
-export const beam = ({ rotation = 0, tilt = 0, intensity, color: [r, g, b], size, shadows, shadowDetail = 1 }: Beam) =>
-  ({ toward: lightFrom(rotation, tilt), color: [r, g, b] as const, intensity, size, shadows, detail: shadowDetail });
+export const beam = ({ rotation = 0, tilt = 0, intensity, color, size, shadows, shadowDetail }: Beam) =>
+  lights.from({ toward: lightFrom(rotation, tilt), color, intensity, size, shadows, detail: shadowDetail });
 
 export function panel(context: Dialed, options: { readonly step?: number } = {}, round = false) {
   const values = instruments.samples(context, keysOf(aimed)) as Aimed;

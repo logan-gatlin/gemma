@@ -159,7 +159,7 @@ async fn library(kind: &str, code: &str) -> Value {
         }}, {{}});
         const vector = (data, i) => [data[3 * i], data[3 * i + 1], data[3 * i + 2]];
         function columns({{ mesh }}) {{
-          const [position, normal, uv, face] = ["position", "normal", "uv", "face"].map(key => readBuffer(mesh, key));
+          const [position, normal, uv, face] = ["position", "normal", "uv", "face"].map(key => mesh[key]);
           return Array.from(face, (id, i) => ({{ position: vector(position, i), normal: vector(normal, i), u: uv[2 * i], v: uv[2 * i + 1], id }}));
         }}
         function facing(solid) {{
@@ -1219,14 +1219,15 @@ async fn the_face_of_a_tube_draws_whatever_arrives() {
     draws_whatever_arrives("sweep", code, [[32., 24.], [0., 0.], [-90., -90.]]).await;
 }
 
-const PARTS: &str = "import { readBuffer, any, string } from '@gemma/core';
+const IDENTITY: [[i32; 3]; 4] = [[1, 0, 0], [0, 1, 0], [0, 0, 1], [0, 0, 0]];
+const PARTS: &str = "import { any, string } from '@gemma/core';
 export default {
     inputs: { objects: union(any(), array(any())) }, outputs: { text: string() },
     execute: ({ objects }) => ({ text: JSON.stringify(objects.map(({ name, geometry, placement, material }) => {
-        const read = key => geometry.mesh[key] ? [...readBuffer(geometry, key)] : null;
+        const read = key => geometry[key] ? [...geometry[key]] : null;
         const row = value => value?.map(n => Math.round(n * 1000) / 1000 + 0);
         return [name, row(read('position')), row(read('normal').slice(0, 3)), row(read('uv')), row(read('color')?.slice(0, 3)),
-            row(material?.tint), placement && [placement.x, placement.y, placement.z, placement.origin].map(row)];
+            row(material?.tint), [placement.x, placement.y, placement.z, placement.origin].map(row)];
     })) }),
 }";
 
@@ -1313,8 +1314,8 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
     assert_eq!(
         read("quad.obj"),
         json!([
-            ["Quad", whole, up, uv, null, tint, null],
-            ["Other", first, up, null, null, tint, null]
+            ["Quad", whole, up, uv, null, tint, IDENTITY],
+            ["Other", first, up, null, null, tint, IDENTITY]
         ])
     );
     assert_eq!(
@@ -1326,12 +1327,12 @@ async fn a_model_gives_the_same_parts_whatever_the_file_is_written_in() {
             null,
             null,
             null,
-            null
+            IDENTITY
         ]])
     );
     assert_eq!(
         read("one.ply"),
-        json!([["one", first, up, null, [1, 0, 0.2], null, null]])
+        json!([["one", first, up, null, [1, 0, 0.2], null, IDENTITY]])
     );
 }
 
@@ -1383,10 +1384,10 @@ async fn a_model_keeps_the_pictures_that_make_it_dull_shiny_and_bumpy() {
     let looks = format!(
         "import {{ materialShape }} from '{ROOT}/libraries/scene/shapes.ts';
 const part = struct({{ geometry: mesh({{ position: vector(3) }}), material: optional(materialShape) }}, 'object');
-const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(readBuffer(value, value.texture.format));
+const seen = value => typeof value === 'number' ? Math.round(100 * value) : value && Array.from(value.data);
 export default {{ inputs: {{ objects: array(part) }}, outputs: {{ text: string() }},
     execute: ({{ objects }}) => ({{ text: JSON.stringify(objects.map(({{ geometry, material: {{ image, roughness, metal, normalMap }} }}) =>
-        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.mesh.uv])) }}) }}"
+        [!!image, seen(roughness), seen(metal), seen(normalMap) ?? null, !!geometry.uv])) }}) }}"
     );
     let mut engine = Engine::new().unwrap();
     engine
@@ -1523,7 +1524,7 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
                 null,
                 null,
                 tint,
-                null
+                IDENTITY
             ],
         ])
     );
@@ -1546,7 +1547,7 @@ export default { outputs: { time: number() }, execute: () => ({ time: 1.5 }) }";
                 null,
                 null,
                 tint,
-                null
+                IDENTITY
             ],
         ])
     );

@@ -39,20 +39,22 @@ async fn probe_fed(kind: &str, inputs: Value, code: &str) -> Value {
         import {{ bare, trailed }} from "{ROOT}/libraries/scene/tails.ts";
         import {{ seatsOf, withoutGaps }} from "{ROOT}/libraries/scene/places.ts";
         import {{ pushed }} from "{ROOT}/libraries/scene/pushes.ts";
-        import {{ columnOf, computeColumns }} from "{ROOT}/libraries/graphics/pass.ts";
-        const {{ createMesh, readBuffer, transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
+        import {{ spaces }} from "@gemma/core/internal.ts";
+        import {{ columnOf }} from "{ROOT}/libraries/graphics/internal.ts";
+        import {{ about, computeColumns, fromRecord }} from "{ROOT}/libraries/graphics/pass.ts";
+        const {{ transforms }} = types, {{ abs, hypot, max, min, round }} = Math;
         const fresh = ports => Object.fromEntries(Object.entries(ports).map(([key, {{ input, value }}]) => [key, value ?? (input?.optional ? undefined : null)]));
         const standard = {{ layout: "Grid", plane: "Wall", turn: "Follow", count: 5, rows: 5, radius: 200, rotation: 0, spacing: [120, 120], position: [0, 0, 0], seed: 0 }};
-        const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(places.points).map(([name, {{ length, items }}]) =>
-            [name, items ? row(readBuffer(places, name), i, length) : readBuffer(places, name)[i]])));
+        const items = places => Array.from({{ length: places.length }}, (_, i) => Object.fromEntries(Object.entries(about(places).points).map(([name, {{ length, items }}]) =>
+            [name, items ? row(places[name], i, length) : places[name][i]])));
         const make = values => items(layouts.arrange({{ ...standard, ...values }}));
         const spread = ({{ original, elements, held = "Origin" }}) => copies.copied(original, elements, held).copies;
         const area = (...points) => ({{ layers: [{{ path: g.polyline(points, true), fill: [0, 0, 0, 1] }}] }});
         const knots = layer => g.layersOf({{ layers: [layer] }})[0].path.contours[0].knots.map(knot => knot.slice(0, 2));
         const solid = ({{ divisions = 1, shape = "Box", width = 1 }} = {{}}) => surfaceOf(shape, [width, 1, 1], divisions);
-        const columns = handle => Object.fromEntries(Object.keys(handle.mesh).map(key => [key, readBuffer(handle, key)]));
+        const columns = handle => Object.fromEntries(Object.keys(about(handle).mesh).map(key => [key, handle[key]]));
         const row = (column, i, size = 3) => [...column.subarray(size * i, size * i + size)];
-        const turned = (rotation, v) => transforms.direction(transforms.from({{ rotation }}), v);
+        const turned = (rotation, v) => spaces.direction(transforms.from({{ rotation }}), v);
         const distance = (a, b) => hypot(...a.map((n, i) => n - b[i]));
         const dot = (a, b) => a.reduce((sum, n, i) => sum + n * b[i], 0);
         const cross = (a, b) => [a[1] * b[2] - a[2] * b[1], a[2] * b[0] - a[0] * b[2], a[0] * b[1] - a[1] * b[0]];
@@ -376,7 +378,7 @@ async fn scattered_places_cover_a_shape_evenly_and_stand_on_it() {
 async fn near_points_are_joined_once_and_only_within_the_distance() {
     probe("connect", r#"
         const points = make({ layout: "Scatter", guide: solid(), count: 900 }).map(({ position }) => position.map(n => 100 * n)), distance = 7;
-        const { links } = used.connected(points, { mode: "Near", distance, thickness: 1 }), [one, two, opacity] = ["from", "to", "opacity"].map(name => readBuffer(links, name));
+        const { links } = used.connected(points, { mode: "Near", distance, thickness: 1 }), [one, two, opacity] = ["from", "to", "opacity"].map(name => links[name]);
         const found = new Map();
         for (let i = 0; i < links.length; i++) if (one[i] !== two[i]) {
             const key = min(one[i], two[i]) + "," + max(one[i], two[i]);
@@ -429,10 +431,10 @@ async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
             now += ticks;
             if (ids.includes(7)) last = now;
             if (ids.includes(12)) first ||= now;
-            const points = types.createPoints({ position: types.vector(3), id: types.number() }, { position: ids.flatMap(id => way(id, now)), id: ids }, ids.length);
+            const points = fromRecord(types.points({ position: types.vector(3), id: types.number() }), { length: ids.length, position: ids.flatMap(id => way(id, now)), id: ids });
             ({ state, lines } = trailed(points, state, { span, width: 1, ticks }));
         }
-        const { points, links } = lines, position = readBuffer(points, "position"), scale = readBuffer(points, "scale");
+        const { points, links } = lines, position = points.position, scale = points.scale;
         const pieces = points.length / 4;
         expect(Number.isInteger(pieces) && pieces > 90, points.length);
         [4, 9, 12, 7].forEach((id, row) => {
@@ -443,7 +445,7 @@ async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
                 if (age > dead) expect(place.every((n, i) => abs(n - position[3 * at + i]) < 0.02), id, k, age, place, position.slice(3 * at, 3 * at + 3));
             }
         });
-        const [one, two] = ["from", "to"].map(name => readBuffer(links, name));
+        const [one, two] = ["from", "to"].map(name => links[name]);
         expect(one.every((n, i) => two[i] === n + 1 && two[i] % pieces) && one.length === 4 * (pieces - 1));
         "#,
     )
@@ -551,9 +553,9 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
     probe(
         "", r#"
         const amount = [0, 0.2, 0.4, 0.6, 0.8, 1], elements = make({ plane: "Floor", count: 3, rows: 2, spacing: 1.5, position: [1, 2, 3] });
-        const original = solid({ divisions: 2 }), count = original.vertices, plain = columns(original);
+        const original = solid({ divisions: 2 }), count = about(original).vertices, plain = columns(original);
         const blocks = spread({ original, elements: elements.map((place, i) => ({ ...place, scale: [1, 1 + 3 * amount[i], 1] })), held: "Base" }), { position, normal, uv, face, copy, color } = columns(blocks);
-        expect(blocks.vertices === 6 * count && Object.keys(blocks.mesh).join() === "position,normal,uv,face,copy,color", blocks);
+        expect(about(blocks).vertices === 6 * count && Object.keys(about(blocks).mesh).join() === "position,normal,uv,face,copy,color", blocks);
         elements.forEach(({ position: [x, y, z] }, k) => {
             const at = Array.from({ length: count }, (_, i) => row(position, count * k + i)), range = axis => [min(...at.map(p => p[axis])), max(...at.map(p => p[axis]))];
             expect(near([range(0), range(2)].flat(), [x - 0.5, x + 0.5, z - 0.5, z + 0.5], 1e-6), k);
@@ -565,7 +567,7 @@ async fn blocks_grow_from_the_ground_they_stand_on() {
             }
         });
         let volume = 0;
-        for (let i = 0; i < blocks.vertices; i += 3) volume += dot(row(position, i), cross(row(position, i + 1), row(position, i + 2))) / 6;
+        for (let i = 0; i < about(blocks).vertices; i += 3) volume += dot(row(position, i), cross(row(position, i + 1), row(position, i + 2))) / 6;
         expect(near(volume, 6 + 3 * 3, 1e-5), volume);
         "#,
     )
@@ -584,16 +586,16 @@ async fn the_outside_of_a_copied_mesh_stays_outside() {
             const values = { original, elements: [{ position: [4, 5, 6], rotation: turn, scale }], held: "Middle" };
             const transform = transforms.from(values.elements[0]), { position, normal, uv, face } = columns(spread(values));
             const inward = scale.reduce((sign, n) => sign * n, 1) < 0;
-            for (let i = 0; i < original.vertices; i += 3) {
+            for (let i = 0; i < about(original).vertices; i += 3) {
                 const [a, b, c] = [0, 1, 2].map(k => row(position, i + k)), out = cross(minus(b, a), minus(c, a)), center = minus(a, [4, 5, 6]);
                 expect(dot(out, center) > 0, shape, scale, i);
                 for (let k = 0; k < 3; k++) {
                     const from = i + (inward ? [0, 2, 1][k] : k), p = row(plain.position, from), n = row(normal, i + k);
-                    expect(same(row(position, i + k), transforms.point(transform, p)), shape, scale, i, k);
+                    expect(same(row(position, i + k), spaces.point(transform, p)), shape, scale, i, k);
                     expect(same(row(uv, i + k, 2), row(plain.uv, from, 2)) && face[i + k] === plain.face[from]);
                     expect(near(hypot(...n), 1, 1e-6) && dot(n, minus(row(position, i + k), [4, 5, 6])) > 0, shape, scale, n);
                     const own = row(plain.normal, from), one = cross(own, abs(own[0]) < 0.6 ? [1, 0, 0] : [0, 1, 0]);
-                    for (const along of [one, cross(own, one)]) expect(abs(dot(n, transforms.direction(transform, along))) < 1e-5, shape, scale, n);
+                    for (const along of [one, cross(own, one)]) expect(abs(dot(n, spaces.direction(transform, along))) < 1e-5, shape, scale, n);
                 }
             }
         }
@@ -616,8 +618,7 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
     probe(
         "", r#"
         const { vector, number } = types, corners = [0, 0, 0, 1, 0, 0, 0, 1, 0];
-        const colored = (size, color) => createMesh({ position: vector(3), color: vector(size), copy: number(), heat: number() },
-            { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
+        const colored = (size, color) => fromRecord(types.mesh({ position: vector(3), color: vector(size), copy: number(), heat: number() }), { position: corners, color, copy: [9, 9, 9], heat: [0.5, 1, 2] });
         const elements = [0, 0.5, 1].map(share => ({ position: 0, color: [1, 0, 0, share / 2], opacity: 1 - share / 2 })), tinted = values => columns(spread({ elements, ...values }));
         const white = tinted({ original: solid() }).color;
         expect(near([0, 36, 72].flatMap(i => row(white, i, 4)), [1, 1, 1, 1, 1, 0.75, 0.75, 0.75, 1, 0.5, 0.5, 0.5]), [0, 36, 72].map(i => row(white, i, 4)));
@@ -632,16 +633,16 @@ async fn a_copied_mesh_keeps_its_columns_and_takes_a_tint() {
         expect(near(own.heat, [0.5, 1, 2, 0.5, 1, 2, 0.5, 1, 2]) && near(own.copy, [0, 0, 0, 1, 1, 1, 2, 2, 2]));
 
         const none = spread({ original: solid(), elements: [] });
-        expect(none.vertices === 0 && Object.keys(none.mesh).length === 6);
-        const triangles = n => createMesh({ position: vector(3) }, { position: new Float32Array(9 * n) });
+        expect(about(none).vertices === 0 && Object.keys(about(none).mesh).length === 6);
+        const triangles = n => fromRecord(types.mesh({ position: vector(3) }), { position: new Float32Array(9 * n) });
         const many = spread({ original: triangles(200_000), elements: Array(10_000).fill(0) });
         const refuses = (make, told) => {
             let trouble = "";
             try { make(); } catch (error) { trouble = error; }
             expect(trouble.includes(told), told, trouble);
         };
-        expect(many.vertices === 6e9);
-        refuses(() => readBuffer(many, "copy"), "2,000,000,000");
+        expect(about(many).vertices === 6e9);
+        refuses(() => many.copy, "2,000,000,000");
         for (const [original, elements, told] of [
             [solid(), Array(1_000_001).fill(0), "At most 1,000,000 copies"], [area(), Array(10_001).fill(0), "At most 10,000 copies of a drawing"],
             [solid(), [{ position: 0, scale: 1e31 }], "The numbers are too large"],
@@ -656,8 +657,8 @@ async fn empty_places_are_passed_over_and_the_others_keep_their_number() {
     probe(
         "", r#"
         const places = [[0, 0, 0], null, [10, 0, 0]], position = places.flatMap(place => place ?? [NaN, NaN, NaN]);
-        for (const elements of [places, types.createPoints({ position: types.vector(3) }, { position }, 3)])
-            expect(near(readBuffer(withoutGaps(elements), "position"), [0, 0, 0, 10, 0, 0]) && near(seatsOf(elements), [0, 2]));
+        for (const elements of [places, fromRecord(types.points({ position: types.vector(3) }), { length: 3, position })])
+            expect(near(withoutGaps(elements).position, [0, 0, 0, 10, 0, 0]) && near(seatsOf(elements), [0, 2]));
         "#,
     )
     .await;
@@ -670,15 +671,14 @@ async fn copies_of_copies_are_like_copies_of_one_mesh() {
         const some = (n, shift) => Array.from({ length: n }, (_, i) => ({
             position: [i * 2 + shift, i % 3, shift], rotation: [20 * i, 31 * shift, 7], scale: [1, i % 2 ? -1.5 : 0.5, 2], color: [i / n, 0.5, 1, i / n], opacity: 1 - i / 9,
         }));
-        const [few, more] = [some(3, 1), some(5, -2)], colored = createMesh({ position: types.vector(3), normal: types.vector(3), color: types.vector(3) },
-            { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 1, 0, 1, 0, 0], color: [1, 0, 0, 0, 1, 0, 0, 0, 1] });
+        const [few, more] = [some(3, 1), some(5, -2)], colored = fromRecord(types.mesh({ position: types.vector(3), normal: types.vector(3), color: types.vector(3) }), { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], normal: [0, 0, 1, 0, 1, 0, 1, 0, 0], color: [1, 0, 0, 0, 1, 0, 0, 0, 1] });
         for (const held of ["Origin", "Middle", "Base"]) for (const original of [solid(), colored]) {
-            const inner = spread({ original, elements: few, held }), plain = columns(inner), one = createMesh(inner.mesh, plain);
+            const inner = spread({ original, elements: few, held }), plain = columns(inner), one = fromRecord(types.mesh(about(inner).mesh), plain);
             const [both, single] = [inner, one].map(original => columns(spread({ original, elements: more, held })));
             for (const key in single) expect(near(both[key], single[key], 1e-4), held, key);
         }
         const kinds = { position: types.vector(3), rotation: types.vector(3), scale: types.vector(3), color: types.vector(4), opacity: types.number() };
-        const table = types.createPoints(kinds, Object.fromEntries(Object.keys(kinds).map(key => [key, more.flatMap(place => place[key])])));
+        const table = fromRecord(types.points(kinds), { length: more.length, ...Object.fromEntries(Object.keys(kinds).map(key => [key, more.flatMap(place => place[key])])) });
         const [listed, tabled] = [more, table].map(elements => columns(spread({ original: solid(), elements, held: "Base" })));
         for (const key in listed) expect(near(listed[key], tabled[key], 0), key);
         "#,
@@ -703,8 +703,7 @@ async fn places_on_the_card_get_their_copies_there_without_being_read() {
             }));
             const given = Object.fromEntries(Object.keys(kinds).map(key => [key, some.flatMap(place => place[key])]));
             const { position } = computeColumns({ code, groups: 1, tables: [Float32Array.from(given.position)], columns: { position: 3 * count } });
-            const box = [0, 1, 2].map(k => [min, max].map(end => end(...some.map(({ position }) => position[k]))));
-            return types.createPoints(kinds, onCard ? { ...given, position } : given, count, { box });
+            return fromRecord(types.points(kinds), { length: count, ...given, ...onCard && { position } });
         };
         const placement = transforms.from({ position: [1, 2, 3], rotation: [0, 40, 0], scale: [2, 1, 1] });
         for (const [one, two] of [[true, null], [true, false], [false, true], [true, true]]) for (const held of ["Origin", "Base"]) {
@@ -729,7 +728,7 @@ async fn objects_are_copied_and_moved_as_one_thing() {
         const placement = transforms.from({ position: [0, 2, 1], rotation: [0, 0, 30], scale: [1, 3, 1] }), material = { tint: [1, 0, 0, 1] };
         const parts = [{ name: "post", geometry: solid(), placement, material }, { name: "foot", geometry: solid({ width: 2 }) }];
         const moved = columns(spread({ original: parts[0].geometry, elements: [placement] })).position, foot = columns(parts[1].geometry).position;
-        const both = createMesh({ position: types.vector(3) }, { position: [...moved, ...foot] }), size = 3 * 36;
+        const both = fromRecord(types.mesh({ position: types.vector(3) }), { position: [...moved, ...foot] }), size = 3 * 36;
         const place = { position: [5, 1, 0], rotation: [10, 20, 30], scale: [2, 1, 1] };
         for (const elements of [[place, { position: [-3, 0, 2] }], [transforms.from(place)]]) for (const held of ["Origin", "Middle", "Base"]) {
             const copies = spread({ original: parts, elements, held }), whole = columns(spread({ original: both, elements, held })).position;
@@ -738,7 +737,7 @@ async fn objects_are_copied_and_moved_as_one_thing() {
                 for (let k = 0; k < elements.length; k++)
                     expect(near(row(position, k, size), row(whole, 2 * k + i, size), 1e-5), held, i, k);
             });
-            expect(copies[0].name === "post" && copies[0].material === material && !copies[0].placement, copies[0]);
+            expect(copies[0].name === "post" && copies[0].material === material && near(spaces.matrix(copies[0].placement), spaces.matrix(spaces.identity(3))), copies[0]);
         }
         "#,
     )
@@ -752,17 +751,17 @@ async fn copied_dots_and_lines_keep_their_size_and_mix_their_color() {
     }
     probe(
         "", r#"
-        const { createPoints, number, vector } = types, type = { position: vector(3), scale: vector(3), color: vector(4), opacity: number() };
-        const geometry = createPoints(type, { position: [1, 0, 0, 0, 2, 0], scale: [4, 1, 1, 1, 1, 1], color: [1, 0, 0, 1, 0, 0, 0, 0], opacity: [0.5, 1] });
+        const { number, vector } = types, type = { position: vector(3), scale: vector(3), color: vector(4), opacity: number() };
+        const geometry = fromRecord(types.points(type), { length: 2, position: [1, 0, 0, 0, 2, 0], scale: [4, 1, 1, 1, 1, 1], color: [1, 0, 0, 1, 0, 0, 0, 0], opacity: [0.5, 1] });
         const elements = [{ position: [10, 0, 0], rotation: [0, 0, 90], scale: 2, color: [0, 0, 1, 0.5] }, { position: [0, 0, 5], opacity: 0.5 }];
-        const copies = spread({ original: { geometry }, elements }).geometry, read = name => [...readBuffer(copies, name)];
+        const copies = spread({ original: { geometry }, elements }).geometry, read = name => [...copies[name]];
         expect(near(read("position"), [10, 2, 0, 6, 0, 0, 1, 0, 5, 0, 2, 5], 1e-5), read("position"));
         expect(near(read("scale"), [4, 2, 2, 1], 1e-5), read("scale"));
         expect(near(read("color"), [0.5, 0, 0.5, 1, 0.5, 0.5, 1, 1, 1, 0, 0, 1, 1, 1, 1, 1], 1e-5), read("color"));
         expect(near(read("opacity"), [0.5, 1, 0.25, 0.5], 1e-5), read("opacity"));
-        const links = createPoints({ from: number(), to: number() }, { from: [0, 1, 0], to: [1, 1, 7] });
-        const lines = spread({ original: { points: geometry, links, width: 3 }, elements }), ends = name => [...readBuffer(lines.links, name)];
-        expect(lines.width === 3 && near(readBuffer(lines.points, "scale"), read("scale")), lines.width);
+        const links = fromRecord(types.points({ from: number(), to: number() }), { length: 3, from: [0, 1, 0], to: [1, 1, 7] });
+        const lines = spread({ original: { points: geometry, links, width: 3 }, elements }), ends = name => [...lines.links[name]];
+        expect(lines.width === 3 && near(lines.points.scale, read("scale")), lines.width);
         expect(near(ends("from"), [0, 1, -1, 2, 3, -1]) && near(ends("to"), [1, 1, -1, 3, 3, -1]), ends("from"), ends("to"));
         "#,
     )
@@ -778,7 +777,7 @@ async fn a_wave_builds_only_the_meshes_that_someone_reads() {
         const original = globalThis[Symbol.for('gemma.media')].lateMesh({ position: vector(3) }, () => { read++; return { position: corners }; }, 3);
         const elements = make({ count: 100, rows: 100 }), wave = tick => elements.map(place => ({ ...place, scale: [1, 1 + 3 * place.index * tick / 50, 1] }));
         const ticks = Array.from({ length: 10 }, (_, tick) => spread({ original, elements: wave(tick), held: "Middle" }));
-        expect(read === 0 && ticks.every(copies => copies.vertices === 30_000), read);
+        expect(read === 0 && ticks.every(copies => about(copies).vertices === 30_000), read);
         const height = copies => max(...columns(copies).position.filter((_, i) => i % 3 === 1)), top = elements[0].position[1];
         expect(near(height(ticks[0]), top + 0.5, 1e-3) && read === 1, height(ticks[0]), top);
         const { position } = columns(ticks[9]), last = elements.at(-1).position;
@@ -812,11 +811,11 @@ async fn a_missing_value_leaves_no_copies() {
 #[tokio::test]
 async fn equal_instances_do_not_share_their_faults() {
     let source = format!(
-        r#"import {{ createMesh, mesh, union, vector, setting, boolean }} from "@gemma/core";
+        r#"import {{ mesh, union, vector, setting, boolean }} from "@gemma/core";
         import {{ drawing, polyline }} from "{ROOT}/libraries/graphics/index.ts";
         import {{ spots }} from "{ROOT}/libraries/scene/places.ts";
         const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
-        const triangle = createMesh(corners, {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }});
+        const triangle = {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }};
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
         export default {{
             settings: {{ slow: setting(boolean(), false) }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},

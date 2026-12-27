@@ -1,5 +1,6 @@
 import { gp, instruments, ui, type Mesh, type Tools, type Vector2, type Vector4 } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { dash, markup, polyline } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.ts";
 import { chain, type Drawing } from "@gemma/graphics/drawing.ts";
@@ -30,7 +31,7 @@ export const actions = {
   pin(drag: Drag) {
     const { dx, dy, settled } = drag, { found, u, v, free } = begun(drag);
     if (!found || u === null || v === null || !dx && !dy) return {};
-    const { spot, mesh: { faces } } = found, sheet = arrange(faces), { cells, sheets, index } = plan(faces), { foot, ways } = planted(faces, spot, sheet);
+    const { spot, mesh } = found, { faces } = about(mesh), sheet = arrange(faces), { cells, sheets, index } = plan(faces), { foot, ways } = planted(faces, spot, sheet);
     const by: Vector2 = [dx / sheet.scale, -dy / sheet.scale];
     const place = (point: Vector2, { size }: { readonly size: Vector2 }) => point.map((n, i) => settled(n / size[i], 1 / (size[i] * sheet.scale), 0.5));
     if (free.length === 3) {
@@ -50,7 +51,7 @@ export const actions = {
   turn(drag: Drag) {
     const { found, rotation } = begun(drag);
     if (!found || rotation === null || !drag.dx && !drag.dy) return {};
-    const { faces } = found.mesh, { ways } = planted(faces, found.spot, arrange(faces));
+    const { faces } = about(found.mesh), { ways } = planted(faces, found.spot, arrange(faces));
     return turn(drag, ways, pointer(ways, rotation));
   },
 };
@@ -66,7 +67,7 @@ function ruler({ path, text }: Pick<Tools, "path" | "text">, scale: number) {
 }
 
 export function mat({ preview, mesh, spot, rotation, net, unit, bare, held, fixed }: Mat) {
-  const { width, height } = table, faces = mesh?.faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
+  const { width, height } = table, faces = mesh && about(mesh).faces, sheet = faces?.length ? arrange(faces) : null, { linear } = gp;
   const layer = (paint: (p: Tools) => void) => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
     const { draw, path } = p, pitch = 22;

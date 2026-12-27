@@ -2,10 +2,10 @@ import { choice, gp, input, instruments, node, number, output, ui, vector, type 
 import { pixels, sizeField, sizePort } from "@gemma/graphics/size.ts";
 import { lenses, lensShape, optics, type Lens } from "./view.ts";
 
-const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7, clip = optics.clip as readonly number[] as Vector2;
+const least = 1e-4, width = 284, fields = 100, ringWidth = width - fields - 7;
 const ordered = ([near, far]: Vector2): Vector2 => [Math.max(least, near), Math.max(least * (1 + 1e-9), near * (1 + 1e-9), far)];
 
-function barrel(context: Face<Table<unknown>, Table<Port>>, settings: { readonly projection: Lens; readonly viewAngle: number | null; readonly viewHeight: number | null }) {
+function barrel(context: Face<Table<unknown>, Table<Port>>, settings: { readonly projection: Lens["lens"]; readonly viewAngle: number | null; readonly viewHeight: number | null }) {
   const key = settings.projection === "Orthographic" ? "viewHeight" : "viewAngle";
   const active = settings[key], locked = context.ports[key].connected, angle = key === "viewAngle";
   const ink = locked ? instruments.mint : instruments.ivory, step = angle ? 10 : gp.roundUp(Math.max(0.1, (active ?? 0) / 5)), round = 75, turn = 0.55;
@@ -49,7 +49,7 @@ export default node({
     ...projection === "Perspective" && { viewAngle: input(number({ min: 1, max: 179, unit: "°" }), optics.angle, "How wide the view is, in degrees; more shows more of the scene.") },
     ...projection === "Orthographic" && { viewHeight: input(number({ min: 0.1 }), optics.height, "How much of the scene fits in the picture from bottom to top.") },
     size: sizePort,
-    clipping: input(vector(2), clip, "The nearest and the farthest distance that is drawn."),
+    clipping: input(vector(2), optics.clip, "The nearest and the farthest distance that is drawn."),
   }),
   types: {} as { data: { focus: { key: "viewAngle" | "viewHeight"; unit: number } } },
   outputs: { lens: output(lensShape, "The lens, for Camera.") },
@@ -57,7 +57,7 @@ export default node({
     const { size, clipping, viewAngle: angle = optics.angle, viewHeight: height = optics.height } = given;
     if (angle === null || height === null || !size || !clipping) return null;
     return { lens: {
-      projection: given.projection, angle, height,
+      lens: given.projection, angle, height,
       frame: pixels(size), clip: ordered(clipping),
     } };
   },
@@ -65,7 +65,7 @@ export default node({
     focus: ({ start, dx, moved, data: { key, unit } }) => ({ [key]: moved(start[key] ?? 0, -dx, unit, key === "viewAngle" ? { min: 1, max: 179 } : { min: 0.1 }) }),
   },
   display(context) {
-    const [near, far] = ordered(instruments.sample(context, "clipping") ?? clip);
+    const [near, far] = ordered(instruments.sample(context, "clipping") ?? optics.clip);
     const settings = { projection: context.config.projection, ...instruments.samples(context, ["viewAngle", "viewHeight"]) };
     return [
       ui.select("projection"),

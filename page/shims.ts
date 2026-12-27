@@ -412,7 +412,7 @@ export function serialize(value: unknown) {
     if (typeof value === "number" && (!Number.isFinite(value) || Object.is(value, -0))) return ["f", Object.is(value, -0) ? "-0" : String(value)];
     if (value === null || typeof value !== "object") return value;
     if (Array.isArray(value)) return ["a", value.map(walk)];
-    const type = TYPES.findIndex(type => value.constructor === type);
+    const type = TYPES.indexOf(value instanceof Uint8Array ? Uint8Array : value.constructor as typeof Uint8Array);
     if (type >= 0 && ArrayBuffer.isView(value)) {
       const at = size, bytes = new Uint8Array(value.buffer, value.byteOffset, value.byteLength);
       bulk.push([at, bytes]);

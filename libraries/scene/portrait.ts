@@ -6,8 +6,8 @@ import { linesOf } from "./lines.ts";
 import { pointsOnCard } from "./on-card.ts";
 import { front, light, orbit, type Eye } from "./orbit.ts";
 import { paint } from "./painting.ts";
-import { standard, type Light } from "./shapes.ts";
-import { createCamera } from "./view.ts";
+import { lights, standard } from "./shapes.ts";
+import { cameras, viewOf } from "./view.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import type { Recipe } from "./laid.ts";
 
@@ -33,7 +33,7 @@ export function frameOf(box: Bounds | null | undefined, eye: Eye, { width, heigh
 function specks({ laid, count }: Recipe<Mesh>, box: Bounds, width: number) {
   const middle = three(k => (box[k][0] + box[k][1]) / 2), { spots, faint, clear } = laid.drawn;
   const { position, color, opacity } = pointsOnCard({ position: Float32Array.from(middle), count: 1 }, spots, count), scale = new Float32Array(count).fill(width / breadth);
-  return dressed({ position, scale, color, opacity: told(opacity, { faint, clear }) }, count, { box: laid.span(three(k => [middle[k], middle[k]])) ?? undefined });
+  return dressed({ position: told(position, { box: laid.span(three(k => [middle[k], middle[k]])) }), scale, color, opacity: told(opacity, { faint, clear }) }, count);
 }
 
 function seen(thing: Solid, scale: number): Solid {
@@ -49,11 +49,11 @@ export function portrait(things: readonly Solid[], view: Vector2, options?: Part
   const { box = reachOf(things), ...room } = { ...pane, ...options };
   if (!isSeen(box)) return null;
   const eye = orbit(view), frame = frameOf(box, eye, room, closestTo(things)), { center, half, scale } = frame, reach = 2 * hypot(...half) || 1;
-  const camera = createCamera({
+  const camera = viewOf(cameras.from({
     position: plus(center, eye.toward, reach), target: center, up: eye.up, lens: "Orthographic", height: room.height / scale, frame: [room.width, room.height], clip: [reach * 1e-3, 2 * reach],
-  });
+  }));
   const [a, b, c] = light, toward = plus(plus(times(eye.right, a), eye.up, b), eye.toward, c);
-  const lamps: readonly Light[] = [{ toward, color: [1, 1, 1], intensity: 0.75 }, { color: [1, 1, 1], intensity: 0.2 }];
+  const lamps = [lights.from({ toward, intensity: 0.75 }), lights.from({ intensity: 0.2 })];
   const { image } = paint(camera, sized(room), things.map(thing => seen(thing, scale)), lamps, standard);
   return { picture: image, view, ...frame };
 }

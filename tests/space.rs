@@ -257,19 +257,20 @@ async fn nodes_can_use_the_same_arithmetic() {
         .register(
             "matrices",
             r#"import { array, transform, transforms, vector } from "@gemma/core";
+        import { spaces } from "@gemma/core/internal.ts";
         export default {
         outputs: { matrix: vector(16), rest: vector(16), turn: transform(3), flat: vector(3), mixed: array(vector(3)) },
         execute() {
           const t = transforms.from({ position: [1, 2, 3], rotation: [10, 20, 30], scale: [2, 3, 4] });
           const both = transforms.join(t, transforms.inverse(t));
-          return { matrix: transforms.matrix(t), rest: transforms.matrix(both), turn: transforms.rotation(t),
-            flat: transforms.point(transforms.from({ position: [1, 2] }), [1, 1, 1]),
+          return { matrix: spaces.matrix(t), rest: spaces.matrix(both), turn: spaces.rotation(t),
+            flat: spaces.point(transforms.from({ position: [1, 2] }), [1, 1, 1]),
             mixed: [
               { position: [1, 2, 3] },
               { rotation: [0, 0, 0], scale: [2, 3] },
               { scale: [2, 3, 4], rotation: 90 },
               { pivot: [1, 1, 2], scale: 2 },
-            ].map(settings => transforms.point(transforms.from(settings), [1, 1, 1])) };
+            ].map(settings => spaces.point(transforms.from(settings), [1, 1, 1])) };
         }
     }"#,
         )

@@ -213,7 +213,7 @@ async fn strict_struct_tuple_and_union_values_distinguish_omission_from_null() {
     }
     let mut more = value.clone();
     more[0]["surplus"] = json!(0);
-    assert_eq!(run(more).unwrap()["data"], value);
+    assert_eq!(run(more.clone()).unwrap()["data"], more);
     let err = run(json!([{"kind":"note","pair":["a",2]}]))
         .unwrap_err()
         .to_string();

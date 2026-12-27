@@ -1,10 +1,12 @@
-import { gp, instruments, readBuffer, ui, type Action, type Mesh, type Numbers, type Tools, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
+import { gp, instruments, ui, type Action, type Mesh, type Numbers, type Tools, type Transform, type Vector2, type Vector3, type Vector4 } from "@gemma/core";
 import { clamp, memo, rangeOf, vectors } from "@gemma/core/internal.ts";
 import { bounds, flatten, markup } from "@gemma/graphics";
 import { pin as peg } from "@gemma/graphics/board.ts";
 import { gathered, repaint, type Drawing } from "@gemma/graphics/drawing.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { along, distance, inverse, locate, plan, pose, type Faces, type Pieces } from "./attachment.ts";
 import { cut } from "./clipping.ts";
+import { allOf } from "./moved.ts";
 import { behind, lookAround, orbit, shade } from "./orbit.ts";
 import { previewBox } from "./primitives.ts";
 import type { Contour, Knot, Matrix } from "@gemma/graphics/knots.ts";
@@ -39,7 +41,7 @@ export function mark(outline: readonly Numbers[]) {
 
 const steps = 12;
 const shapes = memo((mesh: Mesh) => {
-  const [position, uv, face] = readBuffer(mesh, ["position", "uv", "face"]), triangles = new Map<number, number[]>();
+  const [position, uv, face] = allOf(mesh, ["position", "uv", "face"]), triangles = new Map<number, number[]>();
   for (let i = 0; i < face.length; i += 3) {
     let own = triangles.get(face[i]);
     if (!own) triangles.set(face[i], own = []);
@@ -126,8 +128,8 @@ function bend(drawing: Drawing, [w, h]: Vector2, nodes: Bent["nodes"], shown: re
 }
 
 function stage(mesh: Mesh, view: Vector2, height: number) {
-  const { look } = orbit(view), solid = shapes(mesh), { sheets } = plan(mesh.faces);
-  const parts = mesh.faces.flatMap(({ id, corners }, i): Shown[] => {
+  const { look } = orbit(view), solid = shapes(mesh), { faces } = about(mesh), { sheets } = plan(faces);
+  const parts = faces.flatMap(({ id, corners }, i): Shown[] => {
     const shape = solid.get(id);
     return shape ? [{ id, i, size: sheets[i].size, shape,
       points: shape.flat ? corners.map(uv => shape.flat(...uv)) : shape.nodes.flat().filter(node => node !== null) }] : [];
@@ -200,19 +202,19 @@ export function tag(p: Tools, [x, y]: Vector2, id: number, chosen: boolean, ink:
 }
 
 export function solid({ mesh, view, height, chosen, pieces, placed, preview, held, fixed }: Solid) {
-  const [cx, cy] = [width / 2, height / 2], scene = mesh?.faces.length ? stage(mesh, view, height) : null;
+  const [cx, cy] = [width / 2, height / 2], faces = mesh ? about(mesh).faces : [], scene = mesh && faces.length ? stage(mesh, view, height) : null;
   const layer = (paint: (p: Tools) => void) => instruments.face(width, height, paint).absolute().left(0).top(0).size(width, height);
   const board = gp.div().sizeFull().relative().child(layer(p => {
     p.well(0, 0, width, height);
     if (!scene) p.note("—");
   }));
   const tall = min(width, height);
-  if (mesh && scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, mesh.faces, pieces)}</svg>`, { width, height: tall })
+  if (scene) board.child(gp.svg(`<svg viewBox="${-cx} ${-tall / 2} ${width} ${tall}">${painted(scene, faces, pieces)}</svg>`, { width, height: tall })
     .absolute().left(0).top(cy - tall / 2));
   const stand = scene && placed ? footing(scene, placed) : null, spot: Vector2 = stand ? [cx + stand.foot[0], cy - stand.foot[1]] : [cx, cy];
   const end = (tip: Numbers): Vector2 => [spot[0] + tip[0], spot[1] - tip[1]];
   board.child(layer(p => {
-    if (mesh && scene) for (const { id, at: [x, y] } of marks(scene, mesh.faces)) {
+    if (scene) for (const { id, at: [x, y] } of marks(scene, faces)) {
       if (id !== chosen) p.text(String(id), cx + x, cy - y + 5, "#0c1517b0", 12);
       tag(p, [cx + x, cy - y], id, id === chosen, instruments.ivory, 12);
     }
@@ -234,7 +236,7 @@ export function solid({ mesh, view, height, chosen, pieces, placed, preview, hel
 
 export function begun({ start, connected }: Pick<Drag, "start" | "connected">) {
   const mesh = connected.includes("mesh") ? start.mesh : previewBox(), { face, across: u, up: v, rotation } = start;
-  const spot = mesh ? locate(mesh.faces, { face, u, v }) : null;
+  const spot = mesh ? locate(about(mesh).faces, { face, u, v }) : null;
   return { found: mesh && spot && { mesh, spot }, face, u, v, rotation, free: (["face", "across", "up"] as const).filter(key => !connected.includes(key)) };
 }
 export function turn({ config, dx, dy, turned }: Drag, ways: Vector4, tip: Vector2) {
@@ -292,7 +294,7 @@ export const actions = (height: number) => ({
     const { start: { view }, dx, dy, settled } = drag, { found, face, free } = begun(drag), placed = found && pose(found.mesh, found.spot, 0);
     if (!found || !placed || !dx && !dy) return {};
     const { mesh } = found, scene = stage(mesh, view, height), [x, y] = scene.on(placed.origin), hand: Vector2 = [x + dx, y - dy];
-    const best = struck(scene, mesh.faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
+    const best = struck(scene, about(mesh).faces, hand, free.includes("face") && free.length === 3 ? undefined : face);
     if (!best) return {};
     const { uv, size } = best, [u, v] = uv.map((n, i) => settled(n, 1 / (size[i] * scene.scale), 0.5)), next = { face: best.id, across: u, up: v };
     return Object.fromEntries(free.map(key => [key, next[key]])) as Partial<typeof next>;

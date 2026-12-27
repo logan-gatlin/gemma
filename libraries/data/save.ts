@@ -1,6 +1,6 @@
 import { any, boolean, gp, input, instruments, node, output, sound, string, texture, ui, type Picture, type Sound, type Table, optional, union, array, setting, typeOf, address } from "@gemma/core";
-import { saver as openSaver, type Saver } from "@gemma/core/internal.ts";
-import { mediaIn, written } from "./formats.ts";
+import { mediaIn, saver as openSaver, type Saver } from "@gemma/core/internal.ts";
+import { written } from "./formats.ts";
 
 type Thing = "image" | "sound" | "data";
 const uses: Table<readonly Thing[]> = { png: ["image"], jpg: ["image"], exr: ["image"], mp4: ["image", "sound"], wav: ["sound"], csv: ["data"], json: ["data"] }, things: readonly Thing[] = ["image", "sound", "data"];
@@ -29,7 +29,7 @@ function hindrance(given: Given, saver: Saver) {
   if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
   if (given[needed] == null) return has(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
   const held = needed === "data" && mediaIn(given.data);
-  if (held) return `The data holds ${held}, and a .${ending} file has no room for that.`;
+  if (held) return `The data holds ${held === "texture" ? "a picture" : held === "sound" ? "a sound" : "a shape"}, and a .${ending} file has no room for that.`;
   if (lasts(ending) && !saver.playing) return "Press play first. Films and sounds are recorded while the project plays.";
   return null;
 }

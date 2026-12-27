@@ -3,7 +3,7 @@ import type { Mesh, Picture, Size, Transform, Vector2, Vector4 } from "@gemma/co
 import { clamp } from "@gemma/core/internal.ts";
 import { triangles } from "./triangles.ts";
 import type { Rig } from "./rig.ts";
-import type { Material } from "./shapes.ts";
+import { materials, type Material } from "./shapes.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 type Load = () => Promise<Uint8Array>;
@@ -149,7 +149,7 @@ export async function readObj(bytes: Uint8Array, name: string, { fetch, picture,
       ...(!uv.includes(-1) && { uv: { data: uvs, width: 2, index: uv } }),
       ...(painted && { color: { data: colors, width: 3, index: position } }),
     }, { smooth: groups.some(group => !!group), groups }),
-    ...(looks.has(look) && { material: looks.get(look) }),
+    ...(looks.has(look) && { material: materials.from(looks.get(look)) }),
   }));
 }
 

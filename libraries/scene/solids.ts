@@ -1,12 +1,13 @@
-import { transforms, type Mesh, type Vector2, type Vector3 } from "@gemma/core";
+import { transforms, type Vector2, type Vector3 } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
 import { createSurface } from "./surface.ts";
 import { column, rail, type Band, type Rail } from "./rail.ts";
 import { section, type Cap, type Section, type Wall } from "./section.ts";
 import { extent, largest, trace } from "./trace.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
+import type { Built } from "@gemma/graphics/pass.ts";
 
-type Patch = Mesh["faces"][number];
+type Patch = Built["faces"][number];
 type Writer = ReturnType<typeof writer>;
 interface Way { readonly length: number; readonly from: number; readonly to: number; readonly closed?: boolean }
 type Rim = { readonly cap: Cap; readonly edges: number[] };

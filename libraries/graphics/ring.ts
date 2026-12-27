@@ -5,7 +5,7 @@ import { hub, pin } from "./board.ts";
 const { abs, atan2, cos, hypot, max, PI, round, sin, sqrt } = Math;
 const width = 266, height = 154;
 export const middle: Vector2 = [width / 2, height / 2];
-const largest = (image: Picture | null) => max(...image ? [image.texture.width, image.texture.height] : [1920]) / 2;
+const largest = (image: Picture | null) => max(...image ? [image.width, image.height] : [1920]) / 2;
 const armed = (least: number, most: number) => ({
   armOf: (radius: number, image: Picture | null) => least + (most - least) * sqrt(clamp(radius / largest(image))),
   radiusOf: (long: number, image: Picture | null) => largest(image) * clamp((long - least) / (most - least)) ** 2,

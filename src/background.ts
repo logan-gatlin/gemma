@@ -126,7 +126,7 @@ export default (api: Surroundings) => {
       if (threads.get(id) !== thread || !run) return;
       if (data.read !== undefined) return hears(run, [data.read]);
       if ("report" in data) {
-        run.report = freezeTree(data.report);
+        run.report = unpack(data, run.handles).value as Results;
         reported ||= !run.cancelled;
         return;
       }
@@ -143,10 +143,11 @@ export default (api: Surroundings) => {
   }
 
   function release(thread: Thread, broken?: boolean) {
+    const resident = thread.run?.step.def.background;
     thread.run = undefined;
     if (broken) return close(thread);
     for (const { asking } of thread.asked.values()) if (asking) asking.since = clocks.wall();
-    thread.timer = setTimeout(() => thread.known || close(thread), IDLE);
+    if (!resident) thread.timer = setTimeout(() => thread.known || close(thread), IDLE);
   }
 
   function threadFor(step: Doer) {
@@ -193,15 +194,18 @@ export default (api: Surroundings) => {
 
   const stamped = () => ({ number: ++serial, reads: new Map<string, string>(), seen: clocks.wall() });
 
-  function start(job: Job, values: Wanted, run: Pick<Errand, "job" | "previous" | "again"> = { job, previous: values.step.media.remembers === false && !values.step.spread.length ? null : job.previous }) {
+  function request(step: Doer, inputs: Results | null, previous?: Memory | null) {
+    return pack([inputs, step.def.background ? !!previous : previous], { sends: true, numberOf });
+  }
+
+  function start(job: Job, values: Wanted, run: Pick<Errand, "job" | "previous" | "again"> = { job, previous: job.previous }) {
     let packed: Pick<Errand, "value" | "media" | "handles"> & { readonly error?: string; readonly passing?: Passes };
     clocks.enter(values);
     try {
-      packed = pack([values.inputs, run.previous], { sends: true, numberOf });
+      packed = request(values.step, values.inputs, run.previous);
     } catch (error) {
       packed = { error: trace(error), passing: troubleOf(error).passing };
-    }
-    clocks.leave();
+    } finally { clocks.leave(); }
     addresses.begun(job.id);
     run.again ||= job.again;
     job.again = false;
@@ -223,7 +227,7 @@ export default (api: Surroundings) => {
       if (!late && run.read) step.media.reads.take(run.read.read);
       if (!late && run.posted) job.previous = { inputs, outputs: value, state };
       job.late = late ? fault ?? "" : undefined;
-      job.result = late ? { late } : { value, error: fault ?? error, previous: job.previous };
+      job.result = late ? { late } : { value, error: pictures.failedIn(value, step.id)?.message ?? fault ?? error, previous: job.previous };
       job.made = { step, inputs };
       job.joined = reply.opened?.joined;
       addresses.over(job.id, run.number);
@@ -401,7 +405,11 @@ export default (api: Surroundings) => {
         return;
       }
       if (!sample.job) samples.set(step.id, Object.assign(sample, { job }));
-      want(job, { step, inputs: sample.inputs ?? {}, tick, hz: live.hz, began: live.began, mode });
+      try {
+        want(job, { step, inputs: sample.inputs ?? {}, tick, hz: live.hz, began: live.began, mode });
+      } catch (error) {
+        if (!live.blame(error)) throw error;
+      }
     });
     pictures.flush();
     pump();
@@ -420,7 +428,7 @@ export default (api: Surroundings) => {
 
   function wait(step: Doer, inputs: Results | null, clock: Clock, draft: Draft, previous?: Memory | null): Results {
     for (const thread of threads.values()) if (thread.run) release(thread, true);
-    const run: Errand<Doer> = { step, inputs: inputs ?? {}, previous, ...clock, mode: addresses.mode(), ...stamped(), fresh: draft.fresh, cancelled: true, ...pack([inputs, previous], { sends: true, numberOf }) };
+    const run: Errand<Doer> = { step, inputs: inputs ?? {}, previous, ...clock, mode: addresses.mode(), ...stamped(), fresh: draft.fresh, cancelled: true, ...request(step, inputs, previous) };
     if ("media" in step) run.read = (step as Step).media.reads;
     pictures.flush();
     const thread = threadFor(step) as Thread;
@@ -450,6 +458,7 @@ export default (api: Surroundings) => {
     if (reply.until) draft.effects = { files: new Map(reply.until.files), paths: reply.until.paths && new Set(reply.until.paths), due: reply.until.due ?? undefined };
     if (reply.passing === "late") throw { message: fault ?? "", passing: "late" } satisfies Fault;
     for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
+    if (reply.readFault) throw new Retold(reply.readFault.message, reply.readFault.by);
     if (fault) throw new Retold(fault);
     Object.assign(draft, { state, error });
     if ("media" in step) (step as Step).media.remembers ||= !!reply.remembers;
@@ -471,12 +480,15 @@ export default (api: Surroundings) => {
 
   function serve(port: MessagePort, reply: Say, hears?: (post: object) => boolean) {
     const numbers = new WeakMap<Show, string>();
-    let step: Step | undefined, turn = 0, held: readonly unknown[] = [], run: { readonly controller: AbortController } | undefined, last = false, news: Results | undefined, timer: ReturnType<typeof setTimeout> | undefined, sent = -Infinity;
+    let memory: Memory | null = null;
+    let step: Step | undefined, turn = 0, held: readonly unknown[] = [], run: { readonly controller: AbortController } | undefined, last = false, news: (() => void) | undefined, timer: ReturnType<typeof setTimeout> | undefined, sent = -Infinity;
     function flush() {
       clearTimeout(timer);
       timer = undefined;
       sent = clocks.wall();
-      reply({ report: news });
+      const send = news;
+      news = undefined;
+      send?.();
     }
     function leave() {
       port.close();
@@ -534,32 +546,44 @@ export default (api: Surroundings) => {
         pictures.patient(task.patience);
         watch.run = { kept: watch.run?.kept };
         watch.hear(task.heard);
-        const { value: given, handles } = unpack(task, undefined, undefined, heldAt), [inputs, previous] = given as readonly [Results, Memory | null];
+        const { value: given, handles } = unpack(task, undefined, undefined, heldAt), [inputs, prior] = given as readonly [Results, Memory | boolean | null];
+        const previous = typeof prior === "boolean" ? prior ? memory : null : prior;
+        const received = kept({ ...freezeTree(inputs) }, previous?.inputs);
         draft = {
           signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again || task.fresh, film: task.patience === "export" ? { tick: task.tick, hz: task.hz } : null,
           heard: read => reply({ read }),
           read: task.read,
           report(value) {
             if (run !== current) return;
-            news = value;
+            news = () => {
+              const packed = pack(value, { known: handles, cuts: true });
+              reply({ report: true, value: packed.value, media: packed.media });
+            };
             const rest = sent + REPORTS - clocks.wall();
             if (rest <= 0) flush();
             else timer ??= setTimeout(flush, rest);
           },
         };
         clocks.enter(task);
-        const returned = await perform(task, { ...freezeTree(inputs) }, previous && { ...freezeTree(previous) }, draft);
-        const { value, media, handles: all } = pack([returned, draft.state], { known: handles, cuts: true, numberOf: numbered });
+        const returned = Object.freeze(kept(await perform(task, received, previous, draft), previous?.outputs));
         step = draft.step;
+        const local = step?.def.background;
+        const face = !step?.def.background || step.def.display || Object.keys(step.def.actions).length;
+        const { value, media, handles: all } = pack([returned, face ? draft.state : null], { known: handles, cuts: true, numberOf: numbered });
+        if (local && !current.controller.signal.aborted) memory = { inputs: received, outputs: returned, state: draft.state };
         held = holding(all) ? all : [];
         message = { value, media, turn: ++turn, passing: !!draft.effects?.passing, fault: draft.fault, sentence: draft.error, remembers: draft.runner?.media.remembers };
       } catch (error) {
-        message = { error: trace(error), passing: troubleOf(error).passing };
+        message = error instanceof Retold && error.failed && error.by !== draft?.step?.id && draft?.step
+          ? { value: [emptyOutputs(draft.step.outputs), null] }
+          : { error: trace(error), passing: troubleOf(error).passing };
+        if (draft?.step?.def.background && !current.controller.signal.aborted && message.passing !== "late")
+          memory = { inputs: draft.inputs ?? {}, outputs: emptyOutputs(draft.step.outputs), state: draft.state };
       }
       pictures.rest();
-      const { proofs = new Set<object>(), kept = new Set<object>() } = watch.run ?? {};
-      watch.run = { kept: message.passing === "late" ? kept.union(proofs) : proofs };
-      if (run === current) end({ ...message, until: draft && items.untilOf(draft.effects), warned: warned.splice(0) });
+      const { readFault, proofs = new Set<object>(), kept: retained = new Set<object>() } = watch.run ?? {};
+      watch.run = { kept: message.passing === "late" ? retained.union(proofs) : proofs };
+      if (run === current) end({ ...message, readFault, until: draft && items.untilOf(draft.effects), warned: warned.splice(0) });
     };
   }
 

@@ -1,7 +1,8 @@
 import { node, output, texture, typeOf, type Output, type Picture, type Table, setting, boolean } from "@gemma/core";
 import { field, plate, readout, screen } from "@gemma/ui";
 import { foresee } from "./foresee.ts";
-import { arrived, controls, isPicture } from "./program.ts";
+import { isPicture } from "./pass.ts";
+import { arrived, controls } from "./program.ts";
 import { codeOf, judge, program, shaded, sourceType, type Inputs } from "./shading.ts";
 import { extent, pixels, sizePort } from "./size.ts";
 

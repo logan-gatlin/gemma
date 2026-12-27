@@ -1,8 +1,10 @@
 import { openGltf, packs } from "./model-sources.ts";
-import { createMesh, createTexture, readBuffer, vector, type Kind, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
+import { texture, type Mesh, type Numbers, type Vector2, type Vector4 } from "@gemma/core";
 import { clamp, light } from "@gemma/core/internal.ts";
-import { identity, modes, nodeRow, numbersOf, paths, pose, posesOf, roomOf, stood, table, wayOf } from "./rig.ts";
-import { standard, type Material } from "./shapes.ts";
+import { fromRecord } from "@gemma/graphics/pass.ts";
+import { allOf } from "./moved.ts";
+import { identity, listed, modes, nodeRow, paths, pose, posesOf, roomOf, stood, table, wayOf, type Rig } from "./rig.ts";
+import { materials, standard, type Material } from "./shapes.ts";
 import { metres, triangles, type Listing } from "./triangles.ts";
 import type { Help, Pixels, Solid } from "./model-plain.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -76,7 +78,7 @@ function share({ width, height, data }: Pixels, k: number, factor: number, fits:
     out[i] = factor * n + 0.5;
     same &&= out[i] === out[0];
   }
-  return fits && !same ? createTexture({ width, height, format: "r8" }, out) : factor * sum / out.length / 255;
+  return fits && !same ? fromRecord(texture(), { width, height, data: out }) : factor * sum / out.length / 255;
 }
 
 function leaning({ width, height, data }: Pixels, scale: number) {
@@ -86,7 +88,7 @@ function leaning({ width, height, data }: Pixels, scale: number) {
     data[i + 1] = 128.5 + reach * y;
     data[i + 2] = 128.5 + reach * z;
   }
-  return createTexture({ width, height }, data);
+  return fromRecord(texture(), { width, height, data });
 }
 
 async function unpacker(json: Gltf) {
@@ -133,7 +135,7 @@ function corners(mode: number, index: Data | null, count: number) {
 }
 
 export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixels }: Help): Promise<Solid[]> {
-  const { json, rest } = openGltf(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials = [], skins = [], textures = [], images = [], animations = [] } = json;
+  const { json, rest } = openGltf(bytes), { nodes = [], meshes = [], accessors = [], bufferViews = [], materials: looksInFile = [], skins = [], textures = [], images = [], animations = [] } = json;
   const { MeshoptDecoder, module } = await unpacker(json);
   const buffers = await Promise.all((json.buffers ?? []).map(({ uri, extensions }, i) =>
     uri ? fetch(uri) : packs.some(name => extensions?.[name]) ? null : i ? Promise.reject(damaged) : rest));
@@ -198,7 +200,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
   }
   const looks: Record<number, ReturnType<typeof lookOf>> = {};
   async function lookOf(i?: number): Promise<{ readonly art: Info | undefined; readonly material: Material }> {
-    const { pbrMetallicRoughness: base = {}, normalTexture: bumps, extensions = {}, alphaMode = "OPAQUE" } = (i === undefined ? undefined : materials[i]) ?? {}, old = extensions.KHR_materials_pbrSpecularGlossiness;
+    const { pbrMetallicRoughness: base = {}, normalTexture: bumps, extensions = {}, alphaMode = "OPAQUE" } = (i === undefined ? undefined : looksInFile[i]) ?? {}, old = extensions.KHR_materials_pbrSpecularGlossiness;
     const [r, g, b, a] = (old ? old.diffuseFactor : base.baseColorFactor) ?? [1, 1, 1, 1], color = old ? old.diffuseTexture : base.baseColorTexture;
     const dull = old ? undefined : base.metallicRoughnessTexture, plain = !!extensions.KHR_materials_unlit, art = color ?? (plain ? undefined : bumps ?? dull), solid = alphaMode === "OPAQUE";
     const [source, mixed, purple] = [color, dull, bumps].map(imageOf), roughness = clamp(base.roughnessFactor ?? 1), metal = clamp(base.metallicFactor ?? 1), strength = bumps?.scale ?? 1;
@@ -212,14 +214,14 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     ]);
     const tint: Vector4 = [...three(k => light.display(clamp([r, g, b][k]))), solid ? 1 : a];
     return {
-      art, material: {
+      art, material: materials.from({
         tint, alpha: alphaMode === "BLEND" ? "Blend" : "Cutout", ...(image && { image }), ...(art && { repeat: [1, 1] }),
         ...(plain ? { shader: flat } : {
           roughness: old ? 1 - (old.glossinessFactor ?? 1) : shares?.[0] ?? roughness,
           metal: old ? 0 : shares?.[1] ?? metal,
           ...(normalMap && { normalMap }),
         }),
-      },
+      }),
     };
   }
 
@@ -233,7 +235,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       turned[i] = c * u + s * v + ox;
       turned[i + 1] = 1 - (c * v - s * u + oy);
     }
-        return triangles(index ? index.length : POSITION.data.length / 3, {
+    return triangles(index ? index.length : POSITION.data.length / 3, {
       position: { ...POSITION, index }, normal: NORMAL && { ...NORMAL, index }, uv: uv && { data: turned, width: 2, index },
       color: COLOR_0 && { data: COLOR_0.data.map((n, i) => i % COLOR_0.width === 3 ? n : light.display(clamp(n))), width: COLOR_0.width, index }, point,
     });
@@ -275,7 +277,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
   }
   const all = new Float32Array(filled);
   pool.reduce((at, data) => (all.set(data, at), at + data.length), 0);
-  const file = { nodes: table("nodes", order.map(([i, parent]) => nodeRow(spotOf(parent), standing(nodes[i])))), tracks: table("tracks", tracks), numbers: numbersOf(all) };
+  const file = { nodes: listed("nodes", order.map(([i, parent]) => nodeRow(spotOf(parent), standing(nodes[i])))), tracks: listed("tracks", tracks), numbers: table("numbers", all.length, { value: all }) };
   const stance = pose(file, -1, 0), poses = clips.map(({ seconds }, i) => posesOf(file, i, seconds));
   const moving = new Set<number>(), swelling = new Set(tracks.filter(({ path }) => path === 3).map(({ node }) => node));
   const pushed = new Set(tracks.filter(({ path }) => path < 3).map(({ node }) => node));
@@ -288,22 +290,22 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
     const at = NORMAL ? (i: number) => i : (i: number) => own[i], picked = (data: Data, width: number) => NORMAL ? data : Float32Array.from({ length: width * count }, (_, i) => data[width * own[i / width | 0] + i % width]);
     const geometry = shape({ columns, index }, art, { data: Float32Array.from({ length: count }, (_, i) => i), width: 1, index: NORMAL ? own : undefined });
     if (!geometry) return null;
-    const normal = new Float32Array(3 * count), sides = readBuffer(geometry, "normal"), attributes: Record<string, Kind> = { position: vector(3), normal: vector(3) };
-    readBuffer(geometry, "point").forEach((point, i) => normal.set(sides.subarray(3 * i, 3 * i + 3), 3 * point));
-    const given: Record<string, Float32Array> = { position: metres(picked(POSITION.data, 3)) as Float32Array, normal }, body: { bones?: Mesh; targets?: Mesh } = {};
+    const normal = new Float32Array(3 * count), [sides, corners] = allOf(geometry, ["normal", "point"]);
+    corners.forEach((point, i) => normal.set(sides.subarray(3 * i, 3 * i + 3), 3 * point));
+    const points = table("body", count, { position: metres(picked(POSITION.data, 3)), normal }), body: { skin?: Rig["skin"]; bones?: Rig["bones"]; targets?: Rig["targets"] } = {};
     if (skin !== undefined) {
       const sets = [0, 1].flatMap(n => {
         const joints = columns["JOINTS_" + n], weights = columns["WEIGHTS_" + n];
         return joints && weights ? [[joints.data, weights.data] as const] : [];
       });
-      const { length } = skins[skin].joints, wide = 4 * max(1, sets.length), joints = given.joints = new Float32Array(wide * count), weights = given.weights = new Float32Array(wide * count);
-      attributes.joints = attributes.weights = vector(wide);
+      const { length } = skins[skin].joints, wide = 4 * max(1, sets.length), joint = new Float64Array(wide * count), weight = new Float64Array(wide * count);
       for (let i = 0; i < count; i++) {
-        const held = sets.flatMap(([joint, weight]) => [0, 1, 2, 3].map((k): Vector2 => [joint[4 * at(i) + k], weight[4 * at(i) + k]])).filter(([joint, weight]) => weight > 0 && joint < length);
+        const held = sets.flatMap(([joints, weights]) => [0, 1, 2, 3].map((k): Vector2 => [joints[4 * at(i) + k], weights[4 * at(i) + k]])).filter(([joint, weight]) => weight > 0 && joint < length);
         const total = held.reduce((sum, [, weight]) => sum + weight, 0);
         if (!total) held.push([length, 1]);
-        held.forEach(([joint, weight], k) => { joints[wide * i + k] = joint, weights[wide * i + k] = weight / (total || 1); });
+        held.forEach(([bone, share], k) => { joint[wide * i + k] = bone, weight[wide * i + k] = share / (total || 1); });
       }
+      body.skin = table("skin", wide * count, { joint, weight });
       body.bones = bonesOf(skin);
     }
     if (targets) {
@@ -314,15 +316,15 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
         const move = picked(column(from).data, 3);
         moves[name].set(name === "position" ? metres(move) : move, 3 * count * i);
       }));
-      body.targets = createMesh({ position: vector(3), normal: vector(3) }, moves);
+      body.targets = table("body", count * targets.length, moves);
     }
-    return { geometry, body: { points: createMesh(attributes, given), ...body } };
+    return { geometry, body: { points, ...body } };
   }
 
-  const boneTables: Mesh[] = [];
+  const boneTables: NonNullable<Rig["bones"]>[] = [];
   const bonesOf = (i: number) => boneTables[i] ??= (({ joints, inverseBindMatrices }: Skin) => {
     const back = inverseBindMatrices === undefined ? null : column(inverseBindMatrices).data;
-    return table("bones", [...joints.map((joint, i) => ({ node: spotOf(joint), way: back ? wayOf(moved(back.subarray(16 * i, 16 * i + 16))) : identity })), { node: -1, way: identity }]);
+    return listed("bones", [...joints.map((joint, i) => ({ node: spotOf(joint), way: back ? wayOf(moved(back.subarray(16 * i, 16 * i + 16))) : identity })), { node: -1, way: identity }]);
   })(skins[i]);
 
   const shapes = new Map<string, Mesh | null>(), parts: Solid[] = [];
@@ -338,7 +340,7 @@ export async function readGltf(bytes: Uint8Array, { fetch, lacks, picture, pixel
       const still = { geometry: made.geometry, rig: { ...file, node, ...made.body, ...(shifts && { weights: stands }) } };
       const moves = swells && targets || (bones ? bones.joints.some(joint => moving.has(spotOf(joint))) : moving.has(node));
       parts.push({
-        name: (name ?? own ?? "Part " + (parts.length + 1)) + (solids.length > 1 ? ", " + (materials[primitive.material ?? -1]?.name ?? k + 1) : ""),
+        name: (name ?? own ?? "Part " + (parts.length + 1)) + (solids.length > 1 ? ", " + (looksInFile[primitive.material ?? -1]?.name ?? k + 1) : ""),
         ...await stood(still, stance), material,
         ...(moves && { rig: { ...still.rig, animations: clips.map((clip, i) => ({ ...clip, box: roomOf(still, poses[i]) })) } }),
       });

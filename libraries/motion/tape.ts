@@ -1,6 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { any, boolean, input, instruments, node, number, output, ui, type Table, delta, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
-import { clamp, saver as openSaver, wrapped, type Saver } from "@gemma/core/internal.ts";
+import { clamp, mediaIn, saver as openSaver, wrapped, type Saver } from "@gemma/core/internal.ts";
 import { between, filled, media } from "./past.ts";
 import { blank, drawn, open, step, type Kept, type Strip, type Take } from "./take.ts";
 import { deck, height, type Cut, type Report, type Trim } from "./tape-face.ts";
@@ -21,7 +21,7 @@ const fresh: State = { hz: 0, file: "", began: 0, position: null, reel: null, he
 
 function hindrance(value: unknown, saver: Saver) {
   if (!typeOf("value")) return "Connect a cable to Value.";
-  if (/"(?:resourceId|voice)":/.test(JSON.stringify(value))) return others;
+  if (mediaIn(value)) return others;
   return saver.playing ? null : "Press play first. A tape records while the project plays.";
 }
 

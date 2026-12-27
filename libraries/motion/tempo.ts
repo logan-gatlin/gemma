@@ -1,45 +1,49 @@
-import { gp, input, instruments, node, number, output, ui, type Tools, setting, struct } from "@gemma/core";
+import { gp, input, node, number, output, setting, struct, typeOf } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
+import { dial } from "./dial.ts";
 import { wrapped } from "@gemma/core/internal.ts";
 
-const width = 236, height = 118, left = 13, span = width - 2 * left, crest = 32, foot = 76, shelf = 86;
+const width = 236, height = 154, left = 14, span = width - 2 * left, crest = 44, foot = 102, shelf = 115;
 const pause = 2, slowest = 20, fastest = 300, longest = 64;
 const wrap = (n: number, size: number) => wrapped(Math.round(n * 1e9) / 1e9, size);
 
 function measure(beat: number | null, bar: number | null, length: number | null, beats: number | null) {
-  const { mint, low, dim, grid } = instruments;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (beats === null) return p.note("—");
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!beats) return void p.show(null, 0, 0, width, height);
     const cell = span / beats, current = bar === null ? null : Math.min(beats - 1, Math.floor(bar)), at = (i: number) => left + i * cell;
-    const ramp = (i: number) => `M${at(i)} ${foot}L${at(i + 1)} ${crest}V${foot}`, wide = Math.max(cell, 20);
-    p.span(left, 17, left + wide, 17, low);
-    for (const x of [left, left + wide]) p.line(x, 12, x, 22, low, 1.2);
-    if (length === null) p.text("—", left + wide + 9, 21.5, dim, 13, "start");
-    else p.number(length, { x: left + wide + 9, y: 17, width: 90, size: 14, unit: "s", digits: 4, align: "start" });
+    const ramp = (i: number) => `M${at(i)} ${foot}L${at(i + 1)} ${crest}V${foot}`;
+    const end = at(1), room = width - end - 20;
+    p.path(`M${left} 9v12M${left} 15H${end}M${end} 9v12`, { stroke: "quiet", width: 1.2 });
+    p.show(length, room > 70 ? end + 8 : left, room > 70 ? 1 : 13, room > 70 ? room : span, 32, { size: 16, unit: "s", align: room > 70 ? "start" : "center" });
     let ramps = "", marks = "";
     for (let i = 0; i < beats; i++) if (i !== current) ramps += ramp(i);
     for (let i = 0; i <= beats; i++) marks += `M${at(i)} ${shelf + 11}v${beats <= 16 || i % 4 === 0 ? 4 : 2}`;
-    p.path(ramps, grid, 1.6);
-    p.path(marks, low, 1);
-    p.draw.rect(left, shelf, span, 8, { radius: 2, fill: "#364d50" });
-    for (let i = 0; i <= beats; i += beats <= 8 ? 1 : beats <= 16 ? 2 : beats <= 32 ? 4 : 8) p.text(String(i), at(i), shelf + 25, low, 10);
+    if (ramps) p.path(ramps, { stroke: "faint", width: 1.4, opacity: 0.6 });
+    p.path(marks, { stroke: "quiet" });
+    p.rect(left, shelf, span, 8, { radius: 2, fill: "faint" });
+    for (let i = 0; i <= beats; i += beats <= 8 ? 1 : beats <= 16 ? 2 : beats <= 32 ? 4 : 8)
+      p.show(String(i), at(i), shelf + 25, undefined, undefined, { color: "quiet", size: 11 });
     if (current === null || bar === null || beat === null) return;
     const x = left + bar * cell, y = foot - (foot - crest) * beat;
-    p.draw.rect(left, shelf, Math.max(1, x - left), 8, { radius: 2, fill: mint });
-    p.draw.path(`M${at(current)} ${foot}L${x} ${y}V${foot}Z`, { fill: mint + "38" });
-    p.path(ramp(current), mint + "80", 1.6);
-    p.trace(`M${at(current)} ${foot}L${x} ${y}`, mint, 2.4);
-    p.line(x, y, x, shelf + 8, mint + "90", 1.2);
-    p.draw.circle(x, y, 4.4, { fill: "#eafff4" });
-  });
+    p.rect(left, shelf, Math.max(1, x - left), 8, { radius: 2, fill: "cable" });
+    p.path(`M${at(current)} ${foot}L${x} ${y}V${foot}Z`, { fill: "cable", opacity: 0.22 });
+    p.path(ramp(current), { stroke: "cable", width: 1.6, opacity: 0.5 });
+    p.path([[at(current), foot], [x, y]], { stroke: "cable", width: 2.4, glow: 3 });
+    p.path([[x, y], [x, shelf + 8]], { stroke: "cable", opacity: 0.55 });
+    p.circle(x, y, 4.4, "bright");
+  }).ports({ output: "beatDuration", at: 20 / height }).ports({ output: "beatPhase", at: 72 / height }).ports({ output: "barPosition", at: 122 / height });
 }
 
-const pad = (beat: number | null) => ({ draw, text }: Tools, x: number, y: number, ink: string) => {
-  const { blend } = gp, left = x - 21, light = beat === null ? 0 : (1 - beat) ** 2;
-  for (const [r, share] of [[19, 0.3], [13.5, 0.6]] as const) draw.circle(left, y, r, { stroke: blend("#c9c6b8", "#da4137", light * share), strokeWidth: 1.8 });
-  draw.circle(left, y, 8, { fill: blend("#6f716c", "#e8432f", light) });
-  text("Tap", x + 9, y + 5, ink, 14, "start");
-};
+function pad(beat: number | null) {
+  return canvas(width, 56, p => {
+    const x = width / 2 - 21, light = beat === null ? 0 : (1 - beat) ** 2;
+    p.rect(0, 0, width, 56, "key");
+    for (const [r, share] of [[19, 0.3], [13.5, 0.6]]) p.circle(x, 27, r, { stroke: gp.blend("#c9c6b8", "#da4137", light * share), width: 1.8 });
+    p.circle(x, 27, 8, gp.blend("#6f716c", "#e8432f", light));
+    p.show("Tap", x + 47, 27, undefined, undefined, { size: 16 });
+  });
+}
 
 export default node({
   name: "Tempo", accent: "#ffbc73",
@@ -70,28 +74,25 @@ export default node({
       since: known && since.tempo === tempo ? since : { first, tempo, at, count },
     };
   },
-  actions: {
-    tap({ config: { taps, tempo: set }, connected }) {
-      const at = performance.now() / 1000, since = at - taps.last;
-      if (!taps.count || taps.tempo !== set || since < 0 || since > pause) return { first: at, taps: { count: 1, last: at, sum: at, lean: 0, tempo: set } };
+  display({ beatsPerBar, taps, tempo: set }, { beatPhase = null, barPosition = null, beatDuration = null }) {
+    const wired = !!typeOf("tempo");
+    const tap = () => {
+      const at = performance.now() / 1000, since = at - taps.last, speed = wired || set === null ? taps.tempo : set;
+      if (!taps.count || taps.tempo !== speed || since < 0 || since > pause) return { first: at, taps: { count: 1, last: at, sum: at, lean: 0, tempo: speed } };
       if (!since) return {};
       const n = taps.count + 1, sum = taps.sum + at, lean = taps.lean + taps.count * at, middle = taps.count / 2;
-      const next = { count: n, last: at, sum, lean, tempo: set };
-      if (connected.includes("tempo")) return { taps: next };
+      const next = { count: n, last: at, sum, lean, tempo: speed };
+      if (wired) return { taps: next };
       const measured = Math.max(slowest, Math.min(fastest, 5 * n * (n * n - 1) / (lean - middle * sum)));
       const whole = Math.round(measured), unsure = measured ** 2 / (600 * n ** 1.5);
       const tempo = Math.abs(measured - whole) < unsure ? whole : Number(measured.toFixed(1));
       return { first: sum / n - middle * 60 / tempo, taps: { ...next, tempo }, tempo };
-    },
-  },
-  display(context) {
-    const beats = instruments.sample(context, "beatsPerBar"), { beatPhase, barPosition, beatDuration } = context.outputs;
-    return [
-      instruments.mount(ui.fixed(width, height, measure(beatPhase, barPosition, beatDuration, beats && Math.floor(beats))), {},
-        { beatDuration: 17, beatPhase: 55, barPosition: shelf + 9 }),
-      instruments.springKeys([[ui.action("tap"), pad(beatPhase), false, { joins: pause }]], { width, height: 58 }),
-      instruments.encoder(context, "tempo", { min: 0, step: 1 }),
-      ui.number("beatsPerBar"),
-    ];
+    };
+    return plate(
+      measure(beatPhase, barPosition, beatDuration, beatsPerBar && Math.floor(beatsPerBar)),
+      pad(beatPhase).id("tap").cursor("pointer").onPress({ first: () => tap().first, taps: () => tap().taps, tempo: () => tap().tempo }, { joins: pause }),
+      dial("tempo", set, [slowest, fastest], 1, width),
+      field("beatsPerBar"),
+    );
   },
 });

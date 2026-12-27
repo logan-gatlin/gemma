@@ -1,19 +1,20 @@
-import { color, number, optional, transforms, vector, type Fields, type Mesh, type Points, type Vector3 } from "@gemma/core";
-import { atMost, memo } from "@gemma/core/internal.ts";
-import { columnOf, createPoints, isColumn } from "@gemma/graphics/pass.ts";
+import { color, number, optional, points, vector, type Fields, type Mesh, type Points, type ValueOf, type Vector3 } from "@gemma/core";
+import { atMost, memo, spaces } from "@gemma/core/internal.ts";
+import { about, fromRecord, isColumn } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { copiesAt, geometryOf, isMesh, placedOf, recipeOf, type Solid } from "./copies.ts";
 import { breadth, namedDots } from "./dots.ts";
 import { numbersOf } from "./moved.ts";
-import { anglesOf, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
+import { anglesOf, isTable, placesOf, rowsAt, seatsOf, whole, withoutGaps, type Listed } from "./places.ts";
 import { row } from "./on-card.ts";
 import { product, rowOf, rowsOf, still, transformAt } from "./recipe.ts";
-import { sizesOf, type Lines, type Thing, type Wired } from "./shapes.ts";
+import { objects as bodies, sizesOf, type Lines, type Thing, type Wired } from "./shapes.ts";
 import type { Recipe, Seats } from "./laid.ts";
 import type { Objects } from "./things.ts";
 
 export type Form = { readonly form: number } & ({ readonly dot: number } | { readonly dot?: undefined; readonly position: Float32Array; readonly ends?: readonly Float64Array[]; readonly width?: number });
-type Asked = Points<Fields<typeof asked>>;
-type Columns = Readonly<Record<keyof typeof asked, Float64Array>>;
+type Asked = ValueOf<typeof asked>;
+type Columns = Readonly<Record<typeof names[number], Float64Array>>;
 export type Placed = Points<Fields<typeof places>>;
 export type Gathered = ReturnType<typeof gathered>;
 export interface Rows { readonly names: readonly string[]; readonly sizes: readonly number[] }
@@ -24,8 +25,9 @@ interface Part {
 const { hypot } = Math, most = 10_000;
 export const wide = 14, asleep = 13;
 
-export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: optional(color()), opacity: optional(number()) };
-const asked = { start: vector(7), stretch: vector(9), form: number(), id: number(), part: number() };
+export const places = { position: vector(3), rotation: vector(3), scale: vector(3), id: number(), color: optional(color()), opacity: optional(number()) }, standing = points(places);
+const names = ["start", "stretch", "form", "id", "part"] as const, asked = points({ start: vector(7), stretch: vector(9), form: number(), id: number(), part: number() });
+const looking = points({ scale: whole.scale, color: optional(whole.color), opacity: optional(whole.opacity) });
 
 let serial = 0;
 const round: Form = { form: serial, dot: breadth / 2 };
@@ -48,7 +50,7 @@ export function onCard(things: Objects) {
   return columns.length > 0;
 }
 
-const idsOf = (places: Seats | undefined) => places && "points" in places && places.points.id?.type === "number" ? numbersOf(places, "id") : null;
+const idsOf = (places: Seats | undefined) => places && isTable(places) && about(places).points.id?.type === "number" ? numbersOf(places, "id") : null;
 const empty: Part = { rows: new Float64Array(0), dots: false, count: 0, length: 1, seats: null, form: null, ids: null, each: 1 };
 const partOf = memo((thing: Solid): Part => {
   const { geometry, placement } = placedOf(thing), laidBy = (own: Float64Array) => placement ? product(rowOf(placement), own) : own;
@@ -57,7 +59,7 @@ const partOf = memo((thing: Solid): Part => {
     return { rows, dots: true, count: rows.length / row, length: geometry.length, seats: seatsOf(geometry), form: round, ids: idsOf(named), each: 1 };
   }
   const recipe = recipeOf(geometry), rows = laidBy(recipe?.laid.rows ?? still), base = recipe?.base ?? geometry, count = rows.length / row;
-  return { rows, dots: false, recipe, count, length: count, seats: null, form: "links" in base || base.vertices ? formOf(base) : null, ids: idsOf(recipe?.places[0]), each: recipe?.each ?? 1 };
+  return { rows, dots: false, recipe, count, length: count, seats: null, form: "links" in base || about(base).vertices ? formOf(base) : null, ids: idsOf(recipe?.places[0]), each: recipe?.each ?? 1 };
 });
 
 function quarter([a, b, c]: Vector3, [d, e, f]: Vector3, [g, h, i]: Vector3) {
@@ -67,7 +69,7 @@ function quarter([a, b, c]: Vector3, [d, e, f]: Vector3, [g, h, i]: Vector3) {
 }
 
 function settle(rows: Float64Array, at: number, start: Float64Array, stretch: Float64Array, i: number) {
-  const frame = transformAt(rows, at), { x, y, z } = transforms.rotation<3>(frame);
+  const frame = transformAt(rows, at), { x, y, z } = spaces.rotation<3>(frame);
   start.set([...frame.origin, ...quarter(x, y, z)], 7 * i);
   [frame.x, frame.y, frame.z].forEach((side, k) => [x, y, z].forEach((way, n) => {
     stretch[9 * i + 3 * k + n] = side[0] * way[0] + side[1] * way[1] + side[2] * way[2];
@@ -99,12 +101,12 @@ export const gathered = memo((things: Objects) => {
   }
   const looks = { scale, ...(tinted && { color }), ...(faded && { opacity }) };
   return {
-    things, parts, count, forms, seats, order: seats.flat(), asked: createPoints(asked, { start, stretch, form, id, part: from }, count),
-    looks: createPoints({ scale: whole.scale, ...(tinted && { color: whole.color }), ...(faded && { opacity: whole.opacity }) }, looks, count),
+    things, parts, count, forms, seats, order: seats.flat(), asked: fromRecord(asked, { length: count, start, stretch, form, id, part: from }),
+    looks: fromRecord(looking, { length: count, ...looks }),
   };
 });
 
-export const bodiesOf = (table: Points) => Object.fromEntries(Object.keys(asked).map(name => [name, columnOf(table, name)])) as Columns;
+export const bodiesOf = (table: Points) => Object.fromEntries(names.map(name => [name, columnOf(table, name)])) as Columns;
 const nobody = new Float64Array(0), nothing: Columns = { start: nobody, stretch: nobody, form: nobody, id: nobody, part: nobody };
 
 function formerly(before: Rows, rows: Rows) {
@@ -178,16 +180,16 @@ export function placed({ things, parts, count, seats, order, asked, looks }: Gat
       anglesOf(way, rotation, 3 * i);
     }
   }
-  const table: Listed = createPoints({ position: vector(3), rotation: vector(3), ...looks.points, id: number() }, { position, rotation, ...looks.columns, id }, count);
+  const table: Listed = fromRecord(standing, { length: count, position, rotation, ...about(looks).columns, id });
   const places = order.length > count ? rowsAt(table, order) : table;
   let first = 0;
   const objects = things.map((thing, i) => {
     if (!thing) return null;
     const { dots, recipe } = parts[i], from = first, { geometry, material } = placedOf(thing), look = material && { material };
     first += parts[i].count;
-    if (dots) return { ...look, geometry: namedDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) };
+    if (dots) return bodies.from({ ...look, geometry: namedDots(seats[i].length === order.length ? places : rowsAt(table, seats[i])) });
     const own = all.subarray(row * from, row * first);
-    return recipe && isMesh(geometry) ? { ...look, geometry: copiesAt(geometry, recipe, own) } : { ...look, geometry, placement: transformAt(own, 0) };
+    return recipe && isMesh(geometry) ? bodies.from({ ...look, geometry: copiesAt(geometry, recipe, own) }) : { ...look, geometry, placement: transformAt(own, 0) };
   });
   return { objects: objects as readonly (Thing | null)[], places: places as Placed };
 }

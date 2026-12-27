@@ -1,6 +1,7 @@
 import type { Mesh, Points, Table } from "@gemma/core";
 import { atMost, memo } from "@gemma/core/internal.ts";
-import { columnOf, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { about, computeColumns, isColumn, lateMesh, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { lookup, sorted, sortings } from "./near.ts";
 import { each, group, settings, threeOf } from "./on-card.ts";
 
@@ -10,17 +11,24 @@ const most = 3_600_000;
 export function numbersOf(table: Mesh, name: string): Float32Array;
 export function numbersOf(table: Points, name: string): Float32Array | Float64Array;
 export function numbersOf(table: Mesh | Points, name: string) {
-  const column = "mesh" in table ? columnOf(table, name) : columnOf(table, name);
+  const column = columnOf(table, name);
   return isColumn(column) ? column.read() : column;
 }
+export function allOf(mesh: Mesh, names: readonly string[]) {
+  const columns = names.map(name => columnOf(mesh, name));
+  for (const column of columns) if (isColumn(column)) column.order();
+  return columns.map(column => isColumn(column) ? column.read() : column);
+}
+export const isMesh = (value: object | null | undefined): value is Mesh => !!value && "mesh" in (about(value) ?? {});
 export const originOf = (mesh: Mesh) => origins.get(mesh) ?? mesh;
 
 export function moved(mesh: Mesh, move: () => Table<Float32Array | Column>, options?: Parameters<typeof lateMesh>[3]) {
-  atMost(mesh.vertices / 3, most, "triangles");
-  const result = lateMesh(mesh.mesh, () => {
+  const { mesh: kinds, vertices, faces } = about(mesh);
+  atMost(vertices / 3, most, "triangles");
+  const result = lateMesh(kinds, () => {
     const columns = move();
-    return Object.fromEntries(Object.keys(mesh.mesh).map(name => [name, columns[name] ?? columnOf(mesh, name)]));
-  }, mesh.vertices, { faces: mesh.faces, ...options });
+    return Object.fromEntries(Object.keys(kinds).map(name => [name, columns[name] ?? columnOf(mesh, name)]));
+  }, vertices, { faces, ...options });
   origins.set(result, originOf(mesh));
   return result;
 }
@@ -97,9 +105,9 @@ export function outOf(mesh: Mesh) {
 export function grainOf(mesh: Mesh) {
   const known = grains.get(mesh);
   if (known) return known;
-  const grain = new Float32Array(new SharedArrayBuffer(12 * mesh.vertices));
-  const uv = mesh.mesh.uv?.length === 2 && numbersOf(mesh, "uv"), face = mesh.mesh.face?.type === "number" && numbersOf(mesh, "face");
-  for (let i = 0; i < mesh.vertices; i++) {
+  const { mesh: kinds, vertices } = about(mesh), grain = new Float32Array(new SharedArrayBuffer(12 * vertices));
+  const uv = kinds.uv?.length === 2 && numbersOf(mesh, "uv"), face = kinds.face?.type === "number" && numbersOf(mesh, "face");
+  for (let i = 0; i < vertices; i++) {
     if (uv) {
       grain[3 * i] = uv[2 * i];
       grain[3 * i + 1] = uv[2 * i + 1];

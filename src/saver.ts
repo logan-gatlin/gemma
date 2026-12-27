@@ -68,7 +68,7 @@ export default (api: Surroundings) => {
       take.flights.push({ handle, time });
       return true;
     }
-    const { width, height } = handle.texture, slot = room(take, (take.format === "rgba16f" ? 8 : 4) * width * height);
+    const { width, height } = handle, slot = room(take, (take.format === "rgba16f" ? 8 : 4) * width * height);
     if (!slot || !take.channel) return false;
     const ticket = copy(handle, take.format, { file: take.channel.ring.file, at: slot.at, size: slot.size });
     if (!ticket) return false;

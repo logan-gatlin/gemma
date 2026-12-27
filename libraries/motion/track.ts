@@ -1,4 +1,5 @@
-import { gp, instruments, type Vector2 } from "@gemma/core";
+import { gp, type Vector2 } from "@gemma/core";
+import { canvas, travel } from "@gemma/ui";
 import { scaleOf } from "./follow.ts";
 
 const width = 212, height = 112, edge = 14, now = width - 16, most = 60;
@@ -11,7 +12,7 @@ function placeOf(value: unknown): Spot | null {
 }
 
 export function track(trail: readonly unknown[] | null, listed: boolean) {
-  const { mint, dim, screen, travel } = instruments, last = (trail?.length ?? 0) - 1;
+  const last = (trail?.length ?? 0) - 1;
   const lists = listed && trail ? trail.map(list => Array.isArray(list) ? list : []) : null;
   const lanes = lists ? Array.from({ length: Math.min(most, Math.max(...lists.map(list => list.length))) }, (_, k) => lists.map(list => placeOf(list[k])))
     : trail ? [trail.map(placeOf)] : [];
@@ -35,14 +36,23 @@ export function track(trail: readonly unknown[] | null, listed: boolean) {
   const inside = ([x, y]: Vector2): Vector2 => [Math.max(8, Math.min(width - 8, x)), Math.max(8, Math.min(height - 8, y))];
   const rows = places.length ? lanes.map(lane => lane.map((place, i) => place && inside(at(place, i)))) : trail ? [trail.map(level)] : [];
   const many = rows.length > 1, dotted = !many && last < 60;
-  return screen(height, p => {
-    p.graticule(edge, edge, now, height - edge, 8, 4);
-    if (!trail) return p.line(width / 2 - 7, height / 2, width / 2 + 7, height / 2, dim, 2.4);
-    if (places.length && last) p.path(rows.flatMap(row => row.map((point, i) => point && (row[i - 1] ? "L" : "M") + gp.point(point))).filter(Boolean).join(""), mint + "50", 1.4);
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    for (let i = 0; i <= 8; i++) {
+      const x = edge + (now - edge) * i / 8, y = edge + (height - 2 * edge) * i / 4;
+      p.path([[x, edge], [x, height - edge]], { stroke: "#294044" });
+      if (i <= 4) p.path([[edge, y], [now, y]], { stroke: "#294044" });
+    }
+    if (!trail) return void p.show(null, 0, 0, width, height);
+    if (places.length && last) {
+      const line = rows.flatMap(row => row.map((point, i) => point && (row[i - 1] ? "L" : "M") + gp.point(point))).filter(Boolean).join("");
+      p.path(line, { stroke: "cable", opacity: 0.35, width: 1.4 });
+    }
+    if (typeof trail[last] === "string") p.show(trail[last], edge, 16, now - edge, 22, { color: "cable", align: "end" });
     for (const row of rows) row.forEach((point, i) => {
       if (!point || !dotted && i < last) return;
       const age = last ? i / last : 1;
-      p.draw.circle(...point, (many ? 0.6 : 1) * (1.4 + 3 * age), { fill: gp.fade(mint, 0.275 + 0.725 * age) });
+      p.circle(...point, (many ? 0.6 : 1) * (1.4 + 3 * age), { fill: "cable", opacity: 0.275 + 0.725 * age });
     });
-  }, width);
+  });
 }

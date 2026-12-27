@@ -1,10 +1,10 @@
 import { union, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
 import { atMost, memo } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
-import { lateMesh } from "@gemma/graphics/pass.ts";
+import { about, lateMesh } from "@gemma/graphics/pass.ts";
 import { copiedDots, dotsOf, enough } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
-import { numbersOf } from "./moved.ts";
+import { isMesh, numbersOf } from "./moved.ts";
 import { drawnAt, isFrames, placesOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
 import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Seats } from "./laid.ts";
 import { row } from "./on-card.ts";
@@ -12,19 +12,21 @@ import { added, merged, transformAt, withCopies } from "./recipe.ts";
 import { around, meshBox } from "./surface.ts";
 import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import type { Lines, Material } from "./shapes.ts";
+import { objects, type Lines, type Material } from "./shapes.ts";
 
+export { isMesh };
 export type Geometry = Mesh | Listed | Lines;
-interface Placed { readonly geometry: Geometry; readonly placement?: Transform; readonly material?: Material }
+interface Placed { readonly geometry: Geometry; readonly placement: Transform; readonly material?: Material }
 export type Solid = Geometry | Placed;
 type Original = Drawing | Solid | readonly (Solid | null)[];
 interface Making { broken?: boolean; extent?: Bounds | null }
 interface Copied<T> extends Making { readonly copies: T; readonly held: string }
 const most = 1_000_000, mostDrawings = 10_000;
 
-export const isMesh = (value: object | null | undefined): value is Mesh => !!value && "mesh" in value;
-export const geometryOf = (thing: Solid): Geometry => "geometry" in thing ? thing.geometry : thing;
-export const placedOf = (thing: Solid): Placed => "geometry" in thing ? thing : { geometry: thing };
+const placed = memo((geometry: Geometry) => objects.from({ geometry }));
+const isObject = (thing: Solid): thing is Placed => "geometry" in thing && !about(thing);
+export const geometryOf = (thing: Solid): Geometry => isObject(thing) ? thing.geometry : thing;
+export const placedOf = (thing: Solid): Placed => isObject(thing) ? thing : placed(thing);
 
 export function copiesOf<T>(shape: Kind<T>): Kind<T> {
   if (shape.union) return union(...shape.union.map(copiesOf)) as Kind<T>;
@@ -43,14 +45,14 @@ const snug = memo(({ base, laid }: Recipe<Mesh>) => laid.span(boxOf(base), laid.
 export function boxOf(original: Drawing | Geometry): Bounds | null {
   if (!isMesh(original)) return "layers" in original ? flatBox(original) : "links" in original ? linesOf(original).box : dotsOf(original).box;
   const recipe = recipeOf(original);
-  return recipe ? spanned(recipe) : original.vertices ? meshBox(original) : null;
+  return recipe ? spanned(recipe) : about(original).vertices ? meshBox(original) : null;
 }
 
 function boxAt(thing: Solid, tight: boolean) {
   const { geometry, placement: place } = placedOf(thing), recipe = recipeOf(geometry);
   if (!place) return tight && recipe ? snug(recipe) : boxOf(geometry);
   const base = recipe?.base ?? geometry, own = placement(place), all = recipe ? joined(own, recipe.laid) : own;
-  return all.span(boxOf(base), tight && !all.onCard && isMesh(base) && base.vertices ? numbersOf(base, "position") : undefined);
+  return all.span(boxOf(base), tight && !all.onCard && isMesh(base) && about(base).vertices ? numbersOf(base, "position") : undefined);
 }
 export const reachOf = (things: readonly Solid[], tight = false) => around(things.map(thing => boxAt(thing, tight)));
 
@@ -74,12 +76,12 @@ function meshFrom(attributes: Table<Kind>, recipe: Recipe<Mesh>, made: Making = 
     const columns = merged(recipe);
     made.broken = false;
     return columns;
-  }, recipe.base.vertices * recipe.count, { outlives: () => recipe.held });
+  }, about(recipe.base).vertices * recipe.count, { outlives: () => recipe.held });
   recipes.set(copies, recipe);
   return copies;
 }
 export const copiesAt = (copies: Mesh, { base, each, count, places }: Recipe<Mesh>, rows: Float64Array) =>
-  meshFrom(copies.mesh, new Recipe(base, each, count, () => new LaidHere(rows), places));
+  meshFrom(about(copies).mesh, new Recipe(base, each, count, () => new LaidHere(rows), places));
 
 function tableCopies(table: Listed | Lines, places: Seats, anchor: () => Vector3, place: Transform | undefined) {
   const { laid, count } = recipeFor(table, null, places, anchor, place);
@@ -100,10 +102,10 @@ function solidCopies(original: Solid | readonly (Solid | null)[], places: Seats,
   const anchor = () => hold ??= anchorOf(held, () => reachOf(things, true));
   const copy = (thing: Solid) => {
     const { geometry: own, placement: place } = placedOf(thing);
-    const geometry = isMesh(own) ? meshFrom(own.mesh, recipeFor(own, recipeOf(own), places, anchor, place), made) : tableCopies(own, places, anchor, place);
-    if (!("geometry" in thing)) return geometry;
+    const geometry = isMesh(own) ? meshFrom(about(own).mesh, recipeFor(own, recipeOf(own), places, anchor, place), made) : tableCopies(own, places, anchor, place);
+    if (!isObject(thing)) return geometry;
     const { placement, rig, ...rest } = thing as typeof thing & { readonly rig?: unknown };
-    return { ...rest, geometry };
+    return objects.from({ ...rest, geometry });
   }, copies = list.map(thing => thing && copy(thing));
   return Object.assign(made, { copies: Array.isArray(original) ? copies : copies[0] });
 }

@@ -5,7 +5,7 @@ import { spread } from "./spread.ts";
 
 const { abs, cos, max, min, PI, sign, sin, sqrt } = Math;
 const still = 38, room = { wider: 26, thinner: 32 }, [x, y] = middle;
-const largest = (image: Picture) => max(image.texture.width, image.texture.height) / 2;
+const largest = (image: Picture) => max(image.width, image.height) / 2;
 const reachOf = (amount: number, image: Picture) => still + sign(amount) * (amount > 0 ? room.wider : room.thinner) * sqrt(min(1, abs(amount) / largest(image)));
 const amountOf = (reach: number, image: Picture) => {
   const way = max(-1, min(1, (reach - still) / (reach > still ? room.wider : room.thinner)));

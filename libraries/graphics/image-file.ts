@@ -80,7 +80,7 @@ async function readLight(kind: Kind, bytes: Buffer) {
   });
   if (answer.fault !== undefined) throw answer.fault;
   const { width, height, brightest, data } = answer;
-  return { width, height, format: "rgba16f" as const, brightest, data: new Float16Array(data.buffer) };
+  return { width, height, brightest, data: new Float16Array(data.buffer) };
 }
 
 export async function readBytes(path: string, signal?: AbortSignal, name = path) {
@@ -93,7 +93,7 @@ export async function readBytes(path: string, signal?: AbortSignal, name = path)
   }
 }
 
-export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly format?: "rgba16f"; readonly brightest?: number }> {
+export async function readImage(path: string, signal?: AbortSignal, name = path): Promise<Size & { readonly data: Uint8Array | Float16Array; readonly brightest?: number }> {
   const bytes = await readBytes(path, signal, name);
   try {
     const kind = kindOf(bytes);

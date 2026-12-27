@@ -215,6 +215,7 @@ fn a_union_takes_what_one_of_its_types_takes() {
         ("words", "string()"),
         ("tinted", "color()"),
         ("four", "vector(4)"),
+        ("three", "vector(3)"),
     ];
     let bodies = kinds.map(|(kind, input)| {
         (
@@ -289,11 +290,18 @@ fn a_union_takes_what_one_of_its_types_takes() {
         "c": {"kind": "color", "settings": {"alpha": true, "opacity": 0.2}},
         "n": {"kind": "four", "inputs": {"x": "c.color"}},
     });
-    assert_eq!(ran(&mut engine, nodes, "n")["x"][3], 0.2);
+    let color = ran(&mut engine, nodes.clone(), "n")["x"].clone();
+    assert_eq!(color[3], 0.2);
+    let mut nodes = nodes;
+    nodes["n"]["kind"] = json!("three");
+    assert_eq!(
+        ran(&mut engine, nodes, "n")["x"],
+        json!(&color.as_array().unwrap()[..3])
+    );
 }
 
 #[test]
-fn a_record_keeps_what_fits_and_lacks_nothing() {
+fn a_record_keeps_extra_fields_and_requires_the_named_ones() {
     let mut engine = engine(&[
         (
             "plain",
@@ -316,10 +324,17 @@ fn a_record_keeps_what_fits_and_lacks_nothing() {
             "outputs: { v: struct({ x: optional(number()) }) }, execute: () => ({ v: {} })",
         ),
         ("needs", "inputs: { x: struct({ x: any() }) }"),
+        (
+            "saved",
+            "settings: { kept: setting(struct({ a: number() }), { a: 0 }) }, outputs: { v: struct({ a: number() }) }, execute: ({ kept }) => ({ v: kept })",
+        ),
     ]);
+    let kept = json!({"a": 2, "nested": {"ids": [1, null, 3]}});
+    let nodes = json!({"n": {"kind": "saved", "settings": {"kept": kept}}});
+    assert_eq!(ran(&mut engine, nodes, "n")["v"], kept);
     for kind in ["plain", "frozen"] {
         let given = ran(&mut engine, json!({"n": {"kind": kind}}), "n");
-        assert_eq!(given["v"], json!({"a": 1}), "{kind}");
+        assert_eq!(given["v"], json!({"a": 1, "extra": 2}), "{kind}");
     }
     let nodes = json!({"s": {"kind": "more"}, "n": {"kind": "less", "inputs": {"x": "s.v"}}});
     assert_eq!(

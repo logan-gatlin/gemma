@@ -36,7 +36,6 @@ export type Fields<F> = Flat<
 
 export type Numbers = readonly number[];
 export type Same<V> = { readonly [K in keyof V]: number };
-export type Rows = { [i: number]: number };
 export type Vector2 = readonly [number, number];
 export type Vector3 = readonly [number, number, number];
 export type Vector4 = readonly [number, number, number, number];
@@ -48,22 +47,9 @@ export type Transform<N extends 2 | 3 = 2 | 3> = N extends 2
   ? { readonly x: Vector2; readonly y: Vector2; readonly origin: Vector2; readonly z?: undefined }
   : { readonly x: Vector3; readonly y: Vector3; readonly z: Vector3; readonly origin: Vector3 };
 
-type Tuple = Numbers | [];
-export interface Vectors {
-  plus<V extends Tuple>(a: V, b: Numbers, share?: number): Same<V>;
-  minus<V extends Tuple>(a: V, b: Numbers): Same<V>;
-  times<V extends Tuple>(a: V, share: number): Same<V>;
-  mix<V extends Tuple>(a: V, b: Numbers, share: number): Same<V>;
-  dot(a: Numbers, b: Numbers): number;
-  cross(a: Vector3, b: Vector3): Vector3;
-  unit<V extends Tuple>(v: V): Same<V> | null;
-}
 interface Laid { readonly position?: Vector2; readonly rotation?: number; readonly scale?: number | Vector2; readonly pivot?: Vector2 }
 export interface Placed { readonly position?: Vector2 | Vector3; readonly rotation?: number | Vector3; readonly scale?: number | Vector2 | Vector3; readonly pivot?: Vector2 | Vector3 }
 export interface Transforms {
-  identity<N extends 2 | 3>(dimensions: N): Transform<N>;
-  axes(x: number, y: number, z: number): Float64Array;
-  axes<T extends Rows>(x: number, y: number, z: number, into: T): T;
   from(place?: Laid): Transform<2>;
   from(place: Placed & ({ readonly position: Vector3 } | { readonly rotation: Vector3 } | { readonly scale: Vector3 } | { readonly pivot: Vector3 })): Transform<3>;
   from(place: Placed): Transform;
@@ -72,46 +58,25 @@ export interface Transforms {
   join(parent: Transform, child: Transform<3>): Transform<3>;
   join(parent: Transform, child: Transform): Transform;
   inverse<N extends 2 | 3>(t: Transform<N>): Transform<N> | null;
-  solid(t: Transform): Transform<3>;
-  point(t: Transform<2>, p: Vector2): Vector2;
-  point(t: Transform, p: Vector3): Vector3;
-  point(t: Transform<3>, p: Vector2 | Vector3): Vector3;
-  point(t: Transform, p: Vector2 | Vector3): Vector2 | Vector3;
-  direction(t: Transform<2>, v: Vector2): Vector2;
-  direction(t: Transform, v: Vector3): Vector3;
-  direction(t: Transform<3>, v: Vector2 | Vector3): Vector3;
-  direction(t: Transform, v: Vector2 | Vector3): Vector2 | Vector3;
-  normal(t: Transform<2>, n: Vector2): Vector2;
-  normal(t: Transform, n: Vector3): Vector3;
-  normal(t: Transform<3>, n: Vector2 | Vector3): Vector3;
-  normal(t: Transform, n: Vector2 | Vector3): Vector2 | Vector3;
-  rotation<N extends 2 | 3>(t: Transform<N>): Transform<N>;
-  matrix(t: Transform): number[];
 }
 
+export type Pixels = Uint8Array | Float16Array | Float32Array;
 export interface Samples { rgba8: Uint8Array; rgba16f: Float16Array; r8: Uint8Array; r32f: Float32Array; rg32f: Float32Array }
 export type Format = keyof Samples;
 export interface Size { readonly width: number; readonly height: number }
-export interface Picture { readonly texture: Size & { readonly format: Format }; readonly resourceId: number }
+export interface PictureSource extends Size { readonly data: Filling<Pixels> }
+export interface Picture extends PictureSource { readonly data: Pixels }
 export type Bounds = readonly [Vector2, Vector2, Vector2];
 interface Patch {
   readonly id: number; readonly name: string; readonly size: Vector2; readonly corners: readonly Vector2[];
   readonly neighbors: readonly ({ readonly face: number; readonly edge: number } | null)[];
 }
-export interface Mesh {
-  readonly mesh: Table<Kind>;
-  readonly vertices: number;
-  readonly faces: readonly Patch[];
-  readonly box?: Bounds;
-  readonly closed?: boolean;
-  readonly resourceId: number;
-}
-export interface Points<T = unknown> {
-  readonly points: { readonly [K in keyof T]: Kind<T[K]> };
-  readonly columns: { readonly [K in keyof T]: object };
-  readonly length: number;
-  readonly box?: Bounds;
-}
+interface Corners<T> { readonly position: T; readonly normal?: T; readonly uv?: T; readonly color?: T; readonly face?: T }
+interface Trim { readonly faces?: readonly Patch[]; readonly box?: Bounds; readonly closed?: boolean }
+export interface Mesh extends Corners<Float32Array>, Trim {}
+declare const item: unique symbol;
+interface Listing<T> { readonly [item]: T; readonly length: number }
+export type Points<T = unknown> = Listing<T> & { readonly [K in keyof T as string extends K ? never : K]: Column<T[K]> };
 export interface Sound { readonly sound: string; readonly voice: string }
 
 type One = Sound | readonly Sound[];
@@ -136,19 +101,9 @@ type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<
 export interface Media {
   all<G = Remembered, L = G>(): readonly [given: G, last: L & { readonly item: number }];
   delta(): number;
-  createTexture<F extends Format = "rgba8">(size: Size & { readonly format?: F }, samples: Samples[F] | Numbers | (() => Samples[F]), preview?: (picture: Picture) => Picture): Picture;
   createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: string }): Sound;
   describeSound(sound: Sound): Plan;
-  createMesh(attributes: Table<Kind>, columns: Table<Numbers | Float32Array>, vertices?: number, options?: { readonly faces?: readonly Patch[]; readonly box?: Bounds; readonly closed?: boolean }): Mesh;
-  createPoints<F extends Table<Kind>>(attributes: F, columns: { readonly [K in keyof F]: Numbers | Float32Array | Float64Array | readonly string[] | readonly boolean[] }, length?: number, options?: { readonly box?: Bounds }): Points<Fields<F>>;
-  readBuffer(value: Picture): Uint8Array;
-  readBuffer<F extends Format>(value: Picture, format: F): Samples[F];
-  readBuffer(value: Mesh, name: string): Float32Array;
-  readBuffer(value: Mesh, names: readonly string[]): Float32Array[];
-  readBuffer<T, K extends keyof T>(value: Points<T>, name: K): Column<T[K]>;
-  glance(picture: Picture): Glance<"rgba8">;
-  glance<F extends Format>(picture: Picture, format: F): Glance<F>;
-  mediaError(picture: Picture): string | null;
+  glance(picture: PictureSource): Glance | null;
   equalValues(a: unknown, b: unknown): boolean;
   read(address: "pointer:"): { readonly x: number; readonly y: number; readonly down: boolean; readonly wheel: number; readonly width: number; readonly height: number } | null;
   read(address: "key:"): readonly string[] | null;
@@ -160,13 +115,13 @@ export interface Media {
   read(address: `${"http" | "https"}://${string}` | `serial:${string}`): Buffer | null;
   read(address: `${string}/`): readonly string[] | null;
   read<T = Buffer>(address: string): T | null;
-  write(address: string, value: string | Uint8Array | readonly (string | Uint8Array)[] | Picture | null): boolean;
+  write(address: string, value: string | Uint8Array | readonly (string | Uint8Array)[] | PictureSource | null): boolean;
   keep<T>(name: string, value: T): T;
   keep<T = unknown>(name: string): T | null;
   download(address: string): Promise<string>;
   typeOf(input: string): unknown;
 }
-export interface Glance<F extends Format> extends Size { readonly format: F; readonly data: Samples[F] }
+export interface Glance extends Size { readonly data: Uint8Array | Float32Array }
 
 export interface Door<Sent, Taken> {
   onmessage: ((event: { readonly data: Taken }) => void) | null;
@@ -200,7 +155,13 @@ type Holds<P> = P extends Many ? false : P extends Input<infer T, infer V> ? nul
 type Hold<P> = P extends Input<infer T, infer V> ? Own<T, V> : Own<ValueOf<P>, null>;
 type Held<I> = { readonly [K in keyof I as Holds<Exclude<I[K], undefined>> extends true ? Of<I, K> : never]-?: Hold<Exclude<I[K], undefined>> };
 type Results<O> = { readonly [K in keyof O]: Given<O[K]> | null };
-type Loose<T> = T extends Points<infer Item> ? T | readonly Item[] : T;
+type Filling<T> = T | (() => T);
+type Cells<T> = [T] extends [string | undefined] ? readonly (string | null)[] : [T] extends [boolean | undefined] ? readonly (boolean | null)[] : ArrayLike<number | null>;
+type Loose<T> = T extends Numbers | Sound ? T
+  : T extends Picture ? PictureSource
+  : T extends Mesh ? Corners<Filling<ArrayLike<number>>> & Trim
+  : T extends Listing<infer Item> ? T | readonly Item[] | { readonly length: number } & { readonly [K in keyof Item]: Filling<Cells<Item[K]>> }
+  : T extends object ? { readonly [K in keyof T]: Loose<T[K]> } : T;
 export type Made<O> = { readonly [K in keyof O]: Gappy<Loose<Given<O[K]>>> | null } | null;
 
 export type Wave = "transmits" | "receives";

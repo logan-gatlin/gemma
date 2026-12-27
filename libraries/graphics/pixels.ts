@@ -1,4 +1,5 @@
-import type { Format, Glance, Picture, Size } from "@gemma/core";
+import type { Glance, Picture, Size } from "@gemma/core";
+import { kindOf, pixelsAs } from "./pass.ts";
 
 export const centered = (frame: number, size: number) => Math.trunc((frame - size) / 2);
 
@@ -20,12 +21,11 @@ function overlap(frame: Size, picture: Size) {
 
 export const channels = ["Alpha", "Luminance"] as const;
 export type Channel = typeof channels[number];
-type Seen = Pick<Glance<Format>, "width" | "height" | "data">;
 interface Stencil extends Size { readonly data: ArrayLike<number>; readonly stride: number; readonly first: number }
 
-export function stencil<S extends Seen | null>(picture: Picture, channel: Channel, read: (picture: Picture, format: "rgba8" | "r8") => S) {
-  const alpha = channel === "Alpha" && picture.texture.format.startsWith("rgba"), seen = read(picture, alpha ? "rgba8" : "r8");
-  return seen && { ...seen, stride: alpha ? 4 : 1, first: alpha ? 3 : 0 };
+export function stencil(picture: Picture, channel: Channel, seen: Picture | Glance = picture): Stencil {
+  const alpha = channel === "Alpha" && kindOf(picture).startsWith("rgba"), { width, height } = seen;
+  return { width, height, data: pixelsAs(seen, alpha ? "rgba8" : "r8"), stride: alpha ? 4 : 1, first: alpha ? 3 : 0 };
 }
 
 export const level = ({ data, stride, first }: Pick<Stencil, "data" | "stride" | "first">, i: number) => data[stride * i + first];

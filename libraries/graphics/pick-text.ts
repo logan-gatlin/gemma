@@ -1,6 +1,7 @@
-import { type Gappy, choice, gp, input, instruments, node, number, output, ui, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
+import { type Gappy, choice, input, node, number, output, type Pull, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { dense, filled, keysOf, memo } from "@gemma/core/internal.ts";
-import { around, blank, board, hairline, picture } from "./board.ts";
+import { around, blank, hairline, picture, plot } from "./board.ts";
 import { boxOf, drawing } from "./drawing.ts";
 import { assemble, pieces, silhouette, specimen, type Piece } from "./pieces.ts";
 
@@ -71,35 +72,35 @@ export default node({
     const { picked, rest } = split(there(textPieces), range, by);
     return { pickedPieces: picked, restPieces: rest, restDrawing: assemble(rest) };
   },
-  actions: {
-    pick({ start, connected, from, dx, dy }) {
-      const elements = connected.includes("textPieces") ? there(start.textPieces ?? []) : specimen();
-      if (!elements.length) return {};
-      const { places, at } = still(elements), driven = connected.includes("first");
-      const spanAt = (x: number, y: number) => elements[nearest(places, at.from([x, y]))][kinds[start.by]];
-      const a = spanAt(from.x, from.y), b = spanAt(from.x + dx, from.y + dy), first = driven ? floor(start.first ?? 0) : min(a[0], b[0]);
-      return { first, count: max(0, max(a[1], b[1]) - first + 1) };
-    },
-  },
-  display(context) {
-    const { config: { by }, ports } = context, preview = !ports.textPieces.connected;
-    const elements = preview ? specimen() : there(ports.textPieces.value ?? []), range = instruments.samples(context, ["first", "count"]);
-    const { places, at, outline, picture } = still(elements), known = filled(range) ? split(elements, range, by).picked : null;
-    const picked = new Set(known), fixed = ports.first.connected && ports.count.connected;
-    const base = (p: Tools, size: Size) => {
-      blank(p, size);
-      const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
-      if (marked) p.draw.path(marked, { fill: fixed ? instruments.mint + "90" : "#ffd84ac0" });
-    };
-    const face = board({ ...sheet, note: !elements.length && "—", sheet: base, picture }, p => {
-      hairline(p, outline, at, sheet);
-      if (preview) p.veil({ ground: instruments.paper });
-    }, elements.length ? [gp.div().absolute().inset(0).cursor("text").onDrag(!!known && !fixed && ui.action("pick"), { follows: true })] : []);
-    return [ui.column([
-      instruments.mount(face, { textPieces: sheet.height / 2 }, { pickedPieces: sheet.height / 2 - instruments.jack - 12, restPieces: sheet.height / 2, restDrawing: sheet.height / 2 + instruments.jack + 12 }),
-      ui.number("first", { min: 0 }),
-      ui.number("count"),
-      ui.select("by", { label: "Pick" }),
-    ])];
+  display({ by, textPieces, first, count }) {
+    const preview = !typeOf("textPieces"), driven = !!typeOf("first"), fixed = driven && !!typeOf("count");
+    const elements = preview ? specimen() : there(textPieces ?? []), range = { first, count };
+    const { places, at, outline, picture } = still(elements), known = filled(range) && !!elements.length;
+    const picked = new Set(filled(range) ? split(elements, range, by).picked : []);
+    const marked = marker(places.filter((_, i) => picked.has(elements[i])), at);
+    const face = plot({
+      ...sheet, picture, lines: p => hairline(p, outline, at, sheet),
+      sheet(p, size) {
+        blank(p, size);
+        if (marked) p.draw.path(marked, { fill: fixed ? "#78eacd90" : "#ffd84ac0" });
+      },
+    }, p => {
+      if (!elements.length) p.show(null, 0, 0, sheet.width, sheet.height);
+      if (preview) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.56 });
+    });
+    if (known && !fixed) {
+      const spanAt = (x: number, y: number) => elements[nearest(places, at.from([x, y]))][kinds[by]];
+      const pick = memo(({ from, dx, dy }: Pull) => {
+        const a = spanAt(from.x, from.y), b = spanAt(from.x + dx, from.y + dy);
+        const start = driven ? floor(range.first) : min(a[0], b[0]);
+        return { first: start, count: max(0, max(a[1], b[1]) - start + 1) };
+      });
+      face.cursor("text").onDrag({ first: pull => pick(pull).first, count: pull => pick(pull).count }, { follows: true });
+    }
+    const gap = 59 / sheet.height;
+    return plate(
+      face.ports({ input: "textPieces", output: "restPieces" }).ports({ output: "pickedPieces", at: 0.5 - gap }).ports({ output: "restDrawing", at: 0.5 + gap }),
+      field("first", { min: 0 }), field("count"), field("by", { label: "Pick" }),
+    );
   },
 });

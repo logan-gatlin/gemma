@@ -1,14 +1,15 @@
-import { transforms, type Mesh, type Transform } from "@gemma/core";
-import { memo } from "@gemma/core/internal.ts";
+import type { Mesh, Transform } from "@gemma/core";
+import { memo, spaces } from "@gemma/core/internal.ts";
 import { bounds, dash, layersOf, outline } from "@gemma/graphics";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { columnOf, computeColumns, isColumn, type Column } from "@gemma/graphics/pass.ts";
+import { about, computeColumns, isColumn, type Column } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
-import { numbersOf, originOf } from "./moved.ts";
+import { isMesh, numbersOf, originOf } from "./moved.ts";
 import { facing } from "./recipe.ts";
 import { sections } from "./solids.ts";
 import { fitting } from "./trace.ts";
-import type { Drawing, Look } from "@gemma/graphics/drawing.ts";
+import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import type { Path } from "@gemma/graphics/knots.ts";
 import type { Thing } from "./shapes.ts";
 
@@ -19,7 +20,7 @@ interface Picks { readonly count: number; readonly seed: number; readonly length
 const { ceil, hypot, max, sqrt } = Math, curved = 16;
 
 const closed = ({ contours }: Path) => ({ contours: contours.filter(contour => contour.closed) });
-function drawn(path: Path, stroke: NonNullable<Look["stroke"]>) {
+function drawn(path: Path, stroke: NonNullable<Layer["stroke"]>) {
   const [left, bottom, right, top] = bounds(path) ?? [0, 0, 0, 0];
   return outline(dash(path, stroke.dash, stroke.offset), stroke, 1e-3 * (max(right - left, top - bottom) + stroke.width));
 }
@@ -30,14 +31,14 @@ export const areasOf = memo((guide: Path | Drawing) => !("layers" in guide) ? [c
 export const solidsOf = memo((guide: Guide) => isFlat(guide) ? null : [guide].flat().flatMap((thing): Solid[] => {
   if (!thing) return [];
   const [mesh, placement] = "geometry" in thing ? [thing.geometry, thing.placement] : [thing];
-  return "vertices" in mesh && mesh.vertices ? [{ mesh, placement: placement && transforms.solid(placement) }] : [];
+  return isMesh(mesh) && about(mesh).vertices ? [{ mesh, placement: placement && spaces.solid(placement) }] : [];
 }));
 
 function gathered(solids: readonly Solid[], name: "position" | "normal", meshOf = (mesh: Mesh) => mesh): Float32Array | Column {
   if (solids.length === 1 && !solids[0].placement) return columnOf(meshOf(solids[0].mesh), name);
-  const all = new Float32Array(solids.reduce((sum, { mesh }) => sum + 3 * mesh.vertices, 0));
+  const all = new Float32Array(solids.reduce((sum, { mesh }) => sum + 3 * about(mesh).vertices, 0));
   let to = 0;
-  for (const { mesh, placement = transforms.identity(3) } of solids) {
+  for (const { mesh, placement = spaces.identity(3) } of solids) {
     const from = numbersOf(meshOf(mesh), name), [x, y, z] = name === "normal" ? facing(placement).normal : [placement.x, placement.y, placement.z];
     const [u, v, w] = name === "normal" ? [0, 0, 0] : placement.origin;
     for (let i = 0; i < from.length; i += 3) {
@@ -120,7 +121,7 @@ export function scatter(guide: Guide, { count, seed, laid, follow }: { readonly 
   foresee(() => [standing]);
   const solids = solidsOf(guide);
   if (isFlat(guide)) areasOf(guide).forEach(fitting);
-  const corners = cornersOf("mesh" in guide ? originOf(guide) : guide), { length, spots } = picked(corners, count, seed);
+  const corners = cornersOf(isMesh(guide) ? originOf(guide) : guide), { length, spots } = picked(corners, count, seed);
   if (solids && length) return { length, ...computeColumns({
     code: standing, groups: ceil(length / group), numbers: Float32Array.of(length, Number(follow), Number(laid), 0),
     tables: [spots, gathered(solids, "position"), gathered(solids, "normal")], columns: { position: 3 * length, rotation: 3 * length },

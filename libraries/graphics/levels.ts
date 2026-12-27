@@ -1,6 +1,6 @@
-import { gp, input, instruments, mediaError, node, number, output, texture, ui } from "@gemma/core";
+import { gp, input, instruments, node, number, output, texture, ui } from "@gemma/core";
 import { clamp, filled } from "@gemma/core/internal.ts";
-import { holdsNumbers, toneOf, tonesOf } from "./pass.ts";
+import { holdsNumbers, kindOf, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass, shaded } from "./shading.ts";
 import { skyline, survey } from "./tones.ts";
 
@@ -49,7 +49,7 @@ export default node({
     foreseePass(() => tonesOf().map(counted), { format: "r32f" });
     if (!image || black === null || gamma === null || white === null) return null;
     const values = { image, black, span: spanOf(black, white), gamma };
-    return holdsNumbers(image.texture.format) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values);
+    return { image: later(image, [image], () => (holdsNumbers(kindOf(image)) ? shaded(counted(toneOf(image)), values, { format: "r32f" }) : pass(code, values)).image) };
   },
   actions: {
     slide({ connected, start: values, data: { low, high }, from, dx, moved }) {
@@ -71,8 +71,8 @@ export default node({
   display(context) {
     const { ports, outputs } = context, image = ports.image.value;
     const values = instruments.samples(context, keys), known = filled(values);
-    const { low, high, counts } = image && mediaError(image) === null ? survey(image) : { low: 0, high: 1, counts: null }, wide = high - low;
-    const numeric = !!image && holdsNumbers(image.texture.format), room = numeric ? short : full, places = known ? placesOf(values) : [];
+    const { low, high, counts } = image && instruments.faultOf(image) === null ? survey(image) : { low: 0, high: 1, counts: null }, wide = high - low;
+    const numeric = !!image && holdsNumbers(kindOf(image)), room = numeric ? short : full, places = known ? placesOf(values) : [];
     const x = (value: number) => room.x + room.w * clamp((value - low) / wide), foot = room.y + room.h, fixed = keys.every(key => ports[key].connected);
     const scope = instruments.face(chart.width, chart.height, p => {
       const { draw } = p, { grid, amber, mint } = instruments;

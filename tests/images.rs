@@ -7,7 +7,7 @@ const PICTURE: &str = r#"export default {
     settings: { width: setting(number(), 1), height: setting(number(), 1), format: setting(string(), "rgba8"), bytes: setting(array(any()), []) },
     outputs: { image: texture() },
     execute: ({ width, height, format, bytes }) =>
-        ({ image: createTexture({ width, height, format }, bytes) }),
+        ({ image: { width, height, data: (format === 'rgba16f' ? Float16Array : format.endsWith('32f') ? Float32Array : Uint8Array).from(bytes) } }),
 }"#;
 const NOTHING: &str = "export default {
     outputs: { image: texture(), value: number(), mode: choice('Over', 'Add', 'Multiply'), pressed: boolean() },
@@ -154,7 +154,7 @@ impl Bench {
                     .as_chunks()
                     .0
                     .iter()
-                    .map(|&[r, g, b, a]| [r * a, g * a, b * a, a].map(f64::from));
+                    .map(|pixel: &[f32; 4]| pixel.map(f64::from));
                 Some(pixels.collect())
             }
             Ok(other) => panic!("{other:?}"),
@@ -453,10 +453,10 @@ async fn mask_keeps_its_controls_when_a_picture_failed_and_shows_it_once_it_is_r
 async fn survives_a_failed_picture(node: &str, ports: [&'static str; 2], controls: [&str; 2]) {
     const INK: &str = r#"export default {
         settings: { torn: setting(boolean(), false) }, outputs: { image: texture() },
-        execute: ({ torn }) => ({ image: createTexture({ width: 4, height: 4 }, () => {
+        execute: ({ torn }) => ({ image: { width: 4, height: 4, data: () => {
             if (torn) throw Error("torn ink");
             return new Uint8Array(64).fill(255);
-        }) }),
+        } } }),
     }"#;
     let mut engine = Bench::new(node).await.0;
     engine.register("ink", INK).await.unwrap();

@@ -1,5 +1,6 @@
 import type { Numbers } from "@gemma/core";
-import { columnOf, isColumn } from "@gemma/graphics/pass.ts";
+import { about, isColumn } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { isTable } from "./places.ts";
 import type { Seats } from "./laid.ts";
 
@@ -10,7 +11,7 @@ export function climbs(ids: Ids, count = ids.length) {
 }
 
 export function namesOf(places: Seats, seats?: Numbers | null) {
-  const column = isTable(places) && places.points.id?.type === "number" ? columnOf(places, "id") : null, own = isColumn(column) ? column.read() : column;
+  const column = isTable(places) && about(places).points.id?.type === "number" ? columnOf(places, "id") : null, own = isColumn(column) ? column.read() : column;
   return own && (climbs(own) || new Set<number>(own).size === own.length) ? own : Float64Array.from(seats ?? { length: places.length }, (seat: number | undefined, i) => seat ?? i);
 }
 

@@ -1,5 +1,5 @@
 import { boolean, gp, input, instruments, node, output, transform, transforms, ui, union, vector, type Numbers, type Tools, type Transform, type Vector2, typeOf } from "@gemma/core";
-import { vectors } from "@gemma/core/internal.ts";
+import { spaces, vectors } from "@gemma/core/internal.ts";
 import { depths, finite, spread } from "./placing.ts";
 import { scope, type Mechanism } from "./scope.ts";
 import { coordinates, whole, windowHeight } from "./table.ts";
@@ -8,12 +8,12 @@ interface Holding { readonly child: Transform | null; readonly parent: Transform
 const movedTo = (transform: Transform, place: (i: number) => number) => ({ ...transform, origin: transform.origin.map((_, i) => place(i)) }) as unknown as Transform;
 function hold({ child, parent, position, rotation, scale }: Holding) {
   if (!child || !parent || position === null || rotation === null || scale === null) return null;
-  const turn = transforms.rotation(parent), back = transforms.inverse(turn);
+  const turn = spaces.rotation(parent), back = transforms.inverse(turn);
   const linear = movedTo(parent, () => 0);
   const carry = rotation && scale ? linear : rotation ? turn : scale && back ? transforms.join(back, linear) : null;
   const axes = carry ? transforms.join(carry, child) : child;
-  const held = parent.origin.length > axes.origin.length ? transforms.solid(axes) : axes;
-  const at = position ? transforms.point(parent, child.origin) : child.origin;
+  const held = parent.origin.length > axes.origin.length ? spaces.solid(axes) : axes;
+  const at = position ? spaces.point(parent, child.origin) : child.origin;
   return movedTo(held, i => at[i] ?? 0);
 }
 

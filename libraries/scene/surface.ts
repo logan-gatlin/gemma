@@ -1,20 +1,20 @@
-import { createMesh, mesh, number, vector, type Bounds, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
+import { mesh, number, vector, type Bounds, type Mesh, type Numbers, type Vector2, type Vector3 } from "@gemma/core";
 import { memo, vectors } from "@gemma/core/internal.ts";
-import { columnOf, goOn, isColumn } from "@gemma/graphics/pass.ts";
-import { boxAround, numbersOf, originOf } from "./moved.ts";
+import { about, fromRecord, goOn, isColumn, type Built } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
+import { allOf, boxAround, numbersOf, originOf } from "./moved.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 
 interface Columns { readonly position: Float32Array; readonly normal: Float32Array; readonly uv: Float32Array; readonly face: Float32Array }
 interface Grid { readonly id: number; readonly columns: number; readonly rows: number; point(column: number, row: number): Numbers }
 const { max, min } = Math, { cross, dot, minus, plus, unit } = vectors;
-const attributes = { position: vector(3), normal: vector(3), uv: vector(2), face: number() };
 
-export const Surface = mesh(attributes);
+export const Surface = mesh({ position: vector(3), normal: vector(3), uv: vector(2), face: number() });
 
-export const createSurface = (columns: Columns, faces: Mesh["faces"]) => createMesh(attributes, { ...columns }, columns.face.length, { faces });
+export const createSurface = (columns: Columns, faces: Built["faces"]) => fromRecord(Surface, { ...columns, faces });
 
-export function colorWidth({ mesh: { color } }: Mesh) {
-  const width = color?.length;
+export function colorWidth(mesh: Mesh) {
+  const width = about(mesh).mesh.color?.length;
   return width === 3 || width === 4 ? width : 0;
 }
 
@@ -29,11 +29,11 @@ function flatNormals(position: Float32Array) {
 
 export type Surfaced = ReturnType<typeof surfaceOf>;
 export const surfaceOf = memo((mesh: Mesh) => {
-  const width = colorWidth(mesh), read = (name: string, given: unknown) => given ? columnOf(mesh, name) : null;
+  const { mesh: kinds, vertices: count } = about(mesh), width = colorWidth(mesh), read = (name: string, given: unknown) => given ? columnOf(mesh, name) : null;
   return {
-    count: mesh.vertices, width, columns: {
-      position: columnOf(mesh, "position"), normal: read("normal", mesh.mesh.normal) ?? flatNormals(numbersOf(mesh, "position")),
-      uv: read("uv", mesh.mesh.uv?.length === 2), face: read("face", mesh.mesh.face?.type === "number"), color: read("color", width),
+    count, width, columns: {
+      position: columnOf(mesh, "position"), normal: read("normal", kinds.normal) ?? flatNormals(numbersOf(mesh, "position")),
+      uv: read("uv", kinds.uv?.length === 2), face: read("face", kinds.face?.type === "number"), color: read("color", width),
     },
   };
 });
@@ -75,7 +75,7 @@ function lastBox(mesh: Mesh) {
 }
 export function guessOf(mesh: Mesh, last: Mesh | null | undefined): Bounds | null {
   if (isMeasured(mesh) || !goOn(true)) return null;
-  const box = guesses.get(mesh) ?? (last && last !== mesh && last.vertices === mesh.vertices && lastBox(last) || meshBox(originOf(mesh)));
+  const box = guesses.get(mesh) ?? (last && last !== mesh && about(last).vertices === about(mesh).vertices && lastBox(last) || meshBox(originOf(mesh)));
   guesses.set(mesh, box);
   const more = slack * Math.max(...box.map(([low, high]) => high - low));
   return three(axis => [box[axis][0] - more, box[axis][1] + more]);
@@ -147,7 +147,7 @@ const runsOf = memo((face: Float32Array) => {
 });
 
 export function surfacePoints(handle: Mesh) {
-  const [position, normal, uv, face] = ["position", "normal", "uv", "face"].map(name => numbersOf(handle, name)), runs = runsOf(face);
+  const [position, normal, uv, face] = allOf(handle, ["position", "normal", "uv", "face"]), runs = runsOf(face);
   function locate(id: number, u: number, v: number) {
     for (const [from, end] of runs.get(id) ?? []) {
       for (let i = from; i < end; i += 3) {

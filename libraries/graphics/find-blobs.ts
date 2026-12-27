@@ -1,7 +1,8 @@
-import { createPoints, createTexture, gp, input, instruments, node, number, output, points, readBuffer, texture, ui, vector, delta, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, points, texture, ui, vector, delta, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
 import { keysOf, light, vectors } from "@gemma/core/internal.ts";
+import { compute, fromRecord, kindOf, order } from "./pass.ts";
+import { columnOf } from "./internal.ts";
 import { foresee } from "./foresee.ts";
-import { compute, order } from "./pass.ts";
 
 type Look = ReturnType<typeof look>;
 interface Found { readonly position: Vector2; readonly size: number }
@@ -42,7 +43,7 @@ const least = 0.125, most = 200, late = 2, memory = 0.25, patient = 0.8, near = 
 const blob = { position: vector(2), size: number(), id: number() };
 
 function look(image: Picture, at: number) {
-  const { width, height, format } = image.texture, ratio = ceil(max(width, height) / finest);
+  const { width, height } = image, format = kindOf(image), ratio = ceil(max(width, height) / finest);
   const drawing = format === "r8" ? "r32f" : format === "rg32f" || format === "r32f" ? format : "rgba16f", shown: Format = drawing === "rgba16f" ? "rgba8" : drawing;
   const { cells, small } = compute({ width: ceil(width / ratio), height: ceil(height / ratio), images: [image],
     code: code(drawing), targets: { cells: "r32f", small: drawing } });
@@ -52,7 +53,7 @@ function look(image: Picture, at: number) {
 }
 
 function areas({ cells, ratio, size }: Look): Found[] {
-  const { width, height } = cells.texture, data = readBuffer(cells, "r32f"), parents: number[] = [], sums: Vector3[] = [];
+  const { width, height, data } = cells, parents: number[] = [], sums: Vector3[] = [];
   const root = (i: number) => {
     while (parents[i] !== i) i = parents[i] = parents[parents[i]];
     return i;
@@ -117,7 +118,7 @@ function follow(found: readonly Found[], known: readonly Known[], smallest: numb
 }
 
 const none: State = { looks: [], known: [], seen: null };
-const listed = (blobs: readonly Known[]) => createPoints(blob, {
+const listed = (blobs: readonly Known[]) => fromRecord(points(blob), { length: blobs.length,
   position: blobs.flatMap(({ position }) => position), size: blobs.map(({ size }) => size), id: blobs.map(({ id }) => id),
 });
 const face = { width: 266, height: 154 }, rim = 5;
@@ -138,7 +139,7 @@ export default node({
   execute({ image, smallest }, last) {
     foresee(() => keysOf(drawings).map(code));
     if (!image || smallest === null) return null;
-    const size: Vector2 = [image.texture.width, image.texture.height], same = `${last.size}` === `${size}`, fresh = image !== last.image || smallest !== last.smallest;
+    const size: Vector2 = [image.width, image.height], same = `${last.size}` === `${size}`, fresh = image !== last.image || smallest !== last.smallest;
     let { looks, known, seen }: State = same ? last as State & typeof last : none, blobs = same ? last.blobs : null;
     if (!fresh && !looks.length) return;
     const now = performance.now() / 1000;
@@ -146,7 +147,7 @@ export default node({
     if (now - looks[0].at >= late * delta() - near) {
       const [first, ...others] = looks, found = areas(first).filter(({ size }) => size >= patient * smallest).sort((a, b) => b.size - a.size).slice(0, most);
       looks = others;
-      seen = { picture: createTexture({ ...first.small.texture, format: first.shown }, () => readBuffer(first.small, first.shown)), size: first.size };
+      seen = { picture: fromRecord(texture(), { width: first.small.width, height: first.small.height, data: () => columnOf(first.small, first.shown) }), size: first.size };
       known = follow(found, known, smallest, 0.03 * max(...first.size), first.at).sort((a, b) => a.id - b.id);
       blobs = listed(known.filter(({ at }) => at === first.at));
     }
@@ -155,7 +156,7 @@ export default node({
   display({ ports, outputs }, { seen: found = null }: Partial<State>) {
     const seen = ports.image.value ? found : null, blobs = seen && outputs.blobs;
     const { at, scale } = gp.fit(seen ? seen.size : face, face, rim);
-    const position = blobs && readBuffer(blobs, "position"), size = blobs && readBuffer(blobs, "size"), id = blobs && readBuffer(blobs, "id");
+    const { position, size, id } = blobs ?? {};
     const rings = position && size && id ? Array.from({ length: size.length }, (_, i) => {
       const [x, y] = at([position[2 * i], position[2 * i + 1]]);
       return { size: size[i], x, y, r: max(3, size[i] * scale / 2), id: id[i] };

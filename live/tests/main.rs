@@ -18,8 +18,8 @@ export default {
     execute({ device }) {
         const picture = device.startsWith('camera:') ? read(device) : openLive(device)?.picture;
         if (!picture) return null;
-        const bytes = readBuffer(picture, 'rgba8'), row = 8 * picture.texture.width;
-        return { number: Array.from({ length: 16 }, (_, i) => bytes[4 * (row + 4 * i + 2)] > 128 ? 1 << i : 0).reduce((a, b) => a + b) };
+        const light = picture.data, row = 8 * picture.width;
+        return { number: Array.from({ length: 16 }, (_, i) => light[4 * (row + 4 * i + 2)] > 0.5 ? 1 << i : 0).reduce((a, b) => a + b) };
     },
 };";
 

@@ -1,4 +1,4 @@
-import { createTexture, input, instruments, node, output, texture, ui, type Format, address } from "@gemma/core";
+import { input, instruments, node, output, texture, ui, address } from "@gemma/core";
 import { signal, watchFile } from "@gemma/core/internal.ts";
 import { readImage } from "./image-file.ts";
 
@@ -11,8 +11,8 @@ export default node({
   outputs: { image: output(texture(), "The picture in the file.") },
   async execute({ file }) {
     if (!file?.trim()) return null;
-    const { data, brightest = 1, ...size } = await readImage(watchFile(file), signal(), file.trim());
-    return { image: createTexture<Format>(size, data), brightest };
+    const { brightest = 1, ...image } = await readImage(watchFile(file), signal(), file.trim());
+    return { image, brightest };
   },
   display(context, { brightest = 1 }: { readonly brightest?: number }) {
     const above = !context.busy && brightest > 1 && context.outputs.image;

@@ -1,11 +1,11 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import { createTexture, type Picture } from "@gemma/core";
+import type { Picture } from "@gemma/core";
 import { again, signal } from "@gemma/core/internal.ts";
 import { told } from "./model-card.ts";
-import { pixels } from "./monitor.ts";
+import { pixelsAs } from "./pass.ts";
 import { coverage, stencil } from "./pixels.ts";
-import type { cutout, Image } from "./matte-pixels.ts";
+import type { cutout } from "./matte-pixels.ts";
 import type { Job } from "./matte-models.ts";
 import type { Models } from "./matte-sources.ts";
 import type { Tell } from "./model-card.ts";
@@ -17,7 +17,7 @@ interface Cutting { readonly image: Picture | null; readonly mask?: Picture | nu
 const crowded = /out of (device |host )?memory|OUT_OF_\w*MEMORY|allocat|insufficient|Invalid Buffer/i;
 const exhausted = "There is not enough free memory for this picture. Close other programs and try again.";
 
-function opaque({ data }: Pick<Image, "data">) {
+function opaque(data: Uint8Array) {
   for (let at = 3; at < data.length; at += 4) if (data[at] < 255) return false;
   return true;
 }
@@ -47,10 +47,10 @@ export const absent = (models: Models, masked: boolean, edge: number) => models.
 
 export async function cutOut({ image, mask, edgeWidth: edge }: Cutting, models: Models) {
   if (!image || mask === null || edge === null || !again() && absent(models, !!mask, edge).length) return null;
-  const picture = pixels(image), size = { width: picture.width, height: picture.height };
-  const rough = mask ? coverage(stencil(mask, opaque(pixels(mask)) ? "Luminance" : "Alpha", pixels), size) : null;
+  const { width, height } = image, size = { width, height };
+  const rough = mask ? coverage(stencil(mask, opaque(pixelsAs(mask, "rgba8")) ? "Luminance" : "Alpha"), size) : null;
   const { data, mask: level } = await separate({
-    module: models.module, picture: { ...size, data: picture.data }, rough, edge,
+    module: models.module, picture: { ...size, data: pixelsAs(image, "rgba8") }, rough, edge,
   }, signal(), told).finally(() => told(null));
-  return { image: createTexture(size, data), mask: createTexture({ ...size, format: "r8" }, level) };
+  return { image: { ...size, data }, mask: { ...size, data: level } };
 }

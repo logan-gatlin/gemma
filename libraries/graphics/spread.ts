@@ -65,7 +65,7 @@ ${Array.from({ length: count }, (_, i) => `  for (var down = i32(ranges[${i}].x)
 const reaching = (best: string) => reach.replace("BEST", best), rims = { max: "max(best, c - past * most)", min: "min(best, c + past * most)" };
 const squareOf = (radius: number) => radius * radius + 2 * plump * radius, stepsIn = (reach: number) => floor(Math.log2(2 * reach + 1));
 function disc(image: Picture, radius: number, best: string) {
-  const { width, height } = image.texture, square = squareOf(radius), pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges: Vector2[] = [];
+  const { width, height } = image, square = squareOf(radius), pad = min(radius + 1, max(0, widest() - width)), images = [image], ranges: Vector2[] = [];
   const wide = (down: number) => floor(sqrt(square - down * down)), last = stepsIn(wide(0));
   for (let i = 1; i <= last; i++) {
     images.push(pass(reaching(best), { size: [width + pad, height], image: images[i - 1], pad: i > 1 ? 0 : pad, far: 2 ** (i - 1) }).image);
@@ -104,7 +104,7 @@ function ringOf(i: number): Ring & { readonly slack: number } {
 export function spread(image: Picture, amount: number) {
   foreseePass(() => keysOf(rims).flatMap(best => [rim(rims[best]), wide(best), reaching(best), ...Array.from({ length: stepsIn(floor(sqrt(squareOf(largest)))) }, (_, i) => rows(best, i + 1))]));
   if (!amount) return image;
-  const { width, height } = image.texture, wider = amount > 0, best = wider ? "max" : "min", steps: (readonly Vector2[])[] = [];
+  const { width, height } = image, wider = amount > 0, best = wider ? "max" : "min", steps: (readonly Vector2[])[] = [];
   let radius = min(abs(amount), 2 * max(width, height)), result = image;
   for (let i = ceil(max(0, Math.log(radius / 48) / Math.log(growth))); i >= 0; i--) while (radius > largest && ringOf(i).radius <= share * radius) {
     steps.push(ringOf(i).ways);

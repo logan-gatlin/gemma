@@ -1,5 +1,6 @@
-import { createMesh, number, vector, type Kind, type Numbers } from "@gemma/core";
+import { mesh, number, vector, type Kind, type Numbers } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
+import { fromRecord } from "@gemma/graphics/pass.ts";
 import { boundsOf, sealed } from "./surface.ts";
 
 export interface Listing { readonly data: Numbers | Float32Array | Uint32Array; readonly width: number; readonly index?: ArrayLike<number> | null }
@@ -84,5 +85,5 @@ export function triangles(count: number, given: { readonly [name in string]?: Li
   if (color?.length === 4 * count && color.every((n, i) => i % 4 < 3 || n >= 1)) columns.color = color.filter((_, i) => i % 4 < 3);
   columns.normal = finish(normal ?? (smooth && given.position.index ? smoothed(sides, given.position.index, groups) : sides.slice()), sides);
   const attributes = Object.fromEntries(Object.keys(columns).map(name => [name, types[name] ?? vector(columns[name].length / count)]));
-  return createMesh(attributes, columns, count, { box: boundsOf(position), closed: sealed(position) });
+  return fromRecord(mesh(attributes), { ...columns, box: boundsOf(position), closed: sealed(position) });
 }

@@ -1,8 +1,8 @@
 import { array, gp, instruments, node, output, texture, ui, type Tools, input, optional } from "@gemma/core";
-import { dense, plural } from "@gemma/core/internal.ts";
-import { picture as sketch } from "./board.ts";
+import { plural } from "@gemma/core/internal.ts";
+import { picture } from "./board.ts";
 import { drawing, stacked, type Drawing } from "./drawing.ts";
-import { picture } from "./picture.ts";
+import { paint } from "./picture.ts";
 import { pixels, sizeField, sizePort } from "./size.ts";
 
 const { ceil, max } = Math;
@@ -25,7 +25,7 @@ export default node({
     const size = pixels(given.size);
     if (!size) return null;
     const [width, height] = size, drawings = stacked(Object.values(given.drawing));
-    return { image: picture(dense(drawings), { width, height }) };
+    return { image: paint(drawings, { width, height }) };
   },
   display(context) {
     const { ports } = context, image = context.outputs.image;
@@ -41,7 +41,7 @@ export default node({
       const size = { width: max(1, ceil(w)), height: max(1, ceil(h)) };
       const drawings = stacked(ports.drawing.map(({ value }) => value));
       parts.push(gp.div().absolute().left(x).top(y).size(w, h).overflowHidden()
-        .child(sketch(drawings, size, { scale }).left((w - size.width) / 2).top((h - size.height) / 2)));
+        .child(picture(drawings, size, { scale }).left((w - size.width) / 2).top((h - size.height) / 2)));
     }
     parts.push(layer(p => {
       const { draw } = p;

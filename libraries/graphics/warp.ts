@@ -1,6 +1,7 @@
 import { choice, glance, gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Size, type Vector2, type Vector4, setting } from "@gemma/core";
 import { filled, memo } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
+import { kindOf, later, pixelsAs } from "./pass.ts";
 import { edgeKinds, taps, type Edges } from "./resample.ts";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -56,12 +57,15 @@ const kinds: Readonly<Record<"rg32f" | "r32f" | "rgba8", { readonly code: string
   r32f: { code: push("c.rg"), read: (data, at) => pushed(2 * data[at] - 1) },
   rgba8: { code: push("displayRGB(c.rgb / max(c.a, 1e-5)).rg"), read: (data, at, axis) => pushed(2 * data[4 * at + axis] / 255 - 1) * data[4 * at + 3] / 255 },
 };
-const kindOf = ({ texture: { format } }: Picture) => format === "r8" ? "r32f" : format === "rg32f" || format === "r32f" ? format : "rgba8";
-const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2], frameOf = ({ texture }: Picture) => gp.fit(texture, face, 12);
+const sortOf = (map: Picture) => {
+  const kind = kindOf(map);
+  return kind === "r8" ? "r32f" : kind === "rg32f" || kind === "r32f" ? kind : "rgba8";
+};
+const face = { width: 266, height: 166 }, center: Vector2 = [face.width / 2, face.height / 2], frameOf = (image: Picture) => gp.fit(image, face, 12);
 const both = (amount: number | Vector2): Vector2 => typeof amount === "number" ? [amount, amount] : amount;
-export const measured = (map: Picture) => map.texture.format === "rg32f";
-export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.texture.width, y * height / map.texture.height] : [x, y];
-const pushedBy = memo((map: Picture) => pass(kinds[kindOf(map)].code, { map }).image);
+export const measured = (map: Picture) => kindOf(map) === "rg32f";
+export const reachOf = (map: Picture, { width, height }: Size, [x, y]: Vector2): Vector2 => measured(map) ? [x * width / map.width, y * height / map.height] : [x, y];
+const pushedBy = memo((map: Picture) => pass(kinds[sortOf(map)].code, { map }).image);
 export function pushOf(map: Picture) {
   foreseePass(() => Object.values(kinds).map(({ code }) => code));
   return pushedBy(map);
@@ -84,8 +88,9 @@ function joined(links: Links, spot: (end: number) => string) {
 }
 
 function thread(map: Picture, { width, height }: Size, amount: Vector2, [left, top, w, h]: Vector4) {
-  const kind = kindOf(map), seen = glance(map, kind);
+  const kind = sortOf(map), seen = glance(map);
   if (!seen) return "M0 0";
+  const data = pixelsAs(seen, kind);
   const key = [width, height, ...amount].join(), known = threads.get(map);
   if (known?.key === key) return known.path;
   const sizes = [width, height], cells = sizes.map(n => max(1, round(12 * n / max(...sizes))));
@@ -94,7 +99,7 @@ function thread(map: Picture, { width, height }: Size, amount: Vector2, [left, t
     const field = new Float64Array(wide * (rows + 1)), lines = Array.from({ length: count + 1 }, () => new Map());
     for (let y = 0, i = 0; y <= rows; y++) for (let x = 0; x <= columns; x++, i++) {
       const at = min(seen.height - 1, floor(y / rows * seen.height)) * seen.width + min(seen.width - 1, floor(x / columns * seen.width));
-      const push = kinds[kind].read(seen.data, at, axis);
+      const push = kinds[kind].read(data, at, axis);
       field[i] = count * (axis ? y / rows + amount[1] * push / height : x / columns - amount[0] * push / width);
     }
     const value = (k: number) => max(0.02, min(count - 0.02, k));
@@ -143,8 +148,11 @@ export default node({
     const { edges } = given;
     foreseePass(() => [code(edges)]);
     if (!filled(given)) return null;
-    const { image, map, amount } = given, [across, up] = reachOf(map, image.texture, both(amount)), push = pushOf(map);
-    return across || up ? pass(code(edges), { image, push, amount: [across, -up] }) : { image };
+    const { image, map, amount } = given, far = both(amount);
+    return { image: far.every(n => !n) ? image : later(image, [map], () => {
+      const [across, up] = reachOf(map, image, far);
+      return pass(code(edges), { image, push: pushOf(map), amount: [across, -up] }).image;
+    }) };
   },
   actions: {
     push({ start: { image, amount }, dx, dy, moved }) {
@@ -161,7 +169,7 @@ export default node({
       ...face, frame,
       paint(p) {
         if (!shown || !frame) return;
-        const net = thread(map, image.texture, reachOf(map, image.texture, shown), frame.box);
+        const net = thread(map, image, reachOf(map, image, shown), frame.box);
         p.path(net, "#0b101370", 2.6);
         p.path(net, instruments.ivory + "d0", 1);
         if (!tip) return;

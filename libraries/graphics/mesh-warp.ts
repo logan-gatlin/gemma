@@ -121,14 +121,14 @@ function steepest(knots: readonly Points[], { width, height }: Size) {
 }
 
 function warped(image: Picture, points: Points, grid: Vector2, edges: typeof edgeKinds[number]) {
-  const { width, height } = image.texture, cells = grid.map(n => n - 1), knots = knotsOf(points, grid);
+  const { width, height } = image, cells = grid.map(n => n - 1), knots = knotsOf(points, grid);
   const steps = [width, height].map((n, i) => min(64, ceil(n / cells[i] / across))), inner = cells.map((n, i) => n * steps[i]);
-  const images = copies(image, steepest(knots, image.texture));
+  const images = copies(image, steepest(knots, image));
   const inputs = { ...layered(images), cells, steps, far: edges === "Clear" ? 2 : 2 * (width + height), knots: knots.flat().map(([x, y]) => [width / 2 + x, height / 2 - y]) };
   return shaded(code(edges, images.length), inputs, { net, corners: 6 * (inner[0] + 2) * (inner[1] + 2) }).image;
 }
 
-const face = { width: 266, height: 182 }, frameOf = ({ texture }: Picture) => gp.fit(texture, face, 26);
+const face = { width: 266, height: 182 }, frameOf = (image: Picture) => gp.fit(image, face, 26);
 const pinsOf = (points: Points, image: Picture) => points.map(frameOf(image).at).map(at => gp.within(at, face, 8));
 function grabbed(image: Picture, points: Points, { x, y }: { readonly x: number; readonly y: number }) {
   const away = pinsOf(points, image).map(at => hypot(at[0] - x, at[1] - y)), near = min(...away);
@@ -163,50 +163,50 @@ export default node({
   execute({ image, points, grid: given, edges }) {
     foreseeCopies(count => code(edges, count), { net });
     if (!image || !points) return null;
-    const grid = gridOf(given), at = pointsOf(points, image.texture, grid);
-    return { image: `${at}` === `${own(image.texture, grid)}` ? image : warped(image, at, grid, edges) };
+    const grid = gridOf(given), at = pointsOf(points, image, grid);
+    return { image: `${at}` === `${own(image, grid)}` ? image : warped(image, at, grid, edges) };
   },
   actions: {
     pull({ start, from, dx, dy, moved }) {
       const { image } = start, grid = gridOf(start.grid);
       if (!image || !start.points) return {};
-      const points = pointsOf(start.points, image.texture, grid), i = grabbed(image, points, from);
+      const points = pointsOf(start.points, image, grid), i = grabbed(image, points, from);
       if (i < 0) return {};
       if (!dx && !dy) return { selected: i };
-      const home = own(image.texture, grid)[i], unit = 1 / frameOf(image).scale;
+      const home = own(image, grid)[i], unit = 1 / frameOf(image).scale;
       const pulled = (way: number, k: 0 | 1) => moved(points[i][k], way, unit, { stops: [home[k]] });
       return { selected: i, points: points.with(i, [pulled(dx, 0), pulled(-dy, 1)]) };
     },
     home({ config, inputs, from, data }) {
       const { image } = inputs;
       if (!image || !inputs.points) return {};
-      const grid = gridOf(config.grid), points = pointsOf(inputs.points, image.texture, grid), i = data ? data.i : grabbed(image, points, from);
-      return i < 0 ? {} : { selected: i, points: points.with(i, own(image.texture, grid)[i]) };
+      const grid = gridOf(config.grid), points = pointsOf(inputs.points, image, grid), i = data ? data.i : grabbed(image, points, from);
+      return i < 0 ? {} : { selected: i, points: points.with(i, own(image, grid)[i]) };
     },
     place({ config, inputs: { image }, path, value }) {
       if (!image) return {};
-      const [i, axis] = path.map(Number), points = pointsOf(config.points, image.texture, gridOf(config.grid)), [x, y] = points[i];
+      const [i, axis] = path.map(Number), points = pointsOf(config.points, image, gridOf(config.grid)), [x, y] = points[i];
       return { points: points.with(i, axis ? [x, value] : [value, y]) };
     },
     divide({ start, path: [axis], value }) {
       const { image } = start, [x, y] = start.grid, grid: Vector2 = axis ? [x, value] : [value, y];
       const old = gridOf(start.grid), next = gridOf(grid), [columns, rows] = next;
       if (!image || start.points?.length !== old[0] * old[1] || old[0] === columns && old[1] === rows) return { grid };
-      const place = surface(knotsOf(pointsOf(start.points, image.texture, old), old)), scale = old.map((n, i) => (n - 1) / (next[i] - 1));
+      const place = surface(knotsOf(pointsOf(start.points, image, old), old)), scale = old.map((n, i) => (n - 1) / (next[i] - 1));
       return { grid, points: Array.from({ length: columns * rows }, (_, i) => place(i % columns * scale[0], floor(i / columns) * scale[1])) };
     },
   },
   display(context) {
     const { ports, outputs, config } = context, grid = gridOf(config.grid), [columns, rows] = grid, count = columns * rows;
     const image = ports.image.value, result = outputs.image, locked = ports.points.connected, given = instruments.sample(context, "points");
-    const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image.texture, grid) : null;
+    const points = image && given && (!given.length || given.length === count) ? pointsOf(given, image, grid) : null;
     const frame = image && points ? frameOf(image) : null, pins = image && points ? pinsOf(points, image) : [];
     const gaps = frame ? [frame.box[2] / (columns - 1), frame.box[3] / (rows - 1)] : [12, 12], gap = max(12, min(...gaps)), r = min(5.5, gap / 4), chosen = min(floor(config.selected), count - 1);
     const [across, down] = frame ? [some(columns, gaps[0]), some(rows, gaps[1])] : [[], []], seen = down.flatMap(y => across.map(x => pins[y * columns + x]));
     const few = seen.length <= 64, whole = few && seen.length === count, hand = locked ? "pointer" : "grab";
     const area = gp.div().absolute().inset(0).cursor(!whole ? hand : locked ? "OperationNotAllowed" : "Arrow").onDrag(ui.action("pull"))
       .children(whole ? seen.map(at => instruments.grip(at, undefined, undefined, min(24, gap)).cursor(hand)) : []);
-    const spare = image && frame && !locked ? frame.at(own(image.texture, grid)[chosen]) : null, home = spare && hypot(...minus(spare, pins[chosen])) > r + 10 ? spare : null;
+    const spare = image && frame && !locked ? frame.at(own(image, grid)[chosen]) : null, home = spare && hypot(...minus(spare, pins[chosen])) > r + 10 ? spare : null;
     const back = home && pins.every(at => hypot(at[0] - home[0], at[1] - home[1]) > 9);
     const panel = instruments.picturePanel(result, {
       ...face, frame,

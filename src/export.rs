@@ -618,9 +618,9 @@ mod tests {
 
     #[test]
     fn a_picture_tells_what_its_nodes_warn_of_and_a_broken_one_beside_them_does_not_stop_it() {
-        let paint = "{ name: 'Paint', outputs: { image: texture(1, 1) }, async execute() {
+        let paint = "{ name: 'Paint', outputs: { image: texture() }, async execute() {
             for (const n of [1, 2, 2, 3, 4, 5]) warn('Old paint ' + n);
-            return { image: createTexture({ width: 1, height: 1 }, new Uint8Array([1, 2, 3, 4])) }; } }";
+            return { image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
         let done = job.export(&Interrupt::default(), None).unwrap();
         let pixels = image::open(&done.file).unwrap().into_rgba8().into_raw();
@@ -632,9 +632,9 @@ mod tests {
 
     #[test]
     fn an_export_that_breaks_off_keeps_the_film_up_to_there() {
-        let paint = "{ name: 'Paint', outputs: { image: texture(2, 2) }, execute() {
+        let paint = "{ name: 'Paint', outputs: { image: texture() }, execute() {
             if (performance.now() > 250) throw Error('No paint left');
-            return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
+            return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
         fs::write(&job.file, "older").unwrap();
@@ -652,9 +652,10 @@ mod tests {
     #[test]
     fn a_film_never_gets_lost_nor_covers_a_file_that_came_while_it_was_made() {
         for taken in [Taken::Next, Taken::Refuse, Taken::Replace] {
-            let paint = "{ name: 'Paint', outputs: { image: texture(2, 2) }, execute() { performance.now();
+            let paint =
+                "{ name: 'Paint', outputs: { image: texture() }, execute() { performance.now();
                 process.getBuiltinModule('fs').mkdirSync('a.mp4/b', { recursive: true });
-                return { image: createTexture({ width: 2, height: 2 }, new Uint8Array(16).fill(255)) }; } }";
+                return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
             let (folder, mut job) = job(&[("paint", paint)]);
             (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
             let made = job.export(&Interrupt::default(), None);
@@ -674,7 +675,7 @@ mod tests {
         let server = TcpListener::bind("127.0.0.1:0").unwrap();
         let there = server.local_addr().unwrap();
         let stuck = format!(
-            "{{ outputs: {{ image: texture(1, 1) }},
+            "{{ outputs: {{ image: texture() }},
                 async execute() {{ await fetch('http://{there}'); return {{ image: null }}; }} }}"
         );
         let (folder, job) = job(&[("stuck", &stuck)]);

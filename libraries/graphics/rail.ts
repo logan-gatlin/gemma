@@ -1,11 +1,12 @@
-import { instruments, type Size, type Tools, type Vector2, type View } from "@gemma/core";
+import type { Pull, Size, Vector2, View } from "@gemma/core";
+import { moved, type Pen } from "@gemma/ui";
 import type { Contour, Path } from "./knots.ts";
 
 export interface Rail { readonly length: number; readonly ring: boolean; at(distance: number): { readonly position: Vector2; readonly tangent: Vector2 } }
 type Lay = (color: string, wide: number, down?: number) => void;
 const { abs, ceil, hypot, max, min, round } = Math;
 
-export function pull({ length, ring, at }: Rail, from: number, now: number, [dx, dy]: Vector2, scale: number) {
+function pull({ length, ring, at }: Rail, from: number, now: number, [dx, dy]: Vector2, scale: number) {
   const [x, y] = at(from * length).position, target = [x + dx / scale, y - dy / scale];
   const gap = (distance: number) => {
     const [px, py] = at(distance).position;
@@ -29,6 +30,15 @@ export function pull({ length, ring, at }: Rail, from: number, now: number, [dx,
   return ring ? share + round(now - share) : share;
 }
 
+export function rider(line: Rail, from: number, scale: number, offset = 0) {
+  const unit = 1 / (line.length * scale);
+  let now = from;
+  return ({ dx, dy }: Pull) => {
+    now = pull(line, from, now, [dx, dy], scale);
+    return moved(0, (now - offset) / unit, unit, { stops: 1 });
+  };
+}
+
 export const neat = (value: number) => round(value * 1e6) / 1e6 + 0;
 
 export function stand({ length, at }: Rail, fraction: number, side: number, view: View): { readonly place: Vector2; readonly along: Vector2 } {
@@ -37,7 +47,7 @@ export function stand({ length, at }: Rail, fraction: number, side: number, view
 }
 export const inside = ([x, y]: Vector2, { width, height }: Size, rim = 8) => x > -rim && x < width + rim && y > -rim && y < height + rim;
 
-const { ivory, mint } = instruments;
+const ivory = "#fffef5", mint = "#78eacd";
 const spot = ([x, y]: Vector2, [ux, uy]: Vector2) => (along: number, aside: number, down = 0) => `${x + along * ux - aside * uy} ${y + along * uy + aside * ux + down}`;
 
 function bar(lay: Lay, wide: number, locked: boolean) {
@@ -48,17 +58,17 @@ function bar(lay: Lay, wide: number, locked: boolean) {
   lay("#66737a", wide * 0.32, -wide * 0.22);
   return ivory;
 }
-export function carriage({ path }: Pick<Tools, "path">, place: Vector2, way: Vector2, locked: boolean) {
+export function carriage(p: Pen, place: Vector2, way: Vector2, locked: boolean) {
   const at = spot(place, way);
-  return bar((color, wide, down) => path(`M${at(-7.5, 0, down)}L${at(7.5, 0, down)}`, color, wide), 13, locked);
+  return bar((color, wide, down) => p.path(`M${at(-7.5, 0, down)}L${at(7.5, 0, down)}`, { stroke: color, width: wide }), 13, locked);
 }
-export function bracket({ path }: Pick<Tools, "path">, place: Vector2, way: Vector2, locked: boolean) {
+export function bracket(p: Pen, place: Vector2, way: Vector2, locked: boolean) {
   const at = spot(place, way);
-  bar((color, wide, down) => path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, color, wide), 6, locked);
+  bar((color, wide, down) => p.path(`M${at(4, -11, down)}L${at(-3, -11, down)}L${at(-3, 11, down)}L${at(4, 11, down)}`, { stroke: color, width: wide }), 6, locked);
 }
-export function chevron({ path }: Pick<Tools, "path">, place: Vector2, way: Vector2, along: number, color: string) {
+export function chevron(p: Pen, place: Vector2, way: Vector2, along: number, color: string) {
   const at = spot(place, way);
-  path(`M${at(along - 1.5, 3)}L${at(along + 1.5, 0)}L${at(along - 1.5, -3)}`, color, 1.7);
+  p.path(`M${at(along - 1.5, 3)}L${at(along + 1.5, 0)}L${at(along - 1.5, -3)}`, { stroke: color, width: 1.7 });
 }
 
 export const practice: Path = { contours: [Object.freeze<Contour>({ closed: false, knots: [

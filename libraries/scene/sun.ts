@@ -1,7 +1,7 @@
 import { input, node, number, output } from "@gemma/core";
 import { filled } from "@gemma/core/internal.ts";
 import { aim, beam, lit, panel } from "./light-dial.ts";
-import { lightShape } from "./shapes.ts";
+import { light } from "./shapes.ts";
 
 export default node({
   name: "Sun",
@@ -12,7 +12,7 @@ export default node({
     <circle cx="9" cy="9" r="3.6"/><path d="M9 1v2M9 15v2M1 9h2M15 9h2M3 3l1.5 1.5M13.5 13.5 15 15M3 15l1.5-1.5M13.5 4.5 15 3"/>
   </svg>`,
   inputs: ({ shadows }) => ({ ...lit(!!shadows), size: input(number({ min: 0, max: 90, unit: "°" }), 3, "How large the sun looks in the sky, in degrees; a larger one makes softer shadow edges.") }),
-  outputs: { light: output(lightShape, "The light, for Render.") },
+  outputs: { light: output(light(), "The light, for Render.") },
   execute: given => filled(given) ? { light: beam(given) } : null,
   actions: { aim: event => aim(event) },
   display: context => panel(context),

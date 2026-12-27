@@ -1,5 +1,5 @@
-import { gp, input, instruments, node, number, output, string, ui, union, optional } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import { input, node, number, optional, output, string, union } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
 
 const months = ["January", "February", "March", "April", "May", "June", "July", "August", "September", "October", "November", "December"];
 const days = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"];
@@ -24,26 +24,7 @@ function partsOf(date: Date) {
 
 const two = (n: number) => String(n).padStart(2, "0");
 const keys = ["weekday", "day", "month", "monthName", "year", "hour", "minute", "second", "time"];
-const width = 236, row = instruments.jack, height = keys.length * row, middle = width / 2, leaf = 5 * row - 5, band = row - 5, watch = leaf + 10;
-
-const calendar = (known: ReturnType<typeof partsOf> | null) => instruments.face(width, height, p => {
-  const { draw } = p, { mint, dim, ink, legend } = instruments;
-  for (const [i, drop] of [6, 3, 0].entries()) draw.rect(i, 3 + drop, width - 2 * i, leaf - 9, { radius: 4, fill: "#e4ddc8", stroke: "#b9b19a", strokeWidth: 0.6, ...(i === 0 && { shadow: p.cast(1.6) }) });
-  draw.rect(2, 3, width - 4, leaf - 9, { radius: 4, fill: gp.linear("#fdfbf0", "#efe9d6") });
-  draw.rect(2, 3, width - 4, band, { radius: 4, fill: gp.linear("#d5594b", "#b23f33") });
-  draw.rect(2, band - 2, width - 4, 5, { fill: "#b23f33" });
-  for (const x of [40, width - 40]) p.rod(x, -1, x, 11, 5);
-  p.text(known?.weekday ?? "—", middle, 0.5 * row + 8, "#fff6ee", 19, "middle", width - 24);
-  p.text(known?.day ?? "—", middle, 2 * row + (known ? 43 : 15), known ? ink : "#a9a28e", known ? 112 : 42, "middle", width - 16);
-  if (known) {
-    p.text(known.monthName, middle, 3.5 * row + 11, ink, 28, "middle", width - 24);
-    p.text(known.year, middle, 4.5 * row + 3, legend, 19, "middle", width - 24);
-  }
-  p.well(0, watch, width, height - watch);
-  if (!known) return p.text("—", middle, (watch + height) / 2 + 15, dim, 42, "middle");
-  p.text(`${two(known.hour)}:${two(known.minute)}`, middle, 6.4 * row + 29, mint, 80, "middle", width - 16);
-  p.text(two(known.second), middle, 8.1 * row + 16, mint, 44, "middle");
-});
+const width = 236, row = 47, height = keys.length * row, leaf = 5 * row - 5, watch = leaf + 10;
 
 export default node({
   name: "Date",
@@ -63,8 +44,25 @@ export default node({
     if (date === undefined) return partsOf(new Date());
     return date === null || date === "" ? null : partsOf(dateOf(date));
   },
-  display({ outputs }) {
-    return [instruments.mount(ui.fixed(width, height, calendar(filled(outputs) ? outputs : null)), { date: leaf / 2 }, Object.fromEntries(keys.map((key, i) => [key, (i + 0.5) * row])))];
+  display(_, { weekday, day, monthName, year, hour, minute, second, time }) {
+    const calendar = canvas(width, height, p => {
+      for (const i of [0, 1, 2]) p.rect(i, 9 - i * 3, width - 2 * i, leaf - 9, {
+        radius: 4, fill: i === 2 ? ["#fdfbf0", "#efe9d6"] : "#e4ddc8", stroke: "#b9b19a", lift: 1,
+      });
+      p.rect(2, 3, width - 4, row - 5, { radius: 4, fill: ["#d5594b", "#b23f33"] });
+      for (const x of [40, width - 40]) p.path([[x, 1], [x, 11]], { stroke: "steel", width: 5 });
+      p.show(weekday, 4, 3, width - 8, row - 5, { color: "#fff6ee", size: 19 });
+      p.show(day == null ? "—" : String(day), 4, row, width - 8, row * 2, { size: day ? 108 : 42, color: day ? "bright" : "faint" });
+      if (monthName) p.show(monthName, 4, 3 * row, width - 8, row, { size: 28 });
+      if (year != null) p.show(String(year), 4, 4 * row, width - 8, row - 10, { size: 19, color: "quiet" });
+      p.rect(0, watch, width, height - watch, "glass");
+      if (hour == null || minute == null || second == null) return p.show(null, 0, watch, width, height - watch);
+      p.show(`${two(hour)}:${two(minute)}`, 4, watch, width - 8, 86, { size: 74, color: "cable" });
+      p.show(two(second), 4, 7 * row, width - 8, row, { size: 40, color: "cable" });
+      p.show(String(time), 4, 8 * row, width - 8, row, { size: 17, color: "quiet" });
+    }).ports({ input: "date", at: leaf / 2 / height });
+    keys.forEach((output, i) => calendar.ports({ output, at: (i + 0.5) / keys.length }));
+    return plate(calendar);
   },
 
   description: "The day and the time of day, now or of a date in a text",

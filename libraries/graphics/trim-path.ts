@@ -1,12 +1,13 @@
-import { choice, input, instruments, node, number, output, ui, type Vector2, setting } from "@gemma/core";
+import { choice, input, node, number, output, setting, typeOf, type Pull } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { dense, clamp, filled } from "@gemma/core/internal.ts";
-import { board, fitted, outline, squareRule, view } from "./board.ts";
+import { fitBoard, outline, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { path, type Path } from "./knots.ts";
 import { measure, trim } from "./measure.ts";
-import { bracket, carriage, chevron, inside, neat, practice, pull, stand, type Rail } from "./rail.ts";
+import { bracket, carriage, chevron, inside, neat, practice, rider, stand, type Rail } from "./rail.ts";
 
-const { abs, max, min } = Math;
+const { abs } = Math;
 const sheet = { width: 264, height: 154 }, accent = "#b18cff", keys = ["start", "end", "offset"] as const;
 type Key = typeof keys[number];
 type Shares = Readonly<Record<Key, number>>;
@@ -42,61 +43,49 @@ export default node({
     offset: input(number({ unit: "%" }), 0, "How far the kept part slides along the path, where 1 is once around."),
   },
   outputs: { path: output(path(), "The part that is kept.") },
-  types: {} as { data: { pull: { readonly key: Key; readonly square: number } } },
   execute(given) {
     return filled(given, "path", ...keys) ? { path: cut(dense(given.path), given, given.contours) } : null;
   },
-  actions: {
-    pull({ config, start: first, connected, data: { key, square }, dx, dy, settled }) {
-      const path = connected.includes("path") ? dense(first.path) : practice;
-      const line = path && railOf(path, first.contours);
-      if (!line || !dx && !dy || !filled(first, ...keys)) return {};
-      const now = { ...first, [key]: config[key] }, { scale } = view({ ...sheet, square });
-      const place = pull(line, standing(line, first)[key], standing(line, now)[key], [dx, dy], scale), unit = 1 / (line.length * scale);
-      if (key === "offset") return { offset: settled(place - (first.start + first.end) / 2, unit, 1) };
-      const value = settled(place - first.offset, unit, 1), other = key === "start" ? "end" : "start", wall = first[other];
-      if (connected.includes(other)) return { [key]: value };
-      const lap = line.ring ? 1 : Infinity, below = key === "start" ? first.start <= wall : first.end < wall;
-      return { [key]: below ? max(neat(wall - lap), min(wall, value)) : min(neat(wall + lap), max(wall, value)) };
-    },
-  },
-  display(context) {
-    const { config, ports, error } = context, path = ports.path.connected ? ports.path.value : practice, size = { ...sheet, ...fitted(context, path && boxOf(path), sheet) }, at = view(size);
-    const values = instruments.samples(context, keys), locked = (key: Key) => ports[key].connected;
-    const kept = path === practice && filled(values) ? cut(path, values, config.contours) : context.outputs.path;
-    const line = path && filled(values) ? railOf(path, config.contours) : null, parts: { readonly key: Key; readonly side: number; readonly place: Vector2; readonly along: Vector2 }[] = [];
-    let roomy = false;
-    if (line && filled(values)) {
-      const { start, end } = values, places = standing(line, values), [low, high] = start <= end ? ["start", "end"] as const : ["end", "start"] as const;
-      roomy = abs(end - start) * line.length * at.scale > 44;
-      if (roomy) parts.push({ key: "offset", side: 0, ...stand(line, places.offset, 0, at) });
-      parts.push({ key: low, side: 1, ...stand(line, places[low], 1, at) }, { key: high, side: -1, ...stand(line, places[high], -1, at) });
-    }
-    const shown = parts.filter(({ place }) => inside(place, sheet));
-
-    const face = board({ ...size, note: !path && "—", fault: error }, p => {
+  display({ path: input, contours, square, start, end, offset }, last) {
+    const path = typeOf("path") ? dense(input) : practice, size = fitBoard(sheet, path && boxOf(path), square), at = view(size);
+    const values = { start, end, offset }, kept = path === practice && filled(values) ? cut(path, values, contours) : dense(last.path ?? null);
+    const line = path && railOf(path, contours);
+    const face = plot({ ...size, lines(p) {
       outline(p, path, at, sheet, accent, { trace: true });
       outline(p, kept, at, sheet, accent);
-      if (path === practice) p.veil({ ground: instruments.paper });
-      for (const { key, side, place, along: [ux, uy] } of shown) {
-        if (side) bracket(p, place, [side * ux, side * uy], locked(key));
+    } }, p => {
+      if (!path) return void p.show(null, 0, 0, sheet.width, sheet.height);
+      if (path === practice) p.rect(0, 0, sheet.width, sheet.height, { fill: "#f7f3e4", opacity: 0.45 });
+      if (!line || !filled(values)) return;
+      const { start, end, offset } = values, places = standing(line, values), low = start <= end ? "start" : "end";
+      const roomy = abs(end - start) * line.length * at.scale > 44;
+      const grip = (key: Key, side: number) => {
+        const { place, along: [ux, uy] } = stand(line, places[key], side, at), [x, y] = place;
+        if (!inside(place, sheet)) return;
+        const locked = !!typeOf(key), out = roomy ? 0 : 9 * side;
+        if (side) bracket(p, place, [side * ux, side * uy], locked);
         else {
-          const ink = carriage(p, place, [ux, uy], locked(key));
+          const ink = carriage(p, place, [ux, uy], locked);
           for (const along of [-3, 3]) chevron(p, place, [ux, uy], along, ink);
         }
-      }
-    }, shown.map(({ key, side, place: [x, y], along: [ux, uy] }) => {
-      const out = roomy ? 0 : 9 * side;
-      return instruments.grip([x - out * ux, y - out * uy], !locked(key) && "pull", { key, square: size.square }).id(key);
-    }));
-
+        const move = rider(line, places[key], at.scale, key === "offset" ? (start + end) / 2 : offset);
+        const other = key === "start" ? "end" : "start", wall = values[other], free = key === "offset" || typeOf(other);
+        const onDrag = { [key]: (pull: Pull) => {
+          if (!pull.dx && !pull.dy) return values[key];
+          const value = move(pull), lap = line.ring ? 1 : Infinity;
+          if (free) return value;
+          return key === low ? clamp(value, neat(wall - lap), wall) : clamp(value, wall, neat(wall + lap));
+        } };
+        p.circle(x - out * ux, y - out * uy, 12, { id: key, onDrag, cursor: "grab" });
+      };
+      if (roomy) grip("offset", 0);
+      grip(low, 1);
+      grip(low === "start" ? "end" : "start", -1);
+    });
     const share = line?.ring ? {} : { min: 0, max: 1 };
-    return [
-      ui.ports(face, { input: "path", output: "path" }),
-      ui.number("start", share),
-      ui.number("end", share),
-      ui.number("offset"),
-      ui.select("contours", { label: "Contours", unused: path !== practice && path?.contours.length === 1 }),
-    ];
+    return plate(
+      face.ports({ input: "path", output: "path" }),
+      field("start", share), field("end", share), field("offset"), field("contours"),
+    );
   },
 });

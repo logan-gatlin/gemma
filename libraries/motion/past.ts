@@ -1,7 +1,10 @@
-import { type Table } from "@gemma/core";
+import type { Kind, Table } from "@gemma/core";
 
-export const media = (shape: unknown): boolean => shape === "sound" || shape !== null && typeof shape === "object" && !Object.hasOwn(shape, "literal") &&
-  (["texture", "mesh"].some(kind => Object.hasOwn(shape, kind)) || Object.values(shape).some(media));
+export function media(shape?: Kind | null): boolean {
+  if (!shape) return false;
+  return ["texture", "mesh", "sound"].includes(shape.type) || media(shape.optional) || media(shape.items) ||
+    !!shape.union?.some(media) || Object.values(shape.fields ?? {}).some(media);
+}
 
 const turn = (a: number, b: number) => (b - a + 540) % 360 - 180;
 function turned(a: unknown, b: unknown, part: number): unknown {

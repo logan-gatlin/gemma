@@ -910,8 +910,8 @@ mod tests {
             interface Size { width: number; height: number }
             const size: Size = { width: 1, height: 1 };
             export default { name: 'Dot', description: __dirname, inputs: { file: input(string(), 'dot.bin') },
-            outputs: { image: texture(size) }, async execute({ file }) {
-            return { image: createTexture(size, new Uint8Array(await readFile(watchFile(file)))) }; } }";
+            outputs: { image: texture() }, async execute({ file }) {
+            return { image: { ...size, data: new Uint8Array(await readFile(watchFile(file))) } }; } }";
         fs::write(project.join("nodes/dot.ts"), dot).unwrap();
         fs::write(project.join("dot.bin"), [0; 4]).unwrap();
         fs::write(

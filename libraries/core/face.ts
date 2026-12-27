@@ -1,4 +1,4 @@
-import type { Color, Face, Hand, Kind, Literal, Picture, Port, Size, Sound, Table, Vector2, Vector4, Writing } from "./types.ts";
+import type { Color, Face, Hand, Kind, Literal, PictureSource, Port, Size, Sound, Table, Vector2, Vector4, Writing } from "./types.ts";
 
 export interface Gradient { readonly from: string; readonly to: string; readonly angle: number }
 export type Paint = string | Gradient;
@@ -20,7 +20,7 @@ export interface Drawing {
     readonly color?: string; readonly size?: number; readonly align?: Align; readonly bold?: boolean; readonly digits?: boolean; readonly maxWidth?: number;
   }): void;
   checks(x: number, y: number, width: number, height: number, size: number, opacity?: number): void;
-  image(picture: Picture, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number }): void;
+  image(picture: PictureSource, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number }): void;
 }
 
 export type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial";
@@ -112,7 +112,7 @@ export interface Surfaces {
   row(): Box;
   text(words: string | number | null | undefined): Box;
   svg(markup: string, size?: Partial<Size>): Box;
-  image(picture: Picture, size: Size): Box;
+  image(picture: PictureSource, size: Size): Box;
   canvas(paint: (canvas: Size & { readonly draw: Drawing }) => void, size?: Partial<Size>): Box;
 }
 
@@ -169,7 +169,7 @@ export interface Tools extends Size {
   note(words: string | Off, options?: { readonly x?: number; readonly y?: number; readonly room?: number; readonly color?: string }): void;
   number(value: number | null, options?: Figure & { readonly format?: Limits["format"]; readonly unit?: string; readonly label?: string; readonly align?: Align; readonly peers?: readonly number[] }): void;
   value(value: unknown, options: Figure & { readonly x: number; readonly y: number; readonly width: number; readonly height?: number; readonly shape?: Kind }): void;
-  picture(picture: Picture, x: number, y: number, width: number, height: number, look?: { readonly align?: Align; readonly opacity?: number; readonly backed?: boolean }): void;
+  picture(picture: PictureSource, x: number, y: number, width: number, height: number, look?: { readonly align?: Align; readonly opacity?: number; readonly backed?: boolean }): void;
   swatch(color: Color, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number; readonly shadow?: Shadow }): void;
   wave(shape: (at: number) => number, x: number, y: number, width: number, height: number, color: string, weight?: number): void;
   path(d: string, color: string, width?: number, fill?: string): void;
@@ -274,15 +274,15 @@ export interface Instruments {
   slider(share: number, ground: (draw: Drawing, x: number, y: number, width: number, height: number) => void, options?: Rail): Box;
   opacityFace(color: Color, options?: Rail): Box;
   slid(event: Grasp, value: number, options?: Track): number | null;
-  picturePanel(picture: Picture | null, options?: Partial<Size> & {
+  picturePanel(picture: PictureSource | null, options?: Partial<Size> & {
     readonly sized?: boolean; readonly foot?: number; readonly note?: string; readonly fault?: string | null; readonly frame?: { readonly box: Vector4 } | null;
     readonly under?: Sheet; readonly paint?: Sheet; readonly grips?: readonly Box[];
   }): Slot;
   complain(p: Tools, words: string, width?: number, height?: number, x?: number): void;
-  faultOf(picture?: Picture | null): string | null;
+  faultOf(picture?: PictureSource | null): string | null;
   attempt<T>(make: () => T): T | { readonly fault: string };
-  extent(picture: Picture, gray?: boolean): string;
-  extent(picture: Picture | null, gray?: boolean): string | null;
+  extent(picture: PictureSource, gray?: boolean): string;
+  extent(picture: PictureSource | null, gray?: boolean): string | null;
   recordKey(p: Tools, x: number, y: number, on: boolean, down: boolean): void;
   recordSpot(x: number, y: number): Box;
   reelFoot(p: Tools, reel: { readonly width: number; readonly base: number; readonly seconds?: number; readonly at: number | null }): void;

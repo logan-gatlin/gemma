@@ -41,6 +41,7 @@ declare global {
   type Part = gemma.Part;
   type Path = gemma.Path;
   type Picture = gemma.Picture;
+  type PictureSource = gemma.PictureSource;
   type Port = gemma.Port;
   type Press = gemma.Press;
   type Room = gemma.Room;
@@ -63,15 +64,18 @@ declare global {
 
   interface Print { readonly number?: number }
   interface Media {
-    view(picture: Picture): Size & { readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
-    glance(picture: Picture, format: string): gemma.Glance<gemma.Format> | null;
+    mediaIn(value: unknown, deep?: boolean): "texture" | "mesh" | "points" | "sound" | undefined;
+    forDisplay(value: PictureSource): Picture;
+    about(picture: Picture): { readonly texture: { readonly format: gemma.Format } };
+    view(picture: PictureSource): Size & { readonly format: gemma.Format | "bgra8"; readonly print: Print } | null;
+    glance(picture: Picture): gemma.Glance | null;
+    pixelsAs<F extends gemma.Format>(given: gemma.Glance, format: F): gemma.Samples[F];
     shrink(size: Size & { readonly format: gemma.Format }, data: ArrayLike<number>, columns: number, rows: number): { readonly data: ArrayLike<number> };
     print(bytes: ArrayLike<number>): Print;
-    mediaError(picture: Picture): string | null;
+    mediaError(picture: PictureSource): string | null;
     nodeError(): string | null;
     nodeWaits(): string | null;
     kindOf(key: string): Kind | undefined;
-    readBuffer(mesh: Mesh, column: string): Float32Array;
     sketch(drawing: unknown): Size & { readonly middle: Vector2; markup(sheet: Size & { readonly scale: number; readonly center: Vector2; readonly id: string }): string };
     plural: typeof internal.plural;
     readonly fileFilters: typeof internal.fileFilters;

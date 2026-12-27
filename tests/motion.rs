@@ -395,9 +395,17 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
     let mut graph = graph(json!({"t":{"kind":"tempo"}}));
     graph.ticks = 1000;
     let mut live = engine.live(&graph).unwrap();
-    let mut act = |graph: &mut Graph, ms: u64, name: &str, event: Value| {
+    let mut act = |graph: &mut Graph, ms: u64, tempo: Option<&str>| {
         live.refresh_at(&["t".into()], Duration::from_millis(ms))
             .unwrap();
+        let frame = crate::shown::look(&mut live, &["t".into()], None);
+        let (name, event) = if let Some(text) = tempo {
+            let event = json!({"binding":"tempo","rules":{"min":0},"gesture":"type","begin":true,"text":text});
+            ("$gemma.edit", event)
+        } else {
+            let button = crate::hand::controls(&frame.displays["t"], "press")[0].0;
+            (button, json!({"gesture":"press", "begin":true}))
+        };
         let updates = live.ui_action("t", name, &event).unwrap().values;
         graph.nodes[0].config.extend(updates);
         live.update(graph).unwrap();
@@ -408,18 +416,17 @@ async fn a_tempo_learns_from_taps_and_counts_on_when_the_knob_turns() {
             .map(|port| live.results()["t"][port].as_f64().unwrap())
     };
     for ms in [3000, 3510, 3990, 4500, 5010, 5490, 6000] {
-        act(&mut graph, ms, "tap", json!({}));
+        act(&mut graph, ms, None);
     }
     assert_eq!(graph.nodes[0].config["tempo"], 120);
-    let turn = |tempo: &str| json!({"binding":"tempo","rules":{"min":0},"gesture":"type","begin":true,"text":tempo});
-    let [beat, bar, length] = act(&mut graph, 6250, "$gemma.edit", turn("75"));
+    let [beat, bar, length] = act(&mut graph, 6250, Some("75"));
     assert!(
         (beat - 0.5).abs() < 0.01 && (bar - 2.5).abs() < 0.01,
         "{beat} {bar}"
     );
     assert_eq!(length, 0.8);
-    let [_, bar, _] = act(&mut graph, 7050, "$gemma.edit", turn("240"));
+    let [_, bar, _] = act(&mut graph, 7050, Some("240"));
     assert!((bar - 3.5).abs() < 0.01, "{bar}");
-    let [beat, bar, _] = act(&mut graph, 9100, "tap", json!({}));
+    let [beat, bar, _] = act(&mut graph, 9100, None);
     assert!(beat < 0.01 && bar < 0.01, "{beat} {bar}");
 }

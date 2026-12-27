@@ -303,16 +303,16 @@ const { painted, inWords } = (() => {
         }
         if (typeof value === "string") return write(value, box, look), whole;
         if (isColored(value, kind)) return p.swatch(value, x, y, width, height), whole;
-        const { texture, sound, mesh, layers } = value as { readonly texture?: Size; readonly sound?: unknown; readonly mesh?: unknown; readonly layers?: unknown };
-        if (texture) {
-          const fault = media().mediaError(value as Picture), frame = fitted(texture);
+        const medium = screenOf(value);
+        if (medium === "texture") {
+          const picture = value as Picture, fault = media().mediaError(picture), frame = fitted(picture);
           if (fault) put(placed(instruments.face(width, height, p => instruments.complain(p, fault)), box) as Element);
-          else p.picture(value as Picture, x, y, width, height, { backed: true });
+          else p.picture(picture, x, y, width, height, { backed: true });
           return place(frame);
         }
-        if (sound) return p.wave(instruments.ripple(value as Sound), x, my, width, height, color ?? mint), whole;
-        if (mesh) return put(placed(gp.div().child(modelled(value as Mesh, width, height)), box) as Element), whole;
-        if (layers) {
+        if (medium === "sound") return p.wave(instruments.ripple(value as Sound), x, my, width, height, color ?? mint), whole;
+        if (medium === "mesh") return put(placed(gp.div().child(modelled(value as Mesh, width, height)), box) as Element), whole;
+        if (medium === "drawing") {
           const { middle, markup, ...size } = media().sketch(value), frame = fitted(size, middle), share = min(1, 1024 / max(width, height)), [w, h] = [width, height].map(n => max(1, Math.round(n * share)));
           put(placed(gp.svg(`<svg viewBox="0 0 ${width} ${height}">${markup({ width, height, scale: frame.scale, center: middle, id: `d${x},${y}-` })}</svg>`, { width: w, height: h }), box));
           return place({ ...frame, box: gp.fit(size, { x, y, width, height }).box });

@@ -1,4 +1,6 @@
-import { createMesh, readBuffer, transforms, vector, type Mesh, type Vector3 } from "@gemma/core";
+import { mesh, transforms, vector, type Mesh, type Vector3 } from "@gemma/core";
+import { fromRecord } from "@gemma/graphics/pass.ts";
+import { numbersOf } from "./moved.ts";
 import type { Listed } from "./places.ts";
 
 const { ceil, hypot, max } = Math;
@@ -6,12 +8,12 @@ const [top, low, ...round]: readonly Vector3[] = [[0, 0.65, 0], [0, -0.35, 0], [
 const sides = round.flatMap((a, i) => [[top, round[(i + 3) % 4], a], [low, a, round[(i + 3) % 4]]]);
 let geometry: Mesh | undefined;
 export function marker(size: number) {
-  geometry ??= createMesh({ position: vector(3) }, { position: sides.flat(2) });
+  geometry ??= fromRecord(mesh({ position: vector(3) }), { position: sides.flat(2) });
   return { geometry, placement: transforms.from({ scale: [size, size, size] }) };
 }
 
 export function markerFor(places: Listed) {
-  const position = readBuffer(places, "position") as Float64Array, count = position.length / 3 - 1, step = max(1, ceil(count / 1000)), gaps: number[] = [];
+  const position = numbersOf(places, "position"), count = position.length / 3 - 1, step = max(1, ceil(count / 1000)), gaps: number[] = [];
   for (let i = 0; i < count; i += step) {
     const at = 3 * i, gap = hypot(position[at + 3] - position[at], position[at + 4] - position[at + 1], position[at + 5] - position[at + 2]);
     if (gap) gaps.push(gap);

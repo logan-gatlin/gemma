@@ -1,7 +1,7 @@
 import type { Vector2, Vector4 } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
 import { polyline, together } from "@gemma/graphics";
-import { chain, still, type Drawing, type Layer } from "@gemma/graphics/drawing.ts";
+import { chain, drawings, still, type Drawing, type Layer } from "@gemma/graphics/drawing.ts";
 import { at, distance, gather, plan, type Cut, type Faces } from "./attachment.ts";
 import { area, beside, crop, line } from "./clipping.ts";
 import type { Matrix, Path } from "@gemma/graphics/knots.ts";
@@ -91,7 +91,7 @@ const blank = memo((faces: Faces) => {
     if (known?.unit === unit) return known;
     const grow: Matrix = [unit, 0, 0, unit, 0, 0], pen = unit * max(...size) / 400 || 1;
     const large = (lines: readonly (readonly Vector2[])[]) => lines.map(points => points.map(p => at(grow, p)));
-    const stroke = (paths: readonly Path[], width: number, dash?: Vector2): Layer => ({ path: together(paths), stroke: { paint: ink, width, ...(dash && { dash }), cap: "Round", join: "Round" } });
+    const stroke = (paths: readonly Path[], width: number, dash?: Vector2): Layer => drawings.from([{ path: together(paths), stroke: { paint: ink, width, dash, cap: "Round", join: "Round" } }]).layers[0];
     const edge = large(outlines).map(points => polyline(points, true)), alike = Map.groupBy(large(folds), fold => rhythm(fold, pen)[0].toPrecision(6));
     return known = {
       unit, places: places.map(place => chain(grow, place)),

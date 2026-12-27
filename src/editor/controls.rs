@@ -1119,10 +1119,9 @@ impl Editor {
             }
         } else if self.worker.shows_every_edit() {
             let seeks = std::mem::take(&mut entry.seeks)
-                && field
-                    .action
-                    .as_ref()
-                    .is_some_and(|name| !name.starts_with("$gemma.hand "));
+                && field.action.as_ref().is_some_and(|name| {
+                    !name.starts_with("$gemma.hand ") || name.starts_with("$gemma.hand cell ")
+                });
             let go = json!({"gesture": GO, "begin": true});
             if !(seeks && self.worker.edit_value(&field, go)) {
                 self.controls.entry = None;

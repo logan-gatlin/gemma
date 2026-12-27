@@ -1,4 +1,4 @@
-import type { Clock, Given, Io, Mode, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
+import type { Clock, Given, Io, Mode, Pictures, Plan, Results, Sample, Samples, Source, Step, Steps, Values } from "./types.ts";
 
 export interface Options {
   readonly requested?: readonly string[]; readonly strict?: boolean; readonly limit?: number; readonly skip?: boolean; readonly leap?: boolean; readonly hold?: boolean; readonly awake?: boolean; readonly before?: boolean; readonly mode?: Mode;
@@ -8,13 +8,13 @@ export interface Progress {
   readonly reached: boolean; readonly held: string | null; readonly tick: number | null; readonly time: number; next: number | null; readonly steps: number;
   listening?: boolean; io_changed?: boolean; running?: number; look?: number;
 }
-interface Surroundings extends Pick<Steps, "evaluate" | "renew" | "carry" | "stuckAt" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake">, Pick<Given, "troubleOf" | "watch"> {
+interface Surroundings extends Pick<Pictures, "failedIn">, Pick<Steps, "evaluate" | "carry" | "stuckAt" | "resolveValues" | "each" | "items">, Pick<Values, "sameValue" | "emptyOutputs" | "portioned">, Pick<Io, "holds" | "awake">, Pick<Given, "troubleOf" | "Retold" | "watch"> {
   begin(clock: Clock, ...seen: readonly (Samples | undefined)[]): void; repeats(): boolean; settled(): void; outdated(id: string): boolean; tidy(sim: object, state: object, waits: boolean): void;
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { evaluate, renew, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, repeats, settled, outdated, tidy, troubleOf, watch } = api;
+  const { failedIn, evaluate, carry, stuckAt, resolveValues, sameValue, emptyOutputs, portioned, items, each, holds, awake, begin, repeats, settled, outdated, tidy, troubleOf, Retold, watch } = api;
 
   function tickAt(time: number, hz: number) {
     const nearest = Math.round(time * hz);
@@ -45,7 +45,7 @@ export default (api: Surroundings) => {
   const keeps = ({ media }: Step) => media.remembers !== false || !!media.stores;
 
   function changed(step: Step, samples: Samples, past: Past, tick: number, old: Sample | undefined, compiled: boolean) {
-    const raw = old?.raw, { reads } = step.media, all = beside(step, compiled) || old?.refused || !!old?.timeout;
+    const raw = old?.raw, { reads } = step.media, alone = beside(step, compiled), all = alone || old?.refused || !!old?.timeout;
     if (!raw || old.late || step.timeout !== old.timeout || old.passing && old.passing.until <= tick || old.due !== undefined && old.due <= tick) return true;
     if (old.timed && old.tick !== tick || watch.acts && outdated(step.id)) return true;
     for (let i = 0; i < raw.length; i++) {
@@ -55,8 +55,8 @@ export default (api: Surroundings) => {
     return false;
   }
 
-  function seen(step: Step, samples: Samples, past: Past, was: Sample, clock: Clock): Sample {
-    const old = step.media.timed && was.tick !== clock.tick ? renew(step, was, clock) : was;
+  function seen(step: Step, samples: Samples, past: Past, old: Sample): Sample {
+    if (old.delayed !== undefined && old.delayed !== watch.moment?.tick) old = { ...old, error: undefined, delayed: undefined };
     if (!step.media.reads.partial) return old;
     const raw = read(step, samples, past);
     return raw.every((value, i) => sameValue(value, (old.now ?? old.raw)?.[i])) ? old : { ...old, now: raw, inputs: resolveValues(step, raw, old) };
@@ -64,14 +64,47 @@ export default (api: Surroundings) => {
 
   const refreshed = (step: Step, sample: Sample): Sample => sample.raw && sample.inputs ? { ...sample, inputs: resolveValues(step, sample.now ?? sample.raw, sample) } : sample;
 
-  function run(steps: readonly Step[], samples: Samples, visit: (step: Step) => void) {
-    if (each(steps, visit)) each(steps.filter(({ id, timeout }) => timeout && timeout !== samples.get(id)?.timeout), visit);
+  function blame(samples: Samples, error: unknown) {
+    if (!(error instanceof Retold && error.by)) return false;
+    const maker = samples.get(error.by);
+    if (!maker) return false;
+    const failed = failedIn(maker.value, error.by);
+    samples.set(error.by, { ...maker, error: failed?.message ?? error.message, delayed: failed ? undefined : watch.moment?.tick });
+    return true;
   }
 
-  function attempt(step: Step, samples: Samples, old: Sample | undefined, exact: boolean, visit: () => void) {
+  function checked<T>(values: readonly T[], visit: (value: T) => void, live?: Samples) {
+    let fault: Error | undefined;
+    watch.blame = (error, preparing) => {
+      if (!error.by) return;
+      if (!live && !preparing) fault ??= new Retold(error.by + ": " + error.message);
+      if (live && error.failed) blame(live, error);
+    };
+    try {
+      return each(values, value => {
+        visit(value);
+        if (fault) throw fault;
+      });
+    } catch (error) {
+      throw fault ?? error;
+    } finally {
+      watch.blame = undefined;
+    }
+  }
+
+  function run(steps: readonly Step[], samples: Samples, strict: boolean, visit: (step: Step) => void) {
+    const live = strict ? undefined : samples;
+    if (checked(steps, visit, live)) checked(steps.filter(({ id, timeout }) => timeout && timeout !== samples.get(id)?.timeout), visit, live);
+  }
+
+  function attempt(step: Step, samples: Samples, past: Past, old: Sample | undefined, exact: boolean, visit: () => void) {
     try {
       visit();
     } catch (error) {
+      if (error instanceof Retold && error.by) {
+        samples.set(step.id, { ...old, error: undefined, value: emptyOutputs(step.outputs), raw: read(step, samples, past) });
+        return;
+      }
       const { passing, message } = troubleOf(error);
       if (passing !== "late") throw error;
       if (exact) throw stuckAt(step, message);
@@ -84,15 +117,15 @@ export default (api: Surroundings) => {
     const { samples, late, edited, observed: previews = state.previews, held } = state;
     begin(clock, samples, previews);
     state.held = undefined;
-    const still = (step: Step, sample?: Sample) => sample && !changed(step, samples, late, clock.tick, sample, compiled) ? seen(step, samples, late, sample, clock) : undefined;
+    const still = (step: Step, sample?: Sample) => sample && !changed(step, samples, late, clock.tick, sample, compiled) ? seen(step, samples, late, sample) : undefined;
     const how = { edited, ticking: true };
     const visit = (step: Step) => {
       const { id } = step, old = samples.get(id), ahead = previews && !beside(step) && !step.def.connect && (!keeps(step) || old === from.get(id)) ? previews.get(id) : undefined;
       samples.set(id, still(step, old) ?? still(step, ahead) ?? evaluate(step, read(step, samples, late), old, clock, strict, how));
     };
-    run(steps, samples, step => {
+    run(steps, samples, strict, step => {
       if (state.held || (step.index ?? 0) < (held?.index ?? 0)) return;
-      const reason = attempt(step, samples, samples.get(step.id), exact, () => visit(step));
+      const reason = attempt(step, samples, late, samples.get(step.id), exact, () => visit(step));
       if (hold && reason !== undefined) state.held = { index: step.index ?? 0, message: stuckAt(step, reason).message };
     });
   }
@@ -101,6 +134,7 @@ export default (api: Surroundings) => {
 
   return class Simulation {
     static tickAt = tickAt;
+    static checked = checked;
     hz: number;
     plan: Plan;
     began?: number;
@@ -127,6 +161,12 @@ export default (api: Surroundings) => {
       this.heard = new Set([...this.speakers, ...this.drivers, ...ears].map(({ id }) => id));
       this.state = initialState();
       if (prior) this.reuse(prior);
+    }
+
+    blame(error: unknown) {
+      const { samples, observed } = this.state;
+      if (observed && observed !== samples) blame(observed, error);
+      return blame(samples, error);
     }
 
     reuse(prior: Simulation) {
@@ -161,13 +201,8 @@ export default (api: Surroundings) => {
       state.next = this.heldIn(state.samples, prior.state.next);
     }
 
-    heldIn(samples: Samples, past?: Past, clock?: Clock): Past {
-      return new Map(this.loops.map(id => {
-        const step = this.plan.get(id), old = samples.get(id);
-        if (past?.has(id) && old) return [id, past.get(id)];
-        if (clock && old && old.tick !== clock.tick && step?.media.timed) samples.set(id, renew(step, old, clock));
-        return [id, samples.get(id)?.value];
-      }));
+    heldIn(samples: Samples, past?: Past): Past {
+      return new Map(this.loops.map(id => [id, past?.has(id) && samples.has(id) ? past.get(id) : samples.get(id)?.value]));
     }
 
     demand(requested?: readonly string[]): readonly Step[] {
@@ -194,7 +229,7 @@ export default (api: Surroundings) => {
       begin(clock);
       const { edited } = state;
       let held: string | null = null;
-      run(steps, samples, step => {
+      run(steps, samples, strict, step => {
         const committed = samples.get(step.id);
         if (this.stays(step, committed)) {
           if (!strict && (!step.sink || step.def.background)) {
@@ -207,10 +242,10 @@ export default (api: Surroundings) => {
         const old = (state.observed ?? state.previews)?.get(step.id) ?? committed;
         if (held === null && changed(step, samples, late, clock.tick, old, this.compiled)) {
           const from = keeps(step) ? committed : old;
-          const reason = attempt(step, samples, old, exact, () => { samples.set(step.id, evaluate(step, read(step, samples, late), from, clock, strict, { edited })); });
+          const reason = attempt(step, samples, late, old, exact, () => { samples.set(step.id, evaluate(step, read(step, samples, late), from, clock, strict, { edited })); });
           if (hold && reason !== undefined) held = stuckAt(step, reason).message;
         } else if (old) {
-          samples.set(step.id, seen(step, samples, late, old, clock));
+          samples.set(step.id, seen(step, samples, late, old));
         }
       });
       state.observed = samples;
@@ -219,7 +254,7 @@ export default (api: Surroundings) => {
     }
 
     continuous(steps: readonly Step[], samples: Samples) {
-      return steps.some(({ id, def, timeout, media }) => timeout ? timeout.waiting : !!def.connect && awake(id) || media.timed || !!samples.get(id)?.timed || !!samples.get(id)?.late || !!samples.get(id)?.passing ||
+      return steps.some(({ id, def, timeout }) => timeout ? timeout.waiting : !!def.connect && awake(id) || !!samples.get(id)?.timed || !!samples.get(id)?.late || !!samples.get(id)?.passing ||
           !!samples.get(id)?.played);
     }
 
@@ -285,7 +320,7 @@ export default (api: Surroundings) => {
         runTick(wanted, state, base.samples, clock, strict, hold, exact, this.compiled);
         if (state.held) break;
         state.edited = false;
-        state.next = this.heldIn(state.samples, undefined, clock);
+        state.next = this.heldIn(state.samples);
         if (!exact) tidy(this, state, true);
         steps++;
         if (committed?.(state.samples, state.tick / hz)) break;
@@ -295,7 +330,7 @@ export default (api: Surroundings) => {
         const due = wanted.filter(step => state.samples.get(step.id)?.late || !keeps(step) && !beside(step, this.compiled));
         const clock = { tick: target, hz, ticks, began: this.began };
         runTick(due, state, base.samples, clock, strict, hold, exact, this.compiled);
-        state.next = this.heldIn(state.samples, undefined, clock);
+        state.next = this.heldIn(state.samples);
       }
       if (steps || owed) state.observed = state.previews = undefined;
       let held = state.held?.message ?? null;

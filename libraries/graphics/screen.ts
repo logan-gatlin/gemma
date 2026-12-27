@@ -1,4 +1,4 @@
-import { gp, input, instruments, mediaError, node, texture, ui, type Monitor, type Picture, type Tools, setting, string } from "@gemma/core";
+import { gp, input, instruments, node, texture, ui, type Monitor, type Picture, type Tools, setting, string } from "@gemma/core";
 
 const width = 252, height = 124, { min, max } = Math;
 
@@ -52,7 +52,7 @@ export default node({
   inputs: { image: input(texture(), null, "The picture to show.") },
   outputs: {},
   display({ config, error, ports, windows: { monitors, open } }) {
-    const image = ports.image.value, fault = error ?? (open && image && mediaError(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
+    const image = ports.image.value, fault = error ?? (open && image && instruments.faultOf(image)), near = monitors.filter(m => !m.gone || m.id === open), shown = near.length ? places(near) : [];
     const desk = instruments.face(width, height, p => {
       p.well(0, 0, width, height);
       if (!shown.length) p.note("—");

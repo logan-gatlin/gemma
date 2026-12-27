@@ -1,5 +1,5 @@
-use crate::{common::library_node, patience::until, shown};
-use gemma::{Engine, Graph, Values};
+use crate::{common::library_node, hand::controls, patience::until, shown};
+use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use std::{
@@ -115,7 +115,7 @@ async fn pick_gives_a_list_for_each_list_on_the_way() {
         ("second", json!([3, null, null])),
         ("n", json!([null, null, [1, 2]])),
         ("gone", json!(null)),
-        ("ink", json!([null, [1, 0, 0.5], null])),
+        ("ink", json!([null, [1, 0, 0.5, 1], null])),
         ("everything", whole),
     ] {
         assert_eq!(values[port], value, "{port}");
@@ -214,7 +214,7 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     engine.register("table", table).await.unwrap();
     let node =
         json!({"kind": "table", "settings": {"table": {"names": vec![""; 7], "rows": rows}}});
-    let graph = serde_json::from_value(json!({"nodes": {"t": node}})).unwrap();
+    let mut graph: Graph = serde_json::from_value(json!({"nodes": {"t": node}})).unwrap();
     let mut live = engine.live(&graph).unwrap();
     live.refresh(&["t".into()]).unwrap();
     let shape = serde_json::to_value(&live.interfaces()["t"].outputs["data"]).unwrap();
@@ -229,19 +229,10 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
     let data = &live.results()["t"]["data"];
     assert_eq!(
         data[0],
-        json!({"Column 0": [1, orange, 0], "Column 1": [1, orange, 0, 1], "Column 2": "#f80", "Column 3": 1, "Column 4": true, "Column 5": "Oslo", "Column 6": null})
+        json!({"Column 0": [1, orange, 0, 1], "Column 1": [1, orange, 0, 1], "Column 2": "#f80", "Column 3": 1, "Column 4": true, "Column 5": "Oslo", "Column 6": null})
     );
     assert_eq!(data[2]["Column 1"], json!([0.2, 0.4, 0.6, half]));
     assert_eq!(data[2]["Column 3"], 2.5);
-
-    let mut mix = |at: [usize; 2], part: &str, x: f64| {
-        let event = json!({"gesture": "drag", "begin": true, "x": x, "y": 0, "data": {"at": at, "part": part}});
-        let patch = live.ui_action("t", "mix", &event).unwrap().values;
-        patch["table"]["rows"][at[0]][at[1]].clone()
-    };
-    assert_eq!(mix([0, 0], "opacity", 0.), "#FF880000");
-    assert_eq!(mix([0, 1], "opacity", 1000.), "#FF8800");
-    assert_eq!(mix([3, 6], "opacity", 0.), "#FFFFFF00");
 
     let mut presenter = gemma::Presenter::default();
     for key in [None, Some("color 0 0"), None] {
@@ -251,6 +242,33 @@ async fn a_table_names_what_every_column_holds_and_mixes_a_color_in_its_cell() {
         assert_eq!(card["error"], Value::Null);
         assert_eq!(card["popup"]["surface"].is_object(), key.is_some());
     }
+    let mut mix = |i: usize, k: usize, control: usize, x: f64, y: f64| {
+        presenter.popup = json!({"node": "t", "key": format!("color {i} {k}")});
+        let frame = live.prepare_preview(&["t".into()], None, false)(&mut presenter).unwrap();
+        let surface = &frame.displays["t"]["popup"]["surface"];
+        let name = controls(surface, "drag")[control].0;
+        let event = json!({"gesture": "drag", "begin": true, "x": x, "y": y, "dx": 0, "dy": 0});
+        let patch = live.ui_action("t", name, &event).unwrap().values;
+        graph.nodes[0].config.extend(patch);
+        live.update(&graph).unwrap();
+        graph.nodes[0].config["table"]["rows"][i][k].clone()
+    };
+    assert_eq!(mix(0, 0, 2, 0., 0.), "#FF880000");
+    assert_eq!(mix(0, 1, 2, 1000., 0.), "#FF8800");
+    assert_eq!(mix(3, 0, 0, 94., 94.), "#FFFFFF");
+    assert_eq!(mix(3, 0, 2, 0., 0.), "#FFFFFF00");
+}
+
+fn edit_cell(live: &mut LiveGraph, path: &str, mut event: Value) -> Values {
+    let frame = shown::look(live, &["node".into()], None);
+    let (name, field) = controls(&frame.displays["node"], "edit")
+        .into_iter()
+        .find(|(_, field)| field["path"] == path)
+        .unwrap();
+    for key in ["binding", "path", "rules"] {
+        event[key] = field[key].clone();
+    }
+    live.ui_action("node", name, &event).unwrap().values
 }
 
 async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
@@ -259,8 +277,8 @@ async fn pasted(kind: &str, blocks: &[(&str, &str)], port: &str) -> Value {
     let mut graph: Graph = serde_json::from_value(nodes).unwrap();
     let mut live = engine.live(&graph).unwrap();
     for (path, text) in blocks {
-        let event = json!({"gesture": "paste", "begin": true, "path": path, "text": text});
-        let patch = live.ui_action("node", "fill", &event).unwrap().values;
+        let event = json!({"gesture": "paste", "begin": true, "text": text});
+        let patch = edit_cell(&mut live, path, event);
         graph.nodes[0].config.extend(patch);
         live.update(&graph).unwrap();
     }
@@ -298,12 +316,17 @@ async fn a_number_in_a_table_is_dragged_and_a_row_moves() {
     let mut live = engine
         .live(&serde_json::from_value(nodes).unwrap())
         .unwrap();
-    let mut act = |name: &str, event| live.ui_action("node", name, &event).unwrap().values;
-    let drag = json!({"gesture": "drag", "begin": true, "binding": "table", "path": "/rows/0/0", "rules": {"words": true}, "pixels": 6, "room": 90, "fine": 1});
-    let rows = act("fill", drag)["table"]["rows"].clone();
-    assert_eq!(rows, json!([["1,8"], ["x"], ["7"]]));
-    act("move", json!({"gesture": "drag", "begin": true, "data": 0}));
-    let away = json!({"gesture": "drag", "dy": 47, "data": 0});
-    let rows = act("move", away)["table"]["rows"].clone();
-    assert_eq!(rows, json!([["x"], ["7"], ["1,5"]]));
+    let drag = json!({"gesture": "drag", "begin": true, "pixels": 6, "room": 90, "fine": 1});
+    let patch = edit_cell(&mut live, "/rows/0/0", drag);
+    assert_eq!(patch["table"]["rows"], json!([["1,8"], ["x"], ["7"]]));
+    let frame = shown::look(&mut live, &["node".into()], None);
+    let name = controls(&frame.displays["node"], "drag")[0].0;
+    let mut move_row = |dy| {
+        let event =
+            json!({"gesture": "drag", "begin": dy == 0, "x": 0, "y": dy, "dx": 0, "dy": dy});
+        live.ui_action("node", name, &event).unwrap().values
+    };
+    move_row(0);
+    let rows = &move_row(47)["table"]["rows"];
+    assert_eq!(*rows, json!([["x"], ["7"], ["1,5"]]));
 }

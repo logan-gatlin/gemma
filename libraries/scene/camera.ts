@@ -1,18 +1,15 @@
-import { gp, input, node, number, output, setting, transform, typeOf, union, vector, optional, type Numbers, type Pull, type Sets, type Transform, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, input, node, number, output, setting, transform, typeOf, union, vector, optional, type Pull, type Sets, type Transform, type Vector2, type Vector3 } from "@gemma/core";
 import { clamp, vectors } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, roundUp, steady, travel, words, column, type Pen } from "@gemma/ui";
 import { squareRule } from "@gemma/graphics/board.ts";
 import { three } from "@gemma/graphics/matrices.ts";
 import { finder, height as glass, width } from "./finder.ts";
-import { aim, cameraShape, createCamera, lenses, lensFault, lensShape, optics, stand, type Camera } from "./view.ts";
+import { aim, cameraShape, cameras, lensFault, lensShape, optics, stand, viewOf, type Camera, type Lens, type View } from "./view.ts";
 
 type Key = "position" | "target";
-type View = ValueOf<typeof lensShape>;
-interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens?: View | null }
+interface Given { readonly position: Vector3 | Transform<3> | null; readonly target: Vector3 | null; readonly orbit: number | null; readonly lens?: Lens | null }
 type Settings = ReturnType<typeof settingsOf>;
 const { dot, minus, unit } = vectors;
-const pair = ([a, b]: Numbers): Vector2 => [a, b];
-const plain: View = { projection: lenses[0], angle: optics.angle, height: optics.height, frame: pair(optics.frame), clip: pair(optics.clip) };
 const board = 168, rail = 66, heights = width - rail, plan = heights - 6, half = board / 2, pitch = 14, reach = 5, origo: Vector3 = [0, 0, 0];
 const jacks = { position: 18, target: 65 }, rods = { position: heights + 18, target: heights + 48 };
 
@@ -22,13 +19,13 @@ function settingsOf(inputs: Given, connected: readonly string[]) {
   const known = Number.isFinite(orbit) && (!orbit || !!middle), position = place && known ? spun(place, middle) : null;
   const up: Vector3 = pose && known ? spun(pose.y) : [0, 1, 0];
   const target = oriented ? position && minus(position, spun(unit(pose.z) ?? pose.z)) : middle;
-  const { lens = plain } = inputs;
+  const { lens = optics } = inputs;
   return { lens, position, target, up, oriented, orbit, middle };
 }
 
-function framed({ up, orbit }: Settings, position: Vector3, target: Vector3, lens: View) {
+function framed({ up, orbit }: Settings, position: Vector3, target: Vector3, lens: Lens): Camera {
   const [x, y, z] = minus(target, position), level = Math.hypot(x, z) > 1e-6 * Math.abs(y) || Math.abs(up[1]) < 1;
-  return createCamera({ ...lens, lens: lens.projection, position, target, up: level ? up : turned([0, 0, Math.sign(y)], orbit ?? 0) });
+  return cameras.from({ ...lens, position, target, up: level ? up : turned([0, 0, Math.sign(y)], orbit ?? 0) });
 }
 
 function turned([x, y, z]: Vector3, degrees: number, middle?: Vector3 | null): Vector3 {
@@ -76,7 +73,7 @@ function body(p: Pen, [x, y]: Vector2, [ahead, aside]: Vector2, onDrag: Sets) {
 }
 const plus = ([x, y]: Vector2, r: number) => `M${x - r} ${y}h${2 * r}M${x} ${y - r}v${2 * r}`;
 
-function table(p: Pen, given: Given, settings: Settings, camera: Camera | null | undefined, square: number) {
+function table(p: Pen, given: Given, settings: Settings, camera: View | null | undefined, square: number) {
   const least = needed(settings.position, settings.oriented ? null : settings.target), fresh = roundUp(Math.max(square, least)), held = steady(fresh, old => old >= fresh);
   const scale = pitch / travel("square", held), center: Vector2 = [plan / 2, half], end = reach * pitch, px = (n: number) => gp.round(clamp(n * scale, -end, end));
   p.rect(0, 0, plan, board, "paper", () => {
@@ -124,7 +121,7 @@ function table(p: Pen, given: Given, settings: Settings, camera: Camera | null |
 }
 
 function readout(p: Pen, { position, target, lens, oriented }: Settings) {
-  const flat = lens?.projection !== "Perspective", size = !lens || lensFault({ ...lens, lens: lens.projection }) ? null : flat ? lens.height : lens.angle;
+  const flat = lens?.lens !== "Perspective", size = !lens || lensFault(lens) ? null : flat ? lens.height : lens.angle;
   p.rect(0, 0, width, 34, "glass");
   if (flat && size !== null) p.show("Ortho", 12, 0, 40, 34, { size: 12, color: "quiet", align: "start" });
   p.show(size, flat && size !== null ? 54 : 12, 0, 70, 34, { size: 14, align: "start", unit: flat ? undefined : "°" });
@@ -144,17 +141,21 @@ export default node({
   </svg>`,
   settings: { square: setting(number(), 200, "", { check: squareRule }) },
   inputs: {
-    position: input(union(vector(3), transform(3)), three(i => stand.position[i]), "Where the camera stands, or a transform for it to follow."),
-    target: input(vector(3), three(i => stand.target[i]), "The point it looks at."),
+    position: input(union(vector(3), transform(3)), stand.position, "Where the camera stands, or a transform for it to follow."),
+    target: input(vector(3), stand.target, "The point it looks at."),
     orbit: input(number({ unit: "°" }), 0, "How far it has gone around its target, in degrees."),
     lens: input(optional(lensShape), null, "How the camera sees, from Lens, instead of a plain view."),
   },
   outputs: { camera: output(cameraShape, "The camera, for Render.") },
   execute(given) {
     const settings = settingsOf(given, ["target", "lens"].filter(name => typeOf(name))), { position, target, lens } = settings;
-    return position && target && lens ? { camera: framed(settings, position, target, lens) } : null;
+    if (!position || !target || !lens) return null;
+    const camera = framed(settings, position, target, lens);
+    viewOf(camera);
+    return { camera };
   },
-  display({ square, ...given }, { camera }) {
+  display({ square, ...given }, { camera: held }) {
+    const camera = held && viewOf(held);
     const settings = settingsOf(given, ["target", "lens"].filter(name => typeOf(name))), { target, oriented } = settings;
     return plate(column(
       canvas(width, glass, p => {

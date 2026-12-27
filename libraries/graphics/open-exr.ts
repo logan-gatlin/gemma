@@ -240,11 +240,7 @@ function settle({ words, values }: Pixels, { alpha, matrix }: { readonly alpha: 
       const r = values[i], g = values[i + 1], b = values[i + 2];
       for (let k = 0; k < 3; k++) values[i + k] = max(-65504, min(65504, matrix[k][0] * r + matrix[k][1] * g + matrix[k][2] * b));
     }
-    if (!alpha || words[i + 3] === 0x3c00) continue;
-    const part = values[i + 3];
-    if (!(part > 0)) words.fill(0, i, i + 4);
-    else if (part > 1) words[i + 3] = 0x3c00;
-    else for (let k = i; k < i + 3; k++) values[k] = max(-65504, min(65504, values[k] / part));
+    if (alpha) values[i + 3] = max(0, min(1, values[i + 3]));
   }
 }
 

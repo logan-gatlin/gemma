@@ -1,7 +1,8 @@
 import { choice, color, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Tools, setting, optional, typeOf } from "@gemma/core";
 import { program } from "./shades.ts";
-import { alphas, materialShape, shaderShape } from "./shapes.ts";
+import { alphas, material, materials, shaderShape } from "./shapes.ts";
 
+const base = materials.from();
 const wrapped = ["image", "normalMap", "heightMap", "roughness", "metalness"];
 const width = 212, tall = 38, thumb = { x: 6, y: 5, width: 56, height: tall - 10 };
 const isPicture = (value: number | Picture | null): value is Picture => typeof value === "object" && value !== null;
@@ -28,30 +29,29 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5">
     <circle cx="9" cy="9" r="7"/><path d="M4 9a5 5 0 0 1 5-5M3 13Q12 16 14 4"/>
   </svg>`,
-  settings: { alpha: setting(choice(...alphas), "Cutout") },
+  settings: { alpha: setting(choice(...alphas), base.alpha) },
   inputs: ({ alpha }) => ({
     ...alpha !== "Shadow" && {
-      roughness: input(union(number({ span: [0, 1], unit: "%" }), texture()), 1, "How dull the surface is, from 0 for a mirror to 1, or a picture where white is dull."),
-      metalness: input(union(number({ span: [0, 1], unit: "%" }), texture()), 0, "How much it shines like metal, from 0 to 1, or a picture where white is metal."),
+      roughness: input(union(number({ span: [0, 1], unit: "%" }), texture()), base.roughness, "How dull the surface is, from 0 for a mirror to 1, or a picture where white is dull."),
+      metalness: input(union(number({ span: [0, 1], unit: "%" }), texture()), base.metal, "How much it shines like metal, from 0 to 1, or a picture where white is metal."),
       tint: input(color(), [1, 1, 1], "The color of the surface."),
       image: input(optional(texture()), null, "The picture to wrap around the object."),
       normalMap: input(optional(texture()), null, "A purple picture that says which way each spot faces, for fine bumps in the light."),
       heightMap: input(optional(texture()), null, "A gray picture of bumps in the light, where white stands out and black lies deep."),
-      ...typeOf("heightMap") !== undefined && { height: input(number(), 10, "How far white stands out in the height map, in scene units; below 0 it goes inward.") },
+      ...typeOf("heightMap") !== undefined && { height: input(number(), base.height, "How far white stands out in the height map, in scene units; below 0 it goes inward.") },
       ...wrapped.some(key => typeOf(key) !== undefined) && { repeat: input(union(number({ unit: "×" }), vector(2, { names: ["Across", "Up"], unit: "×" })), [1, 1], "How often the pictures repeat across the object and up.") },
       surfaceShader: input(optional(shaderShape), null, "Your own code for how the surface looks."),
     },
   }),
-  outputs: { material: output(materialShape, "The look, for Object.") },
+  outputs: { material: output(material(), "The look, for Object.") },
   execute(given) {
-    const { tint = [1, 1, 1], image, normalMap, heightMap, height = 10, repeat = [1, 1], surfaceShader: shader, roughness = 1, metalness: metal = 0 } = given;
+    const { tint = base.tint, image, normalMap, heightMap, height, repeat = 1, surfaceShader: shader, roughness, metalness: metal } = given;
     if (!tint || roughness === null || metal === null || height === null || repeat === null || [image, normalMap, heightMap, shader].includes(null)) return null;
-    const many = typeof repeat === "number" ? [repeat, repeat] as const : repeat;
-    return { material: {
-      tint: [tint[0], tint[1], tint[2], tint[3] ?? 1], alpha: given.alpha, roughness, metal,
-      ...(image && { image }), ...(shader && { shader }), ...(normalMap && { normalMap }), ...(heightMap && { heightMap, height }),
-      ...(many.some(n => n !== 1) && { repeat: many }),
-    } };
+    return { material: materials.from({
+      tint, alpha: given.alpha, roughness, metal, height,
+      ...(image && { image }), ...(shader && { shader }), ...(normalMap && { normalMap }), ...(heightMap && { heightMap }),
+      ...([repeat].flat().some(n => n !== 1) && { repeat }),
+    }) };
   },
   display(context) {
     const { ports } = context, { image, normalMap, heightMap, surfaceShader: shader } = ports;

@@ -1,4 +1,5 @@
-import { createPoints, delta, input, node, number, output, typeOf, ui, vector } from "@gemma/core";
+import { delta, input, node, number, output, points, typeOf, ui, vector } from "@gemma/core";
+import { fromRecord } from "@gemma/graphics/pass.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { spotsShape } from "./places.ts";
@@ -7,7 +8,7 @@ import { linesShape, type Lines } from "./shapes.ts";
 import { bare, trailed, type Tail } from "./tails.ts";
 
 const { cos, max, min, round, sin } = Math, longest = 60, few = 48, tails = 5;
-const nobody = createPoints({ position: vector(3) }, { position: [] }, 0);
+const nobody = fromRecord(points({ position: vector(3) }), { length: 0, position: [] });
 
 function sample(life: number, thickness: number): Lines {
   const places = Array.from({ length: few * tails }, (_, i) => {
@@ -16,8 +17,8 @@ function sample(life: number, thickness: number): Lines {
   });
   const from = Array.from({ length: places.length }, (_, i) => i).filter(i => (i + 1) % few);
   return {
-    points: createPoints({ position: vector(3), scale: number() }, { position: places.flatMap(place => place.slice(0, 3)), scale: places.map(place => place[3]) }, places.length),
-    links: createPoints({ from: number(), to: number() }, { from, to: from.map(i => i + 1) }, from.length), width: thickness,
+    points: fromRecord(points({ position: vector(3), scale: number() }), { length: places.length, position: places.flatMap(place => place.slice(0, 3)), scale: places.map(place => place[3]) }),
+    links: fromRecord(points({ from: number(), to: number() }), { length: from.length, from, to: from.map(i => i + 1) }), width: thickness,
   };
 }
 

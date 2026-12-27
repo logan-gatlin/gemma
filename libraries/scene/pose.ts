@@ -1,13 +1,15 @@
-import { array, color, createPoints, gp, input, instruments, node, number, output, readBuffer, struct, transforms, ui, union, vector, type Gappy, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
-import { dense, clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, vectors } from "@gemma/core/internal.ts";
+import { array, color, gp, input, instruments, node, number, output, points, struct, transforms, ui, union, vector, type Gappy, type Bounds, type Color, type Face, type Filled, type Kind, type Numbers, type Output, type Size, type Tools, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
+import { clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, spaces, vectors } from "@gemma/core/internal.ts";
+import { fromRecord } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/graphics";
 import { around, blank, board, hairline, picture, pin } from "@gemma/graphics/board.ts";
-import { boxOf, frozen, mapped, type Drawing } from "@gemma/graphics/drawing.ts";
+import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { copied, reachOf } from "./copies.ts";
 import { markerFor } from "./marker.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
-import { bounded, drawnAt, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
+import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { rowsOf, spanOf } from "./recipe.ts";
 import { glass } from "./rows.ts";
@@ -20,15 +22,14 @@ type Strength = number | readonly (number | null)[];
 type Turned = Change & { readonly transform: Transform<3> };
 interface Look { readonly move: Vector2 | Vector3; readonly rotation: number | Vector3; readonly scale: number | Vector2 | Vector3; readonly color?: Color | Tints | null; readonly opacity: number }
 interface Setting extends Look { readonly strength: Strength; readonly items: Items | Places }
-type Moved = Settled | readonly Item[];
+type Moved = Settled | readonly (Item | null)[];
 interface Arranged { readonly items: Moved; readonly drawing?: Drawing; readonly from?: readonly Piece[]; readonly by?: Colored }
 interface Known { key: string | null; drawing: Drawing | null; piece: Piece | null; made: Piece | null }
 const { ceil, floor, log2, max, min } = Math;
 const wide = 254, sheet = { width, height };
 const settings = ["strength", "move", "rotation", "scale", "color", "opacity"] as const;
 
-const nothing: Drawing = { layers: [] };
-const drawingsOf = (given: Items): readonly Item[] => "layers" in given ? [dense(given)] : given.map(item => item ? dense(item) : nothing);
+const drawingsOf = (given: Items) => ("layers" in given ? [given] : given) as readonly (Item | null)[];
 const several = (tint?: Color | Tints | null): tint is Tints => Array.isArray(tint) && typeof tint[0] !== "number";
 const changeOf = ({ move, rotation, scale, color, opacity }: Look): Colored => {
   const change = placeOf({ position: move, rotation, scale, color: several(color) ? null : color, opacity });
@@ -45,9 +46,9 @@ const centered = memo((item: Drawing): Piece => {
   const [left, bottom, right, top] = bounds(item) ?? [0, 0, 0, 0], position: Vector2 = [(left + right) / 2, (bottom + top) / 2];
   return { position, drawing: mapped(item, [1, 0, 0, 1, -position[0], -position[1]]) };
 });
-const piecesOf = memo((given: Items) => drawingsOf(given).map(item => "drawing" in item ? item : centered(item)));
+const piecesOf = memo((given: Items) => drawingsOf(given).map(item => !item || "drawing" in item ? item : centered(item)));
 const turned = (change: Change): Turned => ({ ...change, transform: transforms.from({ rotation: change.rotation, scale: change.scale }) });
-const drawnBy = (drawing: Drawing, { transform, color, opacity }: Turned) => ({ layers: drawnAt(drawing, transform, color, opacity) });
+const drawnBy = (drawing: Drawing, { transform, color, opacity }: Turned) => ({ ...drawing, layers: drawnAt(drawing, transform, color, opacity) });
 const posed = (piece: Piece, change: Turned, drawing: Drawing = drawnBy(piece.drawing, change)): Piece => ({ ...piece, position: vectors.plus(piece.position, change.position), drawing });
 const poses = memo((): Known => ({ key: null, drawing: null, piece: null, made: null }));
 function poseOf(piece: Piece, change: Turned & { readonly key: string }): Piece {
@@ -63,7 +64,7 @@ function arrange({ items, strength, ...change }: Setting, drawn: boolean): Arran
   const list = drawn ? drawingsOf(items as Items) : placesOf(items as Places), by = bounded(changeOf(change)), shares = sharesOf(strength, list);
   mustMatch(["Strength", "Items"], shares, list);
   if (by.colors) mustMatch(["Color", "Items"], by.colors, list);
-  if ("points" in list) return { items: moved(list, by, shares) };
+  if (isTable(list)) return { items: moved(list, by, shares) };
   const parts = new Map<string | number, Turned & { readonly key: string }>(), { colors, ...rest } = by, all = JSON.stringify(rest);
   const partAt = (share: number, color = by.color) => {
     const key = colors ? `${share} ${color}` : share;
@@ -71,8 +72,12 @@ function arrange({ items, strength, ...change }: Setting, drawn: boolean): Arran
     if (!made) parts.set(key, made = { ...turned(part({ ...rest, color }, share)), key: all + key });
     return made;
   };
-  const from = piecesOf(items as Items), to = from.map((piece, i) => shares[i] ? poseOf(piece, partAt(shares[i], colors?.[i])) : piece);
-  return { by, from, drawing: assemble(to), items: to.map((piece, i) => "drawing" in list[i] ? piece : assemble([piece])) };
+  const from = piecesOf(items as Items), to = from.map((piece, i) => piece && shares[i] ? poseOf(piece, partAt(shares[i], colors?.[i])) : piece);
+  const changed = to.map((piece, i) => {
+    const item = list[i];
+    return !item || "drawing" in item || !piece ? piece : { ...item, ...assemble([piece]) };
+  });
+  return { by, from: stacked([from]), drawing: assemble(stacked([to])), items: changed };
 }
 
 const boxAround = (points: readonly Vector2[]) => [0, 1].map(axis => rangeOf(points.map(p => p[axis])));
@@ -85,7 +90,7 @@ function stage(from: readonly Piece[], by: Change, still = (back: number) => bac
   const boxes = boxesOf(from), turn = transforms.from(by), rest = boxAround(boxes.flatMap(({ x, y, box: [l, b, r, t] }): Vector2[] => [[x + l, y + b], [x + r, y + t]]));
   const at = around(from.length ? [rest[0][0], rest[1][0], rest[0][1], rest[1][1]] : null, sheet, rim);
   const far = boxes.flatMap(({ x, y, box: [l, b, r, t] }) => ([[l, b], [r, b], [r, t], [l, t]] as const).map(corner => {
-    const [u, v] = transforms.point(turn, corner);
+    const [u, v] = spaces.point(turn, corner);
     return max(...[x + u, y + v].map((n, axis) => Math.abs(n - at.center[axis]) * at.scale / ([width, height][axis] / 2 - 10)));
   }));
   const back = min(64, 2 ** ceil(log2(far.reduce((a, b) => max(a, b), 1))));
@@ -139,7 +144,7 @@ function solid(places: Settled, { items, strength, ...change }: Setting & { read
   const own = placesOf(items), by = bounded(changeOf(change)), shares = sharesOf(strength, own), thing = markerFor(own);
   const far = (n: number) => n > 1.25 ? 2 ** ceil(log2(n)) : 1, [low, high] = rangeOf(shares), top = far(high), lowest = 1 - far(1 - low);
   const steps = Array.from({ length: 13 }, (_, i) => part(by, lowest + (top - lowest) * i / 12));
-  const ways = createPoints({ position: vector(3), rotation: vector(3) }, { position: readBuffer(own, "position"), rotation: readBuffer(own, "rotation") });
+  const ways = fromRecord(points({ position: vector(3), rotation: vector(3) }), { length: own.length, position: columnOf(own, "position"), rotation: columnOf(own, "rotation") });
   const reach = [steps, ways].reduce<Bounds | null>((box, list) => spanOf(box, rowsOf(placesOf(list), [0, 0, 0])), reachOf([thing]));
   return portrait([copied(thing, places, "Origin").copies], view, { box: reach });
 }
@@ -193,7 +198,7 @@ export default node({
     move({ start, connected, dx, dy, settled }) {
       const given = connected.includes("items") ? start.items : specimen();
       if (!given || !dx && !dy || !ready(start, connected)) return {};
-      const from = piecesOf(given as Items), { at } = stage(from, changeOf(start)), own = from[from.length - 1]?.position ?? [0, 0], unit = 1 / at.scale;
+      const from = stacked([piecesOf(given as Items)]), { at } = stage(from, changeOf(start)), own = from[from.length - 1]?.position ?? [0, 0], unit = 1 / at.scale;
       const old = start.move, [x, y] = [dx, -dy].map((way, axis) => {
         const half = ([width, height][axis] / 2 - 8) * unit, low = at.center[axis] - half - own[axis];
         return way ? settled(max(low, min(low + 2 * half, old[axis] + way * unit)), unit) : old[axis];
@@ -208,7 +213,7 @@ export default node({
     const drawn = veiled || isDrawn(ports.items.shape), list = drawn && given && !("layers" in given) ? drawingsOf(given as Items) : null;
     const made = !given || !drawn || !ready(values, settings.filter(key => ports[key].connected)) ? {} : instruments.attempt(() => arrange({ ...values, items: given }, drawn));
     const told = veiled || !given ? null : "layers" in given ? "Drawing"
-      : list ? plural(list.length, list.every(item => "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(given as Places).length, "place");
+      : list ? plural(list.length, list.every(item => !item || "text" in item) ? "text piece" : "drawing") : plural(withoutGaps(given as Places).length, "place");
     const axes = ["X", "Y", "Z"], used = !veiled && drawn ? 2 : 3;
     return [ui.row([
       ui.column([

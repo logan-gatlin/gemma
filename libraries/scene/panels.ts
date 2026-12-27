@@ -2,9 +2,9 @@ import { gp, instruments, ui, type Port, type Size, type Tools, type Vector2, ty
 import { plural, vectors } from "@gemma/core/internal.ts";
 import { crop } from "./clipping.ts";
 import { geometryOf, recipeOf, type Geometry } from "./copies.ts";
-import { withoutGaps, type Listed } from "./places.ts";
+import { isTable, withoutGaps } from "./places.ts";
 import { program } from "./pushes.ts";
-import { projectLine, trim, unproject, type Camera } from "./view.ts";
+import { projectLine, trim, unproject, type View } from "./view.ts";
 import type { Force, Wired } from "./shapes.ts";
 
 export type Edge = (point: Vector2) => number;
@@ -15,12 +15,11 @@ export const finderSize = { width: 284, height: 158 };
 const { axisGlow, ivory } = instruments, { plus, times } = vectors;
 const ground = "#2b4a47", lines = "#4d7470";
 
-const areDots = (shape: object): shape is Listed => "points" in shape && !("links" in shape);
 export const countsOf = (rows: Wired) => rows.map(things => {
   if (!things) return null;
-  const shapes: readonly Geometry[] = areDots(things) ? [things] : things.filter(thing => thing !== null).map(geometryOf);
-  const many = shapes.reduce((sum, shape) => sum + (areDots(shape) ? withoutGaps(shape).length : recipeOf(shape)?.count ?? 1), 0);
-  return plural(many, shapes.length && shapes.every(areDots) ? "dot" : "object");
+  const shapes: readonly Geometry[] = isTable(things) ? [things] : things.filter(thing => thing !== null).map(geometryOf);
+  const many = shapes.reduce((sum, shape) => sum + (isTable(shape) ? withoutGaps(shape).length : recipeOf(shape)?.count ?? 1), 0);
+  return plural(many, shapes.length && shapes.every(isTable) ? "dot" : "object");
 });
 export const thingRows = (rows: readonly Port[], counts: readonly (string | null)[] | null | undefined) => ui.column([
   ...rows.map(({ name, value }, i) => ui.ports(ui.readout(value && counts?.[i]), { input: name })), instruments.addInput("object"),
@@ -35,7 +34,7 @@ export const forceRows = (rows: readonly Port<readonly (Force | null)[]>[], alon
 export const box = (x: number, y: number, width: number, height: number): readonly Edge[] =>
   [([px]) => px - x, ([, py]) => py - y, ([px]) => x + width - px, ([, py]) => y + height - py];
 
-export function mount(camera: Pick<Camera, "frame">, { x = 0, y = 0, width, height, margin = 12 }: Room) {
+export function mount(camera: Pick<View, "frame">, { x = 0, y = 0, width, height, margin = 12 }: Room) {
   const { scale, box: [left, top, w, h] } = gp.fit(camera.frame, { x, y, width, height }, margin);
   return {
     left, top, w, h, scale,
@@ -44,7 +43,7 @@ export function mount(camera: Pick<Camera, "frame">, { x = 0, y = 0, width, heig
   };
 }
 
-export function finder(p: Tools, camera: Camera | null | undefined, { x = 0, y = 0, width, height, margin = 12, under }: Room & { under?(view: Mounted): void }, scene?: (tools: Sights) => void) {
+export function finder(p: Tools, camera: View | null | undefined, { x = 0, y = 0, width, height, margin = 12, under }: Room & { under?(view: Mounted): void }, scene?: (tools: Sights) => void) {
   const { draw, path, line, text } = p;
   p.well(x, y, width, height);
   const inner: Vector4 = [x + 3, y + 3, width - 6, height - 6], edge = box(...inner);

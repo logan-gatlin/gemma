@@ -2,9 +2,28 @@ use crate::{common::wire, shown::look};
 use gemma::{Engine, Graph, LiveGraph, Values};
 use serde_json::{Value, json};
 
+pub fn controls<'a>(tree: &'a Value, way: &str) -> Vec<(&'a str, &'a Value)> {
+    fn gather<'a>(tree: &'a Value, way: &str, found: &mut Vec<(&'a str, &'a Value)>) {
+        let key = if way == "edit" { "action" } else { "name" };
+        if let Some(hand) = tree.get(way)
+            && let Some(name) = hand[key].as_str()
+            && name.starts_with("$gemma.hand ")
+        {
+            found.push((name, hand));
+        }
+        match tree {
+            Value::Object(map) => map.values().for_each(|value| gather(value, way, found)),
+            Value::Array(list) => list.iter().for_each(|value| gather(value, way, found)),
+            _ => {}
+        }
+    }
+    let mut found = vec![];
+    gather(tree, way, &mut found);
+    found
+}
+
 pub struct Hand {
     pub live: LiveGraph,
-    pub data: Value,
     graph: Graph,
     id: String,
 }
@@ -13,13 +32,7 @@ impl Hand {
     pub fn new(engine: Engine, graph: Graph) -> Self {
         let live = engine.live(&graph).unwrap();
         let id = graph.nodes[0].id.clone();
-        let data = Value::Null;
-        let mut hand = Self {
-            live,
-            data,
-            graph,
-            id,
-        };
+        let mut hand = Self { live, graph, id };
         hand.set(json!({}));
         hand
     }
@@ -74,12 +87,9 @@ impl Hand {
     }
 
     pub fn grips(&mut self, way: &str) -> Vec<(String, [f64; 2])> {
-        fn gather(tree: &Value, way: &str, found: &mut Vec<(String, [f64; 2])>) {
-            let hand = tree.get(way);
-            let name =
-                hand.and_then(|hand| hand[["name", "action"][usize::from(way == "edit")]].as_str());
-            let name = name.filter(|name| name.starts_with("$gemma.hand "));
-            if let (Some(hand), Some(name)) = (hand, name) {
+        controls(&self.face(), way)
+            .into_iter()
+            .map(|(name, hand)| {
                 let area = &hand["area"];
                 let read = |list: &Value| serde_json::from_value(list.clone()).ok();
                 let mut spot: [f64; 2] = read(&area["at"]).unwrap_or_default();
@@ -96,17 +106,9 @@ impl Hand {
                         })
                     };
                 }
-                found.push((name.into(), spot));
-            }
-            match tree {
-                Value::Object(map) => map.values().for_each(|value| gather(value, way, found)),
-                Value::Array(list) => list.iter().for_each(|value| gather(value, way, found)),
-                _ => {}
-            }
-        }
-        let mut found = vec![];
-        gather(&self.face(), way, &mut found);
-        found
+                (name.into(), spot)
+            })
+            .collect()
     }
 
     pub fn act(&mut self, action: &str, event: Value) -> Value {
@@ -122,9 +124,8 @@ impl Hand {
     pub fn drag(&mut self, action: &str, [x, y]: [f64; 2], ways: &[[f64; 2]]) -> Value {
         let mut changed = serde_json::Map::new();
         for (i, [dx, dy]) in [[0., 0.]].iter().chain(ways).enumerate() {
-            let (x, y, data) = (x + dx, y + dy, &self.data);
-            let event =
-                json!({"gesture":"drag","begin":i == 0,"data":data,"x":x,"y":y,"dx":dx,"dy":dy});
+            let (x, y) = (x + dx, y + dy);
+            let event = json!({"gesture":"drag","begin":i == 0,"x":x,"y":y,"dx":dx,"dy":dy});
             changed.append(self.act(action, event).as_object_mut().unwrap());
         }
         changed.into()

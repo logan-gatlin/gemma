@@ -1,6 +1,6 @@
-import { glance, gp, input, instruments, mediaError, node, output, texture, ui, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
+import { glance, gp, input, instruments, node, output, texture, ui, type Picture, type Size, type Table, type Vector2, type Vector4 } from "@gemma/core";
 import { foresee } from "./foresee.ts";
-import { alike, compute, toneOf, tonesOf } from "./pass.ts";
+import { alike, compute, later, toneOf, tonesOf } from "./pass.ts";
 import { foreseePass, pass } from "./shading.ts";
 
 const shrink = (level: string) => `input image: texture;
@@ -147,10 +147,11 @@ const most = 640, least = 12, patience = 0.2, near = 1e-9;
 
 function levelsOf(image: Picture) {
   const levels: Picture[] = [];
-  let from = image, { width, height } = image.texture;
+  let from = image, { width, height } = image;
   for (let first = true; first || min(width, height) > least; first = false) {
     const size = first && max(width, height) <= most / 2 ? [width, height] : [ceil(width / 2), ceil(height / 2)];
-    from = pass(shrink(first ? toneOf(image) : "c.r"), { size, image: from, far: [width / size[0], height / size[1]] }).image;
+    const given = { size, image: from, far: [width / size[0], height / size[1]] };
+    from = first ? later({ width: size[0], height: size[1] }, [image], () => pass(shrink(toneOf(image)), given).image) : pass(shrink("c.r"), given).image;
     [width, height] = size;
     if (max(width, height) <= most) levels.push(from);
   }
@@ -168,7 +169,7 @@ function motionOf(now: readonly Picture[], before: readonly Picture[] | null, { 
 const face = { width: 266, height: 154 }, rim = 5, cell = 14;
 
 function arrows(motion: Picture) {
-  const seen = glance(motion, "rg32f");
+  const seen = glance(motion);
   if (!seen) return [];
   const { width, height, data } = seen, [left, top, w, h] = gp.fit(seen, face, rim).box;
   const columns = max(1, Math.round(w / cell)), rows = max(1, Math.round(h / cell)), found: Vector4[] = [];
@@ -178,7 +179,7 @@ function arrows(motion: Picture) {
       const x = Math.floor((column + (i % 4 + 0.5) / 4) * width / columns), y = Math.floor((row + ((i >> 2) + 0.5) / 4) * height / rows), at = 2 * (y * width + x);
       sum[0] -= data[at] / 16, sum[1] -= data[at + 1] / 16;
     }
-    const share = hypot(...sum) / motion.texture.width, length = hypot(...sum);
+    const share = hypot(...sum) / motion.width, length = hypot(...sum);
     if (share < 2.5e-4) continue;
     const reach = 0.95 * cell * min(1, 0.25 + (share / 0.02) ** 0.5 * 0.75), [x, y] = sum.map(n => n / length * reach / 2);
     found.push([left + (column + 0.5) * w / columns, top + (row + 0.5) * h / rows, x, y]);
@@ -200,12 +201,12 @@ export default node({
     foreseePass(() => [...tonesOf().map(shrink), ...Object.values(steps), agree]);
     foresee(() => [nothing, spread]);
     if (!image) return null;
-    if (levels && before === image) return moving && performance.now() / 1000 - at >= patience - near ? { ...motionOf(levels, null, image.texture), moving: false } : undefined;
+    if (levels && before === image) return moving && performance.now() / 1000 - at >= patience - near ? { ...motionOf(levels, null, image), moving: false } : undefined;
     const older = before && levels && alike(before, image) ? levels : null, next = levelsOf(image);
-    return { ...motionOf(next, older, image.texture), levels: next, at: performance.now() / 1000, moving: !!older };
+    return { ...motionOf(next, older, image), levels: next, at: performance.now() / 1000, moving: !!older };
   },
   display({ ports, outputs, error }) {
-    const image = ports.image.value, motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;
+    const image = ports.image.value, motion = outputs.motionMap, fault = motion ? instruments.faultOf(motion) : error;
     const marks = motion && !fault ? arrows(motion) : [];
     return [
       ui.ports(instruments.picturePanel(image, {

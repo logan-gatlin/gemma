@@ -1,7 +1,8 @@
-import { any, array, choice, input, instruments, node, number, output, ui, type Numbers, setting, optional, typeOf } from "@gemma/core";
+import { any, array, choice, input, node, number, output, type Numbers, setting, optional, typeOf } from "@gemma/core";
+import { column as stack, field, plate, readout, row } from "@gemma/ui";
 import { lengthOf, momentOf, rangeOf, wrapped, column } from "@gemma/core/internal.ts";
 import { boundsOf, positionsOf } from "./elements.ts";
-import { adjust, runSheet, type Adjust, type Plan } from "./run-sheet.ts";
+import { runSheet, type Plan } from "./run-sheet.ts";
 
 const measures = ["Order", "Distance"] as const, origins = ["First", "Center", "Edges", "Last"] as const;
 type Order = readonly (number | null | undefined)[];
@@ -73,7 +74,6 @@ export default node({
     delay: input(number({ unit: "s" }), 0.04, "How much later each item starts than the one before, in seconds."),
     each: input(number({ min: 0, unit: "s" }), 0.3, "How long each item takes, in seconds."),
   },
-  types: {} as { data: { adjust: Adjust } },
   outputs: () => ({
     progress: output(array(number(), lengthOf(typeOf("list"))), "How far each item has come, from 0 to 1."),
     totalDuration: output(number(), "How long it takes until the last item is done, in seconds."),
@@ -85,28 +85,20 @@ export default node({
     const { delays, length, total } = plan, elapsed = wrapped(momentOf(given), total + 1, given.time === undefined);
     return { progress: elapsed === null ? null : delays.map(start => progressAt(elapsed, start, length)), totalDuration: total };
   },
-  actions: { adjust },
-  display(context) {
-    const { ports, config: { by, from } } = context, preview = !ports.list.connected;
-    const { delay, each } = instruments.samples(context, ["delay", "each"]), elements = preview ? example : ports.list.value;
-    const made = instruments.attempt(() => schedule({ elements, delay, each, by, from }, true)), [plan, fault] = made && "fault" in made ? [null, made.fault] : [made, null];
-    const { connected } = ports.time, elapsed = connected || plan ? wrapped(momentOf(context), plan && plan.total + 1, !connected) : null;
+  display(given, last) {
+    const { list, time, delay, each, by, from } = given, preview = !typeOf("list"), elements = preview ? example : list;
+    let plan: Plan | null = null;
+    try {
+      plan = schedule({ elements, delay, each, by, from }, true);
+    } catch {}
+    const elapsed = time !== undefined || plan ? wrapped(momentOf(given), plan && plan.total + 1, time === undefined) : null;
     const progress = preview && plan && elapsed !== null
-      ? plan.delays.map(start => progressAt(elapsed, start, plan.length)) : context.outputs.progress;
-    const sheet = runSheet({ plan, fault, elapsed, progress, ports, preview, keep: context.keep });
-    const window = { width: 92, height: 48 }, seconds = { ...window, format: "duration" } as const;
-    return [
-      ui.row([
-        ui.column([
-          ui.ports(ui.readout(elapsed, seconds), { input: "time" }),
-          ui.ports(ui.readout(preview ? null : elements?.length, { ...window, format: "integer" }), { input: "list" }),
-          ui.number("delay", window),
-          ui.number("each", window),
-        ], { gap: "joined" }),
-        sheet,
-      ], { gap: "tight" }),
-      ui.select("by"),
-      ui.select("from"),
-    ];
+      ? plan.delays.map(start => progressAt(elapsed, start, plan.length)) : last.progress ?? null;
+    const rail = stack(
+      readout(elapsed, { unit: "s" }).width(104).height(41).ports({ input: "time" }),
+      readout(list?.length ?? null).width(104).height(41).ports({ input: "list" }),
+      field("delay", { label: "" }).width(104).height(41), field("each", { label: "" }).width(104).height(41),
+    );
+    return plate(row(rail, runSheet({ plan, elapsed, progress, delay, preview })), field("by"), field("from"));
   },
 });

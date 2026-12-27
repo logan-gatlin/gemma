@@ -1,7 +1,7 @@
-import { color, glance, gp, input, instruments, mediaError, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
+import { color, glance, gp, input, instruments, node, number, output, texture, ui, type Color, type Numbers, type Picture, type Vector3 } from "@gemma/core";
 import { clamp, filled, keysOf, light } from "@gemma/core/internal.ts";
 import { foresee } from "./foresee.ts";
-import { compute } from "./pass.ts";
+import { compute, pixelsAs } from "./pass.ts";
 
 const code = `struct Settings { key: vec3f, tolerance: f32, order: vec3f, softness: f32, lean: f32, full: f32, tinted: f32 }
 @group(0) @binding(0) var<storage, read> settings: Settings;
@@ -81,7 +81,7 @@ const chart = { width: 180, height: 3 * row }, room = { x: 12, y: 11, w: chart.w
 function sorted(image: Picture, key: Color) {
   const seen = glance(image);
   if (!seen) return null;
-  const { width, height, data } = seen, step = ceil(sqrt(width * height / 6000)), far = differenceFrom(traits(key));
+  const { width, height } = seen, data = pixelsAs(seen, "rgba8"), step = ceil(sqrt(width * height / 6000)), far = differenceFrom(traits(key));
   const heaps = Array.from({ length: bars }, () => [0, 0, 0, 0]);
   for (let y = 0; y < height; y += step) for (let x = 0; x < width; x += step) {
     const at = 4 * (y * width + x), alpha = data[at + 3];
@@ -118,7 +118,7 @@ export default node({
   execute(given) {
     foresee(() => [code]);
     if (!filled(given)) return null;
-    const { image, color: value, tolerance, softness } = given, { width, height } = image.texture, { key, order, full, lean, tinted } = traits(value);
+    const { image, color: value, tolerance, softness } = given, { width, height } = image, { key, order, full, lean, tinted } = traits(value);
     return compute({ width, height, code, images: [image], targets: { image: "rgba16f", mask: "r32f" },
       buffers: [Float32Array.of(...key, tolerance, ...order, max(hard, softness), lean, full, tinted, 0)] });
   },
@@ -126,7 +126,7 @@ export default node({
     pick({ start: { image }, x, y }) {
       const seen = image && glance(image);
       if (!seen) return {};
-      const { width, height, data } = seen, [across, up] = gp.fit(seen, face, 5).from([x, y]);
+      const { width, height } = seen, data = pixelsAs(seen, "rgba8"), [across, up] = gp.fit(seen, face, 5).from([x, y]);
       const [left, top] = [width / 2 + across, height / 2 - up].map(Math.floor);
       const sum = [0, 0, 0, 0];
       for (let y = max(0, top - 1); y <= min(height - 1, top + 1); y++) for (let x = max(0, left - 1); x <= min(width - 1, left + 1); x++) {
@@ -150,7 +150,7 @@ export default node({
   display(context) {
     const { ports, outputs } = context, image = ports.image.value, result = outputs.image;
     const { color: value, tolerance, softness } = instruments.samples(context, ["color", "tolerance", "softness"]);
-    const known = tolerance !== null && softness !== null, heaps = image && value && mediaError(image) === null ? sorted(image, value) : null;
+    const known = tolerance !== null && softness !== null, heaps = image && value && instruments.faultOf(image) === null ? sorted(image, value) : null;
     const { amber, mint } = instruments, driven = (key: keyof typeof ports) => ports[key].connected, fixed = driven("tolerance") && driven("softness");
     const x = (part: number) => room.x + room.w * clamp(part), foot = room.y + room.h;
     const scope = instruments.face(chart.width, chart.height, p => {

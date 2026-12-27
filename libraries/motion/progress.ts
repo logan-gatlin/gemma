@@ -1,23 +1,21 @@
-import { input, instruments, node, number, output, ui, delta } from "@gemma/core";
+import { input, node, number, output, delta } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 import { keys } from "./transport.ts";
 
 const panelWidth = 228, near = 1e-9;
 
 function bar(progress: number | null) {
-  const screen = instruments.screen(42, ({ draw, width, text, line }) => {
-    const left = 13, travel = width - 80;
-    draw.rect(left, 14, travel, 10, { radius: 2, fill: "#364d50" });
-    if (progress) {
-      draw.rect(left, 14, travel * progress, 10, { radius: 2, fill: instruments.mint });
-    }
+  return canvas(panelWidth, 42, p => {
+    const left = 13, travel = panelWidth - 82;
+    p.rect(0, 0, panelWidth, 42, "glass");
+    p.rect(left, 13, travel, 11, { radius: 2, fill: "faint" });
+    if (progress) p.rect(left, 13, travel * progress, 11, { radius: 2, fill: "cable" });
     for (let i = 0; i <= 10; i++) {
       const x = left + travel * i / 10;
-      line(x, 27, x, i % 5 ? 29 : 32, "#89a4a4");
+      p.path([[x, 27], [x, i % 5 ? 29 : 32]], { stroke: "quiet" });
     }
-    const label = progress === null ? "—" : Math.floor(progress * 100 + 1e-9) + "%";
-    text(label, width - 12, 27, progress === null ? "#89a4a4" : instruments.mint, 17, "end");
-  }, panelWidth);
-  return ui.ports(screen, { output: "progress" });
+    p.show(progress === null ? null : Math.floor(progress * 100 + near) + "%", panelWidth - 65, 0, 54, 42, { color: "cable", size: 18, align: "end" });
+  }).ports({ output: "progress" });
 }
 
 export default node({
@@ -44,9 +42,5 @@ export default node({
     const over = ran % length, rest = over < near || over >= length - near ? 0 : over;
     return { began: now - rest, progress: rest / length };
   },
-  display: context => [
-    bar(context.outputs.progress),
-    ui.number("duration", { min: 0.001 }),
-    keys.display(context, panelWidth),
-  ],
+  display: (given, { progress = null }) => plate(bar(progress), field("duration", { min: 0.001 }), ...keys.display(given, panelWidth)),
 });

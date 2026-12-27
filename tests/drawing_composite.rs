@@ -8,15 +8,16 @@ use std::time::Duration;
 
 const INK: &str = "
     import { pass } from 'ROOT/libraries/graphics/index.ts';
+    import { fromRecord } from 'ROOT/libraries/graphics/pass.ts';
     let painted = 0;
     export default {
         outputs: { image: texture(), cut: texture(), painted: number() },
         execute() {
             const tick = Math.round(performance.now());
-            const ink = width => createTexture({ width, height: 1 }, () => {
+            const ink = width => fromRecord(texture(), { width, height: 1, data: () => {
                 painted++;
                 return Uint8Array.from({ length: 4 * width }, (_, i) => [painted, tick, 0, 255][i % 4]);
-            });
+            } });
             const back = ink(3), front = ink(1);
             const { image } = pass(`input back: texture;
                 input front: texture;
@@ -35,10 +36,10 @@ const TRAIL: &str = "
         inputs: { before: texture() }, outputs: { image: texture() },
         execute({ before }) {
             const tick = Math.round(performance.now());
-            const ink = createTexture({ width: 1, height: 1 }, () => {
+            const ink = { width: 1, height: 1, data: () => {
                 if (tick === 3) throw Error('out of ink');
                 return Uint8Array.of(255, 255, 255, 1);
-            });
+            } };
             return pass(`input ink: texture;
                 input before: texture;
                 fn draw(at: vec2f) -> vec4f { return textureLoad(ink, vec2i(0), 0) + textureLoad(before, vec2i(0), 0); }`, { ink, before });

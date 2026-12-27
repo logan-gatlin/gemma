@@ -109,13 +109,16 @@ function json(text: string) {
   }
 }
 
-const channels = (words: string) => (words.match(words.length < 6 ? /[\da-f]/gi : /[\da-f]{2}/gi) ?? []).map(part => parseInt(part.padEnd(2, part), 16) / 255);
+const channels = (words: string) => {
+  const [r, g, b, a = 1] = (words.match(words.length < 6 ? /[\da-f]/gi : /[\da-f]{2}/gi) ?? []).map(part => parseInt(part.padEnd(2, part), 16) / 255);
+  return [r, g, b, a];
+};
 const readers = {
   number: Number,
   comma: words => Number(words.replace(",", ".")),
   truth: words => words.length === 4,
   color: channels,
-  glass: words => [...channels(words), 1].slice(0, 4),
+  glass: channels,
   text: words => words,
 } satisfies Table<(words: string) => unknown>;
 export type Cell = keyof typeof readers;
@@ -377,17 +380,6 @@ export function read(text: string, form: Form | "Auto", names: Titles) {
   if (known === "XML") return valuesOf([tree(text)])[0];
   if (known === "CSV") return csv(text, names);
   throw "This text is neither JSON nor CSV nor XML";
-}
-
-export function mediaIn(value: unknown): string | null {
-  if (value === null || typeof value !== "object") return null;
-  if (Object.hasOwn(value, "resourceId")) return "texture" in value ? "a picture" : "a shape";
-  if (Object.hasOwn(value, "sound") && Object.hasOwn(value, "voice")) return "a sound";
-  for (const part of Object.values(value)) {
-    const found = mediaIn(part);
-    if (found) return found;
-  }
-  return null;
 }
 
 const wordsOf = (value: unknown) => value == null ? "" : typeof value === "object" ? JSON.stringify(value) : String(value);

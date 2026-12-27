@@ -209,13 +209,13 @@ fn slow_pictures_of_other_nodes_do_not_count_against_their_reader() {
         nodes["good"]["inputs"][id] = format!("{id}.image").into();
     }
     let ink = "export default { settings: { on: setting(boolean(), false) }, outputs: { image: texture() },
-        execute: ({ on }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
-            if (on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); }) }) };";
+        execute: ({ on }) => ({ image: { width: 1, height: 1, data: () => {
+            if (on) for (;;) Bun.sleepSync(1); Bun.sleepSync(12); return new Uint8Array(4).fill(7); } } }) };";
     let sum = "export default {
         inputs: Object.fromEntries(Array.from({ length: 24 }, (_, i) => ['p' + i, texture()])),
         outputs: { n: number() },
         execute(given) { let n = 0;
-            for (const image of Object.values(given)) if (image) n += readBuffer(image)[0];
+            for (const image of Object.values(given)) if (image) n += image.data[0];
             return { n }; } };";
     let kinds = [("ink", ink), ("sum", sum)];
     let mut live = live(200, &kinds, &graph(nodes));
@@ -275,7 +275,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
             inputs: { n: number(), image: texture() }, outputs: { n: number() },
             execute(given, last) { performance.now();
                 const n = (last.n ?? 0) + (given.n ?? 0) + 1;
-                if (given.image) try { readBuffer(given.image); } catch {}
+                if (given.image) try { given.image.data; } catch {}
                 return { n }; } };";
         let later =
             "export default { inputs: { n: number() }, outputs: { n: number() },
@@ -284,7 +284,7 @@ fn an_interrupted_tick_ends_like_one_where_nothing_was_slow() {
             outputs: { n: number(), image: texture() },
             execute({ n, on }) {
                 if (on && n === 4) for (;;) Bun.sleepSync(1);
-                return { n, image: createTexture({ width: 1, height: 1 }, () => { if (on) for (;;) Bun.sleepSync(1); throw Error('no'); }) };
+                return { n, image: { width: 1, height: 1, data: () => { if (on) for (;;) Bun.sleepSync(1); return new Uint8Array(4); } } };
             } };";
         let kinds = [("tally", tally), ("later", later), ("slow", slow)];
         let mut live = live(100, &kinds, &graph(nodes));

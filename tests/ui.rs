@@ -671,12 +671,12 @@ async fn isolated_previews_preserve_media() {
         export default {
             outputs:{image:texture(), points:mesh({position:vector(3)})},
             execute() {
-                const image = createTexture({width:1,height:1}, [255,0,0,255]);
-                return {image, points:createMesh({position:vector(3)},{position:[1,2,3]})};
+                const image = { width:1,height:1, data: new Uint8Array([255,0,0,255]) };
+                return {image, points:{position:[1,2,3,4,5,6,7,8,9]}};
             },
             display({outputs}) {
                 if (glance(outputs.image).data[3] !== 255 ||
-                    readBuffer(outputs.points,"position")[2] !== 3)
+                    outputs.points.position[2] !== 3)
                     throw Error("invalid data");
                 return [ui.readout({ output: "image" },{label:"Image"})];
             }
@@ -687,7 +687,7 @@ async fn isolated_previews_preserve_media() {
         .unwrap();
     let listed = "export default {
         outputs: { image: texture() },
-        execute: () => ({ image: createTexture({ width: 1, height: 1 }, [255, 0, 0, 255]) }),
+        execute: () => ({ image: { width: 1, height: 1, data: new Uint8Array([255, 0, 0, 255]) } }),
         display: () => [ui.readout({ output: 'image' })],
     }";
     engine.register("listed", listed).await.unwrap();
@@ -717,17 +717,17 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
         const floats = (n, seed) => Float32Array.from({ length: n }, (_, i) => i % 7 ? i / 7 + seed : odd[i / 7 % 5]);
         const solid = { position: vector(3), shade: number() };
         const outputs = {
-            color: texture(size), gray: texture(size), depth: texture(size),
+            color: texture(), gray: texture(), depth: texture(),
             solid: mesh(solid), none: mesh(plain),
         };
         const make = seed => ({
-            color: createTexture(size, bytes(4 * area, seed).map((n, i) => i % 4 === 3 ? n | 1 : n)),
-            gray: createTexture({ ...size, format: "r8" }, bytes(area, seed + 1)),
-            depth: createTexture({ ...size, format: "r32f" }, () => floats(area, seed)),
-            solid: createMesh(solid, { position: floats(90000, seed), shade: floats(30000, seed + 1) }),
-            none: createMesh(plain, { position: [] }),
+            color: { ...size, data: bytes(4 * area, seed).map((n, i) => i % 4 === 3 ? n | 1 : n) },
+            gray: { ...size, data: bytes(area, seed + 1) },
+            depth: { ...size, data: floats(area, seed) },
+            solid: { position: floats(90000, seed), shade: floats(30000, seed + 1) },
+            none: { position: [] },
         });
-        const digest = (read, look = readBuffer) => [["color"], ["gray", "r8"], ["depth", "r32f"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
+        const digest = (read, look = (value, key) => key ? value[key] : value.data) => [["color"], ["gray"], ["depth"], ["solid", "position"], ["solid", "shade"], ["none", "position"]]
             .map(([port, attribute]) => Bun.hash(look(read(port), attribute))).join();
         export default {
             settings: { seed: setting(number(), 0), stop: setting(string(), "") }, outputs: { ...outputs, digest: string() },
@@ -738,7 +738,7 @@ async fn large_media_reach_a_card_bit_for_bit_also_after_a_crash() {
             },
             display({ config, outputs }) {
                 if (config.stop === "display") process.exit(1);
-                return [ui.field(gp.text(outputs.digest === digest(port => outputs[port], (media, attribute) => media.texture ? glance(media, attribute).data : readBuffer(media, attribute)) ? "Same " + config.seed : "Different"))];
+                return [ui.field(gp.text(outputs.digest === digest(port => outputs[port], (media, attribute) => attribute ? media[attribute] : glance(media).data) ? "Same " + config.seed : "Different"))];
             },
         }"#;
     for (kind, execute) in [("direct", "execute"), ("threaded", "async execute")] {
@@ -786,15 +786,15 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
     let mut engine = editor();
     let source = r#"export default {
         settings: { seed: setting(number(), 0) }, outputs: { list: array(texture(), 3) },
-        execute: ({ seed }) => ({ list: [0, 1, 2].map(i => createTexture({ width: 1, height: 1 }, () => {
+        execute: ({ seed }) => ({ list: [0, 1, 2].map(i => ({ width: 1, height: 1, data: () => {
             if (i === 1) throw Error("torn");
             return new Uint8Array([seed, i, 7, 255]);
-        })) }),
+        } })) }),
     }"#;
     engine.register("source", source).await.unwrap();
     for (kind, read) in [
         ("reads", "glance(image).data.join()"),
-        ("sizes", "image.texture.width"),
+        ("sizes", "image.width"),
     ] {
         let card = format!(
             r#"export default {{
@@ -847,22 +847,86 @@ async fn waiting_pictures_in_a_list_keep_their_samples_apart() {
 }
 
 #[tokio::test]
+async fn a_node_reads_what_comes_in_by_its_fields() {
+    let mut engine = editor();
+    let source = r#"export default {
+        outputs: { image: texture(), mesh: mesh({ position: vector(3) }), places: array(struct({ position: vector(3), name: optional(string()) })) },
+        execute: () => ({
+            image: { width: 2, height: 1, label: "image", data: () => Buffer.from([1, 2, 3, 4, 5, 6, 7, 8]) },
+            mesh: { position: [0, 0, 0, 1, 0, 0, 0, 1, 0], label: "mesh" },
+            places: { length: 2, position: [0, 0, 0, 5, 0, 0], name: ["a", null], label: { text: "places" } },
+        }),
+    }"#;
+    let reader = r#"export default {
+        inputs: { image: texture(), mesh: mesh({ position: vector(3) }), places: points({ position: vector(3), name: optional(string()) }) },
+        outputs: { read: any() },
+        execute({ image, mesh, places }) {
+            const lists = { image: image.data, mesh: mesh.position, places: places.position }, once = image.data === lists.image;
+            const read = [...Object.values(lists), places.name].map(list => [list.constructor.name, ...list]);
+            return { read: [image.width, image.height, places.length, once, "data" in { ...image }, ...read] };
+        },
+        display({ ports }) {
+            let said = "";
+            try { said += ports.image.value.data; } catch (error) { said = error.message; }
+            said += [ports.image.value.label, ports.mesh.value.label, ports.places.value.label.text].join("-");
+            return [ui.field(gp.text(said))];
+        },
+    }"#;
+    for (kind, code) in [("source", source), ("reader", reader)] {
+        engine.register(kind, code).await.unwrap();
+    }
+    let ids = ["s", "a", "b"].map(String::from);
+    let mut nodes = json!({"s": {"kind": "source"}});
+    for id in &ids[1..] {
+        let inputs = json!({"image": "s.image", "mesh": "s.mesh", "places": "s.places"});
+        nodes[id] = json!({"kind": "reader", "inputs": inputs});
+    }
+    let mut live = engine.live(&common::wired(nodes, [])).unwrap();
+    live.step().unwrap();
+    live.refresh(&ids).unwrap();
+    assert!(live.errors().is_empty(), "{:?}", live.errors());
+    let frame = arrived(&mut live, &mut gemma::Presenter::default(), &ids);
+    for id in ["a", "b"] {
+        assert_eq!(
+            live.results()[id]["read"],
+            json!([
+                2,
+                1,
+                2,
+                true,
+                false,
+                ["Uint8Array", 1, 2, 3, 4, 5, 6, 7, 8],
+                ["Float32Array", 0, 0, 0, 1, 0, 0, 0, 1, 0],
+                ["Float64Array", 0, 0, 0, 5, 0, 0],
+                ["Array", "a", null]
+            ])
+        );
+        let shown = common::face(&frame, id).to_string();
+        assert!(
+            shown.contains("a small version of a texture from glance(texture)")
+                && shown.contains("image-mesh-places"),
+            "{shown}"
+        );
+    }
+}
+
+#[tokio::test]
 async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_get_colors() {
     let source = r#"const color = [10,20,30,255, 200,100,50,128, 9,9,9,0, 0,0,0,255], gray = [0,7,128,255];
     const fourTimes = (pixels, wide) => [0, 1, 0, 1].flatMap(row => [0, 1, 0, 1].flatMap(column => pixels.slice(wide * (2 * row + column)).slice(0, wide)));
     export default {
         settings: { read: setting(boolean(), false) }, outputs: Object.fromEntries(["color", "colors", "gray", "grays", "number", "vector"].map(name => [name, texture()])),
         execute: () => ({
-            color: createTexture({ width: 2, height: 2 }, color),
-            colors: createTexture({ width: 4, height: 4 }, fourTimes(color, 4)),
-            gray: createTexture({ width: 2, height: 2, format: "r8" }, gray),
-            grays: createTexture({ width: 4, height: 4, format: "r8" }, fourTimes(gray, 1)),
-            number: createTexture({ width: 2, height: 1, format: "r32f" }, [-1, 0.5]),
-            vector: createTexture({ width: 2, height: 1, format: "rg32f" }, [0, 0, -3, 0]),
+            color: { width: 2, height: 2, data: new Uint8Array(color) },
+            colors: { width: 4, height: 4, data: new Uint8Array(fourTimes(color, 4)) },
+            gray: { width: 2, height: 2, data: new Uint8Array(gray) },
+            grays: { width: 4, height: 4, data: new Uint8Array(fourTimes(gray, 1)) },
+            number: { width: 2, height: 1, data: new Float32Array([-1, 0.5]) },
+            vector: { width: 2, height: 1, data: new Float32Array([0, 0, -3, 0]) },
         }),
         display({ config, outputs }) {
-            const images = Object.values(outputs).map(picture => gp.image(picture, { width: 1, height: 1 }));
-            const literal = config.read && glance(outputs.color).data.join() + " " + glance(outputs.gray, "r8").data.join();
+            const images = Object.values(outputs).map(picture => gp.image({ ...picture }, { width: 1, height: 1 }));
+            const literal = config.read && glance(outputs.color).data.join() + " " + glance({ ...outputs.gray }).data.join() + " " + glance({ width: 1, height: 1, data: Float32Array.of(-3) }).data.join();
             return [ui.field(gp.div().children([...images, gp.text(literal)]))];
         },
     }"#;
@@ -877,7 +941,7 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
         let frame = arrived(&mut live, &mut presenter, &["n".into()]);
         let shown = common::face(&frame, "n");
         assert_eq!(shown["error"], Value::Null, "{shown}");
-        let literal = "10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255 0,7,128,255";
+        let literal = "10,20,30,255,200,100,50,128,0,0,0,0,0,0,0,255 0,7,128,255 -3";
         assert_eq!(shown.to_string().contains(literal), read, "{shown}");
         let children = &shown["widgets"][0]["root"]["children"];
         let images = children.as_array().unwrap().iter().filter_map(|child| {
@@ -914,16 +978,16 @@ async fn a_picture_on_a_card_keeps_its_pixels_or_takes_their_mean_and_numbers_ge
 }
 
 #[tokio::test]
-async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
+async fn a_card_keeps_the_error_until_the_picture_is_replaced() {
     let mut engine = editor();
     let source = r#"let tries = 0;
         export default {
             outputs: { image: texture() },
-            execute: () => ({ image: createTexture({ width: 1, height: 1 }, () => {
+            execute: () => ({ image: { width: 1, height: 1, data: () => {
                 if (!tries++) throw Error("out of ink");
                 return new Uint8Array([1, 2, 3, 255]);
-            }) }),
-            display: ({ outputs }) => [ui.field(gp.text(mediaError(outputs.image) ?? glance(outputs.image).data.join()))],
+            } } }),
+            display: ({ outputs }) => [ui.field(gp.text(instruments.faultOf(outputs.image) ?? glance(outputs.image).data.join()))],
         }"#;
     engine.register("ink", source).await.unwrap();
     let mut live = engine.live(&single("ink")).unwrap();
@@ -935,20 +999,20 @@ async fn a_card_forgets_the_error_of_a_picture_that_was_drawn_after_all() {
     };
     assert!(card(&mut live).contains("out of ink"));
     live.refresh(&["n".into()]).unwrap();
-    live.read_buffer("n", "image", None).unwrap();
-    assert!(card(&mut live).contains("1,2,3,255"));
+    assert!(live.read_buffer("n", "image", None).is_err());
+    assert!(card(&mut live).contains("out of ink"));
 }
 
 #[tokio::test]
 async fn a_face_that_read_something_gets_it_at_once_from_then_on() {
     let mesh = "mesh({ x: number() })";
-    let picture = "createTexture({ width: 1, height: 1 }, [n, 0, 0, 255])";
+    let picture = "{ width: 1, height: 1, data: new Uint8Array([n, 0, 0, 255]) }";
     for (port, given, read) in [
         ("texture()", picture, "glance(outputs.port)?.data[0]"),
         (
             mesh,
-            "createMesh({ x: number() }, { x: [n] })",
-            "readBuffer(outputs.port, 'x')[0]",
+            "{ position: Array(9).fill(0), x: [n, n, n] }",
+            "outputs.port.x[0]",
         ),
     ] {
         let mut engine = editor();
@@ -982,7 +1046,7 @@ async fn a_mesh_that_no_face_reads_is_not_worked_out() {
     let source = "export default {
         outputs: { mesh: mesh({ x: number() }) },
         execute: () => ({ mesh: globalThis[Symbol.for('gemma.media')].lateMesh({ x: number() }, () => { throw Error('worked out'); }, 7) }),
-        display: ({ outputs }) => [ui.field(gp.text(outputs.mesh.vertices + ' points'))],
+        display: ({ outputs }) => [ui.field(gp.text(Object.keys(outputs.mesh).includes('x') ? 'unread' : 'missing' ))],
     }";
     engine.register("n", source).await.unwrap();
     let mut live = engine.live(&single("n")).unwrap();
@@ -991,7 +1055,7 @@ async fn a_mesh_that_no_face_reads_is_not_worked_out() {
     let frame = arrived(&mut live, &mut presenter, &["n".into()]);
     let shown = common::face(&frame, "n").to_string();
     assert!(
-        shown.contains("7 points") && frame.errors.is_empty(),
+        shown.contains("unread") && frame.errors.is_empty(),
         "{shown}"
     );
 }
@@ -1009,7 +1073,7 @@ async fn a_face_takes_places_that_are_still_on_the_graphics_card() {
             @compute @workgroup_size(64) fn main(@builtin(global_invocation_id) id: vec3u) { position[id.x] = 1; }`;
         export default {
             outputs: { places: points(kinds) },
-            execute: () => ({ places: createPoints(kinds, computeColumns({ code, groups: 1, columns: { position: 9 } }), 3) }),
+            execute: () => ({ places: { length: 3, ...computeColumns({ code, groups: 1, columns: { position: 9 } }) } }),
             display: ({ outputs }) => [ui.field(gp.text(withoutGaps(outputs.places).length + ' places'))],
         };";
     let source = source.replace("ROOT", env!("CARGO_MANIFEST_DIR"));
@@ -1032,7 +1096,7 @@ async fn a_list_that_stays_is_searched_for_waiting_pictures_only_once() {
         (
             "list",
             r#"globalThis.tries = 0;
-            const make = draw => createTexture({ width: 1, height: 1 }, draw);
+            const make = draw => ({ width: 1, height: 1, data: draw });
             export default {
                 outputs: { list: array(texture()) },
                 execute: () => ({ list: [make(() => new Uint8Array([1, 2, 3, 4])), make(() => { tries++; throw Error("torn"); })] }),
@@ -1104,10 +1168,10 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
         settings: { slow: setting(boolean(), true) }, outputs: { image: texture() },
         execute({ slow }) {
             const tick = Math.round(performance.now());
-            return { image: createTexture({ width: 1, height: 1 }, () => {
+            return { image: { width: 1, height: 1, data: () => {
                 while (slow) Bun.sleepSync(1);
                 return new Uint8Array([tick, 2, 3, 4]);
-            }) };
+            } } };
         },
     }"#;
     let view = r#"export default {
@@ -1116,7 +1180,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     }"#;
     let sum = r#"export default {
         inputs: { image: texture() }, outputs: { sum: number() },
-        execute: ({ image }) => ({ sum: image && readBuffer(image).reduce((sum, n) => sum + n) }),
+        execute: ({ image }) => ({ sum: image && image.data.reduce((sum, n) => sum + n) }),
     }"#;
     let kinds = [("ink", ink), ("view", view), ("sum", sum)];
     for (kind, source) in kinds {
@@ -1144,7 +1208,7 @@ async fn a_picture_that_never_gets_done_switches_off_its_node_and_no_other() {
     export default {
         outputs: { n: number() }, execute: () => ({ n: 7 }),
         display() {
-            glance(createTexture({ width: 1, height: 1 }, () => { while (true) Bun.sleepSync(1); }));
+            glance({ width: 1, height: 1, data: () => { while (true) Bun.sleepSync(1); } });
             return [];
         },
     }"#;
@@ -1214,7 +1278,10 @@ fn complete(value: &mut Value, frame: &gemma::PreviewFrame) {
             for (key, value) in fields {
                 match (key.as_str(), value) {
                     ("commands", Value::Array(commands)) => commands.iter_mut().for_each(fill),
-                    ("root" | "style" | "hover" | "active" | "image", value) if value.is_u64() => {
+                    (
+                        "root" | "face" | "style" | "hover" | "active" | "armed" | "shut" | "image",
+                        value,
+                    ) if value.is_u64() => {
                         fill(value);
                         complete(value, frame);
                     }
@@ -1242,7 +1309,7 @@ async fn frames_that_carry_only_changes_add_up_to_complete_ones() {
                     const shade = Math.floor(level / 3) * 20 % 240;
                     const rows = Array.from({length:90}, (_, i) => ({i, turn:Math.floor(level / 4), gap:null}));
                     return {level, note:"\0" + shade, rows, page:"\0".repeat(5000) + Math.floor(level / 5),
-                        picture:createTexture({width:1,height:1}, [shade,0,0,255])};
+                        picture:{ width:1,height:1, data: new Uint8Array([shade,0,0,255]) }};
                 },
                 display({config, outputs}) {
                     if (config.quit) process.exit(1);
@@ -1903,7 +1970,7 @@ async fn hourglass_finishes_its_cycle_after_delivery_and_ignores_bypass() {
         let face = |id: &str| {
             let display = &frame.displays[id];
             assert!(display["error"].is_null(), "{display}");
-            let canvas = &display["widgets"][0]["widget"]["root"]["canvas"];
+            let canvas = &display["widgets"][0]["face"]["children"][0]["canvas"];
             assert!(canvas["commands"].is_array(), "{display}");
             canvas.clone()
         };
@@ -2240,28 +2307,28 @@ async fn number_profiles_preserve_edit_tokens_and_numeric_types() {
 async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
     let ink = r#"export default {
         settings: { torn: setting(boolean(), true) }, outputs: { image: texture() },
-        execute: ({ torn }) => ({ image: createTexture({ width: 1, height: 1 }, () => {
+        execute: ({ torn }) => ({ image: { width: 1, height: 1, data: () => {
             if (torn) throw Error("torn ink");
             return new Uint8Array([1, 2, 3, 4]);
-        }) }),
+        } } }),
     }"#;
     let card = |extra: &str, body: &str| {
         format!(
             r#"export default {{ {extra}
                 settings: {{ gain: setting(number(), 1) }}, inputs: {{ image: texture() }},
                 display({{ ports }}) {{
-                    const image = ports.image.value, tell = () => mediaError(image)?.split("\n")[0] ?? glance(image).data.join();
+                    const image = ports.image.value, tell = () => instruments.faultOf(image)?.split("\n")[0] ?? glance(image).data.join();
                     {body}
                 }},
             }}"#
         )
     };
-    let own = "createTexture({ width: 1, height: 1 }, () => { throw Error('own slip'); })";
+    let own = "{ width: 1, height: 1, data: () => { throw Error('own slip'); } }";
     let cards = [
         ("body", "", "return [ui.field(gp.text(tell())), ui.number('gain')];".into()),
         ("face", "", "return [ui.number('gain'), ui.fixed(60, 20, instruments.face(60, 20, p => { p.text(tell(), 0, 9, '#ffffff', 9); }))];".into()),
         ("slip", "", "tell(); return [ui.field(gp.text(nothing))];".into()),
-        ("own", "", format!("return [ui.field(gp.text(mediaError({own})))];")),
+        ("own", "", format!("return [ui.field(gp.text(instruments.faultOf({own})))];")),
     ];
     let mut engine = editor();
     engine.register("ink", ink).await.unwrap();
@@ -2269,7 +2336,7 @@ async fn a_card_can_go_without_a_failed_picture_but_never_hides_an_error() {
         engine.register(kind, card(extra, body)).await.unwrap();
     }
     let execute = "export default { inputs: { image: texture() }, outputs: { n: number() },
-        execute: ({ image }) => ({ n: mediaError(image) ? 1 : 0 }) }";
+        execute: ({ image }) => ({ n: instruments.faultOf(image) ? 1 : 0 }) }";
     engine.register("execute", execute).await.unwrap();
     let ids: Vec<String> = (cards.iter().map(|card| card.0))
         .chain(["execute"])

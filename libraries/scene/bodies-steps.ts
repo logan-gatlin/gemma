@@ -1,5 +1,5 @@
-import { number, vector, type Bounds, type Door, type Points, type Vector3 } from "@gemma/core";
-import { createPoints, isColumn } from "@gemma/graphics/pass.ts";
+import { number, points, vector, type Bounds, type Door, type Points, type Vector3 } from "@gemma/core";
+import { fromRecord, isColumn } from "@gemma/graphics/pass.ts";
 import type { Fall } from "./bodies-run.ts";
 import { bodiesOf, driven, match, reformed, wide, type Form, type Gathered, type Rows } from "./bodies.ts";
 import { numbersOf } from "./moved.ts";
@@ -83,7 +83,7 @@ function collect({ world, step }: Pick<State, "world" | "step">) {
 }
 
 export const unborn: State = Object.freeze({ world: null, step: 0, serial: 0, asked: null, rows: null, named: null, walls: null, bodies: null, push: null, settings: null, frame: null });
-const hold = { body: vector(wide), id: number() }, amounts = ["floor", "bounce", "friction"] as const;
+const hold = points({ body: vector(wide), id: number() }), ways = points({ motion: vector(5) }), amounts = ["floor", "bounce", "friction"] as const;
 
 function posed({ asked, count }: Gathered, from: Int32Array | null, last: Last | null, serial: number) {
   const { start } = bodiesOf(asked), body = new Float32Array(wide * count), id = new Float64Array(count);
@@ -94,7 +94,7 @@ function posed({ asked, count }: Gathered, from: Int32Array | null, last: Last |
   }
   return { body, id, serial, driven: 0 };
 }
-const anew = ({ count }: Gathered) => new Int32Array(count).fill(-1), kept = ({ asked, count }: Gathered, { body, id }: Pose) => ({ asked, bodies: createPoints(hold, { body, id }, count) });
+const anew = ({ count }: Gathered) => new Int32Array(count).fill(-1), kept = ({ asked, count }: Gathered, { body, id }: Pose) => ({ asked, bodies: fromRecord(hold, { length: count, body, id }) });
 export function stood(list: Gathered, serial: number) {
   const now = posed(list, anew(list), null, serial);
   return { ...now, state: { ...unborn, serial: now.serial, ...kept(list, now) } };
@@ -127,7 +127,7 @@ function pushing(body: Float32Array, forces: readonly Pushing[], count: number) 
   }
   const column = pushed(position, motion, forces, count, 1);
   if (isColumn(column)) column.fetch();
-  return createPoints({ motion: vector(5) }, { motion: column });
+  return fromRecord(ways, { length: count, motion: column });
 }
 
 export function advance(state: State, list: Gathered, walls: Gathered, rows: Rows, { forces, seconds, ...settings }: Settings) {

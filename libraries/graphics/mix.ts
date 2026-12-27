@@ -1,6 +1,6 @@
-import { array, color, gp, input, instruments, node, number, output, ui, type Color, type Gradient, type Kind, type Shadow, type Table, type Vector3, type Vector4, setting, any, optional, typeOf } from "@gemma/core";
-import { kindsOf, mustMatch } from "@gemma/core/internal.ts";
-import { colorOf, seeThrough } from "./stops.ts";
+import { array, color, gp, input, instruments, node, number, output, ui, type Color, type Gradient, type Kind, type Shadow, type Table, type Vector4, setting, any, optional } from "@gemma/core";
+import { mustMatch } from "@gemma/core/internal.ts";
+import { rgba, rgbaColor } from "./stops.ts";
 
 const { max, min } = Math;
 const width = 264, height = 66, x = width / 2, y = height / 2, h = y - 3, w = x - 2, ear = 17;
@@ -11,11 +11,6 @@ function sharesOf(colors: readonly (Color | null | undefined)[], names: readonly
   const known = given.map(n => n === null ? null : max(0, min(1e300, n))), total = known.reduce<number>((sum, n) => sum + (n ?? 0), 0);
   const even = 1 / known.filter(n => n !== null).length;
   return known.map(n => n === null ? null : total ? n / total : even);
-}
-
-function isClear() {
-  const kinds = Object.values(typeOf("color") ?? {}).map(kindsOf), all = (kinds: readonly Kind[], count: number) => kinds.every(({ length }) => length === count);
-  return kinds.some(kinds => all(kinds, 4)) || (kinds.every(kinds => all(kinds, 3)) ? false : undefined);
 }
 
 function lamp(value: unknown) {
@@ -47,10 +42,7 @@ export default node({
     color: () => input(optional(color()), null, "A color to mix in."),
     weights: input(optional(array(number())), null, "How much of each color goes in, instead of the faders."),
   },
-  outputs() {
-    const clear = isClear();
-    return { mixed: output(clear === undefined ? color() : colorOf(clear), "The mixed color.") };
-  },
+  outputs: { mixed: output(rgbaColor, "The mixed color.") },
   execute({ color, weights, faders }) {
     const colors = Object.values(color);
     if (weights === null) return null;
@@ -60,11 +52,11 @@ export default node({
     shares.forEach((share, i) => {
       const value = colors[i];
       if (!share || !value) return;
-      const [r, g, b, a = 1] = value, part = share * a;
+      const [r, g, b, a] = rgba(value), part = share * a;
       [r, g, b, 1].forEach((n, k) => sum[k] += n * part);
     });
     const [r, g, b, alpha] = sum, whole = alpha || 1;
-    const mixed: Vector3 | Vector4 = isClear() ?? seeThrough(colors) ? [r / whole, g / whole, b / whole, alpha] : [r, g, b];
+    const mixed: Vector4 = [r / whole, g / whole, b / whole, alpha];
     return { mixed };
   },
   actions: {

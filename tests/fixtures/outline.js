@@ -8,7 +8,6 @@ export default {
   },
   outputs: { path: array(vector(3)) },
   execute({ transform, path }) {
-    const solid = transforms.solid(transform);
-    return { path: path.map(p => transforms.point(solid, p)) };
+    return { path: path.map(([x, y]) => transforms.join(transform, transforms.from({ position: [x, y, 0] })).origin) };
   },
 };

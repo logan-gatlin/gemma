@@ -1,6 +1,6 @@
-import { boolean, choice, input, instruments, mediaError, node, output, texture, ui, type Picture, setting, typeOf } from "@gemma/core";
+import { boolean, choice, input, instruments, node, output, texture, ui, type Picture, setting, typeOf } from "@gemma/core";
 import { levels, monitors } from "./monitor.ts";
-import { toneOf, tonesOf } from "./pass.ts";
+import { later, toneOf, tonesOf } from "./pass.ts";
 import { channels, laid } from "./pixels.ts";
 import { foreseePass, pass } from "./shading.ts";
 
@@ -33,12 +33,11 @@ export default node({
     const colored = channel === "Alpha" ? "c.a" : undefined;
     foreseePass(() => tonesOf(colored).flatMap(level => [true, false].map(invert => code(level, invert))));
     if (mask === null || invert === null) return null;
-    const level = toneOf(mask, colored);
-    return pass(code(level, invert), { image, mask });
+    return { image: later(image, [mask], () => pass(code(toneOf(mask, colored), invert), { image, mask }).image) };
   },
   display(context) {
     const { image, mask } = context.ports, invert = instruments.sample(context, "invert") ?? false;
-    const view = (cutter: Picture) => mediaError(cutter) ? cutter : levels(cutter, (image.value ?? cutter).texture, { ...context.config, invert });
+    const view = (cutter: Picture) => instruments.faultOf(cutter) ? cutter : levels(cutter, (image.value ?? cutter), { ...context.config, invert });
     return [
       monitors(context, { image: image.value, mask: mask.value && view(mask.value) }),
       ui.select("invert"),

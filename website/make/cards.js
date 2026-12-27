@@ -29,8 +29,8 @@ const verbs = {
   shots([folder, ...nodes]) {
     const missing = nodes.filter(node => !existsSync(`${folder}/${node}${states[node] ? "." + states[node] : ""}.png`));
     const [chosen, plain] = [missing.filter(node => states[node]), missing.filter(node => !states[node])];
-    if (plain.length) console.log(...plain, "--state", "default");
-    if (chosen.length) console.log(...chosen, ...new Set(chosen.map(node => states[node])).values().flatMap(state => ["--state", state]));
+    if (plain.length) console.log([...plain, "--state", "default"].join(" "));
+    if (chosen.length) console.log([...chosen, ...new Set(chosen.map(node => states[node])).values().flatMap(state => ["--state", state])].join(" "));
   },
   keep([from]) {
     const sizes = read(`${from}/sizes.json`), old = existsSync(known) ? read(known) : {};

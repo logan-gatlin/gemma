@@ -357,6 +357,50 @@ async fn a_simulation_keeps_a_long_list() {
 }
 
 #[tokio::test]
+async fn outputs_and_memory_keep_the_value_taken_once() {
+    let page = (
+        "page",
+        "outputs: { page: union(struct({ info: struct({ n: string() }) }), struct({ info: struct({ n: number() }), bytes: any() })) },
+        execute(_, last) {
+            performance.now();
+            if (last.page) { globalThis.bytes.fill(9); return; }
+            const bytes = globalThis.bytes = Buffer.from([7]);
+            let n = 0;
+            return { page: Object.freeze({ info: { get n() { return ++n } }, bytes }) };
+        }",
+    );
+    let kind = (
+        "takes",
+        "inputs: { page: any() }, outputs: { read: any(), sent: any() },
+        execute({ page }, last) {
+            performance.now();
+            return { kept: page, sent: page, read: [page.info.n, page.bytes[0], page.bytes.constructor.name,
+                Object.isFrozen(page), page === last.kept, page === last.sent, page.bytes === last.page?.bytes] };
+        }",
+    );
+    let nodes = json!({"n": {"kind": "takes","inputs":{"page":"p.page"}}, "p": {"kind": "page"}});
+    let mut lab = Lab::new(&[page, kind], nodes).await;
+    lab.at(1);
+    assert_eq!(
+        lab.value("n.read"),
+        json!([1, 7, "Uint8Array", true, true, true, true])
+    );
+}
+
+#[tokio::test]
+async fn a_list_or_column_is_different_from_a_record_in_either_order() {
+    let kind = (
+        "compares",
+        "outputs: { same: any() }, execute() {
+            const pairs = [[[], {}], [Uint8Array.of(7), {0: 7}]];
+            return { same: pairs.flatMap(([a,b]) => [equalValues(a,b), equalValues(b,a)]) };
+        }",
+    );
+    let mut lab = Lab::new(&[kind], json!({"n":{"kind":"compares"}})).await;
+    assert_eq!(lab.value("n.same"), json!([false, false, false, false]));
+}
+
+#[tokio::test]
 async fn a_face_reads_the_memory_and_work_that_only_it_needs() {
     let kind = (
         "shows",
@@ -407,7 +451,7 @@ async fn what_a_run_made_goes_when_it_was_replaced_twice() {
         "inputs: { n: number() }, outputs: { tick: number(), drawn: texture() },
         execute({ n }, last) {
             const tick = Math.round(performance.now()), made = globalThis.made ??= [];
-            const note = () => (last.note ? last.tick : 0), image = createTexture({ width: 1, height: 1 }, () => new Uint8Array(4).fill(last.tick === tick ? 1 : 2));
+            const note = () => (last.note ? last.tick : 0), image = { width: 1, height: 1, data: () => new Uint8Array(4).fill(last.tick === tick ? 1 : 2) };
             made.push(new WeakRef(note), new WeakRef(image));
             return { tick, note, drawn: image };
         }",
@@ -444,13 +488,14 @@ async fn a_picture_that_a_function_makes_knows_all_items() {
     let body = |begin: &str| {
         format!("inputs: {{ n: number() }}, outputs: {{ picture: texture() }},
         {begin}execute({{ n }}) {{
-            return {{ picture: createTexture({{ width: 1, height: 1 }}, () => new Uint8Array([n, all()[0].n.length, all()[1].item, 9])) }};
+            const count = all()[0].n.length, index = all()[1].item;
+            return {{ picture: {{ width: 1, height: 1, data: () => new Uint8Array([n, count, index, 9]) }} }};
         }}")
     };
     let (now, later) = (body(""), body("async "));
     let read = (
         "read",
-        "inputs: { picture: texture() }, outputs: { seen: any() }, execute: ({ picture }) => ({ seen: [...readBuffer(picture)] })",
+        "inputs: { picture: texture() }, outputs: { seen: any() }, execute: ({ picture }) => ({ seen: [...picture.data] })",
     );
     let list = (
         "list",

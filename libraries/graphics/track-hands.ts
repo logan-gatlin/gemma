@@ -1,4 +1,5 @@
-import { array, createPoints, input, instruments, node, number, output, points, texture, ui, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
+import { array, input, instruments, node, number, output, points, texture, ui, vector, type Face, type Numbers, type Picture, type Port, type Size, type Slot, type Table, type Vector2, type Vector3, setting, choice } from "@gemma/core";
+import { fromRecord } from "./pass.ts";
 import { dense } from "@gemma/core/internal.ts";
 import { path, type Path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
@@ -38,7 +39,7 @@ const back = [[72, 134], [92, 122], [107, 107], [118, 91], [125, 76], [90, 75], 
 const drawn = [back, back.map(([x, y]): Vector2 => [wide - x, y])];
 
 function placed({ places }: { readonly places: readonly Vector3[] }, { width, height }: Size) {
-  return createPoints(joint, { position: Float64Array.from({ length: 3 * places.length }, (_, i) => {
+  return fromRecord(points(joint), { length: places.length, position: Float64Array.from({ length: 3 * places.length }, (_, i) => {
     const n = places[Math.floor(i / 3)][i % 3];
     return [n - width / 2, height / 2 - n, n][i % 3];
   }) });
@@ -47,7 +48,7 @@ function placed({ places }: { readonly places: readonly Vector3[] }, { width, he
 export async function find(given: Finding, last: Followed, from = model) {
   const { image, picks } = given, found = await tracked(given, last, from);
   if (!found || !image) return null;
-  const { state, seen } = found, { width, height } = image.texture, flat = ([x, y]: Numbers): Vector2 => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image.texture));
+  const { state, seen } = found, { width, height } = image, flat = ([x, y]: Numbers): Vector2 => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image));
   return {
     state, sides: seen.map(one => one && sideOf(one)), hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : [])),
     ...Object.fromEntries(picks.map(name => {

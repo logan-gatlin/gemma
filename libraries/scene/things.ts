@@ -1,5 +1,6 @@
-import { transforms, type Bounds, type Mesh, type Numbers, type Picture, type Transform, type Vector2, type Vector3 } from "@gemma/core";
+import type { Bounds, Mesh, Numbers, Picture, Transform, Vector2, Vector3 } from "@gemma/core";
 import { clamp, light, memo, vectors } from "@gemma/core/internal.ts";
+import { about } from "@gemma/graphics/pass.ts";
 import { longestOf, simplified, type Level } from "./coarse.ts";
 import { boxOf, geometryOf, isMesh, placedOf, recipeOf, type Geometry, type Solid } from "./copies.ts";
 import { dotsOf } from "./dots.ts";
@@ -10,8 +11,8 @@ import { three } from "@gemma/graphics/matrices.ts";
 import type { Data, Inner } from "@gemma/graphics/pass.ts";
 import type { Laid } from "./laid.ts";
 import { program } from "./shades.ts";
-import type { Material, Shader } from "./shapes.ts";
-import type { Camera } from "./view.ts";
+import { materials, type Material, type Shader } from "./shapes.ts";
+import type { View } from "./view.ts";
 
 interface Body {
   readonly vertex: string; readonly count: number; readonly width: number; readonly copies: number; readonly columns: Readonly<Record<keyof Surfaced["columns"], Data | null>>;
@@ -27,7 +28,7 @@ export interface Part extends Body {
 export type Objects = readonly (Solid | null)[];
 export type Arranged = ReturnType<typeof arrange>;
 const { abs, hypot, max, min, sqrt } = Math, { cross, dot } = vectors;
-const clay: Numbers = [0.84, 0.84, 0.82], white: Numbers = [1, 1, 1], still = transforms.identity(3), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
+const clay = materials.from({ tint: [0.84, 0.84, 0.82] }), white = materials.from(), up: Vector3 = [0, 0, 1], once: Vector2 = [1, 1], widest = 1e30, row = 32;
 export const finest = 1.5, marks = { soft: 1, art: 2, closed: 4, fine: 8, relief: 16 };
 
 export const lit = (n: number) => light.linear(max(0, n));
@@ -49,7 +50,7 @@ function bodyOf(geometry: Geometry, last: Geometry | null): Body & { closed?(): 
     const { count, box, ...made } = dotsOf(geometry);
     return { ...round, ...made, copies: count, whole: box, box };
   }
-  const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = base.vertices ? guessOf(base, last && isMesh(last) ? baseOf(last) : null) : null;
+  const recipe = recipeOf(geometry), base = baseOf(geometry), drawn = recipe?.laid.drawn, guess = about(base).vertices ? guessOf(base, last && isMesh(last) ? baseOf(last) : null) : null;
   return {
     ...simplified(surfaceOf(base)), soup: surfaceOf(base), vertex: "gemmaPlace", spots: drawn?.spots, laid: recipe?.laid, copies: recipe?.count ?? 1, guessed: !!guess,
     whole: guess && recipe ? recipe.laid.span(guess) : guess ?? boxOf(geometry), box: guess ?? boxOf(base),
@@ -58,8 +59,8 @@ function bodyOf(geometry: Geometry, last: Geometry | null): Body & { closed?(): 
 }
 
 const pictureIn = (value: number | Picture | undefined) => typeof value === "object" ? value : undefined;
-const bumpsOf = ({ normalMap, heightMap, roughness, metal, repeat }: Partial<Material> = {}) => ({
-  fine: fineOf(normalMap, pictureIn(roughness)), relief: (repeat ? tiledReliefOf : reliefOf)(heightMap, pictureIn(metal)),
+const bumpsOf = (material: Partial<Material> = {}) => ({
+  fine: fineOf(material.normalMap, pictureIn(material.roughness)), relief: (material.repeat ? tiledReliefOf : reliefOf)(material.heightMap, pictureIn(material.metal)),
 });
 export const paintsOf = memo((material: Material) => {
   const { fine, relief } = bumpsOf(material), { image, shader } = material;
@@ -68,7 +69,7 @@ export const paintsOf = memo((material: Material) => {
 function groupOf(groups: Map<Geometry, Part[]>, geometry: Geometry, last: Geometry | null, material: Material | undefined, usual: Shader, called: (index: number) => string, index: number) {
   let known = groups.get(geometry);
   if (!known) groups.set(geometry, known = []);
-  const shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && (material?.tint[3] ?? 1) < 1;
+  const shader = material?.shader ?? usual, bare = material?.alpha === "Shadow" && isMesh(geometry), clear = !bare && !!material && material.tint[3] < 1;
   const art = !bare && material?.image || null, soft = material?.alpha === "Blend", { fine, relief } = bumpsOf(bare ? undefined : material), wrapped = !!(art || fine || relief) && !!material?.repeat;
   let group = known.find(g => !g.spots && !g.each && alike(g.shader, shader) && g.art === art && g.fine === fine && g.relief === relief && g.wrapped === wrapped && g.soft === soft && g.clear === clear && g.bare === bare);
   if (!group) {
@@ -102,27 +103,26 @@ function place(data: Float32Array, at: number, { x, y, z = up, origin }: Transfo
 }
 
 function finish(data: Float32Array, at: number, { soft, art, fine, relief, closed, columns, spots, each, line = [], middle, reach }: Part, material: Material | undefined, index: number) {
-  const tint = material?.tint ?? (columns.color || spots || each ? white : clay), { roughness = 1, metal = 0, height = 0, repeat = once } = material ?? {};
+  const { tint, roughness, metal, height, repeat } = material ?? (columns.color || spots || each ? white : clay);
   data[at + 3] = index + 1;
   data[at + 7] = typeof roughness === "number" ? max(0.045, min(1, roughness)) : 1;
   data[at + 11] = typeof metal === "number" ? clamp(metal) : 1;
   data[at + 15] = marks.soft * Number(soft) + marks.art * Number(!!art) + marks.closed * Number(closed) + marks.fine * Number(!!fine) + marks.relief * Number(!!relief);
-  data[at + 19] = clamp(tint[3] ?? 1);
+  data[at + 19] = clamp(tint[3]);
   for (let k = 0; k < 3; k++) {
     data[at + 16 + k] = lit(tint[k]);
     data[at + 20 + k] = middle[k];
     data[at + 24 + k] = reach[k];
     data[at + 28 + k] = line[k] ?? 0;
   }
-  data[at + 23] = repeat[0];
-  data[at + 27] = repeat[1];
+  [data[at + 23], data[at + 27]] = repeat ?? once;
   data[at + 31] = height;
 }
 
 const solid = ([a, b, c = 0]: Numbers): Vector3 => [a, b, c], spread = ({ x, y }: Transform) => sqrt(hypot(...cross(solid(x), solid(y))));
 
-const isThere = (geometry: Geometry) => isMesh(geometry) ? geometry.vertices > 0 : "links" in geometry || geometry.length > 0;
-export function arrange(objects: Objects, last: Objects | null | undefined, usual: Shader, { eye, forward }: Pick<Camera, "eye" | "forward">, pixels: (depth: number) => number, { least = 0, called = () => "An object" }: { readonly least?: number; readonly called?: (index: number) => string } = {}) {
+const isThere = (geometry: Geometry) => isMesh(geometry) ? about(geometry).vertices > 0 : "links" in geometry || geometry.length > 0;
+export function arrange(objects: Objects, last: Objects | null | undefined, usual: Shader, { eye, forward }: Pick<View, "eye" | "forward">, pixels: (depth: number) => number, { least = 0, called = () => "An object" }: { readonly least?: number; readonly called?: (index: number) => string } = {}) {
   const groups = new Map<Geometry, Part[]>(), low = [Infinity, Infinity, Infinity], high = low.map(n => -n), span = [Infinity, -Infinity];
   objects.forEach((item, index) => {
     if (!item) return;
@@ -135,7 +135,7 @@ export function arrange(objects: Objects, last: Objects | null | undefined, usua
   for (const part of parts) {
     part.first = count;
     for (const index of part.items) {
-      const item = objects[index], { placement = still, material } = item ? placedOf(item) : {}, at = row * count;
+      const { placement, material } = placedOf(objects[index]!), at = row * count;
       if (!place(things, at, placement, eye, part, middle, reach)) continue;
       if (part.levels) part.longest = max(part.longest ?? 0, longestOf(placement) * (part.laid?.sizes.longest ?? 1));
       const depth = dot(middle, forward), deep = dot(reach, away);

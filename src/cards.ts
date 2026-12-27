@@ -1,6 +1,6 @@
 import { keyboard, plural } from "../libraries/core/internal.ts";
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Background, Body, Columns, Config, Def, Draft, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
+import type { Background, Body, Built, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
   readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
@@ -14,7 +14,7 @@ type Lent = readonly [value: null | false | Noted | Mesh, read?: unknown, words?
 type Medium =
   | readonly [handle: null, data: number | null, told?: unknown, late?: boolean]
   | readonly [handle: false, data: number | null, told?: boolean | string, late?: boolean]
-  | readonly [handle: Picture | Mesh, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean];
+  | readonly [handle: Drawn | Built, data: readonly [width: number, height: number, format: Sight["format"], bytes: number] | Table<number> | null, told?: string | null, late?: boolean];
 interface Loan { readonly number: number; readonly parts: ReadonlySet<number> }
 interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
   readonly value: Results | null; readonly memory: Results; readonly wants: number; readonly error: string | null; readonly waits: boolean; readonly media: readonly number[]; readonly looks: readonly Noted[];
@@ -22,7 +22,7 @@ interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
 interface Request { readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; settings: Config; start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string>; last?: object }
-interface Pulled { readonly id: string; readonly tick: number; readonly hz: number; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
+interface Pulled { readonly id: string; readonly start: Config; readonly tick: number; readonly hz: number; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
 interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [name: null, updates: Config] | readonly [name: string, event: Hand])[] }
 interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<unknown> }
 interface Painting {
@@ -56,9 +56,9 @@ export default (api: Surroundings) => {
   "use strict";
   const {
     core: { ui }, toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
-    leave, Undrawn, each, retry, buffers, cardTexture, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
-    reason, mapRecord, named, Print, settled, snapshot, sentence, resolveInputs, tabled, hand, lookWith, pairOf, limited, isolated, declared, resolveOutputs, portsOf, localValues, namesOf, buildPlan, within, saidKind,
-    pictures, items, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold,
+    leave, Undrawn, isUnmade, each, retry, buffers, about, formed, withFields, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
+    reason, mapRecord, named, Print, settled, snapshot, sentence, resolveInputs, tabled, hand, lookWith, pairOf, limited, declared, resolveOutputs, portsOf, localValues, namesOf, buildPlan, within, saidKind,
+    pictures, sound, items, tidy, sameValue, bulk, definitions, bundler, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
   const { freezeTree } = lists;
   let toolkit: Toolkit & { locate(stack: string): string }, editorUi = false, motionFrame: Motion | undefined, cardNow: { at: string; count: number; readonly [fact: string]: unknown } | undefined, handNow: object | undefined, mediaErrors: Set<string> | undefined, cardError: (() => string | null) | undefined, cardWaits: typeof cardError;
@@ -115,12 +115,17 @@ export default (api: Surroundings) => {
     }
   }
 
-  function mediaError(handle: Picture | Mesh) {
-    if (!mediaErrors) fail("mediaError", "only a display can go on without a picture");
+  function failureOf(handle: Picture | Mesh): string | null {
     const data: unknown = buffers.get(handle);
     if (!data) fail("resource", "expected a live resource handle");
-    const error = data instanceof pictures.Seen || data instanceof Undrawn && data.remote ? pictures.faultOf(handle as Picture)
-      : data instanceof Undrawn ? data.failure() : null;
+    if (data instanceof pictures.Seen || data instanceof Undrawn && data.remote) return pictures.faultOf(handle as Picture);
+    const error = data instanceof Undrawn ? data.failure() : null;
+    return error ?? (isUnmade(data) ? failureOf(data.read()) : null);
+  }
+
+  function mediaError(handle: Picture | Mesh) {
+    if (!mediaErrors) fail("mediaError", "only a display can go on without a picture");
+    const error = failureOf(handle);
     if (error !== null) mediaErrors.add(error);
     return error;
   }
@@ -128,7 +133,7 @@ export default (api: Surroundings) => {
   const nodeError = () => cardError?.() ?? null, nodeWaits = () => cardWaits?.() ?? null;
   const sent = { rows: new Map<string, Sent>(), flowing: null as readonly string[] | null, serial: 0, numbers: new WeakMap<object, Loan>(), texts: new Map<string, Loan>(), met: new WeakSet() }, BRIEFLY = 1024;
 
-  const textured = (handle: unknown): handle is Picture => !!(handle as Partial<Picture> | null | undefined)?.texture;
+  const { isPicture } = pictures, textured = (told: Medium[0]): told is Drawn => !!told && "texture" in told;
   const inPieces = (item: unknown): boolean => item !== null && typeof item === "object" && (written.has(item) || !((item as readonly unknown[]).length > 1024) &&
     pictures.find(item) >= PIECE && Object.values(item).some(inPieces));
 
@@ -154,16 +159,16 @@ export default (api: Surroundings) => {
     }
     if ("handle" in value) {
       const { handle, width, height, format, data, error, note = error } = value as Sight & { readonly error?: string; readonly note?: string | null };
-      return [handle, data ? [width, height, format, bytes(data as Pixels)] : null, note, !!error];
+      return [about.get(pictures.known(handle) ?? handle), data ? [width, height, format, bytes(data as Pixels)] : null, note, !!error];
     }
     const samples = (data: Columns) => Object.fromEntries(Object.entries(columnsOf(data)).map(([k,v]) => [k,bytes(v)]));
-    const data = buffers.get(value);
-    if (!read || !data) return [value, null, UNREAD];
+    const data = buffers.get(value), told = about.get(value);
+    if (!read || !data) return [told, null, UNREAD];
     try {
-      return [value, samples(data instanceof Undrawn ? data.read() : data as Columns)];
+      return [told, samples(data instanceof Undrawn ? data.read() : data as Columns)];
     } catch (error) {
       if (!(data instanceof Undrawn)) throw error;
-      return [value, null, trace(error), troubleOf(error).passing === "late"];
+      return [told, null, trace(error), troubleOf(error).passing === "late"];
     }
   }
 
@@ -217,7 +222,7 @@ export default (api: Surroundings) => {
     const add = (path: string, room: Vector2) => {
       const seen = new Set<Picture>();
       return (handle: Picture | Mesh | Far) => {
-        if (!textured(handle) || seen.has(handle)) return;
+        if (!isPicture(handle) || seen.has(handle)) return;
         const own = rooms.get(handle) ?? room;
         rooms.set(handle, own);
         wanted.push([path + seen.size, handle, own]);
@@ -225,11 +230,11 @@ export default (api: Surroundings) => {
       };
     };
     for (const [side, ports] of sides) for (const port in ports) if (wants.has(side + port))
-      pictures.find(ports === sample.value ? cardTexture(id, ports[port] as Picture) : ports[port], add(side + port + " ", room));
+      pictures.find(ports[port], add(side + port + " ", room));
     for (const [side, , every] of sides) for (const port in every) if (wants.has(side + port))
       pictures.find(every[port], add("all " + side + port + " ", pictures.roomFor(every[port].length, room)));
     let count = 0;
-    pictures.find(facts, handle => { if (textured(handle)) count++; });
+    pictures.find(facts, handle => { if (isPicture(handle)) count++; });
     pictures.find(facts, add("facts ", pictures.roomFor(count, room)));
     return wanted;
   }
@@ -350,6 +355,7 @@ export default (api: Surroundings) => {
       const plain = !told.includes(undefined) && told.every(pictures.isLight) && ports.values().every(pictures.isLight);
       const lent = (part: unknown, ...how: Lent) => lend(part, numbers, () => how);
       let read = false, pixels = false;
+      const named = new WeakSet<object>();
       const text = JSON.stringify(parts, plain ? undefined : function (this: unknown, key: string, item: unknown) {
         if (this === inputs || this === value || this === all?.inputs || this === all?.outputs) {
           const name = (this === inputs || this === all?.inputs ? "inputs." : "outputs.") + key;
@@ -358,15 +364,23 @@ export default (api: Surroundings) => {
           [read, pixels] = [true, wants.has(HELD + key + " pixels")];
           if (item === undefined) return "\0?";
         }
-        if (this === value && read) item = cardTexture(id, item as Picture);
+        const pair = named.has(this as object);
+        if (pair && key === "0") return "\0+";
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
+        if (sound.isSound(item)) return "\0!" + JSON.stringify(item);
+        const extra = lists.extraOf(item);
+        if (extra && !(pair && key === "1")) {
+          const parts = [null, item, extra];
+          named.add(parts);
+          return parts;
+        }
         item = lists.solid(item);
         const list = posted(item);
         if (list) {
           const before = this === inputs ? old?.inputs : this === value ? old?.value : null, last = posted(before?.[key] ?? null), ago = last ? last.columns : [];
           return "\0{" + JSON.stringify({ ...list, columns: list.columns.map((each, i) => {
             const column = each as Strip, known = ago[i] && sent.numbers.get(ago[i]);
-            if (column.desk && !read) return lent(lists.tokenOf(column), false, null);
+            if (lists.isFar(column) && !read) return lent(lists.tokenOf(column), false, null);
             if (known && lists.same(column, ago[i] as Strip)) sent.numbers.set(column, known);
             return lend(column, numbers, parts => [false, Array.isArray(column) && !spelled.has(column) ? thinned(column as unknown as Results, parts) : column]);
           }) }).slice(1);
@@ -377,8 +391,8 @@ export default (api: Surroundings) => {
           if (!inPieces(item)) return "\0" + lendWhole(item, numbers);
         }
         if (!bulk(item)) return item;
-        if (!textured(item)) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
-        const part = read ? views.parts.get(item) ?? pictures.blank(item) : pictures.blank(item, UNREAD);
+        if (!isPicture(item)) return "\0" + lent(read ? item : buffers.get(item as Mesh), item as Mesh, read, undefined, pixels);
+        const part = read ? views.parts.get(item) ?? pictures.blank(item) : pictures.blank(pictures.known(item) ?? item, UNREAD);
         return "\0" + lent(part, part, read, undefined, pixels);
       }).slice(0, -1) + "," + JSON.stringify([busy, item, error, waits]).slice(1);
       next.set(id, { inputs, value, memory, wants: wants.size, busy, item, all, error, waits, plain, text, media: [...numbers], looks: views.list });
@@ -513,18 +527,21 @@ export default (api: Surroundings) => {
     const sets = basis.layout?.hands.get(name);
     return sets && { tick, hz, cache, sets };
   }
+  const pathOf = (path: string) => toolkit.readPath(path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
   function handed(step: Step, name: string, values: Hand, screen: Screen | null) {
     const { id, groups, wired } = step, { begin, gesture, x, y, dx, dy, fine, zoom, shift = false, held = true, text, pixels, rules } = values, pulling = gesture === "drag", grip = id + " " + name;
     let own = pulls.get(grip);
     if (begin || !pulling || !own) {
       const face = offeredHand(step, name, screen);
       if (!face) return {};
-      own = { id, ...face, from: { x, y }, grown: {}, base: own?.number };
+      own = { id, ...face, start: step.config, from: { x, y }, grown: {}, base: own?.number };
       if (pulling) pulls.set(grip, own);
     }
     if (!pulling || !held) pulls.delete(grip);
-    const value = rules ? own.number = toolkit.editedNumber({ ...values, config: {}, start: {}, path: "", rules: { from: own.base, ...rules } }) : text;
-    const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...(value !== undefined || pixels !== undefined) && { value } }), sets = Object.entries(own.sets), updates: Record<string, unknown> = {};
+    const value = rules?.words ? toolkit.editedWords({ ...values, start: own.start, config: own.start })
+      : rules ? own.number = toolkit.editedNumber({ ...values, config: {}, start: {}, path: "", rules: { from: own.base, ...rules } }) : text;
+    const cell = typeof values.path === "string" && values.path && { [Symbol.for("gemma.cell")]: freezeTree({ path: pathOf(values.path), gesture, text: value ?? "" }) };
+    const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...(value !== undefined || pixels !== undefined) && { value }, ...cell }), sets = Object.entries(own.sets), updates: Record<string, unknown> = {};
     if (!sets.length && step.def.background) background.again(step.id);
     clocks.enter({ tick: own.tick, hz: own.hz });
     handNow = { fine, zoom };
@@ -588,7 +605,7 @@ export default (api: Surroundings) => {
     if (!edit) {
       if (event.rules?.words) event.text = toolkit.editedWords(event);
       else if (event.rules && ["type", "drag"].includes(event.gesture ?? "")) event.value = toolkit.editedNumber(event);
-      if (event.path !== undefined) event.path = toolkit.readPath(event.path as string).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
+      if (event.path !== undefined) event.path = pathOf(event.path as string);
       Object.assign(event, { from: own.from, dx: dx - own.dx, dy: dy - own.dy });
       Object.assign(event, toolkit.hand(event));
       Object.assign(event, { connected: step.def.connected, names: namesOf(step.groups) });
@@ -699,31 +716,34 @@ export default (api: Surroundings) => {
         continue;
       }
       if (handle === false) {
-        shown.media.set(number, data === null ? { desk: true, read() { lacks("points", this); } }
+        shown.media.set(number, data === null ? lists.register({ read() { return lacks("points", this); } })
           : height ? settleAll(deserialize(bytes(data)), lentPart) : new Float64Array(bytes(data).buffer));
         continue;
       }
       if (textured(handle)) {
-        const about = data as Exclude<typeof data, Table<number>>, samples = about && first !== null ? pictures.samplesOf(about[2], bytes(about[3])) : null, known = shown.media.get(number) as Picture | undefined;
+        const seen = data as Exclude<typeof data, Table<number>>, samples = seen && first !== null ? pictures.samplesOf(seen[2], bytes(seen[3])) : null, known = shown.media.get(number) as Picture | undefined;
         if (known) {
           const { view } = buffers.get(known) as unknown as Glimpse;
           if (view) Object.assign(view, { data: samples });
           continue;
         }
-        const view = about && { handle, room: "", width: about[0], height: about[1], format: about[2], number, data: samples };
-        Object.assign(handle, { resourceId: -number });
-        buffers.set(handle, new pictures.Seen(view, unread ? null : height as string | null, !!rgba, unread));
-      } else buffers.set(handle, data === null ? new Undrawn<Columns>(() => lacks("mesh", handle), 0)
-        : Object.fromEntries(Object.entries(data as Table<number>).map(([k,v]) => [k,floats(v)])));
-      shown.media.set(number, freezeTree(handle));
+        const item = formed({ ...handle, resourceId: -number }), view = seen && { handle: item, room: "", width: seen[0], height: seen[1], format: seen[2], number, data: samples };
+        buffers.set(item, new pictures.Seen(view, unread ? null : height as string | null, !!rgba, unread));
+        shown.media.set(number, item);
+        continue;
+      }
+      const item = formed(handle);
+      buffers.set(item, data === null ? new Undrawn<Columns>(() => lacks("mesh", item), 0) : Object.fromEntries(Object.entries(data as Table<number>).map(([k,v]) => [k,floats(v)])));
+      shown.media.set(number, item);
     }
     for (const [id, [inputs, value, all, memory, busy, item, error, waits], numbers, plain] of rows) {
       const revive = (item: unknown): unknown => {
         if (item === "\0?") return undefined;
         if (typeof item === "string") return !item.startsWith("\0") ? item
+          : item[1] === "!" ? sound.fromCard(JSON.parse(item.slice(2)))
           : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
           : shown.media.get(Number(item.slice(1)));
-        if (Array.isArray(item)) return lists.mark(item.map(revive));
+        if (Array.isArray(item)) return item[0] === "\0+" ? withFields(revive(item[1]) as object, freezeTree(revive(item[2]) as Results)) : lists.mark(item.map(revive));
         return item && typeof item === "object" ? Object.fromEntries(Object.entries(item).map(([k,v]) => [k,revive(v)])) : item;
       };
       const read = plain ? (item: unknown) => item : revive;
@@ -910,13 +930,13 @@ export default (api: Surroundings) => {
         const one = (key: string) => {
           const value = result(key);
           results.set(key, value);
-          return noted(textured(value) ? cardTexture(step.id, value) : hand(step.outputs[key], value), key, true);
+          return noted(hand(step.outputs[key], value), key, true);
         };
         const everyItem = (side: keyof Omit<Everything, "at">, key: string) => {
           if (cache?.item && !cache.all?.[side][key]) unmet.add(`${side}.${key} all`);
           const value = whole(side, key);
           wholes.push([side, key, value]);
-          return lists.lend(value);
+          return lists.open(value);
         };
         const ports = Object.fromEntries(
           bindings.map(([key, source]) => [
@@ -977,7 +997,7 @@ export default (api: Surroundings) => {
           if (cache?.memory && !Object.hasOwn(cache.memory, name) && !cache.memory[ALL]) unmet.add(HELD + name);
           const value = recall(name);
           recalls.set(name, value);
-          return isolated(lists.lend(value));
+          return lists.open(value);
         };
         const heldNames = () => {
           if (cache?.memory && !cache.memory[ALL]) unmet.add("memory");

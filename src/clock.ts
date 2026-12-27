@@ -9,7 +9,25 @@ export default (AsyncLocalStorage: Storage) => {
   const asked = new Uint8Array(1);
   let tick = 0, hz = 1, lasts = 1, began: number | undefined;
 
+  let delivering = false;
+  function closed(): never {
+    throw new TypeError("This value is only available during execute. Read it in execute and keep it in a variable.");
+  }
+  function available() {
+    if (delivering) closed();
+  }
+  function data<T>(run: () => T) {
+    const before = delivering;
+    delivering = true;
+    try {
+      return run();
+    } finally {
+      delivering = before;
+    }
+  }
+
   function note() {
+    available();
     if (outside.getStore()) return false;
     asked[0] = 2;
     return true;
@@ -41,7 +59,7 @@ export default (AsyncLocalStorage: Storage) => {
   }
 
   return Object.freeze({
-    wall, date, note, echo, asked,
+    wall, date, note, echo, asked, available, closed, data,
     now: () => start + wall(),
     delta() {
       note();
@@ -61,6 +79,7 @@ export default (AsyncLocalStorage: Storage) => {
       }
     },
     leave() {
+      delivering = false;
       tick = 0;
       began = undefined;
       return asked[0];

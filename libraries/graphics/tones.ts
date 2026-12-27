@@ -1,6 +1,6 @@
 import { glance, gp, type Picture, type Vector2 } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
-import { holdsNumbers } from "./pass.ts";
+import { holdsNumbers, kindOf, pixelsAs } from "./pass.ts";
 
 const { ceil, floor, hypot, max, min, sqrt } = Math, { bytes } = light;
 export const bars = 64;
@@ -12,9 +12,9 @@ const heights = (counts: Float64Array) => {
 };
 
 export function histogram(image: Picture, channel = "All") {
-  const one = channel === "Level" && !image.texture.format.startsWith("rgba"), seen = glance(image, one ? "r8" : "rgba8");
+  const one = channel === "Level" && !kindOf(image).startsWith("rgba"), seen = glance(image);
   if (!seen) return null;
-  const { width, height, data } = seen, wide = one ? 1 : 4, part = channels.indexOf(channel), step = ceil(sqrt(width * height / 1e4)), counts = new Float64Array(bars);
+  const { width, height } = seen, data = pixelsAs(seen, one ? "r8" : "rgba8"), wide = one ? 1 : 4, part = channels.indexOf(channel), step = ceil(sqrt(width * height / 1e4)), counts = new Float64Array(bars);
   const level = one ? (at: number) => data[at] : part < 0 ? (at: number) => 255 * light.display(light.brightness(bytes[data[at]], bytes[data[at + 1]], bytes[data[at + 2]])) : (at: number) => data[at + part];
   for (let y = 0; y < height; y += step) for (let x = 0, at = wide * y * width; x < width; x += step, at += wide * step)
     counts[min(bars - 1, level(at) * bars / 255 | 0)] += one || part === 3 ? 1 : data[at + 3];
@@ -35,9 +35,9 @@ function reach(numbers: Iterable<number>) {
 }
 
 export function survey(image: Picture) {
-  const { format } = image.texture;
+  const format = kindOf(image);
   if (!holdsNumbers(format)) return { low: 0, high: 1, counts: histogram(image) };
-  const data = glance(image, format)?.data ?? [], wide = format === "rg32f" ? 2 : 1, step = wide * (ceil(data.length / wide / 1e4) | 1);
+  const data = glance(image)?.data ?? [], wide = format === "rg32f" ? 2 : 1, step = wide * (ceil(data.length / wide / 1e4) | 1);
   const numbers: number[] = [], counts = new Float64Array(bars);
   for (let i = 0; i < data.length; i += step) {
     const n = wide === 2 ? hypot(data[i], data[i + 1]) : data[i];

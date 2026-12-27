@@ -1,10 +1,11 @@
 import { gp, input, instruments, node, number, output, texture, ui, union, vector, type Picture, type Tools, type Vector2 } from "@gemma/core";
 import { filled, vectors } from "@gemma/core/internal.ts";
 import { hub, pin } from "./board.ts";
+import { later } from "./pass.ts";
 import { lever, middle } from "./ring.ts";
 import { smearer } from "./smear.ts";
 import { stream } from "./stream.ts";
-import { pushOf, reachOf } from "./warp.ts";
+import { measured, pushOf, reachOf } from "./warp.ts";
 
 const { atan2, cos, hypot, sin } = Math, full = 100, { plus, times } = vectors;
 const line = smearer("input motion: vec2f;\nfn moved(at: vec2f, t: f32) -> vec2f { return at + t * motion; }\n");
@@ -30,16 +31,18 @@ export default node({
   execute(given) {
     if (!filled(given)) return null;
     const { image, motion, amount } = given;
-    if ("texture" in motion) {
-      const [across, down] = reachOf(motion, image.texture, [amount, amount]), by = motion.texture.format === "rg32f" ? 1 : full;
-      return { image: stream(image, pushOf(motion), [by * across, -by * down]) };
+    if ("width" in motion) {
+      return { image: !amount ? image : later(image, [motion], () => {
+        const [across, down] = reachOf(motion, image, [amount, amount]), by = measured(motion) ? 1 : full;
+        return stream(image, pushOf(motion), [by * across, -by * down]);
+      }) };
     }
     const [x, y] = motion.map(n => n * amount);
     return { image: line(image, hypot(x, y), { motion: [x, -y] }) };
   },
   actions: {
     aim({ start: { image, motion }, dx, dy, settled }) {
-      if (!image || !motion || "texture" in motion || !dx && !dy) return {};
+      if (!image || !motion || "width" in motion || !dx && !dy) return {};
       const [x, y] = plus(tipOf(motion, image), [dx, dy]), long = hypot(x, y), unit = lever.radiusOf(long, image) / long;
       const aimed: Vector2 = unit ? [settled(x * unit, unit, [0]), settled(-y * unit, unit, [0])] : [0, 0];
       return { motion: aimed };
@@ -47,7 +50,7 @@ export default node({
   },
   display(context) {
     const { ports, outputs } = context, image = ports.image.value, motion = instruments.sample(context, "motion"), locked = ports.motion.connected;
-    const shown = image && motion && !("texture" in motion), [x, y] = middle, away = shown ? tipOf(motion, image) : null, color = locked ? instruments.mint : instruments.amber;
+    const shown = image && motion && !("width" in motion), [x, y] = middle, away = shown ? tipOf(motion, image) : null, color = locked ? instruments.mint : instruments.amber;
     const tip = away ? plus(middle, away) : middle, angle = away ? atan2(away[1], away[0]) : 0;
     const arrow = away ? {
       paint(p: Tools) {
@@ -60,7 +63,7 @@ export default node({
     } : {};
     return [
       ui.ports(instruments.picturePanel(outputs.image, arrow), { input: "image", output: "image" }),
-      motion && "texture" in motion ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { step: 1 }),
+      motion && "width" in motion ? ui.ports(ui.readout("Motion of every pixel"), { input: "motion" }) : ui.vector("motion", ["Across", "Up"], { step: 1 }),
       ui.number("amount", { min: 0 }),
     ];
   },

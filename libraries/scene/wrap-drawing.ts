@@ -59,17 +59,17 @@ export default node({
   },
   execute({ mesh, face, across, up, rotation, scale, sheet, drawing }) {
     if (!mesh || face === null || across === null || up === null || rotation === null || scale === null) return null;
-    return wrapped(mesh.faces, face, across, up, rotation, 1 / scale, sheet, ...dense(stacked(Object.values(drawing))));
+    return wrapped(mesh.faces ?? [], face, across, up, rotation, 1 / scale, sheet, ...dense(stacked(Object.values(drawing))));
   },
   actions: { ...actions, look: sights(low).look },
   display(context) {
     const { config, ports, error } = context, locked = (key: "mesh" | "across" | "up" | "rotation") => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
     const { face, across: u, up: v, rotation, scale } = instruments.samples(context, ["face", "across", "up", "rotation", "scale"]), unit = 1 / (scale ?? 1);
-    const spot = mesh && locate(mesh.faces, { face, u, v }), cut = context.outputs.drawingPieces;
+    const spot = mesh && locate(mesh.faces ?? [], { face, u, v }), cut = context.outputs.drawingPieces;
     const given = stacked(ports.drawing.map(({ value }) => value)), tried = !preview ? { drawingPieces: cut, flatNet: context.outputs.flatNet }
       : mesh && face !== null && u !== null && v !== null && rotation !== null && scale !== null
-        ? instruments.attempt(() => wrapped(mesh.faces, face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker])) : null;
+        ? instruments.attempt(() => wrapped(mesh.faces ?? [], face, u, v, rotation, unit, config.sheet, ...given.length ? given : [sticker])) : null;
     const jacks = ["mesh", ...ports.drawing.map(({ name }) => name), "drawing"], { jack } = instruments;
     const shown = tried && "flatNet" in tried ? tried : null, fault = error ?? (tried && "fault" in tried ? tried.fault : null);
     return [ui.row([
@@ -91,7 +91,7 @@ export default node({
         }),
         ui.column([
           ui.ports(fault ? words(fault, instruments.red) : covered(mesh?.faces, cut), { output: "drawingPieces" }),
-          ui.ports(sized(context.outputs.flatNet && mesh && mesh.faces, unit), { output: "flatNet" }),
+          ui.ports(sized(context.outputs.flatNet && mesh && (mesh.faces ?? []), unit), { output: "flatNet" }),
           ui.select("sheet", { label: "Backing" }),
         ]),
       ], { gap: "section" }),

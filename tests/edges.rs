@@ -59,11 +59,7 @@ fn values_that_cannot_be_kept_are_named() {
     for (value, message) in [
         ("{ x: 0 / 0 }", "x: expected a finite number, got NaN"),
         ("[1 / 0]", "v[0]: expected a finite number, got Infinity"),
-        (
-            "new Float32Array([1, NaN])",
-            "v[1]: expected a finite number, got NaN",
-        ),
-        ("{ a: undefined }", "a: has no value"),
+        ("[undefined]", "v[0]: has no value"),
         ("new Map()", "v: expected plain data, got Map"),
     ] {
         let source = format!(
@@ -89,10 +85,11 @@ fn zero_has_no_sign() {
 
 #[test]
 fn a_picture_drawn_later_shows_its_own_moment_and_moves() {
-    let film = "export default { outputs: { image: texture() }, execute: () => ({
-        image: createTexture({ width: 1, height: 1 }, () => new Uint8Array(4).fill(performance.now())) }) };";
+    let film = "export default { outputs: { image: texture() }, execute: () => {
+        const now = performance.now();
+        return { image: { width: 1, height: 1, data: () => new Uint8Array(4).fill(now) } }; } };";
     let look = "export default { inputs: { image: texture() }, outputs: { n: number() },
-        execute: ({ image }) => ({ n: image ? readBuffer(image)[0] : -1 }) };";
+        execute: ({ image }) => ({ n: image ? image.data[0] : -1 }) };";
     let nodes = json!({"f":{"kind":"film"},"l":{"kind":"look","inputs":{"image":"f.image"}}});
     let kinds = [("film", film), ("look", look)];
     for late in [false, true] {

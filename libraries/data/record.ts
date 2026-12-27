@@ -1,9 +1,11 @@
-import { input, instruments, literal, node, output, struct, ui, union, type Kind, type Vector4, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
-import { dense, memo } from "@gemma/core/internal.ts";
+import { input, gp, literal, node, output, struct, union, type Kind, type Pull, setting, array, number, string, optional, any, typeOf } from "@gemma/core";
+import { cellEdit, dense, memo } from "@gemma/core/internal.ts";
+import { canvas, plate } from "@gemma/ui";
+import { cell } from "./sheet.ts";
 import { blockOf, columnsOf, entryOf } from "./formats.ts";
 
-const width = 280, gutter = 26, names = 104, pitch = instruments.jack, last = 28, most = 32;
-const words = width - gutter - names;
+const width = 280, gutter = 30, names = 104, pitch = 47, last = 32, most = 32;
+const split = gutter + names, words = width - split;
 
 interface Field { readonly id: number; readonly name: string; readonly text: string }
 type Fields = readonly Field[];
@@ -23,14 +25,13 @@ const formatOf = (value: unknown) => typeof value !== "number" ? undefined : Num
 
 export default node({
   name: "Record",
-  types: {} as { data: { row: number } },
   settings: {
     fields: setting(array(struct({ id: number(), name: string(), text: string() })), [{ id: 0, name: "Name", text: "" }, { id: 1, name: "Value", text: "" }], "", { check(fields: Fields) {
       if (!Array.isArray(fields) || !fields.every(({ id, name, text }) => Number.isInteger(id) && id >= 0 && typeof name === "string" && typeof text === "string")) throw "A record needs names with texts";
       if (new Set(fields.map(key)).size < fields.length) throw "Two values of the record have the same port";
     } }),
   },
-  inputs: ({ fields }) => Object.fromEntries(fields.map((field, i) => [key(field), input(optional(any()), null, "The value to keep under this name.", { label: titlesOf(fields)[i] })])),
+  inputs: ({ fields }) => Object.fromEntries(typed(fields).map(({ port, title, value }) => [port, input(optional(any()), value, "The value to keep under this name.", { label: title })])),
   outputs({ fields }) {
     const kinds = typed(fields).map(({ port, title, type }): [string, Kind] => {
       const given = typeOf(port);
@@ -41,47 +42,46 @@ export default node({
   execute({ fields, ...given }) {
     return { record: Object.fromEntries(typed(dense(fields)).map(({ port, title, value }) => [title, given[port] === undefined ? value : given[port]])) };
   },
-  actions: {
-    fill({ config, path, text, gesture }) {
-      if (gesture === "go") return {};
-      const from = Number(path[0]), part = path[1], fields = [...config.fields], block = blockOf(text), next = freeIn(fields);
-      if (from === fields.length && block.every(cells => cells.every(cell => !cell))) return {};
+  display({ fields: list, ...given }) {
+    const fields = dense(list), count = fields.length, height = count * pitch + last, values = typed(fields);
+    const wired = (i: number) => i < count && !!typeOf(values[i].port);
+    const under = (i: number): number => wired(i) ? under(i + 1) : i;
+    function fill(pull: Pull) {
+      const { path, text, gesture } = cellEdit(pull);
+      if (gesture === "go") return;
+      const from = Number(path[0]), block = blockOf(text), next = freeIn(fields), rows = [...fields];
+      if (from === count && block.every(cells => cells.every(cell => !cell))) return;
       block.forEach((cells, i) => {
-        const old = fields[from + i] ?? { id: next + i, name: "", text: "" }, [name, text] = part === "name" ? cells : [old.name, ...cells];
-        fields[from + i] = { ...old, name, text: text ?? old.text };
+        const old = rows[from + i] ?? { id: next + i, name: "", text: "" }, [name, text] = path[1] === "name" ? cells : [old.name, ...cells];
+        rows[from + i] = { ...old, name, text: text ?? old.text };
       });
-      return { fields: roomy(fields) };
-    },
-    row({ config: { fields }, data }) {
-      if (data < fields.length) return { fields: fields.toSpliced(data, 1) };
-      return { fields: roomy([...fields, { id: freeIn(fields), name: "", text: "" }]) };
-    },
-  },
-  display({ config: { fields }, ports }) {
-    const { ink, legend } = instruments, titles = titlesOf(fields), count = fields.length, height = count * pitch + last, split = gutter + names;
-    const values = fields.map(field => ports[key(field)]);
-    const sheet = instruments.ledger({ binding: "fields", action: "fill" }, width, height, {
-      strip: [gutter, 2, names, height - 4],
-      rules: [...fields.map((_, i): Vector4 => [2, (i + 1) * pitch, width - 2, (i + 1) * pitch]), ...[gutter, split].map((x): Vector4 => [x, 2, x, height - 2])],
-      paint(p) {
-        fields.forEach((field, i) => {
-          const { connected, value, shape } = values[i], y = (i + 0.5) * pitch;
-          p.cross(gutter / 2, y, legend);
-          if (!connected) return;
-          p.well(split + 3, i * pitch + 3, words - 6, pitch - 6, 5);
-          p.value(value, { key: key(field), x: split + 12, y, width: words - 24, size: 14, shape });
-        });
-        p.plus(gutter / 2, height - last / 2, ink);
-      },
+      return roomy(rows);
+    }
+    const paper = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "paper");
+      p.rect(gutter, 2, names, height - 4, "#f1ecdb");
+      for (const x of [gutter, split]) p.rect(x, 2, 1, height - 4, "#d3cdb8");
+      fields.forEach((field, i) => {
+        const y = i * pitch;
+        p.rect(2, y + pitch, width - 4, 1, "#d3cdb8");
+        p.show("×", 2, y + 2, gutter - 4, pitch - 4, { color: "quiet", size: 18, onPress: { fields: () => fields.toSpliced(i, 1) } });
+        if (!wired(i)) return;
+        p.rect(split + 3, y + 3, words - 6, pitch - 6, "glass");
+        const value = given[key(field)];
+        p.show(typeof value === "string" ? value.replace(/^<svg/, "\u200b<svg") : value, split + 10, y + 8, words - 20, pitch - 16, { align: "end" });
+      });
+      p.show("+", 2, height - last, gutter - 4, last, { size: 21, onPress: { fields: () => roomy([...fields, { id: freeIn(fields), name: "", text: "" }]) } });
     });
-    const under = (i: number): number => values[i]?.connected ? under(i + 1) : i;
+    const sheet = gp.div().relative().size(width, height).child(paper).ports({ output: "record" });
     for (let i = 0; i <= count; i++) {
       const y = i * pitch + 2, h = (i < count ? pitch : last) - 4, { name, text } = fields[i] ?? { name: "", text: "" };
-      sheet.key([4, y, gutter - 6, h], ui.action("row", i));
-      sheet.name([gutter + 1, y, names - 2, h], name, titles[i] ?? "", { path: [i, "name"], below: [i + 1, "name"] });
-      if (!values[i]?.connected) sheet.cell([split + 1, y, words - 3, h], text, { path: [i, "text"], below: [under(i + 1), "text"] }, { side: "Right", format: formatOf(typed(fields)[i]?.value) });
+      if (i < count) sheet.ports({ input: key(fields[i]), at: (i + 0.5) * pitch / height });
+      sheet.child(cell("fields", [gutter + 1, y, names - 2, h], name, { path: [i, "name"], below: [i + 1, "name"] }, { title: values[i]?.title }).onPress({ fields: fill }));
+      if (!wired(i)) sheet.child(cell("fields", [split + 1, y, words - 3, h], text, {
+        path: [i, "text"], below: [under(i + 1), "text"], format: formatOf(values[i]?.value),
+      }, { side: "Right" }).onPress({ fields: fill }));
     }
-    return [instruments.mount(ui.fixed(width, height, sheet.whole), Object.fromEntries(fields.map((field, i) => [key(field), (i + 0.5) * pitch])), { record: height / 2 })];
+    return plate(sheet);
   },
 
   description: "Named values, typed or wired, as one record",

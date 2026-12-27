@@ -1,11 +1,11 @@
-import { boolean, createTexture, input, instruments, mediaError, node, output, texture, ui, optional } from "@gemma/core";
+import { boolean, input, instruments, node, output, texture, ui, optional } from "@gemma/core";
 import { vectors } from "@gemma/core/internal.ts";
 import { foresee } from "@gemma/graphics/foresee.ts";
-import { alike, compute, levelsOf } from "@gemma/graphics/pass.ts";
+import { alike, compute, fromRecord, levelsOf } from "@gemma/graphics/pass.ts";
 import { finder } from "./panels.ts";
 import { sceneShape } from "./shapes.ts";
 import { shiftsOf } from "./shifts.ts";
-import { scaleAt, type Camera } from "./view.ts";
+import { depthMatrix, scaleAt, viewOf, type View } from "./view.ts";
 import { shifting } from "./wgsl.ts";
 
 const code = `struct View {
@@ -53,11 +53,11 @@ fn main(@builtin(global_invocation_id) id: vec3u) {
 }`;
 
 const size = { width: 266, height: 154 };
-const side = 64, wheel = createTexture({ width: side, height: side, format: "rg32f" }, () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
+const side = 64, wheel = fromRecord(texture(), { width: side, height: side, data: () => Float32Array.from({ length: 2 * side * side }, (_, i) => {
   const [x, y] = [(i >> 1) % side, Math.floor(i / 2 / side)].map(n => 1 - (2 * n + 1) / side);
   return (i % 2 ? y : x) / Math.max(1, Math.hypot(x, y));
-}));
-const follows = (a: Camera, b: Camera) => a.lens === b.lens && vectors.dot(a.forward, b.forward) > 0;
+}) });
+const follows = (a: View, b: View) => !a.angle === !b.angle && vectors.dot(a.forward, b.forward) > 0;
 
 export default node({
   name: "Motion Map",
@@ -78,21 +78,21 @@ export default node({
   execute({ scene, reset }, { scene: before }) {
     foresee(() => [code, shifting]);
     if (!scene || reset === null) return null;
-    const { camera, objects, depthMap: depth, objectMap: ids } = scene;
-    const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, before.camera), last = reuse ? before : scene, { width, height } = depth.texture;
+    const { objects, depthMap: depth, objectMap: ids } = scene, camera = viewOf(scene.camera);
+    const reuse = !!before && !reset && alike(depth, before.depthMap) && follows(camera, viewOf(before.camera)), last = reuse ? before : scene, was = viewOf(last.camera), { width, height } = depth;
     const { models, shifts } = shiftsOf(camera, { width, height }, objects, last.objects);
     const [across, down] = [camera.right, camera.up].map((axis, i) => vectors.times(axis, camera.frame[i] / scaleAt(camera, 1)));
-    const data = new Float32Array([...last.camera.matrix, ...last.camera.eye, Number(reuse), ...last.camera.forward, Number(camera.angle > 0),
+    const data = new Float32Array([...depthMatrix(was, [0, 0, 0], was.near, was.far), ...was.eye, Number(reuse), ...was.forward, Number(camera.angle > 0),
       ...camera.eye, 0, ...camera.forward, 0, ...across, 0, ...down, 0,
       ...models]);
     return compute({ width, height, code, buffers: [data], targets: { motionMap: "rg32f", seenBefore: "r32f" },
       images: [...[depth, ids, last.depthMap, last.objectMap].map(levelsOf), shifts] });
   },
   display({ ports, outputs, error }) {
-    const motion = outputs.motionMap, fault = motion ? mediaError(motion) : error;
+    const motion = outputs.motionMap, fault = motion ? instruments.faultOf(motion) : error;
     const screen = fault || !motion ? instruments.picturePanel(motion, { fault })
       : ui.fixed(size.width, size.height, instruments.face(size.width, size.height, p => {
-        finder(p, ports.scene.value?.camera, { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
+        finder(p, ports.scene.value && viewOf(ports.scene.value.camera), { ...size, under: view => p.picture(motion, view.left, view.top, view.w, view.h) });
         p.picture(wheel, 9, size.height - 39, 30, 30);
         p.draw.rect(8.5, size.height - 39.5, 31, 31, { radius: 1, stroke: instruments.low, strokeWidth: 1 });
       }));

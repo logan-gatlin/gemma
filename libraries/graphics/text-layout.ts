@@ -1,7 +1,7 @@
 import { choice, color, input, instruments, node, number, output, string, ui, vector, type Size, type Tools, type Vector2, type Vector4, type View, setting } from "@gemma/core";
 import { filled, keysOf } from "@gemma/core/internal.ts";
 import { board, fitted, hairline, paper, picture, pin, pitch, slid, squareRule, view } from "./board.ts";
-import { boxOf, drawing } from "./drawing.ts";
+import { boxOf, drawing, drawings } from "./drawing.ts";
 import { weights } from "./font.ts";
 import { rgba } from "./stops.ts";
 import { path } from "./knots.ts";
@@ -68,7 +68,7 @@ export default node({
     const type = { text, position, size, leading, tracking };
     if (!filled(type) || !color) return null;
     const fill = rgba(color), { elements, path, rows } = compose(typeset({ ...type, align, weight }), unit, fill, known);
-    return { drawing: { layers: fill[3] && path.contours.length ? [{ path, fill }] : [] }, path, textPieces: elements, rows };
+    return { drawing: drawings.from(fill[3] && path.contours.length ? [{ path, fill }] : []), path, textPieces: elements, rows };
   },
   actions: {
     move: slid(sheet),

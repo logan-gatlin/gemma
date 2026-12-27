@@ -487,7 +487,7 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
 fn a_monitor_shows_a_picture_from_the_first_play_on_until_null() {
     let place = Place::new();
     let source = "settings: { on: setting(boolean(), true) }, outputs: { told: any() }, execute({ on }) {
-        const picture = createTexture({ width: 1, height: 1 }, Uint8Array.of(1, 2, 3, 255));
+        const picture = { width: 1, height: 1, data: () => Uint8Array.of(1, 2, 3, 255) };
         return { told: [write('screen:Left', on ? picture : null), read('screen:')?.length ?? null] };
     }";
     let show = |on| json!({"a":{"kind":"show","settings":{"on":on}}});

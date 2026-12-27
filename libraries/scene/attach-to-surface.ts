@@ -42,14 +42,14 @@ export default node({
   outputs: { transform: output(transform(3), "The place and direction on the face, to put something there.") },
   execute({ mesh, face, across, up, rotation }) {
     if (!mesh || face === null || across === null || up === null || rotation === null) return null;
-    const spot = locate(mesh.faces, { face, u: across, v: up });
+    const spot = locate(mesh.faces ?? [], { face, u: across, v: up });
     return standing(mesh, spot, face, rotation);
   },
   actions: actions(height),
   display(context) {
     const { config, ports, error } = context, locked = (key: keyof typeof ports) => ports[key].connected;
     const preview = !locked("mesh"), mesh = preview ? previewBox() : ports.mesh.value;
-    const { face, across: u, up: v, rotation } = instruments.samples(context, ["face", "across", "up", "rotation"]), spot = mesh && locate(mesh.faces, { face, u, v });
+    const { face, across: u, up: v, rotation } = instruments.samples(context, ["face", "across", "up", "rotation"]), spot = mesh && locate(mesh.faces ?? [], { face, u, v });
     const tried = !preview ? { transform: context.outputs.transform, fault: error }
       : mesh && face !== null && u !== null && v !== null && rotation !== null ? instruments.attempt(() => standing(mesh, spot, face, rotation)) : {};
     const placed = "transform" in tried ? tried.transform : null, fault = "fault" in tried ? tried.fault : null;

@@ -141,7 +141,7 @@ function tapsOf(spread: number) {
 export function surface(image: Picture, radius: number, edge: number) {
   foreseePass(() => [toned, direct, sort, shrink, soften, finish]);
   if (!(radius > 0) || !(edge > 0)) return image;
-  const { width, height } = image.texture, tones = pass(toned, { image }).image;
+  const { width, height } = image, tones = pass(toned, { image }).image;
   if (radius <= near) return pass(direct, { image, tones, radius, edge: 2.5 * edge }).image;
   const count = min(32, max(6, ceil(1 / edge) + 1)), apart = 1 / (count - 1), longest = max(width, height), wide = min(radius, 2 * longest);
   const by = max(2, wide / 6, (sqrt(count) + 2) * longest / 8192), small = [width, height].map(n => max(2, round(n / by)));

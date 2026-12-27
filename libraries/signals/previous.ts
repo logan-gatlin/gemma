@@ -1,18 +1,6 @@
-import { any, input, instruments, node, output, ui, type Port, union, array, typeOf } from "@gemma/core";
-
-const width = 212, height = 54, y = height / 2;
-
-interface Film { readonly ports: { readonly value: Port }; readonly outputs: { readonly previous: unknown } }
-const film = ({ ports: { value }, outputs }: Film) => instruments.face(width, height, p => {
-  p.opening(0, 0, width, height);
-  p.tape(1, 5, width - 2, height - 10);
-  let tear = "";
-  for (let dash = 15; dash < height - 15; dash += 5) tear += `M${width / 2} ${dash}v2.4`;
-  p.path(tear, "#a39d89", 1);
-  for (const [x, frame] of [[12, value.value], [116, outputs.previous]] as const)
-    p.value(frame, { x, y, width: 80, size: 20, color: "#2b2822", shape: value.shape });
-  p.lip(0, 0, width, height, { ends: 14 });
-});
+import { any, array, input, node, output, typeOf, union } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
+import { reading } from "./reading.ts";
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round" stroke-linejoin="round">
@@ -27,5 +15,13 @@ export default node({
   execute({ value }, { value: before = null }) {
     if (value !== before) return { previous: before };
   },
-  display: context => [instruments.mount(ui.fixed(width, height, film(context)), { value: y }, { previous: y })],
+  display: ({ value }, { previous }) => plate(canvas(212, 56, p => {
+    p.rect(0, 0, 212, 56, "hole");
+    p.rect(1, 5, 210, 46, ["#fefbf3", "#eee8cf"]);
+    for (let x = 10; x < 212; x += 12) for (const y of [11, 45]) p.circle(x, y, 2, "#171e20");
+    for (let y = 9; y < 48; y += 5) p.rect(106, y, 1, 2.4, "#a39d89");
+    for (const x of [1, 198]) p.rect(x, 5, 13, 46, ["#171e2080", "#171e2000", x === 1 ? 90 : 270]);
+    reading(p, value, 12, 28, 82, 28, 20);
+    reading(p, previous, 116, 28, 81, 28, 20);
+  }).ports({ input: "value", output: "previous" })),
 });

@@ -99,7 +99,7 @@ export default (api: Surroundings) => {
     const wanted = new Set(ids());
     for (const id of readers.keys()) if (!wanted.has(id)) drop(id);
     for (const id of wanted) {
-      const now = seen(id), known = readers.get(id), size = now?.image?.texture ?? known?.what;
+      const now = seen(id), known = readers.get(id), size = now?.image ?? known?.what;
       if (now && !now.on) drop(id);
       else if (size) {
         const { width, height } = size, what = { name: now?.name ?? known?.what.name ?? "", width, height }, reader = known ?? use(id, id, what);

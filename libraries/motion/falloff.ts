@@ -1,10 +1,10 @@
-import { choice, input, instruments, node, number, output, setting, ui, union, vector, type Numbers, type Tools, type ValueOf, type Vector2, type Vector3 } from "@gemma/core";
+import { all, choice, input, node, number, output, setting, union, vector, type Numbers, type ValueOf, type Vector2, type Vector3, typeOf } from "@gemma/core";
 import { memo } from "@gemma/core/internal.ts";
+import { canvas, column, field as control, plate, readout, row } from "@gemma/ui";
 import { place, positionOf } from "./elements.ts";
-import { directionOf, pullCenter, pullFront, pullSoft, radar, type Center, type Front, type Soft, type Zone } from "./radar.ts";
+import { directionOf, radar, type Zone } from "./radar.ts";
 
 const shapes = ["Line", "Circle"] as const, modes = ["Fill", "Edge"] as const;
-const settings = ["position", "reach", "fadeWidth", "rotation", "tilt"] as const;
 interface Values {
   readonly position: Vector2 | Vector3 | null;
   readonly reach: number | null;
@@ -43,28 +43,24 @@ function weightAt({ center, reach, soft, normal, edge }: Zone, at: Numbers) {
 }
 
 const span = (from: number, to: number) => `M${from} 34H${to}M${from + 2.5} 31.5L${from} 34L${from + 2.5} 36.5M${to - 2.5} 31.5L${to} 34L${to - 2.5} 36.5`;
-const signs = {
-  reach({ draw, path }: Tools, color: string, edge: boolean) {
-    path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color + "70", 1.4);
-    if (!edge) draw.path("M6 12H18V27H6Z", { fill: color + "80" });
-    path(edge ? "M18 11V27" : "M6 12H18V27", color, 1.8);
-    path(span(6, 18), color, 1.3);
-  },
-  fadeWidth({ draw, path }: Tools, color: string, edge: boolean) {
-    draw.path(edge ? "M18 12L29 27H7Z" : "M18 12L29 27H18Z", { fill: color + "80" });
-    path(edge ? "M18 12V27" : "M6 12H18V27", color + "70", 1.4);
-    path(edge ? "M7 27L18 12L29 27" : "M18 12L29 27", color, 1.8);
-    path(span(18, 29), color, 1.3);
-  },
-  rotation({ path }: Tools, color: string) {
-    path("M9 29H26M9 29L22 15", color, 1.6);
-    path("M19 29A10 10 0 0 0 15.8 21.7", color, 1.2);
-  },
-  tilt({ path }: Tools, color: string) {
-    path("M8 27L20 30L27 24L15 21Z", color + "90", 1.2);
-    path("M17.5 25.5V13M14.5 16L17.5 13L20.5 16", color, 1.6);
-  },
-};
+const rail = 125;
+function dial(key: "reach" | "fadeWidth" | "rotation" | "tilt", value: number | null | undefined, edge: boolean) {
+  if (value === undefined) return null;
+  return canvas(rail, 40, p => {
+    const wired = !!typeOf(key), stroke = wired ? "cable" : "bright";
+    p.rect(0, 0, rail, 40, wired ? "glass" : "paper");
+    if (key === "rotation") p.path("M9 29H26M9 29L22 15M19 29A10 10 0 0 0 15.8 21.7", { stroke, width: 1.6 });
+    else if (key === "tilt") p.path("M8 27L20 30L27 24L15 21ZM17.5 25.5V13M14.5 16L17.5 13L20.5 16", { stroke, width: 1.4 });
+    else {
+      const reach = key === "reach";
+      p.path(edge ? "M7 27L18 12L29 27" : "M6 12H18L29 27", { stroke, width: 1.4 });
+      p.path("M18 12V27", { stroke, width: 1.4 });
+      if (!reach || !edge) p.path(reach ? "M6 12H18V27H6Z" : edge ? "M18 12L29 27H7Z" : "M18 12L29 27H18Z", { fill: stroke, opacity: 0.42 });
+      p.path(reach ? span(6, 18) : span(18, 29), { stroke, width: 1.3 });
+    }
+    p.show(value, 32, 0, rail - 32, 40, { type: key, fill: "#00000000", step: 1 });
+  }).ports({ input: key });
+}
 
 export default node({
   name: "Falloff", accent: "#ffb45c",
@@ -74,7 +70,6 @@ export default node({
     <circle cx="9" cy="9" r="2.6" fill="currentColor" stroke="none"/><path d="M9 4.1a4.9 4.9 0 0 1 0 9.8a4.9 4.9 0 0 1 0-9.8" stroke-opacity=".75"/>
     <circle cx="9" cy="9" r="7.5" stroke-opacity=".4"/>
   </svg>`,
-  types: {} as { data: { move: Center; front: Front; soften: Soft } },
   settings: { shape: setting(choice(...shapes), "Line"), mode: setting(choice(...modes), "Fill") },
   inputs: ({ shape }) => ({
     place: input(place, null, "The place to weigh, or a list of places."),
@@ -91,31 +86,21 @@ export default node({
     const field = sameField(given, given), { place } = given;
     return { weight: field && place && weightAt(field, spotOf(place)) };
   },
-  actions: { move: event => pullCenter(event), front: event => pullFront(event), soften: event => pullSoft(event) },
-  display(context) {
-    const values = instruments.samples(context, settings), { shape, mode } = context.config;
-    const place = context.ports.place.value, spot = place && spotOf(place), places = placesOf(context.ports.place.all);
-    const free = (key: keyof Values) => !context.ports[key].connected, line = shape === "Line";
-    const field = fieldOf(values, context.config);
+  display(given, { weight = null }) {
+    const { place, shape, mode, reach, fadeWidth, rotation, tilt } = given, zone = fieldOf(given, given), edge = mode === "Edge";
+    const [inputs, results] = all(), spot = place && spotOf(place);
+    const weights = results.weight, places = Array.isArray(weights) ? placesOf(inputs.place) : [positionOf(spot)];
     const scope = radar({
-      field, places, weights: context.allOutputs.weight, chosen: context.item, keep: context.keep,
-      weightAt: at => field ? weightAt(field, at) : 0,
-      free: { soft: free("fadeWidth"), center: free("position"), reach: free("reach"), angle: line && free("rotation") && free("tilt") },
+      field: zone, places, weights: Array.isArray(weights) ? weights : [weight], chosen: results.item,
+      weightAt: at => zone ? weightAt(zone, at) : 0, rotation: rotation ?? 0, tilt: tilt ?? 0,
+      angle: shape === "Line" && !typeOf("rotation") && !typeOf("tilt"),
     });
-    const rail = 91, h = radar.height / 5;
-    const dial = (key: keyof typeof signs) => ui.number(key, { step: 1, width: rail, height: h, inset: 32,
-      sign: (p, { color }) => signs[key](p, color, mode === "Edge") });
-    const sidebar = ui.column([
-      ui.ports(ui.readout(spot?.length === 3 && spot[2] === 0 ? spot.slice(0, 2) : spot, { width: rail, height: h }), { input: "place" }),
-      dial("reach"), dial("fadeWidth"), dial("rotation"), dial("tilt"),
-    ], { gap: "joined" });
-    return [
-      ui.column([
-        ui.row([sidebar, ui.ports(scope, { output: "weight", at: radar.weight })], { gap: "tight" }),
-        ui.vector("position", ["X", "Y", "Z"], { step: 1 }),
-      ], { gap: "tight" }),
-      ui.select("shape"),
-      ui.select("mode"),
-    ];
+    return plate(
+      row(column(
+        readout(spot?.length === 3 && spot[2] === 0 ? spot.slice(0, 2) : spot, { size: 13 }).width(rail).height(40).ports({ input: "place" }),
+        dial("reach", reach, edge), dial("fadeWidth", fadeWidth, edge), dial("rotation", shape === "Line" ? rotation : undefined, edge), dial("tilt", shape === "Line" ? tilt : undefined, edge),
+      ), scope),
+      control("position", { step: 1 }), control("shape"), control("mode"),
+    );
   },
 });

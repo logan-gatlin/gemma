@@ -1,5 +1,6 @@
-import type { Fields, Format, Kind, Mesh, Picture, Points, Samples, Size, Table } from "@gemma/core";
+import type { Format, Glance, Kind, Mesh, Picture, Points, Samples, Size, Table } from "@gemma/core";
 import { light } from "@gemma/core/internal.ts";
+import { columnOf } from "./internal.ts";
 import { corner } from "./corner.ts";
 import { foresee } from "./foresee.ts";
 import type { Meshing } from "./mesh-worker.ts";
@@ -15,9 +16,19 @@ export type Data = Raw | Column;
 type Handle = Picture | Inner | Column;
 export type Outputs<T> = { readonly [K in keyof T]: T[K] extends Unseen ? Inner : Picture };
 interface Trouble { readonly message: string; readonly passing?: string; by?: string }
+export interface Built extends Pick<Mesh, "box" | "closed"> { readonly mesh: Table<Kind>; readonly vertices: number; readonly faces: readonly NonNullable<Mesh["faces"]>[number][] }
+export interface Listed<T = unknown> { readonly points: { readonly [K in keyof T]: Kind<T[K]> }; readonly columns: { readonly [K in keyof T]: object }; readonly length: number }
+export interface ColumnReader {
+  columnOf(mesh: Mesh, name: string): Float32Array | Column;
+  columnOf(points: Points, name: string): Float64Array | Column;
+  columnOf(table: Mesh | Points, name: string): Float32Array | Float64Array | Column;
+  columnOf<F extends Format>(picture: Picture, format: F): Samples[F];
+}
 interface Engine {
   readonly card: {
     readonly patient: boolean; readonly hurried: boolean; readonly strict: boolean; readonly maker: string | undefined; readonly drawn: { last?: unknown };
+    column(column: Column): void;
+    isColumn(value: unknown): value is Column;
     wait(cells: Int32Array, cell: number, old: number, builds?: () => boolean): number;
     stand(cells: Int32Array, cell: number, old: number): Promise<void>;
     answer(slot: Slot, builds?: () => boolean): boolean;
@@ -27,12 +38,19 @@ interface Engine {
     needs(proof: object): void;
     wall(): number;
   };
-  columnOf(mesh: Mesh, name: string): Float32Array | Column;
-  columnOf(points: Points, name: string): Float64Array | Column;
-  columnOf<F extends Format>(picture: Picture, format: F): Samples[F];
+  about(picture: Picture): { readonly texture: Size & { readonly format: Format } };
+  about(mesh: Mesh): Built;
+  about<T>(points: Points<T>): Listed<T>;
+  about(value: unknown): object | undefined;
   lateMesh(attributes: Table<Kind>, columns: () => Table<Raw | Column>, vertices: number, options?: { readonly faces?: Mesh["faces"]; readonly box?: Mesh["box"]; readonly closed?: boolean; outlives?(): readonly object[] }): Mesh;
-  createPoints<F extends Table<Kind>>(attributes: F, columns: { readonly [K in keyof F]: object }, length?: number, options?: { readonly box?: Mesh["box"] }): Points<Fields<F>>;
-  createTexture(texture: Size & { readonly format: Stored; readonly layers?: number }, picture: Sheet): Picture;
+  fromCard(texture: Size & { readonly format: Stored; readonly layers?: number }, picture: Sheet): Picture;
+  lateTexture(size: Size, from: { readonly desk: typeof desk; readonly sources: readonly Picture[]; make(): Picture | Inner }): Picture;
+  take<T>(kind: Kind<T>, value: unknown, path: string): T;
+  fromRecord<T>(type: Kind<T>, given: unknown, path?: string): T;
+  isPicture(value: unknown): boolean;
+  pixelsAs<F extends Format>(given: Picture | Glance, format: F): Samples[F];
+  known<T extends Handle>(handle: T): T | null;
+  real<T extends Picture | Inner>(handle: T): T;
 }
 interface Program { readonly id: number; proven: number; error: string | null }
 type Task = { readonly program: number; readonly once?: boolean } & (Painting & (Passing | Working | Meshing) | Filling);
@@ -43,23 +61,26 @@ interface Work { readonly id: number; readonly jobs: Job[]; readonly uploads: re
 interface View extends Size { readonly format: Stored }
 interface Target { readonly format: Stored; place(bytes: number): Place }
 type Asked = Slot & { readonly format: Stored | undefined; sent: boolean };
-const { card, columnOf, lateMesh, createTexture, createPoints }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
+const { card, about, lateMesh, lateTexture, fromCard, fromRecord, take, isPicture: isTexture, known, pixelsAs, real }: Engine = Reflect.get(globalThis, Symbol.for("gemma.media")), connect: (url: URL) => Card = Reflect.get(globalThis, Symbol.for("gemma.connect"));
 const MB = 1 << 20, ahead = 2, portion = 16 * MB;
 export const most = 32768;
 const signals = signalled(), note = new Uint8Array(new SharedArrayBuffer(4096));
 export const budget = { card: 2048 * MB, get taken() { return Atomics.load(signals, HELD) * MB; } };
 export const { drawn, goOn } = card;
-export { columnOf, createPoints, lateMesh };
-const pictures = new WeakMap<object, Sheet>(), columns = new WeakMap<Raw, Thing>(), programs = new Map<string, WeakRef<Program>>(), recent = new Set<Program>(), ended: number[] = [], held = new Map<number, Held>();
+export { about, fromRecord, lateMesh, pixelsAs, take };
+const pictures = new WeakMap<object, Sheet>(), derived = new WeakMap<object, readonly Picture[]>(), columns = new WeakMap<Raw, Thing>(), programs = new Map<string, WeakRef<Program>>(), recent = new Set<Program>(), ended: number[] = [], held = new Map<number, Held>();
 let worker: Card | undefined, serial = 0, used = 0, sent = 0, losses = 0, room = Infinity, restless = false, idle: Slot | undefined, trials: { readonly slot: Slot; readonly work: Work; readonly picture: Sheet }[] = [];
-let batch = empty(), owed = { batch, before: new Set<Sheet>(), now: new Set<Sheet>() };
+let batch = empty(), owed = { batch, before: new Set<Handle>(), now: new Set<Handle>() };
 
-const isUnseen = (format: string): format is Unseen => format === "depth32f" || format === "rgba8n";
-const isInner = (handle: Picture | Inner): handle is Inner => isUnseen(handle.texture.format);
+const isUnseen = (format: string | undefined): format is Unseen => format === "depth32f" || format === "rgba8n";
+const isInner = (handle: Picture | Inner): handle is Inner => "texture" in handle && !isTexture(handle);
+const textureOf = (handle: Picture | Inner) => isInner(handle) ? handle.texture : about(handle).texture;
+export const isPicture = (value: unknown): value is Picture => isTexture(value) || pictures.has(value as object);
 export const holdsNumbers = (format: string) => format.endsWith("32f");
 const gray = (format: string) => format === "r8" || format === "r32f";
+export const kindOf = (picture: Picture) => about(real(picture)).texture.format ?? "rgba8";
 const bytesOf = (handle: Picture) => {
-  const { buffer, byteOffset, byteLength } = columnOf(handle, handle.texture.format);
+  const { buffer, byteOffset, byteLength } = columnOf(handle, kindOf(handle));
   return new Uint8Array(buffer, byteOffset, byteLength);
 };
 
@@ -363,6 +384,10 @@ const desk = Object.freeze({
   get restless() { return restless; },
   get waiting() { return Atomics.load(signals, WAITS) > 0; },
   get leaving() { return [batch.uploads, batch.jobs, batch.reads].some(list => list.length > 0); },
+  get free(): boolean {
+    start();
+    return !!Atomics.load(signals, KIND) && (desk.leaving || sent - Atomics.load(signals, DONE) < ahead);
+  },
   tend(alive: ReadonlySet<object>, free: number, waits: boolean) {
     resync();
     const posted = flush(undefined, waits);
@@ -487,8 +512,7 @@ class Sheet {
     restless = true;
   }
   glance(width: number, height: number, wait: boolean, to?: Target) {
-    start();
-    if (!wait && (!Atomics.load(signals, KIND) || !desk.leaving && sent - Atomics.load(signals, DONE) >= ahead)) return;
+    if (!desk.free && !wait) return;
     const work = plan(this), { format: own = "rgba8" } = this.shape, format = to?.format ?? (holdsNumbers(own) ? own : "rgba8");
     commit(work);
     const view = { width, height, format }, slot = this.ask(work, { ...view, once: true }, weigh(view), to);
@@ -526,13 +550,26 @@ export class Column extends Sheet {
 
 }
 
-export const isColumn = (data: object | null | undefined): data is Column => !!data && "desk" in data;
+export const isColumn = card.isColumn;
 
 export function pictureOf(handle: Handle) {
   if (handle instanceof Column) return handle;
-  let picture = pictures.get(handle);
-  if (!picture) pictures.set(handle, picture = Object.assign(new Sheet(handle.texture), { handle, sampled: true }));
+  const own = real(handle);
+  let picture = pictures.get(own);
+  if (!picture) pictures.set(own, picture = Object.assign(new Sheet(textureOf(own)), { handle: own, sampled: true }));
   return picture;
+}
+
+function shapeOf(handle: Picture | Inner): Shape {
+  const ready = known(handle);
+  return ready ? textureOf(ready) : { ...textureOf(handle), format: derived.has(handle) ? "rgba16f" : "rgba8" };
+}
+export const roomOf = (picture: Picture) => weigh(shapeOf(picture));
+export function later<T extends Picture | Inner>({ once, width, height }: Size & { readonly once?: boolean }, sources: readonly Picture[], make: () => T) {
+  if (sources.every(source => known(source))) return make();
+  const handle = lateTexture({ width, height }, { desk, sources, make });
+  derived.set(handle, once ? sources : []);
+  return handle as T;
 }
 
 export function hang(handle: Picture, onto: Canvas) {
@@ -559,39 +596,41 @@ export function rest() {
   flush();
 }
 
-export const isThere = (handle: Handle) => !!find(pictureOf(handle).id);
+export const isThere = (handle: Handle) => !!known(handle) && !!find(pictureOf(handle).id);
 
-function missing(picture: Sheet): Sheet[] {
-  const { id, recipe, stored, lost } = picture;
+function missing(handle: Handle): Handle[] {
+  if (!known(handle)) return derived.get(handle)?.flatMap(missing) ?? [handle];
+  const { id, recipe, stored, lost } = pictureOf(handle);
   if (stored || lost || find(id)) return [];
-  if (!recipe) return [picture];
-  return recipe.job.once ? recipe.images.flatMap(image => image ? missing(pictureOf(image)) : []) : [];
+  if (!recipe) return [handle];
+  return recipe.job.once ? recipe.images.flatMap(image => image ? missing(image) : []) : [];
 }
 
+const burdenOf = (handle: Handle) => handle instanceof Column || known(handle) ? pictureOf(handle) : new Sheet(shapeOf(handle));
 export function onTheirWay<T extends Picture | Inner>(handles: readonly T[]) {
   resync();
   if (owed.batch !== batch) owed = { batch, before: owed.now, now: new Set() };
-  const waits = new Set<T>(), lacks = [...new Set(handles)].map(handle => [handle, missing(pictureOf(handle))] as const), apart = [...new Set(lacks.flatMap(([, own]) => own))];
-  const whole = apart.reduce((sum, { weight }) => sum + weight, 0);
-  if (apart.length < 2 || whole <= portion || used + whole > capacity() || apart.some(({ trips }) => trips > 2)) return waits;
-  if (owed.before.size && !apart.some(picture => owed.before.has(picture))) {
-    owed.before.forEach(picture => owed.now.add(picture));
+  const waits = new Set<T>(), lacks = [...new Set(handles)].map(handle => [handle, missing(handle)] as const), apart = new Map(lacks.flatMap(([, own]) => own).map(handle => [handle, burdenOf(handle)]));
+  const whole = apart.values().reduce((sum, { weight }) => sum + weight, 0);
+  if (apart.size < 2 || whole <= portion || used + whole > capacity() || apart.values().some(({ trips }) => trips > 2)) return waits;
+  if (owed.before.size && !apart.keys().some(handle => owed.before.has(handle))) {
+    owed.before.forEach(handle => owed.now.add(handle));
     return waits;
   }
   if (!card.goOn()) return waits;
   let left = sent - Atomics.load(signals, DONE) < ahead ? portion : 0;
-  for (const picture of apart) {
-    if (left && (left === portion || picture.size <= left)) {
-      left = Math.max(0, left - picture.size);
-      commit(plan(picture));
-      owed.now.delete(picture);
-    } else owed.now.add(picture);
+  for (const [handle, { size }] of apart) {
+    if (left && (left === portion || size <= left)) {
+      left = Math.max(0, left - size);
+      commit(plan(pictureOf(handle)));
+      owed.now.delete(handle);
+    } else owed.now.add(handle);
   }
-  for (const [handle, own] of lacks) if (own.some(picture => owed.now.has(picture))) waits.add(handle);
+  for (const [handle, own] of lacks) if (own.some(one => owed.now.has(one))) waits.add(handle);
   return waits;
 }
 
-export const order = (handle: Picture, format: Stored = handle.texture.format) => pictureOf(handle).fetch(format);
+export const order = (handle: Picture, format: Stored = kindOf(handle)) => pictureOf(handle).fetch(format);
 
 const gone = new FinalizationRegistry<{ readonly key: string; readonly id: number }>(({ key, id }) => {
   ended.push(id);
@@ -631,7 +670,7 @@ function outputs<T extends Table<Stored>>(width: number, height: number, job: (P
   const recipe = recipeOf({ ...job, width, height, targets }, images, tables), layers = "layers" in job ? job.layers : undefined;
   return Object.fromEntries(targets.map(({ id, name, format }) => {
     const texture = { width, height, format, ...(layers && { layers }) }, picture = Object.assign(new Sheet(texture, id), { recipe });
-    picture.handle = isUnseen(format) ? Object.freeze({ texture: { ...texture, format } }) : createTexture(texture, picture);
+    picture.handle = isUnseen(format) ? Object.freeze({ texture: { ...texture, format } }) : fromCard(texture, picture);
     pictures.set(picture.handle, picture);
     recipe.made.push(picture);
     return [name, picture.handle];
@@ -649,6 +688,7 @@ export function computeColumns<C extends string = never, B extends string = neve
   const recipe = recipeOf({ code, entry, groups, numbers, tables: tables.map(idOf), smooth, targets, ...split && { split: { ...split, loads: idOf(split.loads) } } }, images.slice(), split ? [...tables, split.loads] : tables.slice());
   return Object.fromEntries(targets.map(({ id, name, length }) => {
     const column = new Column({ length }, id);
+    card.column(column);
     Object.assign(column, { handle: column, recipe, brief: !!brief && name in brief });
     recipe.made.push(column);
     return [name, column];
@@ -680,8 +720,8 @@ export function draw<const T extends Table<Stored>>({ width, height, targets, im
 }
 
 const plain: Table<string> = { r8: "c.r", r32f: "c.r", rg32f: "length(c.xy)" };
-export const alike = (a: Picture, b: Picture) => a.texture.width === b.texture.width && a.texture.height === b.texture.height;
-export const toneOf = ({ texture: { format } }: Picture, colored = "paintedOf(c)") => plain[format] ?? colored;
+export const alike = (a: Picture, b: Picture) => a.width === b.width && a.height === b.height;
+export const toneOf = (picture: Picture, colored = "paintedOf(c)") => plain[kindOf(picture)] ?? colored;
 export const tonesOf = (colored = "paintedOf(c)") => ["c.r", "length(c.xy)", colored];
 const leveling = (tone: string) => `${light.wgsl}
 @group(0) @binding(0) var levels: texture_storage_2d<r32float, write>;
@@ -698,10 +738,11 @@ function leveled(colored: string) {
   function level(picture: Picture | null): Picture | null;
   function level(picture: Picture | null) {
     foresee(() => tonesOf(colored).slice(1).map(leveling));
-    if (!picture || gray(picture.texture.format)) return picture;
-    const { width, height } = picture.texture;
+    if (!picture) return picture;
+    const { width, height } = picture;
     let made = levels.get(picture);
-    if (!made) levels.set(picture, made = compute({ width, height, code: leveling(toneOf(picture, colored)), images: [picture], targets: { levels: "r32f" } }).levels);
+    if (!made) levels.set(picture, made = later(picture, [picture], () => gray(kindOf(picture)) ? picture
+      : compute({ width, height, code: leveling(toneOf(picture, colored)), images: [picture], targets: { levels: "r32f" } }).levels));
     return made;
   }
   return level;

@@ -12,7 +12,7 @@ export default node({
   </svg>`,
   inputs: { image: input(texture(), null, "The picture to measure.") },
   outputs: { size: output(vector(2), "The width and height of the picture, in pixels.") },
-  execute: ({ image }) => image && { size: [image.texture.width, image.texture.height] },
+  execute: ({ image }) => image && { size: [image.width, image.height] },
   display({ ports, outputs }) {
     const size = outputs.size, frame = size && gp.fit(size, room);
     return [ui.ports(instruments.picturePanel(ports.image.value, {

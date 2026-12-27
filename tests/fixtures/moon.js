@@ -1,5 +1,5 @@
 import { texture } from "@gemma/core";
-import { ellipse, picture } from "@gemma/graphics";
+import { ellipse, paint } from "@gemma/graphics";
 
 const path = ellipse({ width: 300, height: 300 });
 
@@ -8,6 +8,6 @@ export default {
   outputs: { image: texture() },
   execute() {
     const drawing = { layers: [{ path, fill: [0.9, 0.9, 0.8] }] };
-    return { image: picture([drawing], { width: 640, height: 360 }) };
+    return { image: paint([drawing], { width: 640, height: 360 }) };
   },
 };

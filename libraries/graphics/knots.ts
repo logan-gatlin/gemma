@@ -86,6 +86,7 @@ export function bounds({ contours }: Path): Vector4 | null {
     left = min(left, x), right = max(right, x), bottom = min(bottom, y), top = max(top, y);
   };
   for (const contour of contours) {
+    if (!contour) continue;
     const { closed, knots } = contour, count = knots.length;
     for (const knot of knots) include(knot[0], knot[1]);
     for (let i = 0; i < (closed ? count : count - 1); i++) {
@@ -107,7 +108,7 @@ export function bounds({ contours }: Path): Vector4 | null {
 
 export function mapped({ contours }: Path, [a, b, c, d, e, f]: Matrix): Path {
   return {
-    contours: contours.map(({ closed, knots }) => ({
+    contours: contours.filter(Boolean).map(({ closed, knots }) => ({
       closed,
       knots: knots.map(([x, y, ix, iy, ox, oy]): Knot => [
         a * x + c * y + e, b * x + d * y + f, a * ix + c * iy, b * ix + d * iy, a * ox + c * oy, b * ox + d * oy,
@@ -123,7 +124,7 @@ export function steps(s: Side, tolerance: number) {
 }
 
 export function flatten({ contours }: Path, tolerance = 0.1) {
-  return contours.map(({ closed, knots }) => {
+  return contours.filter(Boolean).map(({ closed, knots }) => {
     const count = knots.length, points: Vector2[] = count ? [[knots[0][0], knots[0][1]]] : [];
     for (let k = 0; k < (closed ? count : count - 1); k++) {
       const a = knots[k], b = knots[(k + 1) % count];

@@ -1,4 +1,4 @@
-import { choice, input, node, number, output, ui, setting, typeOf } from "@gemma/core";
+import { choice, input, node, number, output, points, ui, setting, typeOf } from "@gemma/core";
 import { atMost } from "@gemma/core/internal.ts";
 import { luck } from "./chance.ts";
 import { solidScreen } from "./copies-screen.ts";
@@ -6,10 +6,10 @@ import { onlyDots, tableOf } from "./dots.ts";
 import { foreseePairs, pairs } from "./near.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { spotsShape, usable, withoutGaps, type Places } from "./places.ts";
+import { changed, spotsShape, usable, withoutGaps, type Places } from "./places.ts";
 import { portrait } from "./portrait.ts";
 import { linesShape, type Lines } from "./shapes.ts";
-import { createPoints, type Data } from "@gemma/graphics/pass.ts";
+import { fromRecord, type Data } from "@gemma/graphics/pass.ts";
 import type { Solid } from "./copies.ts";
 
 interface Reach { readonly distance?: number | null; readonly thickness: number | null }
@@ -19,20 +19,20 @@ const sample = Array.from({ length: 100 }, (_, i) => three(k => 300 * luck(i, k,
 
 let last: Lines["links"] | undefined;
 function chain(length: number) {
-  if (last?.length !== length) last = createPoints(link, { from: Float64Array.from({ length }, (_, i) => i), to: Float64Array.from({ length }, (_, i) => i + 1) }, length);
+  if (last?.length !== length) last = fromRecord(points(link), { length, from: Float64Array.from({ length }, (_, i) => i), to: Float64Array.from({ length }, (_, i) => i + 1) });
   return last;
 }
 
 const loners = new WeakMap<object, Data>();
 function near(places: Places, distance: number) {
-  const { loose, ...ends } = pairs(tableOf(places).position, distance), links = createPoints({ ...link, opacity: number() }, ends);
+  const { loose, ...ends } = pairs(tableOf(places).position, distance), links = fromRecord(points({ ...link, opacity: number() }), { length: ends.from.length, ...ends });
   loners.set(links, loose);
   return links;
 }
 function shown(lines: Lines): Solid[] {
   const { points, links } = lines, scale = loners.get(links);
   if (!links.length) return [points];
-  return scale ? [lines, createPoints({ ...points.points, scale: number() }, { ...points.columns, scale }, points.length, points)] : [lines];
+  return scale ? [lines, changed(points, { scale })] : [lines];
 }
 
 const ready = ({ distance, thickness }: Reach) => thickness !== null && distance !== null;

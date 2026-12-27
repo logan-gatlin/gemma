@@ -1,4 +1,4 @@
-import { gp, instruments, mediaError, ui, type Face, type Picture, type Port } from "@gemma/core";
+import { gp, instruments, ui, type Face, type Picture, type Port } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
 import { absent, widest } from "./matte.ts";
 import { offer, work, workHeight, type Working } from "./model-card.ts";
@@ -34,7 +34,7 @@ const band = () => ui.number("edgeWidth", { width: wide, height: 54, inset: 160,
 export function face(context: Card, last: Working, models: Models) {
   const { ports, busy, error, outputs } = context, { image, mask: rough } = ports;
   const picture = outputs.image, edge = instruments.sample(context, "edgeWidth"), missing = !image.value || rough.connected && !rough.value || edge === null;
-  const damaged = [image, rough].map(({ value }) => value && mediaError(value)).find(words => words);
+  const damaged = [image, rough].map(({ value }) => value && instruments.faultOf(value)).find(words => words);
   const ready = !missing && !damaged, running = ready && busy, idle = ready && !running && !picture;
   const files = ready && !picture && edge !== null ? absent(models, rough.connected, edge) : [], fault = damaged ?? (idle && error || undefined);
   const narrow = wide - (rough.connected ? 2 : 1) * (small.width + gap);

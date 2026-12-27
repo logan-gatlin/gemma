@@ -1,6 +1,7 @@
-import { number, vector, type Bounds, type Kind, type Points, type Table } from "@gemma/core";
+import { number, points, vector, type Bounds, type Kind, type Points, type Table } from "@gemma/core";
 import { atMost, memo } from "@gemma/core/internal.ts";
-import { columnOf, createPoints, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { about, fromRecord, isColumn, type Column, type Data } from "@gemma/graphics/pass.ts";
+import { columnOf } from "./internal.ts";
 import { isTable, named, place, placesOf, whole, type Listed, type Name, type Place, type Places } from "./places.ts";
 import { boxAround } from "./moved.ts";
 import { boundsOf, sixOf } from "./surface.ts";
@@ -10,7 +11,7 @@ import type { Laid } from "./laid.ts";
 
 export type Dots = Points<Place>;
 export type Held = Float64Array | Column;
-export interface About { readonly least?: number; readonly widest?: number; readonly faint?: boolean; readonly clear?: boolean }
+export interface About { readonly least?: number; readonly widest?: number; readonly faint?: boolean; readonly clear?: boolean; readonly box?: Bounds | null }
 interface Painted { readonly paints: Data | null; readonly faint: boolean; readonly clear: boolean }
 interface Sized { readonly sizes: Data; readonly least: number; readonly widest: number }
 const { abs, max, min, sqrt } = Math;
@@ -18,19 +19,19 @@ const most = 4_000_000;
 export const breadth = 5;
 
 function only(kept: Table<Kind>, places: Listed) {
-  if (Object.keys(places.points).every(name => kept[name])) return places as Dots;
-  const pick = <T>(columns: Table<T>) => Object.fromEntries(Object.keys(kept).filter(name => columns[name]).map(name => [name, columns[name]]));
-  return createPoints(pick(places.points as Table<Kind>), pick(places.columns as Table<object>), places.length, places) as unknown as Dots;
+  const { points: kinds, columns, length } = about(places);
+  if (Object.keys(kinds).every(name => kept[name])) return places as Dots;
+  return fromRecord(points(kept), { length, ...Object.fromEntries(Object.keys(kept).filter(name => columns[name]).map(name => [name, columns[name]])) }) as unknown as Dots;
 }
 export const onlyDots = (places: Listed) => only(place, places);
-export const namedDots = (places: Listed) => only(places.points.id?.type === "number" ? named : place, places);
+export const namedDots = (places: Listed) => only(about(places).points.id?.type === "number" ? named : place, places);
 
 export const enough = (count: number, things: string) => atMost(count, most, things);
 
 const alike = (a: Kind, b: Kind) => a.type === b.type && a.length === b.length && a.items?.type === b.items?.type;
 export function columnIn(elements: Places, name: Name): Held | null {
   if (!isTable(elements)) return columnOf(placesOf(elements), name);
-  const type = elements.points[name];
+  const type = about(elements).points[name];
   return !type ? null : columnOf(alike(type, whole[name]) || name === "scale" && type.type === "number" ? elements : placesOf(elements), name);
 }
 
@@ -41,13 +42,12 @@ export const floats = memo((column: Held): Data => {
   copy.set(column);
   return copy;
 });
-const spanOf = memo((position: Held) => isColumn(position) ? { get box() { return sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position) as Float32Array) });
-
-const positionIn = (elements: Places) => columnIn(elements, "position") as Held;
-export const middlesOf = (elements: Places, position = positionIn(elements)) => (isTable(elements) ? elements.box : null) ?? spanOf(position).box;
-
 const known = new WeakMap<Data, About>();
 export const told = <T extends Data>(column: T, about: About) => (known.set(column, about), column), toldOf = (column: Data) => known.get(column);
+
+const spanOf = memo((position: Held) => isColumn(position) ? { get box() { return toldOf(position)?.box ?? sixOf(boxAround(position).read()); } } : { box: boundsOf(floats(position) as Float32Array) });
+const positionIn = (elements: Places) => columnIn(elements, "position") as Held;
+export const middlesOf = (elements: Places, position = positionIn(elements)) => spanOf(position).box;
 
 const sizes = new WeakMap<Held, Sized>();
 function sizesOf(scale: Held, wide: number) {
@@ -115,12 +115,13 @@ export const dotsOf = memo((elements: Places) => {
   };
 });
 
-const looks = { position: vector(3), scale: number(), color: vector(4), opacity: number() }, nothing = { position: [], scale: [], color: [], opacity: [] };
-export const dressed = (columns: Readonly<Record<keyof typeof looks, object>> = nothing, count = 0, options?: { readonly box?: Bounds }): Dots => createPoints(looks, columns, count, options);
+const looks = points({ position: vector(3), scale: number(), color: vector(4), opacity: number() }), nothing = { position: [], scale: [], color: [], opacity: [] };
+export const dressed = (columns: Readonly<Record<keyof typeof nothing, object>> = nothing, count = 0): Dots => fromRecord(looks, { length: count, ...columns });
 export function copiedDots(elements: Places, laid: Laid, count: number) {
   if (!elements.length || !count) return dressed();
   const table = tableOf(elements), { drawn: { spots, faint, clear }, sizes: { least, widest } } = laid, made = pointsOnCard(table, spots, count * elements.length);
+  told(made.position, { box: laid.span(table.box) });
   told(made.scale, { least: least * table.least, widest: widest * table.widest });
   told(made.opacity, { faint: faint || table.faint, clear: clear || table.clear });
-  return dressed(made, count * elements.length, { box: laid.span(table.box) ?? undefined });
+  return dressed(made, count * elements.length);
 }

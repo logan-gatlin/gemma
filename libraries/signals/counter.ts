@@ -1,4 +1,5 @@
-import { boolean, input, instruments, node, number, output, ui, optional } from "@gemma/core";
+import { boolean, input, node, number, output, optional } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -15,8 +16,9 @@ export default node({
   execute({ trigger, reset }, { trigger: before, total }) {
     return { total: reset ? 0 : (total ?? 0) + (trigger && before === false ? 1 : 0) };
   },
-  display({ outputs }) {
-    const total = ui.readout(outputs.total, { width: 166, height: 72, size: 38, format: "integer" });
-    return [instruments.mount(total, { trigger: 14, reset: 14 + instruments.jack }, { total: 36 })];
-  },
+  display: ({ trigger, reset }, { total }) => plate(canvas(180, 80, p => {
+    p.show(trigger ?? false, 0, 0, 36, 34);
+    p.show("↺", 0, 44, 36, 36, { size: 23, cursor: "pointer", fill: reset ? "down" : "key", onDrag: { reset: ({ held }) => held } });
+    p.show(total, 44, 0, 136, 80, { size: 38, fill: "glass" });
+  }).ports({ input: "trigger", at: 0.21 }).ports({ input: "reset", at: 0.78 }).ports({ output: "total" })),
 });

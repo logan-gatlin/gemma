@@ -1,19 +1,63 @@
-import type { Bounds, Kind } from "../libraries/core/index.ts";
-import type { Cells, Copied, Copying, Far, Field, Layout, Near, Strip, Weaver } from "./types.ts";
+import type { Kind } from "../libraries/core/index.ts";
+import type { Access, Cells, Far, Field, Layout, Near, Strip, Weaver } from "./types.ts";
 
 type Row = readonly [name: string, width: number, data: Strip];
 type Cell = readonly [x: string, place: string, kind: string];
 interface Column { readonly id: number; readonly width: number }
-interface Table { readonly points: Readonly<Record<string, Kind>>; readonly columns: Readonly<Record<string, Column>>; readonly length: number; readonly box?: Bounds }
+interface Table { readonly length: number }
+interface Details { readonly points: Readonly<Record<string, Kind>>; readonly columns: Readonly<Record<string, Column>>; readonly length: number }
 interface Sent { readonly columns: readonly Strip[]; readonly fields: readonly Field[]; readonly cols: number; readonly loose: boolean; readonly length: number; readonly holed: boolean }
 
 export default (weaver: Weaver) => {
   "use strict";
   const LONG = 64, WIDE = 16, SHARED = 1024, KINDS: Readonly<Record<string, number>> = { string: -1, boolean: -2 }, MIXED = -3;
   type List = Packed | readonly unknown[];
-  const layouts = new Map<string, Copied>(), plain: ReadonlySet<object | null> = new Set([Object.prototype, null]);
+  const layouts = new Map<string, Layout>();
   const nests = new WeakSet(), views = new WeakMap<object, readonly unknown[]>(), owners = new WeakMap<object, Packed>();
-  const tables = new WeakMap<object, Table>(), values = new WeakMap<object, List>(), columns = new WeakMap<Column, Strip>(), tokens = new WeakMap<Strip, Column>(), gaps = new WeakSet(), alone = new WeakMap<Cells, Packed | null>();
+  const details = new WeakMap<Table, Details>(), short = (table: Table) => details.get(table) as Details;
+  const supplied = new WeakMap<object, Table>(), tables = new WeakMap<object, Table>(), values = new WeakMap<object, List>(), columns = new WeakMap<Column, Strip>(), tokens = new WeakMap<Strip, Column>(), gaps = new WeakSet(), alone = new WeakMap<Cells, Packed | null>();
+
+  const owned = new WeakSet<object>(), remote = new WeakSet<Pick<Far, "read">>();
+  const isFar = (value: unknown): value is Far => remote.has(value as Far);
+  function own<T extends object>(value: T): T {
+    owned.add(value);
+    return ArrayBuffer.isView(value) ? value : Object.freeze(value);
+  }
+  const readables = new WeakSet<object>(), source = Symbol("source");
+  type Fields = Readonly<Record<string, unknown>>;
+  function sourceOf(x: unknown) {
+    const from = (x as { readonly [source]?: Fields } | null)?.[source];
+    return from === x ? undefined : from;
+  }
+  function isRecord(x: object) {
+    const prototype: unknown = Object.getPrototypeOf(x);
+    return (prototype === Object.prototype || prototype === null) && !(source in x);
+  }
+  const extras = new WeakMap<object, Fields>();
+  const extraOf = (value: unknown) => extras.get(value as object);
+  function include<T extends object>(value: T, fields?: Fields) {
+    if (!fields) return value;
+    extras.set(value, fields);
+    for (const [name, item] of Object.entries(fields)) {
+      if (Array.isArray(value) && (name in value || /^(0|[1-9][0-9]*)$/.test(name))) continue;
+      Object.defineProperty(value, name, { enumerable: true, value: item });
+    }
+    return value;
+  }
+  function named(value: List, fields?: Fields): List {
+    if (fields === extraOf(value)) return value;
+    if (!isPacked(value)) return seal(include(value.slice(), fields));
+    const made = new Packed(value.held, value.layout, value.length, value.holed);
+    if (fields) extras.set(made, fields);
+    return made;
+  }
+  function readable<T extends object>(record: T, parts: Readonly<Record<string, () => unknown>>, enumerable = true, fields?: Fields): T {
+    include(record, fields);
+    for (const [name, get] of Object.entries(parts)) Object.defineProperty(record, name, { get, enumerable });
+    if (!enumerable) Object.assign(record, { [source]: record });
+    readables.add(record);
+    return own(record);
+  }
 
   const sizeOf = (width: number) => width > 0 ? width : 1;
   function room(length: number, width: number): Near {
@@ -27,12 +71,12 @@ export default (weaver: Weaver) => {
     for (let i = 0; i < 8 && i < a.length; i++) if (a[i] !== b[i] && a[i] === a[i]) return true;
     return false;
   }
-  const same = (a: Strip, b: Strip) => a === b || !a.desk && !b.desk && a.length === b.length && !apart(a, b) &&
-    (Array.isArray(a) ? a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
+  const same = (a: Strip, b: Strip) => a === b || !isFar(a) && !isFar(b) && a.length === b.length && !apart(a, b) &&
+    (Array.isArray(a) ? Array.isArray(b) && a.every((item, i) => item === b[i]) : !Array.isArray(b) && Buffer.compare(bytes(a), bytes(b)) === 0);
 
   const opened = new WeakMap<Strip, Near>();
   function numbersOf(data: Strip, width: number) {
-    if (!data.desk) return data;
+    if (!isFar(data)) return data;
     let numbers = opened.get(data);
     if (!numbers) {
       const given = data.read();
@@ -43,7 +87,7 @@ export default (weaver: Weaver) => {
     return numbers;
   }
 
-  function compile(fields: readonly Field[], cols: number, loose: boolean): Copying {
+  function compile(fields: readonly Field[], cols: number, loose: boolean): Access {
     const bare = fields[0][0] === null, tests = new Set<string>(), cells: Cell[] = [];
     function row(x: string, n: number, part: (x: string, i: number) => string) {
       tests.add(`Array.isArray(${x}) && ${x}.length === ${n}`);
@@ -59,8 +103,8 @@ export default (weaver: Weaver) => {
     }
     const clean = (x: string, kind: string, empty: string) => ((value: string) => loose ? `(${x} === null ? ${empty} : ${value})` : value)(kind === "number" ? x + " + 0" : x);
     const out = (place: string, kind: string) => !loose ? place : kind === "number" ? `(${place} === ${place} ? ${place} : null)` : `(${place} ?? null)`;
-    const read = whole((x, place, kind) => (cells.push([x, place, kind]), out(place, kind))), copy = whole((x, _, kind) => clean(x, kind, "null"));
-    const check = (test: (cell: Cell) => string) => (bare ? "" : `if (x === null || typeof x !== "object" || !plain.has(Object.getPrototypeOf(x))) return false;
+    const read = whole((x, place, kind) => (cells.push([x, place, kind]), out(place, kind)));
+    const check = (test: (cell: Cell) => string) => (bare ? "" : `if (x === null || typeof x !== "object" || !isRecord(x)) return false;
       let n = 0; for (const name in x) n++; if (n !== ${fields.length}) return false;`) + `if (!(${[...tests, ...cells.map(test)].join(" && ")})) return false;`;
     const fits = check(([x, , kind]) => `(${loose ? `${x} === null || ` : ""}${kind === "number" ? `Number.isFinite(${x})` : `typeof ${x} === "${kind}"`})`);
     const first = `c0[i * ${sizeOf(fields[0][1])}]`, text = fields[0][1] < 0;
@@ -69,17 +113,16 @@ export default (weaver: Weaver) => {
     const theirs = (place: string) => place.replace("c", "d").replace("[i", "[j");
     const same = ([, place, kind]: Cell) => kind === "number" ? `Object.is(${place}, ${theirs(place)})` : `${place} === ${theirs(place)}`;
     const own = (name: string) => `const ${fields.map((_, f) => `${name}${f} = ${name}[${f}]`)};`;
-    const make = weaver.weave<(known: typeof plain) => Copying>(["plain"], `return {
+    const make = weaver.weave<(known: typeof isRecord) => Access>(["isRecord"], `return {
       read(c, i) { ${own("c")} return ${there} ? ${read} : null; },
       same(c, i, d, j) { ${own("c")} ${own("d")} return ${cells.map(same).join(" && ")}; },
       move(c, i, d, j) { ${own("c")} ${own("d")} ${cells.map(([, place]) => `${place} = ${theirs(place)};`).join(" ")} return ${there}; },
-      copy(x) { ${fits} return ${copy}; },
       write(c, i, x) { ${own("c")} ${store} return true; },
       open(c, length) { ${own("c")} const list = new Array(length); for (let i = 0; i < length; i++) list[i] = ${there} ? ${read} : null; return list; },
       fill(c, list, skip) { ${own("c")} for (let i = 0; i < list.length; i++) { const x = list[i]; if (x === null && skip(i)) continue; ${store} } return true; },
       holds(c, list, from = 0, to = list.length) { ${own("c")} for (let i = from; i < to; i++) { const x = list[i]; if (x === null) { if (${there}) return false; continue; } ${equal} } return true; },
     }`);
-    return (make ? make(plain) : weaver.cells?.({ fields, cols, loose, plain, sizeOf })) as Copying;
+    return (make ? make(isRecord) : weaver.cells?.({ fields, cols, loose, isRecord, sizeOf })) as Access;
   }
 
   function layoutOf(fields: readonly Field[], cols = 0, loose = false) {
@@ -93,7 +136,7 @@ export default (weaver: Weaver) => {
     }
     return known;
   }
-  const bares = new Map<number, Copied>();
+  const bares = new Map<number, Layout>();
   function bareOf(width: number, cols = 0) {
     const key = width * (WIDE + 1) + cols;
     let known = bares.get(key);
@@ -105,18 +148,20 @@ export default (weaver: Weaver) => {
 
   const packs = (fields: readonly Field[]) => fields.length && fields.every(([name, width]) => width !== MIXED && name !== "__proto__");
 
-  function layoutFor(item: unknown): Copied | undefined {
+  function layoutFor(item: unknown): Layout | undefined {
     if (item === null || typeof item !== "object") return widthOf(item) === MIXED ? undefined : bareOf(widthOf(item));
+    if (readables.has(item)) return;
     if (Array.isArray(item)) {
       const rows = item.length, deep = Array.isArray(item[0]), cols = deep ? item[0].length : 0;
       return rows && rows <= WIDE && cols <= WIDE && (!deep || cols) ? bareOf(rows * (cols || 1), cols) : undefined;
     }
+    if (!isRecord(item)) return;
     const fields = Object.entries(item).map(([name, part]): Field => [name, widthOf(part)]);
     return packs(fields) ? layoutOf(fields) : undefined;
   }
 
   function looseFor(list: readonly unknown[], item: unknown) {
-    if (item === null || typeof item !== "object" || Array.isArray(item)) return;
+    if (item === null || typeof item !== "object" || Array.isArray(item) || readables.has(item)) return;
     const rows = list as readonly (Record<string, unknown> | null)[];
     const fields = Object.keys(item).map((name): Field => [name, widthOf(rows.find(item => (item?.[name] ?? null) !== null)?.[name] ?? "")]);
     return packs(fields) && fields.every(([, width]) => width <= 0) ? layoutOf(fields, 0, true) : undefined;
@@ -133,7 +178,7 @@ export default (weaver: Weaver) => {
       this.held = held;
       this.layout = layout;
       this.length = length;
-      this.far = held.some(column => column.desk);
+      this.far = held.some(isFar);
       if (!this.far) this.#columns = held as readonly Near[];
       this.holed = holed;
       Object.freeze(this);
@@ -145,7 +190,7 @@ export default (weaver: Weaver) => {
       return freezeTree(this.layout.read(this.columns, i));
     }
     kinds(): (readonly [i: number, item: unknown])[] {
-      if (this.far) return [[0, this.layout.read(this.held.map((column, f) => column.desk ? new Float64Array(sizeOf(this.layout.widths[f])) : column), 0)]];
+      if (this.far) return [[0, this.layout.read(this.held.map((column, f) => isFar(column) ? new Float64Array(sizeOf(this.layout.widths[f])) : column), 0)]];
       return this.places().map(i => [i, this.at(i)]);
     }
     get rows() {
@@ -164,14 +209,8 @@ export default (weaver: Weaver) => {
       const f = this.layout.fields.findIndex(field => field[0] === name && field[1] < 1);
       return f < 0 || this.layout.loose && this.holed ? null : numbersOf(this.held[f], 0);
     }
-    only(names: readonly string[]) {
-      const { held, layout: { fields, loose }, length, holed } = this;
-      if (fields.length === names.length && fields.every(([name], i) => name === names[i])) return this;
-      const chosen = names.map(name => fields.findIndex(([known]) => known === name));
-      return packed(chosen.map((f, i): Row => [names[i], fields[f][1], held[f]]), length, holed, loose);
-    }
     open() {
-      return this.layout.open(this.columns, this.length);
+      return include(this.layout.open(this.columns, this.length), extraOf(this));
     }
     holds(list: readonly unknown[], from?: number, to?: number) {
       return list.length === this.length && this.layout.holds(this.columns, list, from, to);
@@ -202,12 +241,12 @@ export default (weaver: Weaver) => {
     }
     let made = filled(layoutFor(first)) ?? filled(looseFor(list, first));
     if (!made && first != null) for (const layout of more(list)) made ??= filled(layout);
-    return made;
+    return made && named(made, extraOf(list));
   }
 
-  function again(value: Packed, layout: Layout, wide?: boolean) {
+  function again(value: Packed, layout: Layout) {
     const { columns, skip, done } = grow(layout, value.length), list = value.rows ?? value.open();
-    if (layout.fill(columns, list, skip, wide)) return !value.rows && layout.holds(columns, list) ? value : done();
+    if (layout.fill(columns, list, skip)) return !value.rows && layout.holds(columns, list) ? value : named(done(), extraOf(value));
   }
 
   function grow(layout: Layout, length: number) {
@@ -225,7 +264,7 @@ export default (weaver: Weaver) => {
   }
 
   function adopt(list: unknown, prior: unknown) {
-    if (!isPacked(list) || !isPacked(prior) || list.layout !== prior.layout || list.length !== prior.length) return list;
+    if (!isPacked(list) || !isPacked(prior) || extraOf(list) || extraOf(prior) || list.layout !== prior.layout || list.length !== prior.length) return list;
     if (list.rows) return list.equals(prior) ? prior : list;
     const columns = list.held.map((column, c) => same(column, prior.held[c]) ? prior.held[c] : column);
     if (columns.every((column, c) => column === prior.held[c])) return prior;
@@ -249,13 +288,25 @@ export default (weaver: Weaver) => {
   const kinds = ["number", "string", "boolean", "any"].map(type => Object.freeze({ type }) as Kind);
   const typeOf = (width: number) => width > 0 ? Object.freeze({ type: "vector", items: kinds[0], length: width }) as Kind : kinds[-width];
 
-  function tabled(entries: readonly Row[], length: number, box?: Bounds): Table {
-    const points: Record<string, Kind> = {}, held: Record<string, Column> = {};
+  function tabled(entries: readonly Row[], length: number, fields?: Fields): Table {
+    const points: Record<string, Kind> = {}, held: Record<string, Column> = {}, parts: Record<string, () => unknown> = {};
     for (const [name, width, data] of entries) {
       points[name] = typeOf(width);
       held[name] = token(data, width);
+      if (name && name !== "length") {
+        const words = Array.isArray(data) && own(data.map(x => x ?? null));
+        parts[name] = () => words || own(numbersOf(data, width));
+      }
     }
-    return Object.freeze({ points: Object.freeze(points), columns: Object.freeze(held), length, ...(box && { box }) });
+    const table = readable({ length }, parts, true, fields);
+    details.set(table, { points: Object.freeze(points), columns: Object.freeze(held), length });
+    return table;
+  }
+
+  function namedTable(table: Table, fields?: Fields) {
+    const { columns, length } = short(table);
+    const entries = Object.entries(columns).map(([name, column]): Row => [name, column.width, dataOf(column)!]);
+    return tell(named(values.get(table)!, fields), tabled(entries, length, fields));
   }
 
   function widthIn(list: readonly (Readonly<Record<string, unknown>> | null)[], name: string, blank: number) {
@@ -276,19 +327,23 @@ export default (weaver: Weaver) => {
   }
 
   function table(value: List, blanks: Readonly<Record<string, number>> = {}) {
-    const known = tables.get(value);
+    const known = supplied.get(value) ?? tables.get(value);
     if (known) return known;
     let entries: Row[];
     if (isPacked(value) && !value.rows && !(value.layout.loose && value.holed)) {
       entries = value.layout.fields.map(([name, width], f) => [name ?? "", width, value.held[f]]);
-      if (value.layout.loose) for (const column of value.held) if (!column.desk && column.some(none)) gaps.add(column);
+      if (value.layout.loose) for (const column of value.held) if (!isFar(column) && column.some(none)) gaps.add(column);
       if (value.holed) for (const column of value.held) gaps.add(column);
     } else {
-      const list = (isPacked(value) ? value.open() : value) as readonly (Readonly<Record<string, unknown>> | null)[], names = new Set(list.flatMap(item => item ? Object.keys(item) : []));
-      if (!list.some(Boolean)) for (const name of Object.keys(blanks)) names.add(name);
+      const list = (isPacked(value) ? value.open() : value) as readonly (Readonly<Record<string, unknown>> | null)[], names = new Set(list.flatMap(item => item && !readables.has(item) ? Object.keys(item) : []));
+      if (!list.some(Boolean)) {
+        const made = tabled(Object.entries(blanks).map(([name, width]) => gathered(list, name, width)), list.length, extraOf(value));
+        values.set(made, value);
+        return made;
+      }
       entries = [...names].map(name => gathered(list, name, blanks[name] ?? 0));
     }
-    return tell(value, tabled(entries, value.length));
+    return tell(value, tabled(entries, value.length, extraOf(value)), tables);
   }
 
   function columnOf(value: unknown, name: string, type = "any") {
@@ -311,8 +366,8 @@ export default (weaver: Weaver) => {
     return column.some(x => x !== null) ? gather(column) : null;
   }
 
-  function tell(value: List, made: Table) {
-    tables.set(value, made);
+  function tell(value: List, made: Table, cache = supplied) {
+    cache.set(value, made);
     values.set(made, value);
     return made;
   }
@@ -321,7 +376,7 @@ export default (weaver: Weaver) => {
     const size = sizeOf(width), data = room(given.length / size, width) as Float64Array;
     let off = 0;
     for (let i = 0; i < given.length; i++) {
-      const x = given[i];
+      const x = given[i] ?? NaN;
       data[i] = x + 0;
       off += x * 0;
     }
@@ -334,13 +389,29 @@ export default (weaver: Weaver) => {
     return data;
   }
 
-  function numbers(given: ArrayLike<number>) {
-    const data = copied(given, 0);
-    if (data && !gaps.has(data)) return data.length < LONG ? Object.freeze(Array.from(data)) : new Packed([data], bareOf(0), data.length);
+  const isTyped = (value: unknown): value is NodeJS.TypedArray => ArrayBuffer.isView(value) && !(value instanceof DataView);
+  const isColumn = (value: unknown): value is Float64Array => isTyped(value) && !(value instanceof BigInt64Array || value instanceof BigUint64Array);
+  function columnFrom(given: unknown, length: number, blank: number): readonly [width: number, data: Strip | undefined] | undefined {
+    const own = dataOf(given) ?? (tokens.has(given as Strip) || isFar(given) ? given as Strip : undefined), plain = Array.isArray(given), list = given as ArrayLike<number>;
+    if (own) {
+      const wide = tokens.get(own)?.width ?? (length ? own.length / length : blank);
+      return own.length === length * sizeOf(wide) ? [wide === 1 ? 0 : wide, own] : undefined;
+    }
+    if (!plain && !isColumn(given)) return;
+    const kinds = new Set<number>();
+    const data: unknown[] | null = plain ? Array.from(given, item => {
+      if (item !== null) kinds.add(widthOf(item));
+      return item ?? undefined;
+    }) : null;
+    const [kind = plain ? Math.min(0, blank) : 0, ...more] = kinds, width = kind || (length ? list.length / length : Math.max(1, blank));
+    if (more.length || kind > 0 || kind === MIXED || width === 0 || !Number.isInteger(width) || list.length !== length * sizeOf(width)) return;
+    if (width > 0 || !data) return [width > 1 ? width : 0, copied(data as number[] ?? list, width)];
+    if (data.includes(undefined)) gaps.add(data);
+    return [width, data];
   }
 
   function packed(entries: readonly Row[], length: number, holed = false, loose = false): List {
-    const fields = entries.map(([name, width]): Field => [name, width]), columns = entries.map(([, , data]) => data), far = columns.some(column => column.desk);
+    const fields = entries.map(([name, width]): Field => [name, width]), columns = entries.map(([, , data]) => data), far = columns.some(isFar);
     if ((far || length >= LONG) && fields.length && entries.every(([, width, data]) => width !== MIXED && (holed || !gaps.has(data))))
       return new Packed(columns, layoutOf(fields, 0, loose), length, holed);
     if (far) return packed(entries.map(([name, width, data]): Row => [name, width, numbersOf(data, width)]), length, holed, loose);
@@ -348,14 +419,14 @@ export default (weaver: Weaver) => {
     const list = Array.from({ length }, (_, i) => {
       const item: Record<string, unknown> = {};
       for (const [name, width, data] of entries) {
-        if (data.desk) continue;
+        if (isFar(data)) continue;
         const at = i * sizeOf(width), x = data[at];
         if (gappy.length && (width < 0 ? x === undefined : x !== x)) continue;
-        item[name] = width > 0 ? Object.freeze(Array.from(data.slice(at, at + width))) : x;
+        item[name] = width > 0 ? own(Array.from(data.slice(at, at + width))) : x;
       }
-      return Object.keys(item).length ? Object.freeze(item) : null;
+      return Object.keys(item).length ? own(item) : null;
     });
-    return pack(list) ?? Object.freeze(list);
+    return pack(list) ?? own(list);
   }
 
   function mark<T extends readonly unknown[]>(list: T) {
@@ -363,16 +434,15 @@ export default (weaver: Weaver) => {
     return list;
   }
 
-  const isColumn = (value: unknown): value is Float64Array => ArrayBuffer.isView(value) && !(value instanceof DataView);
   function freezeTree<T>(value: T): T {
-    if (value === null || typeof value !== "object" || Object.isFrozen(value) || isColumn(value)) return value;
+    if (value === null || typeof value !== "object" || Object.isFrozen(value) || isTyped(value)) return value;
     for (const child of Array.isArray(value) ? value : Object.values(value)) freezeTree(child);
-    return Object.freeze(value);
+    return own(value);
   }
 
   function seal<T>(list: T[]): readonly T[] {
     list.forEach(freezeTree);
-    return Object.freeze(mark(list));
+    return own(mark(list));
   }
   const soles = new WeakMap<object, readonly unknown[]>();
   function sole(value: unknown) {
@@ -392,15 +462,14 @@ export default (weaver: Weaver) => {
     return made;
   }
   function turnedEach(way: Way, value: List) {
-    if (isPacked(value) && !value.rows && (!value.layout.bare || value.layout.widths[0] > 0)) return value;
+    if (!kept[way] && isPacked(value) && !value.rows && (!value.layout.bare || value.layout.widths[0] > 0)) return value;
     const list = isPacked(value) ? value.open() : value, made = list.map(item => turn(way, item));
-    return made.every((item, i) => item === list[i]) ? value : gather(made);
+    return made.every((item, i) => item === list[i]) ? value : named(gather(made), extraOf(value));
   }
   function cut(way: Way, size: number, value: List): List {
     if (value.length === size + 1 && Array.isArray(value) && value.every(Number.isFinite)) return Object.freeze(value.slice(0, size));
     const list = isPacked(value) ? value : pack(value) ?? value;
-    if (!isPacked(list)) return seal(list.map(item => turn(way, item)));
-    if (list.layout !== bareOf(size + 1)) return value;
+    if (!isPacked(list) || list.layout !== bareOf(size + 1)) return turnedEach(way, value);
     const { columns: [from], length } = list, to = room(length, size);
     for (let i = 0; i < length; i++) for (let part = 0; part < size; part++) to[size * i + part] = from[(size + 1) * i + part];
     return new Packed([to], bareOf(size), length, list.holed);
@@ -424,65 +493,39 @@ export default (weaver: Weaver) => {
     return isPacked(b) ? a.equals(b) : Array.isArray(b) && a.holds(b);
   }
 
-  function nest(value: readonly unknown[], each: (item: unknown) => unknown) {
-    return Object.freeze(value.map(each));
-  }
-
   function open(value: unknown): unknown {
-    return isPacked(value) ? value.open() : isNested(value) ? nest(value, open) : value;
-  }
-
-  const solids = new WeakMap<Packed, readonly unknown[]>();
-  function solid(value: unknown) {
-    if (!isPacked(value) || !value.rows) return value;
-    let known = solids.get(value);
-    if (!known) solids.set(value, known = seal(value.open()));
-    return known;
-  }
-
-  function lend(value: unknown): unknown {
-    if (isPacked(value)) {
-      let list = views.get(value);
-      if (!list) {
-        views.set(value, list = seal(value.open()));
-        owners.set(list, value);
-      }
-      return list;
+    if (!isPacked(value) && !isNested(value)) return value;
+    let list = views.get(value);
+    if (!list) {
+      views.set(value, list = seal(isPacked(value) ? value.open() : value.map(open)));
+      if (isPacked(value)) owners.set(list, value);
     }
-    if (!isNested(value)) return value;
-    const list = nest(value, lend), old = views.get(value);
-    if (old && list.every((item, i) => item === old[i])) return old;
-    views.set(value, list);
     return list;
   }
 
-  function view<T>(values: Readonly<Record<string, unknown>>, give: (value: unknown, name: string) => T, names = Object.keys(values), late: (name: string) => boolean = () => false) {
+  const solid = (value: unknown) => isPacked(value) && value.rows ? open(value) : value;
+
+  function view<T>(values: Readonly<Record<string, unknown>>, give: (value: unknown, name: string) => T) {
     let copy: Record<string, unknown> | undefined;
-    for (const name of names) {
-      const value = values[name];
-      if (isPacked(value) && !value.layout.bare && late(name)) {
-        let given: T;
-        Object.defineProperty(copy ??= { ...values }, name, { get: () => given ??= give(value, name), enumerable: true });
-        continue;
-      }
-      const given = give(value, name);
+    for (const name of Object.keys(values)) {
+      const value = values[name], given = give(value, name);
       if (given !== value) (copy ??= { ...values })[name] = given;
     }
     return copy ? Object.freeze(copy) : values;
   }
 
   return {
-    LONG, freezeTree, isColumn, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, layoutFor, at, matches, equal, same, open, lend, view, table, columnOf,
+    LONG, freezeTree, readable, source, sourceOf, owned, own, isFar, register(column: Pick<Far, "read">) { remote.add(column); return column; }, extraOf, named, namedTable, isRecord, isPacked, isNested, bytes, pack, again, solid, adopt, mark, seal, sole, turn, gather, grow, at, matches, equal, same, open, view, table, columnOf,
     bare: (values: Readonly<Record<string, unknown>>) => view(values, open),
     load: ({ columns, fields, cols, loose, length, holed }: Sent) => new Packed(columns, layoutOf(fields, cols, loose), length, holed),
     send: (value: Packed): Sent => ({ columns: value.held, fields: value.layout.fields, cols: value.layout.cols, loose: value.layout.loose, length: value.length, holed: value.holed }),
     sizeOf: ({ held }: Packed, each: (item: unknown) => number) => held.reduce((sum, column) => sum + (column.byteLength ?? (column as unknown[]).reduce<number>((sum, item) => sum + each(item), 0)), 0),
-    tell, tableOf: (value: Table) => values.get(value) ?? [],
-    read: (made: Table, name: string) => numbersOf(dataOf(made.columns[name]) ?? [], made.columns[name].width).slice(),
-    dataOf,
+    tell, supplied: (value: object) => supplied.get(value), tableOf: (value: Table) => values.get(value) ?? [],
+    short,
+    isTyped, isColumn, columnFrom, typeOf, dataOf,
     numbersOf, tokenOf: (data: Strip) => tokens.get(data),
-    far(value: Packed | Table) { return (isPacked(value) ? value : values.get(value) as Partial<Packed>).held?.filter((column): column is Far => !!column.desk) ?? []; },
-    copied, numbers, isTable: (value: unknown): value is Table => values.has(value as object),
-    build: (entries: readonly Row[], length: number, box?: Bounds) => tell(packed(entries, length), tabled(entries, length, box)),
+    far(value: Packed | Table) { return (isPacked(value) ? value : values.get(value) as Partial<Packed>).held?.filter(isFar) ?? []; },
+    stored: (list: unknown) => owners.get(list as object), isTable: (value: unknown): value is Table => values.has(value as object),
+    build: (entries: readonly Row[], length: number, fields?: Fields) => tell(named(packed(entries, length), fields), tabled(entries, length, fields)),
   };
 };

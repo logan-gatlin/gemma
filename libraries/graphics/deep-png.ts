@@ -51,6 +51,7 @@ export function readDeepPng(bytes: Buffer, roomFor: Room) {
           const x = curves[0][i], y = curves[1][j], z = curves[2][k];
           for (let n = 0; n < 3; n++) values[to + n] = matrix[n][0] * x + matrix[n][1] * y + matrix[n][2] * z;
         } else words[to] = red[i], words[to + 1] = green[j], words[to + 2] = blue[k];
+        if (alpha < 65535) for (let n = 0; n < 3; n++) values[to + n] *= alpha / 65535;
       }
       at += long;
     }

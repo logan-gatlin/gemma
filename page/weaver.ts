@@ -1,12 +1,12 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
-import type { Access, Copying, Walk, Weaver } from "../src/types.ts";
+import type { Access, Walk, Weaver } from "../src/types.ts";
 
 type Held = readonly unknown[][];
 interface Part { readonly name: string; readonly f: number; readonly width: number; readonly size: number; readonly kind: string }
 type Test = (x: unknown, part: Part, k: number) => boolean;
 const kinds = ["number", "string", "boolean"];
 
-function cells({ fields, cols, loose, plain, sizeOf }: Parameters<NonNullable<Weaver["cells"]>>[0]): Copying {
+function cells({ fields, cols, loose, isRecord, sizeOf }: Parameters<NonNullable<Weaver["cells"]>>[0]): Access {
   const bare = fields[0][0] === null, parts = fields.map(([name, width], f): Part => ({ name: name ?? "", f, width, size: sizeOf(width), kind: width > 0 ? "number" : kinds[-width] })), [first] = parts;
   const none = loose ? (value: unknown) => value === (first.width < 0 ? null : Infinity) : (value: unknown) => value === undefined || value !== value;
   const fits: Test = (x, { kind }) => loose && x === null || (kind === "number" ? Number.isFinite(x) : typeof x === kind);
@@ -29,7 +29,7 @@ function cells({ fields, cols, loose, plain, sizeOf }: Parameters<NonNullable<We
   }
   function all(x: unknown, test: Test) {
     if (bare) return every(first, x, test);
-    if (x === null || typeof x !== "object" || !plain.has(Object.getPrototypeOf(x))) return false;
+    if (x === null || typeof x !== "object" || !isRecord(x)) return false;
     if (Object.keys(x).length !== parts.length) return false;
     for (const part of parts) if (!every(part, (x as Table<unknown>)[part.name], test)) return false;
     return true;
@@ -73,13 +73,6 @@ function cells({ fields, cols, loose, plain, sizeOf }: Parameters<NonNullable<We
       for (const { f, size } of parts) for (let k = 0; k < size; k++) c[f][i * size + k] = d[f][j * size + k];
       return there(c, i);
     },
-    copy(x: unknown) {
-      if (!all(x, fits)) return false;
-      return made(({ name, width }, k) => {
-        const own = bare ? x : (x as Table<unknown>)[name], list = own as readonly unknown[];
-        return tidy(width <= 0 ? own : cols ? (list[Math.floor(k / cols)] as readonly unknown[])[k % cols] : list[k], null);
-      });
-    },
     open: (c: Held, length) => Array.from({ length }, (_, i) => read(c, i)),
     fill(c: Held, list, skip) {
       for (let i = 0; i < list.length; i++) if (!(list[i] === null && skip(i)) && !write(c, i, list[i])) return false;
@@ -92,8 +85,8 @@ function cells({ fields, cols, loose, plain, sizeOf }: Parameters<NonNullable<We
   };
 }
 
-function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weaver["rows"]>>[0]): Access {
-  type Row = { take(x: unknown, wide?: boolean): unknown } & Omit<Walk, "take">;
+function rows({ spec, walk, isRecord, kindOf, SHORT }: Parameters<NonNullable<Weaver["rows"]>>[0]): Access {
+  type Row = Omit<Walk, "list">;
   const missing = (v: unknown) => v === undefined || v === null;
   const own: Omit<Row, "take"> = { clone: a => a, same: (a, b) => a === b };
 
@@ -106,17 +99,17 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
     type Item = Table<unknown>;
     const parts = Object.entries(fields).map(([key, spec]) => ({ key, free: !!spec.optional, part: part(spec.optional ?? spec) }));
     return {
-      take(x, wide) {
-        if (x === null || typeof x !== "object" || !plain(x)) return;
+      take(x) {
+        if (x === null || typeof x !== "object" || !isRecord(x)) return;
         const made: Record<string, unknown> = {};
         let count = parts.length;
         for (const { key, free, part } of parts) {
-          const own = (x as Item)[key], v = free && own === undefined ? undefined : part.take(own, wide);
+          const own = (x as Item)[key], v = free && own === undefined ? undefined : part.take(own);
           if (v !== undefined) made[key] = v;
           else if (!free || own !== undefined || key in x) return;
           else count--;
         }
-        return wide || count === Object.keys(x).length ? made : undefined;
+        return count === Object.keys(x).length ? made : undefined;
       },
       clone(a: Item) {
         const made: Record<string, unknown> = {};
@@ -135,14 +128,14 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
   function list({ items = { type: "any" } as Kind, length }: Kind): Row {
     const few = length !== undefined && length <= SHORT ? length : 0, short = few === length, parts = (short ? new Array<Kind>(few).fill(items) : [items]).map(part), at = (i: number) => short ? parts[i] : parts[0];
     return {
-      take(x, wide) {
-        if (!Array.isArray(x) || length !== undefined && x.length !== (short ? parts.length : length)) return;
+      take(x) {
+        if (!walk.list(x) || length !== undefined && x.length !== (short ? parts.length : length)) return;
         const made = new Array<unknown>(x.length);
-        for (let i = 0; i < x.length; i++) if (missing(made[i] = at(i).take(x[i], wide))) return;
+        for (let i = 0; i < x.length; i++) if (missing(made[i] = at(i).take(x[i]))) return;
         return made;
       },
       clone: (a: readonly unknown[]) => a.map((item, i) => at(i).clone(item)),
-      same: (a: readonly unknown[], b) => Array.isArray(b) && a.length === b.length && a.every((item, i) => at(i).same(item, b[i])),
+      same: (a: readonly unknown[], b) => walk.list(b) && a.length === b.length && a.every((item, i) => at(i).same(item, b[i])),
     };
   }
 
@@ -151,9 +144,9 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
     const [lists, records] = [of("list"), of("record")].map(parts => parts.length > 1 ? walk : parts[0] ?? walk);
     const pick = (a: unknown) => a === null || typeof a !== "object" ? own : Array.isArray(a) ? lists : records;
     return {
-      take(x, wide) {
-        for (const loosely of wide ? [false, true] : [false]) for (const part of parts) {
-          const v = part.take(x, loosely);
+      take(x) {
+        for (const part of parts) {
+          const v = part.take(x);
           if (v !== undefined) return v;
         }
       },
@@ -170,8 +163,8 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
   }
 
   const row = part(spec), clone = (a: unknown) => a === null ? null : row.clone(a), same = (a: unknown, b: unknown) => a === null || b === null ? a === b : row.same(a, b);
-  function write([rows]: Held, i: number, x: unknown, wide = false) {
-    const v = row.take(x, wide);
+  function write([rows]: Held, i: number, x: unknown) {
+    const v = row.take(x);
     if (missing(v)) return false;
     rows[i] = v;
     return true;
@@ -182,8 +175,8 @@ function rows({ spec, walk, plain, kindOf, SHORT }: Parameters<NonNullable<Weave
     same: ([a]: Held, i, [b]: Held, j) => same(a[i], b[j]),
     move: ([a]: Held, i, [b]: Held, j) => (a[i] = b[j]) !== null,
     open: ([rows]: Held, length) => Array.from({ length }, (_, i) => clone(rows[i])),
-    fill(c: Held, list, skip, wide) {
-      for (let i = 0; i < list.length; i++) if (!(list[i] === null && skip(i)) && !write(c, i, list[i], wide)) return false;
+    fill(c: Held, list, skip) {
+      for (let i = 0; i < list.length; i++) if (!(list[i] === null && skip(i)) && !write(c, i, list[i])) return false;
       return true;
     },
     holds([rows]: Held, list, from = 0, to = list.length) {

@@ -209,7 +209,7 @@ const colors = (() => {
   }
 
   const place = <B extends Box>(box: B, left: number, top: number) => box.absolute().left(left).top(top);
-  function mixing(color: Shade | null, drag: (part: string) => Press | Off, wired: Wired = {}): [Element, Element] {
+  function mixing(color: Shade | null, drag: (part: string) => Press | Sets | Off, wired: Wired = {}): [Element, Element] {
     const held = (part: string, cursor: string, locked: boolean | undefined, face: Element) => face.cursor(cursor).onDrag(!locked && drag(part));
     return [
       held("wheel", "crosshair", wired.hue && wired.saturation, dialFace(color, wired)),
@@ -218,7 +218,7 @@ const colors = (() => {
   }
   const seeThrough = (shape?: Kind): boolean => members(shape).some(({ length }) => length === 4);
 
-  function picker(held: Color | null, drag: (part: string) => Press | Off, { alpha, code }: { readonly alpha?: boolean; readonly code?: Box } = {}): Surface {
+  function picker(held: Color | null, drag: (part: string) => Press | Sets | Off, { alpha, code }: { readonly alpha?: boolean; readonly code?: Box } = {}): Surface {
     const margin = 14, [round, strip] = mixing(held && split(held), drag), rows: [number, Box][] = [];
     if (code) rows.push([bar, code]);
     if (alpha) rows.push([40, opacity(held ?? [1, 1, 1], { off: !held }).onDrag(held && drag("opacity"))]);
@@ -230,6 +230,14 @@ const colors = (() => {
     }
     return ui.fixed(width + 2 * margin, high + margin, face.size(width + 2 * margin, high + margin));
   }
+  function palette(name: string, color: Color | null, binding: string, change: (color: Color) => unknown) {
+    return currentCard().context.open(name, () => picker(color, part => ({
+      [binding]: pull => {
+        const next = turned(color, { from: pull.from, ...hand({ ...current().hand, ...pull }) }, part);
+        return next ? change(next) : undefined;
+      },
+    }), { alpha: true }));
+  }
   const shownAs = (color: Color | null, alpha?: boolean) => color ? (color as Numbers).slice(0, alpha ? 4 : 3).map(unit) as Numbers as Color : null;
   function popup(context: Face, key: string, { alpha, coded, path }: { readonly alpha?: boolean; readonly coded: boolean; readonly path?: Path }) {
     const at = path && writePath(path), color = (valueAt(context.config[key], at) ?? null) as Color | null, held = shownAs(color, true);
@@ -237,7 +245,7 @@ const colors = (() => {
   }
 
   function box(context: Face, key: string, { width, height, action, alpha, opens, path, connected = portNamed(context, key)?.connected ?? false, color = (connected ? portNamed(context, key)?.value : context.config[key]) as Color | null }: Coded): Element {
-    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held, alpha), text = hex(shown);
+    const free = Object.hasOwn(context.config, key) && !connected, held = color, shown = shownAs(held, alpha && (!!action || !connected || held?.[3] !== 1)), text = hex(shown);
     const code = width < 130 ? 0 : text.length > 7 ? 106 : 79;
     const box = gp.div().relative().size(width, height).child(sample(shown, { width, height, code, free }));
     if (free && opens) box.child(place(gp.div(), 0, 0).size(width - code, height)
@@ -271,5 +279,5 @@ const colors = (() => {
       .child(place(box(context, key, { width, height: bar, alpha: true, color: code, action: type, connected: Object.values(wired).some(Boolean) }), 0, side + gap));
   };
 
-  return { side, gap, strip, box, mixing, seeThrough, read, split, join, moved, typed, turn, turned, picker, field, list, wheel, dial: dialFace, small, opacity, slider, slid };
+  return { side, gap, strip, box, mixing, seeThrough, read, split, join, moved, typed, turn, turned, picker, palette, field, list, wheel, dial: dialFace, small, opacity, slider, slid };
 })();

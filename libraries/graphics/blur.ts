@@ -63,11 +63,11 @@ function reduced(size: number, radius: number) {
 }
 
 export function blur(image: Picture, radius: Vector2) {
-  const { width, height } = image.texture, [x, y] = [width, height].map((size, i) => reduced(size, radius[i]));
+  const { width, height } = image, [x, y] = [width, height].map((size, i) => reduced(size, radius[i]));
   let soft = image;
   const draw = (size: Numbers, code: string, inputs: Table<number | Numbers>) => { soft = pass(code, { ...inputs, image: soft, size }).image; };
   for (let i = 1; i < Math.max(x.sizes.length, y.sizes.length); i++) {
-    const [across, down] = [x, y].map(({ sizes, least }) => sizes[i] ?? least), last = soft.texture;
+    const [across, down] = [x, y].map(({ sizes, least }) => sizes[i] ?? least), last = soft;
     draw([across, down], shrink, { scale: [last.width / across, last.height / down] });
   }
   draw([width, y.least], soften, { ...x.settings, way: [1, 0] });

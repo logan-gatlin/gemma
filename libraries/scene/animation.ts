@@ -21,7 +21,7 @@ function animationsOf(objects: Actors) {
 }
 
 function played(objects: Actors, name: string | undefined, at: number, loop: boolean) {
-  const poses = new Map<Mesh, Pose>();
+  const poses = new Map<object, Pose>();
   return objects.map(object => {
     if (!object) return null;
     const { rig, ...rest } = object;

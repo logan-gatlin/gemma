@@ -1,15 +1,15 @@
-import { any, array, choice, gp, input, instruments, node, number, output, points, readBuffer, transforms, ui, union, vector, type Hand, type Kind, type Tools, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
-import { dense, filled, keysOf, plural, rangeOf, vectors, kindsOf } from "@gemma/core/internal.ts";
+import { any, array, choice, gp, input, instruments, node, number, output, points, transforms, ui, union, vector, type Hand, type Kind, type Tools, type Vector2, type Vector3, setting, optional, typeOf } from "@gemma/core";
+import { dense, filled, keysOf, plural, rangeOf, vectors, kindsOf, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing, path } from "@gemma/graphics";
 import { board, fitted, outline, pin, pitch, scaleHeight, squareRule, steady, view, type Scaled } from "@gemma/graphics/board.ts";
-import { copied, reachOf, type Solid } from "./copies.ts";
+import { copied, isMesh, reachOf, type Solid } from "./copies.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { arrange, fields, gap, layouts, limit, lineOf, originOf, planeNames, sized, total, type Layout, type Plane, type Setting } from "./layouts.ts";
 import { marker } from "./marker.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
 import { height, portrait, width } from "./portrait.ts";
 import { areasOf, isFlat, solidsOf, type Guide } from "./scatter.ts";
-import { geometry, objectShape } from "./shapes.ts";
+import { geometry, materials, objects, objectShape } from "./shapes.ts";
 import { around } from "./surface.ts";
 import type { Listed } from "./places.ts";
 
@@ -26,10 +26,10 @@ const keys = ["count", "rows", "spacing", "radius", "rotation", "position", "see
 const axisLetters = { Wall: ["X", "Y"], Floor: ["X", "Z"] };
 
 const flatten = { Wall: ([x, y]: Vector3): Vector2 => [x, y], Floor: ([x, , z]: Vector3): Vector2 => [x, -z] };
-const spin = (degrees: number, v: Vector2) => transforms.direction(transforms.from({ rotation: degrees }), v);
+const spin = (degrees: number, v: Vector2) => spaces.direction(transforms.from({ rotation: degrees }), v);
 
-function spotsOf(places: Listed | null, plane: Plane): Spots {
-  const from = places ? readBuffer(places, "position") : [], count = from.length / 3, [axis, sign] = plane === "Floor" ? [2, -1] : [1, 1];
+function spotsOf(places: ReturnType<typeof arrange>, plane: Plane): Spots {
+  const from = places?.position ?? [], count = from.length / 3, [axis, sign] = plane === "Floor" ? [2, -1] : [1, 1];
   const [x, y] = [new Float64Array(count), new Float64Array(count)];
   for (let i = 0; i < count; i++) x[i] = from[3 * i], y[i] = sign * from[3 * i + axis];
   return { count, x, y };
@@ -161,13 +161,13 @@ function studs({ draw, path: stroke }: Pick<Tools, "draw" | "path">, spots: Spot
 
 const guidedBy = ["Path", "Scatter"];
 const isSolid = (kind: Kind): boolean => !!(kind.mesh || kind.fields?.geometry || kind.items && kindsOf(kind.items).every(isSolid));
-const nameOf = (guide: Guide) => "mesh" in guide ? "Mesh" : !isFlat(guide) ? plural([guide].flat().length, "object") : "layers" in guide ? "Drawing" : "Path";
+const nameOf = (guide: Guide) => isMesh(guide) ? "Mesh" : !isFlat(guide) ? plural([guide].flat().length, "object") : "layers" in guide ? "Drawing" : "Path";
 
 function covered(solids: NonNullable<ReturnType<typeof solidsOf>>, places: Listed | null, view: Vector2) {
-  const things = solids.map(({ mesh, placement }): Solid => ({ geometry: mesh, placement, material: { tint: [0.13, 0.27, 0.26, 1] } })), box = reachOf(things);
+  const things = solids.map(({ mesh, placement }): Solid => objects.from({ geometry: mesh, placement, material: materials.from({ tint: [0.13, 0.27, 0.26, 1] }) })), box = reachOf(things);
   if (!places || !box) return null;
   const size = min(0.08, 1.6 / sqrt(max(1, places.length))) * max(...box.map(([low, high]) => high - low));
-  const marks: Solid[] = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: { tint: [0.6, 1, 0.85, 1] } }] : [];
+  const marks: Solid[] = places.length ? [{ ...copied(marker(size), places, "Origin").copies, material: materials.from({ tint: [0.6, 1, 0.85, 1] }) }] : [];
   return portrait([...things, ...marks], view);
 }
 
@@ -244,9 +244,9 @@ export default node({
       text(letters[0], paper.width - 10, cy - 5, axisInk[0], 12);
       text(letters[1], cx + 9, plane === "Floor" ? paper.height - 7 : 15, axisInk[plane === "Floor" ? 2 : 1], 12);
       if (guide && isFlat(guide)) for (const path of scattered ? areasOf(guide) : [lineOf(guide)]) outline(p, path, at, paper, accent);
-      const turns = made ? readBuffer(made, "rotation") : [], ahead: Vector3 = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
+      const turns = made?.rotation ?? [], ahead: Vector3 = plane === "Floor" ? [0, 0, 1] : [0, 1, 0];
       const r = studs(p, shown, i => {
-        const [u, v] = flat(transforms.direction(transforms.from({ rotation: [turns[3 * i], turns[3 * i + 1], turns[3 * i + 2]] }), ahead));
+        const [u, v] = flat(spaces.direction(transforms.from({ rotation: [turns[3 * i], turns[3 * i + 1], turns[3 * i + 2]] }), ahead));
         return [u, -v];
       }, scattered ? 0.8 * sqrt(extentOf(shown).reduce((area, [low, high]) => area * (high - low), 1 / count)) : 0);
       if (scattered) return;

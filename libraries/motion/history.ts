@@ -1,4 +1,5 @@
-import { any, array, input, node, number, output, ui, union, typeOf, delta } from "@gemma/core";
+import { any, array, input, node, number, output, union, typeOf, delta } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
 import { isList } from "@gemma/core/internal.ts";
 import { between, media } from "./past.ts";
 import { track } from "./track.ts";
@@ -54,9 +55,8 @@ export default node({
       pages: all, open: last, reach: span, seen: now,
     };
   },
-  display: context => [
-    ui.ports(track(context.outputs.history, isList(context.ports.value.shape ?? any())), { input: "value", output: "history" }),
-    ui.number("back"),
-    ui.number("count"),
-  ],
+  display: (_, { history = null }) => plate(
+    track(history, isList(typeOf("value"))).ports({ input: "value", output: "history" }),
+    field("back"), field("count"),
+  ),
 });

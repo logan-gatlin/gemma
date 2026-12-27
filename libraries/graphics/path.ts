@@ -1,6 +1,7 @@
-import { array, choice, gp, input, instruments, literal, node, number, output, ui, union, vector, type Numbers, type Vector2, type Vector4, type View, setting } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
-import { apart, board, clip, fitted, kept, limits, outline, pin, pitch, squareRule, view } from "./board.ts";
+import { array, choice, gp, input, literal, node, number, output, union, vector, type Numbers, type Pull, type Sets, type Vector2, type Vector4, type View, setting, typeOf } from "@gemma/core";
+import { dense, memo } from "@gemma/core/internal.ts";
+import { canvas, field, moved, plate, row } from "@gemma/ui";
+import { apart, clip, fitBoard, handle, kept, limits, outline, pitch, plot, squareRule, view } from "./board.ts";
 import { boxOf } from "./drawing.ts";
 import { through } from "./outlines.ts";
 import { nearest, path, pointAt, segments, split, still, straight, tangentAt, type Contour, type Knot } from "./knots.ts";
@@ -75,6 +76,65 @@ function grab({ bends, selected }: { readonly bends: readonly Bend[]; readonly s
 const filled = <T>(list: readonly T[], length: number, empty: T) => Array.from({ length }, (_, i) => list[i] ?? empty);
 const replaced = <T>(list: readonly T[], i: number, value: T, empty: T) => filled(list, max(list.length, i + 1), empty).with(i, value);
 
+function pulling(config: Written, known: ReturnType<typeof present>, selected: number, contour: Contour, at: View, square: number, wired: boolean): Sets {
+  const { points, order, own } = known, n = points.length, start = { ...own, selected };
+  const unit = square / pitch, most = limits(paper, square);
+  const change = memo(({ from, dx, dy }: Pull): Sets => {
+    const place: Vector2 = [from.x, from.y], held = grab(start, contour, place, at);
+    const along = (n: number, way: number, i: 0 | 1, from: number) => moved(n, way, unit, kept(n, most[i], from));
+    const travel = ([x, y]: Vector2, [left, up]: Numbers = [0, 0]): Vector2 => [along(x, dx, 0, left), along(y, -dy, 1, up)];
+
+    if (held.side !== undefined) {
+      if (!dx && !dy) return {};
+      const i = start.selected, [, , ...set] = contour.knots[i], k = 2 * held.side, other = 2 - k;
+      const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
+      [set[k], set[k + 1]] = travel([set[k], set[k + 1]], contour.knots[i]);
+      const pull = hypot(set[k], set[k + 1]);
+      if (bend === "Smooth" && pull) {
+        const share = arms(contour, i).length < 2 ? 1 : length / pull;
+        set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
+      }
+      return { bends: replaced(config.bends, order[i], bend, null), handles: replaced(config.handles, order[i], set, null) };
+    }
+    if (held.index !== undefined) {
+      const i = held.index;
+      return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }) };
+    }
+    if (wired) return {};
+
+    const lists = { bends: filled(config.bends, n, null), handles: filled(start.handles, n, null) };
+    const insert = (i: number, point: Vector2, bend: Bend, set: Vector4 | null = null) => ({
+      selected: i, points: points.toSpliced(i, 0, point),
+      bends: lists.bends.toSpliced(i, 0, bend === config.bend ? null : bend), handles: lists.handles.toSpliced(i, 0, set),
+    });
+    const [across, up] = at.from([from.x + dx, from.y + dy]), rested = (value: number, i: 0 | 1) => moved(0, value / unit, unit, { min: -most[i], max: most[i] });
+    const free: Vector2 = [rested(across, 0), rested(up, 1)];
+    const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
+    if (!on) {
+      const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
+      return insert(first ? 0 : n, free, start.bends[end] === "Sharp" ? "Sharp" : "Auto");
+    }
+    const a = on.side, b = (a + 1) % n, side = segments(contour)[a], [left, right] = split(side, on.t);
+    const fixed = (i: number) => start.bends[i] === "Sharp" || manual(start, i);
+    if (manual(start, a)) lists.handles[a] = [contour.knots[a][2], contour.knots[a][3], left[2] - left[0], left[3] - left[1]];
+    if (manual(start, b)) lists.handles[b] = [right[4] - right[6], right[5] - right[7], contour.knots[b][4], contour.knots[b][5]];
+    const point = held.on ? travel([left[6], left[7]]) : free;
+    if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "Auto");
+    if (straight(side)) return insert(a + 1, point, "Sharp");
+    return insert(a + 1, point, "Smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);
+  });
+  return { points: pull => change(pull).points, selected: pull => change(pull).selected, bends: pull => change(pull).bends, handles: pull => change(pull).handles };
+}
+
+function without(config: Written, points: readonly Vector2[], i: number) {
+  const n = points.length;
+  if (i < 0) return { selected: null, points: [], bends: [], handles: [] };
+  return {
+    selected: n > 1 ? max(0, i - 1) : null, points: points.toSpliced(i, 1),
+    bends: filled(config.bends, n, null).toSpliced(i, 1), handles: filled(config.handles, n, null).toSpliced(i, 1),
+  };
+}
+
 export default node({
   name: "Path",
   description: "A curve through points that you draw",
@@ -94,120 +154,61 @@ export default node({
   },
   inputs: { points: input(array(vector(2, { step: 10 })), [[-300, -100], [-100, 100], [100, -100], [300, 100]], "The points the curve runs through.") },
   outputs: { path: output(path(), "The curve.") },
-  types: {} as { data: { draw: { readonly square: number }; bend: Bend } },
   execute(given) {
     const { points } = given;
     if (!points) return null;
     const { points: known, own } = present(points, given);
     return { path: draw(own, known) };
   },
-  actions: {
-    draw(event) {
-      const { from, dx, dy, moved, settled, data: { square } } = event, wired = event.connected.includes("points");
-      const { order, points, own } = present(event.start.points ?? [], event.start), n = points.length;
-      const start = { ...event.start, ...own, selected: order.indexOf(event.start.selected ?? -1) };
-      const [contour] = curve(start, points).contours, at = view({ ...paper, square }), unit = square / pitch, most = limits(paper, square);
-      const place: Vector2 = [from.x, from.y], still = !dx && !dy, held = grab(start, contour, place, at);
-      const along = (n: number, way: number, i: 0 | 1, from: number) => moved(n, way, unit, kept(n, most[i], from));
-      const travel = ([x, y]: Vector2, [left, up]: Numbers = [0, 0]): Vector2 => [along(x, dx, 0, left), along(y, -dy, 1, up)];
-
-      if (held.side !== undefined) {
-        if (still) return {};
-        const i = start.selected, [, , ...set] = contour.knots[i], k = 2 * held.side, other = 2 - k;
-        const bend = start.bends[i] === "Free" ? "Free" : "Smooth", length = hypot(set[other], set[other + 1]);
-        [set[k], set[k + 1]] = travel([set[k], set[k + 1]], contour.knots[i]);
-        const pull = hypot(set[k], set[k + 1]);
-        if (bend === "Smooth" && pull) {
-          const share = arms(contour, i).length < 2 ? 1 : length / pull;
-          set[other] = -set[k] * share, set[other + 1] = -set[k + 1] * share;
-        }
-        return { bends: replaced(event.start.bends, order[i], bend, null), handles: replaced(event.start.handles, order[i], set, null) };
-      }
-      if (held.index !== undefined) {
-        const i = held.index;
-        return { selected: order[i], ...(!wired && { points: points.with(i, travel(points[i])) }) };
-      }
-      if (wired) return {};
-
-      const lists = { bends: filled(event.start.bends, n, null), handles: filled(start.handles, n, null) };
-      const insert = (i: number, point: Vector2, bend: Bend, set: Vector4 | null = null) => ({
-        selected: i, points: points.toSpliced(i, 0, point),
-        bends: lists.bends.toSpliced(i, 0, bend === event.start.bend ? null : bend), handles: lists.handles.toSpliced(i, 0, set),
-      });
-      const [across, up] = at.from([from.x + dx, from.y + dy]), rested = (value: number, i: 0 | 1) => clamp(settled(value, unit), -most[i], most[i]);
-      const free: Vector2 = [rested(across, 0), rested(up, 1)];
-      const on = held.on ?? (contour.closed && n > 1 ? nearest(contour, at.from(place)) : null);
-      if (!on) {
-        const first = start.selected === 0 && n > 1, end = first ? 0 : max(0, n - 1);
-        return insert(first ? 0 : n, free, start.bends[end] === "Sharp" ? "Sharp" : "Auto");
-      }
-      const a = on.side, b = (a + 1) % n, side = segments(contour)[a], [left, right] = split(side, on.t);
-      const fixed = (i: number) => start.bends[i] === "Sharp" || manual(start, i);
-      if (manual(start, a)) lists.handles[a] = [contour.knots[a][2], contour.knots[a][3], left[2] - left[0], left[3] - left[1]];
-      if (manual(start, b)) lists.handles[b] = [right[4] - right[6], right[5] - right[7], contour.knots[b][4], contour.knots[b][5]];
-      const point = held.on ? travel([settled(left[6], unit / 100), settled(left[7], unit / 100)]) : free;
-      if (!fixed(a) || !fixed(b)) return insert(a + 1, point, "Auto");
-      if (straight(side)) return insert(a + 1, point, "Sharp");
-      return insert(a + 1, point, "Smooth", [left[4] - left[6], left[5] - left[7], right[2] - right[0], right[3] - right[1]]);
-    },
-    bend: ({ start: { points }, config: { bends, selected }, data }) => selected !== null && points?.[selected]
-      ? { bends: replaced(bends, selected, data, null) } : { bend: data, bends: [], handles: [] },
-    all: () => ({ selected: null }),
-    remove({ config, connected }) {
-      const { points, bends, handles, selected } = config, n = points.length;
-      if (connected.includes("points") || !n) return {};
-      if (selected === null || !points[selected]) return { selected: null, points: [], bends: [], handles: [] };
-      return {
-        selected: n > 1 ? max(0, selected - 1) : null, points: points.toSpliced(selected, 1),
-        bends: filled(bends, n, null).toSpliced(selected, 1), handles: filled(handles, n, null).toSpliced(selected, 1),
-      };
-    },
-  },
-  display(context) {
-    const { config, ports } = context, wired = ports.points.connected;
-    const { order, points, own } = present(instruments.sample(context, "points") ?? [], config), selected = order.indexOf(config.selected ?? -1), all = selected < 0;
-    const path = context.outputs.path ?? draw(own, points), contour = path.contours[0];
-    const sheet = { ...paper, ...fitted(context, boxOf(path), paper) }, at = view(sheet);
+  display({ points: list, selected: index, square, ...config }, last) {
+    const wired = !!typeOf("points"), known = present(list ?? [], config), { order, points, own } = known;
+    const selected = order.indexOf(index ?? -1), all = selected < 0, path = dense(last.path ?? null) ?? draw(own, points), contour = path.contours[0];
+    const sheet = fitBoard(paper, boxOf(path), square), at = view(sheet);
     const inside = ([x, y]: Vector2) => x > -8 && x < paper.width + 8 && y > -8 && y < paper.height + 8;
     const hands = contour && own.bends[selected] !== "Sharp"
       ? arms(contour, selected).map(({ side }) => at.at(tip(contour.knots[selected], side))) : [];
     const near = points.map((point, i): [Vector2, number] => [at.at(point), i]).filter(([place]) => inside(place)), gap = apart(near.map(([place]) => place));
     const roomy = near.length <= maxPins && gap >= 12, pins = near.filter(([, i]) => roomy || i === selected);
-
-    const note = !points.length && (wired ? "—" : "Click to add a point");
-    const face = board({ ...sheet, note }, p => {
-      if (contour) outline(p, path, at, paper, accent);
-      if (!roomy && gap >= 5 && near.length < 1000) p.draw.path(near.map(([place]) => gp.oval(place, 2.2)).join(""), { fill: instruments.tint(accent, -0.5) });
+    const onDrag = pulling(config, known, selected, contour ?? { closed: false, knots: [] }, at, sheet.square, wired);
+    const face = plot({ ...sheet, lines: p => outline(p, path, at, paper, accent) }, p => {
+      if (!points.length) {
+        if (wired) p.show(null, 0, 0, paper.width, paper.height);
+        else p.path("M144 99h20M154 89v20", { stroke: "quiet", width: 2 });
+      }
+      if (!roomy && gap >= 5 && near.length < 1000) p.path(near.map(([place]) => gp.oval(place, 2.2)).join(""), { fill: "#584787" });
       const side = contour && segments(contour)[0];
       if (side) {
         const [x, y] = at.at(pointAt(side, 0.5)), [tx, ty] = tangentAt(side, 0.5);
-        const arm = (along: number, across: number) => `${x + tx * along - ty * across} ${y - ty * along - tx * across}`;
-        if (inside([x, y]) && !still(side))
-          p.path(`M${arm(-4, 5)}L${arm(3, 0)}L${arm(-4, -5)}`, instruments.tint(accent, -0.5), 2.2);
+        const arm = (along: number, across: number): Vector2 => [x + tx * along - ty * across, y - ty * along - tx * across];
+        if (inside([x, y]) && !still(side)) p.path([arm(-4, 5), arm(3, 0), arm(-4, -5)], { stroke: "#584787", width: 2.2 });
       }
-      const middle = all ? null : at.at(points[selected]);
-      if (middle) for (const hand of hands) for (const [[x1, y1], [x2, y2]] of clip([middle, hand], paper)) p.rod(x1, y1, x2, y2, 2.6, "brass");
+      if (!all) for (const hand of hands) for (const line of clip([at.at(points[selected]), hand], paper))
+        p.path(line, { stroke: "brass", width: 2.6 });
+      if (!wired || points.length) p.rect(0, 0, paper.width, paper.height, { onDrag, cursor: wired ? "pointer" : "crosshair" });
       for (const [place, i] of pins.toSorted(([, a], [, b]) => Number(a === selected) - Number(b === selected))) {
         const held = all || i === selected;
-        if (held) p.draw.circle(...place, 9.4, { fill: "#5d3a0c", shadow: p.cast(1) });
-        if (held) p.draw.circle(...place, 8.7, { fill: gp.linear("#ffd9a3", "#f09a35") });
-        pin(p, place, { r: held ? 6.2 : 5.5, locked: wired });
+        if (held) p.circle(...place, 9.4, { fill: "brass", lift: 1 });
+        handle(p, place, { r: held ? 6.2 : 5.5, onDrag: wired ? { points: onDrag.points } : onDrag });
+        p.circle(...place, 11, { onDrag, onRightPress: !wired && without(config, points, i), cursor: wired ? "pointer" : "grab" });
       }
-      for (const hand of hands) if (inside(hand)) pin(p, hand, { r: 4.6, dot: "#00000000" });
-    }, [
-      gp.div().absolute().left(0).top(0).size(paper.width, paper.height).overflowHidden()
-        .cursor(wired ? "OperationNotAllowed" : "crosshair").onDrag((!wired || points.length > 0) && ui.action("draw", { square: sheet.square }), { follows: true })
-        .children([...pins.map(([place]) => place), ...hands.filter(inside)]
-          .map((at, i) => instruments.grip(at, undefined, undefined, 18).cursor(i < pins.length && wired ? "pointer" : "grab"))),
-    ]);
-
-    const place = ["X", "Y"].map((label, axis) => ui.number("points", { path: [config.selected ?? order.length, axis], label, unused: all }));
-    const bend = own.bends[max(0, selected)] ?? config.bend;
-    return [
-      ui.ports(ui.ports(face, { input: "points" }), { output: "path" }),
-      ui.select("bend", { from: all && own.bends.some(other => other !== bend) ? null : bend, action: "bend" }),
-      ui.row([...place, instruments.springKeys([["all", "All", !points.length, { down: all }], ["remove", "Remove", wired || !points.length]], { width: 126 })]),
-      ui.select("ends"),
-    ];
+      for (const hand of hands) if (inside(hand)) {
+        handle(p, hand, { r: 5, dot: "#00000000", onDrag });
+        p.circle(...hand, 10, { onDrag, cursor: "grab" });
+      }
+    });
+    const bend = own.bends[max(0, selected)] ?? config.bend, mixed = all && own.bends.some(other => other !== bend);
+    const onPress: Sets = all ? { bend: ({ value }) => value, bends: [], handles: [] }
+      : { bends: ({ value }) => replaced(config.bends, order[selected], value, null) };
+    const point = all ? canvas(175, 32, p => p.show(null, 0, 0, 175, 32, { color: "quiet" }))
+      : field(`points.${order[selected]}`, { label: "" }).width(175);
+    return plate(
+      face.ports({ input: "points", output: "path" }),
+      canvas(paper.width, 34, p => p.show(mixed ? null : bend, 0, 0, paper.width, 34, { type: choice(...shapes), onPress })),
+      row(point, canvas(126, 32, p => {
+        p.show("All", 0, 0, 42, 32, { fill: all ? "down" : "key", onPress: !!points.length && { selected: null } });
+        p.show("Remove", 46, 0, 80, 32, { fill: "key", onPress: !wired && !!points.length && without(config, points, selected) });
+      })),
+      field("ends", { label: "" }),
+    );
   },
 });

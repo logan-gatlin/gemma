@@ -1,4 +1,5 @@
 import { choice, input, node, output, transform, transforms, ui, union, vector, type Kind, type Transform, setting, typeOf } from "@gemma/core";
+import { spaces } from "@gemma/core/internal.ts";
 import { depths } from "./placing.ts";
 import { project } from "./stage.ts";
 import { scope, type Point } from "./scope.ts";
@@ -8,7 +9,7 @@ interface Asked { readonly through: Transform | null; readonly point: Point | nu
 
 const lengths = (shape: Kind): (2 | 3)[] => shape.union ? shape.union.flatMap(lengths) : [shape.length === 2 ? 2 : 3];
 
-const carry: Readonly<Record<(typeof kinds)[number], (by: Transform, point: Point) => Point>> = { Point: transforms.point, Direction: transforms.direction, Normal: transforms.normal };
+const carry: Readonly<Record<(typeof kinds)[number], (by: Transform, point: Point) => Point>> = { Point: spaces.point, Direction: spaces.direction, Normal: spaces.normal };
 
 function convert({ through, point, kind, to }: Asked & { readonly kind: (typeof kinds)[number]; readonly to: string }) {
   if (!through || point === null) return null;
