@@ -1,6 +1,6 @@
 use crate::common::{graphics, library_node, wire, wired};
 use crate::patience::{again, until};
-use gemma::{Engine, Graph, LiveGraph};
+use gemma::{Endpoint, Engine, Graph, LiveGraph};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
 use std::{
@@ -139,9 +139,13 @@ impl Desk {
     }
 
     fn shows(&self, name: &str) -> Vec<[u8; 3]> {
+        Self::decode(&self.folder.path().join(name)).unwrap()
+    }
+
+    fn decode(file: &Path) -> Result<Vec<[u8; 3]>, String> {
         let shown = Command::new("ffmpeg")
             .args(["-v", "error", "-i"])
-            .arg(self.folder.path().join(name))
+            .arg(file)
             .args([
                 "-fps_mode",
                 "passthrough",
@@ -153,15 +157,25 @@ impl Desk {
             ])
             .output()
             .unwrap();
-        shown.stdout.as_chunks::<3>().0.to_vec()
+        if !shown.status.success() || shown.stdout.is_empty() {
+            let bytes = fs::metadata(file).map(|meta| meta.len());
+            let why = String::from_utf8_lossy(&shown.stderr);
+            return Err(format!(
+                "{file:?} ({bytes:?} bytes), {}. {why}",
+                shown.status
+            ));
+        }
+        Ok(shown.stdout.as_chunks::<3>().0.to_vec())
     }
 
-    fn trouble(&mut self) -> String {
+    fn new_trouble(&mut self) -> String {
+        let before = self.live.errors().get("save").cloned();
         self.press();
         until(|| {
             self.go();
             self.saved();
-            self.live.errors().get("save").cloned().ok_or(())
+            let said = self.live.errors().get("save");
+            said.filter(|_| said != before.as_ref()).cloned().ok_or(())
         })
     }
 
@@ -301,13 +315,37 @@ fn a_film_goes_along_without_the_node_that_took_it() {
 }
 
 #[cfg(target_os = "linux")]
-fn kill(folder: &Path, all: bool) {
-    let own = format!("save {}", folder.real().unwrap().display());
-    let found = Command::new("pgrep").args(["-f", &own]).output().unwrap();
-    let mut whom = String::from_utf8(found.stdout).unwrap().trim().to_owned();
-    if all {
-        whom.insert(0, '-');
-    }
+fn kill(desk: &mut Desk, all: bool) {
+    let own = format!("save {}", desk.folder.path().real().unwrap().display());
+    let helper = until(|| {
+        desk.go();
+        let found = Command::new("pgrep").args(["-f", &own]).output().unwrap();
+        String::from_utf8(found.stdout)
+            .unwrap()
+            .trim()
+            .parse::<u32>()
+    });
+    let file = until(|| {
+        desk.go();
+        fs::read_dir(format!("/proc/{helper}/fd"))
+            .unwrap()
+            .flatten()
+            .filter_map(|entry| fs::read_link(entry.path()).ok())
+            .find(|path| path.extension().is_some_and(|ext| ext == "made"))
+            .ok_or(helper)
+    });
+    let mut length = 0;
+    until(|| {
+        desk.go();
+        let before = length;
+        length = fs::metadata(&file).unwrap().len();
+        length > before && Desk::decode(&file).is_ok()
+    });
+    let whom = if all {
+        format!("-{helper}")
+    } else {
+        helper.to_string()
+    };
     let sent = Command::new("kill").args(["-KILL", "--", &whom]).status();
     assert!(sent.unwrap().success());
 }
@@ -319,16 +357,8 @@ fn a_film_outlives_its_helper_also_on_another_drive() {
         let mut desk = Desk::around(around, &[("paint", paint)]);
         desk.live.perform(true).unwrap();
         desk.press();
-        desk.runs(2.5);
         let folder = desk.folder.path().to_owned();
-        if all {
-            until(|| {
-                desk.go();
-                let made = folder.join(&files(&folder)[0]);
-                fs::metadata(made).unwrap().len() > 1 << 16
-            });
-        }
-        kill(&folder, all);
+        kill(&mut desk, all);
         let trouble = until(|| {
             desk.go();
             desk.saved();
@@ -364,6 +394,170 @@ fn a_film_has_the_colors_of_its_pictures() {
             assert!(close(shown, color), "{shown:?} instead of {color:?}");
         }
     }
+}
+
+#[test]
+fn a_press_survives_a_change_of_ports_before_the_tick() {
+    let mut desk = Desk::new();
+    desk.live.perform(false).unwrap();
+    desk.live.reset().unwrap();
+    for (file, down) in [
+        ("rows.json", false),
+        ("take.mp4", false),
+        ("take.mp4", true),
+        ("take.mp4", false),
+    ] {
+        desk.live.update(&graph("paint", file, down)).unwrap();
+        desk.live.rehearse_to(Duration::ZERO, None).unwrap();
+    }
+    desk.live.step().unwrap();
+    desk.live.refresh(&["save".into()]).unwrap();
+    assert!(desk.live.errors()["save"].starts_with("Press play first."));
+    let before = Duration::from_secs_f64(desk.live.step().unwrap().time);
+    for (file, down) in [
+        ("rows.json", true),
+        ("rows.json", false),
+        ("next.png", false),
+    ] {
+        desk.live.update(&graph("paint", file, down)).unwrap();
+        desk.live.rehearse_to(before, None).unwrap();
+    }
+    desk.start = Instant::now() - Duration::from_secs_f64(desk.live.step().unwrap().time);
+    desk.arrives("rows.json");
+    assert_eq!(files(desk.folder.path()), ["rows.json"]);
+}
+
+#[test]
+fn a_film_runs_detached_writers_until_its_exclusive_end_and_reports_their_faults() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let mut engine = Engine::in_project(
+        folder.path(),
+        include_str!("../src/prelude.ts"),
+        Some(Duration::from_secs(5)),
+    )
+    .unwrap();
+    let writer = "import { write } from '@gemma/core';
+        export default { async *execute() {
+            try { for (;;) { write('ticks?append', String(performance.now() / 250)); yield; } }
+            finally { write('ticks?append', '!'); throw 'late trouble'; }
+        } }";
+    let fault = "import { write } from '@gemma/core';
+        export default { async execute() { write('gone/info', 'fault'); throw 'no answer'; } }";
+    for (kind, source) in [
+        ("paint", PAINT),
+        ("rows", ROWS),
+        ("hum", HUM),
+        ("writer", writer),
+        ("fault", fault),
+        ("save", &library_node("save")),
+    ] {
+        engine.register_at(kind, source, None).unwrap();
+    }
+    let graph = serde_json::from_value(json!({"ticks":4,"nodes":{
+        "paint":{"kind":"paint"},"rows":{"kind":"rows"},"writer":{"kind":"writer"},"fault":{"kind":"fault"},
+        "copy":{"kind":"save","settings":{"file":"rows.csv","save":true},"inputs":{"data":"rows.data"}},
+        "tone":{"kind":"hum"},"audio":{"kind":"save","settings":{"file":"tone.wav","save":true},"inputs":{"sound":"tone.sound"}}
+    }})).unwrap();
+    let mut film = engine.compile(&graph).unwrap();
+    let source = Endpoint {
+        node: "paint".into(),
+        port: "image".into(),
+    };
+    film.export_only(&source, true, 8).unwrap();
+    film.run_frame(3, 8).unwrap();
+    film.run_frame(3, 8).unwrap();
+    film.sound_until(Duration::from_nanos(1_483_333_333))
+        .unwrap();
+    film.finish().unwrap();
+    let warnings = film.warned();
+    assert_eq!(
+        fs::metadata(folder.path().join("tone.wav")).unwrap().len(),
+        44 + 71_200 * 6
+    );
+    for message in ["no answer", "There is no such folder: gone"] {
+        assert!(
+            warnings
+                .iter()
+                .any(|(id, text)| id == "fault" && text.contains(message)),
+            "{warnings:?}"
+        );
+    }
+    assert!(
+        warnings
+            .iter()
+            .any(|(id, text)| id == "writer" && text.contains("late trouble")),
+        "{warnings:?}"
+    );
+    assert_eq!(
+        fs::read_to_string(folder.path().join("ticks")).unwrap(),
+        "012345!"
+    );
+    assert!(
+        fs::read_to_string(folder.path().join("rows.csv"))
+            .unwrap()
+            .starts_with("name,size,place")
+    );
+}
+
+#[test]
+fn each_take_gets_its_own_samples_even_when_a_tick_is_longer_than_the_buffer() {
+    let folder = tempfile::tempdir_in("target").unwrap();
+    let mut engine = Engine::in_project(
+        folder.path(),
+        include_str!("../src/prelude.ts"),
+        Some(Duration::from_secs(5)),
+    )
+    .unwrap();
+    let pulse = "export default { outputs: { on: boolean() },
+        execute() { return { on: performance.now() === 1000 }; } }";
+    for (kind, source) in [
+        ("pulse", pulse),
+        (
+            "gap",
+            "export default { inputs: { tone: sound() }, outputs: { sound: sound() },
+            execute({ tone }) { return { sound: performance.now() >= 2000 ? null : tone }; } }",
+        ),
+        ("hum", HUM),
+        ("save", &library_node("save")),
+    ] {
+        engine.register_at(kind, source, None).unwrap();
+    }
+    let graph = serde_json::from_value(json!({"ticks":1,"nodes":{
+        "pulse":{"kind":"pulse"},"tone":{"kind":"hum"},
+        "gap":{"kind":"gap","inputs":{"tone":"tone.sound"}},
+        "cut":{"kind":"save","settings":{"file":"cut.wav","save":true},"inputs":{"sound":"gap.sound"}},
+        "all":{"kind":"save","settings":{"file":"all.wav","save":true},"inputs":{"sound":"tone.sound"}},
+        "one":{"kind":"save","settings":{"file":"one.wav"},"inputs":{"sound":"tone.sound","save":"pulse.on"}}
+    }})).unwrap();
+    let mut film = engine.compile(&graph).unwrap();
+    film.export_only(
+        &Endpoint {
+            node: "pulse".into(),
+            port: "on".into(),
+        },
+        true,
+        30,
+    )
+    .unwrap();
+    film.sound_until(Duration::from_secs(3)).unwrap();
+    film.finish().unwrap();
+    let second = 48_000 * 6;
+    let all = fs::read(folder.path().join("all.wav")).unwrap();
+    let one = fs::read(folder.path().join("one.wav")).unwrap();
+    let cut = fs::read(folder.path().join("cut.wav")).unwrap();
+    assert_eq!(all.len(), 44 + 3 * second);
+    assert_eq!(cut.len(), all.len());
+    assert!(cut[44..44 + 2 * second] == all[44..44 + 2 * second]);
+    assert!(cut[44 + 2 * second..].iter().all(|b| *b == 0));
+    assert_eq!(one.len(), 44 + second);
+    assert!(one[44..] == all[44 + second..44 + 2 * second]);
+    assert!(
+        all[44..]
+            .as_chunks::<{ 6 * 100 }>()
+            .0
+            .iter()
+            .all(|part| part.iter().any(|b| *b != 0))
+    );
 }
 
 #[test]
@@ -406,9 +600,9 @@ fn a_picture_and_a_table_need_no_playing_project() {
     );
 
     desk.name("take.mp4");
-    assert!(desk.trouble().starts_with("Press play first."));
+    assert!(desk.new_trouble().starts_with("Press play first."));
     desk.name("gone/still.png");
-    assert!(desk.trouble().ends_with("gone does not exist."));
+    assert!(desk.new_trouble().ends_with("gone does not exist."));
     assert_eq!(
         files(&folder),
         [

@@ -1,4 +1,4 @@
-import { gp, input, instruments, node, number, output, string, ui, typeOf, address, read, keep } from "@gemma/core";
+import { signal, gp, input, instruments, node, number, output, string, ui, typeOf, address, read, keep } from "@gemma/core";
 import { response, report, warn } from "@gemma/core/internal.ts";
 import { heightOf, linesOf, print, sheet, width } from "./page.ts";
 import { decode, holdsKey, isAddress, shortAddress } from "./texts.ts";
@@ -21,8 +21,8 @@ export default node({
     ...(typeOf("file") || isAddress(String(file).trim())) && { every: input(number({ min: 1, unit: "s" }), 600, "How long until a web address is asked again, in seconds.") },
   }),
   outputs: { text: output(string(), "The whole text found there.") },
-  restart: ["file"],
   async execute({ file, every }) {
+    signal();
     if (!file) return null;
     const web = isAddress(file), key = "Text from " + file, now = Date.now();
     if (web) response(every ?? 600);

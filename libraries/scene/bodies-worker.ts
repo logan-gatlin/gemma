@@ -127,9 +127,8 @@ class Room {
     this.floor = this.world.createCollider(new ColliderDesc(new HalfSpace({ x: 0, y: 1, z: 0 })));
   }
 
-  settle({ gravity, floor, bounce, friction, seconds, wake }: Message) {
+  settle({ gravity, floor, bounce, friction, wake }: Message) {
     this.world.gravity = point(gravity, 0);
-    this.world.timestep = seconds;
     if (floor !== this.level) this.floor.setTranslation({ x: 0, y: this.level = floor, z: 0 });
     if (bounce !== this.bounce || friction !== this.friction) this.world.forEachCollider(collider => {
       collider.setRestitution(bounce);
@@ -251,7 +250,18 @@ function step(job: Message & { readonly world: string; readonly rows: Float32Arr
   room.carry(walls);
   if (bodies) room.gather(bodies);
   room.push(ways);
-  room.world.step();
+  const count = Math.ceil(job.seconds * 60);
+  room.world.timestep = job.seconds / count;
+  for (let left = count; left > 0; left--) {
+    if (count > 1) for (const { body, seat } of room.moving) {
+      const p = body.translation(), q = body.rotation(), t = 1 / left;
+      body.setNextKinematicTranslation({ x: p.x + (seat[0] - p.x) * t, y: p.y + (seat[1] - p.y) * t, z: p.z + (seat[2] - p.z) * t });
+      const dot = seat[3] * q.x + seat[4] * q.y + seat[5] * q.z + seat[6] * q.w, sign = dot < 0 ? -1 : 1;
+      const angle = Math.acos(min(1, abs(dot))), weight = (v: number) => angle < near ? v : sin(v * angle) / sin(angle), a = weight(1 - t), b = sign * weight(t);
+      body.setNextKinematicRotation({ x: q.x * a + seat[3] * b, y: q.y * a + seat[4] * b, z: q.z * a + seat[5] * b, w: q.w * a + seat[6] * b });
+    }
+    room.world.step();
+  }
   room.read(rows);
 }
 

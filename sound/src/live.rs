@@ -33,10 +33,10 @@ const QUIET: f64 = 0.25;
 
 pub struct Timing {
     rate: f64,
-    per: f64,
+    samples: f64,
     lead: f64,
     glide: f64,
-    last: Option<(u64, f64)>,
+    last: Option<(f64, f64)>,
     begun: f64,
     error: f64,
     bend: f64,
@@ -44,11 +44,11 @@ pub struct Timing {
 }
 
 impl Timing {
-    pub fn new(rate: f64, per: f64) -> Self {
-        let glide = per.clamp(0.004 * rate, 0.02 * rate);
+    pub fn new(rate: f64, speed: f64) -> Self {
+        let glide = rate / 120.;
         Self {
             rate,
-            per,
+            samples: rate / speed,
             lead: glide + MARGIN * rate,
             glide,
             last: None,
@@ -90,16 +90,16 @@ impl Timing {
         steady && self.error.abs() > least * self.rate
     }
 
-    pub fn place(&mut self, tick: u64, due: f64, quiet: bool) -> Span {
+    pub fn place(&mut self, time: f64, due: f64, quiet: bool) -> Span {
         let goal = (due + self.lead).round();
         let (mut from, mut to) = match self.last {
-            Some((last, end)) if tick > last => {
-                let per = self.per * (1. - self.bend);
-                (end, end + (tick - last) as f64 * per)
+            Some((last, end)) if time > last => {
+                let length = (time - last) * self.samples * (1. - self.bend);
+                (end, end + length)
             }
             _ => {
                 self.begun = goal;
-                (goal - self.per, goal)
+                (goal - self.glide, goal)
             }
         };
         let error = to - goal;
@@ -118,15 +118,12 @@ impl Timing {
                 self.bend = 0.;
             }
         }
-        if self.bend == 0. && self.per.fract() == 0. {
-            to = to.round();
-        }
-        self.last = Some((tick, to));
+        self.last = Some((time, to));
         Span {
             from,
             to,
-            at: (to + lag - self.glide).max(0.) as u64,
-            end: (to + lag).max(0.) as u64,
+            at: (to + lag - self.glide).max(0.).round() as u64,
+            end: (to + lag).max(0.).round() as u64,
             soft: apart,
         }
     }
@@ -159,7 +156,7 @@ impl Live {
         let live = Self {
             rate: f64::from(rate),
             desk: Desk::new(rate, files),
-            timing: Timing::new(f64::from(rate), f64::from(rate) / 120.),
+            timing: Timing::new(f64::from(rate), 1.),
             changes,
             spent,
             _grips: grips,
@@ -179,8 +176,8 @@ impl Live {
         self.broken |= self.changes.push(Box::new(change)).is_err();
     }
 
-    pub fn play(&mut self, ticks_per_second: f64) {
-        self.timing = Timing::new(self.rate, self.rate / ticks_per_second);
+    pub fn play(&mut self, speed: f64) {
+        self.timing = Timing::new(self.rate, speed);
         self.playing = true;
         self.desk.wake(true);
     }
@@ -207,9 +204,9 @@ impl Live {
                 self.timing.last = None;
             }
             let quiet = now - self.heard.load(Relaxed) as f64 > QUIET * self.rate;
-            self.timing.place(beat.tick, due, quiet)
+            self.timing.place(beat.time, due, quiet)
         } else {
-            let per = self.timing.per;
+            let per = self.timing.glide;
             Span {
                 from: now - per,
                 to: now,
@@ -222,7 +219,7 @@ impl Live {
         if std::mem::replace(&mut self.begun, true) {
             self.desk.beat(beat, part, span, &mut change);
         } else {
-            let whole = book.whole(beat.tick);
+            let whole = book.whole(beat.time);
             self.desk.beat(&whole, part, span, &mut change);
         }
         self.beaten = now;
@@ -337,8 +334,8 @@ impl Offline {
         let span = Span {
             from,
             to,
-            at: (to - glide).max(0.) as u64,
-            end: to as u64,
+            at: (to - glide).max(0.).round() as u64,
+            end: to.round() as u64,
             soft: false,
         };
         let mut change = Change::default();
@@ -353,17 +350,22 @@ impl Offline {
                 None => self.taps.remove(&id),
             };
         }
-        self.run(span.end);
-        self.taps
-            .iter_mut()
-            .map(|(id, tap)| (*id, drain(tap)))
-            .collect()
+        self.run(span.end)
     }
 
-    pub fn run(&mut self, until: u64) {
+    pub fn run(&mut self, until: u64) -> Vec<(Id, Vec<Sample>)> {
         let frames = until.saturating_sub(self.mixer.now());
         let old = self.sound.len();
         self.sound.resize(old + frames as usize, [0.; 2]);
-        self.mixer.render(&mut self.sound[old..]);
+        let mut heard: Vec<_> = self.taps.keys().map(|&id| (id, Vec::new())).collect();
+        for block in self.sound[old..].chunks_mut(super::desk::TAP) {
+            self.mixer.render(block);
+            for ((_, samples), tap) in heard.iter_mut().zip(self.taps.values_mut()) {
+                if let Ok(ready) = tap.read_chunk(tap.slots()) {
+                    samples.extend(ready);
+                }
+            }
+        }
+        heard
     }
 }

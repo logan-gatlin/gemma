@@ -199,8 +199,7 @@ fn what_a_background_run_brings_crosses_the_closing_cable_a_tick_later() {
     for tick in 0..3 {
         live.step().unwrap();
         live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
-        assert!(live.settle(Duration::from_secs(20)).unwrap());
         seen.push(json!([live.results()["a"]["y"], live.results()["b"]["y"]]));
     }
-    assert_eq!(json!(seen), json!([[1, 1], [3, 1], [3, 3]]));
+    assert_eq!(json!(seen), json!([[3, 1], [5, 3], [7, 5]]));
 }

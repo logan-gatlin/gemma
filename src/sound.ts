@@ -12,7 +12,7 @@ type Shape = Pick<Voice, "fixed" | "sources" | "numbers" | "loop">;
 interface Tap { readonly voice: Voice; readonly ring: Float32Array; at: number; rate: number; until: number; heard?: Heard; users?: Map<object, Hear> }
 interface Clip extends SoundFile { readonly error?: string; readonly whole?: boolean; readonly turn?: number }
 interface Beat {
-  readonly tick: number; readonly afresh: boolean; set?: (readonly [voice: number, about: Fixed, numbers: readonly Level[]])[]; drop?: number[];
+  readonly tick: number; readonly time: number; readonly afresh: boolean; set?: (readonly [voice: number, about: Fixed, numbers: readonly Level[]])[]; drop?: number[];
   heard?: Record<string, number[]>; tapped?: number[]; turn?: (readonly [voice: number, i: number, number: Level])[];
 }
 
@@ -46,10 +46,10 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return Object.freeze(value);
   }
 
-  function enter(id: string, whole: boolean) {
+  function enter(id: string) {
     owner = id;
     if (trail.length) trail.length = 0;
-    if (!whole) taking();
+    taking();
   }
   function spot(depth: number, place: string | number) {
     trail[depth] = place;
@@ -222,14 +222,14 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     return devices;
   }
 
-  function collect(tick: number, played: readonly Played[]) {
+  function collect(tick: number, time: number, played: readonly Played[]) {
     const now = played.flatMap(({ sound, device }) => gather(sound).map((voice): typeof heard[number] => [device ?? "", voice]));
     for (const [voice, tap] of taps) if (tap.until < tick) taps.delete(voice);
     const ears = [...taps.keys()];
     const heardMoved = now.length !== heard.length || now.some(([device, voice], i) => device !== heard[i][0] || voice !== heard[i][1]);
     const moved = heardMoved || !sameList(ears, tapped);
     if (!moved && !playing.size) return null;
-    const beat: Beat = { tick, afresh };
+    const beat: Beat = { tick, time, afresh };
     afresh = false;
     if (moved || loose) {
       const next = reach([...now.map(([, voice]) => voice), ...ears]), set: NonNullable<Beat["set"]> = [], drop: number[] = [];
@@ -318,8 +318,8 @@ export default (api: Pick<Reels, "fail" | "freezeTree" | "resolve" | "wall" | "u
     loose = true;
   }
 
-  return { isSound, fromCard, asks: () => asked.size > 0, enter, taking, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave(whole: boolean) {
+  return { isSound, fromCard, asks: () => asked.size > 0, enter, spot, place, begin, create, describe, open, learn, flush, wants, move, opening, follows, collect, listen, record, receive, reset, listens: () => taps.size > 0, leave() {
     owner = undefined;
-    if (!whole) taking();
+    taking();
   } };
 };

@@ -62,7 +62,7 @@ impl Rig {
         files.patient = true;
         let files = Rc::new(RefCell::new(files));
         let (mut live, mixer) = Live::new(RATE, files);
-        live.play(120.);
+        live.play(1.);
         Self {
             live,
             mixer,
@@ -151,6 +151,7 @@ fn clip(file: &Path) -> Voice {
 fn start(tick: u64, voices: Vec<(u32, Voice, Vec<f64>)>, heard: u32) -> Beat {
     Beat {
         tick,
+        time: tick as f64 / 120.,
         set: voices
             .into_iter()
             .map(|(id, voice, numbers)| (id, voice, numbers.into_iter().map(Some).collect()))
@@ -163,6 +164,7 @@ fn start(tick: u64, voices: Vec<(u32, Voice, Vec<f64>)>, heard: u32) -> Beat {
 fn turn(tick: u64, turns: &[(u32, usize, f64)]) -> Beat {
     Beat {
         tick,
+        time: tick as f64 / 120.,
         turn: turns.iter().map(|&(id, i, v)| (id, i, Some(v))).collect(),
         ..Beat::default()
     }
@@ -401,6 +403,7 @@ fn an_edit_fades_in_and_out() {
             120 => start(120, vec![], 1),
             180 => Beat {
                 tick: 180,
+                time: 1.5,
                 heard: Some(Default::default()),
                 drop: vec![1, 2],
                 ..Beat::default()

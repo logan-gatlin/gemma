@@ -94,9 +94,9 @@ impl Default for Session {
 }
 
 impl Session {
-    pub fn play(&self, ticks_per_second: f64) {
+    pub fn play(&self, speed: f64) {
         self.enter();
-        let _ = HOUSE.send(Order::Play(self.id, ticks_per_second));
+        let _ = HOUSE.send(Order::Play(self.id, speed));
     }
 
     fn enter(&self) {
@@ -682,7 +682,7 @@ mod tests {
         let mut book = Book::default();
         let mut sound = vec![];
         let mut ticks = 0..240;
-        live.play(120.);
+        live.play(1.);
         for size in sizes.iter().cycle() {
             let end = sound.len() / 2 + size;
             let now = end.saturating_sub(room);
@@ -695,6 +695,7 @@ mod tests {
                 };
                 let mut beat = Beat {
                     tick: tick as u64,
+                    time: tick as f64 / 120.,
                     turn: vec![(1, 0, Some((tick % 7 + 1) as f64 / 8.))],
                     ..Beat::default()
                 };

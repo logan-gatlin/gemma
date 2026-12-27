@@ -1,5 +1,5 @@
 import { join } from "node:path";
-import { array, choice, gp, input, instruments, node, output, string, ui, setting, address, read } from "@gemma/core";
+import { signal, array, choice, gp, input, instruments, node, output, string, ui, setting, address, read } from "@gemma/core";
 import { endings, fileAddress, fileName, filled, unescapeName, keysOf, plural } from "@gemma/core/internal.ts";
 
 const width = 264, rows = 6, pitch = 18, glass = 12 + rows * pitch, height = glass + 32, kinds = ["All", ...keysOf(endings)] as const;
@@ -11,12 +11,12 @@ export default node({
   name: "Folder",
   settings: { kind: setting(choice(...kinds), "All") },
   inputs: { folder: input(address("/"), "", "The path of the folder.") },
-  restart: ["folder"],
   outputs: {
     files: output(array(string()), "The paths of the files in the folder."),
     folders: output(array(string()), "The paths of the folders in it."),
   },
   async execute({ folder: path, kind }) {
+    signal();
     if (!path) return null;
     const folder = `${path.replace(/\/$/, "")}/` as const, names = read(folder);
     if (!names) return null;

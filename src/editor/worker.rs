@@ -990,7 +990,7 @@ impl Restart {
         saved.restore(&mut doc, &mut catalog)?;
         if doubtful {
             doc.live.reset()?;
-            doc.live.advance_to(Duration::ZERO, 1)?;
+            doc.live.play_to(Duration::ZERO)?;
             layouts(&mut doc, None)(&mut Painter::default())?;
         }
         doc.next_id = self.next_id;
@@ -1057,39 +1057,6 @@ fn heed(devices: &Devices, windows: &Windows, jobs: &Arc<mpsc::Sender<Job>>) {
     });
 }
 
-#[derive(Default)]
-struct Flipped {
-    tick: Option<u64>,
-    keys: HashSet<(String, String)>,
-}
-
-impl Flipped {
-    fn by(doc: &Document, edit: &Edit) -> Vec<(String, String)> {
-        let Edit::Set { id, values, .. } = edit else {
-            return vec![];
-        };
-        let Some(spec) = doc.live.interfaces().get(id) else {
-            return vec![];
-        };
-        let flips = values
-            .iter()
-            .filter(|(key, value)| value.is_boolean() && spec.config.get(*key) != Some(*value));
-        flips.map(|(key, _)| (id.clone(), key.clone())).collect()
-    }
-
-    fn hides(&self, tick: Option<u64>, keys: &[(String, String)]) -> bool {
-        self.tick == tick && keys.iter().any(|key| self.keys.contains(key))
-    }
-
-    fn add(&mut self, tick: Option<u64>, keys: Vec<(String, String)>) {
-        if self.tick != tick {
-            self.tick = tick;
-            self.keys.clear();
-        }
-        self.keys.extend(keys);
-    }
-}
-
 fn serve(
     mut doc: Document,
     mut catalog: Catalog,
@@ -1125,7 +1092,6 @@ fn serve(
     let mut structural_layout = true;
     let mut notified = false;
     let mut asked = vec![];
-    let mut flipped = Flipped::default();
     let mut portraits: VecDeque<(Vec<String>, mpsc::Sender<_>)> = VecDeque::new();
     let mut poses: Vec<(u32, bool, mpsc::Sender<_>)> = vec![];
     let mut checking: Option<(Target, String, mpsc::Sender<_>)> = None;
@@ -1133,8 +1099,6 @@ fn serve(
     let mut casts: VecDeque<(Arc<Saved>, mpsc::Sender<Box<Cast>>)> = VecDeque::new();
     let (mut seen, mut staged) = (None, None);
     let mut ticked = false;
-    let mut drawn = Instant::now();
-    let mut put_off = None;
     let (mut tired, mut later) = (false, VecDeque::new());
     doc.tend_windows();
     let (mut windows, mut starts) = (Value::Null, 0);
@@ -1190,7 +1154,6 @@ fn serve(
             && judged.is_ready()
             && foreseen.is_none()
             && casts.is_empty()
-            && put_off.is_none()
         {
             tired = false;
             clock.sleep(&mut doc.live);
@@ -1199,7 +1162,7 @@ fn serve(
             }
             clock.wake(&mut doc.live);
         }
-        let wake = clock.progress.next.is_none() && doc.live.shows_clock() || doc.live.restarted();
+        let wake = !clock.progress.active() && doc.live.shows_clock() || doc.live.restarted();
         if evaluate_plan || wake {
             if ticks != doc.live.ticks() {
                 ticks = doc.live.ticks();
@@ -1248,21 +1211,15 @@ fn serve(
             break;
         }
         let now = Instant::now();
-        let wait = if notified {
-            clock.sleep_until_window(now)
-        } else {
-            clock.sleep_until_next(now)
-        };
+        let wait = clock.sleep_until_next(now);
         let look = clock.sleep_until_look(now);
         let shows = clock.shows_in(now).filter(|_| starts != doc.live.starts());
-        let room = wait.or(look).into_iter().chain(shows).min();
+        let room = wait.into_iter().chain(look).chain(shows).min();
         let develops = checking.is_some() || !portraits.is_empty() || !poses.is_empty();
         let developing = (develops || judged.is_pending()).then_some(DEVELOPING);
         let wait = room.into_iter().chain(developing).min();
         let roomy = std::mem::take(&mut ticked) || room.is_none_or(|room| room > ROOM);
-        let job = if put_off.is_some() && !clock.hides(now, drawn) {
-            put_off.take().unwrap()
-        } else if let Some(job) = later.pop_front() {
+        let job = if let Some(job) = later.pop_front() {
             job
         } else if (foreseen.is_some() || !casts.is_empty()) && roomy {
             match jobs.try_recv() {
@@ -1301,21 +1258,18 @@ fn serve(
                 Err(mpsc::RecvTimeoutError::Disconnected) => break,
                 Err(mpsc::RecvTimeoutError::Timeout) => {
                     let now = Instant::now();
-                    let due = look.is_some() || clock.window_due(now);
-                    let result = if look.is_some() {
-                        let at = clock.target(now);
-                        clock.advance(&mut doc.live, at)
-                    } else if clock.window_due(now) {
+                    let due = look.is_some() || clock.due(now);
+                    let result = if due {
                         clock.play(&mut doc.live, now)
                     } else {
-                        Ok(clock.due(now))
+                        Ok(false)
                     };
                     ticked = due && clock.progress.steps > 0;
                     let changed = result.unwrap_or_else(|e| {
                         clock.fault(e);
                         true
                     });
-                    if changed && !notified && !clock.hides(Instant::now(), drawn) {
+                    if changed && !notified {
                         if replies.unbounded_send(Reply::SimulationDue).is_err() {
                             break;
                         }
@@ -1330,10 +1284,6 @@ fn serve(
             break;
         };
         let frame = matches!(job, Job::Frame(_));
-        if frame && put_off.is_none() && clock.hides(Instant::now(), drawn) {
-            put_off = Some(job);
-            continue;
-        }
         let at = match &job {
             Job::Take(_)
             | Job::StartAhead(_)
@@ -1362,7 +1312,7 @@ fn serve(
                 clock.fault(e);
                 true
             });
-            if changed && !notified && !frame && !clock.hides(Instant::now(), drawn) {
+            if changed && !notified && !frame {
                 if replies.unbounded_send(Reply::SimulationDue).is_err() {
                     break;
                 }
@@ -1471,7 +1421,6 @@ fn serve(
             if paint.send(Box::new(finish)).is_err() {
                 break;
             }
-            drawn = Instant::now();
             continue;
         } else if let Job::Restore(revision, file) = job {
             let result = revision
@@ -1648,12 +1597,6 @@ fn serve(
             };
             let travel = matches!(edit, Edit::Travel(..));
             let mut setting = matches!(edit, Edit::Set { .. } | Edit::Action { .. });
-            let flips = Flipped::by(&doc, &edit);
-            if flipped.hides(clock.progress.tick, &flips)
-                && let Err(error) = clock.finish_tick(&mut doc.live, at)
-            {
-                clock.fault(error);
-            }
             let known = ports(&doc);
             let refits = edit.refits();
             let interrupt = doc.live.interrupt_handle();
@@ -1669,9 +1612,6 @@ fn serve(
                 let target = clock.target(at);
                 if let Err(error) = clock.advance(&mut doc.live, target) {
                     clock.fault(error);
-                }
-                if clock.progress.steps == 0 {
-                    flipped.add(clock.progress.tick, flips);
                 }
                 evaluate_plan = false;
             }
@@ -2573,6 +2513,16 @@ impl Worker {
         });
     }
 
+    fn listen(&mut self, interrupt: gemma::Interrupt) {
+        let jobs = Arc::downgrade(&self.jobs);
+        interrupt.on_ready(move || {
+            if let Some(jobs) = jobs.upgrade() {
+                let _ = jobs.send(Job::News);
+            }
+        });
+        self.interrupt = Some(interrupt);
+    }
+
     pub fn pending_adds<'a>(
         &'a self,
         canvas: Option<&'a str>,
@@ -3006,7 +2956,7 @@ impl Worker {
             } => {
                 self.sketched = false;
                 *self.snapshot = snapshot;
-                self.interrupt = Some(interrupt);
+                self.listen(interrupt);
                 let cards = self.cards.take();
                 if let Some(controls) = controls {
                     self.previews = *controls;
@@ -3073,7 +3023,7 @@ impl Worker {
                 let replaced = replacement.is_some();
                 if let Some(next) = replacement {
                     self.jobs = next.jobs;
-                    self.interrupt = Some(next.interrupt);
+                    self.listen(next.interrupt);
                     self.asked.clear();
                     self.popup = None;
                 }
@@ -3888,6 +3838,7 @@ mod tests {
         drain(&mut worker, &mut events, &ids).await;
         let position = worker.status.position;
         while !worker.previews.flowing.contains(&port("image-4", "image")) {
+            worker.request(ids.to_vec(), None);
             worker.receive(next(&mut events).await).unwrap();
             drain(&mut worker, &mut events, &ids).await;
         }
@@ -4069,6 +4020,18 @@ mod tests {
         (folder, worker, events)
     }
 
+    async fn settle_taps(
+        worker: &mut Worker,
+        events: &mut asynchronous::UnboundedReceiver<Reply>,
+        ids: &[String],
+    ) {
+        while worker.status.active {
+            worker.request(ids.to_owned(), None);
+            worker.receive(next(events).await).unwrap();
+        }
+        drain(worker, events, ids).await;
+    }
+
     async fn tapped(desk: &mut Desk, hz: u32, paused: bool, taps: usize) -> u64 {
         let (_, worker, events) = desk;
         let ids = ["b".to_owned(), "c".to_owned()];
@@ -4098,6 +4061,9 @@ mod tests {
             worker.queue(Edit::Transport(Command::Step));
         }
         drain(worker, events, &ids).await;
+        if !paused && hz > 1 {
+            settle_taps(worker, events, &ids).await;
+        }
         let time = worker.status.position - from;
         let limit = if paused {
             0.
@@ -4108,7 +4074,9 @@ mod tests {
             time <= limit + 1.001 / f64::from(hz),
             "{time} s in {limit} s"
         );
-        assert_eq!(reading(worker, "b"), 0.);
+        if hz > 1 {
+            assert_eq!(reading(worker, "b"), 0.);
+        }
         count(worker) - before
     }
 
@@ -4121,20 +4089,18 @@ mod tests {
         let (_, worker, events) = &mut desk;
         let ids = ["b".to_owned(), "c".to_owned()];
         for n in 1..=3 {
-            while worker.status.active {
-                drain(worker, events, &ids).await;
-            }
             let before = reading(worker, "c");
             worker.set_field("b", "pressed", true.into());
             worker.release_button("b", "pressed");
             drain(worker, events, &ids).await;
+            settle_taps(worker, events, &ids).await;
             assert_eq!(
                 reading(worker, "c"),
                 before + 1.,
                 "tap {n} on a graph at rest"
             );
         }
-        assert_eq!(tapped(&mut desk, 100, true, 6).await, 0);
+        assert_eq!(tapped(&mut desk, 100, true, 6).await, 1);
         assert!(tapped(&mut desk, 1, false, 20).await < 20);
     }
 
@@ -4306,7 +4272,7 @@ mod tests {
         let moved = |worker: &Worker| {
             worker.pending.is_empty() && worker.status.active && worker.status.position >= 0.15
         };
-        until(&mut worker, &mut events, "mix-3", moved).await;
+        until(&mut worker, &mut events, "dial-4", moved).await;
 
         let ids = ["dial-4".to_owned()];
         worker.queue(Edit::Transport(Command::Pause));
@@ -4433,7 +4399,7 @@ mod tests {
             r#"export default {
               settings: { value: setting(number(), 0) }, outputs: { value: number() },
               execute: ({ value }) => ({ value: value }),
-              display: () => [ui.readout({ output: "value" })],
+              display: ({ config }) => [ui.field(gp.text(String(config.value)))],
             }"#,
         )
         .unwrap();
@@ -4452,7 +4418,8 @@ mod tests {
             for text in [format!("true {before}"), format!("false {depth}")] {
                 loop {
                     let display = &worker.previews.displays["dig"];
-                    if matches!(&display.widgets[0],
+                    if readout(&worker, "n") == depth.to_string()
+                        && matches!(&display.widgets[0],
                         super::super::display::Widget::Surface(s) if s.root.text.as_ref() == Some(&text))
                     {
                         assert_eq!(display.busy, text.starts_with("true"));

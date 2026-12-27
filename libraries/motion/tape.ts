@@ -1,15 +1,14 @@
 import { mkdirSync } from "node:fs";
-import { any, boolean, input, instruments, node, number, output, ui, type Table, delta, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
-import { clamp, mediaIn, saver as openSaver, wrapped, type Saver } from "@gemma/core/internal.ts";
-import { between, filled, media } from "./past.ts";
+import { any, boolean, input, instruments, node, number, output, ui, type Table, setting, struct, optional, union, array, typeOf, address } from "@gemma/core";
+import { clamp, mediaIn, period, saver as openSaver, wrapped, type Saver } from "@gemma/core/internal.ts";
+import { between, media } from "./past.ts";
 import { blank, drawn, open, step, type Kept, type Strip, type Take } from "./take.ts";
 import { deck, height, type Cut, type Report, type Trim } from "./tape-face.ts";
 
-const longest = 600, largest = 64e6, patience = 0.5, near = 1e-6;
+const longest = 600, largest = 64e6, patience = 0.5, near = 1e-9;
 const others = "Tape records numbers, positions, colors and texts. For pictures and sounds there is Save.";
-interface Reel { readonly first: unknown; readonly last?: unknown; readonly kept?: Kept; readonly size: number; readonly strip: Strip }
+interface Reel { readonly first: unknown; readonly began: number; readonly at: number; readonly kept?: Kept; readonly size: number; readonly strip: Strip }
 interface State {
-  hz: number;
   file: string;
   began: number;
   position: number | null;
@@ -17,7 +16,7 @@ interface State {
   held: { readonly value: unknown; readonly strip: Strip; readonly until: number | null } | null;
   full: string | null;
 }
-const fresh: State = { hz: 0, file: "", began: 0, position: null, reel: null, held: null, full: null };
+const fresh: State = { file: "", began: 0, position: null, reel: null, held: null, full: null };
 
 function hindrance(value: unknown, saver: Saver) {
   if (!typeOf("value")) return "Connect a cable to Value.";
@@ -25,16 +24,15 @@ function hindrance(value: unknown, saver: Saver) {
   return saver.playing ? null : "Press play first. A tape records while the project plays.";
 }
 
-function recorded(reel: Reel, values: readonly unknown[], saver: Saver): Reel {
-  let { kept, size } = reel;
-  const words = values.map(value => {
-    const [next, text] = step(kept, value);
-    kept = next;
-    size += text.length + 8 * next.numbers.length;
-    return text;
-  });
-  saver.text((reel.strip.count ? "," : "") + words, "]}");
-  return { ...reel, kept, last: values[values.length - 1], size, strip: drawn(reel.strip, values) };
+const stamp = (seconds: number) => Math.round(seconds * 1e9) / 1e9;
+const ending = (seconds: number) => `],"seconds":${stamp(seconds)}}`;
+
+function recorded(reel: Reel, value: unknown, at: number, saver: Saver): Reel {
+  if (at <= reel.at) return reel;
+  const [kept, text] = step(reel.kept, value);
+  const words = (reel.strip.count ? "," : '{"steps":[') + `[${stamp(at)},${text}]`;
+  saver.text(words, ending(at + period()), ending);
+  return { ...reel, kept, at, size: reel.size + words.length + 8 * kept.numbers.length, strip: drawn(reel.strip, [value]) };
 }
 
 function either(a: unknown, b: unknown): unknown {
@@ -45,20 +43,37 @@ function either(a: unknown, b: unknown): unknown {
   return Object.fromEntries(Object.entries(a).map(([key, item]) => [key, either(item, other[key] ?? null)]));
 }
 
-function played({ hz, at: valueAt, switches }: Take, { start, end }: Cut, from: number | null, to: number, loop: boolean) {
-  const last = Math.max(0, Math.ceil(end * hz - near) - 1);
-  const spot = (position: number) => {
-    const at = (start + clamp(wrapped(position, end - start, loop) ?? 0, 0, end - start)) * hz, whole = Math.round(at);
-    return Math.min(last, Math.abs(at - whole) < near ? whole : at);
+function played({ times, at: valueAt, switches }: Take, { start, end }: Cut, from: number | null, to: number, loop: boolean) {
+  const index = (time: number) => {
+    let a = 0, b = times.length;
+    while (a + 1 < b) {
+      const i = (a + b) >> 1;
+      if (times[i] <= time) a = i; else b = i;
+    }
+    return a;
   };
-  const at = spot(to), first = Math.floor(at), value = between(valueAt(first), valueAt(Math.min(last, first + 1)), at - first);
-  if (!switches || from === null) return value;
-  const steps = Math.round(Math.abs(to - from) * hz);
-  if (steps < 2 || steps > hz / 2) return value;
-  return Array.from({ length: steps - 1 }, (_, i) => valueAt(Math.floor(spot(from + (to - from) * (i + 1) / steps)))).reduce(either, value);
+  const span = end - start, last = index(end - near);
+  const spot = (position: number) => {
+    const t = clamp(wrapped(position, span, loop) ?? 0, 0, span);
+    return start + (loop && t >= span - near ? 0 : t);
+  };
+  const at = spot(to), first = Math.min(index(at + near), last), next = first + 1;
+  let value = valueAt(first);
+  if (next <= last && at - times[first] > near) value = between(value, valueAt(next), (at - times[first]) / (times[next] - times[first]));
+  if (!switches || from === null || from === to || Math.abs(to - from) > 0.5) return value;
+  const low = index(start + near), before = Math.min(index(spot(from) + near), last);
+  if (first === before && Math.abs(to - from) < span) return value;
+  for (let i = before, steps = 0; steps < last - low; steps++) {
+    i += Math.sign(to - from);
+    if (i > last) i = low;
+    if (i < low) i = last;
+    if (i === first) break;
+    value = either(value, valueAt(i));
+  }
+  return value;
 }
 
-const cutOf = ({ start, end, of }: Cut & { readonly of: number }, { hz, count }: Take) => of === count ? { start, end } : { start: 0, end: count / hz };
+const cutOf = ({ start, end, of }: Cut & { readonly of: number }, { seconds, count }: Take) => of === count ? { start, end } : { start: 0, end: seconds };
 
 export default node({
   name: "Tape", accent: "#7bbcff",
@@ -92,18 +107,18 @@ export default node({
   execute(given, { tape }: { readonly tape?: State }) {
     const { recordPressed, trim, value = null, record, time, progress } = given, file = given.file ?? "", saver = openSaver();
     const key = saver.turned("key", recordPressed), cable = saver.turned("record", record === true), state = { ...tape ?? fresh };
-    const awake = !!file || !!state.reel || !!state.held || key || cable, now = awake ? performance.now() / 1000 : 0, hz = state.hz = awake ? Math.max(state.hz, Math.round(1 / delta())) : state.hz;
-    const ticks = awake ? Math.round(delta() * hz) : 1;
+    const awake = !!file || !!state.reel || !!state.held || key || cable, now = awake ? performance.now() / 1000 : 0;
     if (file !== state.file) Object.assign(state, { file, began: now, position: null, held: null, full: state.held && state.full });
     if (state.reel) {
       let { reel } = state;
-      const on = saver.seconds !== null, stops = key || cable === false, room = longest * hz - reel.strip.count;
+      const on = saver.seconds !== null, stops = key || cable === false, at = now - reel.began;
       if (on && !stops) {
-        reel = state.reel = recorded(reel, [...filled(reel.last, value, ticks, room - 1), value], saver);
-        if (reel.strip.count >= longest * hz) state.full = "10 min";
-        else if (reel.size >= largest) state.full = "64 MB";
+        if (at >= longest) state.full = "10 min";
+        else reel = state.reel = recorded(reel, value, at, saver);
+        if (reel.size >= largest) state.full = "64 MB";
       }
       if (!on || stops || state.full) {
+        if (on && at > reel.at) saver.text("", ending(Math.min(at, longest)));
         saver.finish();
         Object.assign(state, { reel: null, held: { value: reel.first, strip: reel.strip, until: null } });
       }
@@ -113,8 +128,7 @@ export default node({
       if (!trouble && (key || cable)) {
         mkdirSync("assets", { recursive: true });
         saver.start("assets/tape.json", "file");
-        saver.text(`{"hz":${hz},"steps":[`, "]}");
-        Object.assign(state, { reel: recorded({ first: value, size: 0, strip: blank }, [value], saver), held: null, full: null });
+        Object.assign(state, { reel: recorded({ first: value, began: now, at: -1, size: 0, strip: blank }, value, 0, saver), held: null, full: null });
       }
     }
     if (state.held && !saver.busy) {
@@ -123,14 +137,14 @@ export default node({
     }
     const { reel, held, full } = state;
     if (reel || held || !file) {
-      return { value: held ? held.value : value, duration: null, tape: state, shown: { recording: reel && reel.strip.count / hz, strip: (reel ?? held)?.strip ?? null, full } };
+      return { value: held ? held.value : value, duration: null, tape: state, shown: { recording: reel && now - reel.began, strip: (reel ?? held)?.strip ?? null, full } };
     }
-    const take = open(file), cut = cutOf(trim, take), length = cut.end - cut.start, led = progress !== undefined, wired = led || time !== undefined, loop = !led && given.loop;
-    const position = led ? progress === null ? null : clamp(progress) * length : time !== undefined ? time : Math.round((now - state.began) * hz) / hz;
-    const moment = wrapped(position, length, loop), result = moment === null || position === null ? null : played(take, cut, wired ? state.position : position && position - ticks / hz, position, loop === true);
+    const take = open(file), cut = cutOf(trim, take), length = cut.end - cut.start, led = progress !== undefined, loop = !led && given.loop;
+    const position = led ? progress === null ? null : clamp(progress) * length : time !== undefined ? time : now - state.began;
+    const moment = wrapped(position, length, loop), result = moment === null || position === null ? null : played(take, cut, state.position, position, loop === true);
     return {
       value: result, duration: length, tape: { ...state, position },
-      shown: { strip: take.strip, seconds: take.count / take.hz, of: take.count, cut, full, at: moment && clamp(moment, 0, length) },
+      shown: { strip: take.strip, seconds: take.seconds, of: take.count, cut, full, at: moment && clamp(moment, 0, length) },
     };
   },
   actions: {

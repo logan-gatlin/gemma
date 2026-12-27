@@ -12,7 +12,7 @@ interface Seen { facts: Reel | null; held: Map<number, Span>; slots?: number; wi
 interface News extends Line { readonly facts?: Reel; readonly slots?: number; readonly changed?: boolean; readonly slot: number; readonly from: number; readonly to: number }
 type Read = Reader<string> & Seen;
 
-export default (api: Reels & { readonly program: string }) => {
+export default (api: Reels & { readonly program: string; first(): boolean }) => {
   "use strict";
   const { freezeTree, graphics, resolve, wall, place, need, program, makeReaders } = api, fail: Fail = api.fail;
   const NEAR = 0.001, PATIENCE = 90_000;
@@ -77,6 +77,22 @@ export default (api: Reels & { readonly program: string }) => {
     }
   }
 
+  let first: (() => boolean) | undefined;
+  function hold(reader: Read, ready: () => boolean): never {
+    const end = wall() + PATIENCE;
+    first = () => {
+      news();
+      if (wall() > end) reader.error = "This film took too long to read";
+      if (reader.error || ready()) return false;
+      if (reader.asks && reader.facts && reader.wish) {
+        ask(reader, reader.facts, reader.wish);
+        reader.asks = false;
+      }
+      return true;
+    };
+    throw { passing: "late", message: "Reading the first picture" };
+  }
+
   function aim(reader: Read, at: number) {
     const { wish } = reader, step = at - (wish?.at ?? at);
     reader.asks ||= !patient && (!wish || step !== 0);
@@ -86,7 +102,11 @@ export default (api: Reels & { readonly program: string }) => {
   function show(reader: Read, seconds: number) {
     if (!Number.isFinite(seconds)) fail("film", "expected a time in seconds");
     const at = Math.max(0, seconds) + NEAR;
-    need(() => aim(reader, at));
+    if (api.first()) {
+      aim(reader, at);
+      const ready = () => reader.held.values().some(span => covers(span, at));
+      if (!reader.error && !ready()) hold(reader, ready);
+    } else need(() => aim(reader, at));
     if (patient && reader.wish) settle(reader, at, reader.wish);
     if (reader.error) throw reader.error;
     let best = reader.shown?.span, slot: number | undefined;
@@ -99,9 +119,10 @@ export default (api: Reels & { readonly program: string }) => {
   function open(path: unknown): Film | null {
     if (typeof path !== "string" || !path.trim()) fail("openFilm", "expected the path of a film");
     const spot = place() ?? fail("openFilm", "only execute can open a film, and not in the background");
-    const file = resolve(fileName(path)), reader = use(JSON.stringify([spot, file]), spot[0], file);
+    const file = resolve(fileName(path)), reader = use(JSON.stringify([spot, file]), spot[0], file, api.first());
     if (patient) until(() => reader.facts || reader.error);
     if (reader.error) throw [missing, alone].includes(reader.error) ? reader.error : `${reader.error}: ${path}`;
+    if (!reader.face && api.first()) hold(reader, () => !!reader.face);
     if (!reader.face) return null;
     const [width, height] = graphics("develop.ts").sizeOf(reader.face);
     return Object.freeze({ width, height, seconds: reader.face.seconds, show: (seconds: number) => show(reader, seconds) });
@@ -119,5 +140,9 @@ export default (api: Reels & { readonly program: string }) => {
   const late = ({ turn, facts, error, wish, shown }: Read) => !error && (!facts || !!wish && (shown?.turn !== turn || !covers(shown.span, wish.at)));
   const waiting = () => readers.values().reduce((count, reader) => count + (late(reader) ? 1 : 0), refused());
 
-  return { open, news, flush: look, waiting, reset, used: () => readers.size > 0, patient(value: boolean) { patient = value; } };
+  return { open, news, flush: look, waiting, used: () => readers.size > 0, loading: () => !!first, reading(current: boolean) {
+    if (current && first?.()) return true;
+    first = undefined;
+    return false;
+  }, reset() { first = undefined; reset(); }, patient(value: boolean) { patient = value; } };
 };

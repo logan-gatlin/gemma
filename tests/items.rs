@@ -169,7 +169,9 @@ impl Lab {
 
     fn step(&mut self) -> &mut Self {
         let time = Duration::from_millis(self.next);
-        self.live.advance_to(time, 1).unwrap();
+        while self.live.advance_to(time, 1).unwrap().pending {
+            assert!(self.live.settle(Duration::from_secs(5)).unwrap());
+        }
         self.next += 1;
         self
     }

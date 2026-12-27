@@ -131,14 +131,15 @@ function pushing(body: Float32Array, forces: readonly Pushing[], count: number) 
 }
 
 export function advance(state: State, list: Gathered, walls: Gathered, rows: Rows, { forces, seconds, ...settings }: Settings) {
-  const { count, asked } = list, from = match(state.asked, asked, state.rows ?? null, rows), last = state.bodies && { body: collect(state) ?? numbersOf(state.bodies, "body"), id: numbersOf(state.bodies, "id") };
+  const { count, asked } = list, from = match(state.asked, asked, state.rows ?? null, rows), last = state.bodies && { body: numbersOf(state.bodies, "body"), id: numbersOf(state.bodies, "id") };
   const now = posed(list, from, last, state.serial), { body, serial } = now, said = [...settings.gravity, ...amounts.map(name => settings[name])];
   if (!count) return { ...now, state: { ...unborn, serial } };
   const fresh = from && reformed(state.asked, asked, from), settled = !from || from.length === state.asked?.length && from.every((k, i) => k === i) && !fresh?.includes(1);
   const around = () => listed(walls, { start: Float32Array.from(bodiesOf(walls.asked).start) }), all = (from: Int32Array, fresh: Uint8Array | null) => listed(list, { from, fresh, states: body });
-  const posted = post({ world: state.world, step: state.step + 1 }, {
+  const posted = last && seconds > 0 ? post({ world: state.world, step: state.step + 1 }, {
     count, seconds, ...settings, wake: !!state.settings && said.some((n, i) => n !== state.settings?.[i]), ways: felt(state, last, from, count),
     walls: alike(state.walls, walls.asked) ? null : around(), bodies: settled ? null : all(from, fresh),
-  }, () => ({ walls: around(), bodies: all(anew(list), null) }));
+  }, () => ({ walls: around(), bodies: all(anew(list), null) })) : { world: null, step: 0 };
+  if (posted.world) body.set(collect(posted)!);
   return { ...now, driven: driven(state.asked, asked, from), state: { ...posted, ...kept(list, now), serial, walls: walls.asked, push: pushing(body, forces, count), settings: said } };
 }

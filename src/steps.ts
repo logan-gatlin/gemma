@@ -1,15 +1,15 @@
 import type { Kind, Sound, Table } from "../libraries/core/index.ts";
-import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Values, Wire } from "./types.ts";
+import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
-interface Ticking { readonly edited?: boolean; readonly ticking?: boolean }
+interface Ticking { resume?: () => Sample | undefined; readonly exact?: boolean; readonly plan?: Plan; readonly edited?: boolean; readonly ticking?: boolean }
 
 export default (api: Shared & Values & Kinds & Media) => {
   "use strict";
   const {
     core: { array }, weaver, programs, office, lists, watch, probe, clocks, sharing, graphics, Retold, seconds, troubleOf, tookTooLong, resolve, disk, denied = {}, make, graph, outside, wait, definitions, declared,
     sameValues, copy, resource, trace, strictly, emptyOutputs, mapRecord, closures, snapshot, common, limited, Reading, Handed, Recalled, hand, pairOf,
-    longPorts, answerOf, checkedOutputs, admit, sizeOf, kept, pictures, sameValue, bundler, recording = () => null,
+    longPorts, answerOf, checkedOutputs, admit, kept, pictures, sameValue, bundler, recording = () => null,
   } = api, fail: Fail = api.fail;
   const { freezeTree } = lists;
   let now = 0;
@@ -155,13 +155,8 @@ export default (api: Shared & Values & Kinds & Media) => {
     missing: "PipeWire was not found on this computer",
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
-  const film = make.film({ ...reels, program: programs.film }), eyes = make.live({ ...reels, viewer });
+  const film = make.film({ ...reels, program: programs.film, first: () => !!watch.node?.draft?.ticking && !!watch.node.clock?.elapsed && !watch.node.clock.tick }), eyes = make.live({ ...reels, viewer });
   const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: sound.isSound, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
-
-  function ticksFor(seconds: number, hz: number) {
-    const ticks = Math.min(Math.max(0, seconds) * hz, 2 ** 52), nearest = Math.round(ticks);
-    return ticks > nearest * (1 + 1e-12) ? nearest + 1 : nearest;
-  }
 
   function own(name: string, flag?: "speaker" | "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
@@ -169,9 +164,17 @@ export default (api: Shared & Values & Kinds & Media) => {
     return draft;
   }
   const effectsOf = (draft: Draft): Effects => draft.effects ??= {};
+  function follow(name: string) {
+    const turn = watch.node?.draft?.turn;
+    if (!turn || turn.names.has(name)) return;
+    turn.names.add(name);
+    turn.draft.runner?.media.reads.note(name);
+    if (turn.heeds) turn.draft.using?.(turn);
+  }
   function brought(name: string, input: string) {
     const { inputs, runner } = own(name);
     runner?.media.reads.note(input);
+    follow(input);
     return inputs?.[input];
   }
   const namesOf = (groups: Table<{ readonly members: readonly string[] }>): Table<readonly string[]> => freezeTree(Object.fromEntries(Object.entries(groups).map(([key, { members }]) => [key, [...members]])));
@@ -179,6 +182,10 @@ export default (api: Shared & Values & Kinds & Media) => {
     all() {
       clocks.available();
       const { all, draft } = watch.node ?? {};
+      if (draft?.turn && draft.whole) {
+        draft.turn.whole = true;
+        if (draft.turn.heeds) draft.using?.(draft.turn);
+      }
       if (all) return all();
       if (!draft) fail("all", "only the functions of a node can use it");
       const [given, last] = pairOf(draft)();
@@ -202,17 +209,39 @@ export default (api: Shared & Values & Kinds & Media) => {
       return sound.listen(value, clock.tick);
     },
     openSound: sound.open, openFilm: film.open,
+    period: () => 1 / (watch.node?.clock?.hz ?? graph.live.hz),
+    simulated: () => {
+      const seconds = clocks.delta(), clock = watch.node?.clock;
+      return !clock?.tick ? 0 : clock.elapsed?.tick === clock.tick ? Math.min(0.25, seconds) : seconds;
+    },
     exporting: () => !!(graph.compiled || own("exporting").film),
     play(sound: unknown, device: string | null = null) { (effectsOf(own("play", "speaker")).played ??= []).push({ sound, device }); },
     saver: () => own("saver", "saves").saver,
     recorded: () => recording(watch.node?.id),
     record(make: () => unknown) { own("record", "ahead").recorded = make; },
-    signal: () => { clocks.available(); outside().heed(); return own("signal", "background").signal; },
+    signal() {
+      clocks.available();
+      const draft = own("signal", "background"), turn = draft.turn!;
+      if (!turn.heeds) {
+        turn.heeds = true;
+        draft.using?.(turn);
+      }
+      if (turn.changed && !turn.controller.signal.aborted) {
+        draft.draining?.(true);
+        turn.controller.abort();
+      }
+      return turn.controller.signal;
+    },
     again: () => !!own("again", "background").again,
     response(every?: number) {
       const draft = own("response", "background");
       if (every !== undefined) draft.every = every;
       return draft.response ?? {};
+    },
+    warn(text: string) {
+      if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
+      if (graph.compiled) warned.push([watch.node?.id, text]);
+      else if (own("warn").film) own("warn").error = text;
     },
     report(value: Results) {
       const draft = own("report", "background");
@@ -222,17 +251,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     watchFile(path: string) {
       if (typeof path !== "string" || !path.trim()) fail("watchFile", "expected the path of a file or a folder");
       const files = effectsOf(own("watchFile", "background")).files ??= new Map(), file = resolve(path);
-      if (!files.has(file)) files.set(file, disk.stamp(file));
+      if (!files.has(file)) {
+        const stamp = disk.stamp(file);
+        files.set(file, stamp);
+        outside().saw(watch.node!.id, [[file, stamp]]);
+      }
       return file;
-    },
-    againIn(seconds: number) {
-      if (!(seconds >= 0)) fail("againIn", "expected a number of seconds");
-      const draft = own("againIn", "background"), { film } = draft, effects = effectsOf(draft);
-      effects.due = Math.min(effects.due ?? Infinity, film ? film.tick + Math.max(1, ticksFor(seconds, film.hz)) : clocks.now() + 1000 * seconds);
-    },
-    warn(text: string) {
-      if (typeof text !== "string" || !text.trim()) fail("warn", "expected a text");
-      if (graph.compiled || own("warn").film) warned.push([watch.node?.id, text]);
     },
   };
   for (const name of Object.keys(denied)) if (Object.hasOwn(tools, name)) tools[name] = () => { throw denied[name]; };
@@ -246,7 +270,7 @@ export default (api: Shared & Values & Kinds & Media) => {
   }
 
   const none: Memory = { inputs: Object.freeze({}), outputs: {}, state: null };
-  function handing({ def: { names }, wants, outputs, media }: Pick<Runner, "wants" | "outputs" | "media"> & { readonly def: Pick<Instance, "names"> }) {
+  function handing({ def: { names, background }, wants, outputs, media }: Pick<Runner, "wants" | "outputs" | "media"> & { readonly def: Pick<Instance, "names" | "background"> }) {
     const bundle = bundler(names), grouped = Object.keys(names).length > 0, bundled = new WeakMap<Results, Results>();
     const long = longPorts(wants), members = new Set(Object.values(names).flat()), bunches = new Set(Object.keys(names).filter(key => names[key].some(name => long.includes(name))));
     const taken = new Map(long.filter(name => !members.has(name)).map(name => [name, wants[name]])), held = new Map([...taken].filter(([name]) => !Object.hasOwn(outputs, name)).concat(longPorts(outputs).map(name => [name, outputs[name]])));
@@ -267,30 +291,24 @@ export default (api: Shared & Values & Kinds & Media) => {
     function echo(name: string, before: unknown, given: Results = none.inputs) {
       if (!Object.hasOwn(given, name) || Object.hasOwn(outputs, name)) return;
       const now = given[name];
-      media.reads.note(name);
+      note(name);
       if (now !== before && !sameValue(now, before)) clocks.echo();
     }
-    const given = new Handed(name => media.reads.note(name), giving(taken)), open = giving(held);
+    const note = (name: string) => {
+      media.reads.note(name);
+      if (background) follow(name);
+    };
+    const given = new Handed(note, giving(taken)), open = giving(held);
     const recalled = new Recalled(outputs, (name, { memory, brought }) => {
       if (!media.remembers) media.reads.heard?.("");
       media.remembers = true;
       if (Object.hasOwn(brought, name)) echo(name, bunch(memory.inputs)[name], brought);
     }, open, bunch);
     const past = { memory: none, brought: none.inputs };
-    let remote: InstanceType<typeof Handed> | undefined;
-    function last(memory: Memory | null, worker = false, inputs: Results = none.inputs) {
-      if (!worker) {
-        past.memory = memory ?? none;
-        past.brought = grouped ? bunch(inputs) : inputs;
-        return recalled.open(past);
-      }
-      const values: Record<string, unknown> = memory ? { ...bunch(memory.inputs), ...memory.outputs, ...memory.state as Results } : {};
-      for (const name in values) {
-        const value = values[name];
-        if (value && typeof value === "object") values[name] = open(value, name);
-      }
-      remote = new Handed();
-      return remote.open(values);
+    function last(memory: Memory | null, inputs: Results = none.inputs) {
+      past.memory = memory ?? none;
+      past.brought = grouped ? bunch(inputs) : inputs;
+      return recalled.open(past);
     }
     return {
       echo,
@@ -298,7 +316,6 @@ export default (api: Shared & Values & Kinds & Media) => {
       close() {
         given.close();
         recalled.close();
-        remote?.close();
         past.memory = none;
         past.brought = none.inputs;
       },
@@ -320,18 +337,151 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (def.background && runner.media.remembers) runner.media.reads.heard?.("");
     if (watch.node) watch.node.draft = draft;
     if (def.saves) draft.saver = savers.here();
-    const given = hands.give(inputs, previous), last = hands.last(previous, def.background, inputs);
+    const given = hands.give(inputs, previous), last = hands.last(previous, inputs);
     if (!draft.whole) draft.both = [given, last];
+    if (def.background) return resume(runner, inputs, given, last, previous, draft, hands);
     let answer: unknown;
     try {
       answer = def.execute(given, last);
+      if (answer instanceof Promise) {
+        answer.catch(() => {});
+        throw new Retold("execute gave back a promise. Write async in front of it.");
+      }
     } catch (error) {
       close(draft, hands);
       throw error;
     }
-    if (def.background)
-      return (answer as Promise<unknown>).then(answer => endRun(runner, answer, previous, draft, hands), error => { close(draft, hands); throw error; });
     return endRun(runner, answer, previous, draft, hands);
+  }
+
+  let turns: Owner[] = [], owner = 0;
+
+  const expired = Symbol();
+  async function untilClosed<T>(turn: Owner, call: () => Promise<T>) {
+    const cut = new Promise<never>((_, reject) => {
+      turn.expire = () => {
+        turn.expired = true;
+        reject(expired);
+      };
+    });
+    try {
+      return await Promise.race([call(), cut]);
+    } finally {
+      turn.expire = undefined;
+    }
+  }
+
+  async function closeTurn(turn: Owner, draft: Draft) {
+    const node = watch.node!, before = node.draft, asked = clocks.asked[0];
+    node.draft = turn.draft;
+    if (turn.clock) clocks.enter(turn.clock);
+    draft.using?.(turn);
+    draft.draining?.(true);
+    try {
+      if (turn.expired) return;
+      await untilClosed(turn, () => outside().within(turn.draft, turn.draft.trail ?? [], async () => {
+        turn.controller.abort();
+        if (!turn.iterator) return;
+        let result = await turn.iterator.return(undefined);
+        while (!result.done) result = await turn.iterator.next();
+      }));
+    } catch (error) {
+      if (error === expired) return;
+      while (draft.outer) draft = draft.outer;
+      (draft.cleanup ??= []).push(trace(error));
+    } finally {
+      turn.iterator = undefined;
+      draft.draining?.(false);
+      if (node.clock) clocks.enter(node.clock);
+      clocks.asked[0] = asked;
+      node.draft = before;
+    }
+  }
+
+  async function arrange(draft: Draft, positions: readonly { place: number; inputs: Results; invalid?: boolean }[], changed?: () => boolean) {
+    const retiring = new Set(turns.filter(turn => turn.iterator));
+    turns = positions.map(({ place, inputs, invalid }, slot) => {
+      const old = turns[place];
+      if (!draft.again && !invalid && old?.iterator) {
+        const { names } = old.draft.runner!.def;
+        old.changed ||= !!old.whole && (slot !== place || changed?.()) ||
+          old.names.values().some(name => (names[name] ?? [name]).some(key => !sameValue(inputs[key], old.inputs[key]))) ||
+          old.files.entries().some(([file, stamp]) => !outside().fits(file, stamp));
+        if (!old.heeds || !old.changed) {
+          retiring.delete(old);
+          return old;
+        }
+      }
+      return { key: ++owner, controller: new AbortController(), repeat: old?.repeat, draft, inputs, names: new Set<string>(), files: new Map<string, string>(), paths: new Set<string>() };
+    });
+    for (const turn of retiring) await closeTurn(turn, draft);
+  }
+
+  async function endTurns(draft: Draft, close: boolean) {
+    if (close) await arrange(draft, []);
+    draft.open = turns.filter(turn => turn.iterator).map(turn => turn.key);
+  }
+
+  async function resume(runner: Runner, inputs: Results, given: Results, last: Results, previous: Memory | null, draft: Draft, hands: Runner["hands"]) {
+    if (!draft.outer) {
+      await items.single(draft, inputs);
+      items.check(draft);
+    }
+    const turn = turns[draft.slot ?? 0];
+    draft.turn = turn;
+    draft.again ||= turn.repeat;
+    turn.repeat = false;
+    turn.held = previous;
+    turn.inputs = inputs;
+    turn.draft = draft;
+    turn.clock = watch.node?.clock;
+    draft.using?.(turn);
+    if (turn.whole) runner.media.reads.all();
+    else for (const name of turn.names) runner.media.reads.note(name);
+    Object.assign(effectsOf(draft), { files: turn.files, paths: turn.paths });
+    outside().saw(runner.id, turn.files, turn.paths);
+    const { controller } = turn;
+    const abort = () => controller.abort();
+    draft.signal?.addEventListener("abort", abort);
+    try {
+      let value;
+      if (runner.def.generator) {
+        const iterator = turn.iterator ??= runner.def.execute(given, last) as NonNullable<Owner["iterator"]>;
+        const result = await clocks.sample(() => untilClosed(turn, () => iterator.next(given)));
+        if (result.done) turn.iterator = undefined;
+        else clocks.note();
+        value = result.value;
+      } else for (;;) {
+        try {
+          value = await clocks.sample(() => untilClosed(turn, async () => runner.def.execute(given, last)));
+          break;
+        } catch (error) {
+          if (!draft.waitLate || !isLate(error) || controller.signal.aborted) throw error;
+          await draft.waitLate(troubleOf(error).message ?? "");
+          if (controller.signal.aborted) break;
+          turn.writeAt = 0;
+        }
+      }
+      if (!controller.signal.aborted) return endRun(runner, value, previous, draft, hands);
+    } catch (error) {
+      if (!controller.signal.aborted) {
+        await closeTurn(turn, draft);
+        if (runner.def.generator && isLate(error)) {
+          clocks.asked[0] = 0;
+          throw new Retold(troubleOf(error).message || "The graphics card didn't finish in time.");
+        }
+        throw error;
+      }
+    } finally {
+      draft.signal?.removeEventListener("abort", abort);
+      if (!turn.iterator) close(draft, hands);
+    }
+    await closeTurn(turn, draft);
+    draft.skipped = true;
+    if (draft.outer) turn.repeat = draft.again;
+    clocks.note();
+    draft.state = turn.held?.state ?? null;
+    return turn.held?.outputs ?? emptyOutputs(runner.outputs);
   }
 
   function lookWith(runner: Runner, show: Show, inputs: Results, memory: Memory) {
@@ -346,11 +496,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     try {
       given = answerOf(answer);
     } finally {
-      close(draft, hands);
+      if (!draft.turn) close(draft, hands);
     }
     const value = checkedOutputs(outputs, given, previous, draft, media);
     const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...given as Results } : given, previous?.state as Results | null, draft);
     if (media.makes && previous) note(() => shorten(previous, state));
+    draft.accept?.();
     return value;
   }
 
@@ -557,88 +708,101 @@ export default (api: Shared & Values & Kinds & Media) => {
       else proven.set(held, rows);
     },
   };
-  const items = make.items({ proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, spot: sound.spot, outside, clocks, bundler, now: () => watch.moment ?? null });
+  const items = make.items({ arrange, proofs, weaver, lists, sameValue, emptyOutputs, freezeTree, troubleOf, excuse, admit, Handed, pictures, spot: sound.spot, outside, clocks, bundler, now: () => watch.moment ?? null });
 
-  function act(notes: (() => void)[], all?: (() => void)[]) {
-    const acts = notes.length ? notes.splice(0) : notes;
-    if (!all) return carry(acts);
-    all.push(...acts);
-    return null;
-  }
-
-  function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample {
+  function evaluate(step: Step, raw: readonly unknown[], old: Sample | undefined, clock: Clock, strict: boolean, state: Ticking): Sample | (() => Sample | undefined) {
+    const required = strict && (graph.compiled?.required?.has(step.id) ?? true);
     const refused: unknown[] = [], inputs = resolveValues(step, raw, old, refused), empty = () => emptyOutputs(step.outputs);
-    const stays = () => old?.previous ? items.carried(step, old.previous.outputs, old.previous.inputs, inputs) : empty();
-    if (step.def.background && !strict) return refused.length ? { raw, inputs, value: empty(), error: trace(refused[0]), refused: true, previous: old?.previous }
-      : { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id }, previous: old?.previous };
-    if (step.def.heavy && !strict && !refused.length && sizeOf(inputs, true) >= step.def.heavy)
-      return { raw, inputs, value: stays(), error: old?.error, job: old?.job ?? { id: step.id, previous: old?.previous }, previous: old?.previous ?? null };
     const start = probe.on ? probe.now() : 0, previous = old?.previous ?? null, spread = step.spread.length > 0, { tick } = clock;
-    const notes: (() => void)[] = [], draft: Draft = { notes, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking };
+    const notes: (() => void)[] = [], draft: Draft = { notes, required, film: strict ? clock : null, state: previous?.state ?? null, effects: old?.drawn === undefined ? undefined : { drawn: old.drawn }, ticking: state.ticking, plan: state.plan };
     if (old?.curve && (!spread || old.curve.picks === items.picks)) draft.curve = { ...old.curve };
     let timeout: Timeout | undefined;
     if (step.timeout) {
       if (mustWait(step, raw, old, state)) ({ timeout } = step);
       else retry(step, "timeout");
     }
-    const { media } = step, { reads, last: before } = media, frame = media.last = enter(step, raw, { clock, draft }), runs = !refused.length && !timeout;
-    let whole = true;
-    if (runs) reads.begin();
-    if (!step.def.background) sound.enter(step.id, !!watch.acts);
-    clocks.enter(clock);
-    try {
-      if (refused.length) throw refused[0];
-      if (timeout) throw new Retold(timeout.error);
-      const value = step.def.background ? wait(step, inputs, clock, draft, previous) : Object.freeze(kept(step.run(inputs, previous, draft) as Results, old?.value));
-      if (strict && draft.fault) {
-        if (!graph.compiled?.failed) throw new Retold(draft.fault);
-        graph.compiled.failed(step.id, new Retold(draft.fault));
+    if (!refused.length && !timeout && step.def.background) {
+      try {
+        const answer = wait(step, inputs, clock, draft, previous);
+        return () => finish(answer);
+      } catch (error) {
+        refused.push(error instanceof Retold && error.failed ? new Retold(error.message) : error);
       }
-      if (strict && draft.error && draft.error !== old?.error) notes.push(() => { warned.push([step.id, draft.error as string]); });
-      if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
-      const trouble = act(notes, watch.acts);
-      if (trouble) throw trouble.error;
-      outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
-      [media.proofs, media.checked] = [frame.proofs, undefined];
-      const { passing: reported, due, played, drawn } = draft.effects ?? {};
-      const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
-      const taken = spread && draft.inputs || inputs;
-      const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
-        raw, inputs: taken, value, files: draft.effects?.files, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-        tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), due, recorded: draft.recorded, played, drawn,
-        previous: { inputs: taken, outputs: value, state: draft.state ?? null },
-      };
-      if (!strict) sample.error = pictures.failedIn(value, step.id)?.message ?? sample.error;
-      return sample;
-    } catch (error) {
-      if (strict && !isLate(error)) {
-        if (!graph.compiled?.failed) throw strictly(step, error);
-        graph.compiled.failed(step.id, error);
+    }
+    return finish()!;
+
+    function finish(answer?: () => Results | undefined): Sample | undefined {
+      const { media } = step, { reads, last: before } = media, frame = media.last = enter(step, raw, { clock, draft }), runs = !refused.length && !timeout;
+      let whole = true;
+      if (runs && !draft.resume) reads.begin();
+      if (!step.def.background) sound.enter(step.id);
+      clocks.enter(clock);
+      try {
+        if (refused.length) throw refused[0];
+        if (timeout) throw new Retold(timeout.error);
+        const result = answer ? answer() : draft.resume ? draft.resume() : step.run(inputs, previous, draft) as Results;
+        if (!result || !state.plan && sound.asks()) {
+          whole = false;
+          media.last = before;
+          return;
+        }
+        const value = Object.freeze(kept(result, old?.value));
+        if (required && draft.dependency) throw new Retold(draft.dependency.message, draft.dependency.by);
+        if (required && draft.fault) throw new Retold(draft.fault);
+        const warning = draft.fault ?? draft.error;
+        if (strict && warning && warning !== old?.error) notes.push(() => { warned.push([step.id, warning]); });
+        if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
+        const trouble = carry(notes.splice(0));
+        if (trouble) throw trouble.error;
+        outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
+        [media.proofs, media.checked] = [frame.proofs, undefined];
+        const { passing: reported, played, drawn } = draft.effects ?? {};
+        const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
+        const taken = spread && draft.inputs || inputs;
+        const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
+          raw, inputs: taken, value, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
+          tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, played, drawn,
+          previous: { inputs: taken, outputs: value, state: draft.state ?? null },
+        };
+        if (!strict) sample.error = pictures.failedIn(value, step.id)?.message ?? sample.error;
+        return sample;
+      } catch (error) {
+        const timed = clocks.leave();
+        if (!state.plan && sound.asks()) {
+          whole = false;
+          media.last = before;
+          return;
+        }
+        if (isLate(error)) {
+          if (draft.resume && (state.exact || film.loading()) && state.plan) {
+            state.resume = finish;
+            carry(notes.splice(0));
+          }
+          whole = false;
+          media.last = before;
+          if (frame.proofs && !(media.checked && frame.proofs.isSubsetOf(media.checked))) media.checked = frame.proofs;
+          throw error;
+        }
+        if (!troubleOf(error).passing) outside().lost([], trace(error));
+        carry(notes);
+        outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
+        if (required) throw strictly(step, draft.dependency ? new Retold(draft.dependency.message, draft.dependency.by) : error);
+        const text = excuse(effectsOf(draft), error, clock);
+        if (strict && text && text !== old?.error) warned.push([step.id, text]);
+        return { raw, inputs, tick, fault: text, files: draft.effects?.files, report: draft.reported, timed: timeout ? timeout.timed : Math.max(timed, draft.timed ?? 0), value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects?.passing, drawn: old?.drawn,
+          previous: troubleOf(error).passing === "gone" ? null : spread && previous?.state ? { ...previous, state: { ...previous.state, by: null } } : previous };
+      } finally {
+        reads.end(whole);
+        if (probe.on && !answer) probe.add("execute", step.id, start);
+        sound.leave();
+        frame.draft = undefined;
+        leave(null);
       }
-      const timed = clocks.leave();
-      if (isLate(error)) {
-        whole = false;
-        media.last = before;
-        if (frame.proofs && !(media.checked && frame.proofs.isSubsetOf(media.checked))) media.checked = frame.proofs;
-        throw error;
-      }
-      if (!troubleOf(error).passing) outside().lost([]);
-      act(notes, watch.acts);
-      outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
-      const text = excuse(draft.effects ??= {}, error, clock);
-      return { raw, inputs, tick, files: draft.effects?.files, timed: timeout ? timeout.timed : timed, value: empty(), refused: refused.length > 0, error: timeout?.error ?? text, timeout, passing: draft.effects.passing, drawn: old?.drawn,
-        previous: troubleOf(error).passing === "gone" ? null : spread ? previous && { ...previous, outputs: empty(), state: previous.state && { ...previous.state, by: null } } : !previous && !runs ? null : { state: null, ...previous, ...runs && { inputs }, outputs: empty() } as Memory };
-    } finally {
-      reads.end(whole);
-      if (probe.on) probe.add("execute", step.id, start);
-      sound.leave(!!watch.acts);
-      frame.draft = undefined;
-      leave(null);
     }
   }
 
   return {
-    carry, note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, runNode, localValues, tools,
+    note, stuckAt, enter, leave, each, disable, retry, warned, devices, sound, reels, viewer, film, eyes, savers, namesOf, handing, lookWith, stopped, endTurns, runNode, localValues, tools,
     resolveValues, buildPlan, excuse, evaluate, items, keepLook,
   };
 };

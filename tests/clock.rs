@@ -334,6 +334,77 @@ async fn displays_show_the_tick_of_the_values_wherever_the_cursor_is() {
 }
 
 #[tokio::test]
+async fn reading_the_clock_does_not_schedule_another_async_call() {
+    for now in ["Date.now()", "performance.now()", "delta()"] {
+        let mut engine = editor();
+        let source = format!(
+            "let calls = 0;
+            export default {{
+                outputs: {{ n: number() }},
+                async execute() {{
+                    await Promise.resolve();
+                    {now};
+                    return {{ n: ++calls }};
+                }}
+            }}"
+        );
+        engine.register("time", source).await.unwrap();
+        let ids = ["n".into()];
+        let mut live = engine
+            .live(&graph(1000, json!({"n":{"kind":"time"}})))
+            .unwrap();
+        for tick in 0..3 {
+            assert!(live.step().unwrap().next.is_none());
+            live.refresh_at(&ids, Duration::from_millis(tick)).unwrap();
+            assert_eq!(live.results()["n"]["n"], 1, "{now}");
+        }
+    }
+}
+
+#[tokio::test]
+async fn a_worker_and_its_face_share_the_elapsed_time_of_each_live_tick() {
+    let mut engine = editor();
+    let source = r#"const read = () => performance.now() + " " + delta();
+        export default {
+            outputs: { before: string(), after: string() },
+            async *execute() {
+                for (;;) {
+                    const before = read();
+                    await Bun.sleep(5);
+                    yield { before, after: read() };
+                }
+            },
+            display: () => [ui.field(gp.text(read()))],
+        }"#;
+    engine.register("span", source).await.unwrap();
+    let ids = ["s".to_owned()];
+    let at = Duration::from_millis(500);
+    let mut live = engine
+        .live(&graph(1000, json!({"s":{"kind":"span"}})))
+        .unwrap();
+    for (i, (time, expected)) in [
+        (Duration::ZERO, "0 0"),
+        (at, "500 0.5"),
+        (Duration::from_millis(507), "507 0.007"),
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let mut progress = live.play_to(time).unwrap();
+        while progress.pending {
+            assert!(live.settle(Duration::from_secs(5)).unwrap());
+            progress = live.play_to(time + Duration::from_secs(2)).unwrap();
+        }
+        assert_eq!((progress.tick, progress.steps), (Some(i as u64), 1));
+        let face = look(&mut live, &ids, None);
+        assert_eq!(face.displays["s"]["widgets"][0]["root"]["text"], expected);
+        live.refresh_at(&ids, time).unwrap();
+        assert_eq!(live.results()["s"]["before"], expected);
+        assert_eq!(live.results()["s"]["after"], expected);
+    }
+}
+
+#[tokio::test]
 async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     let mut engine = editor();
     engine.register("face", FACE).await.unwrap();
@@ -370,8 +441,7 @@ async fn a_display_that_reads_the_clock_keeps_a_static_graph_awake() {
     assert_eq!(draw(&mut live, &["n"]), (None, false));
     assert_eq!(next(&mut live, 8), None);
     assert_eq!(draw(&mut live, &["n", "face"]), (Some("8 8".into()), true));
-    let slice = Duration::from_millis(100);
-    let played = live.play_to(Duration::from_millis(9), slice).unwrap();
+    let played = live.play_to(Duration::from_millis(9)).unwrap();
     assert_eq!(played.next, Some(0.01));
     assert_eq!(draw(&mut live, &["face"]), (Some("9 9".into()), true));
     g.nodes.pop();
@@ -444,8 +514,7 @@ async fn steps_pauses_batches_and_replays_reach_the_same_values() {
         assert_eq!(batched, stepped, "one batch at {hz} Hz");
         let paused = play(&mut live, &|live, end| {
             for tick in [end - 9, end - 4, end] {
-                let slice = Duration::from_millis(500);
-                while !live.play_to(at(tick), slice).unwrap().reached {}
+                while !live.advance_to(at(tick), 5).unwrap().reached {}
                 let before = read(live, at(tick));
                 crate::patience::pause(5);
                 assert_eq!(read(live, at(tick)), before);

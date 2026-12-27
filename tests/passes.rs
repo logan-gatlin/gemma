@@ -1092,9 +1092,7 @@ async fn a_node_on_its_own_thread_waits_there_for_a_picture_of_the_card() {
     });
     let mut live = engine.live(&graph(nodes)).unwrap();
     live.step().unwrap();
-    assert!(live.settle(Duration::from_secs(20)).unwrap());
-    live.step().unwrap();
-    live.refresh(&["good", "bad", "points"].map(String::from))
+    live.refresh_at(&["good", "bad", "points"].map(String::from), Duration::ZERO)
         .unwrap();
     assert_eq!(live.results()["good"]["text"], "51,102,153,255");
     assert_eq!(live.results()["points"]["text"], "1,1,1,1,1,1,1,1,1,1,1,1");

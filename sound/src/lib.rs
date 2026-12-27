@@ -94,6 +94,7 @@ impl Voice {
 #[serde(default, deny_unknown_fields)]
 pub struct Beat {
     pub tick: u64,
+    pub time: f64,
     pub afresh: bool,
     pub set: Vec<(Id, Voice, Vec<Option<f64>>)>,
     pub turn: Vec<(Id, usize, Option<f64>)>,

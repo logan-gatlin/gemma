@@ -461,7 +461,10 @@ async fn rejects_missing_extra_and_non_json_outputs_even_without_wires() {
         ("{p:[NaN]}", "expected number"),
         ("{p:[Infinity]}", "expected number"),
         ("{p:[undefined]}", "expected number"),
-        ("Promise.resolve({p:[1]})", "expected a plain object"),
+        (
+            "Promise.resolve({p:[]})",
+            "execute gave back a promise. Write async in front of it.",
+        ),
     ]
     .iter()
     .enumerate()

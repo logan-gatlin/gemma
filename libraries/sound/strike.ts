@@ -1,11 +1,11 @@
-import { boolean, createSound, describeSound, gp, input, node, output, sound, type Plan, type Sound, setting, optional, delta, typeOf } from "@gemma/core";
+import { boolean, createSound, describeSound, gp, input, node, output, sound, type Plan, type Sound, setting, optional, typeOf } from "@gemma/core";
 import { canvas, plate } from "@gemma/ui";
 
 const width = 236, height = 112, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, near = 1e-6, pace = (middle - rim) / window;
 const tones = ["#79e6bf", "#ffb45e", "#7db8ff", "#ff8f7d", "#d9b3ff", "#f2e27a"];
 
-interface Run { readonly since: number; readonly released: number | null; readonly step: number }
+interface Run { readonly since: number; readonly released: number | null }
 interface Start { readonly at: number; readonly off: number | null; readonly gone: number | null; readonly tree: Plan | null; readonly lane: number; readonly ends?: number | null }
 interface Known { readonly start?: boolean | null; readonly startPressed?: boolean; readonly starts?: readonly Start[]; readonly last?: number | null; readonly due?: boolean }
 interface Shown { readonly since: number; readonly ends: number | null; readonly lane: number }
@@ -16,8 +16,8 @@ function tail(plan: Plan) {
   return plan.kind === "filter" ? 0.1 : 0;
 }
 
-function source(plan: Exclude<Plan, { readonly from: unknown }>, key: string, { since, released, step }: Run) {
-  const faded = { level: released === null ? 1 : Math.max(0, 1 - (since - released + step) / fade), ends: released === null ? Infinity : released + fade };
+function source(plan: Exclude<Plan, { readonly from: unknown }>, key: string, { since, released }: Run) {
+  const faded = { level: released === null ? 1 : Math.max(0, 1 - (since - released) / fade), ends: released === null ? Infinity : released + fade };
   if (plan.kind !== "clip") {
     const { kind, ...about } = plan;
     return { sound: createSound(kind, { ...about, key }), ...faded };
@@ -25,7 +25,7 @@ function source(plan: Exclude<Plan, { readonly from: unknown }>, key: string, { 
   const { file, position, loop } = plan, seconds = plan.seconds ?? Infinity;
   if (loop === null) return { sound: createSound("clip", { file, position, key }), ...faded };
   const ends = !loop ? seconds : released === null ? Infinity : seconds * Math.max(1, Math.ceil(released / seconds));
-  return { sound: createSound("clip", { file, loop, position: loop ? since % seconds : since, key }), level: since + step > ends + near ? 0 : 1, ends };
+  return { sound: createSound("clip", { file, loop, position: loop ? since % seconds : since, key }), level: since > ends + near ? 0 : 1, ends };
 }
 
 function build(plan: Plan, key: string, run: Run): { readonly sound: Sound; readonly ends: number } {
@@ -89,7 +89,7 @@ export default node({
   outputs: { sound: output(sound(), "All starts that still ring, together.") },
   execute({ sound, start, startPressed }, { start: started, startPressed: pressed, starts: old = [], last: past = null, due: waits = false }: Known) {
     const held = start === true || startPressed, wanted = held && (waits || start === true && !started || startPressed && !pressed), struck = wanted && sound !== null;
-    const busy = struck || old.length > 0 || past !== null, now = busy ? performance.now() / 1000 : 0, step = busy ? delta() : 0;
+    const busy = struck || old.length > 0 || past !== null, now = busy ? performance.now() / 1000 : 0;
     const last = struck ? now : past !== null && now - past > window ? null : past, starts = old.map((start): Start => start.off === null && (struck || !held) ? { ...start, off: now } : start);
     if (sound) {
       const tree = describeSound(sound);
@@ -105,8 +105,8 @@ export default node({
       if (crowd.has(start)) start = { ...start, gone: now };
       const since = now - start.at;
       if (start.tree) {
-        const { sound, ends } = build(start.tree, String(start.at), { since, released: start.off === null ? null : start.off - start.at, step });
-        const gone = start.gone === null ? null : now - start.gone, level = gone === null ? 1 : Math.max(0, 1 - (gone + step) / fade);
+        const { sound, ends } = build(start.tree, String(start.at), { since, released: start.off === null ? null : start.off - start.at });
+        const gone = start.gone === null ? null : now - start.gone, level = gone === null ? 1 : Math.max(0, 1 - gone / fade);
         if (since > ends + near || gone !== null && gone > fade - near) start = { ...start, tree: null, ends: Math.min(ends, since) };
         else {
           sounds.push(sound);

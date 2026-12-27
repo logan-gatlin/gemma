@@ -1,5 +1,5 @@
-import { input, instruments, node, output, texture, ui, address } from "@gemma/core";
-import { fileName, signal, watchFile } from "@gemma/core/internal.ts";
+import { input, instruments, node, output, texture, ui, address, signal } from "@gemma/core";
+import { fileName, watchFile } from "@gemma/core/internal.ts";
 import { readImage } from "./image-file.ts";
 
 const height = 148;
@@ -7,7 +7,6 @@ const height = 148;
 export default node({
   name: "Image",
   inputs: { file: input(address("image/*"), "", "The path of the picture.") },
-  restart: ["file"],
   outputs: { image: output(texture(), "The picture in the file.") },
   async execute({ file }) {
     if (!file?.trim()) return null;

@@ -1,41 +1,38 @@
 import type { Sent } from "./envoy.ts";
-import type { Options, Progress } from "./simulation.ts";
-import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Items, Job, Media, Memory, Passes, Pictures, Plan, Reply, Results, Sample, Say, Show, Simulation, State, Step, Steps, Thread, Values, Wanted } from "./types.ts";
+import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Items, Media, Memory, Pictures, Plan, Reply, Results, Say, Show, Step, Steps, Thread, Owner, Values } from "./types.ts";
 
-interface Task extends Sent, Pick<Doer, "id" | "entry" | "call">, Clock, Pick<Errand, "value" | "media" | "fresh" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean }
-interface Look extends Pick<Reply, "value" | "media">, Clock { readonly look: string; readonly turn?: number }
-interface Surroundings extends Pick<Values, "sameValue" | "emptyOutputs" | "portioned" | "trace" | "kept" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
-  readonly addresses: Addresses; readonly items: Items; readonly each: Steps["each"]; readonly stuckAt: Steps["stuckAt"]; readonly freezeTree: Given["lists"]["freezeTree"]; readonly warned: Steps["warned"];
+interface Task extends Sent, Pick<Draft, "required" | "ticking">, Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "clock" | "value" | "media" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean; readonly closing?: boolean }
+interface Look extends Pick<Reply, "value" | "media"> { readonly clock: Clock; readonly look: string; readonly turn?: number }
+interface Surroundings extends Pick<Values, "emptyOutputs" | "kept" | "sameValue" | "trace" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
+  plan(): Plan; readonly addresses: Addresses; readonly items: Items; again(id: string): void; requested(id: string): boolean; readonly freezeTree: Given["lists"]["freezeTree"];
   outputs(step: Pick<Doer, "def" | "outputs"> & { readonly spread?: Step["spread"] }, value: unknown): Results; perform(task: Task, inputs: Results, previous: Memory | null, draft: Draft): Results | Promise<Results>;
   readonly stopped: Steps["stopped"]; draw(step: Step, show: Show, given: Looked, clock: Clock, heard: () => void): unknown;
 }
 type Looked = readonly [inputs: Results, memory: Memory, whole?: readonly [given: Results, held: Results]];
-type Paired = Pick<Wanted, "step" | "inputs">;
 
 export default (api: Surroundings) => {
   "use strict";
-  const { addresses, clocks, probe, sameValue, emptyOutputs, portioned, Reading, outputs, freezeTree, trace, troubleOf, Retold,
-    pack, unpack, opening, perform, draw, stopped, spawn, each, pictures, items, kept, watch, warned, stuckAt } = api;
+  const { addresses, clocks, probe, sameValue, kept, emptyOutputs, Reading, outputs, freezeTree, trace, troubleOf, Retold,
+    pack, unpack, opening, perform, draw, stopped, spawn, pictures, items, watch } = api;
   const THREADS = 8;
   const IDLE = 30_000;
-  const GRACE = 100, TRIFLE = 10;
+  const GRACE = 100;
   const BUDGET = watch.budget || 2_000;
-  const PATIENCE = BUDGET / 2;
-  const HANGS = 2.5 * BUDGET;
   const LAST_GRACE = 10_000;
-  const LINGER = 60_000, LONGEST = 90_000;
-  const REPORTS = 16, GLANCE = 10;
+  const LINGER = 60_000;
+  const REPORTS = 16;
 
+  const closing = new Set<Thread>();
   const threads = new Map<string, Thread>();
   const ending = new Set<Thread>();
-  const waiting = new Set<Errand>();
-  const jobs = new Map<string, Job>();
-  let steps: readonly Step[] = [], serial = 0, reported = false, moment: number | null | undefined;
+  const jobs = new Map<string, Errand>();
+  let serial = 0, reported = false;
 
   function close(thread: Thread) {
     if (threads.get(thread.id) === thread) threads.delete(thread.id);
     clearTimeout(thread.timer);
-    thread.run = undefined;
+    thread.run = thread.suspended = undefined;
+    closing.delete(thread);
     if (thread.native()) ending.add(thread);
     thread.stop();
   }
@@ -51,21 +48,22 @@ export default (api: Surroundings) => {
   }
 
   function shown(thread: Thread, show: Show, far: Distant) {
-    const { look, step, all, draft } = watch.node ?? {}, { tick, hz, began } = watch.moment ?? { tick: 0, hz: 1 }, { answer, asking } = far, basis = look?.basis ?? [];
+    const { look, step, all, draft, clock } = watch.node ?? {}, { answer, asking } = far, basis = look?.basis ?? [];
     const { known } = thread, open = threads.get(thread.id) === thread && known && step && draft;
-    if (answer && (!open || answer.passing !== "late" && (!answer.timed || answer.tick === tick) && sameValue(answer.basis, basis))) {
+    if (answer && (!open || answer.passing !== "late" && (!answer.timed || answer.tick === clock?.tick) && sameValue(answer.basis, basis))) {
       if (answer.error) throw new Retold(answer.error);
       if (answer.timed) clocks.note();
       return answer.value;
     }
-    if (!open) return null;
+    if (!open || !clock) return null;
+    const { tick } = clock;
     if (!asking) {
       const [, inputs, outputs, state] = basis;
       const { handles, ...packed } = pack([show, inputs, { inputs, outputs, state }, step.spread.length ? all?.() : undefined], { known: known.handles, sends: true, numberOf });
       pictures.flush();
       far.asking = { basis, tick, handles, since: clocks.wall(), starved: thread.starved() };
       thread.asked.set(far.number, far);
-      thread.port.postMessage({ look: far.number, turn: known.turn, tick, hz, began, ...packed });
+      thread.port.postMessage({ look: far.number, turn: known.turn, clock, ...packed });
     } else if (watch.budget && !thread.run && clocks.wall() - asking.since >= BUDGET) {
       asking.since += asking.starved();
       if (clocks.wall() - asking.since >= BUDGET) {
@@ -89,7 +87,7 @@ export default (api: Surroundings) => {
   }
 
   function open(run: Errand<Doer>, reply: Reply) {
-    const work = reply.error || run.cancelled ? null : opening(reply, run.handles, run.job?.joined, distantIn(run.thread as Thread));
+    const work = reply.error || run.cancelled ? null : opening(reply, run.handles, run.thread?.joined, distantIn(run.thread as Thread));
     pump();
     (function next() {
       try {
@@ -105,6 +103,7 @@ export default (api: Surroundings) => {
   }
 
   function know(thread: Thread, { turn, opened }: Reply) {
+    thread.joined = opened?.joined;
     if (opened) thread.known = holding(opened.handles) ? { turn, handles: opened.handles } : undefined;
   }
 
@@ -114,22 +113,76 @@ export default (api: Surroundings) => {
       if (threads.get(id) !== thread) return;
       const { run } = thread;
       threads.delete(id);
+      closing.delete(thread);
       clearTimeout(thread.timer);
       hears(run, (run?.step as Step | undefined)?.media?.reads.names);
       conclude(run, { error: "The code ended its own thread" });
     }) };
     thread.port.onmessage = ({ data }: { readonly data: Reply }) => {
       if (data.connect) return thread.connect?.(data);
-      if (data.asks) return addresses.hear(thread, thread.run, data);
       const { run } = thread;
+      if (data.waits !== undefined) return watch.waits?.(data.waits);
+      if (data.asks) {
+        if (run && !run.closing && !run.cancelled && ordered(run) && addresses.waitsFor(data.asks)) return (run.asks ??= []).push(data);
+        addresses.hear(thread, run, data);
+        return;
+      }
       if (threads.get(id) === thread && data.look !== undefined) return answered(thread, data);
       if (threads.get(id) !== thread || !run) return;
-      if (data.read !== undefined) return hears(run, [data.read]);
+      if (data.late !== undefined) {
+        if (!run.cancelled) run.late = data.late;
+        watch.ready?.();
+        return;
+      }
+      if (data.owner) {
+        const { key, file, names, files } = data.owner;
+        if (run.item?.key !== key) {
+          if (run.item?.stopped && !run.closing && !run.cancelled) clearTimeout(thread.timer);
+          run.item = { key, files, writes: file ? { file } : undefined };
+          if (run.cancelled) guard(thread, run);
+        }
+        if (names) {
+          (run.item.read ??= new Reading(run.read?.names ?? [])).take(names);
+          check(run);
+        }
+        return;
+      }
+      if (data.draining !== undefined) {
+        if (!data.draining && run.item) thread.files?.delete(run.item.key);
+        if (!run.closing && !run.cancelled) {
+          if (!data.draining) clearTimeout(thread.timer);
+          else if (!run.item?.stopped) guard(thread, run);
+        }
+        return;
+      }
+      if (data.read !== undefined) { hears(run, [data.read]); return check(run); }
       if ("report" in data) {
         run.report = unpack(data, run.handles).value as Results;
         reported ||= !run.cancelled;
         return;
       }
+      if (data.cleanup && run.film && !run.closing && !run.cancelled) {
+        if (data.error) data.error = [data.error, ...data.cleanup].join("\n");
+        else data.fault = [data.fault, ...data.cleanup].filter(Boolean).join("\n");
+      }
+      if (run.closing || run.cancelled) {
+        for (const text of [data.error, ...data.cleanup ?? []]) if (text) {
+          if (run.film) failures.push([thread.id, text]);
+          else if (!run.cancelled || text !== data.error) console.error(thread.id + ": " + text);
+        }
+      }
+      if (run.closing) {
+        close(thread);
+        conclude(run, data);
+        return;
+      }
+      if (thread.files?.size) {
+        const open = new Set(data.open);
+        for (const key of thread.files.keys()) if (!open.has(key)) thread.files.delete(key);
+      }
+      thread.suspended = data.open?.length ? run : undefined;
+      if (thread.suspended && run.cancelled) return finish(thread, true);
+      closing.delete(thread);
       release(thread, data.fatal || !!run.cancelled && !thread.native());
       open(run, data);
     };
@@ -139,356 +192,232 @@ export default (api: Surroundings) => {
 
   function hears(run: Errand<Doer> | undefined, names: Iterable<string> = []) {
     for (const name of names) if (name) run?.read?.note(name);
-      else (run as Errand).step.media.remembers = true;
+      else if (run && "media" in run.step) (run.step as Step).media.remembers = true;
   }
 
   function release(thread: Thread, broken?: boolean) {
+    clearTimeout(thread.timer);
     const resident = thread.run?.step.def.background;
     thread.run = undefined;
     if (broken) return close(thread);
     for (const { asking } of thread.asked.values()) if (asking) asking.since = clocks.wall();
-    if (!resident) thread.timer = setTimeout(() => thread.known || close(thread), IDLE);
+    if (!thread.suspended && !resident) thread.timer = setTimeout(() => thread.known || close(thread), IDLE);
   }
 
   function threadFor(step: Doer) {
     const thread = threads.get(step.id);
-    if (thread?.run || threads.values().filter(({ id, run }) => run && !addresses.waits(id)).toArray().length >= THREADS) return;
+    if (thread?.run || !thread?.suspended && threads.values().filter(({ id, run, suspended }) => run && !suspended && !run.closing && !addresses.waits(id)).toArray().length >= THREADS) return;
     if (thread?.request === step.def.request) return thread;
-    if (thread) close(thread);
+    if (thread) {
+      finish(thread, true);
+      if (thread.run) return;
+    }
     return launch(step);
   }
 
-  function post(thread: Thread, run: Errand<Doer>, patience: Task["patience"] = "still") {
-    const { step, tick, hz, began, fresh, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, tick, hz, began, value, media, patience, heard: !!watch.waits, fresh, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.stampsOf(step.id) } satisfies Task);
+  function post(thread: Thread, run: Errand) {
+    const { step, clock, value, media } = run;
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.stampsOf(step.id) } satisfies Task);
     clearTimeout(thread.timer);
     thread.run = run;
+    if (run.draft.plan) run.document = api.plan();
     run.seen = run.posted = clocks.wall();
     run.thread = thread;
   }
 
+  function ordered(run: Errand) {
+    return jobs.values().find(other => !other.reply && !other.cancelled) !== run;
+  }
+
   function pump() {
-    for (const run of waiting) {
-      const thread = threadFor(run.step);
-      if (!thread) continue;
-      waiting.delete(run);
-      post(thread, run);
-    }
-  }
-
-  function result({ step, job, handles, posted }: Pick<Errand<Doer>, "step" | "job" | "handles" | "posted">, reply: Reply) {
-    if (probe.on && posted) probe.count("background", step.id, clocks.wall() - posted);
-    let fault = reply.error, value = emptyOutputs(step.outputs), state: unknown = job?.previous?.state ?? null, error: string | undefined;
-    try {
-      if (!fault) {
-        const [returned, saved] = (reply.opened ?? unpack(reply, handles)).value as readonly [unknown, unknown];
-        value = outputs(step, returned);
-        state = freezeTree(saved);
-        ({ fault, sentence: error } = reply);
+    for (const run of jobs.values()) {
+      if (run.cancelled || run.reply) continue;
+      if (!run.thread) {
+        const thread = threadFor(run.step);
+        if (!thread) continue;
+        post(thread, run);
       }
-    } catch (cause) {
-      fault = trace(cause);
+      if (run.asks && !ordered(run)) for (const data of run.asks.splice(0)) addresses.hear(run.thread!, run, data);
     }
-    return { value, fault, error, state };
   }
 
-  const stamped = () => ({ start: addresses.radio.start(), number: ++serial, reads: new Map<string, string>(), seen: clocks.wall() });
-
-  function request(step: Doer, inputs: Results | null, previous?: Memory | null) {
-    return pack([inputs, step.def.background ? !!previous : previous], { sends: true, numberOf });
-  }
-
-  function start(job: Job, values: Wanted, run: Pick<Errand, "job" | "previous" | "again"> = { job, previous: job.previous }) {
-    let packed: Pick<Errand, "value" | "media" | "handles"> & { readonly error?: string; readonly passing?: Passes };
-    clocks.enter(values);
-    try {
-      packed = request(values.step, values.inputs, run.previous);
-    } catch (error) {
-      packed = { error: trace(error), passing: troubleOf(error).passing };
-    } finally { clocks.leave(); }
-    addresses.begun(job.id);
-    run.again ||= job.again;
-    job.again = false;
-    job.from = undefined;
-    const errand: Errand = job.run = job.last = Object.assign(run, values, packed, stamped(), { read: new Reading(values.step.media.reads.names), fresh: !!job.made && !job.made.step.media.reads.fits(job.made.step.values, values.step.values) });
-    jobs.set(job.id, job);
-    if (!packed.error) return waiting.add(errand);
-    waiting.delete(errand);
-    hears(errand, values.step.media.reads.names);
-    conclude(errand, packed);
-  }
-
-  function conclude(run: Errand<Doer> | undefined, reply: Reply) {
-    if (run?.job && !run.cancelled) {
-      const { job, step, inputs } = run as Errand & { readonly job: Job }, late = reply.passing === "late";
-      const { value, fault, error, state: held } = result(run, reply), state = fault && run.report && !step.spread.length ? Object.freeze({ ...held as Results | null, ...run.report }) : held;
-      job.run = undefined;
-      step.media.remembers ||= !!reply.remembers;
-      if (!late && run.read) step.media.reads.take(run.read.read);
-      if (!late && run.posted) job.previous = { inputs, outputs: value, state };
-      job.late = late ? fault ?? "" : undefined;
-      job.result = late ? { late } : { value, error: pictures.failedIn(value, step.id)?.message ?? fault ?? error, previous: job.previous };
-      job.made = { step, inputs };
-      job.joined = reply.opened?.joined;
-      addresses.over(job.id, run.number);
-      if (!late) {
-        addresses.saw(job.id, reply.until?.files, reply.until?.paths);
-        Object.assign(job, { due: reply.until?.due, from: run.seen });
-      }
-      if (reply.error && !reply.passing) addresses.lost(job.id);
-      if (reply.passing) repeat(job, run.again);
-      if (!late) job.limit = Math.max(HANGS, 4 * (clocks.wall() - (run.posted ?? clocks.wall())));
-    }
+  function conclude(run: Errand | undefined, reply: Reply) {
+    if (run) run.reply = reply;
     pump();
+    if (run?.draft.plan && !jobs.values().some(job => !job.reply)) watch.ready?.();
   }
 
-  function repeat(job: Job, asked?: boolean) {
-    job.last = undefined;
-    job.again ||= asked;
-  }
-
-  function again(id: string) {
-    const job = jobs.get(id);
-    if (job) repeat(job, true);
-  }
-
-  function cancel(run: Errand) {
-    const { job, thread } = run, start = clocks.wall();
+  function cancel(run: Errand<Doer>) {
+    const { thread } = run;
     run.cancelled = true;
-    if (job) {
-      job.run = undefined;
-      job.again ||= run.again;
-    }
-    if (waiting.delete(run) || !thread) return;
+    if (thread?.run !== run) return;
+    closing.add(thread);
+    for (const data of run.asks ?? []) addresses.hear(thread, run, data);
     thread.tell("abort");
-    const starved = thread.starved();
-    setTimeout(function stop() {
+    guard(thread, run);
+  }
+
+  function guard(thread: Thread, run: Errand) {
+    const start = clocks.wall();
+    clearTimeout(thread.timer);
+    thread.timer = setTimeout(function stop() {
       if (thread.run !== run) return;
-      const more = Math.max(starved(), thread.native() || run.heeds ? Math.max(start, run.wrote ?? 0) + LAST_GRACE - clocks.wall() : 0);
-      if (more >= TRIFLE) return setTimeout(stop, more);
-      release(thread, true);
-      pump();
+      addresses.gather();
+      const writes = run.item?.writes;
+      const more = Math.max(start, writes?.at ?? 0) + LAST_GRACE - clocks.wall();
+      if (more > 0) { thread.timer = setTimeout(stop, Math.min(more, GRACE)); return; }
+      const { item } = run;
+      const stalled = (files: Iterable<string>) => {
+        const list = [...files].join(", ");
+        const error = `Gemma stopped ${thread.id} after ten seconds without a write${list ? " to " + list : ""}.`;
+        console.error(error);
+        return error;
+      };
+      if (item) {
+        item.expired = true;
+        const error = stalled(thread.files?.get(item.key) ?? (writes ? [writes.file] : []));
+        thread.files?.delete(item.key);
+        if (run.film) failures.push([thread.id, error]);
+        thread.tell({ expire: item.key });
+      }
+      thread.timer = setTimeout(() => {
+        if (thread.run !== run || run.item !== item) return;
+        const unclosed = new Set(thread.files?.values().flatMap(files => files.values()));
+        const error = !item || unclosed.size ? stalled(unclosed) : undefined;
+        if (error && run.film) failures.push([thread.id, error]);
+        release(thread, true);
+        conclude(run, { error, skipped: true });
+      }, item ? GRACE * 5 : 0);
     }, GRACE);
   }
 
-  const edited = ({ step: a, read }: Errand, b: Step) => a !== b && !((read ?? a.media.reads).fits(a.values, b.values) && sameValue(a.bindings, b.bindings));
-  function same(a: Errand, b: Paired) {
-    const { asked, media } = b.step, reads = a.read ?? media.reads;
-    return (a.inputs === b.inputs || Object.keys(b.inputs).every(name => !b.step.parts.has(name) && reads.idle(asked[name]) || sameValue(a.inputs[name], b.inputs[name]))) &&
-      (a.step === b.step || reads.fits(a.step.values, b.step.values) && sameValue(a.step.def.connected, b.step.def.connected));
+  function invalidate(run: Errand) {
+    if (!run.item || run.item.stopped || run.thread?.run !== run) return;
+    run.item.stopped = true;
+    run.thread.tell({ cancel: run.item.key });
+    guard(run.thread, run);
   }
 
-  function want(job: Job, values: Wanted) {
-    const { run } = job;
-    if (job.last && same(job.last, values)) {
-      if (run) run.outdated = undefined;
-    } else if (!run || waiting.has(run)) {
-      start(job, values, run);
-    } else if (values.step.def.restart.some(key => !sameValue(run.inputs[key], values.inputs[key]))) {
-      cancel(run);
-      start(job, values);
-    } else if (!values.step.media.remembers && run.thread) {
-      run.outdated ??= { since: clocks.wall(), starved: run.thread.starved() };
-      const { limit = HANGS } = job, { outdated } = run, most = edited(run, values.step) ? PATIENCE : limit;
-      let waited = clocks.wall() - outdated.since;
-      if (waited >= most) {
-        const starved = outdated.starved();
-        outdated.since += starved;
-        waited -= starved;
-      }
-      if (waited < most) return;
-      if (waited >= limit) job.limit = 2 * limit;
-      cancel(run);
-      start(job, values);
+  function check(run: Errand) {
+    const { document: plan, step } = run, read = run.item?.read;
+    if (!plan || !read || run.cancelled) return;
+    const next = api.plan(), current = next.get(step.id), was = plan.get(step.id);
+    if (!current || !was || plan === next) return;
+    const seen = new Set<string>();
+    function changed(id: string): boolean {
+      if (seen.has(id)) return false;
+      seen.add(id);
+      const prior = plan!.get(id), now = next.get(id);
+      return !prior || !now || prior.signature !== now.signature || prior.wires.some(([, from]) => changed(from.node));
+    }
+    if (read.fits(was.values, current.values) && !was.bindings.some(([name, from], i) => !read.idle(was.asked[name]) &&
+      (!sameValue(from, current.bindings[i]?.[1]) || from && changed(from.node)))) return;
+    if (!run.reply) invalidate(run);
+    else if (run.thread?.suspended === run && !run.thread.run && !was.spread.length) finish(run.thread, true);
+  }
+
+  const failures: [string, string][] = [];
+  function finish(thread: Thread, stop: boolean) {
+    const prior = thread.suspended;
+    if (!prior) return close(thread);
+    const run: Errand = { ...prior, closing: true, cancelled: false, reply: undefined, item: undefined, number: ++serial };
+    const { id } = thread, { number, mode, clock, film } = run;
+    closing.add(thread);
+    thread.run = run;
+    thread.suspended = undefined;
+    thread.port.postMessage({ id, number, mode, clock, closing: true, heard: false, patience: film ? "export" : "still", stamps: [] } satisfies Task);
+    if (stop) cancel(run);
+  }
+
+  function sync(plan?: Plan, stop = true) {
+    for (const run of jobs.values()) {
+      const step = plan?.get(run.step.id);
+      if (!step || step.def.request !== run.step.def.request || !sameValue(step.outputs, run.step.outputs)) {
+        if (!run.cancelled) cancel(run);
+        jobs.delete(run.step.id);
+      } else check(run);
+    }
+    for (const thread of threads.values()) if (!thread.run) {
+      const step = plan?.get(thread.id), run = thread.suspended;
+      if (step?.def.request !== thread.request || run && !sameValue(step.outputs, run.step.outputs)) finish(thread, stop);
+      else if (run) check(run);
+    }
+    pump();
+  }
+
+  function blocked() {
+    return jobs.values().find(run => !run.reply && !run.cancelled && run.late !== undefined);
+  }
+
+  function resume() {
+    for (const run of jobs.values()) if (run.late !== undefined && !run.reply && !run.cancelled) {
+      run.late = undefined;
+      run.thread!.port.postMessage("retry");
     }
   }
 
-  function busy(step: Step | undefined, sample?: Sample) {
-    if (!step || !sample || sample.refused || !step.def.background && !sample.job) return false;
-    const { job, inputs = {} } = sample;
-    return !job?.last || !!job.run || !!job.result || !same(job.last, { step, inputs });
+  function running() {
+    for (const [id, run] of jobs) if (!run.cancelled && !run.reply && run.item?.read && addresses.moved(id, run.seen, run.item.files, run.item)) invalidate(run);
+    return !!closing.size || jobs.values().some(run => !run.reply && (!run.cancelled || run.thread?.run === run));
   }
 
-  const report = (sample?: Sample) => sample?.job?.run?.report;
-
-  function follow(time: number | null | undefined, progress: Progress) {
-    const plays = time == null || time !== moment;
-    moment = time;
-    for (const job of jobs.values()) {
-      const { id, run, due, from } = job, heeds = run?.heeds && run;
-      if (heeds && addresses.moved(id, heeds.seen, heeds.reads)) {
-        cancel(heeds);
-        repeat(job, false);
-        progress.io_changed = true;
-      }
-      if (run || from === undefined) continue;
-      const wait = plays && due != null ? due - clocks.now() : Infinity;
-      if (wait <= 0 || addresses.moved(id, from)) {
-        job.from = undefined;
-        repeat(job, false);
-        progress.io_changed = true;
-        continue;
-      }
-      if (wait < Infinity) progress.look = Math.min(progress.look ?? Infinity, wait / 1000);
-    }
-  }
-
-  const running = () => jobs.values().filter(({ id, run }) => run && !addresses.waits(id)).toArray().length;
-  const waits = ({ run, late, owed = -Infinity }: Job) => !!run && (!!run.thread?.waits() || late !== undefined && clocks.wall() - owed < LONGEST);
-  const isLate = (job?: Job) => !!job && (job.late !== undefined || waits(job));
-  function owes() {
-    const owing = jobs.values().filter(({ run, late }) => !run && late !== undefined).toArray();
-    for (const job of owing) Object.assign(job, { result: undefined, owed: clocks.wall() });
-    return owing.length > 0;
-  }
-  const unfinished = (busy?: string | null) => jobs.values().filter(({ id, run, result }) => result || run && !addresses.waits(id) && !(id === busy && run.report != null)).toArray().length;
-
-  function drop(job: Job) {
-    jobs.delete(job.id);
-    if (job.run) cancel(job.run);
-  }
-
-  function sync(plan?: Plan, { samples, observed, previews }: Partial<Pick<State, "samples" | "observed" | "previews">> = {}) {
-    steps = plan ? plan.values().filter(step => step.def.background || step.def.heavy).toArray() : [];
-    for (const job of jobs.values()) if (![samples, observed, previews].some(seen => seen?.get(job.id)?.job === job)) drop(job);
-    for (const thread of threads.values()) {
-      const free = !thread.run || thread.run.cancelled && thread.native() && !thread.run.heeds;
-      if (free && plan?.get(thread.id)?.def.request !== thread.request) close(thread);
-    }
-  }
-
-  function deliver(live: Simulation, exact: boolean) {
-    const done = jobs.values().filter(job => job.result).toArray();
-    if (!done.length) return false;
-    const { state } = live, samples = new Map(state.samples), observed = new Map(state.observed ?? state.previews ?? samples);
-    const stuck = done.find(({ late }) => late !== undefined);
-    if (exact && stuck) {
-      stuck.result = undefined;
-      throw stuckAt(live.plan.get(stuck.id), stuck.late);
-    }
-    for (const job of done) {
-      const { result, made } = job, ports = live.plan.get(job.id)?.outputs;
-      if (result?.value && made && ports) try {
-        for (const seen of [samples, observed]) {
-          const last = seen.get(job.id);
-          if (last?.job === job) seen.set(job.id, { ...last, ...result, value: Object.freeze(kept(portioned(ports, items.carried(made.step, result.value, made.inputs, last.inputs ?? {})), last.value)) });
-        }
-      } catch (error) {
-        if (exact || troubleOf(error).passing !== "late") throw error;
-        continue;
-      }
-      job.result = undefined;
-    }
-    live.state = { ...state, samples, observed, edited: true };
-    return true;
-  }
-
-  function advance(live: Simulation, time: number | null | undefined, options: Options) {
-    if (!steps.length) return live.advance(time, options);
-    const mode = addresses.mode(), delivered = deliver(live, mode !== "live");
-    const batch = live.advance(time, {
-      ...options,
-      committed: samples => steps.some(step => {
-        const sample = samples.get(step.id), job = sample?.job;
-        return !!job && !job.run && !(job.last && same(job.last, { step, inputs: sample?.inputs ?? {} }));
-      }),
-    });
-    const { state, progress } = batch, { samples, observed = samples, tick } = state;
-    live.state = state;
-    follow(time, progress);
-    each(steps, step => {
-      const sample = observed.get(step.id);
-      if (!sample || sample.refused) return;
-      const old = jobs.get(step.id), job: Job = sample.job ?? { id: step.id };
-      if (step.def.heavy && !sample.job) {
-        if (old) drop(old);
-        return;
-      }
-      if (!sample.job) samples.set(step.id, Object.assign(sample, { job }));
-      try {
-        want(job, { step, inputs: sample.inputs ?? {}, tick, hz: live.hz, began: live.began, mode });
-      } catch (error) {
-        if (!live.blame(error)) throw error;
-      }
-    });
+  function wait(step: Doer, inputs: Results | null, clock: Clock, draft: Draft, previous?: Memory | null) {
+    const { id } = step, { media } = step as Step;
+    const run: Errand = {
+      step, inputs: inputs ?? {}, clock, mode: addresses.mode(), draft, film: !!draft.film || !!step.call, start: addresses.radio.start(), number: ++serial, reads: new Map(), seen: clocks.wall(),
+      read: media && new Reading(media.reads.names), again: api.requested(id), ...pack([inputs, !!previous], { sends: true, numberOf }),
+    };
+    addresses.begun(id);
+    jobs.set(id, run);
     pictures.flush();
     pump();
-    progress.io_changed ||= reported;
-    reported = false;
-    if (delivered && !progress.steps) {
-      progress.io_changed = true;
-      progress.next ??= (tick + 1) / live.hz;
-    }
-    progress.running = unfinished(live.busy);
-    if (steps.some(step => step.def.background && !observed.has(step.id) || busy(step, observed.get(step.id)))) {
-      progress.next ??= (tick + 1) / live.hz;
-    }
-    return batch;
+    return () => {
+      if (jobs.get(id) === run) jobs.delete(id);
+      addresses.over(id, run.number);
+      if (run.cancelled) return;
+      const reply = run.reply!;
+      if (probe.on && run.posted) probe.count("background", id, clocks.wall() - run.posted);
+      if (media) {
+        media.remembers ||= !!reply.remembers;
+        media.reads.take(run.read!.read);
+      }
+      draft.effects = { files: new Map([...run.reads, ...reply.until?.files ?? []]), paths: reply.until?.paths && new Set(reply.until.paths) };
+      draft.reported = run.report;
+      draft.timed = Math.max(draft.timed ?? 0, reply.time ?? 0);
+      if (reply.skipped) return;
+      if (reply.passing === "late") throw { message: reply.error ?? "", passing: "late" } satisfies Fault;
+      if (reply.readFault && draft.film) watch.blame?.(new Retold(reply.readFault.message, reply.readFault.by), false);
+      if (reply.error) throw new Retold(reply.error);
+      const [returned, state] = (reply.opened ?? unpack(reply, run.handles)).value as readonly [unknown, unknown];
+      Object.assign(draft, { state: freezeTree(state), error: reply.sentence ?? reply.cleanup?.[0], fault: reply.fault });
+      return outputs(step, returned);
+    };
   }
 
-  function wait(step: Doer, inputs: Results | null, clock: Clock, draft: Draft, previous?: Memory | null): Results {
-    for (const thread of threads.values()) if (thread.run) release(thread, true);
-    const run: Errand<Doer> = { step, inputs: inputs ?? {}, previous, ...clock, mode: addresses.mode(), ...stamped(), fresh: draft.fresh, cancelled: true, ...request(step, inputs, previous) };
-    if ("media" in step) run.read = (step as Step).media.reads;
-    pictures.flush();
-    const thread = threadFor(step) as Thread;
-    Atomics.store(thread.flag, 0, 0);
-    watch.awaited = thread.starved();
-    post(thread, run, "export");
-    setImmediate(() => {
-      if (thread.run === run) release(thread, true);
-    });
-    let reply: Reply | undefined;
-    while (!reply) {
-      Atomics.wait(thread.flag, 0, 0, addresses.working() ? GLANCE : undefined);
-      Atomics.store(thread.flag, 0, 0);
-      addresses.gather();
-      do {
-        reply = thread.take();
-        if (reply?.asks) addresses.hear(thread, run, reply);
-        if (reply?.look !== undefined) answered(thread, reply);
-        if (reply?.read !== undefined && run.read) hears(run, [reply.read]);
-      } while (reply && (reply.asks || reply.look !== undefined || "report" in reply || reply.read !== undefined));
-    }
-    if (!reply.error) reply.opened = unpack(reply, run.handles, undefined, distantIn(thread));
-    know(thread, reply);
-    release(thread, reply.fatal);
-    addresses.over(step.id);
-    const { value, fault, error, state } = result(run, reply);
-    if (reply.until) draft.effects = { files: new Map(reply.until.files), paths: reply.until.paths && new Set(reply.until.paths), due: reply.until.due ?? undefined };
-    if (reply.passing === "late") throw { message: fault ?? "", passing: "late" } satisfies Fault;
-    for (const [, text] of reply.warned ?? []) warned.push([step.id, text]);
-    if (reply.readFault) throw new Retold(reply.readFault.message, reply.readFault.by);
-    if (fault && !reply.fault) throw new Retold(fault);
-    Object.assign(draft, { state, error, fault });
-    if ("media" in step) (step as Step).media.remembers ||= !!reply.remembers;
-    return value;
-  }
-
-  async function settle(ms: number, done = () => !running()) {
+  async function settle(ms: number, done = () => !running() || !!blocked()) {
     for (const end = clocks.wall() + ms; !done() && clocks.wall() < end; addresses.gather()) await Bun.sleep(1);
     return done();
   }
 
-  async function shutdown(moving?: Simulation) {
-    const retiring: string[] = [];
-    if (moving) {
-      const { samples, previews, observed } = moving.state;
-      for (const { id, run, result } of jobs.values()) if (run || result) {
-        retiring.push(id);
-        for (const set of [samples, previews, observed]) set?.delete(id);
-      }
-    }
-    sync(moving?.plan, moving?.state);
-    const finished = () => !threads.values().some(({ run }) => run?.cancelled && run.heeds);
-    while (!await settle(GRACE, finished)) watch.beat();
-    if (moving) {
-      for (const id of retiring) addresses.leave(id);
-      return;
-    }
-    const starved = [...threads.values(), ...ending].map(thread => thread.starved());
-    for (let ms = GRACE; ms >= TRIFLE; ms = Math.max(0, ...starved.map(more => more())))
-      if (await settle(ms, () => !threads.size && !ending.size)) return;
+  async function complete() {
+    sync(undefined, false);
+    await settle(Infinity, () => {
+      if (watch.ending?.()) throw new Retold("This was stopped.");
+      watch.beat();
+      return !running();
+    });
+    await addresses.settled();
+    return failures.splice(0);
+  }
+
+  async function shutdown() {
+    const start = clocks.wall();
+    sync();
+    for (const thread of closing) if (thread.run && !thread.run.cancelled) cancel(thread.run);
+    await settle(Infinity, () => !threads.values().some(({ run }) => run));
+    for (const thread of threads.values()) close(thread);
+    await addresses.settled(LAST_GRACE, start);
+    await settle(GRACE, () => !ending.size);
   }
 
   function serve(port: MessagePort, reply: Say, hears?: (post: object) => boolean) {
@@ -513,13 +442,13 @@ export default (api: Surroundings) => {
       return number;
     }
     const heldAt = (number: string) => held.find(show => numbers.get(show as Show) === number) as Show | undefined;
-    function face({ look, turn: asked, tick, hz, began, ...parcel }: Look) {
+    function face({ look, turn: asked, clock, ...parcel }: Look) {
       let timed = false, message: Reply = { passing: "late" };
       if (!run) pictures.patient("still");
       try {
         if (step && asked === turn) {
           const { value: given, handles } = unpack(parcel, held as readonly object[]), [show, ...rest] = given as readonly [Show, ...Looked];
-          const { value, media } = pack(draw(step, show, rest, { tick, hz, began }, () => { timed = true; }), { known: handles, cuts: true });
+          const { value, media } = pack(draw(step, show, rest, clock, () => { timed = true; }), { known: handles, cuts: true });
           message = { value, media };
         }
       } catch (error) {
@@ -531,8 +460,8 @@ export default (api: Surroundings) => {
     }
     function end(message: Reply) {
       if (timer) flush();
-      clocks.leave();
-      reply(message);
+      const time = clocks.leave();
+      reply({ ...message, time: Math.max(time, message.time ?? 0) });
       run = undefined;
       if (last) leave();
     }
@@ -545,11 +474,26 @@ export default (api: Surroundings) => {
     process.prependListener("exit", code => {
       if (run) end({ error: "The code ended its own process with code " + code, fatal: true });
     });
-    port.onmessage = async ({ data: task }: { readonly data: Task | Look | "abort" | "end" }) => {
-      if (task === "abort") return run?.controller.abort();
+    let retry: (() => void) | undefined;
+    port.onmessage = async ({ data: task }: { readonly data: Task | Look | { readonly cancel: number } | { readonly expire: number } | "abort" | "end" | "retry" }) => {
+      if (task === "abort") run?.controller.abort();
+      if (task === "abort" || task === "retry") return retry?.();
       if (task === "end") {
         last = true;
         return run || leave();
+      }
+      if ("expire" in task) {
+        const turn = watch.node?.draft?.turn;
+        if (turn?.key === task.expire) turn.expire?.();
+        return;
+      }
+      if ("cancel" in task) {
+        const turn = watch.node?.draft?.turn;
+        if (turn?.key === task.cancel) {
+          turn.controller.abort();
+          retry?.();
+        }
+        return;
       }
       if (hears?.(task)) return;
       if ("look" in task) return face(task);
@@ -559,12 +503,26 @@ export default (api: Surroundings) => {
         pictures.patient(task.patience);
         watch.run = { kept: watch.run?.kept };
         watch.hear(task.heard);
-        const { value: given, handles } = unpack(task, undefined, undefined, heldAt), [inputs, prior] = given as readonly [Results, Memory | boolean | null];
+        const { value: given, handles } = task.closing ? { value: [{}, null], handles: [] } : unpack(task, undefined, undefined, heldAt), [inputs, prior] = given as readonly [Results, Memory | boolean | null];
         const previous = typeof prior === "boolean" ? prior ? memory : null : prior;
         const received = kept({ ...freezeTree(inputs) }, previous?.inputs);
         draft = {
-          signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again || task.fresh, film: task.patience === "export" ? { tick: task.tick, hz: task.hz } : null,
+          step: task.closing ? step : undefined, required: task.required, ticking: task.ticking, signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again, film: task.patience === "export" ? task.clock : null,
           heard: read => reply({ read }),
+          draining: draining => reply({ draining }),
+          using({ key, names, files, file, whole, heeds, draft }: Owner) {
+            reply({ owner: { key, names: heeds ? whole ? draft.runner?.media.reads.names : [...names] : undefined, files, file } });
+          },
+          waitLate: task.mode === "exact" && task.patience !== "export" && !task.closing ? async late => {
+            const { signal } = current.controller;
+            signal.throwIfAborted();
+            await new Promise<void>(resolve => {
+              retry = resolve;
+              reply({ late });
+            });
+            retry = undefined;
+            signal.throwIfAborted();
+          } : undefined,
           read: task.read,
           report(value) {
             if (run !== current) return;
@@ -577,28 +535,33 @@ export default (api: Surroundings) => {
             else timer ??= setTimeout(flush, rest);
           },
         };
-        clocks.enter(task);
+        watch.moment = task.clock;
+        clocks.enter(task.clock);
         const returned = Object.freeze(kept(await perform(task, received, previous, draft), previous?.outputs));
-        step = draft.step;
+        step = draft.step ?? step;
         const local = step?.def.background;
         const face = !step?.def.background || step.def.display || Object.keys(step.def.actions).length;
         const { value, media, handles: all } = pack([returned, face ? draft.state : null], { known: handles, cuts: true, numberOf: numbered });
-        if (local && !current.controller.signal.aborted) memory = { inputs: received, outputs: returned, state: draft.state };
+        if (local && !draft.skipped && !task.closing && task.ticking !== false && !current.controller.signal.aborted) memory = { inputs: received, outputs: returned, state: draft.state };
         held = holding(all) ? all : [];
         message = { value, media, turn: ++turn, passing: !!draft.effects?.passing, fault: draft.fault, sentence: draft.error, remembers: draft.runner?.media.remembers };
       } catch (error) {
         message = error instanceof Retold && error.failed && error.by !== draft?.step?.id && draft?.step
           ? { value: [emptyOutputs(draft.step.outputs), null] }
           : { error: trace(error), passing: troubleOf(error).passing };
-        if (draft?.step?.def.background && !current.controller.signal.aborted && message.passing !== "late")
-          memory = { inputs: draft.inputs ?? {}, outputs: emptyOutputs(draft.step.outputs), state: draft.state };
       }
+      step = draft?.step ?? step;
       pictures.rest();
       const { readFault, proofs = new Set<object>(), kept: retained = new Set<object>() } = watch.run ?? {};
       watch.run = { kept: message.passing === "late" ? retained.union(proofs) : proofs };
-      if (run === current) end({ ...message, readFault, until: draft && items.untilOf(draft.effects), warned: warned.splice(0) });
+      if (run === current) end({ ...message, readFault, open: draft?.open, skipped: draft?.skipped, cleanup: draft?.cleanup, time: draft?.timed, until: draft && items.untilOf(draft.effects) });
     };
   }
 
-  return { sync, advance, again, busy, report, wait, isLate, owes, stand: (ms: number) => settle(ms, () => !jobs.values().some(waits)), settle, shutdown, serve };
+  return {
+    sync, again: api.again, wait, running, blocked, resume, settle, shutdown, complete, serve,
+    failure: () => jobs.values().find(run => run.draft.required && !run.cancelled && (run.reply?.error || run.reply?.fault)),
+    job: (id: string) => jobs.get(id),
+    reported() { const sent = reported; reported = false; return sent; },
+  };
 };

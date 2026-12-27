@@ -1,11 +1,11 @@
-use super::{Response, STAYS, Starved};
+use super::{Interrupt, Response, STAYS, Starved};
 use crate::{bun_command, profiler, scripts::Scripts, words};
 use serde_json::json;
 use std::{
     fs::File,
     io::{self, BufRead, BufReader, Read, Seek, Write},
     path::{Path, PathBuf},
-    process::{Child, ChildStdin, ChildStdout, Stdio},
+    process::{Child, ChildStdin, Stdio},
     sync::{atomic::Ordering, mpsc},
     thread,
     time::{Duration, Instant},
@@ -17,7 +17,7 @@ const SILENT: Duration = Duration::from_secs(2);
 
 pub(super) struct Pipes {
     input: ChildStdin,
-    output: BufReader<ChildStdout>,
+    output: mpsc::Receiver<(u8, Vec<u8>)>,
     ours: Option<NamedTempFile>,
     theirs: Option<File>,
     recording: Option<u64>,
@@ -29,6 +29,7 @@ impl Pipes {
         root: &Path,
         scripts: &Scripts,
         beat: Option<PathBuf>,
+        interrupt: Interrupt,
     ) -> Result<(Option<Child>, Self), String> {
         let mut child = bun_command()
             .current_dir(root)
@@ -49,9 +50,26 @@ impl Pipes {
                 }
                 _ => format!("Cannot start Bun in {}: {e}.", root.display()),
             })?;
+        let (send, output) = mpsc::channel();
+        let mut reader = BufReader::new(child.stdout.take().unwrap());
+        thread::spawn(move || {
+            let mut kind = [0];
+            while reader.read_exact(&mut kind).is_ok() {
+                let mut line = Vec::new();
+                if reader.read_until(b'\n', &mut line).is_err() {
+                    break;
+                }
+                line.pop();
+                if kind[0] == b'r' {
+                    interrupt.ready();
+                } else if send.send((kind[0], line)).is_err() {
+                    break;
+                }
+            }
+        });
         let pipes = Self {
             input: child.stdin.take().unwrap(),
-            output: BufReader::new(child.stdout.take().unwrap()),
+            output,
             ours: None,
             theirs: None,
             recording: None,
@@ -61,26 +79,12 @@ impl Pipes {
     }
 
     pub fn leave(self, mut child: Child) {
-        let Self {
-            input, mut output, ..
-        } = self;
+        let Self { input, output, .. } = self;
         drop(input);
-        let (say, said) = mpsc::channel();
-        let hear = move || {
-            let mut line = Vec::new();
-            while output
-                .read_until(b'\n', &mut line)
-                .is_ok_and(|size| size > 0)
-            {
-                line.clear();
-                let _ = say.send(());
-            }
-        };
-        thread::spawn(hear);
         let mut starved = Starved::default();
         let mut end = Instant::now() + SILENT + starved.since(child.id());
         while !matches!(child.try_wait(), Ok(Some(_))) {
-            if said.try_iter().count() > 0 {
+            if output.try_iter().count() > 0 {
                 end = Instant::now() + SILENT;
             } else if Instant::now() > end {
                 let more = starved.since(child.id());
@@ -112,14 +116,11 @@ impl Pipes {
         self.input.write_all(bytes)?;
         let mut blocks = Vec::new();
         let (kind, line) = loop {
-            let mut kind = [0];
-            if self.output.read(&mut kind)? == 0 {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            let mut line = Vec::new();
-            self.output.read_until(b'\n', &mut line)?;
-            line.pop();
-            match kind[0] {
+            let (kind, line) = self
+                .output
+                .recv()
+                .map_err(|_| io::ErrorKind::UnexpectedEof)?;
+            match kind {
                 b'p' => {
                     if let Some(epoch) = self.recording {
                         profiler::merge(serde_json::from_slice(&line)?, epoch);

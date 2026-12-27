@@ -46,6 +46,7 @@ struct State {
     running: bool,
     starting: bool,
     unwatched: bool,
+    ready: Option<Box<dyn Fn() + Send>>,
     validation: Option<Interrupt>,
     stuck: Option<usize>,
 }
@@ -56,11 +57,21 @@ impl State {
     }
 }
 
-static LEAVING: Mutex<Vec<JoinHandle<()>>> = Mutex::new(Vec::new());
+static LEAVING: Mutex<Vec<(PathBuf, JoinHandle<()>)>> = Mutex::new(Vec::new());
 
 pub fn left() {
-    let leaving = std::mem::take(&mut *LEAVING.lock().unwrap());
-    for engine in leaving {
+    drain(None);
+}
+
+fn drain(root: Option<&Path>) {
+    let leaving: Vec<_> = LEAVING
+        .lock()
+        .unwrap()
+        .extract_if(.., |(path, _)| {
+            root.is_none_or(|root| root == path.as_path())
+        })
+        .collect();
+    for (_, engine) in leaving {
         let _ = engine.join();
     }
 }
@@ -94,12 +105,17 @@ struct Beat {
 impl Beat {
     fn new() -> io::Result<Self> {
         let mut file = tempfile::Builder::new().suffix(".beat").tempfile()?;
-        file.write_all(&[0; 12])?;
+        file.write_all(&[0; 16])?;
         Ok(Self {
             file,
             count: 0,
             node: 0,
         })
+    }
+
+    fn end(&mut self) -> io::Result<()> {
+        self.file.seek(io::SeekFrom::Start(12))?;
+        self.file.write_all(&1_u32.to_ne_bytes())
     }
 
     fn moves(&mut self) -> Option<Duration> {
@@ -122,6 +138,17 @@ type Shared = (Mutex<State>, Condvar);
 pub struct Interrupt(Arc<Shared>);
 
 impl Interrupt {
+    pub fn on_ready(&self, notify: impl Fn() + Send + 'static) {
+        self.0.0.lock().unwrap().ready = Some(Box::new(notify));
+    }
+
+    #[cfg(not(target_family = "wasm"))]
+    fn ready(&self) {
+        if let Some(notify) = &self.0.0.lock().unwrap().ready {
+            notify();
+        }
+    }
+
     pub fn job<T>(&self, work: impl FnOnce() -> T) -> T {
         self.0.0.lock().unwrap().job = true;
         let result = work();
@@ -147,7 +174,21 @@ impl Interrupt {
         if !state.halted() {
             return;
         }
-        if state.running {
+        if state.running
+            && state.ended
+            && state.beat.as_mut().is_some_and(|beat| beat.end().is_ok())
+        {
+            let shared = self.0.clone();
+            std::thread::spawn(move || {
+                std::thread::sleep(Duration::from_secs(2));
+                let mut state = shared.0.lock().unwrap();
+                if state.running
+                    && let Some(child) = &mut state.child
+                {
+                    let _ = child.kill();
+                }
+            });
+        } else if state.running {
             state.broken = true;
             if let Some(child) = &mut state.child {
                 let _ = child.kill();
@@ -219,15 +260,18 @@ impl Interrupt {
     }
 
     #[cfg(target_family = "wasm")]
-    fn close(&self, _: Option<Pipes>) {}
+    fn close(&self, _: Option<Pipes>, _: &Path) {}
 
     #[cfg(not(target_family = "wasm"))]
-    fn close(&self, pipes: Option<Pipes>) {
+    fn close(&self, pipes: Option<Pipes>, root: &Path) {
         let child = self.0.0.lock().unwrap().child.take();
         if let Some((child, pipes)) = child.zip(pipes) {
             let mut leaving = LEAVING.lock().unwrap();
-            leaving.retain(|engine| !engine.is_finished());
-            leaving.push(std::thread::spawn(move || pipes.leave(child)));
+            leaving.retain(|(_, engine)| !engine.is_finished());
+            leaving.push((
+                root.to_owned(),
+                std::thread::spawn(move || pipes.leave(child)),
+            ));
         }
     }
 }
@@ -450,6 +494,8 @@ impl Bun {
         }
         if let Some(budget) = budget {
             interrupt.watch(budget);
+        } else if parent.is_some() {
+            interrupt.0.0.lock().unwrap().beat = Beat::new().ok();
         }
         let mut bun = Self {
             root: root.to_owned(),
@@ -547,7 +593,7 @@ impl Bun {
             let state = self.interrupt.0.0.lock().unwrap();
             state.beat.as_ref().map(|beat| beat.file.path().to_owned())
         };
-        let (child, pipes) = Pipes::open(&self.root, &self.scripts, beat)?;
+        let (child, pipes) = Pipes::open(&self.root, &self.scripts, beat, self.interrupt.clone())?;
         {
             let mut state = self.interrupt.0.0.lock().unwrap();
             state.child = child;
@@ -680,7 +726,7 @@ impl Bun {
                 data.push(b'\n');
                 Arc::make_mut(&mut self.setup)[0] = Arc::new(data);
             }
-            "clearBuffers" => self.plan = None,
+            "finish" => self.plan = None,
             "reset" => {
                 self.resets += 1;
                 self.disabled = Disabled::default();
@@ -702,6 +748,9 @@ impl Bun {
         steps: Vec<Arc<PlanStep>>,
         hz: u32,
     ) -> Result<(), String> {
+        if self.plan.is_none() && self.root.is_absolute() {
+            drain(Some(&self.root));
+        }
         let previous = self
             .plan
             .as_ref()
@@ -716,7 +765,7 @@ impl Bun {
     }
 
     fn stop(&mut self) {
-        self.interrupt.close(self.pipes.take());
+        self.interrupt.close(self.pipes.take(), &self.root);
     }
 }
 

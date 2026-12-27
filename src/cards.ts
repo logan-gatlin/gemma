@@ -1,6 +1,6 @@
 import { keyboard, plural, shades } from "../libraries/core/internal.ts";
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
-import type { Background, Body, Built, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
+import type { Background, Body, Built, Clock, Columns, Config, Def, Draft, Drawn, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
 type Surroundings = Shared & Values & Kinds & Media & Steps & {
   readonly background: Background; readonly Simulation: { tickAt(seconds: number, hz: number): number }; seen(step: Step | undefined, sample: Seen | undefined, wants?: Wants): Seen | undefined;
@@ -22,12 +22,12 @@ interface Sent extends Pick<Seen, "inputs" | "busy" | "item" | "all"> {
 interface Request { readonly first: number; readonly released: readonly number[]; readonly visible: readonly string[]; readonly now: readonly string[]; readonly inspect?: { readonly from: Source; readonly to: Source; readonly late?: boolean } | null; readonly layout?: boolean; readonly picks: readonly number[]; readonly fresh?: boolean; readonly last: number; readonly whole?: boolean }
 interface Hand { readonly begin?: boolean; readonly gesture?: string; readonly x?: number; readonly y?: number; readonly dx?: number; readonly dy?: number; readonly binding?: string; path?: unknown; readonly data?: unknown; readonly rules?: { readonly words?: boolean }; [name: string]: unknown }
 interface Grab { readonly id: string; settings: Config; start: Config; readonly from: object; readonly dx: number; readonly dy: number; readonly touched: Set<string>; last?: object }
-interface Pulled { readonly id: string; readonly start: Config; readonly tick: number; readonly hz: number; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
+interface Pulled { readonly id: string; readonly start: Config; readonly clock: Clock; readonly cache?: Seen; readonly sets: Results; readonly from: object; readonly grown: Record<string, string>; readonly base?: number; number?: number }
 interface Ahead { readonly begin?: boolean; readonly steps: readonly (readonly [name: null, updates: Config] | readonly [name: string, event: Hand])[] }
 interface Windows { readonly monitors: readonly unknown[]; readonly open: Table<unknown> }
 interface Painting {
   readonly first: number;
-  readonly fresh?: boolean; readonly whole?: boolean; readonly tick: number; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
+  readonly fresh?: boolean; readonly whole?: boolean; readonly clock: Clock; readonly visible: readonly string[]; readonly later: readonly string[]; readonly media: readonly (readonly [number: number, data: Medium, first: number])[];
   readonly rows: readonly (readonly [id: string, row: readonly [inputs: Results | null, value: Results | null, all: unknown, memory: Results | null, busy: boolean, item: Seen["item"] | null, error: string | null, waits: boolean], numbers: readonly number[], plain: boolean])[];
   readonly motion?: boolean; readonly windows?: Windows; readonly held: readonly string[]; readonly popup?: { readonly node: string; readonly key: string } | null; readonly faces?: Table<FaceRequest>; readonly ahead?: Ahead;
 }
@@ -35,7 +35,7 @@ interface Screen {
   readonly now: number; readonly still: boolean; readonly windows?: Windows; readonly pulled: boolean; readonly opened: string | null; readonly asked?: FaceRequest;
 }
 interface Offered {
-  readonly step: Step; readonly sample?: Seen; readonly tick: number; readonly hz: number; readonly memory: Results;
+  readonly step: Step; readonly sample?: Seen; readonly clock: Clock; readonly memory: Results;
 }
 interface Motion {
   readonly now: number; readonly still: boolean; moving: boolean; tracks?: unknown; views?: unknown[]; readonly beside?: { faces?: Motion; lines?: Motion }; until?: number; late?: boolean;
@@ -179,7 +179,7 @@ export default (api: Surroundings) => {
   }
 
   const memoryOf = (step: Step, sample: Seen): Results => ({
-    ...(step.spread.length ? sample.memory : sample.previous?.state) as Results | null, ...background.report(sample),
+    ...(step.spread.length ? sample.memory : sample.previous?.state) as Results | null, ...background.job(step.id)?.report ?? (!step.spread.length && sample.report),
     ...sample.curve && (!step.spread.length || sample.curve.picks === items.picks) && { curve: sample.curve },
   });
   const looksOf = (step: Step | undefined, sample: Seen | undefined) => !sample || sample.error && !step?.spread.length ? [] : Object.values(step?.media.looks ?? {});
@@ -201,7 +201,7 @@ export default (api: Surroundings) => {
   const SHARE = 1 / 8, PAUSE = 500;
 
   function lookAt(step: Step, root: Seen, { raw, inputs = {}, value, item = [] }: Seen, memory: Results, name: string, { wait, count }: { readonly wait?: boolean; readonly count: number }) {
-    const { id, settings, runner, spread, media: { looks } } = step, old = looks?.[name], basis = [settings, inputs, value, memory], moment = watch.moment ?? { tick: 0, hz: graph.live.hz };
+    const { id, settings, runner, spread, media: { looks } } = step, old = looks?.[name], basis = [settings, inputs, value, memory], moment = graph.live.state.clock;
     if (old && !old.late && sameValue(old.basis, basis) && (old.moment === undefined || old.moment === moment.tick)) return;
     const rest = old && !wait ? old.fault && old.late ? PAUSE : old.cost * (sameValue(old.basis[0], settings) ? count / SHARE : 1) : 0;
     if (old && clocks.wall() - old.at < rest) return void (old.late = true);
@@ -258,10 +258,10 @@ export default (api: Surroundings) => {
     const count = Math.max(1, visible.filter(id => graph.live.plan.get(id)?.media.looks).length);
     each(visible, id => {
       const step = graph.live.plan.get(id), wants = wantsOf(step, whole), root = observed.get(id), sample = seen(step, root, wants), old = sent.rows.get(id);
-      if (!step || !root || !sample) return;
+      if (!step || !sample) return;
       const known = old?.wants === wants.size ? old : null, held = memoryOf(step, sample), { looks = {} } = step.media;
       for (const name in looks) if (typeof held[name] !== "function") delete looks[name];
-      if (!sample.error || step.spread.length) for (const name of heldNames(held, wants)) if (typeof held[name] === "function") lookAt(step, root, sample, held, name, { wait: whole, count });
+      if (root && (!sample.error || step.spread.length)) for (const name of heldNames(held, wants)) if (typeof held[name] === "function") lookAt(step, root, sample, held, name, { wait: whole, count });
       const memory = heldBy(step, sample, wants), room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
       if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && sameParts(known.memory, memory)) return;
       follow(id, whole, room);
@@ -345,10 +345,10 @@ export default (api: Surroundings) => {
       const inputs = sample?.inputs, value = sample?.value ?? null;
       const { item, all, busy = works(step, sample) } = sample ?? {};
       const views = pictures.shownIn(id), memory = heldBy(step, sample, wants), looks = looksOf(step, sample);
-      if (step) offered.set(ticket, { step, sample, tick: Math.max(0, state.tick), hz: graph.live.hz, memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
+      if (step) offered.set(ticket, { step, sample, clock: state.clock, memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
       ticket++;
       const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
-      late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background && !sample?.job;
+      late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background;
       if (old && old.looks.length === views.list.length && old.looks.every((view, i) => view === views.list[i]) &&
           old.wants === wants.size && old.busy === busy &&
           sameParts(old.memory, memory) && old.error === error && old.waits === waits && sameValue(old.item, item) && sameValue(old.inputs, inputs) &&
@@ -417,7 +417,7 @@ export default (api: Surroundings) => {
       "[" + JSON.stringify(id) + "," + row.text + "," + JSON.stringify(row.media) + "," + row.plain + "]").join() + "]," +
       JSON.stringify({
         media: contents, blocks: counts,
-        tick: Math.max(0, state.tick), errors,
+        clock: state.clock, errors,
         sample: inspect ? carried(inspect, samples) : undefined,
         flowing: steady ? undefined : flowing, late: late || owed.size > 0,
       }).slice(1);
@@ -521,18 +521,18 @@ export default (api: Surroundings) => {
   function offeredHand(step: Step, name: string, screen: Screen | null) {
     const key = Number(name.slice(name.lastIndexOf(" ") + 1)), face = offered.get(key);
     if (!screen || !face || face.step.id !== step.id) return;
-    const { tick, hz, sample } = face, again = key <= (pressed.get(step.id) ?? 0);
+    const { clock, sample } = face, again = key <= (pressed.get(step.id) ?? 0);
     const basis: Step = { ...(again ? step : face.step), layout: undefined, clockTick: undefined };
-    const { state } = graph.live, current = again && state.tick === tick ? seen(step, (state.observed ?? state.samples).get(step.id), everything) : undefined;
+    const { state } = graph.live, current = again && state.clock.tick === clock.tick ? seen(step, (state.observed ?? state.samples).get(step.id), everything) : undefined;
     const cache = sample && {
       ...sample, memory: current ? memoryOf(step, current) : face.memory,
       inputs: again ? localValues(sample.inputs ?? {}, step.locals, step.wired) : sample.inputs,
       value: current?.value ?? sample.value,
     };
     const { now, still, windows, pulled, opened, asked } = screen;
-    describe(basis, cache, tick, { now, still, moving: false }, windows ?? undefined, pulled, opened, asked ?? undefined, key, hz);
+    describe(basis, cache, clock, { now, still, moving: false }, windows ?? undefined, pulled, opened, asked ?? undefined, key);
     const sets = basis.layout?.hands.get(name);
-    return sets && { tick, hz, cache, sets };
+    return sets && { clock, cache, sets };
   }
   const pathOf = (path: string) => toolkit.readPath(path).map(part => /^(0|[1-9]\d*)$/.test(part) ? Number(part) : part);
   function handed(step: Step, name: string, values: Hand, screen: Screen | null) {
@@ -550,7 +550,7 @@ export default (api: Surroundings) => {
     const cell = typeof values.path === "string" && values.path && { [Symbol.for("gemma.cell")]: freezeTree({ path: pathOf(values.path), gesture, text: value ?? "" }) };
     const event = freezeTree({ x, y, dx, dy, from: own.from, held, shift, ...(value !== undefined || pixels !== undefined) && { value }, ...cell }), sets = Object.entries(own.sets), updates: Record<string, unknown> = {};
     if (!sets.length && step.def.background) background.again(step.id);
-    clocks.enter({ tick: own.tick, hz: own.hz });
+    clocks.enter(own.clock);
     handNow = { fine, zoom };
     try {
       for (const [key, set] of sets) {
@@ -578,14 +578,14 @@ export default (api: Surroundings) => {
   const AGAIN = "$gemma.again", EDIT = "$gemma.edit", built = (name: string) => Object.hasOwn(toolkit.settingActions, name) && toolkit.settingActions[name];
 
   function uiAction(step: Step, name: string, values: Hand | null, screen: Screen | null) {
-    const { samples, observed = samples, tick } = graph.live.state;
+    const { samples, observed = samples, clock } = graph.live.state;
     const updates = name.startsWith("$gemma.hand ") ? handed(step, name, values ?? {}, screen)
-      : act(step, name, values, tick, () => seen(step, observed.get(step.id) ?? graph.live.glance(step.id)));
+      : act(step, name, values, clock, () => seen(step, observed.get(step.id) ?? graph.live.glance(step.id)));
     if (Object.keys(updates).length) pressed.set(step.id, latest);
     return updates;
   }
 
-  function act(step: Step, name: string, values: Hand | null | undefined, tick: number, seen: () => Seen | undefined): Config {
+  function act(step: Step, name: string, values: Hand | null | undefined, clock: Clock, seen: () => Seen | undefined): Config {
     const { id } = step, inputs = () => seen()?.inputs ?? {};
     if (name === AGAIN && step.def.background) {
       background.again(id);
@@ -593,7 +593,7 @@ export default (api: Surroundings) => {
     }
     const edit = name === EDIT, handler: false | ((event: object) => unknown) = edit ? toolkit.editSetting : built(name) || Object.hasOwn(step.def.actions, name) && step.def.actions[name];
     if (!handler) fail("action", "unknown action " + name);
-    clocks.enter({ tick: Math.max(0, tick), hz: graph.live.hz });
+    clocks.enter(clock);
     const { begin, gesture, x, y, dx = 0, dy = 0 } = values ?? {}, config = edit ? partly(step, values?.binding) : step.config;
     const came = () => bundler(namesOf(step.groups))(lists.view(localValues(portsOf(step, inputs()), step.locals, step.wired), (value, key) => tabled(step.wants[key]) ? hand(step.wants[key], value) : lists.open(value)));
     const grip = JSON.stringify([id, name, values?.binding, values?.path, values?.data]);
@@ -634,7 +634,7 @@ export default (api: Surroundings) => {
 
   const BRIEF = 50;
   let held: Step | undefined, foresees = false;
-  function steer(id: string, { begin, steps }: Ahead, tick: number) {
+  function steer(id: string, { begin, steps }: Ahead, clock: Clock) {
     const { cache } = shown.rows.get(id) ?? {};
     if (begin) {
       letGo();
@@ -643,17 +643,17 @@ export default (api: Surroundings) => {
     if (held?.id !== id || !cache) fail(id, "no sample to draw the control from");
     const { inputs = {} } = cache;
     let step = held;
-    for (const [name, event] of steps) held = step = withSettings(step, name === null ? event : act(step, name, event, tick, () => cache)) ?? fail(id, "the setting changes its ports");
+    for (const [name, event] of steps) held = step = withSettings(step, name === null ? event : act(step, name, event, clock, () => cache)) ?? fail(id, "the setting changes its ports");
     return { step, cache: Object.freeze({ ...cache, inputs: { ...step.settings, ...localValues(inputs, step.locals, step.wired) } }) };
   }
 
-  function foresee({ step, cache }: ReturnType<typeof steer>, tick: number): ReturnType<typeof steer> {
+  function foresee({ step, cache }: ReturnType<typeof steer>, clock: Clock): ReturnType<typeof steer> {
     const { alone } = step;
     if (!foresees || !alone || step.run === graph.live.plan.get(step.id)?.run || cache.all || cache.error || JSON.stringify(step.outputs).includes('"sound"') ||
         pictures.isCarrier(step)) return { step, cache };
     const draft: Draft = {};
-    enter(step, undefined, {});
-    clocks.enter({ tick, hz: graph.live.hz });
+    enter(step, undefined, { clock });
+    clocks.enter(clock);
     try {
       const value = Object.freeze(watch.limit(() => alone(cache.inputs ?? {}, null, draft) as Results, BRIEF)), told = draft.state as Results | null;
       if (step.media.remembers) return { step, cache };
@@ -705,7 +705,7 @@ export default (api: Surroundings) => {
 
   const lentPart = (number: unknown) => shown.media.get(Number(number));
 
-  function paintSnapshot({first, fresh, whole, tick, visible, later, rows, media, motion, windows, held, popup, faces, ahead}: Painting, blocks: readonly Uint8Array<ArrayBuffer>[]) {
+  function paintSnapshot({first, fresh, whole, clock, visible, later, rows, media, motion, windows, held, popup, faces, ahead}: Painting, blocks: readonly Uint8Array<ArrayBuffer>[]) {
     const tickets = new Map(visible.map((id, i) => [id, first + i]));
     if (fresh) {
       for (const key of ["rows", "media", "lists", "displays", "parts", "counts"] as const) shown[key].clear();
@@ -782,7 +782,7 @@ export default (api: Surroundings) => {
       for (const number of shown.media.keys()) if (!used.has(number)) shown.media.delete(number);
       for (const [key, [numbers]] of shown.lists) if (!numbers.every(number => used.has(number))) shown.lists.delete(key);
     }
-    const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, tick)), tick);
+    const steered = ahead && foresee(watch.limit(() => steer(visible[0], ahead, clock)), clock);
     const staged = new Map<unknown, { readonly number: number; readonly used: readonly number[] }>(), painted: (readonly [id: string, face: Shown])[] = [];
     const now = clocks.wall();
     let animate = false, transitioning = false, settling = false, waits = false;
@@ -807,7 +807,7 @@ export default (api: Surroundings) => {
       pictures.asked.clear();
       unmet.clear();
       if (!old && step.layout?.hands.size) step.layout = undefined;
-      const display = describe(step, cache, tick, frame, windows, pulled, opened, asked, tickets.get(id)), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
+      const display = describe(step, cache, clock, frame, windows, pulled, opened, asked, tickets.get(id)), names = asksOf(cache), unread = names.some(name => !name.endsWith(" pixels"));
       if (names.length) asks.push([id, names]);
       waits ||= unread;
       if (unread || pictures.missing.length > lacking || frame.late && old) {
@@ -903,7 +903,7 @@ export default (api: Surroundings) => {
     return Object.freeze(all);
   }
 
-  function describe(node: Step | undefined, cache?: Seen, tick = Math.max(0, graph.live.state.tick), frame?: Motion, windows?: Windows, pulled = false, opened: string | null = null, asked?: FaceRequest, ticket?: number, hz = graph.live.hz): Described {
+  function describe(node: Step | undefined, cache?: Seen, clock = graph.live.state.clock, frame?: Motion, windows?: Windows, pulled = false, opened: string | null = null, asked?: FaceRequest, ticket?: number): Described {
     const step = node ?? fail("display", "unknown node"), { config, shapes, outputs, bindings } = step;
     const display = step.def.display ?? (() => toolkit.standard());
     const busy = cache?.busy ?? works(step, cache);
@@ -930,11 +930,11 @@ export default (api: Surroundings) => {
     let faults = mediaErrors = step.layout?.mediaErrors ?? new Set<string>();
     let { clockTick } = step;
     let both: (() => readonly [given: Results, held: Results]) | undefined;
-    enter(step, undefined, { display: true, cache, all: () => both?.() ?? fail("all", "only the functions of a node can use it") });
-    clocks.enter({ tick, hz });
+    enter(step, undefined, { clock, display: true, cache, all: () => both?.() ?? fail("all", "only the functions of a node can use it") });
+    clocks.enter(clock);
     try {
       if (!step.layout || step.layout.moving || !sameValue(step.layout.asked, asked) || step.layout.until !== undefined && frame && step.layout.until <= frame.now ||
-          (clockTick !== undefined && clockTick !== tick) ||
+          (clockTick !== undefined && clockTick !== clock.tick) ||
           Object.entries(step.layout.facts).some(([key, value]) => !sameValue(facts[key], value)) ||
           step.layout.reads.some(([key, value]) => !sameValue(input(key), value)) ||
           step.layout.results.some(([key, value]) => !sameValue(result(key), value)) ||
@@ -1284,12 +1284,12 @@ export default (api: Surroundings) => {
         media_error: [...faults].join("\n\n") || undefined, busy: busy || undefined };
     } finally {
       motionFrame = cardNow = mediaErrors = cardError = cardWaits = undefined;
-      step.clockTick = clocks.leave() ? tick : clockTick;
+      step.clockTick = clocks.leave() ? clock.tick : clockTick;
       leave(null);
     }
   }
 
   return {
-    grabbedStarts, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, paintSnapshot, describe,
+    grabbedStarts, letGo, locate, portCap, installUi, mediaError, nodeError, nodeWaits, checked, drawPictures, previewSnapshot, forgetRows, uiAction, withSettings, paintSnapshot, describe,
   };
 };

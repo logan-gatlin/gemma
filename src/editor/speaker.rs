@@ -33,14 +33,13 @@ impl Speaker {
         if cfg!(test) || self.book.is_blank() && self.session.is_none() {
             return;
         }
-        let hz = f64::from(live.ticks());
         if self.session.is_none() {
-            beats = vec![self.book.anew((status.position * hz).round() as u64)];
+            beats = vec![self.book.anew(status.position)];
         }
         let (_, session) = self
             .session
             .get_or_insert_with(|| (visit, Session::default()));
-        let pace = status.runs().then_some(hz * status.rate);
+        let pace = status.runs().then_some(status.rate);
         if pace != self.pace {
             match pace {
                 Some(pace) => session.play(pace),
@@ -49,7 +48,7 @@ impl Speaker {
             self.pace = pace;
         }
         for beat in beats {
-            let due = due(beat.tick as f64 / hz);
+            let due = due(beat.time);
             session.beat(beat, due);
         }
     }

@@ -17,7 +17,7 @@ export interface Scene { readonly kinds: Table<number>; readonly live: readonly 
 interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
-interface Went { readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
+interface Went { readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
 interface Hung { handle: unknown; ticket: (() => boolean | undefined) | null; waits: boolean; lit: boolean }
 export type World = ReturnType<ReturnType<typeof worlds>>;
 
@@ -120,12 +120,13 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
           const rest = () => Math.max(0, end - wall());
           if (late && !await came(late.missed, rest()) && !exact && !building()) return late.went;
           await settled(rest());
-          const over = !rest(), went = JSON.parse(ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact || !over || !building() }]) as string) as Went | string;
+          const over = !rest(), went = JSON.parse(ask(["advance", time, { limit: 1, mode: mode === "rehearsal" ? "rehearsal" : "live", hold: exact }]) as string) as Went | string;
           const missed = missing(), held = typeof went === "string" ? went : went.held;
           late = null;
           if (typeof went !== "string") {
             if (went.watched) hear(went.watched);
             for (const [name, value] of went.published ?? []) own.publish?.(name, value);
+            if (went.pending) { await stirred(8); continue; }
             if (missed && held !== null) late = { went, missed };
             if (went.reached || over && !exact) return went;
           }

@@ -45,7 +45,7 @@ export default node({
     let all = pages, last = open;
     if (!same) {
       const still = now - delta();
-      last = [...open, ...newest && before != null && still > newest[0] + near ? [[still, before] as const] : [], [now, value]];
+      last = [...newest && newest[0] === now ? open.slice(0, -1) : open, ...newest && before != null && still > newest[0] + near && still < now ? [[still, before] as const] : [], [now, value]];
       if (last.length > page) [all, last] = [[...all, last.slice(0, page)], last.slice(page)];
     }
     while (all.length && (all[1] ?? last)[0][0] <= now - span) all = all.slice(1);

@@ -1,4 +1,4 @@
-import { gp, input, instruments, node, number, output, points, texture, ui, vector, delta, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
+import { gp, input, instruments, node, number, output, points, texture, ui, vector, type Format, type Picture, type Vector2, type Vector3 } from "@gemma/core";
 import { keysOf, light, vectors } from "@gemma/core/internal.ts";
 import { compute, fromRecord, kindOf, order } from "./pass.ts";
 import { columnOf } from "./internal.ts";
@@ -49,7 +49,7 @@ function look(image: Picture, at: number) {
     code: code(drawing), targets: { cells: "r32f", small: drawing } });
   order(cells);
   order(small, shown);
-  return { cells, small, shown, at, ratio, size: [width, height] as const };
+  return { cells, small, shown, at, left: late, ratio, size: [width, height] as const };
 }
 
 function areas({ cells, ratio, size }: Look): Found[] {
@@ -143,8 +143,9 @@ export default node({
     let { looks, known, seen }: State = same ? last as State & typeof last : none, blobs = same ? last.blobs : null;
     if (!fresh && !looks.length) return;
     const now = performance.now() / 1000;
+    looks = looks.map(turn => ({ ...turn, left: turn.left - 1 }));
     if (fresh) looks = [...looks, look(image, now)];
-    if (now - looks[0].at >= late * delta() - near) {
+    if (!looks[0].left) {
       const [first, ...others] = looks, found = areas(first).filter(({ size }) => size >= patient * smallest).sort((a, b) => b.size - a.size).slice(0, most);
       looks = others;
       seen = { picture: fromRecord(texture(), { width: first.small.width, height: first.small.height, data: () => columnOf(first.small, first.shown) }), size: first.size };

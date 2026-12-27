@@ -1,5 +1,5 @@
-import { array, boolean, input, instruments, node, number, output, points, ui, type Bounds, type Port, type Table, type Vector3, optional, typeOf, delta, type Vector2 } from "@gemma/core";
-import { clamp, memo, plural, record, recorded as worldOf } from "@gemma/core/internal.ts";
+import { array, boolean, input, instruments, node, number, output, points, ui, type Bounds, type Port, type Table, type Vector3, optional, typeOf, type Vector2 } from "@gemma/core";
+import { clamp, simulated, memo, plural, record, recorded as worldOf } from "@gemma/core/internal.ts";
 import { asleep, gathered, onCard, placed, places, tally, unmoved, wide, type Gathered } from "./bodies.ts";
 import { posesAt, recalled, runOf, worked, write, type Fall, type Fallen } from "./bodies-run.ts";
 import { advance, drop, open, stood, unborn, type State } from "./bodies-steps.ts";
@@ -16,7 +16,7 @@ import type { Objects } from "./things.ts";
 
 type Group = Table<Wired[number]>;
 interface Report { readonly obstacles: readonly number[]; readonly frame: Bounds | null; readonly count?: number; readonly objects?: readonly number[]; readonly moving?: number; readonly driven?: number; readonly share?: number }
-const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, pace = 60, slowest = 0.05, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
+const { max, min, round } = Math, span = 254, deepest = 8, restless = 60, pace = 60, earth: Vector3 = [0, -980, 0], weightless: Vector3 = [0, 0, 0];
 
 const filled = (rows: Group = {}) => Object.values(rows).some(row => !!row) ? rows : null;
 
@@ -74,7 +74,7 @@ export default node({
   execute(given, last) {
     const { object, obstacle, force, floor, bounce, friction, reset, progress, duration = 0 } = given, state: State = last.state ?? unborn, same = ports.every(port => given[port] === last[port]);
     if (same && last.still) return;
-    const seconds = min(slowest, delta()), objects = Object.values(object), obstacles = Object.values(obstacle), pushes = Object.values(force), named = Object.keys(object);
+    const seconds = simulated(), objects = Object.values(object), obstacles = Object.values(obstacle), pushes = Object.values(force), named = Object.keys(object);
     if (isFree(objects)) {
       const standing = thingsOf(obstacles), late = onCard(standing), told = !late && floor !== null && standing.some(thing => !!thing);
       open();

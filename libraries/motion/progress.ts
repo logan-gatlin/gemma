@@ -1,4 +1,4 @@
-import { input, node, number, output, delta } from "@gemma/core";
+import { input, node, number, output } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
 import { keys } from "./transport.ts";
 
@@ -36,7 +36,8 @@ export default node({
     if (reset || began === null && !starts) return { began: null, progress: idle };
     if (duration === null) return { began: starts ? performance.now() / 1000 : began, progress: null };
     if (progress === 1 && !held && !starts && duration === before) return;
-    const now = performance.now() / 1000, first = starts ? now : began, length = Math.max(delta(), duration), ran = now - first;
+    const now = performance.now() / 1000, first = starts ? now : began, length = duration, ran = now - first;
+    if (!length) return { began: first, progress: 1 };
     if (ran < length - near) return { began: first, progress: ran / length };
     if (!held) return { began: first, progress: 1 };
     const over = ran % length, rest = over < near || over >= length - near ? 0 : over;

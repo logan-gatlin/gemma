@@ -1,4 +1,5 @@
-import { delta, input, node, number, output, points, typeOf, ui, vector } from "@gemma/core";
+import { input, node, number, output, points, typeOf, ui, vector } from "@gemma/core";
+import { period } from "@gemma/core/internal.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { solidScreen } from "./copies-screen.ts";
 import { lookAround, viewSetting } from "./orbit.ts";
@@ -7,7 +8,7 @@ import { portrait } from "./portrait.ts";
 import { linesShape, type Lines } from "./shapes.ts";
 import { bare, trailed, type Tail } from "./tails.ts";
 
-const { cos, max, min, round, sin } = Math, longest = 60, few = 48, tails = 5;
+const { cos, min, sin } = Math, longest = 60, few = 48, tails = 5;
 const nobody = fromRecord(points({ position: vector(3) }), { length: 0, position: [] });
 
 function sample(life: number, thickness: number): Lines {
@@ -38,12 +39,12 @@ export default node({
     thickness: input(number({ min: 0, step: 0.1 }), 5, "How thick the lines are."),
   },
   outputs: { lines: output(linesShape, "The lines, for Render or Object.") },
-  execute({ points, life, thickness }, { hz: known = 0, span: held = 0, tail: past = bare }: { readonly hz?: number; readonly span?: number; readonly tail?: Tail }) {
-    const wired = !!typeOf("points"), old = wired ? past : bare, seconds = points || old.rows ? delta() : 0, hz = seconds ? max(known, round(1 / seconds)) : known;
-    const span = life === null ? held : life * hz, ticks = seconds && performance.now() ? round(seconds * hz) : 0;
-    const { lines, state } = trailed(span ? points ?? nobody : nobody, hz > known ? bare : old, { span, width: thickness ?? 0, ticks });
+  execute({ points, life, thickness }, { span: held = 0, tail: past = bare }: { readonly span?: number; readonly tail?: Tail }) {
+    const wired = !!typeOf("points"), old = wired ? past : bare, span = life ?? held;
+    const time = points || old.rows ? performance.now() / 1000 : 0;
+    const { lines, state } = trailed(span ? points ?? nobody : nobody, old, { span, width: thickness ?? 0, time, period: period() });
     return {
-      lines: wired && life !== null && thickness !== null ? lines : null, hz, span, tail: state,
+      lines: wired && life !== null && thickness !== null ? lines : null, span, tail: state,
       picture: ({ life, thickness, view }, { lines }) => {
         const drawn = typeOf("points") || life === null || thickness === null ? lines : sample(life, thickness);
         return drawn && portrait([drawn], view);

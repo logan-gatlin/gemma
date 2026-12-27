@@ -13,7 +13,7 @@ use indexmap::IndexSet;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::{
-    collections::BTreeMap,
+    collections::{BTreeMap, HashSet},
     error::Error,
     fmt, io,
     ops::Range,
@@ -28,29 +28,55 @@ const STEPS: f32 = 120.;
 const TOLD: usize = 3;
 pub const WAITS: &str = "Waiting until the graphics card has free memory.";
 
+pub struct Selection {
+    pub graph: Graph,
+    pub warnings: Vec<Trouble>,
+}
+
 pub fn select(
     project: &Project,
     engine: &mut Engine,
     graph: &Graph,
     from: Option<&Endpoint>,
-) -> Result<Graph, Failure> {
-    let known = graph
-        .nodes
-        .iter()
-        .filter(|node| project.equip(engine, &node.kind).is_ok())
-        .map(|node| node.id.clone())
-        .collect();
-    let graph = engine.settled(graph.clone());
-    if let Some(from) = from {
-        if !graph.nodes.iter().any(|node| node.id == from.node) {
-            return Err(format!("There is no {}.", from.node).into());
-        }
-        let needed = graph.feeding([&*from.node])?;
-        for node in graph.nodes.iter().filter(|node| needed.contains(&node.id)) {
-            project.equip(engine, &node.kind)?;
+    film: bool,
+) -> Result<Selection, Failure> {
+    let mut warnings = vec![];
+    let mut known = HashSet::new();
+    for node in &graph.nodes {
+        match project.equip(engine, &node.kind) {
+            Ok(()) => {
+                known.insert(node.id.clone());
+            }
+            Err(error) => warnings.push(Trouble {
+                card: Some(node.id.clone()),
+                text: closed(&format!("{}: {error}", node.kind)),
+            }),
         }
     }
-    Ok(graph.only(&known))
+    let graph = engine.settled(graph.clone());
+    if let Some(from) = from
+        && !graph.nodes.iter().any(|node| node.id == from.node)
+    {
+        return Err(format!("There is no {}.", from.node).into());
+    }
+    let others = graph
+        .nodes
+        .iter()
+        .filter(|node| film && engine.metadata(&node.kind).is_some_and(|kind| kind.speaker));
+    let roots = from
+        .iter()
+        .map(|from| &*from.node)
+        .chain(others.map(|node| &*node.id));
+    let needed = graph.feeding(roots)?;
+    for warning in &warnings {
+        if warning.card.as_ref().is_some_and(|id| needed.contains(id)) {
+            return Err(warning.clone().into());
+        }
+    }
+    Ok(Selection {
+        graph: graph.only(&known),
+        warnings,
+    })
 }
 
 #[derive(Serialize, Deserialize)]
@@ -320,7 +346,8 @@ impl Export {
             return Err(taken(file).into());
         }
         folder(&self.file)?;
-        self.graph = select(project, engine, &self.graph, Some(&self.from))?;
+        let selected = select(project, engine, &self.graph, Some(&self.from), film)?;
+        self.graph = selected.graph;
         let mut beside = vec![];
         let made = self.make(engine, stop, film, tell, &mut beside);
         let (file, sound, warned) = made.map_err(|error| {
@@ -337,7 +364,7 @@ impl Export {
         Ok(Done {
             file,
             sound,
-            warnings: beside.chain(warnings).collect(),
+            warnings: beside.chain(warnings).chain(selected.warnings).collect(),
         })
     }
 
@@ -433,12 +460,17 @@ impl Export {
         }
         frames?;
         let Some(recorder) = recorder else {
+            if self.frames.len() > 1 {
+                plan.sound_until(self.time(self.frames.end))?;
+            }
+            plan.finish()?;
             return Ok((self.file.clone(), false, plan.warned()));
         };
         if let Some(tell) = tell {
             tell(News::Share(1.));
         }
         recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
+        plan.finish()?;
         let warned = plan.warned();
         let made = recorder.develop(&self.file, &self.taken);
         let (file, sound, said) = made.map_err(|error| refused(&self.file, error))?;
@@ -455,7 +487,7 @@ impl Export {
     ) -> Result<Option<String>, Failure> {
         let Endpoint { node, port } = &self.from;
         let at = f64::from(frame) / f64::from(self.fps);
-        let values = plan.run_at(self.time(frame));
+        let values = plan.run_frame(frame, self.fps);
         let values = values.map_err(|error| when(&error, at))?;
         if let Some(recorder) = recorder {
             let taken = plan.filmed(node, port).map_err(|error| when(&error, at))?;
@@ -471,7 +503,7 @@ impl Export {
     }
 
     fn time(&self, frame: u32) -> Duration {
-        Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps) + 1000)
+        Duration::from_nanos(u64::from(frame) * 1_000_000_000 / u64::from(self.fps))
     }
 
     fn shot(&self, frame: u32) -> PathBuf {
@@ -568,9 +600,7 @@ mod tests {
             let file = folder.path().join("nodes").join(format!("{kind}.js"));
             fs::write(
                 file,
-                format!(
-                    "import {{ warn }} from '@gemma/core/internal.ts'; export default {source}"
-                ),
+                format!("import {{ write }} from '@gemma/core'; export default {source}"),
             )
             .unwrap();
         }
@@ -595,15 +625,14 @@ mod tests {
     #[test]
     fn a_picture_tells_what_its_nodes_warn_of_and_a_broken_one_beside_them_does_not_stop_it() {
         let paint = "{ name: 'Paint', outputs: { image: texture() }, async execute() {
-            for (const n of [1, 2, 2, 3, 4, 5]) warn('Old paint ' + n);
-            return { image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
+            return { error: 'Old paint', image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
         let done = job.export(&Interrupt::default(), None).unwrap();
         let pixels = image::open(&done.file).unwrap().into_rgba8().into_raw();
         assert_eq!(pixels, [1, 2, 3, 4]);
-        assert_eq!(done.warnings[4].card.as_deref(), Some("paint"));
-        let said = "Saved a.png.\nPaint: Old paint 1.\nPaint: Old paint 2.\nPaint: Old paint 3.\nAnd 2 more.";
-        assert_eq!(done.said(), said);
+        assert_eq!(done.warnings[0].card.as_deref(), Some("paint"));
+        assert_eq!(done.warnings[1].card.as_deref(), Some("broken"));
+        assert!(done.said().starts_with("Saved a.png.\nPaint: Old paint."));
     }
 
     #[test]
@@ -652,7 +681,10 @@ mod tests {
         let there = server.local_addr().unwrap();
         let stuck = format!(
             "{{ outputs: {{ image: texture() }},
-                async execute() {{ await fetch('http://{there}'); return {{ image: null }}; }} }}"
+                async execute() {{
+                    try {{ await fetch('http://{there}', {{ signal: signal() }}); }}
+                    finally {{ await Bun.sleep(30); write('closed', 'done'); }}
+                }} }}"
         );
         let (folder, job) = job(&[("stuck", &stuck)]);
         let stop = Interrupt::default();
@@ -663,7 +695,7 @@ mod tests {
         engine.set_nonblocking(true).unwrap();
         until(|| engine.read(&mut [0; 4096]).is_ok_and(|count| count == 0));
         assert!(made.join().unwrap().starts_with("This was stopped"));
-        let left = fs::read_dir(folder.path()).unwrap().count();
-        assert_eq!(left, 1);
+        until(|| fs::read_to_string(folder.path().join("closed")).is_ok_and(|text| text == "done"));
+        assert!(!folder.path().join("a.png").exists());
     }
 }

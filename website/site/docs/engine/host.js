@@ -120,32 +120,49 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   const homes = new Map();
 
-  function seen(notes, kind, { execute, ...rest }) {
-    const note = {}, slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", keep = value => { note.gave = value; return value; };
-    notes.set(kind, note);
-    const runs = function (given, last) {
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given } });
-      const value = execute.call(this, given, last);
-      return slow ? value.then(keep) : keep(value);
+  function observed(execute, note, file) {
+    if (typeof execute !== "function") return execute;
+    const take = given => {
+      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given }, fell: undefined });
+      return file ? traces.read(given, file, note.reads) : given;
     };
-    return { ...rest, execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs };
+    const keep = value => { note.gave = value; return value; };
+    const fail = error => {
+      if (file) note.fell = traces.lines(error, file);
+      throw error;
+    };
+    const type = Object.prototype.toString.call(execute);
+    if (type === "[object AsyncGeneratorFunction]") return async function* (given, last) {
+      try {
+        const iterator = execute.call(this, take(given), last), next = iterator.next.bind(iterator);
+        iterator.next = async value => {
+          const answer = await next(value === undefined ? undefined : take(value));
+          keep(answer.value);
+          return answer;
+        };
+        return yield* iterator;
+      } catch (error) { fail(error); }
+    };
+    if (type === "[object AsyncFunction]") return async function (given, last) {
+      try { return keep(await execute.call(this, take(given), last)); }
+      catch (error) { fail(error); }
+    };
+    return function (given, last) {
+      try { return keep(execute.call(this, take(given), last)); }
+      catch (error) { fail(error); }
+    };
+  }
+
+  function seen(notes, kind, { execute, ...rest }) {
+    const note = {};
+    notes.set(kind, note);
+    return { ...rest, execute: observed(execute, note) };
   }
 
   function noted(notes, kind, file, core, { execute, display, ...rest }) {
     const reads = {}, note = { reads };
     notes.set(kind, note);
-    const slow = Object.prototype.toString.call(execute) === "[object AsyncFunction]", runs = typeof execute === "function" && function (given, last) {
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given } });
-      const keep = value => { note.gave = value; return value; };
-      note.fell = undefined;
-      try {
-        const value = execute.call(this, traces.read(given, file, reads), last);
-        return slow ? value.then(keep, error => { note.fell = traces.lines(error, file); throw error; }) : keep(value);
-      } catch (error) {
-        note.fell = traces.lines(error, file);
-        throw error;
-      }
-    }, own = { ...rest, ...execute !== undefined && { execute: slow ? async function (given, last) { return runs.call(this, given, last); } : runs || execute } };
+    const own = { ...rest, ...execute !== undefined && { execute: observed(execute, note, file) } };
     if (typeof display !== "function") return display === undefined ? own : { ...own, display };
     own.display = function (context, held) {
       traces.kept(core.gp);
@@ -224,7 +241,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           return known;
         }
         const result = bench.ask(request);
-        if (op === "advance") around.hear(JSON.parse(result));
+        if (op === "advance" || op === "play") around.hear(JSON.parse(result));
         return result;
       },
     };
@@ -353,13 +370,13 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
       if (Object.keys(wrong).length) return { stage, faults: wrong };
       return { stage, faults: wrong, facts: Object.fromEntries(home.facts), ...ask("graph", stage, graph) };
     },
-    async play(stage, time, ids, titles, { limit = 8, whole = false, sizes, patience = 2000 } = {}) {
+    async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, sizes, patience = 2000 } = {}) {
       if (whole) for (const known of [layouts, told, panelViews]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
       const known = instances.length, until = wall() + patience;
-      let went = ask("advance", stage, time, limit), frame = framed(stage, ids, whole);
+      let went = ask(mode, stage, time, limit), frame = framed(stage, ids, whole);
       for (let rest = 0; frame.late && wall() < until; rest = 50) {
         await stirred(rest);
-        went = { ...ask("advance", stage, time, limit), steps: went.steps };
+        went = { ...ask(mode === "step" ? "live" : mode, stage, mode === "step" ? went.time : time, limit), steps: went.steps };
         const more = framed(stage, ids, false);
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };
       }

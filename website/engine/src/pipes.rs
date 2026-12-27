@@ -24,6 +24,7 @@ impl Pipes {
         _: &Path,
         scripts: &Scripts,
         _: Option<PathBuf>,
+        _: super::Interrupt,
     ) -> Result<(Option<Child>, Self), String> {
         scripts.program()?;
         Ok((None, Self(unsafe { open() })))

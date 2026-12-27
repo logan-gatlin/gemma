@@ -1,5 +1,5 @@
 import type { Picture } from "@gemma/core";
-import { again, againIn, exporting } from "@gemma/core/internal.ts";
+import { again, exporting } from "@gemma/core/internal.ts";
 import { missing, parts, type Net } from "./onnx-runtime.ts";
 import { follow, nothing, visible, type State, type Steps } from "./tracked-follow.ts";
 import { told, type About } from "./model-card.ts";
@@ -50,6 +50,5 @@ export async function tracked({ image, count }: Tracking, last: Followed, model:
   const at = performance.now() / 1000, { width, height } = image, fresh = !last.state || image !== last.image || count !== last.count;
   const known = last.image?.width === width && last.image.height === height ? last.state : null;
   const state = follow(known ?? nothing, { view: look(image), fresh, now: at, most: max(0, floor(count)), thorough }, steps);
-  if (state.open) againIn(0.1);
   return { state, seen: visible(state, at) };
 }

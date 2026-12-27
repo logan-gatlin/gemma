@@ -432,7 +432,7 @@ async fn a_trail_follows_the_way_of_its_point_and_runs_out_behind_a_lost_one() {
             if (ids.includes(7)) last = now;
             if (ids.includes(12)) first ||= now;
             const points = fromRecord(types.points({ position: types.vector(3), id: types.number() }), { length: ids.length, position: ids.flatMap(id => way(id, now)), id: ids });
-            ({ state, lines } = trailed(points, state, { span, width: 1, ticks }));
+            ({ state, lines } = trailed(points, state, { span, width: 1, time: now, period: 1 }));
         }
         const { points, links } = lines, position = points.position, scale = points.scale;
         const pieces = points.length / 4;

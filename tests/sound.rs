@@ -141,14 +141,14 @@ impl Lab {
     }
 
     fn look(&mut self, id: &str) {
-        let time = Duration::from_secs_f64(f64::from(self.tick - 1) / 120. + 1e-6);
+        let time = Duration::from_secs_f64(f64::from(self.tick - 1) / 120.);
         self.live.refresh_at(&[id.into()], time).unwrap();
     }
 
     fn play(&mut self) -> Progress {
-        let time = Duration::from_secs_f64(f64::from(self.tick) / 120. + 1e-6);
+        let time = Duration::from_secs_f64(f64::from(self.tick) / 120.);
         self.tick += 1;
-        self.live.play_to(time, Duration::ZERO).unwrap()
+        self.live.play_to(time).unwrap()
     }
 
     fn step(&mut self) -> Beat {
@@ -189,6 +189,7 @@ fn a_tick_sends_only_what_changed_and_wakes_nothing_downstream() {
         let turn = vec![(tone, 0, Some(500. + f64::from(tick)))];
         let expected = Beat {
             tick: tick.into(),
+            time: Duration::from_secs_f64(f64::from(tick) / 120.).as_secs_f64(),
             turn,
             ..Beat::default()
         };
@@ -504,7 +505,7 @@ fn a_level_counts_only_what_lies_between_its_pitches() {
             "levels": {"kind": "levels"}
         })))
         .unwrap();
-    live.play_to(Duration::ZERO, Duration::ZERO).unwrap();
+    live.play_to(Duration::ZERO).unwrap();
     live.refresh_at(&["levels".into()], Duration::ZERO).unwrap();
     let shown = |strength: f64| 1. + strength.log10() / 3.;
     for (port, expected) in [

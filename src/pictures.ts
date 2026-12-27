@@ -86,7 +86,6 @@ export default (memory: number) => (api: Surroundings) => {
       return true;
     };
     const awaited = watch.awaited = () => wall() - start;
-    watch.rests(true);
     try {
       if (late(SOON)) {
         const starved = watch.starving();
@@ -96,7 +95,6 @@ export default (memory: number) => (api: Surroundings) => {
     } finally {
       watch.rested += awaited();
       watch.awaited = null;
-      watch.rests(false);
       if (waits) watch.waits?.(false);
     }
     return Atomics.load(cells, cell);
@@ -105,15 +103,10 @@ export default (memory: number) => (api: Surroundings) => {
   async function stand(cells: Int32Array, cell: number, old: number) {
     const starved = watch.starving();
     let left = patiences.still;
-    watch.rests(true);
-    try {
-      while (Atomics.load(cells, cell) === old) {
-        const wait = Atomics.waitAsync(cells, cell, old, LOOK);
-        if (!wait.async || await wait.value !== "timed-out" || crowds()) continue;
-        if ((left -= LOOK) <= 0 && (left = starved()) < TRIFLE) throw trouble("late");
-      }
-    } finally {
-      watch.rests(false);
+    while (Atomics.load(cells, cell) === old) {
+      const wait = Atomics.waitAsync(cells, cell, old, LOOK);
+      if (!wait.async || await wait.value !== "timed-out" || crowds()) continue;
+      if ((left -= LOOK) <= 0 && (left = starved()) < TRIFLE) throw trouble("late");
     }
   }
 

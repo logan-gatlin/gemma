@@ -235,7 +235,7 @@ async fn after_a_leap(kind: &str, port: &str, value: &str, config: Value) -> Val
     let mut live = engine.live(&graph).unwrap();
     let [half, two] = [0.5, 2.].map(Duration::from_secs_f64);
     live.advance_to(half, 1000).unwrap();
-    live.leap_to(two).unwrap();
+    live.play_to(two).unwrap();
     live.refresh_at(&["node".into()], two).unwrap();
     live.results()["node"].clone()
 }

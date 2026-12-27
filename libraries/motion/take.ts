@@ -7,7 +7,7 @@ const idle = 10_000, columns = 190, lanes = 4;
 type Lanes = readonly Vector2[];
 export interface Strip { readonly count: number; readonly every: number; readonly flips: number; readonly last?: string | null; readonly columns: readonly Lanes[] }
 export interface Kept { readonly frame: string; readonly numbers: Numbers }
-export interface Take { readonly hz: number; readonly count: number; readonly strip: Strip; readonly switches: boolean; at(i: number): unknown }
+export interface Take { readonly seconds: number; readonly times: readonly number[]; readonly count: number; readonly strip: Strip; readonly switches: boolean; at(i: number): unknown }
 type Step = { readonly value: unknown } | readonly (number | Numbers)[];
 const takes = new Map<string, { readonly stamp: string; readonly take: Take; used: number }>();
 
@@ -51,9 +51,9 @@ export function step(old: Kept | undefined, value: unknown): [Kept, string] {
   });
   return [{ frame, numbers }, JSON.stringify(parts)];
 }
-function framesOf(steps: readonly Step[]) {
+function framesOf(steps: readonly (readonly [number, Step])[]) {
   let frame: unknown = null, numbers = new Float64Array();
-  return steps.map(step => {
+  return steps.map(([, step]) => {
     if ("value" in step) [frame, numbers] = [step.value, Float64Array.from(parted(step.value).numbers)];
     else {
       numbers = numbers.slice();
@@ -88,11 +88,12 @@ function read(file: string, path: string): Take {
   } catch (error) {
     throw error instanceof SyntaxError ? `This is no take of a Tape: ${path}` : fileFault(error, path);
   }
-  const { hz, steps } = take ?? {};
-  if (!(hz > 0) || !Array.isArray(steps) || steps[0]?.value === undefined) throw `This is no take of a Tape: ${path}`;
+  const { seconds, steps } = take ?? {};
+  if (!(seconds > 0) || !Array.isArray(steps) || steps[0]?.[1]?.value === undefined || steps[0][0] !== 0 ||
+    steps.some((pair, i) => !Array.isArray(pair) || !Number.isFinite(pair[0]) || pair[0] > seconds || i && pair[0] <= steps[i - 1][0])) throw `This is no take of a Tape: ${path}`;
   const frames = framesOf(steps), at = (i: number) => whole(frames[i].frame, frames[i].numbers);
   const switches = [...new Set(frames.map(({ frame }) => frame))].some(frame => JSON.stringify(frame).includes("true"));
-  return { hz, count: frames.length, at, strip: drawn(blank, frames.values().map((_, i) => at(i))), switches };
+  return { seconds, times: steps.map(([time]) => time), count: frames.length, at, strip: drawn(blank, frames.values().map((_, i) => at(i))), switches };
 }
 
 export function open(path: string) {

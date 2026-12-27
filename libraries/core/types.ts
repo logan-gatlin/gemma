@@ -100,6 +100,7 @@ export type Plan = { [K in keyof SoundOptions]: { readonly kind: K } & Planned<S
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
 export interface Media {
   all<G = Remembered, L = G>(): readonly [given: G, last: L & { readonly item: number }];
+  signal(): AbortSignal;
   delta(): number;
   createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: string }): Sound;
   describeSound(sound: Sound): Plan;
@@ -233,7 +234,7 @@ interface Display<C, I, O> extends Face<C, Ports<I>> {
 }
 
 type Only<T, K extends PropertyKey> = T & (T extends object ? { readonly [P in keyof T as string extends P ? never : P extends K ? never : P]: never } : null);
-type Async<T> = T | Promise<T>;
+type Execute<G, L, R> = { run(given: G, last: L): R }["run"];
 
 export interface Definition<S, I, O, T, R, A> {
   readonly name?: string | ((settings: Chosen<S>) => string | undefined);
@@ -246,13 +247,11 @@ export interface Definition<S, I, O, T, R, A> {
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly settings?: S | ((values: Table<undefined>) => S);
-  readonly heavy?: number;
-  readonly restart?: readonly string[];
   readonly instead?: Table<readonly string[]>;
   readonly inputs?: I | ((values: Chosen<S> & Table<undefined>) => I);
   readonly outputs?: O | ((values: Config<S, I>) => O);
   downloads?(): readonly { readonly file: string; readonly size: number }[];
-  execute?(given: Arriving<S, I>, last: Last<S, I, O>): Async<R>;
+  execute?: Execute<Arriving<S, I>, Last<S, I, O>, R> | Execute<Arriving<S, I>, Last<S, I, O>, Promise<R>> | Execute<Arriving<S, I>, Last<S, I, O>, AsyncGenerator<R | void, R | void, Arriving<S, I>>>;
   readonly actions?: { readonly [K in keyof A]: (event: Action<Config<S, I>, I, T extends { readonly data: { readonly [P in K]: infer D } } ? D : unknown>) => Only<A[K], keyof Config<S, I>> };
   display?(given: Display<Config<S, I>, I, O> & Arriving<S, I>, last: Last<S, I, O>): Box | readonly Part[];
 }

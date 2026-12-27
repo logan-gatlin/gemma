@@ -49,6 +49,9 @@ class Engine {
 }
 
 const [FAR, NEAR, SEEN] = [0, 1, 2];
+document.addEventListener("visibilitychange", () => {
+  for (const engine of engines.values()) for (const scene of engine.scenes.values()) scene.visibility();
+});
 const margins = ([[NEAR, "100%"], [SEEN, "20%"]] as const).map(([near, rootMargin]) =>
   new IntersectionObserver(all => { for (const { target, isIntersecting } of all) (target as GemmaScene).look(near, isIntersecting); }, { rootMargin }));
 const sized = new ResizeObserver(all => {
@@ -137,15 +140,17 @@ class GemmaScene extends HTMLElement {
       this.#watches = Object.keys(facts);
       this.#told = {};
       engine.tell(["open", id, base, plan, canvas, { ...this.#news(), ...Object.fromEntries(this.#given) }], [canvas]);
-      this.#look(id);
+      this.visibility();
       this.#asked.forEach(() => engine.tell(["state", id]));
     } catch (error) {
       if (this.#id === id) this.hear([id, "fault", String(error)]);
     }
   }
 
-  #look(id: number) {
-    const near = Math.max(FAR, ...this.#within);
+  visibility() {
+    const id = this.#id;
+    if (!id) return;
+    const near = document.hidden ? FAR : Math.max(FAR, ...this.#within);
     if (near === SEEN) watching.add(this); else watching.delete(this);
     if (near) this.tell();
     this.#engine?.tell(["look", id, near]);
@@ -162,7 +167,7 @@ class GemmaScene extends HTMLElement {
 
   look(near: number, within: boolean) {
     if (within) this.#within.add(near); else this.#within.delete(near);
-    if (this.#id) this.#look(this.#id); else this.#begin();
+    if (this.#id) this.visibility(); else this.#begin();
   }
 
   resize(size: readonly number[]) {

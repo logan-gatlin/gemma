@@ -149,7 +149,10 @@ impl Editor {
             ));
         }
         status.slow.then(|| {
-            let reason = format!("It runs at {:.2}× of {}×.", status.speed, status.rate);
+            let reason = format!(
+                "Ticks arrive at {:.2}× the normal rate. The requested rate is {}×.",
+                status.speed, status.rate
+            );
             Lasting {
                 quiet: true,
                 ..Lasting::new(HEAVY, "Too heavy for this computer", reason, vec![])

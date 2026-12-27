@@ -116,10 +116,13 @@ async fn a_graph_whose_nodes_all_rest_sleeps_until_an_edit() {
     assert!(asleep < 10);
     g.nodes[0].config.insert("top".into(), json!(7));
     live.update(&g).unwrap();
-    let p = live.sleep_to(ms(1000)).unwrap();
-    assert_eq!((p.tick, p.steps, p.next), (Some(1000), 0, Some(1.001)));
+    let p = live.play_to(ms(1000)).unwrap();
+    assert_eq!(
+        (p.tick, p.steps, p.next),
+        (Some(asleep + 1), 1, Some(1.001))
+    );
     let (_, seen) = settle(&mut live, 1001);
-    assert_eq!(seen, [7, 7, 1003]);
+    assert_eq!(seen, [7, 7, 1002]);
 }
 
 #[tokio::test]
@@ -280,7 +283,7 @@ async fn an_alarm_that_was_due_in_a_leap_rings_once() {
     let g = every_ms(json!({"a":{"kind":"alarm","settings":config}}));
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(3), 10).unwrap();
-    live.leap_to(ms(100)).unwrap();
+    live.play_to(ms(100)).unwrap();
     let rings = [100, 101, 104, 105].map(|at| {
         live.refresh_at(&["a".into()], ms(at)).unwrap();
         live.results()["a"]["ringing"] == true
@@ -289,7 +292,7 @@ async fn an_alarm_that_was_due_in_a_leap_rings_once() {
 }
 
 #[tokio::test]
-async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
+async fn a_long_live_tick_brings_what_was_on_its_way() {
     let mut engine = library(&["delay"]).await;
     let source = "export default {
         outputs: { n: number(), pulse: boolean(), delays: array(number()) },
@@ -313,17 +316,21 @@ async fn a_leap_is_one_long_tick_that_brings_what_was_on_its_way() {
     }));
     let mut live = engine.live(&g).unwrap();
     live.advance_to(ms(5), 10).unwrap();
-    let progress = live.leap_to(ms(500)).unwrap();
-    assert_eq!((progress.tick, progress.steps), (Some(500), 1));
+    let progress = live.play_to(ms(500)).unwrap();
+    assert_eq!((progress.tick, progress.steps), (Some(6), 1));
     let ids = ["m", "n", "pulse", "list"].map(String::from);
-    for (at, n, pulse) in [(500, 5, true), (501, 5, false), (510, 500, false)] {
+    for (at, n, pulse, runs, elapsed) in [
+        (500, 5, true, 7, 0.495),
+        (501, 5, false, 8, 0.001),
+        (510, 500, false, 9, 0.009),
+    ] {
         live.refresh_at(&ids, ms(at)).unwrap();
         let results = live.results();
         assert_eq!(results["n"]["value"], n);
         assert_eq!(results["pulse"]["value"], pulse);
         assert_eq!(results["list"]["value"], json!([pulse, pulse]));
-        assert_eq!(results["m"]["runs"], at - 500 + 7);
-        assert_eq!(results["m"]["delta"], if at == 500 { 0.495 } else { 0.001 });
+        assert_eq!(results["m"]["runs"], runs);
+        assert_eq!(results["m"]["delta"], elapsed);
     }
 }
 
@@ -521,7 +528,7 @@ async fn retrying_a_failed_batch_preserves_deliveries_and_history() {
 }
 
 #[tokio::test]
-async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
+async fn delay_receives_each_press_after_edits_at_one_paused_time() {
     let engine = library(&["fixed", "delay", "tally"]).await;
     let mut g = every_ms(json!({
         "button":{"kind":"fixed","settings":{"value":false}},
@@ -547,6 +554,11 @@ async fn delay_samples_the_final_level_after_edits_at_one_paused_time() {
     live.refresh_at(&["count".into(), "wait".into()], ms(10))
         .unwrap();
     assert_eq!(live.results()["count"]["value"], 0);
+    assert_eq!(live.results()["wait"]["value"], false);
+    assert!(live.advance_to(ms(16), 6).unwrap().reached);
+    live.refresh_at(&["count".into(), "wait".into()], ms(16))
+        .unwrap();
+    assert_eq!(live.results()["count"]["value"], 3);
     assert_eq!(live.results()["wait"]["value"], false);
 }
 

@@ -10,7 +10,8 @@ interface Shot { readonly handle: Picture | null; readonly time: number }
 interface Flight extends Shot { readonly slot?: Slot; readonly ticket?: ReturnType<Media["copy"]> }
 interface Take {
   path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; shown: boolean; told: number;
-  given?: Picture | null; ear?: Sound | null; channel: Channel | null; finished?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string;
+  seal?: (seconds: number) => string; ear?: { readonly sound: Sound; readonly from: number; until?: number }; rate?: number; through?: number;
+  given?: Picture | null; channel: Channel | null; finished?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string;
 }
 interface Film { at: string; readonly turn: number }
 interface Keeper {
@@ -29,14 +30,15 @@ export default (api: Surroundings) => {
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
   const MOST = 3, LONG = 1000, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
-  let performing = false, quiet = false;
+  let performing = false, quiet = false, fixed: number | undefined;
+  const time = () => fixed ?? wall();
 
   const idle: Saver = Object.freeze({
     playing: false, seconds: null, busy: false, refused: false, name: null, saved: null,
     turned: () => null, start() {}, picture() {}, sound() {}, text() {}, finish() {}, complain() {},
   });
 
-  const passed = (take: Take) => (take.ended ?? wall()) - take.began;
+  const passed = (take: Take) => (take.ended ?? time()) - take.began;
   const lasts = (take?: Take): take is Take => take?.ended === null;
 
   function tell(take: Take, order: object, ...bytes: readonly Uint8Array[]) {
@@ -47,7 +49,26 @@ export default (api: Surroundings) => {
     if (bytes.byteLength) tell(take, { text: [bytes.byteLength, Buffer.byteLength(last)] }, bytes);
   }
 
+  const sample = (ms: number, rate: number) => Math.round(ms * rate / 1000);
+  function silence(take: Take, until: number) {
+    const { rate, began } = take;
+    if (!rate) return;
+    const start = sample(began, rate);
+    let at = take.through ?? start;
+    while (at < until) {
+      const count = Math.min(until - at, rate);
+      at += count;
+      tell(take, { sound: { size: count * 8, rate, time: (at - start) / rate } }, Buffer.alloc(count * 8));
+    }
+    take.through = at;
+  }
+
   function conclude(take: Take) {
+    if (take.rate && take.ended !== null) silence(take, sample(take.ended, take.rate));
+    if (take.seal && fixed !== undefined) {
+      const end = take.seal(passed(take) / 1000);
+      write(take, Buffer.from(end), end);
+    }
     tell(take, { finish: passed(take) / 1000 });
     take.finished = true;
   }
@@ -110,7 +131,7 @@ export default (api: Surroundings) => {
       tell(take, { wait: take.told / 1000 });
     }
     if (take.ended === null || take.finished) return begun;
-    const late = wall() - take.ended > (take.shown ? LONG : 10 * LONG);
+    const late = fixed === undefined && wall() - take.ended > (take.shown ? LONG : 10 * LONG);
     if (late) take.wanted = null;
     if (!take.wanted && (!take.flights.length || take.left && late)) {
       conclude(take);
@@ -119,14 +140,14 @@ export default (api: Surroundings) => {
   }
 
   function finish(take?: Take) {
-    if (lasts(take)) take.ended = wall();
+    if (lasts(take)) take.ended = time();
   }
 
   const talk = () => channel.open(program, ["save", resolve(".")], { detached: true });
 
   function make(path: string, turn: number, setting?: string) {
     const take: Take = {
-      path, turn, setting, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began: wall(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, told: 0, channel: talk(),
+      path, turn, setting, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began: time(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, told: 0, channel: talk(),
     };
     tell(take, { open: path });
     return take;
@@ -224,10 +245,10 @@ export default (api: Surroundings) => {
       get name() { return name ?? saver.name; },
       get saved() { return saver.film ? fileAddress(saver.film.at) : null; },
       turned<T>(name: string, value: T) {
-        const old = seen[name];
+        const old = seen[name] ?? false;
         seen[name] = value;
         note(() => { saver.seen[name] = value; });
-        return old === undefined || old === value ? null : value;
+        return old === value ? null : value;
       },
       start(path: string, setting?: string) {
         const file = resolve(fileName(path));
@@ -251,19 +272,37 @@ export default (api: Surroundings) => {
         note(() => {
           const take = now(saver);
           if (!take) return;
-          take.ear = value;
-          if (value) record(value, take, (rate, bytes) => {
-            const hears = take.ended === null && take.ear === value;
-            if (hears) tell(take, { sound: { size: bytes.byteLength, rate, time: passed(take) / 1000 } }, bytes);
-            return hears;
+          if (take.ear?.sound !== value) {
+            if (take.ear) take.ear.until = time();
+            take.ear = value ? { sound: value, from: time() } : undefined;
+          }
+          const { ear } = take;
+          if (ear) record(ear.sound, take, (rate, bytes) => {
+            const listening = take.ear === ear && take.ended === null;
+            if (fixed === undefined) {
+              if (!listening) return false;
+            } else {
+              const first = sample(fixed, rate) - bytes.byteLength / 8;
+              const from = Math.max(first, sample(ear.from, rate), take.through ?? 0);
+              const until = sample(Math.min(fixed, take.ended ?? Infinity, ear.until ?? Infinity), rate);
+              if (until <= from) return listening;
+              take.rate = rate;
+              silence(take, from);
+              take.through = until;
+              bytes = bytes.subarray((from - first) * 8, (until - first) * 8);
+            }
+            if (bytes.byteLength) tell(take, { sound: { size: bytes.byteLength, rate, time: passed(take) / 1000 } }, bytes);
+            return listening;
           });
         });
       },
-      text(words: string, last = "") {
+      text(words: string, last = "", seal?: (seconds: number) => string) {
         const bytes = Buffer.from(words + last);
         note(() => {
           const take = now(saver);
-          if (take) write(take, bytes, last);
+          if (!take) return;
+          take.seal = seal;
+          write(take, bytes, last);
         });
       },
       finish() {
@@ -331,16 +370,35 @@ export default (api: Surroundings) => {
     return begun;
   }
 
-  function end() {
+  function close() {
     each(take => {
       finish(take);
       if (!take.finished) conclude(take);
     });
+  }
+
+  function end() {
+    close();
     channel.leave();
   }
 
   return {
     here, ran, news, play, reset, move, flush, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
-    fault: (id: string) => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble, still() { quiet = true; },
+    fault: (id: string) => savers.values().find(saver => saver.id === id && saver.trouble)?.trouble,
+    frame(ms: number, mute: boolean) {
+      fixed = ms;
+      quiet = mute;
+      performing = !mute;
+    },
+    pending: () => leaving.size > 0 || savers.values().some(saver => saver.takes.values().some(take => !lasts(take) || take.wanted || take.flights.length)),
+    faults: () => savers.values().flatMap(({ id, trouble }) => trouble ? [[id, trouble] as [string, string]] : []).toArray(),
+    clear() {
+      close();
+      fixed = undefined;
+      performing = quiet = false;
+      savers.clear();
+      touched.clear();
+      taken.length = 0;
+    },
   };
 };

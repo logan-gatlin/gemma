@@ -2,10 +2,10 @@ use crate::{
     editor::blank,
     keeping::{around, aside, carry, recordings, told},
     release,
-    saving::{Failure, FilmFormat, Paint, Recorder, Wave, filmed, folder, mend, print},
+    saving::{Failure, FilmFormat, Paint, Recorder, Recovery, Wave, filmed, folder, mend, print},
 };
 use gemma::{Interrupt, Picture, project::moved, sound::Sample};
-use gemma_shared::{Wary, calm, publish, system, work};
+use gemma_shared::{Stamp, Wary, calm, system, work};
 use image::{
     GrayImage, Luma,
     imageops::{self, FilterType},
@@ -219,28 +219,27 @@ impl Recording {
             let there = || stands(&goal) && stands(&made);
             let stood = there();
             let done = act(&goal, &made);
-            if done.is_ok() || self.goal() == goal && there() == stood {
+            if done.is_ok() || self.now() == goal && there() == stood {
                 return done;
             }
         }
     }
 
     fn begin(&self, home: &Path) -> Result<File, String> {
-        if !home.is_dir() {
-            self.now();
-        }
         let goal = self.goal();
-        let draft = folder(&goal).and_then(|folder| Ok(blank(folder)?));
-        let draft = draft.map_err(|error| sentence(&*error, around(&goal)))?;
-        let (made, draft) = draft.into_parts();
-        let begun = publish(draft, &self.made(), None).or_else(|failure| {
-            if failure.error.kind() != io::ErrorKind::CrossesDevices {
-                return Err(failure);
+        if let Err(error) = folder(&goal)
+            && home.is_dir()
+            && self.goal() == goal
+        {
+            return Err(sentence(&*error, around(&goal)));
+        }
+        let begun = self.steady(|goal, made| {
+            if !Stamp::same_volume(around(goal), around(made))? {
+                self.change(|state| state.note.folder = around(&state.note.goal).to_owned())?;
             }
-            let _ = self.change(|state| state.note.folder = around(&state.note.goal).to_owned());
-            publish(failure.path, &self.made(), None)
+            self.look(|state| File::create_new(state.note.made(&self.stage)))
         });
-        begun.map_err(|failure| sentence(&failure.error, around(&self.made())))?;
+        let made = begun.map_err(|e| sentence(&e, around(&self.made())))?;
         self.remember(&made)
             .map_err(|e| sentence(&e, around(&self.made())))?;
         Ok(made)
@@ -252,7 +251,7 @@ impl Recording {
         self.paper.sync_all()
     }
 
-    fn whole(&self) -> io::Result<bool> {
+    fn whole(&self) -> io::Result<Recovery> {
         self.steady(|_, made| {
             let note = self.look(|state| state.note.clone());
             note.identify(made)?;
@@ -286,8 +285,11 @@ impl Recording {
             Err(still.trim_start().to_owned())
         };
         match self.whole() {
-            Ok(true) => {}
-            Ok(false) => {
+            Ok(Recovery::Ready) => {}
+            Ok(Recovery::Unplayable) => {
+                return stays(&format!("{said} There is no complete picture to play."));
+            }
+            Ok(Recovery::Empty) => {
                 let _ = fs::remove_file(self.made());
                 self.forget();
                 return if said.is_empty() { Ok(None) } else { Err(said) };
@@ -495,7 +497,8 @@ fn record(
     };
     match &*ending {
         "mp4" => {
-            let mut film = Shoot::new((made, recording.made()))?;
+            let mut film =
+                recording.steady(|_, path| Shoot::new((made.try_clone()?, path.into())))?;
             let shot = pieces.try_for_each(|piece| {
                 film.recorder.place = recording.made();
                 match piece {
@@ -783,6 +786,21 @@ mod tests {
         );
         assert_eq!(fs::read(take).unwrap(), b"another");
         assert_eq!(files(folder.path()), ["take 2.wav", "take.wav"]);
+    }
+
+    #[test]
+    fn a_film_with_only_headers_is_kept_but_not_called_saved() {
+        let folder = tempfile::tempdir().unwrap();
+        let (begun, mut made) = begun(folder.path(), "take.mp4");
+        let place = begun.made();
+        let headers = b"\0\0\0\x10mdat\0\0\0\x08ftyp\0\0\0\x08moov";
+        made.write_all(headers).unwrap();
+        let said = again(begun).unwrap_err();
+        assert!(
+            said.contains("no complete picture") && said.contains(&place.display().to_string())
+        );
+        assert_eq!(fs::read(place).unwrap(), headers);
+        assert!(!folder.path().join("take.mp4").exists());
     }
 
     #[test]

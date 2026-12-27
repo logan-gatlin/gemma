@@ -30,8 +30,3 @@ export function between(a: unknown, b: unknown, part: number): unknown {
   }
   return Object.fromEntries(Object.entries(a).map(([key, item]) => [key, (key === "rotation" ? turned : between)(item, (b as Table<unknown>)[key] ?? null, part)]));
 }
-
-export function filled(old: unknown, value: unknown, ticks: number, most: number) {
-  const missed = Math.max(0, Math.min(ticks - 1, most));
-  return Array.from({ length: missed }, (_, i) => between(old, value, 1 - (missed - i) / ticks));
-}

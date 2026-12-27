@@ -8,7 +8,7 @@ export default (api: Surroundings) => {
   "use strict";
   const { clocks, enter, graph, grow, hold, isPlain, leave, probe, Retold, trace, troubleOf, watch } = api, fail: Fail = api.fail;
 
-  const pairOf = ({ both, whole, at, outer }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
+  const pairOf = ({ both, whole, at, outer, past }: Draft): NonNullable<Frame["all"]> => () => whole?.({ at, outer, past }) ?? [both?.[0] ?? {}, Object.freeze({ ...both?.[1], item: 0 })];
 
   const making = new Set<object>();
   let preparing = false, previewing = false;

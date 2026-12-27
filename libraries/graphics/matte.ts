@@ -1,7 +1,7 @@
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
-import type { Picture } from "@gemma/core";
-import { again, signal } from "@gemma/core/internal.ts";
+import { signal, type Picture } from "@gemma/core";
+import { again } from "@gemma/core/internal.ts";
 import { told } from "./model-card.ts";
 import { pixelsAs } from "./pass.ts";
 import { coverage, stencil } from "./pixels.ts";

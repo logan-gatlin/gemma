@@ -153,7 +153,7 @@ async fn an_answer_names_only_what_changes() {
         ("nothing", json!(1), json!(1), says),
         ("quiet", json!(1), json!(1), None),
         ("throws", Value::Null, Value::Null, Some("No".to_owned())),
-        ("more", Value::Null, json!(2), None),
+        ("more", json!(1), json!(2), None),
         ("empty", Value::Null, Value::Null, None),
         ("last", Value::Null, json!(3), None),
     ]) {
@@ -250,7 +250,7 @@ async fn every_item_of_a_list_has_a_memory_of_its_own() {
     assert_eq!(lab.fault("n"), Some("Item 1: Below 0".into()));
     lab.set("g", "value", items(&[("b", 1), ("c", 2), ("a", 1)]));
     lab.at(3);
-    assert_eq!(lab.value("n.sum"), json!([14, 2, 23]));
+    assert_eq!(lab.value("n.sum"), json!([14, 7, 23]));
 }
 
 #[tokio::test]

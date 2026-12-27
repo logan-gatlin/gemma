@@ -18,7 +18,7 @@ use std::{
 
 const FASTEST: f64 = 8.;
 const AHEAD: f64 = 1.5;
-const TAP: usize = 1 << 15;
+pub(super) const TAP: usize = 1 << 15;
 const NOWHERE: u32 = u32::MAX;
 const HUGE: f64 = 1e9;
 
@@ -130,18 +130,18 @@ impl Book {
         self.voices.is_empty()
     }
 
-    pub fn anew(&self, tick: u64) -> Beat {
+    pub fn anew(&self, time: f64) -> Beat {
         Beat {
             afresh: true,
             heard: Some(self.heard.clone()),
             tapped: Some(self.tapped.clone()),
-            ..self.whole(tick)
+            ..self.whole(time)
         }
     }
 
-    pub fn whole(&self, tick: u64) -> Beat {
+    pub fn whole(&self, time: f64) -> Beat {
         Beat {
-            tick,
+            time,
             set: self
                 .voices
                 .iter()

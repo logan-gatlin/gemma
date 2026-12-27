@@ -114,13 +114,6 @@ impl Default for Status {
     }
 }
 
-const WINDOW: Duration = Duration::from_millis(8);
-const MISSED: Duration = Duration::from_secs(1);
-const TRUST: Duration = Duration::from_secs(3);
-const PROVEN: Duration = Duration::from_secs(2);
-const UNSEEN: Duration = Duration::from_millis(100);
-const PATIENCE: Duration = Duration::from_millis(250);
-const SHORT: Duration = Duration::from_millis(60);
 const SUSTAINED: Duration = Duration::from_secs(3);
 const RESULTS: Duration = Duration::from_millis(16);
 const AGAIN: Duration = Duration::from_secs(1);
@@ -131,16 +124,13 @@ pub(super) struct Playback {
     pub progress: Progress,
     pub held: bool,
     opening: bool,
+    queued: usize,
     pub alone: bool,
     rises: bool,
     began: Instant,
     seen: Instant,
-    window: Duration,
-    slice: Duration,
     measurement: (Instant, f64),
     slow_since: Option<Instant>,
-    trust: Duration,
-    aimed: Instant,
     speaker: Speaker,
     pub devices: Option<Devices>,
     pub windows: Windows,
@@ -176,16 +166,13 @@ impl Playback {
             progress: Progress::default(),
             held: false,
             opening: false,
+            queued: 0,
             alone: false,
             rises: false,
             began: now,
             seen: now,
-            window: WINDOW,
-            slice: WINDOW,
             measurement: (now, 0.),
             slow_since: None,
-            trust: Duration::ZERO,
-            aimed: now,
             speaker: Speaker::default(),
             devices: None,
             windows: Windows::default(),
@@ -252,50 +239,22 @@ impl Playback {
         }
     }
 
-    fn wall_position(&self, now: Instant) -> f64 {
-        self.status.wall(now)
-    }
-
-    fn asleep(&self) -> bool {
-        self.progress.tick.is_some() && self.progress.next.is_none()
-    }
-
     pub fn target(&self, now: Instant) -> Duration {
-        let wall = self.wall_position(now);
-        Duration::from_secs_f64(if self.asleep() {
-            wall
+        let ready = self.status.runs()
+            && self.progress.tick.is_some()
+            && (self.progress.next.is_none() || self.due(now));
+        Duration::from_secs_f64(if ready {
+            self.status.wall(now)
         } else {
-            wall.min(self.progress.next.unwrap_or(self.progress.time))
+            self.progress.time
         })
-    }
-
-    fn sleep_until(&self, position: f64, now: Instant) -> Duration {
-        Duration::from_secs_f64(((position - self.wall_position(now)) / self.status.rate).max(0.))
     }
 
     pub fn sleep_until_next(&self, now: Instant) -> Option<Duration> {
         let next = self.progress.next.filter(|_| self.status.runs())?;
-        Some(self.sleep_until(next, now))
-    }
-
-    fn window_end(&self) -> Option<f64> {
-        let next = self.progress.next?;
-        let period = next - self.progress.time;
-        if period <= 0. {
-            return Some(next);
-        }
-        let ticks = (self.window.as_secs_f64() * self.status.rate / period + 1e-6).floor();
-        Some(next + (ticks - 1.).max(0.) * period)
-    }
-
-    pub fn sleep_until_window(&self, now: Instant) -> Option<Duration> {
-        let end = self.window_end().filter(|_| self.status.runs())?;
-        Some(self.sleep_until(end, now))
-    }
-
-    pub fn window_due(&self, now: Instant) -> bool {
-        self.sleep_until_window(now)
-            .is_some_and(|wait| wait.is_zero())
+        Some(Duration::from_secs_f64(
+            ((next - self.status.wall(now)) / self.status.rate).max(0.),
+        ))
     }
 
     pub fn due(&self, now: Instant) -> bool {
@@ -303,44 +262,13 @@ impl Playback {
             .is_some_and(|wait| wait.is_zero())
     }
 
-    fn late(&self, now: Instant) -> Option<Duration> {
-        let end = self.window_end().filter(|_| self.status.runs())?;
-        let late = (self.wall_position(now) - end) / self.status.rate;
-        let period = self.progress.next? - self.progress.time;
-        let usual = (period / self.status.rate).max(self.window.as_secs_f64());
-        (late > usual).then(|| Duration::from_secs_f64(late))
-    }
-
-    pub fn hides(&self, now: Instant, drawn: Instant) -> bool {
-        let recent = now.saturating_duration_since(drawn) < UNSEEN;
-        recent && !self.trust.is_zero() && self.late(now).is_some()
-    }
-
-    fn aim(&mut self, now: Instant) -> Option<(Duration, bool)> {
-        let end = self.window_end().filter(|_| self.status.fault.is_none())?;
-        let since = now.saturating_duration_since(self.aimed);
-        self.aimed = self.aimed.max(now);
-        let mut leap = false;
-        if let Some(late) = self.late(now) {
-            let trust = std::mem::take(&mut self.trust);
-            let left = trust.saturating_sub(since);
-            if late <= MISSED && !left.is_zero() {
-                self.trust = left;
-            } else if late > MISSED && trust >= PROVEN {
-                leap = true;
-            } else {
-                (self.status.origin, self.status.anchor) = (end, now);
-            }
-        } else {
-            self.trust = (self.trust + since).min(TRUST);
-        }
-        Some((Duration::from_secs_f64(self.wall_position(now)), leap))
-    }
-
     pub fn sleep_until_look(&self, now: Instant) -> Option<Duration> {
         if self.status.fault.is_some() {
             let since = now.saturating_duration_since(self.seen);
             return (self.rises && !self.held).then(|| AGAIN.saturating_sub(since));
+        }
+        if !self.held && !self.progress.pending && self.queued > 0 {
+            return Some(Duration::ZERO);
         }
         let paused = !self.status.running;
         if self.held || !paused && self.progress.next.is_some() {
@@ -356,9 +284,8 @@ impl Playback {
 
     fn anchor(&mut self, now: Instant, position: f64) {
         self.status.anchor = now;
-        self.aimed = now;
         self.status.origin = position;
-        self.measurement = (now, position);
+        self.measurement = (now, 0.);
         self.slow_since = None;
         self.status.slow = false;
         self.status.speed = if self.status.runs() {
@@ -380,25 +307,27 @@ impl Playback {
         self.seen = now;
         self.status.presents = progress.presents;
         self.status.position = progress.time;
-        self.status.active = progress.next.is_some();
-        if !self.status.runs() {
+        self.status.active = progress.active();
+        if previous.tick.is_none() && progress.tick.is_some() {
+            self.anchor(now, progress.time);
             return;
         }
-        if previous.next.is_none() || !self.status.active {
-            if previous.next.is_some() != self.status.active {
-                self.anchor(now, progress.time);
-            }
+        if !self.status.runs() || self.status.active != previous.active() {
+            self.measurement = (now, 0.);
+            self.status.slow = false;
+            self.slow_since = None;
             return;
         }
-
+        let Some(next) = progress.next else { return };
+        self.measurement.1 += (next - progress.time) * progress.steps as f64;
         let elapsed = now
             .saturating_duration_since(self.measurement.0)
             .as_secs_f64();
         if elapsed >= 0.25 {
             let rate = self.status.rate;
-            let speed = (progress.time - self.measurement.1) / elapsed;
+            let speed = self.measurement.1 / elapsed;
             self.status.speed = speed;
-            self.measurement = (now, progress.time);
+            self.measurement = (now, 0.);
             if speed < 0.95 * rate {
                 let since = *self.slow_since.get_or_insert(now);
                 if now.saturating_duration_since(since) >= SUSTAINED {
@@ -434,16 +363,17 @@ impl Playback {
     pub fn restart(&mut self, now: Instant) {
         self.devices.iter().for_each(Devices::rest);
         self.progress = Progress::default();
+        self.queued = 0;
         self.status.fault = None;
         self.status.position = 0.;
         self.status.active = false;
-        self.trust = Duration::ZERO;
         self.began = now;
         self.anchor(now, 0.);
     }
 
     pub fn shows_in(&self, now: Instant) -> Option<Duration> {
-        let begun = self.progress.tick.is_some() && self.status.fault.is_none();
+        let begun =
+            (self.progress.pending || self.progress.tick.is_some()) && self.status.fault.is_none();
         let since = now.saturating_duration_since(self.began);
         let settled = self.progress.running == 0;
         begun.then(|| {
@@ -466,9 +396,11 @@ impl Playback {
         }
         let mut late = None;
         self.held = false;
-        if self.asleep() {
-            self.advance(live, self.target(now))?;
-        }
+        let position = self.status.wall(now);
+        let reset = matches!(
+            command,
+            Command::Reset | Command::Step | Command::Rehearse { .. }
+        );
         match command {
             Command::Overflow => {
                 return Err("Too many changes came at once.".into());
@@ -484,7 +416,7 @@ impl Playback {
                 live.pick(vec![item]);
                 live.reset().map_err(|e| e.to_string())?;
                 self.restart(now);
-                while !self.progress.reached {
+                while !self.progress.reached && !self.progress.pending {
                     match live.rehearse_to(until, busy.as_deref()) {
                         Ok(progress) => self.observe(now, progress),
                         Err(Error::Late(why)) => {
@@ -503,23 +435,27 @@ impl Playback {
             Command::Step => {
                 self.status.running = false;
                 live.perform(false).map_err(|e| e.to_string())?;
-                match live.step() {
-                    Ok(progress) => self.observe(now, progress),
-                    Err(Error::Late(why)) => {
-                        late = Some(format!("No step was made. {}", trace::message(&why)));
+                if self.progress.pending {
+                    self.queued += 1;
+                } else {
+                    match live.try_step() {
+                        Ok(progress) => self.observe(now, progress),
+                        Err(Error::Late(why)) => {
+                            late = Some(format!("No step was made. {}", trace::message(&why)));
+                        }
+                        Err(error) => return Err(error.to_string()),
                     }
-                    Err(error) => return Err(error.to_string()),
                 }
             }
         }
+        self.anchor(now, if reset { self.progress.time } else { position });
         self.start(live, now)?;
         Ok(late)
     }
 
     fn start(&mut self, live: &mut LiveGraph, now: Instant) -> Result<(), String> {
-        self.anchor(now, self.progress.time);
         let woken = live.perform(self.performs()).map_err(|e| e.to_string())?;
-        if self.progress.tick.is_none() {
+        if !self.progress.pending && self.progress.tick.is_none() {
             self.advance(live, Duration::ZERO)?;
         } else if woken {
             self.advance(live, self.target(now))?;
@@ -530,18 +466,14 @@ impl Playback {
 
     pub fn sleep(&mut self, live: &mut LiveGraph) {
         let now = Instant::now();
-        if self.asleep()
-            && self.status.runs()
-            && let Err(error) = self.advance(live, self.target(now))
-        {
-            self.fault(error);
-        }
+        self.anchor(now, self.status.wall(now));
         self.speaker.leave();
         let _ = live.perform(false);
         self.tend(live);
     }
 
     pub fn wake(&mut self, live: &mut LiveGraph) {
+        self.anchor(Instant::now(), self.status.origin);
         if !self.held
             && self.status.fault.is_none()
             && let Err(error) = self.start(live, Instant::now())
@@ -564,10 +496,12 @@ impl Playback {
         }
         self.touch(live)?;
         let dispatch = Instant::now();
-        let progress = if self.asleep() {
-            live.sleep_to(target)
+        let progress = if !self.progress.pending && self.queued > 0 {
+            self.queued -= 1;
+            live.try_step()
         } else {
-            live.advance_to(target, 1)
+            self.speaker.listen(live);
+            live.play_to(target)
         };
         self.take_in(live, dispatch, progress)
     }
@@ -579,15 +513,23 @@ impl Playback {
         progress: Result<Progress, Error>,
     ) -> Result<bool, String> {
         let progress = match progress {
+            Err(Error::Late(why)) if self.progress.pending => {
+                self.progress.pending = false;
+                self.status.fell = Some((
+                    dispatch,
+                    format!("No step was made. {}", trace::message(&why)),
+                ));
+                return Ok(true);
+            }
             Err(Error::Late(_)) => return Ok(false),
             progress => progress.map_err(|e| e.to_string())?,
         };
-        self.observe(dispatch, progress);
+        self.observe(Instant::now(), progress);
         if progress.restarted {
             self.devices.iter().for_each(Devices::rest);
         }
         if progress.restarted && live.perform(self.performs()).map_err(|e| e.to_string())? {
-            let again = live.advance_to(Duration::from_secs_f64(progress.time), 1);
+            let again = live.play_to(Duration::from_secs_f64(progress.time));
             self.observe(dispatch, again.map_err(|e| e.to_string())?);
         }
         if progress.tick.is_some()
@@ -595,39 +537,14 @@ impl Playback {
             && live.listens().map_err(|e| e.to_string())?
         {
             self.status.running = false;
-            self.anchor(dispatch, progress.time);
+            self.anchor(Instant::now(), progress.time);
         }
         self.speak(live);
         Ok(progress.steps > 0 || progress.io_changed)
     }
 
-    pub fn finish_tick(&mut self, live: &mut LiveGraph, edit: Instant) -> Result<(), String> {
-        let now = Instant::now();
-        let Some(wait) = self.sleep_until_next(now) else {
-            return Ok(());
-        };
-        let patience = (edit + PATIENCE).saturating_duration_since(now);
-        if wait <= patience.max(SHORT) {
-            std::thread::sleep(wait);
-            let next = self.progress.next.unwrap_or(self.progress.time);
-            self.advance(live, Duration::from_secs_f64(next))?;
-        }
-        Ok(())
-    }
-
     pub fn play(&mut self, live: &mut LiveGraph, at: Instant) -> Result<bool, String> {
-        let Some((target, leap)) = self.aim(at) else {
-            return Ok(false);
-        };
-        self.touch(live)?;
-        let dispatch = Instant::now();
-        let progress = if leap {
-            live.catch_up_to(target)
-        } else {
-            self.speaker.listen(live);
-            live.play_to(target, self.slice)
-        };
-        self.take_in(live, dispatch, progress)
+        self.advance(live, self.target(at))
     }
 }
 
@@ -635,13 +552,6 @@ impl Playback {
 mod tests {
     use super::*;
     use crate::shown::look;
-
-    fn single(start: Instant) -> Playback {
-        Playback {
-            window: Duration::ZERO,
-            ..Playback::new(start)
-        }
-    }
 
     fn tick(time: f64, interval: f64) -> Progress {
         Progress {
@@ -656,7 +566,7 @@ mod tests {
     fn the_clock_starts_over_after_a_fault_but_a_second_one_soon_stops_it() {
         let start = Instant::now();
         for running in [true, false] {
-            let mut clock = single(start);
+            let mut clock = Playback::new(start);
             clock.status.running = running;
             for (first, alone) in [(true, false), (false, false), (false, true)] {
                 clock.alone = alone;
@@ -679,7 +589,7 @@ mod tests {
     #[test]
     fn a_window_keeps_its_picture_until_all_is_loaded_or_a_second_has_passed() {
         let start = Instant::now();
-        let mut clock = single(start);
+        let mut clock = Playback::new(start);
         clock.restart(start);
         assert_eq!(clock.shows_in(start), None);
         let running = |running| Progress {
@@ -697,7 +607,7 @@ mod tests {
     #[test]
     fn the_shown_time_goes_on_while_nothing_happens() {
         let start = Instant::now();
-        let mut status = single(start).status;
+        let mut status = Playback::new(start).status;
         status.rate = 2.;
         let mut now = start + Duration::from_millis(1);
         for shown in ["0.0 s", "0.1 s", "0.2 s", "0.3 s"] {
@@ -709,179 +619,50 @@ mod tests {
         assert_eq!(status.time(now), "0.0 s");
     }
 
-    fn beat(tick: u64, hz: f64, reached: bool) -> Progress {
-        Progress {
-            reached,
-            time: tick as f64 / hz,
-            next: Some((tick + 1) as f64 / hz),
-            ..Default::default()
-        }
-    }
-
-    struct Show {
-        clock: Playback,
-        now: Instant,
-        hz: f64,
-        tick: u64,
-        ran: u64,
-        leaps: u32,
-        lost: f64,
-    }
-
-    impl Show {
-        fn new(hz: f64, rate: f64) -> Self {
-            let now = Instant::now();
-            let mut clock = Playback::new(now);
-            clock.status.rate = rate;
-            clock.observe(now, beat(0, hz, true));
-            Self {
-                clock,
-                now,
-                hz,
-                tick: 0,
-                ran: 0,
-                leaps: 0,
-                lost: 0.,
-            }
-        }
-
-        fn run(&mut self, seconds: f64, cost: f64) {
-            let (cost, end) = (Duration::from_secs_f64(cost), seconds + self.elapsed());
-            while self.elapsed() < end {
-                self.now += self.clock.sleep_until_window(self.now).unwrap();
-                let wall = self.clock.wall_position(self.now);
-                let (target, leap) = self.clock.aim(self.now).unwrap();
-                self.lost += wall - target.as_secs_f64();
-                let goal = (target.as_secs_f64() * self.hz + 1e-6) as u64;
-                let (dispatch, stop) = (self.now, self.now + WINDOW);
-                if leap {
-                    self.leaps += 1;
-                    self.tick = goal - 1;
-                }
-                while self.tick < goal && (self.now < stop || self.now == dispatch) {
-                    self.tick += 1;
-                    self.ran += 1;
-                    self.now += cost;
-                }
-                let progress = beat(self.tick, self.hz, self.tick == goal);
-                self.clock.observe(dispatch, progress);
-            }
-        }
-
-        fn elapsed(&self) -> f64 {
-            (self.now - self.clock.status.anchor).as_secs_f64()
-                + (self.clock.status.origin + self.lost) / self.clock.status.rate
-        }
-
-        fn hang(&mut self, seconds: f64) {
-            self.now += Duration::from_secs_f64(seconds);
-        }
-
-        fn late(&self) -> f64 {
-            self.elapsed() - (self.clock.progress.time + self.lost) / self.clock.status.rate
-        }
-    }
-
     #[test]
-    fn a_project_that_keeps_up_loses_no_time_and_makes_up_for_a_stall() {
-        for rate in [0.25, 1., 4.] {
-            for hz in [24., 120., 1000.] {
-                let mut show = Show::new(hz, rate);
-                show.run(4., 0.0001);
-                for seconds in [0.05, 0.4, 0.95] {
-                    show.hang(seconds);
-                    show.run(1., 0.0001);
-                    assert!(show.late() < 0.01 + 1. / hz / rate, "{hz} {rate}");
-                }
-                assert_eq!((show.ran, show.leaps), (show.tick, 0));
-                assert!(show.lost < 1e-6 && !show.clock.status.slow);
-            }
-        }
-    }
-
-    #[test]
-    fn a_long_hang_is_one_leap_and_the_next_one_soon_after_it_is_lost() {
-        let mut show = Show::new(120., 1.);
-        show.run(4., 0.001);
-        show.hang(7.);
-        show.run(1., 0.001);
-        assert!(show.leaps == 1 && show.late() < 0.02 && show.lost < 1e-6);
-        show.hang(7.);
-        show.run(1., 0.001);
-        assert!(show.leaps == 1 && (show.lost - 7.).abs() < 0.02);
-        assert!(!show.clock.status.slow);
-    }
-
-    #[test]
-    fn a_hang_at_the_start_is_lost() {
-        let mut show = Show::new(120., 1.);
-        show.hang(0.5);
-        show.run(1., 0.001);
-        assert!(show.leaps == 0 && (show.lost - 0.5).abs() < 0.02);
-    }
-
-    #[test]
-    fn a_project_that_is_too_heavy_slows_down_and_never_runs_ahead() {
-        for cost in [0.0085, 0.02, 0.3, 1.5] {
-            let mut show = Show::new(120., 1.);
-            show.run(4., 0.001);
-            show.run(20., cost);
-            assert!(show.leaps <= 1);
-            let (ran, leaps, at) = (show.ran, show.leaps, show.tick);
-            show.run(20., cost);
-            assert_eq!((show.tick - at, show.leaps), (show.ran - ran, leaps));
-            assert!(show.late() < 0.05 + cost, "{cost}: {}", show.late());
-            assert_eq!(show.clock.status.slow, cost > 0.01);
-            show.run(6., 0.001);
-            assert!(!show.clock.status.slow && show.late() < 0.02);
-        }
-    }
-
-    #[test]
-    fn pictures_wait_for_missed_ticks_but_not_for_long() {
-        let mut show = Show::new(120., 1.);
-        let drawn = show.now + Duration::from_secs(5);
-        show.run(4., 0.001);
-        assert!(!show.clock.hides(show.now, show.now));
-        show.hang(0.5);
-        assert!(show.clock.hides(show.now, show.now));
-        assert!(!show.clock.hides(drawn, drawn - UNSEEN));
-        show.run(10., 0.05);
-        assert!(!show.clock.hides(show.now, show.now));
-    }
-
-    #[test]
-    fn a_sleeping_graph_wakes_at_the_present_time() {
+    fn the_first_wait_is_free_then_each_late_start_counts_once() {
         let start = Instant::now();
-        let mut clock = single(start);
+        let mut clock = Playback::new(start);
+        let ready = start + Duration::from_secs(10);
         clock.observe(
-            start,
+            ready,
             Progress {
                 tick: Some(0),
-                ..Default::default()
+                ..tick(0., 0.01)
             },
         );
-        for ms in [10, 40, 75, 100] {
-            let submitted = start + Duration::from_millis(ms);
-            let dispatch = start + Duration::from_millis(ms + 500);
-            let position = clock.target(submitted);
-            assert_eq!(position, Duration::from_millis(ms));
+        assert_eq!(clock.target(ready), Duration::ZERO);
+        let next = ready + Duration::from_millis(50);
+        assert_eq!(clock.target(next), Duration::from_millis(50));
+        clock.observe(
+            next,
+            Progress {
+                tick: Some(1),
+                steps: 1,
+                ..tick(0.05, 0.01)
+            },
+        );
+        assert_eq!(
+            clock.sleep_until_next(next),
+            Some(Duration::from_millis(10))
+        );
+        for i in 1..20 {
             clock.observe(
-                dispatch,
+                next + Duration::from_millis(i * 250),
                 Progress {
-                    time: position.as_secs_f64(),
-                    tick: Some(ms),
-                    ..Default::default()
+                    tick: Some(i + 1),
+                    steps: 1,
+                    ..tick(0.05 + i as f64 / 4., 0.01)
                 },
             );
-            assert_eq!(clock.sleep_until_next(dispatch), None);
         }
+        assert!(clock.status.slow);
     }
 
     #[test]
     fn intentional_slow_motion_and_pauses_do_not_warn() {
         let start = Instant::now();
-        let mut clock = single(start);
+        let mut clock = Playback::new(start);
         clock.status.rate = 0.25;
         clock.anchor(start, 0.);
         for i in 1..=12 {
@@ -892,6 +673,8 @@ mod tests {
                 Progress {
                     time,
                     next: Some(time + 0.125),
+                    steps: 2,
+                    tick: Some(i * 2),
                     ..Default::default()
                 },
             );
@@ -933,7 +716,7 @@ mod tests {
             serde_json::from_str(r#"{"ticks":2000,"nodes":{"t":{"kind":"tick"}}}"#).unwrap();
         let mut live = engine.live(&graph).unwrap();
         let start = Instant::now();
-        let mut clock = single(start);
+        let mut clock = Playback::new(start);
         clock.command(&mut live, Command::Pause, start).unwrap();
         assert_eq!(clock.progress.next, Some(0.0005));
         for i in 1..=10 {
@@ -952,11 +735,11 @@ mod tests {
             Some(Duration::from_micros(250))
         );
         let target = clock.target(start + Duration::from_secs(10));
-        assert_eq!(target, Duration::from_micros(500));
+        assert_eq!(target, Duration::from_secs(20));
         clock.advance(&mut live, target).unwrap();
         assert_eq!(clock.progress.steps, 1);
         assert_eq!(clock.progress.tick, Some(1));
-        assert_eq!(clock.progress.next, Some(0.001));
+        assert_eq!(clock.progress.next, Some(20.0005));
         clock.command(&mut live, Command::Reset, start).unwrap();
         assert_eq!(clock.progress.time, 0.);
     }
@@ -983,72 +766,42 @@ mod tests {
             "ticks":1000,
             "nodes":{
                 "a":{"kind":"slow"},
-                "b":{"kind":"slow","inputs":{"n":"a.n"}},
-                "c":{"kind":"slow","settings":{"n":0}}
+                "b":{"kind":"slow","inputs":{"n":"a.n"}}
             }
         }"#;
         let mut live = engine.live(&serde_json::from_str(graph).unwrap()).unwrap();
         let mut clock = Playback::held(Instant::now());
         assert!(!clock.advance(&mut live, Duration::ZERO).unwrap());
         assert!(live.settle(Duration::ZERO).unwrap());
-        let ids = ["b", "c"].map(String::from);
         for ms in [0, 2, 90] {
             let until = Duration::from_millis(ms);
-            let busy = Some("c".into());
             let rehearse = Command::Rehearse {
                 item: 0,
                 until,
-                busy,
+                busy: None,
             };
             clock.command(&mut live, rehearse, Instant::now()).unwrap();
             assert_eq!(clock.progress.tick, Some(ms));
-            live.refresh_at(&ids, until).unwrap();
+            live.refresh_at(&["b".into()], until).unwrap();
             assert_eq!(live.results()["b"]["n"], serde_json::json!(3));
-            let frame = look(&mut live, &ids, None);
-            assert_eq!(frame.displays["c"]["busy"], true);
         }
-    }
-
-    #[test]
-    fn a_window_holds_the_ticks_of_eight_milliseconds_at_every_speed() {
-        let start = Instant::now();
-        for (rate, interval, ticks) in [
-            (1., 0.001, 8.),
-            (0.25, 0.001, 2.),
-            (4., 0.001, 32.),
-            (1., 1. / 60., 1.),
-            (1., 1., 1.),
-        ] {
-            let mut clock = Playback::new(start);
-            clock.status.rate = rate;
-            clock.observe(start, tick(0., interval));
-            let ticks = clock.window_end().unwrap() / clock.progress.next.unwrap() / ticks;
-            assert!((ticks - 1.).abs() < 1e-9, "{rate} {interval}: {ticks}");
-        }
-    }
-
-    #[test]
-    fn a_preview_inside_a_window_does_not_shift_the_clock() {
-        let start = Instant::now();
-        let mut clock = Playback::new(start);
-        clock.observe(start, tick(0., 0.001));
-        let now = start + Duration::from_micros(3400);
-        assert!(clock.due(now) && !clock.window_due(now));
-        clock.observe(now, tick(0.003, 0.001));
-        assert!(!clock.due(now));
-        assert_eq!(clock.target(now), Duration::from_micros(3400));
-        assert_eq!(
-            clock.sleep_until_next(now),
-            Some(Duration::from_micros(600))
-        );
-        assert_eq!(
-            clock.sleep_until_window(now),
-            Some(Duration::from_micros(7600))
-        );
+        live.update(
+            &serde_json::from_str(r#"{"nodes":{"c":{"kind":"slow","settings":{"n":0}}}}"#).unwrap(),
+        )
+        .unwrap();
+        let rehearse = Command::Rehearse {
+            item: 0,
+            until: Duration::ZERO,
+            busy: Some("c".into()),
+        };
+        clock.command(&mut live, rehearse, Instant::now()).unwrap();
+        assert!(clock.progress.pending && clock.progress.tick.is_none());
+        let frame = look(&mut live, &["c".into()], None);
+        assert_eq!(frame.displays["c"]["busy"], true);
     }
 
     #[tokio::test]
-    async fn a_window_commits_every_tick_and_takes_edits_in_between() {
+    async fn live_ticks_use_elapsed_time_and_take_edits_in_between() {
         let mut engine = gemma::Engine::new().unwrap();
         engine
             .register(
@@ -1066,16 +819,13 @@ mod tests {
             serde_json::from_str(r#"{"ticks":1000,"nodes":{"t":{"kind":"log"}}}"#).unwrap();
         let mut live = engine.live(&graph).unwrap();
         let start = Instant::now();
-        let mut clock = Playback {
-            slice: Duration::MAX,
-            ..Playback::new(start)
-        };
+        let mut clock = Playback::new(start);
         clock.advance(&mut live, Duration::ZERO).unwrap();
         clock.anchor(start, 0.);
         let edit = start + Duration::from_micros(3500);
         assert!(clock.play(&mut live, edit).unwrap());
-        assert_eq!(clock.progress.tick, Some(3));
-        assert_eq!(clock.progress.steps, 3);
+        assert_eq!(clock.progress.tick, Some(1));
+        assert_eq!(clock.progress.steps, 1);
         graph.nodes[0].config.insert("level".into(), 1.into());
         live.update(&graph).unwrap();
         clock.anchor(start, 0.);
@@ -1084,15 +834,17 @@ mod tests {
                 .play(&mut live, start + Duration::from_secs(5))
                 .unwrap()
         );
-        assert_eq!(clock.progress.tick, Some(11));
+        assert_eq!(clock.progress.tick, Some(2));
         let shown = look(&mut live, &["t".into()], None);
         assert!(shown.errors.is_empty());
-        live.refresh_at(&["t".into()], Duration::from_millis(11))
+        live.refresh_at(&["t".into()], Duration::from_secs(5))
             .unwrap();
         let log = live.results()["t"]["log"].as_array().unwrap();
-        let expected: Vec<_> = (0..=11)
-            .map(|tick| serde_json::json!([tick, i32::from(tick > 3)]))
-            .collect();
-        assert_eq!(log, &expected);
+        assert_eq!(
+            log,
+            serde_json::json!([[0, 0], [3.5, 0], [5000, 1]])
+                .as_array()
+                .unwrap()
+        );
     }
 }

@@ -14,7 +14,7 @@ export interface State { readonly frames?: readonly (readonly [passed: number, t
 export type Said = readonly [id: number, name: "watches", controls: readonly string[]] | readonly [id: number, name: "value", value: { readonly name: string; readonly value: unknown }] | readonly [id: number, name: "trouble" | "fault", said: string]
   | readonly [id: number, name: "ready" | "live" | "dark"] | readonly [id: number, name: "state", state: State];
 
-const files = new Map<string, ArrayBuffer>(), loads = new Map<string, Promise<unknown>>(), scenes = new Map<number, Scene>(), longest = 1 / 15, away = 3000, often = 1000, soon = 10_000, fewest = 4, [FAR, NEAR, SEEN] = [0, 1, 2];
+const files = new Map<string, ArrayBuffer>(), loads = new Map<string, Promise<unknown>>(), scenes = new Map<number, Scene>(), away = 3000, often = 1000, soon = 10_000, fewest = 4, [FAR, NEAR, SEEN] = [0, 1, 2];
 const wall = performance.now.bind(performance), say = (said: Said) => postMessage(said), shared: Asset = path => files.get(path) ?? null, open = worlds(shared, decode, webgpu, "page");
 const spread = async (bytes: ArrayBuffer) => new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new DecompressionStream("deflate-raw"))).arrayBuffer());
 let looping = false, seats = 16;
@@ -59,7 +59,8 @@ class Scene {
   ahead = false;
   last: number | null = null;
   checked = 0;
-  first = 0;
+  began = false;
+  carried = 0;
   time = 0;
   world?: World;
   onto?: Canvas & { readonly context: GPUCanvasContext };
@@ -125,7 +126,6 @@ class Scene {
     if (this.closed) return world.close();
     for (const [control, value] of this.given) world.touch(control, value);
     this.world = world;
-    this.time = this.first = 0.5 / world.hz;
     this.wait();
     wake();
   }
@@ -171,13 +171,16 @@ class Scene {
   restart() {
     this.stir();
     this.last = null;
-    this.time = this.first;
+    this.began = false;
+    this.time = this.carried = 0;
     this.world?.restart();
   }
 
   look(near: number) {
+    if (this.near === near) return;
+    if (this.last !== null) this.carried += (wall() - this.last) / 1000;
     this.near = near;
-    this.last = null;
+    this.last = this.began && near === SEEN ? wall() : null;
     this.wait();
     seat();
   }
@@ -185,7 +188,7 @@ class Scene {
   sit() {
     this.seated = true;
     this.limits.delete("seats");
-    this.last = null;
+    if (this.began && this.near === SEEN) this.last = wall();
     this.begins?.();
     this.card?.enter();
   }
@@ -225,27 +228,25 @@ class Scene {
     this.shown = false;
   }
 
-  went({ hz }: World, passed: number) {
-    const ticks = passed * hz, whole = Math.round(ticks);
-    if (!whole || Math.abs(ticks - whole) > 0.1) return this.time + Math.min(longest, passed);
-    return (Math.floor(this.time * hz) + Math.min(whole, longest * hz)) / hz + this.first;
-  }
-
   async frame(world: World, onto: Canvas, now: number) {
-    const start = wall(), behind = world.hanging, passed = this.last === null ? 0 : (now - this.last) / 1000;
-    if (!this.still && !(behind && this.ahead)) {
-      this.last = this.near === SEEN ? now : null;
+    const start = wall(), behind = world.hanging, passed = this.carried + (this.last === null ? 0 : (start - this.last) / 1000);
+    if (!this.still && !(behind && this.ahead) && (!this.began || passed * world.hz >= 1 || this.touched)) {
+      this.last = this.near === SEEN ? start : null;
+      this.carried = 0;
       this.touched = false;
       this.ahead = behind;
-      this.time = this.went(world, passed);
-      const went = await world.advance(this.time, !this.shown);
+      const went = await world.advance(this.time + passed, !this.shown);
       if (this.closed) return;
-      if (!went.reached) this.time = Math.min(this.time, went.time + this.first);
+      this.time = went.time;
+      if (!this.began && went.reached) {
+        this.began = true;
+        this.last = this.near === SEEN ? wall() : null;
+        this.carried = 0;
+      }
       this.rests = went.reached && went.next === null && !went.running;
     }
     if (world.hang(onto) && this.rests && !this.touched) {
       this.still = true;
-      this.last = null;
       this.wait();
     }
     if (this.still || now - this.checked > often) this.check(now);

@@ -35,8 +35,7 @@ export default node({
   settings: { form: setting(choice("Auto", ...forms), "Auto"), names: setting(choice(...titles), "Auto") },
   inputs: { text: input(string(), null, "The JSON, CSV or XML text to read.") },
   outputs: { data: output(any(), "The values found in the text.") },
-  heavy: 200_000,
-  execute({ text, form, names }) {
+  async execute({ text, form, names }) {
     return text?.trim() ? { data: read(text, form, names) } : null;
   },
   actions: {

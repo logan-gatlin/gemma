@@ -23,7 +23,9 @@ impl Offline {
         vec![]
     }
 
-    pub fn run(&mut self, _: u64) {}
+    pub fn run(&mut self, _: u64) -> Vec<(Id, Vec<Sample>)> {
+        vec![]
+    }
 }
 
 pub struct Recording;

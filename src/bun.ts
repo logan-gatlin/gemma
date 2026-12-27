@@ -29,7 +29,7 @@ type Init = Call<"init", [setup: Setup]>;
 type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
-interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly rests: Int32Array; readonly requests: readonly (Init | Registering)[] }
+interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly requests: readonly (Init | Registering)[] }
 
 const wall = performance.now.bind(performance);
 const write = responses();
@@ -131,7 +131,7 @@ async function load(source: string, origin?: string | null): Promise<Loaded> {
   }
 }
 
-let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => string) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: ReturnType<typeof makeSharing>, sheet: ReturnType<typeof sharing.makeSheet>;
+let dispatch: Dispatch, clocks: Clocks, compiled: ((time: number | null) => Promise<string>) | null, budget: number, callback: (() => unknown) | null, setup: Init, sharing: ReturnType<typeof makeSharing>, sheet: ReturnType<typeof sharing.makeSheet>;
 const loans: Place[] = [];
 const probe: Probe = {
   on: false,
@@ -166,7 +166,7 @@ const disk: Disk = {
   look: path => promises.stat(path).then(stampOf, () => ""),
 };
 const NEARLY = 0.9, starved = starvation();
-const watch: Watch = { node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), beat: heartbeat(), waits: null, rests() {}, hear() {}, again: () => {} };
+const watch: Watch = { ready: () => write("r\n"), node: null, finished: 0, moment: undefined, budget: 0, limited: false, limit, starved: 0, rested: 0, awaited: null, starving: () => starving(others), ...heartbeat(), waits: null, hear() {}, again: () => {} };
 const invoke = new Script("globalThis[Symbol.for('gemma.invoke')]()", { filename: "invoke.js" });
 Object.defineProperty(globalThis, Symbol.for("gemma.invoke"), { value: () => callback?.() });
 
@@ -240,25 +240,28 @@ function limit<T>(fn: () => T, timeout = budget, again = watch.again): T {
   }
 }
 
-function heartbeat(): Watch["beat"] {
+function heartbeat(): Pick<Watch, "beat" | "ending"> {
   const path = process.argv.at(-1);
-  if (!Bun.isMainThread || !path?.endsWith(".beat")) return () => {};
+  if (!Bun.isMainThread || !path?.endsWith(".beat")) return { beat() {} };
+  let cells: Uint32Array, file: number | undefined;
   try {
-    const cells = new Uint32Array(Bun.mmap(path, { shared: true }).buffer, 0, 3);
-    return (node = cells[1], wait = cells[2]) => {
-      cells[1] = node;
-      cells[2] = wait;
-      cells[0]++;
-    };
+    cells = new Uint32Array(Bun.mmap(path, { shared: true }).buffer, 0, 4);
   } catch {
-    const cells = new Uint32Array(3), file = openSync(path, "r+");
-    return (node = cells[1], wait = cells[2]) => {
+    cells = new Uint32Array(4);
+    file = openSync(path, "r+");
+  }
+  return {
+    beat(node = cells[1], wait = cells[2]) {
       cells[1] = node;
       cells[2] = wait;
       cells[0]++;
-      writeSync(file, cells, 0, 12, 0);
-    };
-  }
+      if (file !== undefined) writeSync(file, cells, 0, 12, 0);
+    },
+    ending() {
+      if (file !== undefined) readSync(file, cells, 12, 4, 12);
+      return cells[3] !== 0;
+    },
+  };
 }
 
 function run<T>(fn: () => T, own = false) {
@@ -266,10 +269,8 @@ function run<T>(fn: () => T, own = false) {
   try {
     return own ? fn() : limit(fn);
   } finally {
-    watch.node = null;
     watch.limited = false;
     watch.beat(0, 0);
-    clocks.leave();
   }
 }
 
@@ -313,30 +314,20 @@ function openOffice(): Office {
 
 const FREE = 0, NATIVE = 1, ENDED = 2, ALIVE = 100;
 function spawn(requests: readonly Registering[], closed: () => void): Spawned {
-  const { receiveMessageOnPort } = process.getBuiltinModule("node:worker_threads");
   const worker = new Worker(setup[1].file);
   const { port1: port, port2 } = new MessageChannel();
-  const flag = new Int32Array(new SharedArrayBuffer(8));
-  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4)), rests = new Int32Array(new SharedArrayBuffer(4));
+  const flag = new Int32Array(new SharedArrayBuffer(4));
+  const code = new Int32Array(new SharedArrayBuffer(4)), id = new Int32Array(new SharedArrayBuffer(4));
   worker.addEventListener("close", closed);
-  worker.postMessage({ port: port2, flag, code, id, rests, requests: [setup, ...requests] }, [port2]);
+  worker.postMessage({ port: port2, flag, code, id, requests: [setup, ...requests] }, [port2]);
   return {
-    port, flag, connect,
+    port, connect,
     native: () => Atomics.load(code, 0) === NATIVE,
-    waits: () => Atomics.load(rests, 0) > 0,
     starved: () => starving(() => [Atomics.load(id, 0)]),
-    take() {
-      for (let next; (next = receiveMessageOnPort(port));) {
-        const { message }: { readonly message: Reply } = next;
-        if (message.connect) connect(message);
-        else if (message.waits !== undefined) watch.waits?.(message.waits);
-        else return message;
-      }
-    },
     tell(message) {
       port.postMessage(message);
-      Atomics.add(flag, 1, 1);
-      Atomics.notify(flag, 1);
+      Atomics.add(flag, 0, 1);
+      Atomics.notify(flag, 0);
     },
     stop() {
       if (Atomics.compareExchange(code, 0, FREE, ENDED) === NATIVE) return port.postMessage("end");
@@ -417,7 +408,7 @@ async function handle(request: Request): Promise<Result> {
       if (!make) throw Error("No graph is compiled");
       return run(() => make(arg));
     }
-    case "clearBuffers":
+    case "finish":
       compiled = null;
       break;
   }
@@ -529,15 +520,12 @@ function watchNative(code: Int32Array) {
 
 async function serveThread() {
   const { data } = await new Promise<MessageEvent<Started>>(resolve => addEventListener("message", resolve, { once: true }));
-  const { port, flag, code, id, rests, requests } = data;
+  const { port, flag, code, id, requests } = data;
   watchNative(code);
   const reply = (message: Reply, transfer: readonly object[] = []) => {
     port.postMessage(message, transfer as ArrayBuffer[]);
-    Atomics.store(flag, 0, 1);
-    Atomics.notify(flag, 0);
   };
   const waits = (waits: boolean) => reply({ waits });
-  watch.rests = on => { Atomics.add(rests, 0, on ? 1 : -1); };
   watch.hear = heard => { watch.waits = heard ? waits : null; };
   process.on("exit", code => reply({ error: "The thread of the node ended with code " + code, fatal: true }));
   Reflect.set(globalThis, Symbol.for("gemma.connect"), (url: string | URL) => {

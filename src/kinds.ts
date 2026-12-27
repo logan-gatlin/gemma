@@ -46,7 +46,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "actions", "execute", "speaker", "saves", "downloads", "heavy", "restart", "ahead", "instead", "types",
+    "display", "actions", "execute", "speaker", "saves", "downloads", "ahead", "instead", "types",
   ];
 
   function checkKey(key: string) {
@@ -338,8 +338,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       speaker = false,
       saves = false,
       downloads = () => [],
-      heavy,
-      restart = [],
       ahead,
       instead = {},
     } = definition;
@@ -361,14 +359,8 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
-    const background = isAsync(execute);
+    const generator = Object.prototype.toString.call(execute) === "[object AsyncGeneratorFunction]", background = generator || isAsync(execute);
     if (background) for (const flag in barred) if ((definition as Table<unknown>)[flag]) fail(flag, barred[flag]);
-    if (!Array.isArray(restart) || !restart.every(port => typeof port === "string")) fail("restart", "expected a list of inputs");
-    if (restart.length && !background) fail("restart", "only an async execute can be stopped");
-    if (heavy !== undefined) {
-      if (!(heavy > 0)) fail("heavy", "expected a number of bytes");
-      if (background || speaker || saves) fail("heavy", "only a plain node can leave the tick when its inputs are heavy");
-    }
     if (display !== null && typeof display !== "function") fail("display", "expected a function that gives the card");
     const actions = mapRecord(definition.actions ?? {}, "actions", (handler, path) => {
       if (typeof handler !== "function") fail(path, "expected an action handler");
@@ -388,7 +380,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
       execute, display, actions, accent, speaker, saves, ahead,
-      background, heavy, restart, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
+      background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
     if (open) def.known = explored(def);

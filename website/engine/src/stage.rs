@@ -205,14 +205,18 @@ impl Page {
                 let sheet = read::<crate::sheet::Edits>(given, 2)?.apply()?;
                 self.stage(given)?.install(&sheet.graph)
             }
-            "advance" => {
+            mode @ ("advance" | "live" | "step") => {
                 let (to, limit): (f64, usize) = (read(given, 2)?, read(given, 3)?);
                 let live = &mut self.stage(given)?.live;
-                let went = live.advance_to(Duration::from_secs_f64(to), limit);
+                let went = match mode {
+                    "step" => live.try_step(),
+                    "live" => live.play_to(Duration::from_secs_f64(to)),
+                    _ => live.advance_to(Duration::from_secs_f64(to), limit),
+                };
                 let went = went.map_err(said)?;
                 Ok(json!({
                     "reached": went.reached, "time": went.time, "tick": went.tick,
-                    "next": went.next, "steps": went.steps, "running": went.running,
+                    "next": went.next, "steps": went.steps, "running": went.running, "pending": went.pending,
                 }))
             }
             "frame" => {

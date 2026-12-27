@@ -104,8 +104,8 @@ function follow({ rows, live, tick: last }: Tail, ids: ArrayLike<number>, tick: 
   return { count, rows: ways.slice(0, 2 * count), names: fromRecord(named, { length: count, id: id.subarray(0, count), died: died.subarray(0, count) }) };
 }
 
-function layout(count: number, span: number) {
-  const each = [128, 64, 32, 16, 8, 4].find(each => count * each <= (each > 32 ? 640_000 : 2_000_000)) ?? 4, step = 2 ** max(0, ceil(log2(span / (each - 2))));
+function layout(count: number, span: number, period: number) {
+  const each = [128, 64, 32, 16, 8, 4].find(each => count * each <= (each > 32 ? 640_000 : 2_000_000)) ?? 4, step = period * 2 ** max(0, ceil(log2(span / (period * (each - 2)))));
   return { each: ceil(span / step) + 2, step };
 }
 
@@ -115,13 +115,13 @@ function boxesOf(old: readonly Since[] | null, table: Table3D, tick: number, spa
   return box ? [...kept, { from: tick, box }] : kept;
 }
 
-export function trailed(elements: Places, state: Tail, { span, width, ticks }: { readonly span: number; readonly width: number; readonly ticks: number }): { readonly state: Tail; readonly lines: Lines } {
+export function trailed(elements: Places, state: Tail, { span, width, time: tick, period }: { readonly span: number; readonly width: number; readonly time: number; readonly period: number }): { readonly state: Tail; readonly lines: Lines } {
   foresee(() => [keeping, drawing, linking]);
   const all = withoutGaps(elements), given = usable(onlyDots(all)), { length: live } = given;
   atMost(live, most, "points");
-  const table = tableOf(given), tick = state.tick + ticks, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
+  const table = tableOf(given), ticks = tick - state.tick, { count, rows, names } = follow(state, namesOf(all, seatsOf(elements)), tick, span);
   if (!count) return { state: { ...bare, tick }, lines: { points: dressed(), links: fromRecord(linksShape, { length: 0, from: [], to: [] }), width } };
-  const { each, step } = layout(count, span), phase = (tick + step - 1) % step + 1, { past, looks } = state, length = each * count, groups = ceil(length / group);
+  const { each, step } = layout(count, span, period), phase = tick % step < 1e-9 ? step : tick % step, { past, looks } = state, length = each * count, groups = ceil(length / group);
   const kept = computeColumns({
     code: keeping, groups, numbers: Float32Array.of(length, live, each, step, phase, state.each ?? 1, 1 / (state.step ?? 1), state.phase ?? 1, ticks, table.sizes ? 1 : 0, table.paints ? 1 : 0, 0),
     tables: [past ? columnOf(past, "past") as Column : none, looks ? columnOf(looks, "looks") as Column : none, rows, live ? table.position : none, table.sizes ?? none, table.paints ?? none],

@@ -1472,7 +1472,7 @@ async fn an_animation_turns_bones_and_the_parts_that_hang_on_them() {
     let kind = "animation";
     engine.register(kind, library_node(kind)).await.unwrap();
     let things = format!(
-        "import {{ signal, watchFile }} from '@gemma/core/internal.ts';
+        "import {{ watchFile }} from '@gemma/core/internal.ts';
 import {{ readModel }} from '{ROOT}/libraries/scene/model-file.ts';
 import {{ rigShape }} from '{ROOT}/libraries/scene/rig.ts';
 import {{ objectShape }} from '{ROOT}/libraries/scene/shapes.ts';

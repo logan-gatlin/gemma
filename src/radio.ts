@@ -1,6 +1,6 @@
 import { unescapeName } from "../libraries/core/internal.ts";
 import type { Kind } from "../libraries/core/index.ts";
-import type { Doer, Errand, Given, Spot, Step, Values } from "./types.ts";
+import type { Active, Doer, Errand, Given, Spot, Step, Values } from "./types.ts";
 
 interface Voice { readonly spot: Spot; readonly start: number; readonly value: unknown; readonly stamp: string }
 type Band = Map<string, ReadonlyMap<string, Voice>>;
@@ -14,43 +14,61 @@ export default (api: Surroundings) => {
   "use strict";
   const { watch, core, sameValue, snapshot, valueShape } = api;
   const prefix = "channel:", is = (key: string) => key.startsWith(prefix);
-  const live: Band = new Map(), failed = new Map<string, { id: string; fault?: string }>();
+  const live: Band = new Map(), released = new Map<string, { id: string; fault?: string }>();
   const readers = new Set<string>(), writers = new Set<string>();
   let serial = 0, tick: number | undefined, past: Band = new Map();
   const latest = new Map<string, Map<string, number>>(), writing = new Map<string, Map<string, number>>();
   let turn = 1;
   const starts = new WeakMap<object, number>();
+  interface Call { readonly key: string; readonly sent: Map<string, { voice?: Voice; offered: boolean }> }
+  const calls = new WeakMap<Active, Call>();
+  let before = new Map<Step, string[]>();
   let schedule: ReturnType<typeof prepare> | undefined;
   let arranged: readonly Step[] | undefined, order: readonly Step[] = [];
   let staged: { readonly by: object; readonly band: Band } | undefined;
   let sent = new Map<string, Voice>();
   let announced = new Map<string, readonly [id: string, kind: Kind]>();
 
-  function merge(table: Band, changes: Band) {
+  function merge(table: Band, changes: Band, film = false) {
     for (const [name, voices] of changes) {
       if (voices.size) table.set(name, voices);
-      else table.delete(name);
+      else {
+        const former = film && is(name) && top(table.get(name));
+        if (former && !released.get(name)?.fault) released.set(name, { id: former.spot[0] });
+        table.delete(name);
+      }
     }
     return table;
   }
 
   function changes(write = false) {
-    const acts = watch.acts ?? watch.node?.draft?.notes;
+    const draft = watch.node?.draft, acts = draft?.notes;
     if (!acts || !write && staged?.by !== acts) return;
     if (staged?.by !== acts) {
       const band: Band = new Map();
       staged = { by: acts, band };
       acts.push(() => {
         if (staged?.by === acts) staged = undefined;
-        merge(live, band);
+        merge(live, band, !!draft?.film);
       });
     }
     return staged.band;
   }
 
-  function band() {
-    const pending = changes();
-    return pending ? merge(new Map(live), pending) : live;
+  function voicesFor(name: string, call?: Call) {
+    const voices = live.get(name), change = call?.sent.get(name);
+    if (!call || !change) return voices;
+    const next = new Map(voices);
+    if (change.voice) next.set(call.key, change.voice);
+    else next.delete(call.key);
+    return next;
+  }
+
+  const proposals = (call: Call): Band => new Map(call.sent.keys().map(name => [name, voicesFor(name, call)!]));
+
+  function band(item?: Active) {
+    const call = item && calls.get(item), ahead = call ? proposals(call) : item ? undefined : changes();
+    return ahead ? merge(new Map(live), ahead) : live;
   }
 
   function top(voices?: ReadonlyMap<string, Voice>) {
@@ -59,17 +77,16 @@ export default (api: Surroundings) => {
     return last;
   }
 
-  const winner = (name: string) => top(changes()?.get(name) ?? live.get(name));
-
-  function channels() {
-    const from = band(), names = [...from.keys()].filter(is).sort();
+  const winner = (name: string, item?: Active) => top(item ? voicesFor(name, calls.get(item)) : changes()?.get(name) ?? live.get(name));
+  function channels(item?: Active) {
+    const from = band(item), names = [...from.keys()].filter(is).sort();
     const value = Object.freeze(names.map(name => name.slice(prefix.length)));
     const senders = names.map(name => top(from.get(name))!.spot[0]);
     return { value, stamp: JSON.stringify([value, ...senders]), senders };
   }
 
-  function fits(key: string, stamp: string) {
-    return (key === prefix ? channels().stamp : winner(key)?.stamp ?? "") === stamp;
+  function fits(key: string, stamp: string, item?: Active) {
+    return (key === prefix ? channels(item).stamp : winner(key, item)?.stamp ?? "") === stamp;
   }
 
   function stale(files?: ReadonlyMap<string, string>) {
@@ -83,46 +100,66 @@ export default (api: Surroundings) => {
     schedule = undefined;
   }
 
-  function read(name: string, spot: Spot) {
+  function read(name: string, spot: Spot, item?: Active) {
     learn(readers, spot[0]);
     if (name === prefix) {
-      const { value, stamp, senders } = channels();
+      const { value, stamp, senders } = channels(item);
       if (api.using) for (const sender of senders) api.using(spot[0], sender);
       return { key: name, value, stamp };
     }
-    const voice = winner(name);
+    const voice = winner(name, item);
     if (voice && api.using) api.using(spot[0], voice.spot[0]);
     return { key: name, value: voice?.value ?? null, stamp: voice?.stamp ?? "" };
   }
 
   function claim(name: string, spot: Spot, value: unknown, run?: Run) {
-    const table = changes(true) ?? live, key = JSON.stringify(spot), voices = new Map(table.get(name) ?? live.get(name)), old = voices.get(key);
+    const call = run?.item && is(name) ? calls.get(run.item) : undefined;
+    const table = !call && changes(true) || live, key = call?.key ?? JSON.stringify(spot);
+    const voices = new Map(call ? voicesFor(name, call) : table.get(name) ?? live.get(name)), old = voices.get(key);
     const before = top(voices), by = watch.node?.draft;
-    if (value === null) {
-      if (!voices.delete(key)) return false;
-    } else {
-      if (old && sameValue(old.value, value)) return false;
+    if (value === null) voices.delete(key);
+    else if (!old || !sameValue(old.value, value)) {
       const start = old?.start ?? run?.start ?? (by && starts.get(by)) ?? ++serial;
       if (by && !run && !old) starts.set(by, start);
       const voice = { spot, value, start, stamp: JSON.stringify([++serial, spot[0]]) };
       if (is(name)) shape(voice);
       voices.set(key, voice);
     }
-    if (voices.size || table !== live) table.set(name, voices);
+    if (call) call.sent.set(name, { voice: voices.get(key), offered: value !== null || !!call.sent.get(name)?.offered });
+    else if (old === voices.get(key)) return false;
+    else if (voices.size || table !== live) table.set(name, voices);
     else table.delete(name);
     return top(voices) !== before;
   }
 
+  function wrote(id: string, name: string, offered: boolean) {
+    learn(writers, id);
+    let batch = writing.get(id);
+    if (!batch) writing.set(id, batch = new Map());
+    batch.set(name, offered ? turn : batch.get(name) ?? latest.get(id)?.get(name) ?? 0);
+  }
+
   function write(name: string, spot: Spot, value: unknown, run?: Run) {
-    if (run?.job && run.cancelled) return false;
-    if (is(name)) {
-      const [id] = spot;
-      learn(writers, id);
-      let batch = writing.get(id);
-      if (!batch) writing.set(id, batch = new Map());
-      batch.set(name, value !== null ? turn : batch.get(name) ?? latest.get(id)?.get(name) ?? 0);
+    const channel = is(name);
+    if (run?.item?.expired || channel && (run?.cancelled || run?.closing)) return false;
+    if (channel && run?.item && !calls.has(run.item)) calls.set(run.item, { key: JSON.stringify(spot), sent: new Map() });
+    const won = claim(name, spot, snapshot(value, "write", true), run);
+    if (channel && !run?.item) {
+      const draft = run?.draft ?? watch.node?.draft;
+      const apply = () => wrote(spot[0], name, value !== null);
+      if (draft?.notes) draft.notes.push(apply);
+      else apply();
     }
-    return claim(name, spot, snapshot(value, "write", true), run) && (!api.using || is(name));
+    return won && (!api.using || channel);
+  }
+
+  function accept(run: Run) {
+    const item = run.item, call = item && calls.get(item);
+    if (!item || !call) return;
+    calls.delete(item);
+    if (run.cancelled || run.closing || item.expired) return;
+    merge(live, proposals(call), !!run.draft.film);
+    for (const [name, { offered }] of call.sent) wrote(run.step.id, name, offered);
   }
 
   function release(gone: (spot: Spot, name: string, value: unknown) => boolean, changed: (name: string) => void) {
@@ -190,6 +227,7 @@ export default (api: Surroundings) => {
         }
       }
     }
+    before = new Map();
     if (!readers.size || !writers.size) return () => steps;
     const n = steps.length, index = new Map(steps.map(({ id }, i) => [id, i]));
     const cables = steps.map((): number[] => []), needs = new Uint32Array(n), feeds = new Set(writers);
@@ -352,6 +390,17 @@ export default (api: Surroundings) => {
         for (const to of cables[i]) { wires[to]--; done(i, to); }
         for (const to of after[i]) { links[to]--; done(i, to); }
       }
+      before = new Map();
+      const positions = new Map(placed.map((step, i) => [step, i]));
+      for (const { to, names } of listening) for (const name of names.has(prefix) ? senders.keys() : names) {
+        for (const from of senders.get(name)?.keys() ?? []) {
+          if (from === to) continue;
+          const a = steps[from], b = steps[to];
+          const [earlier, later] = positions.get(a)! < positions.get(b)! ? [a, b] : [b, a];
+          if (!before.has(later)) before.set(later, []);
+          before.get(later)!.push(earlier.id);
+        }
+      }
       return placed;
     }
   }
@@ -407,7 +456,7 @@ export default (api: Surroundings) => {
     latest.clear();
     writing.clear();
     turn = 1;
-    failed.clear();
+    released.clear();
     staged = tick = arranged = schedule = undefined;
   }
 
@@ -415,14 +464,18 @@ export default (api: Surroundings) => {
     const sources: string[] = [];
     for (const [name, stamp] of files ?? []) if (is(name)) {
       if (stamp) sources.push(...JSON.parse(stamp).slice(1));
-      if (required) for (const [key, { id, fault }] of failed) if (name === key || name === prefix) required.set(id, fault);
+      if (required) for (const [key, { id, fault }] of released) {
+        if (name !== prefix && key !== name) continue;
+        if (fault) required.set(id, fault);
+        else if (name === prefix || !stamp) sources.push(id);
+      }
     }
     return sources;
   }
 
   return {
-    read, write, release, claim, arrange, reset, is, start: () => ++serial,
-    failed,
+    read, write, release, claim, accept, before: (step: Step) => before.get(step), arrange, reset, is, start: () => ++serial,
+    released,
     leave(id: string) {
       latest.delete(id);
       writing.delete(id);
@@ -432,7 +485,7 @@ export default (api: Surroundings) => {
     fail(spot: Spot, fault?: string) {
       for (const [key, group] of past) if (is(key)) {
         const winner = top(group)!.spot;
-        if (spot.every((part, i) => part === winner[i])) failed.set(key, { id: spot[0], fault });
+        if (spot.every((part, i) => part === winner[i])) released.set(key, { id: spot[0], fault });
       }
     },
     winner, fits, stale,

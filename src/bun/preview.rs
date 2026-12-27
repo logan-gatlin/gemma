@@ -82,7 +82,7 @@ struct Report {
     rows: Vec<(String, Box<RawValue>, Vec<u64>, bool)>,
     media: Vec<(u64, Box<RawValue>)>,
     blocks: Vec<(usize, bool)>,
-    tick: Box<RawValue>,
+    clock: Box<RawValue>,
     errors: BTreeMap<String, String>,
     sample: Option<String>,
     flowing: Option<Vec<String>>,
@@ -292,7 +292,7 @@ impl Snapshot {
                     resets: self.resets,
                     setup: self.setup.clone(),
                     plan: self.plan.clone(),
-                    tick: self.report.tick.clone(),
+                    clock: self.report.clock.clone(),
                 })),
                 rows: self.rows.iter().cloned().collect(),
             },
@@ -333,7 +333,7 @@ struct Origin {
     resets: usize,
     setup: Arc<Vec<Arc<Vec<u8>>>>,
     plan: Arc<Plan>,
-    tick: Box<RawValue>,
+    clock: Box<RawValue>,
 }
 
 impl Basis {
@@ -376,7 +376,7 @@ impl Basis {
                 rows: vec![],
                 media: vec![],
                 blocks: vec![],
-                tick: origin.tick.clone(),
+                clock: origin.clock.clone(),
                 errors: BTreeMap::new(),
                 sample: None,
                 flowing: None,
@@ -407,7 +407,7 @@ struct Paint<'a> {
     first: u64,
     fresh: bool,
     whole: bool,
-    tick: &'a RawValue,
+    clock: &'a RawValue,
     motion: bool,
     #[serde(skip_serializing_if = "Value::is_null")]
     windows: &'a Value,
@@ -626,7 +626,7 @@ impl Presenter {
             first: snapshot.offered.first,
             fresh,
             whole,
-            tick: &report.tick,
+            clock: &report.clock,
             motion: self.motion,
             windows: &self.windows,
             held: &self.held,

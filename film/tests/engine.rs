@@ -70,6 +70,44 @@ fn a_waiting_project_comes_to_the_right_picture() {
 }
 
 #[test]
+fn the_first_live_tick_waits_for_the_requested_picture_without_aging() {
+    if !graphics() {
+        return;
+    }
+    let mut engine = Engine::new().unwrap();
+    engine
+        .register_at(
+            "watch",
+            r#"import { openFilm } from '@gemma/core/internal.ts';
+        export default {
+            settings: { path: setting(string(), '') },
+            outputs: { ready: boolean() },
+            execute({ path }) {
+                const picture = openFilm(path)?.show(1.2);
+                return { ready: !!picture && !performance.now() && !delta() };
+            }
+        }"#,
+            None,
+        )
+        .unwrap();
+    let nodes = json!({"watch":{"kind":"watch","settings":{"path":film("plain.mp4")}}});
+    let mut live = engine.live(&graph(&nodes)).unwrap();
+    assert!(live.play_to(Duration::ZERO).unwrap().pending);
+    until(|| {
+        let p = live.play_to(Duration::from_secs(2)).unwrap();
+        assert_eq!(p.time, 0.);
+        !p.pending
+    });
+    live.refresh_at(&["watch".into()], Duration::ZERO).unwrap();
+    assert_eq!(
+        live.results()["watch"]["ready"],
+        true,
+        "{:?}",
+        live.errors()
+    );
+}
+
+#[test]
 fn every_film_shows_its_own_colors() {
     if !graphics() {
         return;

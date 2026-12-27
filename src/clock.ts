@@ -7,7 +7,26 @@ export default (AsyncLocalStorage: Storage) => {
   const wall = performance.now.bind(performance), start = performance.timeOrigin;
   const outside = new AsyncLocalStorage();
   const asked = new Uint8Array(1);
-  let tick = 0, hz = 1, lasts = 1, began: number | undefined;
+  function fixed(tick: number, hz: number, began?: number, elapsed?: Clock["elapsed"]): Clock {
+    const ms = (elapsed?.time ?? 0) * 1000 + Math.max(0, tick - (elapsed?.tick ?? 0)) * 1000 / hz;
+    return { tick, hz, began, elapsed, ms, delta: 1 / hz };
+  }
+  function live(previous: Clock, hz: number, time: number): Clock {
+    const tick = previous.tick + 1, ms = tick ? time * 1000 : 0;
+    return { tick, hz, elapsed: { tick, time: tick ? time : 0 }, ms, delta: (ms - previous.ms) / 1000 };
+  }
+  function position({ tick, hz, elapsed, ms }: Clock, ahead = 0) {
+    if (!elapsed) return Math.max(0, tick + ahead) / hz;
+    if (tick === elapsed.tick && !ahead) return elapsed.time;
+    return (ms + ahead * 1000 / hz) / 1000;
+  }
+  const idle = fixed(0, 1);
+  let current = idle;
+
+  function enter(clock: Clock) {
+    current = clock;
+    asked[0] = 0;
+  }
 
   let delivering = false;
   function closed(): never {
@@ -26,19 +45,29 @@ export default (AsyncLocalStorage: Storage) => {
     }
   }
 
+  let following = true;
+  async function sample<T>(work: () => T) {
+    following = false;
+    try {
+      return await work();
+    } finally {
+      following = true;
+    }
+  }
+
   function note() {
     available();
     if (outside.getStore()) return false;
-    asked[0] = 2;
+    if (following) asked[0] = 2;
     return true;
   }
   const echo = () => { asked[0] ||= 1; };
 
   const descriptor = Object.getOwnPropertyDescriptor(performance, "now") ?? Object.getOwnPropertyDescriptor(Performance.prototype, "now");
-  Object.defineProperty(performance, "now", { ...descriptor, configurable: true, value: { now: () => note() ? tick * 1000 / hz : wall() }.now });
+  Object.defineProperty(performance, "now", { ...descriptor, configurable: true, value: { now: () => note() ? current.ms : wall() }.now });
 
   const Wall = Date, date = Wall.now.bind(Wall);
-  const now = () => note() && began !== undefined ? Math.trunc(began + tick * 1000 / hz) : date();
+  const now = () => note() && current.began !== undefined ? Math.trunc(current.began + current.ms) : date();
   Object.defineProperty(Wall, "now", { ...Object.getOwnPropertyDescriptor(Wall, "now"), value: now });
   globalThis.Date = new Proxy(Wall, {
     apply() {
@@ -50,38 +79,32 @@ export default (AsyncLocalStorage: Storage) => {
   });
   Wall.prototype.constructor = Date;
 
-  function enter(clock: Clock) {
-    tick = clock.tick;
-    hz = clock.hz;
-    lasts = clock.ticks ?? 1;
-    began = clock.began;
-    asked[0] = 0;
-  }
-
   return Object.freeze({
-    wall, date, note, echo, asked, available, closed, data,
+    wall, date, note, echo, sample, asked, available, closed, data,
     now: () => start + wall(),
     delta() {
       note();
-      return lasts / hz;
+      return current.delta;
     },
     outside: <T>(run: () => T) => outside.run(true, run),
     inside: () => outside.enterWith(false),
-    enter,
+    fixed, live, position, enter,
     within<T>(clock: Clock, run: () => T, heard: () => void) {
-      const outer = [tick, hz, lasts, began, asked[0]] as const;
+      const outer = current, prior = asked[0], tracking = following;
+      following = true;
       enter(clock);
       try {
         return run();
       } finally {
         if (asked[0]) heard();
-        [tick, hz, lasts, began, asked[0]] = outer;
+        following = tracking;
+        current = outer;
+        asked[0] = prior;
       }
     },
     leave() {
       delivering = false;
-      tick = 0;
-      began = undefined;
+      current = idle;
       return asked[0];
     },
   });

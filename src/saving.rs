@@ -126,10 +126,16 @@ fn deep(picture: &Picture, paper: &mut Cursor<Vec<u8>>) -> Result<(), Failure> {
     Ok(image.write().to_buffered(paper)?)
 }
 
-pub fn mend(made: &mut File, ending: &str, whole: u64, end: &[u8]) -> io::Result<bool> {
-    match ending {
-        "mp4" => cut(made),
-        "wav" => Wave::mend(made),
+pub enum Recovery {
+    Ready,
+    Empty,
+    Unplayable,
+}
+
+pub fn mend(made: &mut File, ending: &str, whole: u64, end: &[u8]) -> io::Result<Recovery> {
+    let ready = match ending {
+        "mp4" => return cut(made),
+        "wav" => Wave::mend(made)?,
         _ => {
             if made.metadata()?.len() < whole {
                 return Err(io::ErrorKind::UnexpectedEof.into());
@@ -137,9 +143,14 @@ pub fn mend(made: &mut File, ending: &str, whole: u64, end: &[u8]) -> io::Result
             made.set_len(whole)?;
             made.seek(SeekFrom::End(0))?;
             made.write_all(end)?;
-            Ok(whole > 0 || !end.is_empty())
+            whole > 0 || !end.is_empty()
         }
-    }
+    };
+    Ok(if ready {
+        Recovery::Ready
+    } else {
+        Recovery::Empty
+    })
 }
 
 pub fn check(width: u32, height: u32) -> Result<(), Failure> {
@@ -235,21 +246,46 @@ fn parts(film: &mut File, mut from: u64, end: u64) -> io::Result<Vec<Part>> {
     Ok(found)
 }
 
-fn cut(film: &mut File) -> io::Result<bool> {
+fn field(film: &mut File, part: &Part, path: &[&[u8; 4]], offset: u64) -> io::Result<[u8; 4]> {
+    if let Some(found) = within(film, part, path)?
+        && found.from + offset + 4 <= found.to
+    {
+        return read(film, found.from + offset);
+    }
+    Ok([0; 4])
+}
+
+fn cut(film: &mut File) -> io::Result<Recovery> {
     let length = film.metadata()?.len();
-    let (mut index, mut pictures, mut end) = (false, false, 0);
-    for part in parts(film, 0, length)? {
-        let first = &part.kind == b"moov" && !index;
-        index |= first;
-        pictures |= &part.kind == b"mdat";
-        if index && pictures && (first || &part.kind == b"mdat") {
-            end = part.to;
+    if length == 0 {
+        return Ok(Recovery::Empty);
+    }
+    let whole = parts(film, 0, length)?;
+    let Some(index) = whole.iter().find(|part| &part.kind == b"moov") else {
+        return Ok(Recovery::Unplayable);
+    };
+    let Some(track) = within(film, index, &[b"trak", b"mdia"])? else {
+        return Ok(Recovery::Unplayable);
+    };
+    if &field(film, &track, &[b"hdlr"], 16)? != b"vide" {
+        return Ok(Recovery::Unplayable);
+    }
+    let mut video = field(film, &track, &[b"minf", b"stbl", b"stsz"], 16)? != [0; 4];
+    let mut end = 0;
+    for part in &whole {
+        if !video && &part.kind == b"moof" {
+            video = field(film, part, &[b"traf", b"tfhd"], 12)? == 1u32.to_be_bytes()
+                && field(film, part, &[b"traf", b"trun"], 12)? != [0; 4];
+        }
+        if video && &part.kind == b"mdat" && part.to > part.from + 8 {
+            end = part.to.max(index.to);
         }
     }
-    if end > 0 {
-        film.set_len(end)?;
+    if end == 0 {
+        return Ok(Recovery::Unplayable);
     }
-    Ok(end > 0)
+    film.set_len(end)?;
+    Ok(Recovery::Ready)
 }
 
 fn within(film: &mut File, part: &Part, path: &[&[u8; 4]]) -> io::Result<Option<Part>> {
@@ -445,7 +481,7 @@ impl Recorder {
             fresh: false,
             last: Vec::new(),
             early,
-            ahead: (start.as_secs_f64() * f64::from(film.rate)) as usize,
+            ahead: (start.as_secs_f64() * f64::from(film.rate)).round() as usize,
             heard: 0,
             silent: true,
             whole: false,
@@ -485,7 +521,8 @@ impl Recorder {
                 .args(["-v", "error", "-y", "-f", "matroska", "-i", "-"])
                 .args(["-vf", &look])
                 .args(codec.split_whitespace())
-                .arg(&self.place),
+                .arg("fd:")
+                .stdout(self.reel.try_clone()?),
             &self.stop,
         )?;
         watch(self.reel.try_clone()?);
@@ -638,18 +675,24 @@ impl Recorder {
         let part = if self.whole { "" } else { " up to there" };
         self.close();
         let place = &self.place;
-        let there = mend(&mut self.reel, "mp4", 0, &[]);
-        let kept = there.and_then(|there| {
-            let near = || carry(place, file, || Ok(())).map(|(kept, ())| kept);
-            let put = || near().or_else(|_| aside(place, file));
-            there.then(put).transpose()
-        });
-        let is = match kept {
-            Ok(Some(kept)) => told(&kept, file),
-            Ok(None) => {
+        let kept = match cut(&mut self.reel) {
+            Ok(Recovery::Ready) => carry(place, file, || Ok(()))
+                .map(|(kept, ())| kept)
+                .or_else(|_| aside(place, file)),
+            Ok(Recovery::Empty) => {
                 let _ = fs::remove_file(place);
                 return None;
             }
+            Ok(Recovery::Unplayable) => {
+                return Some(format!(
+                    "The film in {} has no complete picture to play.",
+                    place.display()
+                ));
+            }
+            Err(error) => Err(error),
+        };
+        let is = match kept {
+            Ok(kept) => told(&kept, file),
             Err(_) => format!("still in {}.", place.display()),
         };
         Some(format!("The film{part} is {is}"))
@@ -719,7 +762,7 @@ pub struct Maker {
 impl Maker {
     pub fn start(command: &mut Command, stop: &Interrupt) -> Result<Self, Failure> {
         let said = tempfile::tempfile()?;
-        let command = command.stdin(Stdio::piped()).stdout(Stdio::null());
+        let command = command.stdin(Stdio::piped());
         let child = command.stderr(said.try_clone()?).spawn();
         let child = child.map_err(|error| match error.kind() {
             io::ErrorKind::NotFound => "Gemma needs FFmpeg for this. Please install it.".into(),

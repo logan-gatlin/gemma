@@ -44,7 +44,7 @@ impl Show {
     fn look(&mut self) -> Result<Option<u64>, String> {
         let ids = ["teller".to_owned()];
         let target = self.start.elapsed().max(self.time);
-        let progress = self.live.play_to(target, Duration::from_millis(5));
+        let progress = self.live.play_to(target);
         self.time = Duration::from_secs_f64(progress.unwrap().time);
         self.live.refresh_at(&ids, self.time).unwrap();
         match self.live.errors().get("teller") {

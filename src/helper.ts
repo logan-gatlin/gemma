@@ -126,7 +126,7 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
       return texture(ROW, size / ROW, data);
     }
 
-    function use(key: string, id: string, what: W) {
+    function use(key: string, id: string, what: W, immediate = false) {
       const own = readers.get(key) ?? clear({ what, users: new Map(), crashes: 0, turn: 0, greeted: false, size: 0, channel: null, error: null, until: 0 } as Reader<W> & Partial<X>);
       function act() {
         const reader = readers.get(key) ?? own, { error } = reader;
@@ -135,7 +135,7 @@ export default (api: { readonly sharing: Sharing; readonly office: () => Office;
         wake(reader);
         if (reader.error && !error) refusals.push([reader, { error: reader.error } as L]);
       }
-      need(act);
+      if (immediate) act(); else need(act);
       return readers.get(key) ?? own;
     }
 

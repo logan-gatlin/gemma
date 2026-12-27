@@ -5,7 +5,7 @@ import { dirname, join, resolve } from "node:path";
 type Child = Bun.Subprocess<"pipe", "pipe", "pipe">;
 type Part = string | Uint8Array<ArrayBuffer>;
 interface Trouble { readonly code?: string; readonly message: string }
-interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; last: number }
+interface Batch { readonly parts: Uint8Array[]; readonly more: boolean; readonly first: number; last: number }
 interface Queued { readonly message: Part; readonly more: boolean }
 interface Goal { queue: Batch[]; busy?: boolean; broken?: Trouble }
 interface Line { web?: WebSocket; queue: Queued[]; unheard: number; wait: number; trouble: string }
@@ -171,19 +171,19 @@ const orders = {
   async write(path: string, number: number, bytes: Uint8Array | null, more: boolean, kept: boolean) {
     const goal: Goal = goals.get(path) ?? { queue: [] }, { queue } = goal, last = queue.at(-1);
     goals.set(path, goal);
-    if (!more) goal.queue = [{ parts: bytes ? [bytes] : [], more, last: number }];
+    if (!more) goal.queue = [{ parts: bytes ? [bytes] : [], more, first: number, last: number }];
     else if (last && bytes) {
       last.parts.push(bytes);
       last.last = number;
-    } else if (bytes) queue.push({ parts: [bytes], more, last: number });
+    } else if (bytes) queue.push({ parts: [bytes], more, first: number, last: number });
     if (goal.busy) return;
     goal.busy = true;
     for (let batch; (batch = goal.queue.shift());) {
-      const { parts, more, last } = batch, whole = Buffer.concat(parts);
+      const { parts, more, first, last } = batch, whole = Buffer.concat(parts);
       const carry = kept ? keep(path, parts.length ? whole : null) : !more ? replace(path, whole) : goal.broken ? Promise.reject(goal.broken) : append(path, whole);
       const trouble = await carry.then(() => null, ({ code, message }: Trouble) => ({ code, message }));
       if (!more) goal.broken = trouble ?? undefined;
-      say("written", path, last, stampOf(await about(path).catch(() => null)), trouble, !!goal.broken);
+      say("written", path, first, last, stampOf(await about(path).catch(() => null)), trouble, !!goal.broken);
     }
     goal.busy = false;
     if (!goal.broken) goals.delete(path);

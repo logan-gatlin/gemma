@@ -1,4 +1,4 @@
-import { boolean, gp, input, node, number, output, type Remembered, type Kind, delta } from "@gemma/core";
+import { boolean, gp, input, node, number, output, type Remembered, type Kind } from "@gemma/core";
 import { traceOf, traced } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
@@ -63,7 +63,7 @@ export function detector<T>(name: string, shape: Kind<T>, fires: (now: unknown, 
     outputs: { pulse: output(boolean(), `On for a moment each time ${rise ? "Trigger turns on" : "the value changes"}.`) },
     execute(given, last) {
       const { hold } = given, value = given[port], before = last[port], fired = hold !== null && before !== undefined && fires(value, before);
-      const lasts = fired || last.pulse === true, now = lasts ? performance.now() / 1000 : 0, until: number = fired ? now + Math.max(delta(), hold as number) : last.until ?? 0, pulse = lasts && now < until - 1e-9;
+      const lasts = fired || last.pulse === true, now = lasts ? performance.now() / 1000 : 0, until: number = fired ? now + (hold as number) : last.until ?? 0, pulse = fired || lasts && now < until - 1e-9;
       if (value !== before || pulse !== last.pulse) traced(typeof value === "object" ? null : value, pulse);
       else traced();
       return { pulse, until };

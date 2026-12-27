@@ -131,7 +131,7 @@ export interface Saver {
   start(path: string, setting?: string): void;
   picture(picture: Picture | null): void;
   sound(sound: Sound | null): void;
-  text(words: string, end?: string): void;
+  text(words: string, end?: string, seal?: (seconds: number) => string): void;
   finish(): void;
   complain(words: string | null): void;
 }
@@ -148,6 +148,8 @@ interface Tools {
   listen(sound: Sound | null): Heard | null;
   openSound(path: string): SoundFile | null;
   openFilm(path: string): Film | null;
+  period(): number;
+  simulated(): number;
   densityOfPage(): number;
   frameRate(): number;
   monitor(): string | undefined;
@@ -156,13 +158,11 @@ interface Tools {
   saver(): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
-  signal(): AbortSignal;
   again(): boolean;
   response(every?: number): { readonly issue?: string; readonly charset?: string };
+  warn(words: string): void;
   report(values: Table<unknown>): void;
   watchFile(path: string): string;
-  againIn(seconds: number): void;
-  warn(words: string): void;
 }
 const tool = <K extends keyof Tools>(name: K) => ((...given: unknown[]) => Reflect.get(globalThis, Symbol.for("gemma.media"))[name](...given)) as Tools[K];
 export const mediaIn = tool("mediaIn");
@@ -172,6 +172,8 @@ export const column = tool("column");
 export const listen = tool("listen");
 export const openSound = tool("openSound");
 export const openFilm = tool("openFilm");
+export const period = tool("period");
+export const simulated = tool("simulated");
 export const monitor = tool("monitor");
 export const densityOfPage = tool("densityOfPage");
 export const frameRate = tool("frameRate");
@@ -180,13 +182,11 @@ export const play = tool("play");
 export const saver = tool("saver");
 export const recorded = tool("recorded");
 export const record = tool("record");
-export const signal = tool("signal");
 export const again = tool("again");
 export const response = tool("response");
+export const warn = tool("warn");
 export const report = tool("report");
 export const watchFile = tool("watchFile");
-export const againIn = tool("againIn");
-export const warn = tool("warn");
 
 type Items<T> = T extends readonly (infer I)[] ? I : T extends Points<infer I> ? I : unknown;
 export const kindsOf = (type?: Kind): readonly Kind[] => !type || type.literal === null ? [] : type.union?.flatMap(kindsOf) ?? [type];

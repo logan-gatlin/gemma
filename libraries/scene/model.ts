@@ -1,5 +1,5 @@
-import { array, gp, input, instruments, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Transform, type Vector2, type Vector3, address } from "@gemma/core";
-import { again, fileName, plural, signal, vectors, watchFile } from "@gemma/core/internal.ts";
+import { array, gp, input, instruments, mesh, node, optional, output, string, struct, ui, vector, type Kind, type Mesh, type Transform, type Vector2, type Vector3, address, signal } from "@gemma/core";
+import { again, fileName, plural, vectors, watchFile } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
 import { readModel, stampOf } from "./model-file.ts";
 import { lookAround, orbit, scaleBar, viewSetting } from "./orbit.ts";
@@ -21,7 +21,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linejoin="round">
     <path d="M3 1.8h8L15 5.8V16.2H3ZM11 1.8v4h4M9 7.6l3.2 1.8v3.4L9 14.6l-3.2-1.8V9.4ZM5.8 9.4 9 11.2l3.2-1.8M9 11.2v3.4"/>
   </svg>`,
-  restart: ["file"],
   settings: { view: viewSetting },
   inputs: { file: input(address("model/*"), "", "The path of the 3D file.") },
   outputs: { objects: output(array(part), "The parts of the file, each with its place and material.") },

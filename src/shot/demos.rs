@@ -9,10 +9,10 @@ use gemma::{
 use std::{
     fs,
     path::Path,
-    process::Command,
+    process::{Command, Stdio},
     sync::Mutex,
     thread,
-    time::{Duration, Instant},
+    time::Instant,
 };
 
 const USAGE: &str = "\
@@ -108,6 +108,7 @@ fn maker(look: &str, file: &Path) -> Result<Maker, Failure> {
     );
     let mut ffmpeg = Command::new("ffmpeg");
     ffmpeg.args(raw.split(' ')).args(look.split_whitespace());
+    ffmpeg.stdout(Stdio::null());
     Maker::start(ffmpeg.arg(file), &Interrupt::default())
 }
 
@@ -164,8 +165,7 @@ fn render(root: &Path, kept: &Kept) -> Result<(u32, u64, Vec<String>), Failure> 
         None
     };
     for frame in 0..first + count {
-        let time = u64::from(frame) * 1_000_000_000 / u64::from(FPS) + 1000;
-        let values = plan.run_at(Duration::from_nanos(time))?;
+        let values = plan.run_frame(frame, FPS)?;
         if frame < first {
             continue;
         }
@@ -194,6 +194,7 @@ fn render(root: &Path, kept: &Kept) -> Result<(u32, u64, Vec<String>), Failure> 
     if let Some(film) = &mut film {
         rest.iter().try_for_each(|pixels| film.feed(pixels))?;
     }
+    plan.finish()?;
     let said = plan
         .warned()
         .into_iter()

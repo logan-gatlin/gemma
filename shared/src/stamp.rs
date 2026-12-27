@@ -120,6 +120,12 @@ impl Stamp {
         self.file == other.file
     }
 
+    pub fn same_volume(one: &Path, other: &Path) -> io::Result<bool> {
+        let (one, _) = Self::look(one, true)?;
+        let (other, _) = Self::look(other, true)?;
+        Ok(one.file.0 == other.file.0)
+    }
+
     pub fn same_version(&self, other: &Self) -> bool {
         self.same_file(other) && (self.len, self.modified) == (other.len, other.modified)
     }

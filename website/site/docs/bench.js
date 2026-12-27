@@ -21,8 +21,9 @@ export function measure(text, size, bold) {
 
 const running = new Set(), { facts, news } = follow(running, bench => bench.bed);
 let last = 0, frame = 0;
+document.addEventListener("visibilitychange", () => { last = performance.now(); });
 function turn(now) {
-  const spent = Math.min(0.1, Math.max(0, now - last) / 1000);
+  const spent = document.hidden ? 0 : Math.max(0, now - last) / 1000;
   last = now;
   for (const bench of running) bench.pass(spent);
   frame = running.size ? requestAnimationFrame(turn) : 0;
@@ -172,6 +173,9 @@ export class Bench {
       return;
     }
     this.desk = desk;
+    this.clock = desk.went.time;
+    this.steps = 0;
+    this.stepping = false;
     this.showing = this.example;
     this.root.classList.remove("empty");
     before?.close().catch(() => {});
@@ -272,18 +276,26 @@ export class Bench {
   }
 
   async pass(spent) {
-    if (this.playing) this.clock += spent;
-    const { desk } = this, { next, running } = desk?.went ?? {};
+    const { desk } = this, { tick, next, pending, running } = desk?.went ?? {};
+    if (this.playing && tick != null && !this.stepping) this.clock += spent;
     if (!desk || this.busy) return;
-    if (!this.dirty && !this.window && !desk.moving && !running && (next === null || next === undefined || next > this.clock)) return this.counted();
+    if (!this.steps && !pending && !this.dirty && !this.window && !desk.moving && !running && (next === null || next === undefined || next > this.clock)) return this.counted();
     this.busy = true;
     this.dirty = false;
     try {
       desk.time = this.clock;
       const controls = desk.outside?.controls;
-      await desk.play();
+      const step = !pending && this.steps > 0;
+      if (step) {
+        this.steps--;
+        this.stepping = true;
+      }
+      await desk.play(1, step ? "step" : "live");
       if (this.desk === desk && desk.outside.controls.some(name => !controls?.includes(name))) this.tell();
-      if (this.playing && desk.went.time < this.clock - 0.2) this.clock = desk.went.time;
+      if (this.desk === desk && !desk.went.pending && (this.stepping || !this.playing || tick == null)) {
+        this.clock = desk.went.time;
+        this.stepping = false;
+      }
       if (this.desk === desk) this.paint();
     } catch (error) {
       if (this.desk === desk) this.failed(error);
@@ -293,19 +305,22 @@ export class Bench {
 
   hold(on) {
     this.playing = !on;
+    if (on && this.desk) this.clock = this.desk.went.time;
     this.pause.innerHTML = signs[on ? "play" : "pause"];
     this.pause.title = on ? "Go on" : "Pause";
     this.pause.setAttribute("aria-label", this.pause.title);
   }
   single() {
     this.hold(true);
-    this.clock = (Math.round(this.clock * 120) + 1) / 120 + 1e-6;
+    this.steps++;
     this.dirty = true;
   }
   async rewind() {
     if (!this.desk) return;
-    this.clock = 0;
+    this.clock = this.steps = 0;
+    this.stepping = false;
     await call("reset", this.desk.stage);
+    this.desk.went = {};
     this.desk.whole = true;
     this.dirty = true;
   }
@@ -472,7 +487,7 @@ export class Bench {
   }
 
   counted() {
-    const tick = Math.floor(this.clock * 120 + 1e-6), text = `Tick ${tick}`;
+    const tick = this.desk.went.tick ?? 0, text = `Tick ${tick}`;
     if (this.counting !== text) this.tick.textContent = this.counting = text;
   }
 

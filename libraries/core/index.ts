@@ -118,6 +118,7 @@ export const read = media("read");
 export const write = media("write");
 export const keep = media("keep");
 export const download = media("download");
+export const signal = media("signal");
 export const delta = media("delta");
 export const createSound = media("createSound");
 export const describeSound = media("describeSound");

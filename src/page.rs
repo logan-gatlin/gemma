@@ -263,11 +263,17 @@ fn at_time(
     from: &Endpoint,
     at: Duration,
     folder: &Path,
+    notes: &mut Vec<Trouble>,
 ) -> Result<Still, Failure> {
     let mut plan = engine.compile_loosely(graph)?;
     plan.export_only(from, false, FPS)?;
     let values = plan.run_at(at)?;
     let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
+    plan.finish()?;
+    notes.extend(plan.warned().into_iter().map(|(id, text)| Trouble {
+        card: Some(id),
+        text,
+    }));
     let paper = image::RgbaImage::from_raw(shot.width, shot.height, shot.pixels);
     let own = tempfile::tempdir_in(folder)?.keep();
     still_of(paper.ok_or(BARE)?.into(), &own)
@@ -366,13 +372,14 @@ fn scene(
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
-    let graph = select(&project, &mut engine, &graph, from.as_ref())?;
+    let selected = select(&project, &mut engine, &graph, from.as_ref(), false)?;
+    let graph = selected.graph;
     let (interfaces, _) = engine.recorded(&graph)?;
     let mut from = match from {
         Some(from) => from,
         None => picture(&graph, &interfaces)?.ok_or(BARE)?,
     };
-    let mut notes = vec![];
+    let mut notes = selected.warnings;
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
         let silent = kind.is_some_and(|kind| kind.speaker);
@@ -407,7 +414,7 @@ fn scene(
     notes.extend(more);
     let still = match view {
         View::Photo(still) => still.ok_or_else(|| "The node shows no picture now.".into()),
-        View::At(at) => at_time(&mut engine, &graph, &from, at, folder),
+        View::At(at) => at_time(&mut engine, &graph, &from, at, folder, &mut notes),
     };
     let still = still.inspect_err(|error| {
         notes.push(Trouble {

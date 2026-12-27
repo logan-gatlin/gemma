@@ -1,5 +1,5 @@
-import { array, input, instruments, node, number, optional, output, points, ui, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3, delta } from "@gemma/core";
-import { atMost, filled, keysOf, plural, spaces } from "@gemma/core/internal.ts";
+import { array, input, instruments, node, number, optional, output, points, ui, vector, type Bounds, type Fields, type Numbers, type Points, type Table, type Vector2, type Vector3 } from "@gemma/core";
+import { atMost, simulated, filled, keysOf, plural, spaces } from "@gemma/core/internal.ts";
 import { about, fromRecord, type Column } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
 import { luck } from "./chance.ts";
@@ -96,9 +96,9 @@ function looksOf(living: Listed | null, gone: readonly number[], at: readonly nu
   return columns;
 }
 
-function advance({ living, reach, frame, step, ...old }: State, { places, forces, ...inputs }: Given & { readonly places: Listed | null; readonly forces: readonly Force[] }, seconds: number) {
-  const time = old.time + seconds, flow = places?.length && filled(inputs) ? { places, ...inputs } : null;
-  const rate = flow?.rate ?? 0, owed = old.owed + rate * seconds, due = floor(owed);
+function advance({ living, reach, frame, step, ...old }: State, { places, forces, ...inputs }: Given & { readonly places: Listed | null; readonly forces: readonly Force[] }, seconds: number, time: number, total: number, serial: number) {
+  const flow = places?.length && filled(inputs) ? { places, ...inputs } : null;
+  const rate = flow?.rate ?? 0, owed = total - (old.serial - serial), due = floor(owed);
   const first = max(0, floor(owed - rate * (inputs.life ?? 0)) - 1), { gone, age, own, kept } = aged({ living, time }, min(due - first, most));
   atMost(kept + due - first, most, "particles");
   const fresh = flow ? births(flow, { serial: old.serial, time, owed, first }) : nobody;
@@ -108,7 +108,8 @@ function advance({ living, reach, frame, step, ...old }: State, { places, forces
   if (!count) return { state: { ...now, living: null, reach: null, frame: null }, places: fromRecord(points(spots), { length: 0, position: [], id: [], rotation: [], scale: [], color: [], opacity: [] }) as Cloud, age: [] };
   const { position, motion } = moved(living && { position: columnOf(living, "position") as Column, motion: columnOf(living, "motion") as Column }, gone, fresh.rows, count, seconds);
   const pushes = pushed(position, motion, forces, count, seconds), next = reached(position, pushes, count, seconds);
-  const box = !living || step === seconds ? boxFrom(living && reach ? numbersOf(reach, "reach") : [], fresh.rows) : undefined;
+  const predicted = step === seconds ? reach : null;
+  const box = !living || predicted ? boxFrom(predicted ? numbersOf(predicted, "reach") : [], fresh.rows) : boxFrom(reached(position, pushes, count, 0).read(), []);
   told(position, { box });
   const columns: Record<string, object> = { position, motion: pushes, ...looksOf(living, gone, fresh.at, places, count) };
   for (const name of keysOf(own)) columns[name] = own[name].subarray(0, count);
@@ -156,7 +157,16 @@ export default node({
   execute({ places: given, force, rate, life, velocity, spread, variation, seed }, { state: old = start }) {
     const from = given === undefined ? origin : given && placesOf(withoutGaps(given)), forces = Object.values(force).flat().filter(push => !!push);
     foreseeMoved(forces);
-    const { state, places, age } = advance(old, { places: from, forces, rate, life, velocity, spread, variation, seed }, performance.now() ? delta() : 0);
+    const seconds = simulated(), count = max(1, Math.ceil(seconds * 60)), inputs = { places: from, forces, rate, life, velocity, spread, variation, seed };
+    const births = from?.length && filled(inputs) ? inputs.rate * seconds : 0;
+    function advanceTo(state: State, part: number) {
+      const fraction = part / count, total = old.owed + births * fraction, nearest = Math.round(total);
+      const due = Math.abs(total - nearest) < 1e-12 ? nearest : total;
+      return advance(state, inputs, seconds / count, old.time + seconds * fraction, due, old.serial);
+    }
+    let result = advanceTo(old, 1);
+    for (let i = 2; i <= count; i++) result = advanceTo(result.state, i);
+    const { state, places, age } = result;
     return {
       places, age, state, frame: state.frame, begun: state.time > 0,
       picture: ({ view }, { places, frame }) => places?.length ? portrait([places], view, frame ? { box: frame } : undefined) : null,

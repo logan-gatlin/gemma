@@ -1,5 +1,4 @@
-import { input, instruments, number, string, ui, setting } from "@gemma/core";
-import { signal } from "@gemma/core/internal.ts";
+import { input, instruments, number, string, ui, setting, signal } from "@gemma/core";
 
 export default {
   name: "Forecast",

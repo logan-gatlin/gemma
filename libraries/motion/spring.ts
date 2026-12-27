@@ -9,6 +9,7 @@ function dampingOf(bounce: number) {
 function swing({ gap, speed }: Step, bounce: number, turns: number) {
   const damping = dampingOf(bounce), ring = Math.sqrt(1 - damping * damping);
   const phase = 2 * Math.PI * turns, angle = ring * phase, fade = Math.exp(-damping * phase);
+  if (!fade || !Number.isFinite(angle)) return { gap: 0, speed: 0 };
   const along = Math.cos(angle), across = ring ? Math.sin(angle) / ring : phase;
   return {
     gap: fade * (gap * along + (speed + damping * gap) * across),

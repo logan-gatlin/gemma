@@ -1,5 +1,5 @@
 import { delta, glance, gp, input, instruments, node, number, output, texture, ui, type Picture, type Vector2 } from "@gemma/core";
-import { clamp, vectors } from "@gemma/core/internal.ts";
+import { clamp, period, vectors } from "@gemma/core/internal.ts";
 import { pin } from "./board.ts";
 import { budget, paintedOf, pixelsAs, roomOf } from "./pass.ts";
 import { layered, layers } from "./resample.ts";
@@ -7,10 +7,10 @@ import { foreseePass, pass } from "./shading.ts";
 import { pixels } from "./size.ts";
 
 interface Kept { readonly image: Picture; readonly from: number; readonly until: number | null }
-interface Known { readonly shelf?: readonly Kept[]; readonly hz?: number; readonly calm?: number | null }
+interface Known { readonly shelf?: readonly Kept[]; readonly calm?: number | null }
 interface Sheet { readonly age: number; readonly image: Picture | null }
 
-const { ceil, floor, hypot, log, max, min, round } = Math, { plus } = vectors;
+const { ceil, floor, hypot, log, max, min } = Math, { plus } = vectors;
 const most = 120, group = 13;
 
 const codes = new Map<string, string>();
@@ -51,16 +51,16 @@ function cut(shelf: readonly Kept[], map: Picture, span: number, tick: number) {
 
 const wishes = { tick: -1, all: 0, now: 0 };
 function roomFor(image: Picture, span: number, tick: number) {
-  const wish = min(most, ceil(span) + 2);
+  const wish = min(most, ceil(span / period()) + 2);
   if (tick !== wishes.tick) Object.assign(wishes, { tick, all: wishes.now, now: 0 });
   wishes.now += wish * roomOf(image);
   return max(3, floor(wish * min(1, budget.card / 2 / max(wishes.all, wishes.now))));
 }
 
 function shelve([last, ...older]: readonly Kept[], image: Picture, tick: number, gap: number, span: number, room: number) {
-  if (last && last.until === null && last.image !== image) last = { ...last, until: tick - 1 };
+  if (last && last.until === null && last.image !== image) last = { ...last, until: Math.max(last.from, tick - delta()) };
   let shelf = last ? [last, ...older] : [];
-  if (last?.until !== null && !(tick - last?.from < gap)) shelf.unshift({ image, from: tick, until: null });
+  if (last?.until !== null && !(tick - last?.from < gap - 1e-9)) shelf.unshift({ image, from: tick, until: null });
   const end = shelf.findIndex(({ until }) => until !== null && tick - until >= span);
   if (end >= 0) shelf = shelf.slice(0, end + 1);
   while (shelf.length > room) {
@@ -73,8 +73,10 @@ function shelve([last, ...older]: readonly Kept[], image: Picture, tick: number,
 
 function sheets(shelf: readonly Kept[], tick: number, span: number) {
   const step = span / 6, marks: Sheet[] = [];
-  for (let mark = floor(tick / step) * step; tick - mark <= span; mark -= step)
-    marks.push({ age: (tick - mark) / span, image: shelf.find(({ from }) => from <= mark)?.image ?? null });
+  for (let i = 0; i <= 6; i++) {
+    const mark = (floor(tick / step) - i) * step;
+    if (tick - mark <= span) marks.push({ age: (tick - mark) / span, image: shelf.find(({ from }) => from <= mark)?.image ?? null });
+  }
   return marks;
 }
 
@@ -97,16 +99,16 @@ export default node({
     delay: input(number({ min: 0, unit: "s" }), 1, "How long ago the white parts are shown, in seconds."),
   },
   outputs: { image: output(texture(), "The picture put together from different moments.") },
-  execute({ image, map, delay }, { shelf: old = [], hz: known = 0, calm }: Known) {
+  execute({ image, map, delay }, { shelf: old = [], calm }: Known) {
     foreseePass(() => Array.from({ length: group }, (_, i) => i + 1).flatMap(count => [true, false].flatMap(first => (count < group ? [true] : [true, false]).map(last => codeOf(count, first, last)))));
     if (!image || delay === null) return null;
     if (calm === delay && old[0]?.image === image) return { image: map && image };
-    const hz = max(known, round(1 / delta())), tick = round(performance.now() / 1000 * hz), span = delay * hz, room = roomFor(image, span, tick), every = max(1, ceil(span / (room - 2)));
-    const shelf = shelve(hz > known ? [] : old, image, tick, every, span, room), seen = shelf[0].until === null ? shelf : [{ image, from: tick, until: null }, ...shelf];
+    const tick = performance.now() / 1000, span = delay, room = roomFor(image, span, tick), every = period() * max(1, ceil(span / (period() * (room - 2))));
+    const shelf = shelve(old, image, tick, every, span, room), seen = shelf[0].until === null ? shelf : [{ image, from: tick, until: null }, ...shelf];
     const still = tick - seen[0].from >= span;
     return {
-      image: map && (seen.length > 1 && !still ? cut(seen, map, span, tick) : image), shelf, hz, calm: still ? delay : null,
-      kept: shelf.length, every: every / hz, sheets: span ? sheets(seen, tick, span) : [],
+      image: map && (seen.length > 1 && !still ? cut(seen, map, span, tick) : image), shelf, calm: still ? delay : null,
+      kept: shelf.length, every, sheets: span ? sheets(seen, tick, span) : [],
     };
   },
   actions: {
