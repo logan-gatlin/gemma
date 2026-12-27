@@ -4043,5 +4043,64 @@
         }
       }
     }
+  },
+  "track-body": {
+    "default": {},
+    "wired": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Left wrist", "Nose"] },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "const joints = array<vec2f, 33>(vec2f(640, 190), vec2f(650, 178), vec2f(657, 176), vec2f(664, 177), vec2f(630, 178), vec2f(623, 176), vec2f(616, 177), vec2f(682, 184), vec2f(598, 184), vec2f(654, 214), vec2f(626, 214), vec2f(716, 284), vec2f(564, 284), vec2f(806, 250), vec2f(522, 380), vec2f(828, 140), vec2f(500, 474), vec2f(846, 106), vec2f(488, 508), vec2f(832, 96), vec2f(500, 516), vec2f(812, 114), vec2f(514, 504), vec2f(684, 476), vec2f(596, 476), vec2f(700, 584), vec2f(584, 584), vec2f(712, 674), vec2f(572, 674), vec2f(704, 696), vec2f(580, 696), vec2f(742, 700), vec2f(542, 700));\nconst people = array<vec3f, 1>(vec3f(0, 0, 1));\n\nfn limb(p: vec2f, a: i32, b: i32, r: f32) -> f32 {\n  var all = joints;\n  let way = all[b] - all[a];\n  return length(p - all[a] - way * clamp(dot(p - all[a], way) / dot(way, way), 0, 1)) - r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  var c = mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y);\n  var all = people;\n  for (var i = 0; i < 1; i++) {\n    let p = (at - vec2f(640, 700) - all[i].xy) / all[i].z + vec2f(640, 700);\n    let shirt = select(vec3f(0.85, 0.42, 0.3), vec3f(0.3, 0.55, 0.62), i % 2 == 1);\n    let skin = vec3f(0.86, 0.62, 0.47);\n    let legs = min(min(limb(p, 23, 25, 34), limb(p, 25, 27, 27)), min(limb(p, 24, 26, 34), limb(p, 26, 28, 27)));\n    let feet = min(limb(p, 29, 31, 17), limb(p, 30, 32, 17));\n    let arms = min(min(min(limb(p, 11, 13, 21), limb(p, 13, 15, 18)), limb(p, 15, 19, 17)), min(min(limb(p, 12, 14, 21), limb(p, 14, 16, 18)), limb(p, 16, 20, 17)));\n    let thumbs = min(limb(p, 15, 21, 10), limb(p, 16, 22, 10));\n    let neck = length((p - vec2f(640, 250)) * vec2f(1, 0.6)) - 26;\n    let head = length((p - vec2f(640, 184)) * vec2f(1.14, 0.96)) - 52;\n    let hair = max(length(p - vec2f(640, 172)) - 56, p.y - 162);\n    let waist = mix(76.0, 54.0, saturate((p.y - 284) / 200));\n    let chest = max(abs(p.x - 640) - waist, abs(p.y - 382) - 98) - 26;\n    let sleeves = min(limb(p, 11, 13, 27), limb(p, 12, 14, 27)) + max(0.0, max(abs(p.x - 640) - 134, 0.0));\n    c = mix(vec3f(0.16, 0.18, 0.24), c, smoothstep(-1, 1, legs));\n    c = mix(vec3f(0.8, 0.8, 0.78), c, smoothstep(-1, 1, feet));\n    c = mix(skin, c, smoothstep(-1, 1, min(min(arms, thumbs), neck)));\n    c = mix(shirt, c, smoothstep(-1, 1, min(chest, sleeves)));\n    c = mix(skin, c, smoothstep(-1, 1, head));\n    c = mix(vec3f(0.2, 0.12, 0.09), c, smoothstep(-1, 1, hair));\n  }\n  return toLight(vec4f(c, 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "two": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Left wrist"], "count": 2 },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "const joints = array<vec2f, 33>(vec2f(640, 190), vec2f(650, 178), vec2f(657, 176), vec2f(664, 177), vec2f(630, 178), vec2f(623, 176), vec2f(616, 177), vec2f(682, 184), vec2f(598, 184), vec2f(654, 214), vec2f(626, 214), vec2f(716, 284), vec2f(564, 284), vec2f(806, 250), vec2f(522, 380), vec2f(828, 140), vec2f(500, 474), vec2f(846, 106), vec2f(488, 508), vec2f(832, 96), vec2f(500, 516), vec2f(812, 114), vec2f(514, 504), vec2f(684, 476), vec2f(596, 476), vec2f(700, 584), vec2f(584, 584), vec2f(712, 674), vec2f(572, 674), vec2f(704, 696), vec2f(580, 696), vec2f(742, 700), vec2f(542, 700));\nconst people = array<vec3f, 2>(vec3f(-290, 0, 0.94), vec3f(310, 0, 0.86));\n\nfn limb(p: vec2f, a: i32, b: i32, r: f32) -> f32 {\n  var all = joints;\n  let way = all[b] - all[a];\n  return length(p - all[a] - way * clamp(dot(p - all[a], way) / dot(way, way), 0, 1)) - r;\n}\n\nfn draw(at: vec2f) -> vec4f {\n  var c = mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y);\n  var all = people;\n  for (var i = 0; i < 2; i++) {\n    let p = (at - vec2f(640, 700) - all[i].xy) / all[i].z + vec2f(640, 700);\n    let shirt = select(vec3f(0.85, 0.42, 0.3), vec3f(0.3, 0.55, 0.62), i % 2 == 1);\n    let skin = vec3f(0.86, 0.62, 0.47);\n    let legs = min(min(limb(p, 23, 25, 34), limb(p, 25, 27, 27)), min(limb(p, 24, 26, 34), limb(p, 26, 28, 27)));\n    let feet = min(limb(p, 29, 31, 17), limb(p, 30, 32, 17));\n    let arms = min(min(min(limb(p, 11, 13, 21), limb(p, 13, 15, 18)), limb(p, 15, 19, 17)), min(min(limb(p, 12, 14, 21), limb(p, 14, 16, 18)), limb(p, 16, 20, 17)));\n    let thumbs = min(limb(p, 15, 21, 10), limb(p, 16, 22, 10));\n    let neck = length((p - vec2f(640, 250)) * vec2f(1, 0.6)) - 26;\n    let head = length((p - vec2f(640, 184)) * vec2f(1.14, 0.96)) - 52;\n    let hair = max(length(p - vec2f(640, 172)) - 56, p.y - 162);\n    let waist = mix(76.0, 54.0, saturate((p.y - 284) / 200));\n    let chest = max(abs(p.x - 640) - waist, abs(p.y - 382) - 98) - 26;\n    let sleeves = min(limb(p, 11, 13, 27), limb(p, 12, 14, 27)) + max(0.0, max(abs(p.x - 640) - 134, 0.0));\n    c = mix(vec3f(0.16, 0.18, 0.24), c, smoothstep(-1, 1, legs));\n    c = mix(vec3f(0.8, 0.8, 0.78), c, smoothstep(-1, 1, feet));\n    c = mix(skin, c, smoothstep(-1, 1, min(min(arms, thumbs), neck)));\n    c = mix(shirt, c, smoothstep(-1, 1, min(chest, sleeves)));\n    c = mix(skin, c, smoothstep(-1, 1, head));\n    c = mix(vec3f(0.2, 0.12, 0.09), c, smoothstep(-1, 1, hair));\n  }\n  return toLight(vec4f(c, 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "failed": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Left wrist"], "count": 5 },
+      "error": "The connection failed. The models have to be downloaded once. Check the network and try again.",
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  return toLight(vec4f(mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y), 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    },
+    "nobody": {
+      "inputs": { "image": "shader.image" },
+      "settings": { "picks": ["Left wrist"] },
+      "after": 0.5,
+      "nodes": {
+        "shader": {
+          "kind": "shader",
+          "settings": {
+            "source": "fn draw(at: vec2f) -> vec4f {\n  return toLight(vec4f(mix(vec3f(0.12, 0.2, 0.26), vec3f(0.05, 0.09, 0.13), at.y / size.y), 1));\n}",
+            "size": [1280, 720]
+          }
+        }
+      }
+    }
   }
 }

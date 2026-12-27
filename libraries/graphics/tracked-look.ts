@@ -4,22 +4,30 @@ import { kindOf } from "./pass.ts";
 import { columnOf } from "./internal.ts";
 import type { Spot } from "./tracked-find.ts";
 
-const { ceil, cos, max, min, sin } = Math, slack = 0.2, full = 0x3c00;
+const { ceil, cos, max, min, sin } = Math, slack = 0.2, full = 0x3c00, apart = 61;
 const bytes = Uint8Array.from({ length: 256 }, (_, n) => n);
 const halves = Uint8Array.from(new Float16Array(Uint16Array.from({ length: 65536 }, (_, n) => n).buffer), n => 255 * light.display(clamp(n || 0)) + 0.5);
 
-export interface Look extends Size { readonly data: Uint8Array | Uint16Array; readonly levels: Uint8Array }
+export interface Look extends Size { readonly data: Uint8Array | Uint16Array; readonly levels: Uint8Array; readonly mark: number }
+
+function print(data: Look["data"]) {
+  let all = 0;
+  for (let i = 0; i < data.length; i += 4 * apart) all = Math.imul(all ^ data[i] ^ data[i + 1] << 7 ^ data[i + 2] << 14, 16777619) + 1;
+  return all;
+}
 
 function opaque(image: Picture) {
   if (kindOf(image) !== "rgba16f") return null;
-  const { buffer, byteOffset, length } = columnOf(image, "rgba16f"), data = new Uint16Array(buffer, byteOffset, length);
-  for (let i = 3; i < length; i += 4) if (data[i] !== full) return null;
-  return data;
+  const column = columnOf(image, "rgba16f"), data = new Uint16Array(column.buffer, column.byteOffset, column.length);
+  for (let i = 3; i < data.length; i += 4) if (data[i] !== full) return null;
+  return { data, levels: halves, mark: print(data) };
 }
 
 export function look(image: Picture): Look {
   const { width, height } = image, whole = opaque(image);
-  return { width, height, ...whole ? { data: whole, levels: halves } : { data: columnOf(image, "rgba8"), levels: bytes } };
+  if (whole) return { width, height, ...whole };
+  const data = columnOf(image, "rgba8");
+  return { width, height, data, levels: bytes, mark: print(data) };
 }
 
 export function sample({ width, height, data, levels }: Look, { x, y, size, turn = 0 }: Spot, pixels: number, { bare = false, low = 0 }: { readonly bare?: boolean; readonly low?: number } = {}) {

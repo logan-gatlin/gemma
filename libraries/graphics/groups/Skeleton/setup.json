@@ -1,0 +1,25 @@
+{
+  "main": "skeleton",
+  "description": "Draw the skeleton of the people in a picture as thick round lines on a clear picture of the same size",
+  "tags": ["bones", "stick figure", "body", "person", "people", "dancer", "pose", "lines", "camera", "live", "neon", "outline"],
+  "nodes": {
+    "skeleton": {
+      "name": "Skeleton",
+      "independent": true,
+      "inputs": { "Image": null },
+      "outputs": { "Image": "cel.image" },
+      "ends": [[-440, 220], [1870, 220]],
+      "nodes": {
+        "track": { "kind": "track-body", "at": [0, 0], "settings": { "count": 4 }, "inputs": { "image": "in.Image" } },
+        "paint": {
+          "kind": "paint",
+          "at": [560, 0],
+          "settings": { "stroke": [1, 0.773, 0.18], "thickness": 16, "cap": "Round", "join": "Round" },
+          "inputs": { "path": "track.bones" }
+        },
+        "size": { "kind": "image-size", "at": [560, 560], "inputs": { "image": "in.Image" } },
+        "cel": { "kind": "cel", "at": [1310, 0], "inputs": { "drawing0": "paint.drawing", "size": "size.size" } }
+      }
+    }
+  }
+}

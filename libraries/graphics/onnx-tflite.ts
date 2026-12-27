@@ -64,6 +64,14 @@ class Table {
     return this.#list(i, at => this.file.getInt32(at, true));
   }
 
+  counts(i: number) {
+    const { file } = this, wide = [4, 4, 2, 1][this.byte(i)], start = this.table(i + 1).#start(0);
+    return Array.from({ length: file.getUint32(start, true) }, (_, k) => {
+      const at = start + 4 + wide * k;
+      return wide === 4 ? file.getInt32(at, true) : wide === 2 ? file.getUint16(at, true) : file.getUint8(at);
+    });
+  }
+
   tables(i: number) {
     return this.#list(i, at => new Table(this.file, at + this.file.getUint32(at, true)));
   }
@@ -74,7 +82,7 @@ function read(bytes: Uint8Array) {
   const codes = model.tables(1).map(code => max(code.byte(0), code.int(3))), data = model.tables(4).map(buffer => buffer.bytes(0));
   const [graph] = model.tables(2);
   return {
-    tensors: graph.tables(0).map(tensor => ({ shape: tensor.ints(0), type: tensor.byte(1), data: data[tensor.int(2)] })),
+    tensors: graph.tables(0).map(tensor => ({ shape: tensor.ints(0), type: tensor.byte(1), data: data[tensor.int(2)], layout: tensor.table(6) })),
     inputs: graph.ints(1), outputs: graph.ints(2),
     steps: graph.tables(3).map(step => ({ code: codes[step.int(0)], inputs: step.ints(1), outputs: step.ints(2), options: step.table(4) })),
   };
@@ -87,6 +95,20 @@ function channelsFirst(data: Fixed, [count, height, width, depth]: readonly numb
   let at = 0;
   for (let k = 0; k < count; k++) for (let y = 0; y < height; y++) for (let x = 0; x < width; x++)
     for (let c = 0; c < depth; c++) out[((k * depth + c) * height + y) * width + x] = data[at++];
+  return out;
+}
+
+function dense(data: Fixed, shape: readonly number[], layout: Table) {
+  const order = layout.ints(0), out = new Float32Array(shape.reduce((all, n) => all * n, 1));
+  const levels = layout.tables(2).map(level => level.byte(0) ? { ends: level.counts(2), places: level.counts(4) } : null);
+  if (levels.length !== shape.length || order.some((axis, i) => axis !== i)) throw Error("The model stores its values in an unknown order");
+  function put(axis: number, from: number, to: number) {
+    if (axis === shape.length) return void (out[to] = data[from]);
+    const level = levels[axis], size = shape[axis];
+    if (level) for (let k = level.ends[from]; k < level.ends[from + 1]; k++) put(axis + 1, k, to * size + level.places[k]);
+    else for (let k = 0; k < size; k++) put(axis + 1, from * size + k, to * size + k);
+  }
+  put(0, 0, 0);
   return out;
 }
 
@@ -139,6 +161,7 @@ export function convert(bytes: Uint8Array) {
     2: (parts, options, to) => ({ last: graph.concat(parts.map(last), (options.int(0) + shape(to).length) % shape(to).length) }),
     3: (parts, options) => convolve(parts, options, 1, options.byte(3)),
     4: (parts, options) => convolve(parts, options, shape(parts[0])[3], options.byte(4)),
+    5: ([a], options) => ({ first: graph.op("DepthToSpace", [first(a)], { blocksize: options.int(0) }) }),
     9: ([a, b, c], options) => ({ last: active(graph.op("Gemm", [graph.reshape(last(a), -1, shape(b)[1]), last(b), last(c)], { transB: 1 }), options.byte(0)) }),
     14: ([a]) => ({ last: graph.op("Sigmoid", [last(a)]) }),
     17: ([a], options) => ({ first: graph.op("MaxPool", [first(a)], window(a, options, [options.int(4), options.int(3)])) }),
@@ -161,6 +184,7 @@ export function convert(bytes: Uint8Array) {
   made.set(inputs[0], { last: graph.input("image", shape(inputs[0])) });
   for (const { code, inputs, outputs: [to], options } of steps) {
     if (code === 6) fixed[to] = fixed[inputs[0]];
+    else if (code === 124) fixed[to] = dense(given(inputs[0]), shape(to), tensors[inputs[0]].layout);
     else if (known[code]) made.set(to, known[code](inputs, options, to));
     else throw Error(`The model has an unknown step ${code}`);
   }

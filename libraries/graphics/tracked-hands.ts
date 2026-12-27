@@ -19,7 +19,8 @@ function scaleOf(points: readonly Numbers[], solid: readonly ArrayLike<number>[]
   return both / own;
 }
 
-export const hands = (palm: Net, hand: Net): Steps => ({
+export interface Side { readonly right: number }
+export const hands = (palm: Net, hand: Net): Steps<Side> => ({
   search(view) {
     const box = whole(view), all = found(palm.run(sample(view, box, 192, { bare: true })), grid, 192, box);
     return all.map(([first, last, wrist, , middle]) => grown(first, last, upright(wrist, middle), 2.6, -0.5));

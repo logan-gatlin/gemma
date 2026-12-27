@@ -1,13 +1,13 @@
-import { array, choice, input, number, output, points, setting, texture, vector, type Numbers, type Size, type Vector2, type Vector3 } from "@gemma/core";
+import { array, choice, input, number, output, points, setting, texture, vector, type Vector2 } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
-import { fromRecord } from "./pass.ts";
 import { dense, node } from "@gemma/core/internal.ts";
 import { path } from "./knots.ts";
 import { folder } from "./onnx-files.ts";
 import { polyline, together } from "./outlines.ts";
-import { board, glass, picture, strip, type Joints } from "./tracked-card.ts";
-import { modelOf, tracked, type Followed, type Tracking } from "./tracked.ts";
+import { board, glass, picture, strip, wide, type Joints } from "./tracked-card.ts";
+import { flat, joint, modelOf, placed, tracked, type Followed, type Tracking } from "./tracked.ts";
 import { work, type Working } from "./model-card.ts";
+import type { Side as Turned } from "./tracked-hands.ts";
 
 const model = modelOf({
   name: "Track Hands", what: "MediaPipe", by: "By Google", licence: "Apache 2.0 licence",
@@ -24,46 +24,42 @@ const model = modelOf({
 type Side = typeof sides[number];
 interface Finding extends Tracking { readonly picks: readonly string[] }
 interface Known extends Working { readonly sides?: readonly (Side | null)[]; readonly hands?: readonly (Joints | null)[] | null }
-const joint = { position: vector(3) }, sides = ["Left", "Right"] as const;
+const sides = ["Left", "Right"] as const;
 const joints = ["wrist", "thumb base", "thumb knuckle", "thumb joint", "thumb tip",
   ...["index", "middle", "ring", "little"].flatMap(finger => ["knuckle", "first joint", "second joint", "tip"].map(place => `${finger} ${place}`))];
 const bones = [[0, 1, 2, 3, 4], [0, 5, 6, 7, 8], [9, 10, 11, 12], [13, 14, 15, 16], [0, 17, 18, 19, 20], [5, 9, 13, 17]];
 const picks = sides.flatMap(side => [`${side} hand`, ...joints.map(name => `${side} ${name}`)]);
-const sideOf = ({ right }: { readonly right: number }) => sides[right > 0.5 ? 1 : 0];
+const sideOf = ({ right }: Turned) => sides[right > 0.5 ? 1 : 0];
 
-function placed({ places }: { readonly places: readonly Vector3[] }, { width, height }: Size) {
-  return fromRecord(points(joint), { length: places.length, position: Float64Array.from({ length: 3 * places.length }, (_, i) => {
-    const n = places[Math.floor(i / 3)][i % 3];
-    return [n - width / 2, height / 2 - n, n][i % 3];
-  }) });
-}
+const back: Vector2[] = [[77, 152], [101, 138], [118, 120], [131, 102], [139, 84], [98, 84], [106, 56], [111, 38], [114, 20], [77, 78], [78, 49], [78, 30], [78, 12], [56, 83], [51, 55], [48, 37], [44, 20], [37, 94], [29, 74], [22, 58], [15, 42]];
+const drawn = [back, back.map(([x, y]): Vector2 => [wide - x, y])];
 
-export async function find(given: Finding, last: Followed, from = model) {
+export async function find(given: Finding, last: Followed<Turned>, from = model) {
   const { image, picks } = given, found = await tracked(given, last, from);
   if (!found || !image) return null;
-  const { state, seen } = found, { width, height } = image, flat = ([x, y]: Numbers): Vector2 => [x - width / 2, height / 2 - y], hands = seen.map(one => one && placed(one, image));
+  const { state, seen } = found, hands = seen.map(one => one && placed(one.places, image));
   return {
-    state, sides: seen.map(one => one && sideOf(one)), hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i])))) : [])),
+    state, sides: seen.map(one => one && sideOf(one)), hands, bones: together(seen.flatMap(one => one ? bones.map(chain => polyline(chain.map(i => flat(one.places[i], image)))) : [])),
     ...Object.fromEntries(picks.map(name => {
       const i = seen.findIndex(one => one && name.startsWith(sideOf(one))), one = seen[i], k = joints.indexOf(name.slice(name.indexOf(" ") + 1));
-      return [name, !one ? null : k < 0 ? hands[i] : flat(one.places[k])];
+      return [name, !one ? null : k < 0 ? hands[i] : flat(one.places[k], image)];
     })),
   };
 }
 
 export function card({ image, picks }: Tracking & { readonly picks: readonly (string | null)[] }, last: Known, from = model) {
   const files = from.missing(), picked = dense(picks), seen = last.sides ?? [];
-  const hands = sides.map(side => ({ side, names: joints.map(name => `${side} ${name}`), seen: seen.includes(side) }));
+  const hands = sides.map((side, i) => ({ at: drawn[i], names: joints.map(name => `${side} ${name}`), seen: seen.includes(side), key: { name: `${side} hand`, text: side, x: drawn[i][0][0] } }));
   const figures = last.hands?.flatMap((list, i) => {
     const side = seen[i];
     if (!list || !side) return [];
     const lit = joints.flatMap((name, k) => picked.includes(`${side} ${name}`) && seen.indexOf(side) === i ? k : []);
-    return { list, tag: side[0], lit };
+    return { list, lit, tag: { text: side[0], on: [0], below: 12 } };
   }) ?? [];
   const view = files.length ? work(glass.width, glass.height, from, files, last) : picture(last.error ? null : image, figures, bones);
   return plate(
     view.ports({ input: "image" }).ports({ output: "hands", at: 1 / 3 }).ports({ output: "bones", at: 2 / 3 }),
-    board(hands, bones, picked), field("count", { min: 1, max: 20 }),
+    board(198, hands, bones, picked), field("count", { min: 1, max: 20 }),
     ...picked.map(name => strip(name, last[name], picked)),
   );
 }

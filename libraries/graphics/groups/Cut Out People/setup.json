@@ -1,0 +1,18 @@
+{
+  "main": "people",
+  "description": "Cut the people out of a live picture and leave the rest clear. Lay the result over another picture with Composite",
+  "tags": ["cutout", "background", "remove background", "virtual background", "green screen", "keying", "person", "silhouette", "segmentation", "camera", "webcam", "live", "transparent"],
+  "nodes": {
+    "people": {
+      "name": "Cut Out People",
+      "independent": true,
+      "inputs": { "Image": null },
+      "outputs": { "Image": "mask.image" },
+      "ends": [[-440, 220], [1080, 220]],
+      "nodes": {
+        "track": { "kind": "track-body", "at": [0, 0], "settings": { "count": 4 }, "inputs": { "image": "in.Image" } },
+        "mask": { "kind": "mask", "at": [560, 0], "inputs": { "image": "in.Image", "mask": "track.mask" } }
+      }
+    }
+  }
+}

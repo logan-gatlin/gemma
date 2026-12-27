@@ -85,5 +85,12 @@
     "default": { "module": "src/shot/track-hands.ts" },
     "wired": { "module": "src/shot/track-hands.ts" },
     "no-hands": { "module": "src/shot/track-hands.ts" }
+  },
+  "@gemma/graphics#track-body": {
+    "default": { "module": "src/shot/track-body.ts" },
+    "wired": { "module": "src/shot/track-body.ts" },
+    "two": { "module": "src/shot/track-body.ts" },
+    "failed": { "module": "src/shot/track-body.ts" },
+    "nobody": { "module": "src/shot/track-body.ts" }
   }
 }

@@ -1,12 +1,12 @@
-Parts of Track Hands are ported from the project below.
-The weights of the model are not part of Gemma. The node downloads them from
-their author: MediaPipe Hand Landmarker (Full) by Google (Apache-2.0). It also
-downloads ONNX Runtime (MIT) from npm.
+Parts of Track Hands and Track Body are ported from the project below.
+The weights of the models are not part of Gemma. The nodes download them from
+their author: MediaPipe Hand Landmarker (Full) and MediaPipe Pose Landmarker
+(Full) by Google (Apache-2.0). They also download ONNX Runtime (MIT) from npm.
 
 ================================================================================
 
 MediaPipe, https://github.com/google-ai-edge/mediapipe
-tracked-find.ts and tracked-hands.ts, rewritten in TypeScript
+tracked-find.ts, tracked-hands.ts and tracked-body.ts, rewritten in TypeScript
 
 Copyright The MediaPipe Authors.
 
