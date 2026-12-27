@@ -23,6 +23,6 @@ export default node({
     return {};
   },
   display({ image }) {
-    return plate(videoPanel(image).ports({ input: "image" }), field("name"), row(field("on", { label: "" }), sendLamp()));
+    return plate(videoPanel(image).ports({ input: "image" }), field("name"), row(field("on"), sendLamp()));
   },
 });

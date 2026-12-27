@@ -78,7 +78,7 @@ export default node({
     };
   },
   display({ low, high }, { level = null, columns }) {
-    const limits = keys.map(key => field(key, { label: "" }).width(rail).height(43));
+    const limits = keys.map(key => field(key).width(rail).height(43));
     return plate(gauge(level), row(column(...limits), scope(low === null || high === null ? null : [low, high], columns ?? [])));
   },
 });

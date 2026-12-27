@@ -11,25 +11,43 @@ function pieces({ root, face }: Whole, layers: readonly Layers[] = []) {
   };
   function keysOf(data: Data) {
     const input = new Set<string>(), output = new Set<string>(), set = new Set<string>();
-    for (const { anchors = [], port, press, rightPress, drag, edit, words } of all(data)) {
-      for (const end of anchors) end.input && input.add(end.input), end.output && output.add(end.output);
-      if (port) (port.input ? input : output).add(port.name);
-      for (const act of [press, rightPress, drag, edit, words] as (Partial<Act> | undefined)[]) {
-        const { name = "", binding = (act?.data as Partial<Act> | undefined)?.binding } = act ?? {};
-        const sets = hands.get(act?.action ?? binding ?? name);
-        (sets ? Object.keys(sets) : [binding]).forEach(key => key !== undefined && known(key) && set.add(key));
-      }
+    function action(act?: Partial<Act>) {
+      if (!act) return;
+      const binding = act.binding ?? (act.data as Partial<Act> | undefined)?.binding;
+      const sets = hands.get(act.action ?? binding ?? act.name ?? "");
+      if (sets) {
+        for (const key of Object.keys(sets)) if (known(key)) set.add(key);
+      } else if (binding !== undefined && known(binding)) set.add(binding);
     }
+    function visit({ anchors, port, press, rightPress, drag, edit, words, children }: Data) {
+      if (anchors) for (const end of anchors) end.input && input.add(end.input), end.output && output.add(end.output);
+      if (port) (port.input ? input : output).add(port.name);
+      action(press);
+      action(rightPress);
+      action(drag);
+      action(edit);
+      action(words);
+      children?.forEach(visit);
+    }
+    visit(data);
     return { input: [...input], output: [...output], set: [...set] };
   }
   const drawn = ({ text, canvas, image, words, press, drag, edit, rightPress }: Data) => !!(text !== undefined || canvas || image || words || press || drag || edit || rightPress);
   const boxes: Data[] = [], frames = new Map<number, { end: number; data: Data }>();
+  function automatic(name: string) {
+    let count = times.get(name) ?? 0, key = name;
+    if (count) {
+      do key = name + "#" + ++count; while (times.has(key));
+      times.set(name, count);
+    }
+    times.set(key, 1);
+    return key;
+  }
   function add(data: Data, members = [data], visible = true) {
     const { input: [input], output, set } = keysOf(data), seat = members.length === 1 ? seats.get(members[0]) : undefined, { part, label: title } = seat ?? {};
     const own = input ?? set[0], shared = (key: string) => known(key) ? ">" + key : key;
     const id = members.find(member => member.id !== undefined)?.id;
-    const name = id ?? part ?? own ?? (output.length ? shared(output[0]) : String(drawings++)), count = (times.get(name) ?? 0) + 1, key = count > 1 ? name + "#" + count : name;
-    times.set(name, count);
+    const key = id ?? automatic(part ?? own ?? (output.length ? shared(output[0]) : String(drawings++)));
     for (const member of members) member.part = key;
     if (!visible) return;
     const sets = [...new Set([...input !== undefined && held(input) ? [input] : [], ...set])];
@@ -37,6 +55,7 @@ function pieces({ root, face }: Whole, layers: readonly Layers[] = []) {
     found.set(key, data);
   }
   function collect(data: Data) {
+    if (data.id !== undefined) times.set(data.id, 1);
     if (!groups.length || !groups.includes(keysOf(data).input[0])) boxes.push(data);
   }
   function walk(data: Data) {

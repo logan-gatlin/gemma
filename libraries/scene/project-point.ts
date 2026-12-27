@@ -159,7 +159,7 @@ export default node({
     const state = seen && clear ? states[seen.state] : camera && !clear && depthMap && depthMargin !== null ? "Wrong map shape" : null;
     return plate(
       view.ports({ input: "camera", at: 0.3 }).ports({ input: "place", at: 0.7 }),
-      field(">position", { label: "" }), field(">depth", { label: "" }),
+      field(">position"), field(">depth"),
       readout(state, { color: visible ? "cable" : "quiet" }).ports({ output: "visible" }),
       mapped && readout(extent(depthMap)).ports({ input: "depthMap" }),
       mapped && field("depthMargin", { min: 0 }),

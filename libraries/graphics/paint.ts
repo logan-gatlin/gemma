@@ -115,14 +115,14 @@ export default node({
       if (shade) gradient(p, given, path, at, shade);
     });
     const count = !preview && path ? path.contours.length === 1 ? open ? "Open" : "Closed" : plural(path.contours.length, "contour") : null;
-    const bare = { label: "" }, dashed = typeOf("dash") !== undefined || !!given.dash && given.dash[1] > 0;
+    const dashed = typeOf("dash") !== undefined || !!given.dash && given.dash[1] > 0;
     return plate(row(
       column(
         readout(count, { color: "cable" }).ports({ input: "path" }),
-        field("fill", bare).opacity(open ? 0.55 : 1),
-        field("stroke", bare),
-        field("thickness", { ...bare, step: 1 }), field("dash", { ...bare, names: ["Length", "Gap"], step: 1 }),
-        dashed && field("dashOffset", bare),
+        field("fill").opacity(open ? 0.55 : 1),
+        field("stroke"),
+        field("thickness", { step: 1 }), field("dash", { names: ["Length", "Gap"], step: 1 }),
+        dashed && field("dashOffset"),
       ),
       column(
         face.ports({ output: "drawing" }), field("gradient").opacity(shade ? 1 : 0.55),

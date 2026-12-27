@@ -7,7 +7,7 @@ use crate::editor::controls::{
 };
 use crate::editor::digits::Digits;
 use crate::editor::display::{Display, LongText, Surface, legible};
-use crate::editor::pull::{Draw, Flick, Scrub};
+use crate::editor::pull::{Draw, Scrub};
 use crate::editor::surface::Area;
 use gpui::ContentMask;
 use std::{cell::Cell, ops::Range, rc::Rc};
@@ -64,13 +64,11 @@ pub(super) fn draggable(
         if held {
             this.worker.begin_drag(&drag.gesture.target().node);
         }
-        match &mut drag.gesture {
-            Gesture::Scrub { scrub, .. } => {
-                *scrub = Scrub::at(e.position);
-                drag.travel = this.cursor.begin(window, cx);
-            }
-            Gesture::Flick { flick, .. } => *flick = Flick::at(e.position),
-            _ => this.update_control(&mut drag, e.position, e.modifiers.shift),
+        if let Gesture::Scrub { scrub, .. } = &mut drag.gesture {
+            *scrub = Scrub::at(e.position);
+            drag.travel = this.cursor.begin(window, cx);
+        } else {
+            this.update_control(&mut drag, e.position, e.modifiers.shift);
         }
         if held {
             this.drag = Some(Drag::Control(Box::new(drag)));

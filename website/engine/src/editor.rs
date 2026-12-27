@@ -31,7 +31,7 @@ use layout::{Asked, CardLayout, Pushes, Type};
 pub use panel::PanelView;
 use path::{Lane, Look, WirePath};
 use ports::*;
-use pull::{Draw, Flick, Grip, Scrub, Slide};
+use pull::{Draw, Grip, Scrub, Slide};
 pub use surface::{Parts, Primitive};
 use tone::{CHOOSE, DEAD, tone};
 use widget::Card;
@@ -293,7 +293,6 @@ pub struct Hold {
 }
 
 enum Gesture {
-    Flick(Flick),
     Slide(Slide),
     Action(Grip),
     Hand(Grip),
@@ -312,7 +311,6 @@ impl Held {
         let [x, y] = hold.at;
         let at = pos(x, y);
         let gesture = match hold.how.as_str() {
-            "flick" => Gesture::Flick(Flick::at(at)),
             "slide" => Gesture::Slide(Slide::new(hold.scale)),
             "hand" => Gesture::Hand(Grip::new(hold.scale)),
             "action" => Gesture::Action(Grip::new(hold.scale)),
@@ -335,7 +333,6 @@ impl Held {
             true
         };
         match &mut self.gesture {
-            Gesture::Flick(flick) => return json!({ "on": flick.to(at, part) }),
             Gesture::Hand(grip) => return json!({ "event": grip.hand(at, part, shift, true) }),
             Gesture::Action(grip) => return json!({ "event": grip.to(at, part, frame, shift) }),
             Gesture::Slide(slide) => slide.to(at, part, shift, tell),
@@ -348,12 +345,11 @@ impl Held {
         told
     }
 
-    pub fn end(mut self, [x, y]: [f32; 2], on: Option<bool>, shift: bool) -> Value {
+    pub fn end(mut self, [x, y]: [f32; 2], shift: bool) -> Value {
         match &mut self.gesture {
             Gesture::Hand(grip) => {
                 json!({ "event": grip.hand(pos(x, y), self.part, shift, false) })
             }
-            Gesture::Flick(flick) => json!({ "on": flick.end(pos(x, y), self.part, on) }),
             Gesture::Draw(draw) => json!({ "clicks": draw.clicks() }),
             _ => Value::Null,
         }

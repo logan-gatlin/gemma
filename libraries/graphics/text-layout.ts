@@ -95,12 +95,11 @@ export default node({
       });
       pin(position, slide(position, scaled), true);
     });
-    const bare = { label: "" };
     return plate(row(
       column(
-        field("text", { ...bare, rows: 4 }),
-        field("position", { ...bare, step: 1 }), field("size", bare),
-        field("leading", bare), field("tracking", bare), field("color", bare),
+        field("text", { rows: 4 }),
+        field("position", { step: 1 }), field("size"),
+        field("leading"), field("tracking"), field("color"),
       ),
       column(
         face.ports({ output: "drawing" }).ports({ output: "path" }).ports({ output: "textPieces" }),

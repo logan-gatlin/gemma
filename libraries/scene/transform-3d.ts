@@ -36,7 +36,7 @@ export default node({
   display(given, last) {
     return plate(
       row(column(stack("position"), stack("rotation", "°")), stage(given, last)),
-      field("scale", { step: 0.01 }), field("pivot", { step: 1 }), field(">position", { label: "" }).ports({ output: "position" }),
+      field("scale", { step: 0.01 }), field("pivot", { step: 1 }), field(">position").ports({ output: "position" }),
     );
   },
 });

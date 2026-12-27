@@ -3,7 +3,7 @@ use super::clipboard::Transfer;
 use super::digits::{self, Digits};
 use super::document::LONGEST_NAME;
 use super::history::Way;
-use super::pull::{Draw, Flick, Grip, Scrub, Slide};
+use super::pull::{Draw, Grip, Scrub, Slide};
 use super::surface;
 use super::typing::Typist;
 use super::worker::EDIT_ACTION;
@@ -628,10 +628,6 @@ pub type Frame = Rc<Cell<Bounds<Pixels>>>;
 
 #[derive(Clone)]
 pub enum Gesture {
-    Flick {
-        target: Target,
-        flick: Flick,
-    },
     Slide {
         field: Field,
         slide: Slide,
@@ -682,10 +678,6 @@ impl Gesture {
         }
     }
 
-    pub(super) fn shows_ahead(&self) -> bool {
-        matches!(self, Self::Flick { .. })
-    }
-
     #[cfg(target_os = "linux")]
     fn part(&self) -> (&Target, Option<&str>, Option<&Value>) {
         match self {
@@ -693,7 +685,7 @@ impl Gesture {
                 (&field.target, Some(&field.path), None)
             }
             Self::Action { target, data, .. } => (target, None, Some(data)),
-            Self::Flick { target, .. } | Self::Hand { target, .. } => (target, None, None),
+            Self::Hand { target, .. } => (target, None, None),
         }
     }
 
@@ -702,9 +694,7 @@ impl Gesture {
             Self::Slide { field, .. } | Self::Scrub { field, .. } | Self::Draw { field, .. } => {
                 &field.target
             }
-            Self::Action { target, .. }
-            | Self::Flick { target, .. }
-            | Self::Hand { target, .. } => target,
+            Self::Action { target, .. } | Self::Hand { target, .. } => target,
         }
     }
 }
@@ -769,7 +759,7 @@ impl Editor {
     }
 
     pub(super) fn drop_control(&mut self, drag: ControlDrag) {
-        if matches!(drag.gesture, Gesture::Hand { .. } | Gesture::Flick { .. }) {
+        if matches!(drag.gesture, Gesture::Hand { .. }) {
             let (pointer, shift) = drag.last;
             self.finish_control(drag, pointer, shift);
         }
@@ -821,14 +811,6 @@ impl Editor {
                 let field = Input::Field(field.clone());
                 self.controls.entry = Some(Entry::new(field, std::mem::take(text)));
             }
-            Gesture::Flick { target, flick } => {
-                let spec = self.worker.snapshot.interfaces.get(&target.node);
-                let on = spec.and_then(|spec| spec.config.get(&target.key)?.as_bool());
-                if let Some(value) = flick.end(pointer, drag.bounds, on) {
-                    self.worker
-                        .drag_field(&target.node, &target.key, value.into());
-                }
-            }
             Gesture::Hand { target, grip, .. } => {
                 let mut event = grip.hand(pointer, drag.bounds, shift, false);
                 event["gesture"] = "drag".into();
@@ -849,11 +831,6 @@ impl Editor {
         let (part, stretch) = (drag.bounds, drag.travel.stretch());
         let (controls, worker) = (&mut self.controls, &mut self.worker);
         match &mut drag.gesture {
-            Gesture::Flick { target, flick } => {
-                if let Some(value) = flick.to(pointer, part) {
-                    worker.drag_field(&target.node, &target.key, value.into());
-                }
-            }
             Gesture::Action {
                 target,
                 data,

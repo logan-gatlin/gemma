@@ -94,7 +94,7 @@ export default node({
     return plate(
       row(...["X", "Y", "Z"].slice(0, solid ? 3 : 2).map((label, i) => field("point." + i, { label, step }).width(solid ? 91 : 140))).ports({ input: "point" }),
       board.ports({ input: "transform" }),
-      to === "To local" && through && !transforms.inverse(through) ? readout("× 0").ports({ output: "result" }) : field(">result", { label: "" }),
+      to === "To local" && through && !transforms.inverse(through) ? readout("× 0").ports({ output: "result" }) : field(">result"),
       field("kind", { label: "" }), field("to", { label: "" }),
     );
   },

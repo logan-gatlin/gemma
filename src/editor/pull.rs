@@ -1,5 +1,5 @@
 use super::Pos;
-use gpui::{Bounds, Pixels, px};
+use gpui::{Bounds, Pixels};
 use serde_json::{Value, json};
 
 const TREMBLE: f32 = 3.;
@@ -46,37 +46,6 @@ impl Pull {
     fn pixels(self) -> f64 {
         let parts = (1. / self.grain.unwrap_or(1.)).round();
         (self.way * parts).round() / parts
-    }
-}
-
-#[derive(Clone, Copy, Default)]
-pub struct Flick {
-    start: Pixels,
-    latched: Option<bool>,
-}
-
-impl Flick {
-    pub fn at(at: Pos) -> Self {
-        Self {
-            start: at.y,
-            latched: None,
-        }
-    }
-
-    pub fn to(&mut self, at: Pos, part: Bounds<Pixels>) -> Option<bool> {
-        let travel = at.y - self.start;
-        let least = f32::from(part.size.height) * 0.12;
-        if travel.abs() < px(least.clamp(3., 12.)) {
-            return None;
-        }
-        let on = travel < px(0.);
-        (self.latched.replace(on) != Some(on)).then_some(on)
-    }
-
-    pub fn end(&mut self, at: Pos, part: Bounds<Pixels>, on: Option<bool>) -> Option<bool> {
-        let still = self.latched.is_none();
-        self.to(at, part)
-            .or_else(|| on.filter(|_| still).map(|on| !on))
     }
 }
 
@@ -275,27 +244,10 @@ impl Draw {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use gpui::{point, size};
+    use gpui::{point, px, size};
 
     fn at(x: f32, y: f32) -> Pos {
         point(px(x), px(y))
-    }
-
-    #[test]
-    fn a_flick_latches_once_per_direction_at_every_zoom() {
-        for scale in [0.25, 1., 4.] {
-            let part = Bounds::new(at(0., 0.), size(px(10.), px(60. * scale)));
-            let mut lever = Flick::at(at(0., 50.));
-            let mut to = |y| lever.to(at(0., y), part);
-            assert_eq!(to(51.), None);
-            assert_eq!(to(50. - 20. * scale), Some(true));
-            assert_eq!(to(50. - 22. * scale), None);
-            assert_eq!(to(50.), None);
-            assert_eq!(to(50. + 20. * scale), Some(false));
-            assert_eq!(lever.end(at(0., 50.), part, Some(false)), None);
-            let mut lever = Flick::at(at(0., 50.));
-            assert_eq!(lever.end(at(0., 51.), part, Some(false)), Some(true));
-        }
     }
 
     #[test]

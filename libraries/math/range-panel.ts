@@ -25,7 +25,7 @@ function graduations(a: unknown, b: unknown, margin: number, emit: (offset: numb
 
 type End = readonly [name: string, value: unknown];
 type Share = number | null | undefined;
-const end = ([name, value]: End) => (isSound(value) ? readout(value).ports({ input: name }) : field(name, { label: "" })).width(width - dial - 7).height(band).fontSize(17);
+const end = ([name, value]: End) => (isSound(value) ? readout(value).ports({ input: name }) : field(name)).width(width - dial - 7).height(band).fontSize(17);
 
 export function rangePanel([input, value]: End, first: End, last: End, [output, result, error]: readonly [string, unknown, (string | null)?], part: Share, given?: Share) {
   const stops = given !== undefined;

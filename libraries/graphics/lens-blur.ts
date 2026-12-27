@@ -46,6 +46,6 @@ export default node({
       });
     }).ports({ input: "image", at: 0.3 }).ports({ input: "radiusMap", at: 0.7 }).ports({ output: "image" });
     return plate(face, field("radius", { step: 1 }),
-      row(field("blades").width(129), field("rotation", { step: 1, label: "" }).width(130)), field("highlights"));
+      row(field("blades").width(129), field("rotation", { step: 1 }).width(130)), field("highlights"));
   },
 });

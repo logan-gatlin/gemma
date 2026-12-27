@@ -154,8 +154,8 @@ export default node({
         p.circle(x(part), y, 8, gripLook(13, { color: "hand", onDrag, cursor: "ew-resize" }));
       }
     }).ports({ output: "mask" });
-    const controls = column(field("color", { label: "" }).size(rail, 34),
-      field("tolerance", { label: "" }).size(rail, 34), field("softness", { label: "", max: 1 }).size(rail, 34));
+    const controls = column(field("color").size(rail, 34),
+      field("tolerance").size(rail, 34), field("softness", { max: 1 }).size(rail, 34));
     return plate(picture, row(controls, scope));
   },
 });

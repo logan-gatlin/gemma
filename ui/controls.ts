@@ -80,10 +80,11 @@ function keyboard(w: Select, value: unknown, driven: boolean) {
     if (!driven && !seat.wrong) key.hover(look => look.bg(gp.fade(amber, 0.2))).onPress(w.sets ? w.sets(seat.option) : press("set", { binding, value: w.path ? replaceAt(w.whole, w.path, seat.option) : seat.option }));
     board.child(key);
   }
-  const bare = surface(width, height, driven ? board.locked() : board);
+  const baked = (root: Data) => ({ width, height, root: w.sets ? root : currentCard().still(root) });
+  const bare = baked((driven ? board.locked() : board).build(width, height, 0, w.sets ? undefined : ""));
   const framed = ([x, y, w]: Numbers): Surface => {
-    const frame = put(gp.div().child(choiceFrame(driven, chosen?.wrong)), x, y, w, pitch).build(width, height);
-    return { ...bare, root: { ...bare.root, children: [...bare.root.children ?? [], frame] } };
+    const frame = put(gp.div().child(choiceFrame(driven, chosen?.wrong)), x, y, w, pitch).build(width, height, 0, "");
+    return baked({ ...bare.root, children: [...bare.root.children ?? [], frame] });
   };
   return { seats, bare, framed, resting: new Map<Choice, Surface>() };
 }
@@ -96,7 +97,7 @@ function select(w: Select, value: unknown, driven: boolean, fault?: Refused): Su
     w = { ...w, groups: [{ ...first, keys }, ...rest], inset: 0 };
     value = option;
   }
-  const print = JSON.stringify([w, driven && [value]]);
+  const print = JSON.stringify([w, driven && [value], ground.tone, ground.inked]);
   const made = !w.sets && keyboards.get(print) || keyboard(w, value, driven);
   if (keyboards.size === 512 && !keyboards.has(print)) keyboards.clear();
   if (!w.sets) keyboards.set(print, made);

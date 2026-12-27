@@ -23,7 +23,7 @@ impl<'a> Digits<'a> {
             && groups[1..].iter().all(|part| part.len() == 2)
             && groups.len() < 4
             && whole.len() < if clock { 10 } else { 21 }
-            && fraction.len() < 16
+            && whole.len() + fraction.len() <= 35
             && digits(fraction);
         fits.then_some(Self {
             text,
@@ -52,10 +52,9 @@ impl<'a> Digits<'a> {
         } else {
             18
         };
-        (
-            -(self.decimals() as i32 + 1).min(FINEST),
-            self.whole().min(most),
-        )
+        let places = self.decimals() as i32;
+        let least = if places < FINEST { places + 1 } else { places };
+        (-least, self.whole().min(most))
     }
 
     pub fn seat(&self, place: i32) -> Option<Range<usize>> {

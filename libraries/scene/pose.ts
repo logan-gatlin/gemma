@@ -215,13 +215,13 @@ export default node({
     if (!single) view.ports({ output: "items", at: drawn ? 0.6 : 0.5 });
     const vector = (name: "move" | "scale", step: number) => kind && drawn && Array.isArray(given[name]) && given[name].length > 2
       ? row(...["X", "Y"].map((label, i) => field(name + "." + i, { label, step }).width((wide - 7) / 2))).height(40).ports({ input: name })
-      : field(name, { step, label: "" });
+      : field(name, { step });
     return plate(row(
       column(
         readout(told, { color: "cable" }).width(wide).ports({ input: "items" }),
-        strength === null || typeof strength === "number" ? field("strength", { label: "" }) : strip(strength).ports({ input: "strength" }),
-        vector("move", 1), field("rotation", { step: 1, label: "" }), vector("scale", 0.01),
-        several(color) ? strip(color).ports({ input: "color" }) : field("color", { label: "" }), field("opacity", { label: "" }),
+        strength === null || typeof strength === "number" ? field("strength") : strip(strength).ports({ input: "strength" }),
+        vector("move", 1), field("rotation", { step: 1 }), vector("scale", 0.01),
+        several(color) ? strip(color).ports({ input: "color" }) : field("color"), field("opacity"),
       ), view,
     ));
   },

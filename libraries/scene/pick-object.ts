@@ -88,9 +88,9 @@ export default node({
     });
     return plate(
       screen.ports({ input: "camera", at: 0.2 }).ports({ input: "size" }).ports({ input: "object", at: 0.8 }),
-      field("position", { label: "" }),
+      field("position"),
       ...thingRows(object, rows),
-      field(">position", { label: "" }).ports({ output: "position" }),
+      field(">position").ports({ output: "position" }),
       field(">objectNumber"), field(">item"), field(">copy"), field(">over"),
     );
   },

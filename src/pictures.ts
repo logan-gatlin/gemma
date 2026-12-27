@@ -604,8 +604,11 @@ export default (memory: number) => (api: Surroundings) => {
     return made;
   }
 
+  const emptyViews = { parts: new Map<Picture, View>(), blames: [], fault: undefined, list: [], late: false };
   function shownIn(id: string) {
-    const parts = new Map<Picture, View | ReturnType<typeof blank>>(), blames: View[] = [], places = [...rows.get(id)?.values() ?? []];
+    const row = rows.get(id);
+    if (!row?.size) return emptyViews;
+    const parts = new Map<Picture, View | ReturnType<typeof blank>>(), blames: View[] = [], places = [...row.values()];
     places.forEach(collect);
     let fault: string | undefined;
     for (const { handle, shown, local } of [...places.filter(current), ...places.filter(({ shown }) => shown), ...places]) {
@@ -618,7 +621,10 @@ export default (memory: number) => (api: Surroundings) => {
     return { parts, blames, fault, list: [...parts.values()], late: late(id) };
   }
 
-  const late = (id: string) => !!rows.get(id)?.values().some(place => !current(place) || !!place.shown && stale(place.shown));
+  const late = (id: string) => {
+    const row = rows.get(id);
+    return !!row?.size && row.values().some(place => !current(place) || !!place.shown && stale(place.shown));
+  };
 
   function roomFor(count: number, [width, height]: Vector2): Vector2 {
     const share = Math.ceil(Math.sqrt(count)), side = (n: number) => Math.max(Math.min(LEAST, n), Math.floor(n / share));

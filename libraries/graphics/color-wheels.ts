@@ -75,7 +75,7 @@ export default node({
         if (value !== null) p.rect(at - 11, 0, 22, 28, { fill: "handle", cursor: "ew-resize", onDrag: { [level]: ({ dx }) => moved(value, dx, 1 / run, limits) } },
           () => p.path([[at, 5], [at, 23]], { stroke: "bright", width: 3 }));
       });
-      return row(wheel, column(field(key, { label: "" }).size(rail, 34), slide, field(level, { label: "" }).width(rail)));
+      return row(wheel, column(field(key).size(rail, 34), slide, field(level).width(rail)));
     }));
   },
 });

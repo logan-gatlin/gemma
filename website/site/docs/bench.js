@@ -360,7 +360,6 @@ export class Bench {
     await desk.update(false);
     this.dirty = true;
   }
-  removed() {}
   async monitor(id, { binding, monitor }) {
     if (this.window) return;
     const { desk } = this, mine = this.window = new Monitor(desk.titles[id], size => desk.arrange({ [id]: monitor }, { [id]: size }).catch(() => {}), () => {

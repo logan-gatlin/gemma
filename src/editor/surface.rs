@@ -192,9 +192,6 @@ pub enum Press {
         binding: String,
         endings: Vec<String>,
     },
-    Remove {
-        input: String,
-    },
     Learn {
         binding: String,
         wish: Wish,
@@ -302,9 +299,7 @@ impl Press {
             | Self::Folder { binding }
             | Self::Target { binding, .. }
             | Self::File { binding, .. } => Some(binding),
-            Self::Action { .. } | Self::Open { .. } | Self::Remove { .. } | Self::Hand { .. } => {
-                None
-            }
+            Self::Action { .. } | Self::Open { .. } | Self::Hand { .. } => None,
         }
     }
 
@@ -338,9 +333,6 @@ pub enum Drag {
     Scrub {
         binding: String,
         rules: Value,
-    },
-    Flick {
-        binding: String,
     },
     Action {
         name: String,

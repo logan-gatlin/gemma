@@ -81,6 +81,6 @@ export default node({
     });
     const picture = { input: "image", output: "image" };
     return plate(connected && screen(last.image, { width, height: 154 }).ports(picture), connected ? strip : strip.ports(picture),
-      row(field("place", { label: "" }).width(90), field(">placeColor", { label: "" }).width(width - 97)), field("color", { label: "" }));
+      row(field("place").width(90), field(">placeColor").width(width - 97)), field("color"));
   },
 });

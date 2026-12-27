@@ -97,7 +97,7 @@ export default node({
     const rail = stack(
       readout(elapsed, { unit: "s" }).width(104).height(41).ports({ input: "time" }),
       readout(list?.length ?? null).width(104).height(41).ports({ input: "list" }),
-      field("delay", { label: "" }).width(104).height(41), field("each", { label: "" }).width(104).height(41),
+      field("delay").width(104).height(41), field("each").width(104).height(41),
     );
     return plate(row(rail, runSheet({ plan, elapsed, progress, delay, preview })), field("by"), field("from"));
   },

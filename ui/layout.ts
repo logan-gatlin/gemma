@@ -13,7 +13,16 @@ function surface(width: number, height: number, box: Element): Surface {
   return { width, height, root: box.build(width, height) };
 }
 
-const given = <T extends object>(options: T) => Object.fromEntries(Object.entries(options).filter(([, value]) => value !== undefined)) as T;
+function given<T extends object>(options: T): T {
+  const result: Style = {};
+  for (const key of Object.keys(options)) {
+    const value = (options as Style)[key];
+    if (value === undefined) continue;
+    if (key === "__proto__") Object.defineProperty(result, key, { value, writable: true, enumerable: true, configurable: true });
+    else result[key] = value;
+  }
+  return result as T;
+}
 function named(key: string) {
   if (typeof key !== "string" || !key) throw TypeError("Expected a binding name");
   return key;

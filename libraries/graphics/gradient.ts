@@ -126,7 +126,7 @@ export default node({
         p.circle(...place, inner ? 4.5 : 5.5, { fill: colors[i].slice(0, 3), stroke: "bright", width: 0.8 });
       }
     });
-    return plate(panel.ports({ output: "image" }), field("color", { label: "" }), field("shape", { label: "" }),
+    return plate(panel.ports({ output: "image" }), field("color"), field("shape", { label: "" }),
       !plain && field("position", { step: 1 }), !plain && !radial && field("rotation", { step: 1 }), !plain && !angular && field("scale"),
       isPicture(wide) ? readout(extent(wide), { color: "cable" }).ports({ input: "size" }) : field("size"));
   },

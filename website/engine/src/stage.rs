@@ -311,7 +311,7 @@ impl Page {
             "drop" => {
                 let held = self.held.remove(&read(given, 1)?);
                 let held = held.ok_or("nothing is held")?;
-                Ok(held.end(read(given, 2)?, read(given, 3)?, read(given, 4)?))
+                Ok(held.end(read(given, 2)?, read(given, 3)?))
             }
             "values" => {
                 let ids: Vec<String> = read(given, 2)?;

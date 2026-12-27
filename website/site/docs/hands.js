@@ -28,11 +28,11 @@ export function hands(bench, root) {
     ask("hold", pointerId, { how, scale, at: [clientX, clientY], part: area(box), frame: frame && area(frame) });
   }
   const pull = ({ pointerId, clientX, clientY, shiftKey }) => ask("pull", pointerId, [clientX, clientY], shiftKey) ?? {};
-  const drop = ({ pointerId, clientX, clientY, shiftKey }, on) => ask("drop", pointerId, [clientX, clientY], on, !!shiftKey) ?? {};
+  const drop = ({ pointerId, clientX, clientY, shiftKey }) => ask("drop", pointerId, [clientX, clientY], !!shiftKey) ?? {};
 
   function drag({ pointerId, target }, move, over) {
     try { target.setPointerCapture(pointerId); } catch {}
-    const moved = event => { if (event.pointerId === pointerId) move?.(event); };
+    const moved = event => { if (event.pointerId === pointerId) move(event); };
     const up = event => {
       if (event.pointerId !== pointerId) return;
       for (const [name, tell] of [["pointermove", moved], ["pointerup", up], ["pointercancel", up]]) removeEventListener(name, tell);
@@ -85,7 +85,7 @@ export function hands(bench, root) {
     const id = dom.$held.id, scale = bench.scale * (dom.$held.grown ?? 1), tap = how === "tap";
     bench.touched(dom);
     for (; dom && root.contains(dom); dom = dom.parentElement.closest(".part[data-live]")) {
-      const { drag: held, edit: field } = dom.$part, press = event.button === 2 ? dom.$part.rightPress : dom.$part.press, box = dom.getBoundingClientRect(), { values } = dom.$held;
+      const { drag: held, edit: field } = dom.$part, press = event.button === 2 ? dom.$part.rightPress : dom.$part.press, box = dom.getBoundingClientRect();
       if (press && how !== "pull") {
         const { type, name, data = null, binding, value } = press;
         if (type === "action" || type === "hand") {
@@ -94,31 +94,22 @@ export function hands(bench, root) {
           return drop(event);
         }
         if (type === "set") return set(id, binding, value);
-        if (type === "flip") return set(id, binding, !values[binding]);
-        if (type === "hold") {
-          set(id, binding, true);
-          if (tap) return setTimeout(() => set(id, binding, false), 160);
-          return drag(event, null, () => set(id, binding, false));
-        }
         if (type === "window") return bench.monitor(id, press);
-        if (type === "remove") return bench.removed(id, press.input);
         if (elsewhere.has(type)) return bench.say(dom, "This opens only in Gemma.");
       }
       if (dom.$part.locked) return;
       if (held) {
-        const { type, name, data = null, binding, follows } = held;
+        const { type, name, data = null, follows } = held;
         if (tap && type === "scrub") return bench.say(dom, "Pull it to the side.");
         hold(type, event, box, scale, type === "action" && !follows ? dom.closest(".slot").getBoundingClientRect() : null);
         const move = event => {
-          const { event: told, on } = pull(event);
+          const { event: told } = pull(event);
           if (type === "action" || type === "hand") act(id, name, { ...told, gesture: "drag", data });
           else if (told) edit(id, held, told);
-          else if (on != null) set(id, binding, on);
         };
         const over = event => {
-          const { on, event: last } = drop(event, type === "flick" ? values[binding] : null);
+          const { event: last } = drop(event);
           if (last) act(id, name, { ...last, gesture: "drag", data });
-          if (on != null) set(id, binding, on);
         };
         move(event);
         return tap ? over(event) : drag(event, move, over);

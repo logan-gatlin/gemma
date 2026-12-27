@@ -84,7 +84,7 @@ export default node({
   },
   display({ parent, position }, { transform }) {
     return plate(
-      linkage(parent, transform, !!position), field(">position", { label: "" }).ports({ output: "position" }),
+      linkage(parent, transform, !!position), field(">position").ports({ output: "position" }),
       field("position"), field("rotation"), field("scale"),
     );
   },

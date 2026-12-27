@@ -180,21 +180,29 @@ export default (api: Surroundings) => {
     ...(step.spread.length ? sample.memory : sample.previous?.state) as Results | null, ...background.job(step.id)?.report ?? (!step.spread.length && sample.report),
     ...sample.curve && (!step.spread.length || sample.curve.picks === items.picks) && { curve: sample.curve },
   });
-  const looksOf = (step: Step | undefined, sample: Seen | undefined) => !sample || sample.error && !step?.spread.length ? [] : Object.values(step?.media.looks ?? {});
-  const heldNames = (memory: Results, wants: Wants) => wants.has("memory") ? Object.keys(memory) : [...wants].filter(name => name.startsWith(HELD) && !name.includes(" ")).map(name => name.slice(HELD.length));
-
-  function heldBy(step: Step | undefined, sample: Seen | undefined, wants: Wants): Results {
-    if (!step || !sample) return nothingHeld;
-    const memory = memoryOf(step, sample);
-    return Object.fromEntries([...wants.has("memory") ? [[ALL, true] as const] : [], ...heldNames(memory, wants).map(name => [name, typeof memory[name] === "function" ? step.media.looks?.[name]?.made ?? null : memory[name]] as const)]);
+  const looksOf = (step: Step | undefined, sample: Seen | undefined) => !step?.media.looks || !sample || sample.error && !step.spread.length ? [] : Object.values(step.media.looks);
+  const wantedNames = new WeakMap<Wants, readonly string[]>();
+  function heldNames(wants: Wants) {
+    if (wants.has("memory")) return;
+    let names = wantedNames.get(wants);
+    if (!names) {
+      names = [...wants].filter(name => name.startsWith(HELD) && !name.includes(" ")).map(name => name.slice(HELD.length));
+      wantedNames.set(wants, names);
+    }
+    return names;
   }
-  const nothingHeld: Results = Object.freeze({}), sameParts = (a: Results | undefined, b: Results) => !!a && Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(name => a[name] === b[name]);
+
+  function heldBy(step: Step, memory: Results, names: readonly string[] | undefined): Results {
+    if (names?.length === 0) return nothingHeld;
+    return Object.fromEntries([...names ? [] : [[ALL, true] as const], ...(names ?? Object.keys(memory)).map(name => [name, typeof memory[name] === "function" ? step.media.looks?.[name]?.made ?? null : memory[name]] as const)]);
+  }
+  const nothingHeld: Results = Object.freeze({}), sameParts = (a: Results | undefined, b: Results) => a === b || !!a && Object.keys(a).length === Object.keys(b).length && Object.keys(b).every(name => a[name] === b[name]);
 
   const checked = (id: string, key: string, text: unknown) => graph.live.plan.get(id)?.judge(key, text) ?? null;
   const refusedBy = ({ entry }: Step) => entry.interface.refused ?? {};
   const savedValue = (step: Step, key: string) => Object.hasOwn(refusedBy(step), key) ? refusedBy(step)[key].value : step.config[key];
   const complaintOf = (step: Step, sample: Seen | undefined, { list } = pictures.shownIn(step.id)) => sample?.error ?? faultOf(step.id) ??
-    (list.some(view => "error" in view && view.error) ? undefined : Object.values(refusedBy(step))[0]?.message) ?? null;
+    (step.entry.interface.refused && !list.some(view => "error" in view && view.error) ? Object.values(step.entry.interface.refused)[0]?.message : null) ?? null;
 
   const SHARE = 1 / 8, PAUSE = 500;
 
@@ -243,9 +251,12 @@ export default (api: Surroundings) => {
     return wanted;
   }
 
-  function follow(id: string, whole: boolean | undefined, room: Vector2) {
-    const { samples, previews = samples, observed = previews } = graph.live.state, step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, observed.get(id), wants);
-    if (sample) pictures.follow(id, wantedIn(id, wants, sample, Object.values(heldBy(step, sample, wants)), room), !!whole, room, () => follow(id, false, room));
+  function follow(id: string, whole: boolean | undefined, room: Vector2, wants: Wants, sample: Seen, memory: Results) {
+    pictures.follow(id, wantedIn(id, wants, sample, Object.values(memory), room), !!whole, room, () => {
+      const { samples, previews = samples, observed = previews } = graph.live.state, step = graph.live.plan.get(id);
+      const wants = wantsOf(step, false), sample = seen(step, observed.get(id), wants);
+      if (sample) follow(id, false, room, wants, sample, step ? heldBy(step, memoryOf(step, sample), heldNames(wants)) : nothingHeld);
+    });
   }
 
   function drawPictures(visible: readonly string[], picks: readonly number[], whole: boolean | undefined, rooms: Table<Vector2> | null, asked: Parameters<typeof learn>[0]) {
@@ -257,12 +268,13 @@ export default (api: Surroundings) => {
     each(visible, id => {
       const step = graph.live.plan.get(id), wants = wantsOf(step, whole), root = observed.get(id), sample = seen(step, root, wants), old = sent.rows.get(id);
       if (!step || !sample) return;
-      const known = old?.wants === wants.size ? old : null, held = memoryOf(step, sample), { looks = {} } = step.media;
+      const known = old?.wants === wants.size ? old : null, names = heldNames(wants), { looks } = step.media;
+      const held = !looks && names?.length === 0 ? nothingHeld : memoryOf(step, sample);
       for (const name in looks) if (typeof held[name] !== "function") delete looks[name];
-      if (root && (!sample.error || step.spread.length)) for (const name of heldNames(held, wants)) if (typeof held[name] === "function") lookAt(step, root, sample, held, name, { wait: whole, count });
-      const memory = heldBy(step, sample, wants), room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
+      if (root && (!sample.error || step.spread.length)) for (const name of names ?? Object.keys(held)) if (typeof held[name] === "function") lookAt(step, root, sample, held, name, { wait: whole, count });
+      const memory = heldBy(step, held, names), room = rooms ? rooms[id] ?? pictures.TINY : pictures.ROOM;
       if (known && pictures.fits(id, room) && !pictures.late(id) && known.inputs === sample.inputs && known.value === sample.value && sameParts(known.memory, memory)) return;
-      follow(id, whole, room);
+      follow(id, whole, room, wants, sample, memory);
       for (const [side, ports, before] of [["inputs.", sample.inputs, known?.inputs], ["outputs.", sample.value, known?.value]] as const)
         for (const port in ports) if (ports[port] !== before?.[port] && wants.has(side + port)) pictures.find(ports[port], mold);
     });
@@ -342,8 +354,9 @@ export default (api: Surroundings) => {
       const old = sent.rows.get(id), step = graph.live.plan.get(id), wants = wantsOf(step, whole), sample = seen(step, samples.get(id), wants);
       const inputs = sample?.inputs, value = sample?.value ?? null;
       const { item, all, busy = works(step, sample) } = sample ?? {};
-      const views = pictures.shownIn(id), memory = heldBy(step, sample, wants), looks = looksOf(step, sample);
-      if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: sample ? { ...memoryOf(step, sample), ...memory } : memory });
+      const held = step && sample ? memoryOf(step, sample) : nothingHeld;
+      const views = pictures.shownIn(id), memory = step && sample ? heldBy(step, held, heldNames(wants)) : nothingHeld, looks = looksOf(step, sample);
+      if (step) offered.set(ticket, { step, sample, clock: api.groups.clock(step.entry.owner), memory: memory === nothingHeld ? held : { ...held, ...memory } });
       ticket++;
       const error = step ? complaintOf(step, sample, views) ?? looks.find(({ fault }) => fault)?.fault ?? views.fault ?? null : null, waits = !!(sample?.late || looks.some(({ waits }) => waits));
       late ||= views.late || looks.some(({ late }) => late) || busy && !step?.def.background;
@@ -784,11 +797,18 @@ export default (api: Surroundings) => {
       staged.set(content, { number: ++shown.serial, used });
       return shown.serial;
     };
+    let matching = windows;
+    const sameWindows = (before?: Windows) => {
+      if (before === matching) return true;
+      if (!sameValue(before, windows)) return false;
+      matching = before;
+      return true;
+    };
     each(visible, id => {
       const pulled = ahead !== undefined || held.includes(id), opened = popup?.node === id ? popup.key : null;
       const { step, cache } = steered ?? { step: graph.live.plan.get(id) ?? fail("display", "unknown node"), cache: shown.rows.get(id)?.cache };
       const old = shown.displays.get(id), asked = faces?.[id];
-      if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit && sameValue(old.windows, windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
+      if (old && !old.moving && old.step === step && old.cache === cache && old.toolkit === toolkit && sameWindows(old.windows) && old.pulled === pulled && old.opened === opened && sameValue(old.asked, asked) &&
           old.timeout === step.displayTimeout && !(old.until !== undefined && old.until <= now)) {
         settling ||= old.until !== undefined;
         return;
@@ -1048,7 +1068,7 @@ export default (api: Surroundings) => {
         function bind(binding = "") {
           if (!Object.hasOwn(config, binding)) fail("surface", "unknown setting " + binding);
         }
-        function accepts(binding: string, type: "string" | "number" | "boolean") {
+        function accepts(binding: string, type: "string" | "number") {
           const value = config[binding];
           if (value !== null) return type === "number" ? Number.isFinite(value) : typeof value === type;
           const kind = step.slots[binding].kind;
@@ -1079,13 +1099,12 @@ export default (api: Surroundings) => {
               bind(binding);
               const value = config[binding];
               if (type === "channel" && value !== null && typeof value !== "string") fail("surface", "expected a channel");
-              if (type === "flick" && !accepts(binding, "boolean"))
-                fail("surface","expected a boolean setting");
               if (["file", "folder", "target", "device", "learn", "window"].includes(type) && !accepts(binding, "string"))
                 fail("surface","expected a string setting");
-              if (["slide","scrub"].includes(type) && !accepts(binding, "number"))
+              const drag = type === "slide" || type === "scrub";
+              if (drag && !accepts(binding, "number"))
                 fail("surface","expected a number setting");
-              if (!!element.drag !== ["slide","scrub","flick"].includes(type))
+              if (!!element.drag !== drag)
                 fail("surface","action does not match gesture");
             }
           }

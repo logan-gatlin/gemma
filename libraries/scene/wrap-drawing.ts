@@ -74,7 +74,7 @@ export default node({
     inputs.forEach((input, i) => board.ports({ input, at: (20 + 47 * i) / height }));
     const size = last.flatNet && faces.length ? unfold(faces).size.map(n => words(n * unit)).join(" × ") + " px" : null;
     return plate(row(
-      column(board, ...["face", "across", "up", "rotation", "scale"].map(key => field(key, { label: "", ...key === "rotation" && { step: 1 } }))).width(width),
+      column(board, ...["face", "across", "up", "rotation", "scale"].map(key => field(key, key === "rotation" ? { step: 1 } : {}))).width(width),
       column(
         mat({ preview, mesh, spot, rotation, net: flatNet, unit, bare: sheet === "Clear", face, u, v }),
         readout(error ?? covered(faces, preview ? null : drawingPieces), { color: error ? "fault" : "cable" }).ports({ output: "drawingPieces" }),

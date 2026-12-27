@@ -293,20 +293,20 @@ export default node({
         handle(p, at, { cross, onDrag, dot: locked ? "cable" : "bright" });
       }
     });
-    const panel = { label: "" }, stepped = { ...panel, step: 1 };
+    const stepped = { step: 1 };
     return plate(row(
       column(
-        field("layout", panel).width(264),
+        field("layout", { label: "" }).width(264),
         guided && readout(guide && nameOf(guide), { color: "cable" }).ports({ input: "guide" }),
         readout(items && plural(items.length, "item") + (made ? " → " + plural(made.length, "place") : ""), { color: "cable" }).ports({ input: "items" }),
-        (grid || !listed) && field("count", { ...panel, max: limit }),
-        grid && !listed && field("rows", { ...panel, max: limit }),
+        (grid || !listed) && field("count", { max: limit }),
+        grid && !listed && field("rows", { max: limit }),
         layout === "Ring" && field("radius", stepped),
         !guided && field("rotation", stepped),
         layout === "Line" && (Array.isArray(spacing) ? field("spacing.0", stepped).ports({ input: "spacing" }) : field("spacing", stepped)),
         grid && field("spacing", { ...stepped, names: axisLetters[plane] }),
         !guided && field("position", stepped),
-        scattered && field("seed", panel),
+        scattered && field("seed"),
       ),
       column(
         face.ports({ output: "places" }),

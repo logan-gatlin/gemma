@@ -40,7 +40,7 @@ export default node({
   },
   display({ device, kind, number: id, channel }) {
     return plate(
-      row(knob("value"), field("value", { label: "" }).width(123).height(43).fontSize(22)),
+      row(knob("value"), field("value").width(123).height(43).fontSize(22)),
       field("kind", { label: "", names: short }),
       kind === "Knob" ? field("number") : readout(null, { fill: "idle", align: "center" }).ports({ input: "number" }),
       field("channel"), destination(device, part(kind, id, channel)),

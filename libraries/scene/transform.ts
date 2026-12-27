@@ -40,11 +40,11 @@ export default node({
   display(given, last) {
     return plate(row(
       column(
-        pair("position"), field("rotation", { label: "", unit: "°", step: 1 }).width(width).height(42),
-        typeof given.scale === "number" ? field("scale", { label: "", step: 0.01 }).width(width).height(63) : pair("scale", 0.01),
+        pair("position"), field("rotation", { unit: "°", step: 1 }).width(width).height(42),
+        typeof given.scale === "number" ? field("scale", { step: 0.01 }).width(width).height(63) : pair("scale", 0.01),
         pair("pivot"),
       ),
-      column(sheet(given, last), field(">position", { label: "" }).ports({ output: "position" })),
+      column(sheet(given, last), field(">position").ports({ output: "position" })),
     ));
   },
 });

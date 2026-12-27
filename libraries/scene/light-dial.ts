@@ -88,11 +88,11 @@ export function panel(given: Aimed, lamp = false) {
   const aims = given.cone !== 360 || typeOf("cone") !== undefined;
   return [
     row(column(
-      aims && field("rotation", { label: "", step: 1 }).width(wide).height(34),
-      aims && field("tilt", { label: "", step: 1, min: -90, max: 90 }).width(wide).height(34),
-      field("intensity", { label: "" }).width(wide).height(aims ? 34 : 57),
+      aims && field("rotation", { step: 1 }).width(wide).height(34),
+      aims && field("tilt", { step: 1, min: -90, max: 90 }).width(wide).height(34),
+      field("intensity").width(wide).height(aims ? 34 : 57),
     ), dial(given)),
-    field("color"), field("size", lamp ? { step: 1 } : {}), field("shadows", { label: "" }),
+    field("color"), field("size", lamp ? { step: 1 } : {}), field("shadows"),
     (given.shadows || typeOf("shadows") !== undefined) && field("shadowDetail"),
   ];
 }

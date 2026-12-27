@@ -264,6 +264,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     lines.forEach((d, i) => { if (d) draw.path(d, { stroke: marks[i], strokeWidth: 1.1 }); });
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
+  const backgrounds = new Map<string, Data>();
   function pane(value: unknown, field: Edited | null | undefined, look: PaneLook): Surface {
     const { width = fieldSize.width, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
     const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), live = !field;
@@ -273,7 +274,8 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
     const rows = press?.type === "device" && typeof value === "string" && look.height === undefined ? Math.min(3, Math.ceil(0.9 * size * prints.measure(value) / Math.max(1, room))) : 1;
     const height = look.height ?? (rows > 1 ? (size + 2) * rows + 8 : fieldSize.height), middle = height / 2;
-    const { children: layers = [], ...back } = face(width, height, p => {
+    const key = !words && !sign && !ruled ? JSON.stringify([width, height, size, label, live, !!look.bare]) : undefined;
+    const drawPane = () => face(width, height, p => {
       const { draw } = p;
       if (!look.bare) ground.cut(draw, 0, 0, width, height);
       if (tag) paintLabel(draw, edge, middle + 0.364 * size, label, { ...ground, space: tag + 4 });
@@ -282,7 +284,17 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       if (!words) return;
       if (value == null && fault) p.text(fault, right, middle + 5, red, 13, "end", room);
       else p.value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
-    }).build(width, height);
+    }).build(width, height, 0, key ? "" : undefined);
+    let made = key && backgrounds.get(key);
+    if (!made) {
+      made = drawPane();
+      if (key) {
+        if (backgrounds.size === 512) backgrounds.clear();
+        made = { ...made, canvas: currentCard().still(made.canvas!) };
+        backgrounds.set(key, made);
+      }
+    }
+    const { children: layers = [], ...back } = made;
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
     const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print, rows) : figure(value as number | null, print);
     const children = [...layers, ...suffix];

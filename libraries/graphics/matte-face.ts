@@ -31,6 +31,6 @@ export function face({ image, mask, edgeWidth }: { image: Picture | null; mask?:
   const result = ready && (!last.image || busy()) ? work(large.width, large.height, about, absent(models, !!mask, edgeWidth), last) : screen(last.image, large);
   return plate(
     row(column(screen(image, small).ports({ input: "image" }), screen(mask, small).ports({ input: "mask" })), result.ports({ output: "image" })),
-    row(band(edgeWidth), field("edgeWidth", { label: "" }).size(77, 42).fontSize(17), screen(last.mask, { ...small, height: 58 }).ports({ output: "mask" })),
+    row(band(edgeWidth), field("edgeWidth").size(77, 42).fontSize(17), screen(last.mask, { ...small, height: 58 }).ports({ output: "mask" })),
   );
 }

@@ -13,6 +13,12 @@ const { painted, inWords } = (() => {
   const pairs = <T, U>(value: T | null | undefined, use: (value: T) => U) => value === null || value === undefined ? undefined : use(value);
   const formatOf = ({ unit, format = formatFor(unit) }: Pick<Limits, "unit" | "format"> = {}) =>
     ({ format, ...format !== "percentage" && format !== "duration" && { unit } });
+  const flats: Table<[Paint, string]> = {
+    glass: [linear("#101c20", "#1b3031"), "#0c1517"], paper: ["#fffdf3", "#8b9290"], hole: ["#0e1416", "#5e686b"], handle: [linear("#626d72", "#1a2023"), "#0f1416"],
+    key: [linear("#fffef8", "#deded7"), "#828481"], down: [linear("#c4c3bc", "#deded7"), "#828481"],
+    ...Object.fromEntries(Object.entries(metals).map(([name, { light, dark, edge }]) => [name, [linear(light, dark), edge]])),
+  };
+  const caps = new Map<string, { frame: Style; face: Data }>();
   const wheels = new Map<number, { readonly size: Dial; readonly bare: Element }>();
   function rainbow(side: number, onDrag: PenLook["onDrag"]) {
     let wheel = wheels.get(side);
@@ -107,7 +113,7 @@ const { painted, inWords } = (() => {
       const word = typeof fill === "string" && Object.hasOwn(sides, fill) ? fill : undefined, tint = word ? color : fill;
       return (word === "key" || word === "down" || word === "handle" || !word) && tint ? sideOf(ink(tint, x, y)) ?? pairs(word, word => sides[word]) : pairs(word, word => sides[word]);
     };
-    function lay({ box, radius, round, value }: Form, look: PenLook) {
+    function lay({ box, radius, round, value }: Form, look: PenLook, depth?: number) {
       const [x, y, width, height] = box, { fill, stroke, width: weight = 1, lift, glow, color } = look, draws = { draw, inset: (by: number, fill: Paint, more?: object) =>
         draw.rect(x + by, y + by, width - 2 * by, height - 2 * by, { radius: max(0, corner - by), fill, ...more }) };
       const [mx, my] = [x + width / 2, y + height / 2], word = typeof fill === "string" && Object.hasOwn(sides, fill) ? fill : undefined;
@@ -134,7 +140,7 @@ const { painted, inWords } = (() => {
       } else if (word === "key" || word === "down") {
         const tone = locked(look) ? keyTones.locked : color ? tonesOf(plain(ink(color, mx, my))) : keyTones.white;
         draw.rect(x, y, width, height, { radius: corner, fill: bed });
-        const sunk = instruments.travel(`key:${x},${y}`, word === "down" ? sink : 0, word === "down" ? 85 : 215);
+        const sunk = depth ?? keyDepth(x, y, word);
         cap(draw, [x, y + sunk, width, height - sunk], corner, tone, word === "down");
       } else if (word === "knob") turning(p, value, [look.min ?? look.span?.[0], look.max ?? look.span?.[1]], mx, my, min(width, height));
       else if (word === "wheel") {
@@ -154,7 +160,8 @@ const { painted, inWords } = (() => {
       return `M${x + r} ${y}h${width - 2 * r}${bend(r, r)}v${height - 2 * r}${bend(-r, r)}h${2 * r - width}${bend(-r, -r)}v${2 * r - height}${bend(r, -r)}Z`;
     };
 
-    function shape(form: Form, look: PenLook, inside?: () => void) {
+    const keyDepth = (x: number, y: number, word: "key" | "down") => instruments.travel(`key:${x},${y}`, word === "down" ? sink : 0, word === "down" ? 85 : 215);
+    function shape(form: Form, look: PenLook, inside?: () => void, type?: number, align?: PenLook["align"]) {
       const { box, round } = form, [x, y, width, height] = box, corner = round ? width / 2 : form.radius ?? 0, tone = toneOf(look, box);
       const contents = () => {
         if (tone) laid.push({ box, tone });
@@ -163,12 +170,27 @@ const { painted, inWords } = (() => {
         put(placed(gp.div(), box).overflowHidden().child(clip.left(-x).top(-y)));
       };
       if ((look.fill === "key" || look.fill === "down") && look.onPress && !locked(look)) {
-        const whole = apart(() => {
-          lay(form, look);
-          contents();
-        }), rim = round ? width / 2 : form.radius ?? corners.control;
-        const face = answering(gp.div().absolute().left(0).right(0).top(0).bottom(0).child(whole.left(-x).top(-y)), look, { ...area, at: [x, y] });
-        return put(placed(gp.div(), box).rounded(rim).bg(bed).overflowHidden().opacity(look.opacity ?? 1).child(face.hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink))) as Element);
+        const rim = round ? width / 2 : form.radius ?? corners.control, depth = keyDepth(x, y, look.fill);
+        const simple = inside && typeof form.value === "string" && !look.color && !look.stroke && !look.lift && !look.glow && Number.isFinite(type);
+        const key = simple ? JSON.stringify([box, size, corner, rim, look.fill, depth, form.value, type, align, look.font, under, inked, look.opacity ?? 1]) : undefined;
+        const at = { ...area, at: [x, y] as Vector2 };
+        let cap = key && caps.get(key);
+        if (cap) {
+          if (tone) laid.push({ box, tone });
+        } else {
+          const whole = apart(() => {
+            lay(form, look, depth);
+            contents();
+          }).left(-x).top(-y);
+          const frame = placed(gp.div(), box).rounded(rim).bg(bed).overflowHidden().opacity(look.opacity ?? 1);
+          const face = gp.div().absolute().left(0).right(0).top(0).bottom(0).hover(look => look.opacity(0.93)).active(look => look.top(sink).bottom(-sink));
+          if (!key) return put(frame.child(answering(face.child(whole), look, at)));
+          const { still } = currentCard(), { style, hover, active } = face.data;
+          cap = { frame: still(frame.data.style!), face: { style: still(style!), hover: still(hover!), active: still(active!), children: still([whole.build(undefined, undefined, 0, "")]) } };
+          if (caps.size === 512) caps.clear();
+          caps.set(key, cap);
+        }
+        return put(new Element({ style: cap.frame }).child(answering(new Element({ ...cap.face }), look, at)));
       }
       seen(look.opacity, () => {
         lay(form, look);
@@ -190,11 +212,6 @@ const { painted, inWords } = (() => {
       const points = typeof way === "string" ? null : way, d = points ? gp.trail(points) : way as string, [x, y] = points?.[0] ?? (/^\s*M\s*(-?[\d.e+-]+)[\s,]*(-?[\d.e+-]+)/i.exec(d)?.slice(1).map(Number) as Vector2 | undefined) ?? [0, 0];
       if (points && points.length < 2) return;
       const { fill, stroke, width = 1, opacity, lift, glow } = look;
-      const flats: Table<[Paint, string]> = {
-        glass: [linear("#101c20", "#1b3031"), "#0c1517"], paper: ["#fffdf3", "#8b9290"], hole: ["#0e1416", "#5e686b"], handle: [linear("#626d72", "#1a2023"), "#0f1416"],
-        key: [linear("#fffef8", "#deded7"), "#828481"], down: [linear("#c4c3bc", "#deded7"), "#828481"],
-        ...Object.fromEntries(Object.entries(metals).map(([name, { light, dark, edge }]) => [name, [linear(light, dark), edge]])),
-      };
       const flat = typeof fill === "string" && Object.hasOwn(flats, fill) ? flats[fill] : undefined, paint = flat?.[0] ?? pairs(fill, fill => ink(fill, x, y)), line = isMetal(stroke) ? undefined : pairs(stroke, stroke => ink(stroke, x, y));
       if (lift) put(apart(() => draw.path(d, { ...paint && { fill: "#0b1013" }, ...stroke && { stroke: "#0b1013", strokeWidth: width, round: true } })).top(lift).opacity(0.4));
       seen(opacity, () => {
@@ -285,7 +302,7 @@ const { painted, inWords } = (() => {
       const print = () => {
         frame = body(value, box, { ...look, align, size: large, unit, step }, kind);
       };
-      if (own.fill || own.stroke || own.lift || own.glow || handed(own)) shape({ box, radius: own.radius, value }, { ...own, color: own.fill === "key" || own.fill === "down" || own.fill === "handle" ? color : undefined }, own.fill === "knob" ? undefined : print);
+      if (own.fill || own.stroke || own.lift || own.glow || handed(own)) shape({ box, radius: own.radius, value }, { ...own, color: own.fill === "key" || own.fill === "down" || own.fill === "handle" ? color : undefined }, own.fill === "knob" ? undefined : print, large, align);
       else seen(own.opacity, print);
       return frame ?? place(view);
 

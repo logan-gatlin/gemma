@@ -90,7 +90,7 @@ export default node({
       }
       p.rect(0, 0, chart.width, chart.height, { cursor: "ew-resize", onDrag });
     });
-    const controls = keys.map(key => field(key, { label: "", ...key === "gamma" ? {} : numeric ? { step: roundUp(wide / 200) } : { unit: "%" } }).size(rail, 34));
+    const controls = keys.map(key => field(key, key === "gamma" ? {} : numeric ? { step: roundUp(wide / 200) } : { unit: "%" }).size(rail, 34));
     return plate(screen(last.image, { width, height: 176 }).ports({ input: "image", output: "image" }), row(column(...controls), scope));
   },
 });

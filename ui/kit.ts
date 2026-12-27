@@ -9,8 +9,8 @@ function arranged(box: Element, build: (child: Element, i: number) => Data): Dat
   const { holds } = box.data, across = holds === "row", room = across ? 0 : naturalOf(box), made: Data[] = [];
   let low = true;
   const put = (child: Element, i: number) => {
+    child.railed = holds === "face" || box.railed;
     if (!across) {
-      child.railed = holds === "face" || box.railed;
       if (child.seat || child.data.holds && child.data.holds !== "row") child.room = child.seat?.least === child.seat?.width && child.seat ? undefined : Math.max(room, naturalOf(child));
     }
     const data = build(child, i), size = data.style?.size as { readonly width?: string; readonly height?: string } | undefined, before = low;

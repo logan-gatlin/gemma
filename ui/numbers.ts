@@ -73,9 +73,10 @@ function parseScalar(text: string) {
   return Number(text);
 }
 
+const plain = (value: number) => String(value).length > 16 && !Number.isInteger(value) ? Number(value.toPrecision(9)) : value;
 numberProfiles.default = {
   format: (value, options) => ({
-    text: decimal(value, options), edit: String(value),
+    text: decimal(plain(value), options), edit: String(value),
   }),
   parse: parseScalar,
   least: value => value ? grain(Math.max(0.01, Math.min(0.1, Math.abs(value) / 10))) : 0.1,
@@ -85,16 +86,17 @@ function shiftDecimal(token: string, amount: number) {
   const [base, power = 0] = token.split(/e/i);
   return base + "e" + (Number(power) + amount);
 }
+function shiftedEdit(value: number, amount: number) {
+  const shifted = shiftDecimal(String(value), amount), scaled = Number(shifted);
+  return Number.isFinite(scaled) && Number(shiftDecimal(String(scaled), -amount)) === value ? String(scaled) : shifted;
+}
 
 numberProfiles.percentage = {
   format(value, options = {}) {
-    const shifted = shiftDecimal(String(value), 2);
-    const scaled = Number(shifted);
-    const edit = Number.isFinite(scaled) && Number(shiftDecimal(String(scaled), -2)) === value
-      ? String(scaled) : shifted;
-    const text = !Number.isFinite(scaled) ? shiftDecimal(exponent(value, 2), 2)
+    const shown = plain(value), scaled = Number(shiftDecimal(String(shown), 2));
+    const text = !Number.isFinite(scaled) ? shiftDecimal(exponent(shown, 2), 2)
       : decimal(options.places === undefined ? Number(scaled.toFixed(1)) : scaled, { ...options, places: options.places ?? 1 });
-    return { text, edit, unit: "%" };
+    return { text, edit: shiftedEdit(value, 2), unit: "%" };
   },
   parse(text) {
     const token = text.trim().replace(/%$/, "").trim();
@@ -108,9 +110,9 @@ function parseTime(text: string, defaultScale: number) {
   const match = /^([+-]?(?:\d+\.?\d*|\.\d+)(?:e[+-]?\d+)?)\s*([a-z]+)?$/i.exec(text.trim());
   if (!match) return NaN;
   const suffix = match[2]?.toLowerCase(), unit = suffix === "m" ? "min" : suffix;
-  return inSeconds(Number(match[1]), unit ? durationUnits.find(([name]) => name === unit)?.[1] ?? NaN : defaultScale);
+  const scale = unit ? durationUnits.find(([name]) => name === unit)?.[1] ?? NaN : defaultScale;
+  return scale === 1 ? Number(shiftDecimal(match[1], -3)) : Number(match[1]) * (scale / 1000);
 }
-const inSeconds = (value: number, scale: number) => scale < 1000 ? value * scale / 1000 : value * (scale / 1000);
 const inMs = (seconds: number) => {
   const whole = Math.round(seconds * 1000);
   return Math.abs(whole / 1000 - seconds) <= 1e-12 * Math.abs(seconds) ? whole : seconds * 1000;
@@ -127,11 +129,11 @@ const shortTime = (ms: number, held?: string): [string, number] => Math.abs(ms) 
 numberProfiles.duration = {
   hint: "Enter a time, for example 1.5s or 1:30.",
   format(value, options = {}) {
-    const { fixed, held, digits = 6 } = options, ms = inMs(value), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms, held), n = ms / scale;
+    const { fixed, held, digits = 6 } = options, shown = plain(value), ms = inMs(shown), size = Math.abs(Math.round(ms)), [unit, scale] = shortTime(ms, held), n = ms / scale;
     if (size < 60000 || !Number.isSafeInteger(size))
-      return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, { ...options, digits: held && unit === "ms" ? Math.min(4, digits) : digits }), edit: inSeconds(n, scale) === value ? String(n) : value + "s", unit };
-    const text = clockText(value, decimals(size / 1000));
-    return { text: fixed ? clockText(value, fixed) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
+      return { text: Number.isSafeInteger(ms) && !fixed ? String(n) : decimal(n, { ...options, digits: held && unit === "ms" ? Math.min(4, digits) : digits }), edit: unit === "ms" ? shiftedEdit(value, 3) : String(value), unit };
+    const text = clockText(shown, decimals(size / 1000));
+    return { text: fixed ? clockText(shown, fixed) : text, edit: Math.abs(value) === size / 1000 ? text : value + "s" };
   },
   parse(text, current) {
     const token = text.trim();
@@ -144,13 +146,12 @@ numberProfiles.duration = {
   least: value => value ? 0.001 : 0.01,
 };
 
-const plain = (value: number) => String(value).length > 16 && !Number.isInteger(value) ? Number(value.toPrecision(9)) : value;
 const isNumber = (value: unknown): value is number => Number.isFinite(value);
 function formatNumber(profile = "default", value: number | null, options: Digits = {}): Printed {
   if (!isNumber(value)) return { text: "—", edit: "", unit: "" };
   const rules = numberProfiles[profile];
   if (!rules) throw TypeError("Unknown number format " + profile);
-  const { text, edit = text, unit = options.unit ?? "" } = rules.format(plain(value), options);
+  const { text, edit = text, unit = options.unit ?? "" } = rules.format(value, options);
   if ([text, edit, unit].some(token => typeof token !== "string"))
     throw TypeError("Expected text, edit and unit strings");
   return { text, edit, unit };

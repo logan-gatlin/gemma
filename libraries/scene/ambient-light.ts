@@ -23,9 +23,9 @@ export default node({
   },
   display({ image }) {
     return plate(
-      row(knob("intensity"), field("intensity", { label: "" }).width(143).height(48).fontSize(20)).ports({ output: "light" }),
+      row(knob("intensity"), field("intensity").width(143).height(48).fontSize(20)).ports({ output: "light" }),
       field("color"), image ? screen(image, { width: 232, height: 116 }).ports({ input: "image" }) : field("image"),
-      field("corners", { label: "" }),
+      field("corners"),
     );
   },
 });

@@ -94,7 +94,7 @@ export default node({
       solidGlass({ view, preview, mesh, scale: look?.scale, error, note },
         draw => { if (look && path) paintSweep(draw, look, config, { ...values, path }); },
         look && guide && filled(values) ? handles(guide, look, values) : []).ports({ input: "profile", at: 0.73 }),
-      row(field("rotation", { label: "", step: 1 }).width(238).height(50).fontSize(20), dieFace(config, profile, rotation)),
+      row(field("rotation", { step: 1 }).width(238).height(50).fontSize(20), dieFace(config, profile, rotation)),
       field("start"), field("end"), field("curveSteps"), field("join", { label: "Corners" }),
     );
   },

@@ -174,6 +174,6 @@ export default node({
         p.show(label, cx - w / 2, cy - 8, w, 16, { fill: "hand", color: "#101c20", radius: 8, size: 12 });
       }
     }).ports({ input: "image", output: "blobs" });
-    return plate(panel, row(knob("smallest"), field("smallest", { step: 1, label: "" }).size(212, 43).fontSize(19)));
+    return plate(panel, row(knob("smallest"), field("smallest", { step: 1 }).size(212, 43).fontSize(19)));
   },
 });

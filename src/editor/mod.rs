@@ -1818,15 +1818,10 @@ impl Editor {
                 let typing = self.controls.entry.is_some();
                 self.update_control(&mut drag, pointer, e.modifiers.shift);
                 let node = drag.gesture.target().node.clone();
-                let ahead = drag.gesture.shows_ahead();
                 self.drag = Some(Drag::Control(drag));
                 if typing == self.controls.entry.is_some() {
                     self.canvas.owe([node]);
-                    if ahead {
-                        self.redraw(cx);
-                    } else {
-                        self.ask(window, cx);
-                    }
+                    self.ask(window, cx);
                     return;
                 }
             }

@@ -9,9 +9,7 @@ use crate::editor::{
     placement::Placement,
     pull::{Grip, Slide},
     surface::{Align, Command, Drag as SurfaceDrag, Drawing, Fill, Press, Primitive},
-    worker::Edit,
 };
-use gemma::Endpoint;
 use gpui::{
     AnyElement, App, AvailableSpace, Element, ElementId, GlobalElementId, InspectorElementId,
     LayoutId, LineCap, LineJoin, MouseMoveEvent, StrokeOptions,
@@ -317,11 +315,9 @@ impl<'a> Tree<'a> {
             .as_ref()
             .and_then(Press::binding)
             .or(match &part.drag {
-                Some(
-                    SurfaceDrag::Slide { binding, .. }
-                    | SurfaceDrag::Scrub { binding, .. }
-                    | SurfaceDrag::Flick { binding },
-                ) => Some(binding.as_str()),
+                Some(SurfaceDrag::Slide { binding, .. } | SurfaceDrag::Scrub { binding, .. }) => {
+                    Some(binding.as_str())
+                }
                 _ => None,
             })
             .or(part.edit.as_ref().map(|edit| edit.binding.as_str()));
@@ -391,21 +387,6 @@ impl<'a> Tree<'a> {
                     }),
                 );
         }
-        if let Some(Press::Remove { input }) = &part.press {
-            let row = Endpoint {
-                node: self.node.to_owned(),
-                port: input.clone(),
-            };
-            el = el.on_mouse_down(
-                MouseButton::Left,
-                cx.listener(move |this, _, window, cx| {
-                    window.prevent_default();
-                    this.commit_entry();
-                    this.worker.queue(Edit::RemoveInput(row.clone()));
-                    cx.notify();
-                }),
-            );
-        }
         if let Some(press) = &part.press
             && let Some(key) = press.binding()
         {
@@ -470,7 +451,6 @@ impl<'a> Tree<'a> {
                         Press::File { .. }
                         | Press::Folder { .. }
                         | Press::Target { .. }
-                        | Press::Remove { .. }
                         | Press::Device { .. }
                         | Press::Channel { .. }
                         | Press::Learn { .. }
@@ -498,10 +478,6 @@ impl<'a> Tree<'a> {
                     target: Target::new(self.node, name),
                     press: None,
                     grip: Grip::new(scale),
-                },
-                SurfaceDrag::Flick { binding } => Gesture::Flick {
-                    target: Target::new(self.node, binding),
-                    flick: Default::default(),
                 },
                 SurfaceDrag::Action {
                     name,
