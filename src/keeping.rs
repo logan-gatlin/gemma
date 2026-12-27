@@ -1,31 +1,16 @@
 use crate::editor::{self, blank, plain};
-use gemma_shared::{Stamp, publish, publish_beside, stir};
-use serde::{Deserialize, Serialize};
+use gemma_shared::{Stamp, stir};
+pub use gemma_shared::{Taken, put};
 use std::{
     fs::{self, File},
-    io::{self, Read as _},
+    io::{self, Read as _, Seek as _},
     path::{Path, PathBuf},
     time::{Duration, Instant},
 };
-use tempfile::{PathPersistError, TempPath};
 
 const LEAST: u64 = 1 << 16;
 const MOST: u64 = 1 << 22;
 const QUICK: Duration = Duration::from_millis(250);
-
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
-pub enum Taken {
-    Replace,
-    Swap(Stamp),
-    Refuse,
-    Next,
-}
-
-impl Taken {
-    pub fn agreed(old: Option<Stamp>) -> Self {
-        old.map_or(Self::Refuse, Self::Swap)
-    }
-}
 
 pub fn around(file: &Path) -> &Path {
     file.parent().unwrap_or(file)
@@ -36,36 +21,12 @@ pub fn recordings() -> io::Result<PathBuf> {
     Ok(own.join("gemma").join("recordings"))
 }
 
-pub fn put(
-    made: TempPath,
-    goal: &Path,
-    taken: &Taken,
-) -> Result<(PathBuf, Option<String>), PathPersistError> {
-    let approved = match taken {
-        Taken::Next => return Ok((publish_beside(made, goal)?, None)),
-        Taken::Replace => Stamp::entry(goal).ok(),
-        Taken::Swap(shown) => Some(shown.clone()),
-        Taken::Refuse => None,
-    };
-    let said = publish(made, goal, approved.as_ref())?;
-    Ok((goal.to_owned(), said))
-}
-
-pub fn lend<T>(
-    made: &Path,
-    put: impl FnOnce(TempPath) -> Result<T, PathPersistError>,
-) -> io::Result<T> {
-    put(TempPath::try_from_path(made)?).map_err(|mut failure| {
-        failure.path.disable_cleanup(true);
-        plain(failure.error)
-    })
-}
-
-fn copy(from: &Path, to: &File) -> io::Result<()> {
-    let (from, mut to, mut gulp) = (File::open(from)?, to, LEAST);
+fn copy(mut from: &File, mut to: &File) -> io::Result<()> {
+    from.rewind()?;
+    let mut gulp = LEAST;
     loop {
         let start = Instant::now();
-        if io::copy(&mut (&from).take(gulp), &mut to).map_err(plain)? == 0 {
+        if io::copy(&mut (&mut from).take(gulp), &mut to).map_err(plain)? == 0 {
             return Ok(());
         }
         to.sync_data().map_err(plain)?;
@@ -78,49 +39,58 @@ fn copy(from: &Path, to: &File) -> io::Result<()> {
     }
 }
 
-pub fn carry<T>(
-    film: &Path,
-    goal: &Path,
-    hold: impl Fn() -> io::Result<T>,
-) -> io::Result<(PathBuf, T)> {
-    let held = hold()?;
-    match lend(film, |film| publish_beside(film, goal)) {
-        Err(error) if error.kind() == io::ErrorKind::CrossesDevices => drop(held),
-        done => return Ok((done?, held)),
+pub fn discard(file: &File, path: &Path) {
+    if Stamp::opened(file).is_ok_and(|stamp| stamp.is_at(path)) {
+        let _ = fs::remove_file(path);
     }
-    let draft = blank(around(goal))?;
-    let source = Stamp::entry(film)?;
-    copy(film, draft.as_file())?;
-    let held = hold()?;
-    if Stamp::entry(film)? != source {
-        return Err(io::Error::other(format!(
-            "{} changed during the copy.",
-            film.display()
-        )));
-    }
-    let place = publish_beside(draft.into_temp_path(), goal)?;
-    if Stamp::entry(film).is_ok_and(|now| now == source) {
-        let _ = fs::remove_file(film);
-    }
-    Ok((place, held))
 }
 
-pub fn aside(made: &Path, goal: &Path) -> io::Result<PathBuf> {
+pub fn carry<T>(
+    file: &File,
+    film: &Path,
+    goal: &Path,
+    taken: &Taken,
+    hold: impl Fn() -> io::Result<T>,
+) -> io::Result<(PathBuf, Option<String>, T)> {
+    let held = hold()?;
+    match taken.publish_open(file, film, goal) {
+        Err(error)
+            if matches!(
+                error.kind(),
+                io::ErrorKind::CrossesDevices | io::ErrorKind::NotFound
+            ) =>
+        {
+            drop(held)
+        }
+        done => return done.map(|(place, said)| (place, said, held)),
+    }
+    let source = Stamp::opened(file)?;
+    let (draft, mut path) = blank(around(goal))?.into_parts();
+    path.disable_cleanup(true);
+    let finish = || {
+        copy(file, &draft)?;
+        let held = hold()?;
+        if !Stamp::opened(file)?.same_version(&source) {
+            return Err(io::Error::other(format!(
+                "{} changed during the copy.",
+                film.display()
+            )));
+        }
+        let (place, said) = taken.publish_open(&draft, &path, goal)?;
+        discard(file, film);
+        Ok((place, said, held))
+    };
+    finish().inspect_err(|_| discard(&draft, &path))
+}
+
+pub fn aside(file: &File, made: &Path, goal: &Path) -> io::Result<PathBuf> {
     let projects = editor::projects().ok_or(io::ErrorKind::NotFound)?;
     fs::create_dir_all(&projects)?;
     let goal = projects.join(goal.file_name().unwrap_or_default());
-    carry(made, &goal, || Ok(())).map(|(place, ())| place)
+    carry(file, made, &goal, &Taken::Next, || Ok(())).map(|(place, _, ())| place)
 }
 
-pub fn told(kept: &Path, goal: &Path) -> String {
-    let name = kept.file_name().unwrap_or_default().display();
-    let folder = kept.parent().filter(|_| kept.parent() != goal.parent());
-    let place = folder.map_or_else(String::new, |folder| {
-        if editor::projects().is_some_and(|projects| projects == folder) {
-            " in your projects folder".into()
-        } else {
-            format!(" in {}", folder.display())
-        }
-    });
-    format!("saved as {name}{place}.")
+pub fn location(path: &Path) -> String {
+    let full = std::path::absolute(path);
+    full.as_deref().unwrap_or(path).display().to_string()
 }

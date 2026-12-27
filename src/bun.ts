@@ -26,7 +26,7 @@ interface Setup extends Pick<Given, "defaultHz" | "mute" | "programs"> {
   ui: string | null;
 }
 type Init = Call<"init", [setup: Setup]>;
-type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
+type Own = Init | Call<"profile", [on: boolean]> | Call<"waits"> | Call<"aside", [aside: boolean]> | Call<"move", [from: string, to: string, copied: boolean]> | Call<"installUi", [ui: string | null]> | Call<"run", [time: number | null]>;
 type Request = Own | Exclude<Order, { readonly 0: Own[0] }>;
 type Result = string | ArrayBufferView | { readonly json: string; readonly blocks: readonly (ArrayBufferView | Place)[] } | null | undefined;
 interface Started { readonly port: MessagePort; readonly flag: Int32Array; readonly code: Int32Array; readonly id: Int32Array; readonly requests: readonly (Init | Registering)[] }
@@ -384,7 +384,7 @@ async function handle(request: Request): Promise<Result> {
       process.chdir(arg ? tmpdir() : place);
       return;
     case "move": {
-      await dispatch([op, path => moved(path, arg, value), arg, value]);
+      await dispatch([op, path => moved(path, arg, value), arg, value, extra]);
       moves.push([arg, value]);
       process.chdir(place = moved(place, arg, value));
       return;

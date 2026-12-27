@@ -22,7 +22,9 @@ Choose a text file. Change a word in it and save. The output should follow the e
 
 ### address(what, { save }?)
 
-Use this type for a setting or input to let the user pick an address.
+Use this type for a setting or input to let the user pick an address. The field shows the name, such as `Desk`. The node gets the whole address, such as `midi:Desk`. Pass it straight to `read(source)` or `write(target, value)`. An empty string means nothing is selected. `"sound:"` selects the system’s default sound device.
+
+The picker escapes special characters in the name. For example, choosing a channel named `Why?` gives `"channel:Why%3F"`. If you write an address yourself, use `%3F` for a literal `?` and `%25` for a literal `%` in a file or device name.
 
 | What to pass | What opens |
 | --- | --- |
@@ -46,7 +48,7 @@ The result is `null` while the value is unknown or unset. A missing file throws 
 | `channel:Breath` | The value sent | Any value |
 | `page:warmth` | A value set by a [web page](web.md) | A value for the page |
 
-Paths begin in the project folder. Start with `/` for an absolute path and write a literal `?` in a file name as `%3F`. The Image, Video and Sound File nodes decode common formats. Save encodes them. For another format your node can work on the bytes directly.
+Paths begin in the project folder. Start with `/` for an absolute path. The Image, Video and Sound File nodes decode common formats. Save encodes them. For another format your node can work on the bytes directly.
 
 ### write(address, value)
 

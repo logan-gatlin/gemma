@@ -248,6 +248,11 @@ export default (given: Given) => {
     await record(sim, await background.complete());
   }
 
+  async function shutdown() {
+    const closed = await Promise.allSettled([background.shutdown(), savers.end(pictures.flush)]);
+    for (const result of closed) if (result.status === "rejected") throw result.reason;
+  }
+
   async function finishFilm() {
     await closeFilm();
     return JSON.stringify(warned.splice(0));
@@ -837,9 +842,7 @@ export default (given: Given) => {
         return JSON.stringify(portCap());
       case "refresh":
         return withFreshBuffers(() => finish(refresh(arg, config), "live"));
-      case "shutdown":
-        savers.end();
-        return background.shutdown();
+      case "shutdown": return shutdown();
       case "settle":
         return background.settle(arg).then(String);
       case "serve":
@@ -879,7 +882,7 @@ export default (given: Given) => {
           for (const { request } of definitions.values()) if (request[3]) request[3] = arg(request[3]);
           film.reset();
           keep();
-          savers.move(arg, config, values);
+          savers.move(arg, config, values, extra);
           addresses.move(arg);
           sound.move(arg);
         });

@@ -1341,7 +1341,7 @@ fn only_the_items_whose_file_has_changed_run_again_even_in_a_pause() {
     let new = new.join("renamed");
     live.graph.aside(true);
     fs::rename(&old, &new).unwrap();
-    live.graph.move_to(&old, &new).unwrap();
+    live.graph.move_to(&old, &new, false).unwrap();
     until(|| {
         live.look();
         assert_eq!(live.read("job"), moved);

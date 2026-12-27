@@ -6,8 +6,6 @@ import { contents, pages as gathered } from "./pages.js";
 
 const waiting = new Map([
   ["Test tone", "sound as samples"],
-  ["Hold middle C", "waiting"],
-  ["Record values", "waiting"],
 ]);
 
 const pages = gathered(), index = pages.get("index"), faults = new Set(prepare());

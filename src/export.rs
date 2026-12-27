@@ -646,12 +646,16 @@ mod tests {
         job.taken = Taken::Replace;
         let said = job.export(&Interrupt::default(), None).unwrap_err();
         let said = said.to_string();
+        let kept = folder.path().join("a 2.mp4");
         assert!(
-            said.contains("No paint left (at 0.30 s). The film up to there is saved as a 2.mp4."),
+            said.contains(&format!(
+                "No paint left (at 0.30 s). The film up to there is saved as {}.",
+                kept.display()
+            )),
             "{said}"
         );
         assert_eq!(fs::read(folder.path().join("a.mp4")).unwrap(), b"older");
-        assert!(fs::metadata(folder.path().join("a 2.mp4")).unwrap().len() > 0);
+        assert!(fs::metadata(kept).unwrap().len() > 0);
     }
 
     #[test]
@@ -665,13 +669,14 @@ mod tests {
             (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
             let made = job.export(&Interrupt::default(), None);
             let said = made.map_or_else(|error| error.to_string(), |done| done.said());
+            let kept = folder.path().join("a 2.mp4");
             let told = match taken {
-                Taken::Next => "Saved a 2.mp4.",
-                _ => "The film is saved as a 2.mp4.",
+                Taken::Next => "Saved a 2.mp4.".to_owned(),
+                _ => format!("The film is saved as {}.", kept.display()),
             };
-            assert!(said.ends_with(told), "{said}");
+            assert!(said.ends_with(&told), "{said}");
             assert!(folder.path().join("a.mp4/b").is_dir());
-            assert!(fs::metadata(folder.path().join("a 2.mp4")).unwrap().len() > 0);
+            assert!(fs::metadata(kept).unwrap().len() > 0);
         }
     }
 

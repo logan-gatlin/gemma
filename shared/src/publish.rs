@@ -1,4 +1,5 @@
 use crate::{Stamp, Wary, system};
+use serde::{Deserialize, Serialize};
 use std::{
     ffi::OsString,
     fs::{self, File},
@@ -7,33 +8,77 @@ use std::{
 };
 use tempfile::{Builder, NamedTempFile, PathPersistError, TempDir, TempPath};
 
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+pub enum Taken {
+    Replace,
+    Swap(Stamp),
+    Refuse,
+    Next,
+}
+
+impl Taken {
+    pub fn agreed(old: Option<Stamp>) -> Self {
+        old.map_or(Self::Refuse, Self::Swap)
+    }
+
+    fn place(
+        &self,
+        made: &Path,
+        goal: &Path,
+        known: Option<Stamp>,
+    ) -> io::Result<(PathBuf, Option<String>)> {
+        let approved = match self {
+            Self::Next => return Ok((beside(made, goal, 1, known)?, None)),
+            Self::Replace => Stamp::entry(goal).ok(),
+            Self::Swap(shown) => Some(shown.clone()),
+            Self::Refuse => None,
+        };
+        if known.is_some_and(|stamp| !stamp.is_at(made)) {
+            return Err(ErrorKind::NotFound.into());
+        }
+        let said = install(made, goal, approved.as_ref())?;
+        Ok((goal.to_owned(), said))
+    }
+
+    pub fn publish_open(
+        &self,
+        file: &File,
+        made: &Path,
+        goal: &Path,
+    ) -> io::Result<(PathBuf, Option<String>)> {
+        file.sync_all()?;
+        self.place(made, goal, Some(Stamp::opened(file)?))
+    }
+}
+
+pub fn put(
+    made: TempPath,
+    goal: &Path,
+    taken: &Taken,
+) -> Result<(PathBuf, Option<String>), PathPersistError> {
+    hand(made, false, |made| taken.place(made, goal, None))
+}
+
 pub fn publish(
     made: TempPath,
     goal: &Path,
     approved: Option<&Stamp>,
 ) -> Result<Option<String>, PathPersistError> {
-    install(made, goal, approved, false)
+    hand(made, false, |made| install(made, goal, approved))
 }
 
-fn install(
-    made: TempPath,
-    goal: &Path,
-    approved: Option<&Stamp>,
-    synced: bool,
-) -> Result<Option<String>, PathPersistError> {
-    hand(made, synced, |made| {
-        if let Some(approved) = approved {
-            match replace(made, goal, approved, system::exchange) {
-                Err(e) if e.kind() == ErrorKind::NotFound => {}
-                done => return done,
-            }
+fn install(made: &Path, goal: &Path, approved: Option<&Stamp>) -> io::Result<Option<String>> {
+    if let Some(approved) = approved {
+        match replace(made, goal, approved, system::exchange) {
+            Err(e) if e.kind() == ErrorKind::NotFound => {}
+            done => return done,
         }
-        system::put(made, goal).map(|()| None)
-    })
+    }
+    system::put(made, goal).map(|()| None)
 }
 
 pub fn publish_beside(made: TempPath, goal: &Path) -> Result<PathBuf, PathPersistError> {
-    hand(made, false, |made| beside(made, goal, 1))
+    hand(made, false, |made| beside(made, goal, 1, None))
 }
 
 pub fn publish_folder(made: TempDir, goal: &Path) -> io::Result<()> {
@@ -105,7 +150,7 @@ impl Sequence {
         #[cfg(not(target_os = "linux"))]
         let synced = false;
         Ok(self.files.into_iter().map(move |(file, goal, approved)| {
-            let done = install(file, &goal, approved.as_ref(), synced);
+            let done = hand(file, synced, |made| install(made, &goal, approved.as_ref()));
             (goal, done.map_err(io::Error::from))
         }))
     }
@@ -164,7 +209,7 @@ fn retire(old: &Path, goal: &Path, known: &Stamp) -> Option<String> {
             "{name} is saved. The one before it is still in {old}: {left}."
         ));
     }
-    Some(match beside(old, goal, 2) {
+    Some(match beside(old, goal, 2, None) {
         Ok(place) => format!(
             "Another program had just written {name}. That one is now {}.",
             place.display()
@@ -176,9 +221,12 @@ fn retire(old: &Path, goal: &Path, known: &Stamp) -> Option<String> {
     })
 }
 
-fn beside(made: &Path, goal: &Path, first: usize) -> io::Result<PathBuf> {
+fn beside(made: &Path, goal: &Path, first: usize, known: Option<Stamp>) -> io::Result<PathBuf> {
     for name in numbered(goal, true).skip(first - 1) {
         let place = goal.with_file_name(name);
+        if known.as_ref().is_some_and(|stamp| !stamp.is_at(made)) {
+            return Err(ErrorKind::NotFound.into());
+        }
         match system::put(made, &place) {
             Err(error) if error.kind() == ErrorKind::AlreadyExists => continue,
             done => return done.map(|()| place),

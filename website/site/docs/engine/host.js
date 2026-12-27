@@ -48,7 +48,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     constructor(outer = realmOf()) {
       this.outer = outer;
       this.modules = new Map();
-      this.words = [];
+      this.words = ["Date", "performance"];
       this.cores = new Map();
       this.waits = new Map();
       this.around = outside(asset);
@@ -102,13 +102,13 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     prelude(source, api) {
       const names = source.slice(source.indexOf("{") + 1, source.indexOf("}")).match(/\w+/g);
       for (const name of names) this.outer[name] = api[name];
-      this.words = names;
+      this.words.push(...names);
     }
   }
 
   const shared = new World(realm);
   const module = name => shared.require("./" + name + ".ts", ENGINE + "src/nodes.ts").default;
-  const clocks = module("clock")(AsyncLocalStorage), telling = module("telling")({ budget: () => 2000, here: () => ENGINE });
+  const telling = module("telling")({ budget: () => 2000, here: () => ENGINE });
 
   const stacked = error => {
     try {
@@ -120,61 +120,47 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
 
   const homes = new Map();
 
-  function observed(execute, note, file) {
-    if (typeof execute !== "function") return execute;
-    const take = given => {
-      Object.assign(note, { times: (note.times ?? 0) + 1, got: { ...given }, fell: undefined });
-      return file ? traces.read(given, file, note.reads) : given;
-    };
-    const keep = value => { note.gave = value; return value; };
+  function observed(make, notes) {
+    return { ...make, cards(api) {
+      return make.cards({ ...api, seen(step, ...args) {
+        const sample = api.seen(step, ...args), note = notes.get(step?.kind);
+        if (note && sample?.inputs) {
+          const memory = step.spread.length ? sample.memory : sample.previous?.state;
+          note.got = api.bundler(step.def.names)(api.lists.bare(sample.inputs));
+          note.gave = api.lists.bare({ ...memory, ...sample.value });
+        }
+        return sample;
+      } });
+    } };
+  }
+
+  function noted(note, file, core, node) {
+    const { execute, display } = node, { reads } = note, own = { ...node };
+    const read = given => traces.read(given, file, reads);
     const fail = error => {
-      if (file) note.fell = traces.lines(error, file);
+      note.fell = traces.lines(error, file);
       throw error;
     };
-    const type = Object.prototype.toString.call(execute);
-    if (type === "[object AsyncGeneratorFunction]") return async function* (given, last) {
+    if (typeof execute === "function") own.execute = new Proxy(execute, { apply(fn, self, [given, last]) {
+      note.fell = undefined;
       try {
-        const iterator = execute.call(this, take(given), last), next = iterator.next.bind(iterator);
-        iterator.next = async value => {
-          const answer = await next(value === undefined ? undefined : take(value));
-          keep(answer.value);
-          return answer;
-        };
-        return yield* iterator;
+        const answer = fn.call(self, read(given), last);
+        if (answer instanceof Promise) return answer.catch(fail);
+        if (Object.prototype.toString.call(fn) === "[object AsyncGeneratorFunction]") {
+          const next = answer.next.bind(answer);
+          answer.next = value => next(read(value)).catch(fail);
+        }
+        return answer;
       } catch (error) { fail(error); }
-    };
-    if (type === "[object AsyncFunction]") return async function (given, last) {
-      try { return keep(await execute.call(this, take(given), last)); }
-      catch (error) { fail(error); }
-    };
-    return function (given, last) {
-      try { return keep(execute.call(this, take(given), last)); }
-      catch (error) { fail(error); }
-    };
-  }
-
-  function seen(notes, kind, { execute, ...rest }) {
-    const note = {};
-    notes.set(kind, note);
-    return { ...rest, execute: observed(execute, note) };
-  }
-
-  function noted(notes, kind, file, core, { execute, display, ...rest }) {
-    const reads = {}, note = { reads };
-    notes.set(kind, note);
-    const own = { ...rest, ...execute !== undefined && { execute: observed(execute, note, file) } };
-    if (typeof display !== "function") return display === undefined ? own : { ...own, display };
+    } });
+    if (typeof display !== "function") return own;
     own.display = function (context, held) {
       traces.kept(core.gp);
       note.fell = undefined;
-      if (!execute) note.got = Object.fromEntries(Object.entries(context.ports ?? {}).map(([port, { value }]) => [port, value]));
       try {
-        const given = Object.create(context, { config: { value: traces.read(context.config, file, reads) }, ...Object.getOwnPropertyDescriptors(context) });
-        return traces.displayed(note, display.call(this, traces.read(given, file, reads), held));
-      } catch (error) {
-        note.fell = traces.lines(error, file);
-        throw error;
-      }
+        const given = Object.create(context, { config: { value: read(context.config) }, ...Object.getOwnPropertyDescriptors(context) });
+        return traces.displayed(note, display.call(this, read(given), held));
+      } catch (error) { fail(error); }
     };
     return own;
   }
@@ -196,7 +182,13 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   let begun;
   function instance() {
     const world = new World(), { outer, around } = world, facts = new Map(), notes = new Map(), ports = [];
-    const load = name => world.require("./" + name + ".ts", ENGINE + "src/nodes.ts").default;
+    const load = name => {
+      const make = world.require("./" + name + ".ts", ENGINE + "src/nodes.ts").default;
+      return name === "factories" ? budget => observed(make(budget), notes) : make;
+    };
+    outer.Date = class extends Date {};
+    outer.performance = { now: wall, timeOrigin: performance.timeOrigin };
+    const clocks = load("clock")(AsyncLocalStorage);
     const api = world.require("@gemma/core", "");
     outer[Symbol.for("gemma.core")] = api;
     outer[Symbol.for("gemma.connect")] = url => {
@@ -235,8 +227,10 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
           const file = homes.get(arg) ?? extra ?? arg + ".js";
           world.modules.delete(file);
           const module = world.run(file, request[2]), { default: node } = module;
-          const watched = arg === "given" || !node || typeof node !== "object" ? module : { default: own.has(file) ? noted(notes, arg, file, api, node) : typeof node.execute === "function" ? seen(notes, arg, node) : node };
-          const known = bench.ask(request, watched);
+          const note = { reads: {} };
+          if (arg !== "given") notes.set(arg, note);
+          const watched = arg !== "given" && own.has(file) && node && typeof node === "object";
+          const known = bench.ask(request, watched ? { default: noted(note, file, api, node) } : module);
           facts.set(arg, JSON.parse(known));
           return known;
         }
@@ -306,7 +300,8 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   }
 
   function framed(stage, ids, whole) {
-    const frame = ask("frame", stage, ids, whole);
+    const known = instances.length, frame = ask("frame", stage, ids, whole);
+    homesOf.get(stage).push(...instances.slice(known));
     frame.prints = Object.fromEntries(frame.prints.map(print => {
       const at = wasm.print(stage, print);
       return [print, bytes(at, wasm.answered()).slice()];
@@ -349,11 +344,11 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
   function noticed(stage) {
     const fresh = {};
     const homes = homesOf.get(stage).flatMap(home => [home, ...home.threads]);
-    for (const kind of homes[0].notes.keys()) {
-      const all = homes.map(({ notes }) => notes.get(kind)).filter(Boolean), { got, gave, times } = all.reduce((most, note) => (note.times ?? 0) > (most.times ?? 0) || !most.got ? note : most), reads = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
+    for (const [kind, { got, gave }] of homes[0].notes) {
+      const all = homes.map(({ notes }) => notes.get(kind)).filter(Boolean), reads = {}, parts = Object.assign({}, ...all.map(({ parts }) => parts));
       for (const { reads: some } of all) for (const key in some) reads[key] = [...new Set([...reads[key] ?? [], ...some[key]])];
-      const values = part => part && typeof part === "object" && !Array.isArray(part) && !("width" in part && "height" in part && "data" in part) ? Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)])) : part == null ? {} : { "": brief(part) };
-      const note = { times, got: values(got), gave: gave === null ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
+      const values = (part = {}) => Object.fromEntries(Object.entries(part).map(([key, value]) => [key, brief(value)]));
+      const note = { got: values(got), gave: gave && Object.values(gave).every(value => value === null) ? null : values(gave), reads, parts, fell: all.flatMap(({ fell }) => fell ?? []) }, key = stage + ":" + kind, text = JSON.stringify(note);
       if (told.get(key) !== text) {
         told.set(key, text);
         fresh[kind] = JSON.parse(text);
@@ -372,16 +367,21 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     },
     async play(stage, time, ids, titles, { limit = 8, mode = "advance", whole = false, sizes, patience = 2000 } = {}) {
       if (whole) for (const known of [layouts, told, panelViews]) for (const key of known.keys()) if (key.startsWith(stage + ":")) known.delete(key);
-      const known = instances.length, until = wall() + patience;
-      let went = ask(mode, stage, time, limit), frame = framed(stage, ids, whole);
-      for (let rest = 0; frame.late && wall() < until; rest = 50) {
+      const [home] = homesOf.get(stage), until = wall() + patience;
+      let went = ask(mode, stage, time, limit);
+      while (went.pending && wall() < until) {
+        await home.ask(["settle", mode === "advance" ? until - wall() : 1]);
+        went = ask("advance", stage, went.time, 1);
+        if (mode !== "advance") break;
+      }
+      let frame = framed(stage, ids, whole);
+      for (let rest = 0; frame.late && !went.pending && wall() < until; rest = 50) {
         await stirred(rest);
         went = { ...ask(mode === "step" ? "live" : mode, stage, mode === "step" ? went.time : time, limit), steps: went.steps };
         const more = framed(stage, ids, false);
         frame = { ...more, ...Object.fromEntries(["displays", "parts", "prints"].map(part => [part, { ...frame[part], ...more[part] }])) };
       }
-      homesOf.get(stage).push(...instances.slice(known));
-      return { went, ...frame, notes: noticed(stage), outside: homesOf.get(stage)[0].around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), panelView: boarded(stage, titles), windows: windowed(homesOf.get(stage)[0]) };
+      return { went, ...frame, notes: noticed(stage), outside: home.around.told(), layouts: laid(stage, Object.keys(frame.displays), titles, sizes), panelView: boarded(stage, titles), windows: windowed(home) };
     },
     async knock(stage, page) { return homesOf.get(stage)[0].around.pages.get(page)?.(); },
     turn(stage, control, value) {

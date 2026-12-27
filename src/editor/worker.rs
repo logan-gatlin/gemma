@@ -338,7 +338,13 @@ enum Job {
     Restore(Revision, Option<PathBuf>),
     Reload(Checks),
     CommitUi(Library, Arc<Drawing>, Box<Sources>),
-    Move(PathBuf, PathBuf, Vec<(String, Values)>, mpsc::Receiver<()>),
+    Move(
+        PathBuf,
+        PathBuf,
+        bool,
+        Vec<(String, Values)>,
+        mpsc::Receiver<()>,
+    ),
     Edit(Instant, Edit),
     Layout(Option<Vec<String>>),
     Frame(FrameRequest),
@@ -748,7 +754,7 @@ impl Turn {
         let from = catalog.sources.project.root.clone();
         let to = self.paths.root.real().ok()?;
         doc.admit(Graph::default()).ok()?;
-        doc.live.move_to(&from, &to).ok()?;
+        doc.live.move_to(&from, &to, true).ok()?;
         catalog.sources.move_to(&from, &to);
         let files = self.paths.read_again(&catalog.sources).ok()?;
         let same = files.runs_like(&catalog.sources);
@@ -1541,10 +1547,13 @@ fn serve(
                     Err(e) => refused(&files, e),
                 },
             }
-        } else if let Job::Move(from, to, left, stop) = job {
+        } else if let Job::Move(from, to, copied, left, stop) = job {
             paths.root = moved(&paths.root, &from, &to);
             catalog.sources.move_to(&from, &to);
-            let told = doc.live.move_to(&from, &to).map_err(|e| e.to_string());
+            let told = doc
+                .live
+                .move_to(&from, &to, copied)
+                .map_err(|e| e.to_string());
             let watch = watch(
                 &paths,
                 catalog.sources.clone(),
@@ -1828,7 +1837,7 @@ pub struct Worker {
     pub pace: Pace,
     dirty: Option<Checks>,
     installing: bool,
-    moved: Option<(PathBuf, PathBuf)>,
+    moved: VecDeque<(PathBuf, PathBuf, bool)>,
     fell: Option<(Instant, String)>,
     watch: mpsc::Sender<()>,
     pub project_warning: Option<String>,
@@ -1999,7 +2008,7 @@ impl Worker {
                 pace: Pace::default(),
                 dirty: None,
                 installing: false,
-                moved: None,
+                moved: VecDeque::new(),
                 fell: None,
                 watch,
                 project_warning: lost_project,
@@ -2160,7 +2169,7 @@ impl Worker {
     }
 
     pub fn settled(&self) -> bool {
-        self.shows_every_edit() && self.dirty.is_none() && self.moved.is_none() && !self.restore
+        self.shows_every_edit() && self.dirty.is_none() && self.moved.is_empty() && !self.restore
     }
 
     pub fn drawn(&self) -> bool {
@@ -2312,7 +2321,7 @@ impl Worker {
     pub fn departs(&self) -> Option<Way> {
         match self.pending.front() {
             Some((_, Edit::Travel(way, None)))
-                if self.state == State::Idle && !self.holds && self.moved.is_none() =>
+                if self.state == State::Idle && !self.holds && self.moved.is_empty() =>
             {
                 Some(*way)
             }
@@ -2339,7 +2348,7 @@ impl Worker {
             && self.pending.is_empty()
             && !self.stale_preview
             && self.dirty.is_none()
-            && self.moved.is_none()
+            && self.moved.is_empty()
             && !self.restore
         {
             self.request(vec![], None);
@@ -2703,14 +2712,14 @@ impl Worker {
                 Some((_, Edit::Set { .. } | Edit::Action { .. }))
             ) {
             self.layout_job()
-        } else if let Some((from, to)) = self.moved.take() {
+        } else if let Some((from, to, copied)) = self.moved.pop_front() {
             self.state = State::Reloading;
             let (watch, stop) = mpsc::channel();
             self.watch = watch;
             let nodes = self.snapshot.graph.nodes.iter();
             let left = nodes.map(|node| (node.id.clone(), self.left_behind(node, &from, &to)));
             let left = left.filter(|(_, values)| !values.is_empty()).collect();
-            Job::Move(from, to, left, stop)
+            Job::Move(from, to, copied, left, stop)
         } else if let Some((Stamp { at, step }, edit)) = self.pending.pop_front() {
             self.editing = edit.lasts();
             self.making = match &edit {

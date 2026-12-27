@@ -44,7 +44,9 @@ Use `ends` for the positions of the two ends inside the group. To share the grou
 
 Ordinary groups advance together. Make a group independent to keep the rest of the graph running while that group [waits](async.md#while-the-node-waits).
 
-Suppose it takes 50 milliseconds to find the hands in a camera picture. Put that work in an independent group. While it works on the next picture, a node outside can keep drawing with the last hand positions.
+Suppose an [async node](async.md) takes 50 milliseconds to find the hands in a camera picture. Put it in an independent group. While it works on the next picture, a node outside can keep drawing with the last hand positions.
+
+The mark changes which groups wait. It leaves every node on its usual thread. A plain `execute` runs on the main thread and holds up the whole graph while it calculates. Use `async execute` to run the calculation in a worker.
 
 ### independent
 
@@ -57,7 +59,7 @@ The group has no separate rate setting. During [live playback](time.md#live-play
 - A short pulse can come and go between two ticks of the receiving node. To catch every press, [count the presses](execute.md) inside the group and send the total.
 - Each block of [sound](sound.md) crosses the boundary exactly once.
 
-Gemma ignores this setting when you [save a film](time.md#exact-runs).
+When you press [Step](time.md#live-playback), each independent group starts with the last complete inputs available to it, even on the first step. Gemma ignores the mark when you [save a film](time.md#exact-runs).
 
 ## Control panel
 

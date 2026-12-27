@@ -1182,9 +1182,9 @@ impl LiveGraph {
         let _ = self.engine.runtime.step(aside);
     }
 
-    pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), Error> {
+    pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), Error> {
         let runtime = &mut self.engine.runtime;
-        runtime.move_to(from, to).map_err(Error::Runtime)
+        runtime.move_to(from, to, copied).map_err(Error::Runtime)
     }
 
     pub fn install_ui(&mut self, source: &str) -> Result<(), Error> {

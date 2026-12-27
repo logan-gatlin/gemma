@@ -158,7 +158,7 @@ export class Bench {
       cap ??= await call("cap").catch(() => undefined);
       if (good) {
         desk.time = this.clock;
-        await desk.play(1000);
+        await desk.play(1000, this.clock ? "advance" : "live");
       } else fault = Object.values(desk.faults)[0];
     } catch (error) {
       [good, fault] = [false, error];

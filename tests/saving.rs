@@ -256,7 +256,7 @@ fn a_film_runs_from_press_to_press_or_until_the_project_closes() {
 
 #[test]
 fn a_film_goes_along_when_its_project_moves() {
-    for (renamed, late) in [(true, false), (true, true), (false, false)] {
+    for (renamed, late) in [(true, false), (true, true), (false, false), (false, true)] {
         let mut desk = Desk::new();
         desk.live.perform(true).unwrap();
         desk.press();
@@ -272,23 +272,27 @@ fn a_film_goes_along_when_its_project_moves() {
                 there
             });
         }
-        let new = tempfile::tempdir_in("target").unwrap();
+        let mut new = tempfile::tempdir_in("target").unwrap();
         let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
         if renamed {
             desk.live.aside(true);
             fs::remove_dir(&to).unwrap();
             fs::rename(&from, &to).unwrap();
+            std::mem::swap(&mut desk.folder, &mut new);
         }
-        let _old = std::mem::replace(&mut desk.folder, new);
-        desk.live.move_to(&from, &to).unwrap();
+        desk.live.move_to(&from, &to, !renamed).unwrap();
         if !late {
             desk.runs(0.1);
             desk.press();
         }
         desk.arrives("take.mp4");
-        assert_eq!(files(&to), ["take.mp4"]);
+        assert_eq!(files(desk.folder.path()), ["take.mp4"]);
         assert!(!desk.shows("take.mp4").is_empty());
-        desk.learns("take.mp4");
+        if renamed {
+            desk.learns("take.mp4");
+        } else {
+            assert!(files(&to).is_empty());
+        }
     }
 }
 
@@ -306,12 +310,68 @@ fn a_film_goes_along_without_the_node_that_took_it() {
     desk.live.aside(true);
     fs::remove_dir(&to).unwrap();
     fs::rename(&from, &to).unwrap();
-    desk.live.move_to(&from, &to).unwrap();
+    desk.live.move_to(&from, &to, false).unwrap();
     until(|| {
         desk.go();
         files(&to) == ["take.mp4"]
     });
     assert_eq!(desk.live.taken(), []);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn a_film_keeps_recording_when_its_folder_moves_between_drives() {
+    let mut desk = Desk::around("/dev/shm", &[("paint", PAINT)]);
+    desk.live.perform(true).unwrap();
+    desk.press();
+    let from = desk.folder.path().real().unwrap();
+    let draft = until(|| {
+        desk.go();
+        files(&from)
+            .into_iter()
+            .find(|name| name.ends_with(".made"))
+            .ok_or(())
+    });
+    let new = tempfile::tempdir_in("target").unwrap();
+    let to = new.path().real().unwrap();
+    desk.live.aside(true);
+    fs::copy(from.join(&draft), to.join(&draft)).unwrap();
+    let snapshot = fs::read(to.join(&draft)).unwrap();
+    let old = std::mem::replace(&mut desk.folder, new);
+    old.close().unwrap();
+    desk.live.move_to(&from, &to, false).unwrap();
+    desk.runs(0.1);
+    desk.press();
+    desk.arrives("take.mp4");
+    assert!(!desk.shows("take.mp4").is_empty());
+    assert_eq!(fs::read(to.join(&draft)).unwrap(), snapshot);
+}
+
+#[test]
+fn closing_saves_the_first_picture_and_lets_its_maker_finish_writing() {
+    let paint = "import { write } from '@gemma/core';
+        import { existsSync } from 'node:fs';
+        export default { outputs: { image: texture() }, async *execute() {
+            try {
+                write('log', '[');
+                yield { image: { width: 18, height: 16, data: new Uint8Array(18 * 16 * 4) } };
+            } finally {
+                while (!existsSync('go')) await Bun.sleep(1);
+                write('log?append', ']');
+            }
+        } }";
+    let mut desk = Desk::with(&[("paint", PAINT), ("writer", paint)]);
+    desk.live
+        .update(&graph("writer", "still.png", true))
+        .unwrap();
+    desk.live.step().unwrap();
+    let Desk { folder, live, .. } = desk;
+    drop(live);
+    let file = folder.path().join("still.png");
+    until(|| file.exists());
+    assert_eq!(image::image_dimensions(file).unwrap(), (18, 16));
+    fs::write(folder.path().join("go"), "").unwrap();
+    until(|| fs::read(folder.path().join("log")).unwrap_or_default() == b"[]");
 }
 
 #[cfg(target_os = "linux")]
@@ -357,17 +417,36 @@ fn a_film_outlives_its_helper_also_on_another_drive() {
         let mut desk = Desk::around(around, &[("paint", paint)]);
         desk.live.perform(true).unwrap();
         desk.press();
-        let folder = desk.folder.path().to_owned();
+        let new = tempfile::tempdir_in(around).unwrap();
+        let [from, to] = [&desk.folder, &new].map(|folder| folder.path().real().unwrap());
+        if !all {
+            fs::write(to.join("take.mp4"), "older").unwrap();
+            desk.live.move_to(&from, &to, true).unwrap();
+        }
         kill(&mut desk, all);
+        if all {
+            desk.live.aside(true);
+            fs::remove_dir(&to).unwrap();
+            fs::rename(&from, &to).unwrap();
+            desk.live.move_to(&from, &to, false).unwrap();
+            desk.folder = new;
+        }
         let trouble = until(|| {
             desk.go();
             desk.saved();
             desk.live.errors().get("save").cloned().ok_or(())
         });
-        let told = "The first part of the recording is saved as take.mp4. The program that saves files stopped.";
+        let film = desk.folder.path().real().unwrap().join("take.mp4");
+        let told = format!(
+            "The first part of the recording is saved as {}. The program that saves files stopped.",
+            film.display()
+        );
         assert_eq!(trouble, told);
+        if !all {
+            assert_eq!(fs::read(to.join("take.mp4")).unwrap(), b"older");
+        }
         desk.arrives("take.mp4");
-        assert_eq!(files(&folder), ["take.mp4"]);
+        assert_eq!(files(desk.folder.path()), ["take.mp4"]);
         assert!(!desk.shows("take.mp4").is_empty());
     }
 }

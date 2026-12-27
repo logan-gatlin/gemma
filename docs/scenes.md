@@ -36,7 +36,7 @@ Use the singular name for a port type and the plural name with `.from` to make t
 
 A mesh is a surface built from triangles. Use `mesh({ position: vector(3), normal: vector(3) })` from `@gemma/core` for a mesh port like the geometry in Triangle. The `uv`, `color` and `face` columns can be absent.
 
-List the three corners of each triangle counterclockwise as seen from outside. Use one flat list of numbers per column, in the same corner order in all columns. Gemma turns just the columns declared in `mesh(…)` into [`Float32Array` values](types.md#typed-arrays). Other fields, such as `box` and `faces`, keep their original form.
+List the three corners of each triangle counterclockwise as seen from outside. Use one flat list of numbers per column, in the same corner order in all columns. Gemma turns each column in the table that you supply into a [`Float32Array`](types.md#typed-arrays). It does the same for any other column you declare in `mesh(…)`. Other fields, such as `box` and `faces`, keep their original form.
 
 | Column | Per corner |
 | --- | --- |

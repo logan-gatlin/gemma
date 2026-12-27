@@ -505,7 +505,7 @@ fn a_move_lets_an_open_run_close_its_file_before_it_starts_again() {
     live.now("a");
     until(|| old.text("book") == "[");
     let [from, to] = [&old, &new].map(|place| place.0.path().real().unwrap());
-    live.0.move_to(&from, &to).unwrap();
+    live.0.move_to(&from, &to, true).unwrap();
     live.gives("a", &json!({"name":"new"}));
     assert_eq!(old.text("book"), "[]");
     assert!(!new.path("book").exists());

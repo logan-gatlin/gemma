@@ -2,7 +2,7 @@
 
 A drawing paints paths, the lines and curves of a shape, in layers from back to front.
 
-```js
+```js drawn {"output":"seal"}
 import { color, input } from "@gemma/core";
 import { drawing, drawings, ellipse } from "@gemma/graphics";
 
@@ -94,7 +94,7 @@ Turn a list of drawings into a [texture](textures.md). Set its pixel dimensions,
 
 ## Text as shapes
 
-```js
+```js drawn {"output":"sign"}
 import { input, string } from "@gemma/core";
 import {
   assemble, cut, drawing, drawings, path, silhouette, typeset

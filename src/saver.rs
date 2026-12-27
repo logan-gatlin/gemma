@@ -1,6 +1,6 @@
 use crate::{
     editor::blank,
-    keeping::{around, aside, carry, recordings, told},
+    keeping::{Taken, around, aside, carry, discard, location, recordings},
     release,
     saving::{Failure, FilmFormat, Paint, Recorder, Recovery, Wave, filmed, folder, mend, print},
 };
@@ -28,7 +28,6 @@ const APART: f64 = 0.25;
 const NEAR: f64 = 0.9;
 const PATIENCE: Duration = Duration::from_secs(10);
 const REST: Duration = Duration::from_secs(1);
-const ROUGH: Duration = Duration::from_secs(3);
 
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
@@ -40,7 +39,7 @@ enum Order {
     Text(usize, usize),
     Wait(f64),
     Finish(f64),
-    Move(PathBuf, PathBuf),
+    Move(PathBuf, PathBuf, bool),
 }
 
 #[derive(Deserialize)]
@@ -83,18 +82,27 @@ struct Note {
     folder: PathBuf,
     whole: u64,
     end: Vec<u8>,
+    file: Option<Stamp>,
     born: Option<SystemTime>,
 }
 
 impl Note {
-    fn identify(&self, made: &Path) -> io::Result<u64> {
-        let data = fs::symlink_metadata(made)?;
-        let born = data.created().ok().zip(self.born);
-        let apart = born.map(|(a, b)| a.duration_since(b).unwrap_or_else(|e| e.duration()));
-        if data.is_file() && apart.is_none_or(|apart| apart < ROUGH) {
-            return Ok(data.len());
+    fn open(&self, made: &Path) -> io::Result<File> {
+        let Some(known) = &self.file else {
+            return Err(io::ErrorKind::InvalidData.into());
+        };
+        if !fs::symlink_metadata(made)?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
         }
-        Err(io::ErrorKind::InvalidData.into())
+        let file = File::options().read(true).write(true).open(made)?;
+        let stamp = Stamp::opened(&file)?;
+        let born = file.metadata()?.created().ok();
+        if born != self.born
+            || !stamp.same_file(known) && !(born.is_some() && stamp.same_number(known))
+        {
+            return Err(io::Error::other("This is a different file."));
+        }
+        Ok(file)
     }
 
     fn made(&self, stage: &Path) -> PathBuf {
@@ -103,10 +111,8 @@ impl Note {
         self.folder.join(name)
     }
 
-    fn follow(&mut self, stage: &Path, from: &Path, to: &Path) {
-        if !self.made(stage).exists() {
-            self.folder = moved(&self.folder, from, to);
-        }
+    fn follow(&mut self, from: &Path, to: &Path) {
+        self.folder = moved(&self.folder, from, to);
         self.goal = moved(&self.goal, from, to);
     }
 }
@@ -115,6 +121,7 @@ struct State {
     note: Note,
     moves: usize,
     last: bool,
+    warning: Option<String>,
 }
 
 struct Recording {
@@ -132,6 +139,7 @@ impl Recording {
             note,
             moves: 0,
             last: true,
+            warning: None,
         };
         Self {
             stage,
@@ -144,9 +152,10 @@ impl Recording {
     fn fresh(goal: PathBuf) -> io::Result<Self> {
         let folder = recordings()?;
         fs::create_dir_all(&folder)?;
-        let (paper, stage) = blank(&folder)?.keep()?;
-        paper.lock()?;
-        system::pass_on(paper.try_clone()?);
+        let fresh = blank(&folder)?;
+        fresh.as_file().lock()?;
+        system::pass_on(fresh.as_file().try_clone()?);
+        let (paper, stage) = fresh.keep()?;
         let note = Note {
             goal,
             folder,
@@ -159,6 +168,9 @@ impl Recording {
     }
 
     fn left(stage: &Path, patience: Duration) -> io::Result<Self> {
+        if !fs::symlink_metadata(stage)?.is_file() {
+            return Err(io::ErrorKind::InvalidData.into());
+        }
         let mut paper = File::options().read(true).write(true).open(stage)?;
         let end = Instant::now() + patience;
         while let Err(error) = paper.try_lock() {
@@ -171,17 +183,55 @@ impl Recording {
         paper.read_to_end(&mut text)?;
         let mut notes = serde_json::Deserializer::from_slice(&text).into_iter::<Note>();
         let note = notes.next().ok_or(io::ErrorKind::InvalidData)??;
-        let made = note.made(stage);
-        let mut known = note.identify(&made)?;
+        Ok(Self::new(stage.to_owned(), paper, note))
+    }
+
+    fn resume(&self, goal: Option<&Path>) -> Result<File, String> {
+        let mut note = self.look(|state| state.note.clone());
+        let old = note.made(&self.stage);
+        if let Some(goal) = goal {
+            let from = around(&note.goal).to_owned();
+            note.follow(&from, around(goal));
+            note.goal = goal.to_owned();
+        }
+        let mut made = note.made(&self.stage);
+        let file = match note.open(&made) {
+            Ok(file) => file,
+            Err(error) if made != old => {
+                let file = note.open(&old).map_err(|other| {
+                    format!(
+                        "Gemma cannot recover the recording from {} ({error}) or {} ({other}).",
+                        made.display(),
+                        old.display()
+                    )
+                })?;
+                note.folder = around(&old).to_owned();
+                made = old;
+                file
+            }
+            Err(error) => {
+                return Err(format!(
+                    "Gemma cannot recover the recording from {} ({error}).",
+                    made.display()
+                ));
+            }
+        };
+        let trouble =
+            |error: io::Error| format!("The recording is still in {} ({error}).", made.display());
+        if goal.is_some() {
+            self.change(|state| state.note = note)
+                .and_then(|()| self.paper.sync_all())
+                .map_err(trouble)?;
+        }
+        let mut known = Stamp::opened(&file).map_err(trouble)?;
         loop {
             thread::sleep(REST);
-            let now = note.identify(&made)?;
-            if now == known {
-                break;
+            let now = Stamp::opened(&file).map_err(trouble)?;
+            if now.same_version(&known) {
+                return Ok(file);
             }
             known = now;
         }
-        Ok(Self::new(stage.to_owned(), paper, note))
     }
 
     fn look<T>(&self, look: impl FnOnce(&State) -> T) -> T {
@@ -234,124 +284,163 @@ impl Recording {
             return Err(sentence(&*error, around(&goal)));
         }
         let begun = self.steady(|goal, made| {
-            if !Stamp::same_volume(around(goal), around(made))? {
+            if stands(goal) && !Stamp::same_volume(around(goal), around(made))? {
                 self.change(|state| state.note.folder = around(&state.note.goal).to_owned())?;
             }
             self.look(|state| File::create_new(state.note.made(&self.stage)))
         });
         let made = begun.map_err(|e| sentence(&e, around(&self.made())))?;
         self.remember(&made)
+            .inspect_err(|_| discard(&made, &self.made()))
             .map_err(|e| sentence(&e, around(&self.made())))?;
         Ok(made)
     }
 
     fn remember(&self, made: &File) -> io::Result<()> {
         let born = made.metadata()?.created().ok();
-        self.change(|state| state.note.born = born)?;
+        let stamp = Stamp::opened(made)?;
+        self.change(|state| {
+            state.note.file = Some(stamp);
+            state.note.born = born;
+        })?;
         self.paper.sync_all()
     }
 
-    fn whole(&self) -> io::Result<Recovery> {
-        self.steady(|_, made| {
-            let note = self.look(|state| state.note.clone());
-            note.identify(made)?;
-            let mut file = File::options().read(true).write(true).open(made)?;
-            mend(&mut file, &ending(&note.goal), note.whole, &note.end)
-        })
-    }
-
-    fn put(&self) -> io::Result<(PathBuf, usize)> {
+    fn put(&self, file: &File) -> io::Result<(PathBuf, usize)> {
         self.steady(|goal, made| {
             let hold = || {
                 let state = self.state.lock().unwrap();
                 let stays = state.note.goal == goal;
                 stays.then_some(state).ok_or(io::ErrorKind::NotFound.into())
             };
-            carry(made, goal, hold).map(|(kept, state)| (kept, state.moves))
+            carry(file, made, goal, &Taken::Next, hold).map(|(kept, _, state)| (kept, state.moves))
         })
     }
 
-    fn deliver(&self, error: Option<String>, near: bool) -> Result<Option<Kept>, String> {
+    fn deliver(&self, mut file: File, error: Option<String>) -> Result<Option<Kept>, String> {
         let part = error.is_some();
         let mut said = error.unwrap_or_default();
+        let note = self.look(|state| state.note.clone());
+        let result = mend(&mut file, &ending(&note.goal), note.whole, &note.end, part);
         let stays = |said: &str| {
-            let made = self.made();
-            let away = if stands(&made) {
-                ""
-            } else {
-                ", which is not there now"
-            };
-            let still = format!("{said} The recording is still in {}{away}.", made.display());
+            let mut made = self.made();
+            if !Stamp::opened(&file).is_ok_and(|stamp| stamp.is_at(&made)) {
+                let backup = self.stage.with_extension("made");
+                let (kept, _, ()) =
+                    carry(&file, &made, &backup, &Taken::Next, || Ok(())).map_err(|error| {
+                        format!(
+                            "{said} Gemma could not keep the recording in {} ({error}).",
+                            backup.display()
+                        )
+                    })?;
+                made = kept;
+            }
+            let still = format!("{said} The recording is still in {}.", location(&made));
             Err(still.trim_start().to_owned())
         };
-        match self.whole() {
+        match result {
             Ok(Recovery::Ready) => {}
             Ok(Recovery::Unplayable) => {
-                return stays(&format!("{said} There is no complete picture to play."));
+                let remaining = stays(&format!("{said} There is no complete picture to play."));
+                self.forget();
+                return remaining;
             }
             Ok(Recovery::Empty) => {
-                let _ = fs::remove_file(self.made());
+                discard(&file, &self.made());
                 self.forget();
                 return if said.is_empty() { Ok(None) } else { Err(said) };
             }
-            Err(_) => return stays(&said),
+            Err(error) => {
+                return stays(&format!(
+                    "{said} {}",
+                    sentence(&error, around(&self.made()))
+                ));
+            }
         }
-        let (kept, moves) = match self.put() {
+        let (kept, moves) = match self.put(&file) {
             Ok(kept) => kept,
             Err(error) => {
                 let goal = self.goal();
                 if said.is_empty() {
                     said = sentence(&error, around(&goal));
                 }
-                let Ok(kept) = aside(&self.made(), &goal) else {
+                let Ok(kept) = aside(&file, &self.made(), &goal) else {
                     return stays(&said);
                 };
                 (kept, self.look(|state| state.moves))
             }
         };
         self.forget();
+        if let Some(warning) = self.look(|state| state.warning.clone()) {
+            said = format!("{warning} {said}");
+        }
         let words = (part || !said.is_empty()).then(|| {
             let part = if part { "first part of the " } else { "" };
-            let goal = if near { self.goal() } else { PathBuf::new() };
-            let words = format!("The {part}recording is {} {said}", told(&kept, &goal));
+            let words = format!(
+                "The {part}recording is saved as {}. {said}",
+                location(&kept)
+            );
             words.trim_end().to_owned()
         });
         Ok(Some((kept, words, moves)))
     }
 
     fn forget(&self) {
-        let _ = fs::remove_file(&self.stage);
+        discard(&self.paper, &self.stage);
     }
 }
 
 pub fn recover() -> Vec<release::Note> {
-    let stages = recordings().and_then(fs::read_dir).into_iter().flatten();
-    let stages = stages.flatten().filter(|stage| {
-        stage.path().extension().is_none() && stage.file_type().is_ok_and(|kind| kind.is_file())
-    });
-    let said = stages.filter_map(|stage| {
-        let left = Recording::left(&stage.path(), Duration::ZERO).ok()?;
-        match left.deliver(Some(String::new()), false) {
-            Ok(kept) => kept?.1,
-            Err(said) => Some(said),
+    let warn = |said| release::Note::new("Recording", said);
+    let stages = match recordings().and_then(fs::read_dir) {
+        Ok(stages) => stages,
+        Err(error) if error.kind() == io::ErrorKind::NotFound => return vec![],
+        Err(error) => return vec![warn(format!("Gemma cannot look for recordings ({error})."))],
+    };
+    let mut notes = vec![];
+    for entry in stages {
+        let stage = match entry {
+            Ok(entry) => entry.path(),
+            Err(error) => {
+                notes.push(warn(format!(
+                    "Gemma cannot look for a recording ({error})."
+                )));
+                continue;
+            }
+        };
+        let name = stage.file_name().unwrap_or_default().to_string_lossy();
+        if stage.extension().is_some() || !name.starts_with(".gemma-") {
+            continue;
         }
-    });
-    said.map(|said| release::Note::new("Recording", said))
-        .collect()
+        match rescue(&stage, None) {
+            Ok(Some((_, Some(said), _))) | Err(said) => notes.push(warn(said)),
+            _ => {}
+        }
+    }
+    notes
 }
 
 fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
     let (send, pieces) = mpsc::channel();
     let recording = recording.clone();
-    let _ = recording.change(|state| state.last = false);
+    recording.state.lock().unwrap().last = false;
     thread::spawn(move || {
         let (mut orders, mut send) = (io::stdin().lock(), Some(send));
         while let Ok(Some(piece)) = listen(&mut orders) {
-            if let Piece::Order(Order::Move(from, to)) = &piece {
-                let _ = recording.change(|state| {
-                    state.note.follow(&recording.stage, from, to);
+            if let Piece::Order(Order::Move(from, to, copied)) = &piece {
+                if *copied {
+                    let mut state = recording.state.lock().unwrap();
+                    state.last = state.last || state.note.goal.starts_with(from);
+                    recording.news.notify_all();
+                } else if let Err(error) = recording.change(|state| {
+                    state.note.follow(from, to);
                     state.moves += 1;
-                });
+                }) {
+                    recording.state.lock().unwrap().warning = Some(format!(
+                        "Gemma could not update the recording note {} ({error}).",
+                        recording.stage.display()
+                    ));
+                }
                 continue;
             }
             let last = matches!(piece, Piece::Order(Order::Finish(_)));
@@ -362,7 +451,8 @@ fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
                 send = None;
             }
         }
-        let _ = recording.change(|state| state.last = true);
+        recording.state.lock().unwrap().last = true;
+        recording.news.notify_all();
     });
     pieces
 }
@@ -382,7 +472,7 @@ pub fn command() -> i32 {
     };
     let kept = work(|| match &first {
         Order::Open(file) => save(placed(file, &home), &home, &ring),
-        Order::Rescue(stage, file) => rescue(stage, &placed(file, &home)),
+        Order::Rescue(stage, file) => rescue(stage, Some(&placed(file, &home))),
         _ => Ok(None),
     });
     tell(&match kept {
@@ -393,17 +483,42 @@ pub fn command() -> i32 {
     0
 }
 
-fn rescue(stage: &Path, file: &Path) -> Result<Option<Kept>, String> {
-    let later = |_| "Gemma tries to bring the recording back when it starts again.".to_owned();
-    let left = Recording::left(stage, PATIENCE).map_err(later)?;
-    let followed = left.change(|State { note, .. }| {
-        let from = around(&note.goal).to_owned();
-        note.follow(stage, &from, around(file));
-    });
-    followed.map_err(later)?;
+fn rescue(stage: &Path, goal: Option<&Path>) -> Result<Option<Kept>, String> {
+    let patience = if goal.is_some() {
+        PATIENCE
+    } else {
+        Duration::ZERO
+    };
+    let left = match Recording::left(stage, patience) {
+        Ok(left) => left,
+        Err(error)
+            if goal.is_none()
+                && matches!(
+                    error.kind(),
+                    io::ErrorKind::WouldBlock | io::ErrorKind::NotFound
+                ) =>
+        {
+            return Ok(None);
+        }
+        Err(error) => {
+            let made = stage.with_extension("made");
+            let mut place = made.display().to_string();
+            if let Some(goal) = goal {
+                let local = around(goal).join(made.file_name().unwrap_or_default());
+                place = format!("{} or {place}", local.display());
+            }
+            return Err(format!(
+                "Gemma cannot read the recording note {} ({error}). Look for the recording in {place}.",
+                stage.display()
+            ));
+        }
+    };
+    let made = left.resume(goal)?;
     let left = Arc::new(left);
-    attend(&left);
-    left.deliver(Some(String::new()), true)
+    if goal.is_some() {
+        attend(&left);
+    }
+    left.deliver(made, Some(String::new()))
 }
 
 fn save(goal: PathBuf, home: &Path, ring: &File) -> Result<Option<Kept>, String> {
@@ -414,9 +529,9 @@ fn save(goal: PathBuf, home: &Path, ring: &File) -> Result<Option<Kept>, String>
     let made = recording.begin(home).inspect_err(|_| recording.forget())?;
     tell(&News::Stage(recording.stage.clone()));
     let coming = iter::from_fn(|| calm(|| pieces.recv()).ok());
-    let done = record(&recording, made, coming, ring);
+    let done = record(&recording, &made, coming, ring);
     let said = done.map_err(|error| sentence(&*error, around(&recording.made())));
-    recording.deliver(said.err(), true)
+    recording.deliver(made, said.err())
 }
 
 fn placed(file: &Path, home: &Path) -> PathBuf {
@@ -479,7 +594,7 @@ fn sentence(error: &(dyn std::error::Error + 'static), folder: &Path) -> String 
 
 fn record(
     recording: &Recording,
-    made: File,
+    made: &File,
     mut pieces: impl Iterator<Item = Piece>,
     ring: &File,
 ) -> Result<(), Failure> {
@@ -525,7 +640,7 @@ fn record(
             done
         }
         "wav" => {
-            let (mut made, mut wave) = (Some(made), None);
+            let (mut made, mut wave) = (Some(made.try_clone()?), None);
             let mut ear = Ear::default();
             for piece in pieces {
                 if let Piece::Sound(sound, rate, time) = piece {
@@ -740,7 +855,8 @@ mod tests {
         let stage = begun.stage.clone();
         drop(begun);
         let left = Recording::left(&stage, Duration::ZERO).unwrap();
-        left.deliver(Some(String::new()), true)
+        let file = left.resume(None)?;
+        left.deliver(file, Some(String::new()))
     }
 
     fn files(folder: &Path) -> Vec<String> {
@@ -758,7 +874,7 @@ mod tests {
         let (begun, made) = begun(folder.path(), "tape.json");
         let ring = tempfile::tempfile().unwrap();
         let pieces = ["[1]", ",2]"].map(|piece| Piece::Text(piece.into(), 1));
-        record(&begun, made, pieces.into_iter(), &ring).unwrap();
+        record(&begun, &made, pieces.into_iter(), &ring).unwrap();
         let mut made = File::options().append(true).open(begun.made()).unwrap();
         made.write_all(b",[3, 3, 3").unwrap();
         again(begun).unwrap().unwrap();
@@ -777,9 +893,13 @@ mod tests {
         wave.write(&[[0.5; 2]; 80]).unwrap();
         drop(wave);
         let (_, told, _) = again(begun).unwrap().unwrap();
-        let first = "The first part of the recording is saved as take 2.wav.";
+        let saved = folder.path().join("take 2.wav");
+        let first = format!(
+            "The first part of the recording is saved as {}.",
+            saved.display()
+        );
         assert_eq!(told.unwrap(), first);
-        let sound = fs::read(folder.path().join("take 2.wav")).unwrap();
+        let sound = fs::read(saved).unwrap();
         assert_eq!(
             (sound.len(), &sound[40..44]),
             (44 + 480, &480_u32.to_le_bytes()[..])
@@ -792,7 +912,7 @@ mod tests {
     fn a_film_with_only_headers_is_kept_but_not_called_saved() {
         let folder = tempfile::tempdir().unwrap();
         let (begun, mut made) = begun(folder.path(), "take.mp4");
-        let place = begun.made();
+        let (place, stage) = (begun.made(), begun.stage.clone());
         let headers = b"\0\0\0\x10mdat\0\0\0\x08ftyp\0\0\0\x08moov";
         made.write_all(headers).unwrap();
         let said = again(begun).unwrap_err();
@@ -800,6 +920,7 @@ mod tests {
             said.contains("no complete picture") && said.contains(&place.display().to_string())
         );
         assert_eq!(fs::read(place).unwrap(), headers);
+        assert!(!stage.exists());
         assert!(!folder.path().join("take.mp4").exists());
     }
 
@@ -835,32 +956,15 @@ mod tests {
         fs::write(&mine, "mine").unwrap();
         fs::remove_file(&made).unwrap();
         system::link(&mine, &made).unwrap();
-        assert!(Recording::left(&stage, Duration::ZERO).is_err());
+        let left = Recording::left(&stage, Duration::ZERO).unwrap();
+        assert!(left.resume(None).is_err());
         assert_eq!(fs::read(mine).unwrap(), b"mine");
         assert!(made.exists() && stage.exists());
         fs::remove_file(&made).unwrap();
         fs::write(&made, "someone else's text").unwrap();
         if fs::metadata(&made).unwrap().created().is_ok() {
-            assert!(Recording::left(&stage, Duration::ZERO).is_err());
+            assert!(left.resume(None).is_err());
         }
         assert_eq!(fs::read(&made).unwrap(), b"someone else's text");
-    }
-
-    #[test]
-    fn a_recording_goes_along_only_when_its_folder_is_renamed() {
-        let around = tempfile::tempdir().unwrap();
-        let [old, new] = ["old", "new"].map(|name| around.path().join(name));
-        fs::create_dir(&old).unwrap();
-        let (begun, _) = begun(&old, "take.wav");
-        let follow = || {
-            let _ = begun.change(|state| state.note.follow(&begun.stage, &old, &new));
-            (begun.goal(), begun.made().exists())
-        };
-        assert_eq!(follow(), (new.join("take.wav"), true));
-        begun
-            .change(|state| state.note.goal = old.join("take.wav"))
-            .unwrap();
-        fs::rename(&old, &new).unwrap();
-        assert_eq!(follow(), (new.join("take.wav"), true));
     }
 }

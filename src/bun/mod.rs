@@ -564,7 +564,7 @@ impl Bun {
         Ok(())
     }
 
-    pub fn move_to(&mut self, from: &Path, to: &Path) -> Result<(), String> {
+    pub fn move_to(&mut self, from: &Path, to: &Path, copied: bool) -> Result<(), String> {
         self.root = moved(&self.root, from, to);
         self.session = Arc::default();
         for command in Arc::make_mut(&mut self.setup) {
@@ -578,7 +578,7 @@ impl Bun {
                 *command = Arc::new(bytes);
             }
         }
-        self.request(&json!(["move", from, to])).map(drop)
+        self.request(&json!(["move", from, to, copied])).map(drop)
     }
 
     #[cfg(not(target_family = "wasm"))]

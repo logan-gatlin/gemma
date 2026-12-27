@@ -77,10 +77,10 @@ export default {
 
 ### typeOf(input)
 
-Ask what type actually arrives at an input. You can call this in any node function.
+Read the type declared by the output connected to this input. You can call `typeOf` in any node function.
 
 With no cable the result is `undefined`. An output whose type is `undefined` can connect anywhere. A group gives an object of types by member name. For an address such as `"channel:Breath"`, you get the type of the value there.
 
 Every type is a plain record. Its `type` field names the function that made it. To check for a number at input `a`, use `typeOf("a")?.type === "number"`. A record or color can have a separate `name`.
 
-Read `.items` and `.length` for the item type and length of a list, `.fields` for the fields of a record and `.union` for the choices of a union.
+Read `.items` and `.length` for the item type and length of a list, `.fields` for the fields of a record and `.union` for the choices of a union. A [record](types.md#struct) can carry more fields than `.fields` lists.

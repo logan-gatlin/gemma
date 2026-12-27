@@ -11,7 +11,7 @@ interface Flight extends Shot { readonly slot?: Slot; readonly ticket?: ReturnTy
 interface Take {
   path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; shown: boolean; told: number;
   seal?: (seconds: number) => string; ear?: { readonly sound: Sound; readonly from: number; until?: number }; rate?: number; through?: number;
-  given?: Picture | null; channel: Channel | null; finished?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string;
+  given?: Picture | null; channel: Channel | null; finished?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
 }
 interface Film { at: string; readonly turn: number }
 interface Keeper {
@@ -28,7 +28,7 @@ export default (api: Surroundings) => {
   "use strict";
   const { wall, note, passes, place, resolve, program, channel, copy, isSound, record, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, LONG = 1000, OFTEN = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
   let performing = false, quiet = false, fixed: number | undefined;
   const time = () => fixed ?? wall();
@@ -164,7 +164,7 @@ export default (api: Surroundings) => {
 
   function lost(take: Take): News | undefined {
     const { channel: old, stage, path } = take, words = "The program that saves files stopped" + (old?.words ? ` (${old.words}).` : ".");
-    if (take.lost) return { error: "Gemma tries to bring the recording back when it starts again." };
+    if (take.lost) return { error: `Gemma could not recover ${path}. The recording note is in ${stage}.` };
     if (!stage) return { error: words };
     leaving.add({ ...take });
     finish(take);
@@ -172,12 +172,12 @@ export default (api: Surroundings) => {
     tell(take, { rescue: [stage, path] });
   }
 
-  function settle(saver: Keeper, { path, turn, setting }: Take, at: string | null, trouble: string | null) {
+  function settle(saver: Keeper, { path, turn, setting, copied }: Take, at: string | null, trouble: string | null) {
     if (trouble) saver.trouble = trouble;
     if (at !== null && turn > (saver.film?.turn ?? 0)) {
       saver.film = { at, turn };
       if (turn === saver.turn) saver.name = basename(at);
-      if (setting && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
+      if (setting && !copied && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
     touched.add(saver.id);
   }
@@ -344,14 +344,17 @@ export default (api: Surroundings) => {
     for (const saver of savers.values()) saver.seen = Object.create(null);
   }
 
-  function move(place: (path: string) => string, from: string, to: string) {
+  function move(place: (path: string) => string, from: string, to: string, copied: boolean) {
     for (const saver of savers.values()) {
       for (const take of saver.takes) {
-        take.path = place(take.path);
-        take.moves.push(place);
-        tell(take, { move: [from, to] });
+        if (copied) take.copied ||= place(take.path) !== take.path;
+        else {
+          take.path = place(take.path);
+          take.moves.push(place);
+        }
+        tell(take, { move: [from, to, copied] });
       }
-      if (!saver.film) continue;
+      if (copied || !saver.film) continue;
       saver.film.at = place(saver.film.at);
       touched.add(saver.id);
     }
@@ -372,12 +375,28 @@ export default (api: Surroundings) => {
 
   function close() {
     each(take => {
+      if (take.finished) return;
       finish(take);
-      if (!take.finished) conclude(take);
+      for (const flight of take.flights) if (flight.ticket?.done() ?? true) land(take, flight);
+      conclude(take);
     });
   }
 
-  function end() {
+  async function end(flush: () => void) {
+    each(finish);
+    const until = wall() + CLOSING;
+    for (;;) {
+      let pending = false, begun = false;
+      each(take => {
+        if (!take.finished) begun = tend(take) || begun;
+        pending ||= !take.finished || !take.stage;
+      });
+      if (!pending) break;
+      if (begun) flush();
+      if (wall() >= until) break;
+      await Bun.sleep(1);
+      news();
+    }
     close();
     channel.leave();
   }

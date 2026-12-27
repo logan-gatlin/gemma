@@ -74,7 +74,7 @@ A setting or editable input appears on paper. An output, a required cable input 
 | Vector | One field per component. |
 | Text | A line to type in, or a larger editor for multiline text. |
 | [Address](files.md#address) | A button that opens a picker. |
-| Boolean or choice | A button per choice. A boolean output appears as a lamp. |
+| Boolean or choice | A key for each choice. A choice output shows the keys with the current choice marked. A boolean output shows a lamp. |
 | Color | Color and code. Click to open the wheel. |
 | Texture, drawing, sound or mesh | An output gets a screen. An input shows its name. |
 | Other values | A short description such as “3 books”. |

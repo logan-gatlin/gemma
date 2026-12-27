@@ -2,7 +2,7 @@
 
 A texture is a grid of pixels with three fields, `width`, `height` and `data`.
 
-```js
+```js drawn
 import { color, input, texture } from "@gemma/core";
 
 export default {

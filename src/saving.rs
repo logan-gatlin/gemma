@@ -1,6 +1,6 @@
 use crate::{
     editor::{self, blank, plain},
-    keeping::{Taken, around, aside, carry, lend, put, told},
+    keeping::{Taken, around, aside, carry, discard, location, put},
     naming::flaw,
 };
 use exr::{
@@ -21,7 +21,7 @@ use serde::Deserialize;
 use std::{
     error::Error,
     ffi::OsStr,
-    fs::{self, File},
+    fs::File,
     io::{self, BufWriter, Cursor, Read as _, Seek as _, SeekFrom, Write as _},
     path::{Path, PathBuf},
     process::{Child, Command, Stdio},
@@ -132,9 +132,15 @@ pub enum Recovery {
     Unplayable,
 }
 
-pub fn mend(made: &mut File, ending: &str, whole: u64, end: &[u8]) -> io::Result<Recovery> {
+pub fn mend(
+    made: &mut File,
+    ending: &str,
+    whole: u64,
+    end: &[u8],
+    partial: bool,
+) -> io::Result<Recovery> {
     let ready = match ending {
-        "mp4" => return cut(made),
+        "mp4" => return cut(made, partial),
         "wav" => Wave::mend(made)?,
         _ => {
             if made.metadata()?.len() < whole {
@@ -255,7 +261,18 @@ fn field(film: &mut File, part: &Part, path: &[&[u8; 4]], offset: u64) -> io::Re
     Ok([0; 4])
 }
 
-fn cut(film: &mut File) -> io::Result<Recovery> {
+fn plays(film: &mut File) -> io::Result<bool> {
+    film.rewind()?;
+    let decode =
+        "-v error -f mov -i fd: -map 0:v:0 -frames:v 1 -vf scale=2:2 -c:v png -f image2pipe pipe:1";
+    let picture = Command::new(gemma::program("ffmpeg"))
+        .args(decode.split_whitespace())
+        .stdin(film.try_clone()?)
+        .output()?;
+    Ok(picture.status.success() && !picture.stdout.is_empty())
+}
+
+fn cut(film: &mut File, partial: bool) -> io::Result<Recovery> {
     let length = film.metadata()?.len();
     if length == 0 {
         return Ok(Recovery::Empty);
@@ -281,7 +298,7 @@ fn cut(film: &mut File) -> io::Result<Recovery> {
             end = part.to.max(index.to);
         }
     }
-    if end == 0 {
+    if end == 0 || partial && !plays(film)? {
         return Ok(Recovery::Unplayable);
     }
     film.set_len(end)?;
@@ -660,7 +677,8 @@ impl Recorder {
 
     pub fn develop(&mut self, file: &Path, taken: &Taken) -> Result<Developed, Failure> {
         self.finish()?;
-        let (file, said) = lend(&self.place, |made| put(made, file, taken))?;
+        let (file, said, ()) =
+            carry(&self.reel, &self.place, file, taken, || Ok(())).map_err(plain)?;
         Ok((file, !self.silent, said))
     }
 
@@ -675,31 +693,31 @@ impl Recorder {
         let part = if self.whole { "" } else { " up to there" };
         self.close();
         let place = &self.place;
-        let kept = match cut(&mut self.reel) {
-            Ok(Recovery::Ready) => carry(place, file, || Ok(()))
-                .map(|(kept, ())| kept)
-                .or_else(|_| aside(place, file)),
+        let kept = match cut(&mut self.reel, true) {
+            Ok(Recovery::Ready) => carry(&self.reel, place, file, &Taken::Next, || Ok(()))
+                .map(|(kept, _, ())| kept)
+                .or_else(|_| aside(&self.reel, place, file)),
             Ok(Recovery::Empty) => {
-                let _ = fs::remove_file(place);
+                discard(&self.reel, place);
                 return None;
             }
             Ok(Recovery::Unplayable) => {
                 return Some(format!(
                     "The film in {} has no complete picture to play.",
-                    place.display()
+                    location(place)
                 ));
             }
             Err(error) => Err(error),
         };
         let is = match kept {
-            Ok(kept) => told(&kept, file),
-            Err(_) => format!("still in {}.", place.display()),
+            Ok(kept) => format!("saved as {}.", location(&kept)),
+            Err(_) => format!("still in {}.", location(place)),
         };
         Some(format!("The film{part} is {is}"))
     }
 
     pub fn discard(self) {
-        let _ = fs::remove_file(&self.place);
+        discard(&self.reel, &self.place);
     }
 }
 
@@ -826,7 +844,7 @@ impl Drop for Maker {
 mod tests {
     use super::*;
     use crate::patience::until;
-    use std::f32::consts::TAU;
+    use std::{f32::consts::TAU, fs};
 
     fn seen(film: &Path) -> Vec<(String, f64)> {
         let told = Command::new("ffprobe")
@@ -857,6 +875,13 @@ mod tests {
             let reel = blank(folder.path()).unwrap().keep().unwrap();
             let made = reel.1.clone();
             let mut recorder = Recorder::new(film, &stop, reel, start).unwrap();
+            #[cfg(unix)]
+            if !heard {
+                let copy = tempfile::tempdir().unwrap();
+                fs::copy(&made, copy.path().join(made.file_name().unwrap())).unwrap();
+                fs::remove_dir_all(folder.path()).unwrap();
+                fs::rename(copy.path(), folder.path()).unwrap();
+            }
             for tick in 0..601 {
                 let level = |i| (TAU * i as f32 / 100.).sin() * f32::from(u8::from(heard));
                 let count = [0, 40, 1][usize::from(tick >= 39) + usize::from(tick > 39)];
@@ -878,6 +903,10 @@ mod tests {
                 let made = recorder.develop(&file, &Taken::Refuse).unwrap();
                 assert_eq!(made, (file.clone(), heard, None));
                 assert_eq!(recorder.heard, 480_800);
+            }
+            #[cfg(unix)]
+            if !heard {
+                assert_eq!(fs::metadata(made).unwrap().len(), 0);
             }
             let streams = seen(&file);
             let codecs: Vec<_> = streams.iter().map(|(codec, _)| &**codec).collect();

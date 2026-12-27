@@ -45,7 +45,9 @@ Milliseconds on the wall clock. `new Date()` gives the wall time as a date.
 
 Each group’s clock starts when its first tick finishes. If opening a large video takes two seconds on that tick, the project still starts at zero. Later waits count in full. If a filter takes 50 milliseconds, all 50 count toward the next step.
 
-To keep drawing through a slow calculation, put the calculation in an [independent group](groups.md#run-independently).
+To keep drawing through a slow calculation, run it in an [async node](async.md) in an [independent group](groups.md#run-independently).
+
+Press Step for one tick of Play with a fixed length. From the start of the project, the first press gives time zero. At 120 ticks per second, each further press adds 1/120 second. Independent groups still use their last complete inputs. Only a film runs every group in cable order.
 
 ## Exact runs
 

@@ -583,8 +583,7 @@ impl Worker {
                     if let Some((from, to)) = made.moves {
                         self.installing = install(&to, number, self.replies.clone());
                         file.root = moved(&file.root, &from, &to);
-                        let from = self.moved.take().map_or(from, |(first, _)| first);
-                        self.moved = Some((from, to));
+                        self.moved.push_back((from, to, made.copied));
                     }
                     file.path = made.path;
                     file.copied = made.copied;

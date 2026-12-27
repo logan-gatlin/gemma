@@ -60,7 +60,9 @@ export default {
 
 ## Several answers
 
-Use `async *execute` to keep a run open across ticks. In `given = yield result`, Gemma sends `result` on the current tick. On the next tick, the function resumes with that tick’s inputs and settings in `given`. A bare `given = yield` keeps the outputs unchanged. A [`return`](execute.md#when-it-runs-again) ends the run and uses up this item’s turn for the tick.
+Only `async *execute` can use `yield` to keep a run open across ticks. A plain `*execute` causes a fault, even if the generator never needs to wait.
+
+In `given = yield result`, Gemma sends `result` on the current tick. On the next tick, the function resumes with that tick’s inputs and settings in `given`. A bare `given = yield` keeps the outputs unchanged. A [`return`](execute.md#when-it-runs-again) ends the run and uses up this item’s turn for the tick.
 
 ```js
 import { address, boolean, input, setting, write } from "@gemma/core";

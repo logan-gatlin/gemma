@@ -25,7 +25,7 @@ Turn Trigger on, off and on again. Total should go from 0 to 1 and then to 2. Le
 
 ### execute(given, last)
 
-`given` holds the current inputs and settings by name. `last` holds what came in on the previous run, plus the outputs and memory the node holds now.
+`given` holds the current inputs and settings by name. `last` holds the inputs, settings, outputs and memory from the last call that counted. If a call [fails](faults.md#stop-or-keep-going), its outputs go empty on the cables. The next call still gets `last` from before the fault.
 
 Both are read-only. Copy a list before sorting it, as in `[...list].sort((a, b) => a - b)`. Copy [typed arrays](types.md#typed-arrays) before writing into them too.
 

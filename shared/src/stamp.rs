@@ -1,7 +1,8 @@
 use serde::{Deserialize, Serialize};
 #[cfg(unix)]
-use std::{fs, os::unix::fs::MetadataExt as _};
+use std::os::unix::fs::MetadataExt as _;
 use std::{
+    fs::{self, File},
     io,
     path::Path,
     time::{SystemTime, UNIX_EPOCH},
@@ -38,30 +39,31 @@ impl Stamp {
         } else {
             fs::symlink_metadata
         };
-        let data = look(path)?;
+        Ok(Self::metadata(&look(path)?))
+    }
+
+    #[cfg(unix)]
+    fn metadata(data: &fs::Metadata) -> (Self, bool) {
         let stamp = Self {
             len: data.len(),
             modified: (data.mtime(), data.mtime_nsec()),
             changed: (data.ctime(), data.ctime_nsec()),
             file: (data.dev(), data.ino()),
         };
-        Ok((stamp, data.is_dir()))
+        (stamp, data.is_dir())
+    }
+
+    #[cfg(unix)]
+    pub fn opened(file: &File) -> io::Result<Self> {
+        Ok(Self::metadata(&file.metadata()?).0)
     }
 
     #[cfg(windows)]
     fn look(path: &Path, through: bool) -> io::Result<(Self, bool)> {
-        use std::{
-            fs::File,
-            mem::zeroed,
-            os::windows::{fs::OpenOptionsExt as _, io::AsRawHandle as _},
-        };
+        use std::os::windows::fs::OpenOptionsExt as _;
         use windows_sys::Win32::Storage::FileSystem::{
-            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_BASIC_INFO,
             FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_READ_ATTRIBUTES,
-            FileBasicInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
         };
-        const EPOCH: i64 = 116_444_736_000_000_000;
-        const SECOND: i64 = 10_000_000;
         let itself = if through {
             0
         } else {
@@ -71,6 +73,23 @@ impl Stamp {
             .access_mode(FILE_READ_ATTRIBUTES)
             .custom_flags(FILE_FLAG_BACKUP_SEMANTICS | itself)
             .open(path)?;
+        Self::handle(&file)
+    }
+
+    #[cfg(windows)]
+    pub fn opened(file: &File) -> io::Result<Self> {
+        Ok(Self::handle(file)?.0)
+    }
+
+    #[cfg(windows)]
+    fn handle(file: &File) -> io::Result<(Self, bool)> {
+        use std::{mem::zeroed, os::windows::io::AsRawHandle as _};
+        use windows_sys::Win32::Storage::FileSystem::{
+            BY_HANDLE_FILE_INFORMATION, FILE_ATTRIBUTE_DIRECTORY, FILE_BASIC_INFO, FileBasicInfo,
+            GetFileInformationByHandle, GetFileInformationByHandleEx,
+        };
+        const EPOCH: i64 = 116_444_736_000_000_000;
+        const SECOND: i64 = 10_000_000;
         let handle = file.as_raw_handle();
         let size = size_of::<FILE_BASIC_INFO>() as u32;
         let (facts, times) = unsafe {
@@ -109,6 +128,16 @@ impl Stamp {
         Err(io::ErrorKind::Unsupported.into())
     }
 
+    #[cfg(not(any(unix, windows)))]
+    pub fn opened(_: &File) -> io::Result<Self> {
+        Err(io::ErrorKind::Unsupported.into())
+    }
+
+    pub fn is_at(&self, path: &Path) -> bool {
+        fs::symlink_metadata(path).is_ok_and(|data| data.is_file())
+            && Self::entry(path).is_ok_and(|now| self.same_file(&now))
+    }
+
     pub fn settled(&self, now: SystemTime) -> bool {
         let now = now.duration_since(UNIX_EPOCH).unwrap_or_default();
         let now = now.as_secs() as i64;
@@ -118,6 +147,10 @@ impl Stamp {
 
     pub fn same_file(&self, other: &Self) -> bool {
         self.file == other.file
+    }
+
+    pub fn same_number(&self, other: &Self) -> bool {
+        self.file.1 == other.file.1
     }
 
     pub fn same_volume(one: &Path, other: &Path) -> io::Result<bool> {

@@ -117,7 +117,9 @@ Give each field of a record a type. Optionally give the record a name as in Shel
 
 A missing required field is a fault. Extra fields stay with the record through inputs, outputs and settings, even in a list or inside another record.
 
-For example, a book with `title` and `author` keeps both fields even if the port declares only `title`. [`typeOf`](dynamic.md#typeof) describes the fields that arrive. To change the title and keep the rest, use `{ ...book, title: "Evening" }`.
+For example, a book with `title` and `author` keeps both fields even if the port declares only `title`. To change the title and keep the rest, use `{ ...book, title: "Evening" }`.
+
+[`typeOf`](dynamic.md#typeof) describes the connected output’s declaration. If it declares both fields and your input `book` requires only `title`, `typeOf("book").fields` lists both. If the output declares only `title`, `author` still arrives in the value but is absent from the type. The same rule applies to records inside lists and other records.
 
 ### optional(type)
 
