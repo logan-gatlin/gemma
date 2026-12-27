@@ -6,8 +6,6 @@ export const thumb = matchMedia("(pointer: coarse)");
 export const slim = matchMedia("(max-width: 700px)");
 export const still = matchMedia("(prefers-reduced-motion: reduce)");
 const LINE = 21, TOP = 10;
-export const known = {};
-export const names = fetch(new URL("names.json", import.meta.url)).then(answer => answer.json()).then(found => Object.assign(known, found)).catch(() => known);
 
 export function tool(tabs, text, act) {
   const button = document.createElement("button");
@@ -86,14 +84,14 @@ export class Pane {
 
   get rows() { return this.text.querySelectorAll(".line"); }
 
-  write(source, { title, fresh, faults, changed, plain, language, locked = false }) {
+  write(source, { title, fresh, faults, changed, language, locked = false }) {
     this.source = source;
     if (title) this.tabs.querySelector("b").textContent = title;
     if (this.pad.value !== source) this.pad.value = source;
     this.pad.cols = 2 + Math.max(...source.split("\n").map(line => line.length));
     this.pad.readOnly = locked || !!this.stuck;
     this.edit.hidden = !thumb.matches || this.pad.readOnly;
-    const tree = el("code", null, code(source, { names: plain ? undefined : known, fresh, faults, language }));
+    const tree = el("code", null, code(source, { fresh, faults, language }));
     if (this.tree) patch(this.text, this.tree, tree);
     else this.text.replaceChildren(...tree.children.map(make));
     this.tree = tree;

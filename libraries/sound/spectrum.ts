@@ -1,8 +1,9 @@
-import { array, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { array, input, node, number, output, sound } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 import { listen } from "@gemma/core/internal.ts";
 import { axis, levels, scale } from "./analysis.ts";
 
-const width = 266, height = 124, rim = 9, base = 17, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
+const width = 266, height = 124, rim = 9, base = 22, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
 const { floor, max } = Math;
 const scales = new Map<number, number[]>();
 
@@ -28,23 +29,19 @@ export default node({
     const heard = listen(sound);
     return heard && count !== null ? { levels: levels(heard, edgesOf(floor(count))) } : null;
   },
-  display(context) {
-    const { outputs } = context, list = outputs.levels;
-    const panel = instruments.face(width, height, p => {
-      const { mint, grid } = instruments, foot = rim + room.h;
-      p.well(0, 0, width, height);
-      if (!list) return p.note("—");
-      const step = room.w / list.length, gap = step > 6 ? 2 : step > 3 ? 1 : 0, x = (i: number) => (rim + i * step).toFixed(1);
-      const tops = list.map(level => (foot - max(1.2, level * room.h)).toFixed(1));
+  display: (_, { levels }) => plate(
+    canvas(width, height, p => {
+      const foot = rim + room.h;
+      p.rect(0, 0, width, height, "glass");
+      if (!levels) return void p.show(null, 0, 0, width, height);
+      const step = room.w / levels.length, gap = step > 6 ? 2 : step > 3 ? 1 : 0;
+      axis(p, rim, foot, room.w);
+      p.path([0.25, 0.5, 0.75].map(at => `M${rim} ${rim + at * room.h}h${room.w}`).join(""), { stroke: "faint", width: 0.8 });
+      const x = (i: number) => (rim + i * step).toFixed(1), tops = levels.map(n => (foot - max(1.2, (n ?? 0) * room.h)).toFixed(1));
       const bars = gap ? tops.map((top, i) => `M${x(i)} ${foot}V${top}h${(step - gap).toFixed(1)}V${foot}Z`).join("")
         : `M${rim} ${foot}` + tops.map((top, i) => `V${top}H${x(i + 1)}`).join("") + `V${foot}Z`;
-      axis(p, rim, foot, room.w);
-      p.path([0.25, 0.5, 0.75].map(at => `M${rim} ${rim + at * room.h}h${room.w}`).join(""), grid, 0.8);
-      p.draw.path(bars, { fill: mint });
-    });
-    return [
-      ui.ports(ui.fixed(width, height, panel), { input: "sound", output: "levels" }),
-      ui.number("count"),
-    ];
-  },
+      p.path(bars, "cable");
+    }).ports({ input: "sound", output: "levels" }),
+    field("count"),
+  ),
 });

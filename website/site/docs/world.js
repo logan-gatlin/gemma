@@ -5,8 +5,7 @@ import { boundTo, html, make, painter, patch } from "./card.js";
 import { fresh } from "./code.js";
 import { arranged, cabled, frame, landing, NARROW, nested, stacked } from "./floor.js";
 import { mapped } from "./json.js";
-import { groupOf } from "./engine/desk.js";
-import { folded, named, opened, written } from "./engine/sheet.js";
+import { opened } from "./engine/sheet.js";
 import { call } from "./live.js";
 import { Pane, saved, slim, still, thumb } from "./pane.js";
 import { running } from "./runs.js";
@@ -14,17 +13,17 @@ import { zip } from "./zip.js";
 
 const MAP = "workspace.json", clamp = (n, low, high) => Math.max(low, Math.min(high, n));
 const projected = shelf => {
-  let read;
-  try { read = mapped(shelf[MAP]); } catch (error) { throw Object.assign(error, { file: MAP }); }
-  const { positions, ...project } = opened(read.value);
-  return { positions, project: { ...project, files: running(shelf) } };
+  const source = shelf[MAP];
+  try {
+    const { positions, ...project } = opened(ask, source);
+    return { positions, project: { ...project, source, files: running(shelf) } };
+  } catch (error) { throw Object.assign(error, { file: MAP }); }
 };
 const kept = (title, files) => {
   const name = title.replace(/\s+/g, "-");
   saved(name + ".zip", zip(Object.fromEntries(Object.entries(files).map(([file, text]) => [`${name}/${file}`, text]))));
 };
 const same = (a, b) => a.node === b.node && a.port === b.port;
-const reached = (whole, path) => path.reduce((value, key) => value[key], whole);
 
 export class Floor extends Bench {
   stand() {
@@ -92,7 +91,7 @@ export class Floor extends Bench {
 
   given() {
     const { example } = this;
-    if (!example.shelf) return { nodes: example.nodes.map(node => ({ ...node, values: this.kept?.[node.id] ?? node.values })), cables: this.cables ?? example.cables, files: example.files };
+    if (!example.shelf) return { nodes: example.nodes.map(node => ({ ...node, config: this.kept?.[node.id] ?? node.config })), cables: this.cables ?? example.cables, files: example.files };
     const { positions, project } = projected(this.shelf);
     this.asked = positions;
     return project;
@@ -350,17 +349,14 @@ export class Floor extends Bench {
     this.origin ??= [0, 0];
     this.asked = { ...this.asked, [id]: place.map((n, way) => n + this.origin[way]) };
     const { path } = this.desk.node(id);
-    this.rewrite(whole => { reached(whole, path).at = this.asked[id]; }, () => [...path, "at"]);
+    this.rewrite([...path, "at"]);
   }
 
-  rewrite(change, path) {
-    if (!this.example.shelf) return;
-    let read;
-    try { read = mapped(this.shelf[MAP]); } catch { return; }
-    change(read.value);
-    this.shelf[MAP] = written(read.value);
+  rewrite(path) {
+    if (!this.example.shelf || this.desk.source !== this.shelf[MAP]) return;
+    this.shelf[MAP] = this.desk.source = ask("write", { ...this.desk.edits(), positions: this.asked });
     this.written();
-    const { span } = mapped(this.shelf[MAP]), found = path && span(...path());
+    const { span } = mapped(this.shelf[MAP]), found = path && span(...path);
     if (found) {
       this.lit(MAP, found);
       this.panes.get(MAP)?.seen(found.from, found.to, false);
@@ -371,7 +367,7 @@ export class Floor extends Bench {
     if (!await super.set(id, changed)) return;
     const { config, path } = this.desk.node(id);
     if (!this.example.shelf) (this.kept ??= {})[id] = { ...config };
-    this.rewrite(whole => { reached(whole, path).settings = config; }, () => [...path, "settings", Object.keys(changed)[0]]);
+    this.rewrite([...path, "settings", Object.keys(changed)[0]]);
   }
 
   written() {
@@ -490,7 +486,7 @@ export class Floor extends Bench {
 
   shape({ node, port }, side) {
     const spec = this.desk.interfaces[node];
-    return side === "output" ? spec.outputs[port] : spec.inputs[port] ?? groupOf(spec.groups, port)?.shape;
+    return side === "output" ? spec.outputs[port] : spec.inputs[port];
   }
 
   cabling() {
@@ -567,10 +563,7 @@ export class Floor extends Bench {
       this.say(jack, why);
     } else if (cables.length !== old.length || joined) {
       this.cables = cables;
-      this.rewrite(whole => {
-        for (const cable of old) if (!cables.includes(cable)) delete reached(whole, this.pathOf(cable).slice(0, -1))[cable.to.port];
-        if (joined) (reached(whole, desk.node(joined.to.node).path).inputs ??= {})[joined.to.port] = named(joined);
-      }, joined && (() => this.pathOf(joined)));
+      this.rewrite(joined && this.pathOf(joined));
     }
     this.dirty = desk.whole = desk.laid = true;
   }
@@ -578,7 +571,7 @@ export class Floor extends Bench {
   taken() {
     const { example } = this;
     kept(example.title, example.shelf ? this.shelf : {
-      [MAP]: written(folded({ nodes: this.desk.nodes.map(node => ({ ...node, at: this.sets.far[node.id] })), cables: this.desk.cables })),
+      [MAP]: ask("write", { ...this.desk.edits(), positions: this.sets.far }),
       ...Object.fromEntries(Object.entries(example.files).map(([file, text]) => ["nodes/" + file, text])),
     });
   }
@@ -721,10 +714,9 @@ export class PanelFloor extends Bench {
   }
 
   taken() {
-    const { shelf, title } = this.example, { value } = mapped(shelf[MAP]);
-    for (const { path, config } of this.desk?.nodes ?? []) if (Object.keys(config).length) reached(value, path).settings = config;
-    try { value.panel = mapped(this.code).value; } catch {}
-    kept(title, { ...shelf, [MAP]: written(value) });
+    const { shelf, title } = this.example;
+    const text = this.desk ? ask("write", { ...this.desk.edits(), panel: this.desk.panel }) : shelf[MAP];
+    kept(title, { ...shelf, [MAP]: text });
   }
 }
 

@@ -78,13 +78,16 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       const keys = ui.select(key, { options, labels, label, width });
       return select({ ...keys, ...at && { path: at, whole: currentCard().value(key) }, inset: besides(keys, width) }, value, driven, driven ? undefined : faultIn(currentCard().refused, key)) as Made;
     },
-    text(spot, label, width, height = line, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {
+    text(spot, label, width, height, { hint = spot.kinds.find(({ hint }) => hint)?.hint, ...own }, dress) {
       const { rows, language, help } = { ...spot.kinds.find(({ type }) => type === "string"), ...given(own) } as Shape, press = spot.output || spot.path ? undefined : chosen(spot.key);
       if ((rows || language || help) && !spot.output && !spot.path) {
-        const words = writing(spot.key, label || currentCard().label(spot.key), { rows, language, help, hint });
-        return box(width, words.page ? 19 * words.page.rows + (language ? 18 : 36) : 56, { words });
+        const shows = Reflect.get(own, Symbol.for("gemma.clipboard"));
+        const words = writing(spot.key, shows ? label : label || currentCard().label(spot.key), { rows, language, help, hint });
+        if (shows && words.page) Object.assign(words.page, { sheet: true, shows });
+        return box(width, words.page ? 19 * words.page.rows + (language ? 18 : shows ? 43 : 36) : 56, new Element({ words }).sizeFull().data);
       }
-      return box(width, height, pane(spot.value ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") }).root);
+      const made = pane(spot.value ?? null, held(spot), { ...dress, key: spot.name, label, width, height, press, hint: hint ?? (press ? emptyOf(press) : "") });
+      return box(width, made.height, made.root);
     },
     color(spot, label, width, height = line) {
       const { context } = currentCard();

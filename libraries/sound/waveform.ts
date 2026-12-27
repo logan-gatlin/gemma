@@ -1,4 +1,5 @@
-import { array, input, instruments, node, number, output, sound, ui } from "@gemma/core";
+import { array, input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 import { listen, type Heard } from "@gemma/core/internal.ts";
 
 const width = 266, lane = 58, rim = 9, longest = 0.1, most = 1000, search = 0.025, calm = 0.0008;
@@ -68,25 +69,19 @@ export default node({
     const from = begin(heard, Math.ceil(frames) + 1), step = frames / points;
     return { left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };
   },
-  display(context) {
-    const { left, right } = context.outputs;
-    const panel = instruments.face(width, 2 * lane, p => {
-      const { mint, grid } = instruments;
-      p.well(0, 0, width, 2 * lane);
-      if (!left || !right) return p.note("—");
+  display: (_, { left, right }) => plate(
+    canvas(width, 2 * lane, p => {
+      p.rect(0, 0, width, 2 * lane, "glass");
+      if (!left || !right) return void p.show(null, 0, 0, width, 2 * lane);
+      p.path([[rim, lane], [width - rim, lane]], { stroke: "#0b1416", width: 1.4 });
       [left, right].forEach((list, i) => {
         const y = (i + 0.5) * lane, step = (width - 2 * rim) / max(1, list.length - 1);
-        p.line(rim, y, width - rim, y, grid, 1);
-        const skip = max(1, Math.ceil(list.length / 260));
-        const line = list.filter((_, k) => k % skip === 0).map((n, k) => `${(rim + k * skip * step).toFixed(1)} ${(y - (lane / 2 - 6) * max(-1, min(1, n))).toFixed(1)}`);
-        p.trace("M" + line.join("L"), mint, 1.6);
+        p.path([[rim, y], [width - rim, y]], { stroke: "faint" });
+        const line = list.map((n, k): Vector2 => [list.length === 1 ? width / 2 : rim + k * step, y - (lane / 2 - 6) * max(-1, min(1, n ?? 0))]);
+        if (line.length === 1) p.circle(...line[0], 3, "cable");
+        else p.path(line, { stroke: "cable", width: 1.6, glow: 3 });
       });
-      p.line(rim, lane, width - rim, lane, "#0b1416", 1.4);
-    });
-    return [
-      instruments.mount(ui.fixed(width, 2 * lane, panel), { sound: lane }, { left: lane / 2, right: 1.5 * lane }),
-      ui.number("window"),
-      ui.number("count"),
-    ];
-  },
+    }).ports({ input: "sound" }).ports({ output: "left", at: 0.25 }).ports({ output: "right", at: 0.75 }),
+    field("window"), field("count"),
+  ),
 });

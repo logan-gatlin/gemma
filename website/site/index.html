@@ -4,139 +4,136 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <title>Gemma</title>
-<meta name="description" content="Make pictures, film, 3D and sound by plugging nodes together. For Linux.">
+<meta name="description" content="Free and open source. Make pictures, film, 3D and sound by plugging nodes together. For Linux.">
 <meta name="theme-color" content="#f7edd8">
 <meta property="og:title" content="Gemma">
-<meta property="og:description" content="Plug nodes together. Get pictures, film, 3D and sound.">
+<meta property="og:description" content="Free and open source. Make pictures, film, 3D and sound by plugging nodes together.">
 <meta property="og:image" content="https://gemma.logan.md/art/share.jpg">
 <meta property="og:url" content="https://gemma.logan.md/">
 <meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="icon.svg">
-<link rel="preload" as="image" href="art/fall-first.avif" type="image/avif">
 <link rel="preload" as="font" href="fonts/besley.woff2" type="font/woff2" crossorigin>
-<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="docs/card.css">
+<link rel="stylesheet" href="docs/plate.css">
+<link rel="stylesheet" href="docs/floor.css">
 <link rel="stylesheet" href="library.css">
+<link rel="stylesheet" href="style.css">
 <script src="hand.js"></script>
 </head>
 <body>
 <header class="bar">
-  <a class="tab open" href="#top" aria-label="Gemma"><img src="icon.svg" alt="" width="18" height="18"><span>Gemma</span></a>
+  <a data-fill="icon" class="tab open" href="#top" aria-label="Gemma"><span>Gemma</span></a>
   <nav aria-label="Page">
-    <a class="tab" href="#nodes"><svg class="bud" viewBox="-19 -19 38 38" width="20" height="20" aria-hidden="true"></svg>Nodes</a>
+    <a class="tab" href="#nodes"><svg data-fill="bud" class="bud" viewBox="-19 -19 38 38" width="20" height="20" aria-hidden="true"></svg>Nodes</a>
     <a class="tab" href="docs/">Docs</a>
-    <a class="tab" href="#file">JavaScript</a>
+    <a class="tab" href="#standards">Standards</a>
     <a class="tab" href="https://github.com/logan-gatlin/gemma">Source</a>
   </nav>
 </header>
 
 <main id="top">
-  <section class="fall" aria-labelledby="says">
-    <h1 id="says"><span class="hidden">Gemma. </span>Plug nodes together. Get pictures, film, 3D and sound.</h1>
-    <div class="film" role="img" aria-label="The word Gemma in large letters. Colored balls and boxes fall on it, bounce and come to rest.">
-      <video muted playsinline preload="none" poster="art/fall-first.avif" data-once data-still="art/fall.avif">
-        <source src="art/fall.webm" type="video/webm"><source src="art/fall.mp4" type="video/mp4">
-      </video>
+  <section class="title" aria-labelledby="says">
+    <img src="art/title.avif" width="1888" height="574" decoding="sync" alt="">
+    <canvas id="drop" role="img" aria-label="The word Gemma in large letters. Colored balls and boxes fall on it and come to rest."></canvas>
+    <h1 id="says"><span class="hidden">Gemma. </span>Make pictures, film, 3D and sound by plugging nodes together. <span>Free and open source.</span></h1>
+  </section>
+  <script type="module" async src="scenes.js"></script>
+
+  <section class="free" aria-labelledby="free-says">
+    <h2 class="huge" id="free-says">Costs nothing. Hides nothing.</h2>
+    <div class="sides">
+      <p>No trial, no paid version, no account. Use Gemma for any work, paid or not.</p>
+      <p>All of its code is on GitHub under the MIT license. Read it, change it, pass it on. <a href="https://github.com/logan-gatlin/gemma">Read the code</a></p>
     </div>
-    <button class="again" type="button" hidden>Drop them again</button>
-    <div class="install" data-install>
-      <button type="button">Install Gemma</button>
-      <code>curl -fsSL https://gemma.logan.md/install.sh | sh</code>
-      <p data-said role="status">For Linux, for now: Ubuntu&nbsp;22.04, Debian&nbsp;12, Fedora&nbsp;36 or newer, on a 64-bit Intel or AMD processor.</p>
+    <canvas id="tag" role="img" aria-label="A price tag hangs on a string. One side says $0, the other side says MIT."></canvas>
+  </section>
+
+  <div class="hidden" data-fill="defs" aria-hidden="true"></div>
+  <section class="inside" aria-labelledby="made-says">
+    <div class="words">
+      <h2 id="made-says">In Gemma, the title of this page is <span data-fill="fall"></span> nodes.</h2>
+      <p>Six rows of them scatter balls and boxes. Rigid Bodies lets them fall on the letters, and Render draws what the camera sees.</p>
+    </div>
+    <a class="print" href="#project/fall" data-project="fall" data-wide="3450" data-high="2363" data-at=".68 .44" data-close="1.3">
+      <span class="field">
+        <img src="art/fall-nodes.avif" width="2600" height="1781" loading="lazy" draggable="false" alt="The whole project in Gemma: nodes joined by cables, from the Mesh nodes on the left to the Render node on the right.">
+        <span class="plate"><b>Falling letters</b><span><span data-fill="fall"></span> nodes</span><span class="opens">Open full screen <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9.500 2H14v4.500M14 2 9 7M6.500 14H2V9.500M2 14l5-5"/></svg></span></span>
+      </span>
+    </a>
+  </section>
+
+  <section class="walk beside" id="copies" aria-labelledby="copies-says">
+    <div class="steps">
+      <div class="step">
+        <h2 id="copies-says">One node, one job.</h2>
+        <p>This wave runs through 416 boxes. You build it from a handful of nodes. Each does one thing and hands the result to the next.</p>
+      </div>
+      <div class="step"><h3>Distribute</h3><p>lays out 416 places, 26 by 16. There is nothing in them yet.</p></div>
+      <div class="step"><h3>Falloff</h3><p>draws a circle and weighs every place by its distance from it.</p></div>
+      <div class="step"><h3>Pose</h3><p>lifts, stretches and tints each place by that weight.</p></div>
+      <div class="step"><h3>Instance</h3><p>puts a copy of one box on every place.</p></div>
+      <div class="step"><h3>Oscillator</h3><p>swings the size of the circle, and the wave runs by itself.</p></div>
+      <div class="step">
+        <h3>The whole wave</h3>
+        <p>With its camera, lights and colors it comes to <span data-fill="tide"></span> nodes.</p>
+        <a class="print small" href="#project/tide" data-project="tide" data-wide="3260" data-high="2363" data-at=".5 .45" data-close=".9">
+          <span class="field">
+            <img src="art/tide-nodes.avif" width="2600" height="1885" loading="lazy" draggable="false" alt="The project of the wave in Gemma.">
+            <span class="plate"><b>Wave</b><span><span data-fill="tide"></span> nodes</span><span class="opens">Open <svg viewBox="0 0 16 16" width="16" height="16" aria-hidden="true"><path d="M9.500 2H14v4.500M14 2 9 7M6.500 14H2V9.500M2 14l5-5"/></svg></span></span>
+          </span>
+        </a>
+      </div>
+    </div>
+    <div class="set">
+      <canvas id="wave" role="img" aria-label="A wave runs through 416 boxes. They grow and turn red where it passes."></canvas>
+      <div class="wiring" data-fill="wave" aria-hidden="true"></div>
     </div>
   </section>
 
-  <section class="made" aria-labelledby="made">
-    <a class="project" href="#project/fall" data-project="fall" data-wide="3450" data-high="2363" data-at=".68 .44" data-close="1.3" data-loupe="art/fall-nodes-large.avif">
-      <img src="art/fall-nodes.avif" width="1700" height="1164" loading="lazy" draggable="false" alt="The whole project in Gemma: nodes joined by cables, from the Mesh nodes on the left to the Render node on the right.">
-      <svg class="lead" viewBox="0 0 1440 986" aria-hidden="true"><g fill="none" stroke-linecap="round"><path d="M1262 440H1300C1362 440 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#04101f" stroke-opacity=".45" stroke-width="7" transform="translate(4 7)"/><path d="M1262 440H1300C1362 440 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#22282c" stroke-width="6.4"/><path d="M1262 440H1300C1362 440 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#747d82" stroke-width="4.6"/><path d="M1262 440H1300C1362 440 1384 418 1384 366V196C1384 130 1390 100 1390 54" stroke="#b9c0c2" stroke-width="1.5"/></g><g transform="translate(0 6)"><path d="M1386 40h8l1.4 34h-10.8z" fill="#171b1e"/><path d="M1385 50h10M1384.800 57h10.400M1384.600 64h10.800" stroke="#3b4246" stroke-width="1.6"/><circle cx="1390" cy="34" r="17" fill="#14958a"/><circle cx="1390" cy="34" r="14.500" fill="#c9cfcf"/><circle cx="1390" cy="34" r="10" fill="#1b2023"/><circle cx="1390" cy="34" r="5.500" fill="#6f7a80"/></g></svg>
-      <span class="loupe" aria-hidden="true"></span>
-    </a>
-    <div class="told">
-      <h2 id="made">These <span data-fill="fall"></span> nodes make that film.</h2>
-      <p>Six rows scatter balls and boxes. Rigid Bodies lets them fall on the letters, and Render draws what the camera sees.</p>
-      <p class="hint broad"><span class="mouse">Point to look closer. Click to walk through.</span><span class="touch">Tap a node to look closer.</span></p>
+  <section class="live" id="live" aria-labelledby="live-says">
+    <div class="words">
+      <h2 id="live-says">It runs while you build it.</h2>
+      <p>There is no play button to press first. These seven nodes are live, right here in your browser: pull the knob on Number up and down, and count the petals.</p>
     </div>
-    <div class="near" data-from=".149" style="--tall:440px"><a href="#project/fall" data-part=".5478 .3089 1 .5011"><img src="art/fall-near.avif" width="3120" height="908" loading="lazy" draggable="false" alt="The end of the project, close up: Rigid Bodies, Camera and Render with their cables."></a></div>
-    <p class="hint thin">Slide along the cables. Tap to see the whole project.</p>
+    <div class="plays" data-fill="live"></div>
   </section>
 
   <section class="what" id="nodes" aria-labelledby="what-says">
     <div class="bed" id="bed"><noscript>The flower needs JavaScript.</noscript></div>
-    <div class="told asks">
-      <h2 id="what-says">What else is there?</h2>
-      <p><span data-fill="nodes"></span> nodes come with Gemma, in nine families. Pick a petal to look through them.</p>
-      <p class="hint mouse">A right click anywhere on this page opens the flower too, as it does in the program.</p>
+    <div class="words">
+      <h2 id="what-says"><span data-fill="nodes"></span> nodes come with it.</h2>
+      <p>They live in this flower, one petal for each family. Pick a petal to look through them.</p>
+      <p class="mouse">In the program it opens with a right click. Try that here, too.</p>
     </div>
   </section>
 
-  <section class="copies" id="copies" aria-labelledby="copies-says">
-    <div class="told">
-      <h2 id="copies-says">One box, 416 copies.</h2>
-      <p>Falloff weighs each copy by its distance from a circle. An Oscillator makes the circle grow and shrink. Pose lifts, stretches and tints what it touches.</p>
-    </div>
-    <a class="project" href="#project/tide" data-project="tide" data-wide="3260" data-high="2363" data-at=".5 .45" data-close=".9" data-loupe="art/tide-nodes-large.avif">
-      <img src="art/tide-nodes.avif" width="1700" height="1232" loading="lazy" draggable="false" alt="The project of the wave in Gemma: an Oscillator, a Falloff, a Pose and a Render node among others.">
-      <span class="loupe" aria-hidden="true"></span>
-    </a>
-    <figure>
-      <video muted playsinline loop preload="none" poster="art/tide.avif" data-play aria-label="A wave runs through 416 boxes. They grow and turn red where it passes.">
-        <source src="art/tide.webm#t=4" type="video/webm"><source src="art/tide.mp4#t=4" type="video/mp4">
-      </video>
-    </figure>
-    <div class="near" data-from=".291" style="--tall:560px"><a href="#project/tide" data-part=".0245 .2074 .9325 .529"><img src="art/tide-near.avif" width="3895" height="1000" loading="lazy" draggable="false" alt="The middle of the project, close up: Oscillator, Falloff, Pose, Instance and Render with their cables."></a></div>
+  <section class="standards" id="standards" aria-labelledby="standards-says">
+    <h2 class="huge" id="standards-says">Built on open standards.</h2>
+    <ul class="lines">
+      <li>Projects are JSON.</li>
+      <li>Nodes are JavaScript.</li>
+      <li>Shaders are WGSL.</li>
+      <li>Packages are ES Modules.</li>
+    </ul>
+    <p>A project is a folder of plain files that any editor opens. A package is a folder with a <a href="docs/#packages">package.json</a>, so your nodes can import whatever is on npm. <a href="docs/#workspace">What a project folder holds</a></p>
   </section>
 
-  <section class="run" id="run" aria-labelledby="run-says">
-    <div class="told">
-      <h2 id="run-says">It runs while you build it.</h2>
-      <p>There is no play button to press first. Turn a knob, and the drawing grows petals. New nodes come from the flower under a right click, so one hand on a mouse is enough to work the whole program.</p>
-    </div>
-    <div class="window broad">
-      <video muted playsinline loop preload="none" poster="art/run.avif" data-play width="1440" height="900" aria-label="The window of Gemma. A knob is turned, and a yellow flower gets more petals, then fewer. Then a right click opens the round menu.">
-        <source src="art/run.webm" type="video/webm"><source src="art/run.mp4" type="video/mp4">
-      </video>
-    </div>
-    <div class="window thin">
-      <video muted playsinline loop preload="none" poster="art/tall.avif" data-play width="1080" height="1890" aria-label="Three nodes in Gemma, joined by cables. A knob is turned, and a yellow flower gets more petals, then fewer. Then a right click opens the round menu.">
-        <source src="art/tall.webm" type="video/webm"><source src="art/tall.mp4" type="video/mp4">
-      </video>
-    </div>
-  </section>
-
-  <section class="file" id="file" aria-labelledby="file-says">
-    <div class="told">
-      <h2 id="file-says">Every node is a JavaScript file.</h2>
-      <p>All <span data-fill="nodes"></span> that come with Gemma are written this way, and you can open and change them. Save the file, and the node changes in the running project. This is the Oscillator.</p>
-      <img src="cards/oscillator.avif" width="359" height="333" loading="lazy" alt="The Oscillator node: a pendulum over a scale, a knob and a number.">
-    </div>
-    <div class="code">
-      <pre tabindex="0"><code data-fill="code"></code></pre>
-      <button type="button" class="more">Show all <span data-fill="lines"></span> lines</button>
-    </div>
-    <p class="onward"><a href="docs/">The docs</a> teach you to write your own, with examples you can change on the page.</p>
-  </section>
-
-  <section class="free" aria-labelledby="free-says">
-    <div class="told">
-      <h2 id="free-says">Gemma is free.</h2>
-      <p>It is open source, under the MIT license. <a href="https://github.com/logan-gatlin/gemma">Read it on GitHub.</a></p>
-      <p>The newest version is <span data-fill="latest"></span>. Gemma looks for the next one and updates itself when you say so. While the numbers begin with 0.0, a project made with one version may not open in the next.</p>
-    </div>
+  <section class="get" id="get" aria-labelledby="get-says">
+    <h2 class="huge" id="get-says">Get Gemma.</h2>
     <div class="install" data-install>
       <button type="button">Install Gemma</button>
       <code>curl -fsSL https://gemma.logan.md/install.sh | sh</code>
       <p data-said role="status">For Linux, for now: Ubuntu&nbsp;22.04, Debian&nbsp;12, Fedora&nbsp;36 or newer, on a 64-bit Intel or AMD processor.</p>
     </div>
+    <p class="small">The newest version is <span data-fill="latest"></span>. Gemma looks for the next one and updates itself when you say so. While the numbers begin with 0.0, a project made with one version may not open in the next.</p>
   </section>
 </main>
 
-<footer><p>Every film on this page was made with Gemma.</p></footer>
+<footer><p>Your browser draws the scenes on this page. The title and the wave follow projects made in Gemma.</p></footer>
 <section class="look" id="look" role="dialog" aria-modal="true" aria-label="The whole project" hidden></section>
 <section class="library" id="library" aria-label="The library" hidden></section>
+<canvas id="sky" aria-hidden="true" hidden></canvas>
 <div id="menu"></div>
 <script type="module" src="page.js"></script>
-<script type="module" src="install.js"></script>
-<script type="module" src="look.js"></script>
-<script type="module" src="nodes.js"></script>
 </body>
 </html>

@@ -1,5 +1,6 @@
-import { boolean, createSound, input, instruments, node, number, output, sound, typeOf, ui, optional, address } from "@gemma/core";
+import { boolean, createSound, input, node, number, output, sound, typeOf, optional, address } from "@gemma/core";
 import { clamp, memo, momentOf, openSound, wrapped, type SoundFile } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
 
@@ -12,23 +13,21 @@ const outline = memo((shape: readonly number[]) => {
   return "M" + peaks.map((peak, k) => place(k, -peak)).join("L") + "L" + peaks.map((peak, k) => place(k, peak)).reverse().join("L") + "Z";
 });
 
-function tape(fault: string | null, file: SoundFile | null, position: number | null, loop: boolean) {
-  const { amber, low } = instruments, at = file && wrapped(position, file.seconds, loop);
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    instruments.reelFoot(p, { width, base: height - 8, seconds: file?.seconds, at });
-    if (!file) return void (fault ? instruments.complain(p, fault, width, height - foot) : p.note("—", { y: middle }));
-    if (file.shape.length) p.draw.path(outline(file.shape), { fill: "#4f9c89" });
-    else p.line(rim, middle, width - rim, middle, "#4f9c89", 1.2);
-    if (loop) {
-      p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V21`, amber, 1.6);
-      p.path(`M${rim - 3.4} 18.6L${rim} 23L${rim + 3.4} 18.6`, amber, 1.6);
-    }
+function tape(file: SoundFile | null, position: number | null, loop: boolean | null) {
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!file) return void p.show(null, 0, 0, width, height);
+    const at = wrapped(position, file.seconds, loop);
+    if (file.shape.length) p.path(outline(file.shape), "#4f9c89");
+    else p.path([[rim, middle], [width - rim, middle]], { stroke: "#4f9c89", width: 1.2 });
+    if (loop) p.path(`M${width - rim} 22V16q0-4-4-4H${rim + 4}q-4 0-4 4V23m-3.4-4.4L${rim} 23l3.4-4.4`, { stroke: "hand", width: 1.6 });
+    p.show(file.seconds, width / 2, height - 26, width / 2 - rim, 22, { unit: "s", size: 13, align: "end", color: "quiet" });
     if (at === null || !(file.seconds > 0)) return;
     const part = at / file.seconds, x = rim + (width - 2 * rim) * clamp(part);
-    if (part < 1) p.draw.rect(x, 4, width - 4 - x, height - foot - 8, { fill: "#14252899" });
-    p.line(x, 26, x, height - foot - 12, part < 0 || part >= 1 ? low : "#f3f8ef", 1.6);
-  });
+    if (part < 1) p.rect(x, 4, width - 4 - x, height - foot - 12, "#14252899");
+    p.path([[x, 22], [x, height - foot - 12]], { stroke: part < 0 || part >= 1 ? "quiet" : "bright", width: 1.6 });
+    p.show(clamp(at, 0, file.seconds), rim, height - 26, width / 2 - rim, 22, { unit: "s", size: 13, align: "start" });
+  }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
 }
 
 export default node({
@@ -55,13 +54,7 @@ export default node({
       duration: track.seconds, track,
     };
   },
-  display(context, { track = null }: { readonly track?: SoundFile | null }) {
-    const { error } = context, path = instruments.sample(context, "file"), loop = instruments.sample(context, "loop") === true;
-    const file = path ? track : null, panel = tape(error, file, file && momentOf(context), loop);
-    return [
-      instruments.mount(ui.fixed(width, height, panel), { time: middle }, { sound: middle, duration: height - 12 }),
-      ui.textLine("file"),
-      ui.select("loop"),
-    ];
+  display({ file, time, loop }, { track = null, error }) {
+    return plate(tape(file && !error ? track : null, file && track ? momentOf({ time }) : null, loop), field("file"), field("loop"));
   },
 });

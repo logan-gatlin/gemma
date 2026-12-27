@@ -1,5 +1,6 @@
-import { choice, createSound, input, instruments, node, number, output, sound, ui, type Table, type Vector2, setting } from "@gemma/core";
-import { keysOf } from "@gemma/core/internal.ts";
+import { choice, createSound, input, node, number, output, sound, typeOf, type Table, type Vector2, setting } from "@gemma/core";
+import { canvas, field, piano, plate } from "@gemma/ui";
+import { keyAt, keysOf, noteName } from "@gemma/core/internal.ts";
 import { rough } from "./timeline.ts";
 
 const width = 304, height = 100, rim = 10, middle = 42, tall = 27, span = width - 2 * rim, bend = 0.45;
@@ -22,31 +23,26 @@ const lengthOf = (hz: number) => span / 5 * (440 / max(1, min(24000, hz))) ** be
 const noteOf = (hz: number) => round(69 + 12 * log2(hz / 440));
 
 function trail(kind: Wave | "Noise", long: number) {
-  if (kind === "Noise") return hiss.map((n, i) => `${2 * i} ${(-n * tall).toFixed(1)}`);
-  const points = ["0 0"], round = waves[kind](long);
+  if (kind === "Noise") return hiss.map((n, i): Vector2 => [rim + 2 * i, middle - n * tall]);
+  const points: Vector2[] = [], cycle = waves[kind](long);
+  if (kind !== "Square") points.push([rim, middle]);
   for (let start = 0; start < span; start += long)
-    for (const [t, n] of round) {
+    for (const [t, n] of cycle) {
       const x = start + t * long;
-      if (x > span) {
-        const [before, from] = points[points.length - 1].split(" ").map(Number);
-        points.push(`${span} ${(from + (-n * tall - from) * (span - before) / max(1e-6, x - before)).toFixed(1)}`);
-        return points;
-      }
-      points.push(`${x.toFixed(2)} ${(-n * tall).toFixed(1)}`);
+      points.push([rim + x, middle - n * tall]);
+      if (x > span) return points;
     }
   return points;
 }
 
-function scope(kind: Wave | "Noise", hz: number | null) {
-  const { mint, low, grid } = instruments;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (kind !== "Noise" && hz === null) return void p.note("—");
-    const points = trail(kind, lengthOf(hz ?? 1)).map(point => point.split(" ").map(Number)).map(([x, y]) => `${rim + x} ${middle + y}`);
-    p.line(rim, middle, width - rim, middle, grid, 1);
-    p.trace("M" + points.join("L"), mint, 1.6);
-    if (kind !== "Noise" && hz !== null && hz >= 16) p.text(instruments.noteName(noteOf(hz)), width - rim, height - 10, low, 12, "end");
-  });
+function scope(wave: Wave | "Noise", hz: number | null | undefined) {
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (wave !== "Noise" && hz == null) return void p.show(null, 0, 0, width, height);
+    p.path([[rim, middle], [width - rim, middle]], { stroke: "faint" });
+    p.rect(rim, 6, span, height - 12, {}, () => p.path(trail(wave, lengthOf(hz ?? 1)), { stroke: "cable", width: 1.6, glow: 3 }));
+    if (hz != null && hz >= 16) p.show(noteName(noteOf(hz)), width - rim, height - 14, undefined, undefined, { color: "quiet", size: 12, align: "end" });
+  }).ports({ output: "sound", at: middle / height });
 }
 
 export default node({
@@ -63,22 +59,16 @@ export default node({
     if (frequency === undefined) return { sound: createSound("noise") };
     return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase() as Lowercase<Wave>, frequency }) };
   },
-  actions: {
-    play({ start, from, dx, dy }) {
-      if (start.frequency == null) return {};
-      const pitch = instruments.keyAt(from.x + dx, from.y + dy, width);
-      return pitch === noteOf(start.frequency) && !dx ? {} : { frequency: Number((440 * 2 ** ((pitch - 69) / 12)).toPrecision(5)) };
-    },
-  },
-  display(context) {
-    const { ports, config: { wave } } = context, hz = instruments.sample(context, "frequency");
-    const wired = ports.frequency.connected, steady = wave !== "Noise";
-    const keys = instruments.piano(width, new Set(steady && hz !== null && hz >= 1 ? [noteOf(hz)] : []), { ink: instruments[wired ? "mint" : "amber"], play: steady && !wired && ui.action("play"), idle: !steady });
-    return [
-      instruments.mount(ui.fixed(width, height, scope(wave, hz)), {}, { sound: middle }),
-      keys,
-      ui.number("frequency", { min: 0, step: 1 }),
-      ui.select("wave"),
-    ];
+  display({ frequency, wave }) {
+    const pitch = frequency != null && frequency >= 1 ? noteOf(frequency) : null;
+    const keys = piano(width, pitch === null ? [] : [pitch]);
+    if (wave === "Noise") keys.opacity(0.4);
+    else if (!typeOf("frequency")) keys.cursor("pointer").onDrag({
+      frequency({ from, dx, dy }) {
+        const note = keyAt(from.x + dx, from.y + dy, width);
+        return note === pitch && !dx ? undefined : Number((440 * 2 ** ((note - 69) / 12)).toPrecision(5));
+      },
+    });
+    return plate(scope(wave, frequency), field("wave", { label: "" }), keys, wave !== "Noise" && field("frequency", { min: 0, step: 1 }));
   },
 });

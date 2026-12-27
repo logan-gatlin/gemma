@@ -1,66 +1,49 @@
----
-after: nothing
----
+# Find a fault
 
-# Faults
+Start at the first output that differs from what you expected, then check what its node received and returned.
 
-After this page you know what happens when a node fails, and how to write the sentence that one reads then.
+```js
+import { input, number } from "@gemma/core";
 
-## A node with a fault
-
-```node nodes/root value=-4
+export default {
+  name: "Root",
+  inputs: { value: input(number(), 9) },
+  outputs: { root: number() },
+  execute({ value }) {
+    if (value === null) return null;
+    if (value < 0) throw "Enter a number of 0 or more";
+    return { root: Math.sqrt(value) };
+  },
+};
 ```
 
-A node with a fault gets a red edge and a mark with a "!". A click on the mark opens the sentence. Under the sentence stands the place in the code, when Gemma knows it.
+Save as `nodes/root.js`. Try 9, −1 and 0. You should see 3, then an empty output with a message, then 0. Keep those cases as [shots](shots.md) to check the next edit.
 
-The other nodes go on. The outputs of the failed node give [nothing](nothing.md). The node runs again as soon as something at its inputs or settings changes.
+## Stop or keep going
 
-## Stop with a sentence
+A **fault** stops the current run of the node. Throw a sentence the user can act on. To include the location in your code, use `throw Error("Expected a positive width")`.
 
-```js nodes/root#execute
-```
+The outputs go empty and the memory stays. Other nodes keep running. On a list, the failure affects just that item. When [saving a film](time.md#exact-runs), follow the cables to see whether the film needs the failed node. Only a fault on a branch it needs stops the film.
 
-`throw` with a text stops the node, and Gemma shows this text. Use it when the input is there but the work can't be done. The root of a negative number is such a case, or a division by 0.
+### error
 
-A text that you throw is for the person who uses the node. Gemma shows no place in the code for it. An `Error` is for you: `throw Error("…")` shows the place too, and so does every mistake that JavaScript finds by itself.
+Return a message alongside a usable result to show it on the node and list it in an exact run.
 
-While a film is saved, such a sentence stops the film, and Gemma tells at which second it happened. A `null` does not stop it.
+For example, a node with an output `width` can return `{ width: 1, error: "Using a width of 1" }`. Clear the message with `error: null` on the next valid answer. Omitting `error` leaves the message in place.
 
-## Show the sentence on the face
+## Trace the result
 
-`display` gets the sentence as `error`. While all is well, `error` is `null`.
-
-```js nodes/root#display
-```
-
-## What Gemma checks
-
-Gemma looks at everything that `execute` gives back. These are the faults it finds most often.
-
-| What Gemma says | What happened |
+| Symptom | Check |
 | --- | --- |
-| `outputs: missing half` | An output has no value. Give `null` when there is nothing to give. |
-| `execute returned undefined. Did you forget to return a value?` | There is no `return`. |
-| `expected a finite number, got NaN` | A calculation went wrong, such as 0 divided by 0. |
-| `Value needs a number, but text arrived.` | An `any()` port brought something else than the node takes. For a list there is [the node Pick](lists.md#lists-of-unknown-kind). |
-| `sound: a node that runs in the background cannot take a sound` | A sound came in at a node with an `async execute`. [In the background](background.md#what-is-different-in-the-background) there are no sounds. |
-
-```repair repairs/wrong-name
-Gemma says `outputs: missing half`. What did `execute` give back instead?
-The names in the object have to be the names in `outputs`.
-```
-
-```repair repairs/empty-list
-This node works until an empty list comes in.
-The sum of no numbers is 0, and so is their count.
-0 divided by 0 is `NaN`, and `NaN` is no number that a port can carry.
-Give `null` when the list has no items.
-```
-
-## When a node takes too long
-
-A node that takes longer than two seconds for one run is stopped. Gemma says so, and runs it again when something changes. Work that needs longer belongs [in the background](background.md).
-
-## When the face fails
-
-`display` can fail too. Then Gemma says "Only the face is affected. The node still runs." The values on the cables are right.
+| A port stays empty | Follow its cable back. An empty cable supplies `null` even over a local value. A [loop](ports.md#loops) starts empty. |
+| The previous result stays | Check the spelling of the [returned name](execute.md#what-changes). A new name writes memory. A missing name or `undefined` keeps the old result. |
+| The node sleeps | Check what the last run actually [read](execute.md#when-it-runs-again). A setting read only on the face redraws only the face. |
+| A number fails | Check for `NaN` or infinity, especially after dividing by a count. Test an [empty list and gaps](lists.md). |
+| A cable fails | Compare [types](ports.md#what-connects), then list lengths. An `any()` output may fail only when data arrives. |
+| Width works but pixels fail | Check the [`data` function](textures.md#if-the-pixels-fail) at the node that made the texture. Save the values it needs in `execute`. |
+| A promise causes a fault | Declare the function [`async execute`](async.md#one-answer), even if it returns the promise directly. |
+| A run times out | Move slow work to [`async execute`](async.md). If a group stalls, check what each run is waiting for before it can return or reach `yield`. |
+| A press goes missing | Check whether it crosses the boundary of an [independent group](groups.md#independent) as a short pulse. |
+| The first value in a new file is missing | [Switch files inside the loop](files.md#start-a-fresh-file) before the next `yield`. |
+| A file read stays empty | Check the [address](files.md) and distinguish a pending read from a missing file. |
+| Project edits stop saving | Check the reported line in [workspace.json](workspace.md) for an unknown field or a duplicate key. |

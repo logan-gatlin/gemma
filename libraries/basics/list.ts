@@ -1,6 +1,7 @@
-import { any, array, choice, gp, instruments, node, number, output, ui, vector, type Kind, type Part, type Port, setting, input, optional, union, typeOf } from "@gemma/core";
+import { any, array, choice, node, number, output, vector, type Kind, setting, input, optional, union, typeOf } from "@gemma/core";
 import { inWords } from "@gemma/core/internal.ts";
-import { common, jackets } from "./lists.ts";
+import { canvas, field, plate } from "@gemma/ui";
+import { chip, common, jackets } from "./lists.ts";
 
 const kinds = ["List", "Vector"] as const;
 
@@ -12,48 +13,22 @@ function itemType(types: readonly (Kind | undefined)[]) {
   return type ?? (types.length ? any() : number());
 }
 
-const width = 212, pitch = instruments.jack;
-
-function loom(live: readonly boolean[]) {
-  const n = live.length, height = Math.max(1, n) * pitch, y = height / 2;
-  return ui.fixed(width, height, instruments.face(width, height, p => {
-    const { draw, path } = p, { linear } = gp;
-    p.opening(0, 0, width, height, { fill: "#2a3439" });
-    if (!n) {
-      for (const [left, right] of [[3.5, width / 2 - 20], [width / 2 + 20, width - 3.5]]) {
-        p.line(left, y + 1, right, y + 1, "#435055", 5);
-        p.line(left, y, right, y, "#131c20", 5);
-      }
-      p.trace(`M${width / 2 - 5} ${y - 8}h-5v16h5m10 0h5v-16h-5`, instruments.mint, 2);
-      p.lip(0, 0, width, height, { ends: 4 });
-      return;
-    }
-    const step = Math.min(4.6, 26 / n), thick = Math.min(4.4, step + 1), half = (n - 1) * step / 2 + thick / 2;
-    let shade = "", light = "";
-    const runs = live.map((_, i) => {
-      const from = (i + 0.5) * pitch, to = y + (i - (n - 1) / 2) * step;
-      const run = (drop: number) => `M0 ${from + drop}H14C78 ${from + drop} 62 ${to + drop} 126 ${to + drop}H${width}`;
-      shade += run(1.6);
-      light += run(-0.25 * thick);
-      return run(0);
-    });
-    path(shade, "#000000b0", thick + 1);
-    runs.forEach((run, i) => path(run, live[i] ? jackets[i % jackets.length] : "#59656a", thick));
-    path(light, "#ffffff48", 0.25 * thick);
-    for (const x of [136, 176]) {
-      draw.rect(x, y - half - 1.8, 5.4, 2 * half + 3.6, { radius: 1.6, fill: "#0a0d0e", shadow: p.cast(1) });
-      draw.rect(x + 0.6, y - half - 1.2, 4.2, 2 * half + 2.4, { radius: 1.2, fill: linear("#fbfcf9", "#a5afb2") });
-    }
-    p.lip(0, 0, width, height, { ends: 4 });
-  }));
-}
-
+const width = 212, pitch = 47;
 const axisOf = (i: number, count: number) => count > 4 ? "Item " + i : "XYZW"[i];
 
-function axes(ports: readonly Port[]) {
-  return ui.column(ports.map(({ name }) => ui.ports(ports.length > 2 ? ui.row([
-    ui.number(name, { step: 1 }), ui.fixed(20, 24, instruments.crossKey(ui.remove(name), 20, 24)),
-  ]) : ui.number(name, { step: 1 }), { input: name })));
+function loom(items: readonly unknown[]) {
+  const n = items.length, height = Math.max(1, n) * pitch, y = height / 2, types = listed();
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!n) return p.show("[ ]", 0, 0, width, height, { color: "cable", size: 20 });
+    const step = Math.min(4.6, 26 / n), thick = Math.min(4.4, step + 1), span = (n - 1) * step + thick;
+    items.forEach((value, i) => {
+      const from = (i + 0.5) * pitch, to = y + (i - (n - 1) / 2) * step;
+      p.path(`M6 ${from}H13M65 ${from}H70C118 ${from} 106 ${to} 154 ${to}H206`, { stroke: value == null ? "#59656a" : jackets[i % jackets.length], width: thick, lift: 1.5 });
+      chip(p, value, 39, from, 52, 27, types[i]);
+    });
+    for (const x of [160, 188]) p.rect(x, y - span / 2 - 2, 6, span + 4, { fill: "steel", radius: 2, lift: 1 });
+  });
 }
 
 export default node({
@@ -70,11 +45,12 @@ export default node({
   execute({ in: wires, kind }) {
     return kind === "Vector" && Object.values(wires).includes(null) ? null : { value: Object.values(wires).map(item => item ?? null) };
   },
-  display({ ports, config }) {
-    const wires = ports.in;
-    const board = config.kind === "Vector" ? axes(wires) : wires.reduce<Part>((part, { name }, i) => ui.ports(part, { input: name, at: (i + 0.5) / wires.length }),
-      loom(wires.map(({ value }) => value != null)));
-    return [ui.column([ui.ports(board, { output: "value" }), instruments.addInput("in")]), ui.select("kind")];
+  display({ in: wires, kind }) {
+    const choice = field("kind", { label: "" });
+    if (kind === "Vector") return plate(choice, field("in", { step: 1 }).ports({ output: "value" }));
+    const names = Object.keys(wires), panel = loom(Object.values(wires)).ports({ output: "value" }).ports({ input: "in", at: 1 });
+    names.forEach((input, i) => panel.ports({ input, at: (i + 0.5) / names.length }));
+    return plate(choice, panel);
   },
 
   description: "Join values of one type into a list",

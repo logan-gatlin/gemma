@@ -1,47 +1,60 @@
-import { input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
-import { clamp, filled, listen } from "@gemma/core/internal.ts";
+import { input, node, number, output, sound, typeOf, type Pull, type Vector2 } from "@gemma/core";
+import { clamp, listen } from "@gemma/core/internal.ts";
+import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.ts";
 import { lamps } from "./meter.ts";
 
 const { abs, max, min, round } = Math;
-const bars = 48, edges = scale(bars), rail = 100, row = instruments.jack, keys = ["low", "high"] as const;
-const meter = { width: 280, height: 34, steps: 26, room: 206 }, chart = { width: 180, height: 2 * row };
-const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 26 };
+const bars = 48, edges = scale(bars), rail = 108, keys = ["low", "high"] as const;
+const chart = { width: 186, height: 100 }, meter = { width: rail + 7 + chart.width, height: 38, steps: 26, room: 214 };
+const room = { x: 10, y: 9, w: chart.width - 20, h: chart.height - 32 };
 
 const pitches = number({ min: 0, unit: "Hz" });
 const part = (hz: number) => clamp(place(hz));
 
-function scope(band: Vector2 | null, free: readonly boolean[], shown: readonly number[]) {
-  const { mint, amber } = instruments, foot = room.y + room.h;
-  const ends = (band ?? []).map((hz, i): readonly [number, string] => [room.x + room.w * part(hz), free[i] ? amber : mint]).sort(([a], [b]) => a - b);
-  return instruments.face(chart.width, chart.height, p => {
-    p.well(0, 0, chart.width, chart.height);
-    const [from = 0, to = 0] = ends.map(([at]) => at);
-    if (to) p.draw.rect(from, room.y - 4, max(2, to - from), room.h + 4, { fill: "#78edcb26" });
+function scope(band: Vector2 | null, shown: readonly number[]) {
+  const foot = room.y + room.h, places = (band ?? []).map(part), free = keys.map(key => !typeOf(key));
+  const from = min(...places), to = max(...places), span = to - from, at = (part: number) => room.x + room.w * part;
+  const slide = (i: number) => ({ from: start, dx }: Pull) => {
+    if (!dx || !free[i]) return;
+    const press = (start.x - room.x) / room.w, away = places.map(t => abs(t - press));
+    const near = away[0] === away[1] ? (dx < 0 ? 0 : 1) : away[0] < away[1] ? 0 : 1;
+    const inside = span < 1 && press > from && press < to && away[near] > min(0.06, span / 4);
+    if (!inside && near !== i) return;
+    const together = inside && free.every(Boolean);
+    const offset = moved(0, dx, 1 / room.w, { min: -(together ? from : places[i]), max: 1 - (together ? to : places[i]) });
+    return Number(pitch(places[i] + offset).toPrecision(5));
+  };
+  return canvas(chart.width, chart.height, p => {
+    const onDrag = band && { low: slide(0), high: slide(1) };
+    p.rect(0, 0, chart.width, chart.height, { fill: "glass", onDrag, cursor: "ew-resize" });
+    if (band) p.rect(at(from), room.y - 4, max(2, span * room.w), room.h + 4, "#78edcb26");
     axis(p, room.x, foot, room.w);
-    const columns: Record<string, string> = { [mint]: "", "#5d7f7c": "" }, step = room.w / bars;
+    const columns = { cable: "", "#5d7f7c": "" };
     shown.forEach((height, i) => {
-      const at = room.x + (i + 0.5) * step;
-      if (height) columns[to && at > from && at < to ? mint : "#5d7f7c"] += `M${at.toFixed(1)} ${foot - 1}v${-height}`;
+      const t = (i + 0.5) / bars;
+      if (height) columns[t > from && t < to ? "cable" : "#5d7f7c"] += `M${at(t).toFixed(1)} ${foot - 1}v${-height}`;
     });
-    for (const [color, d] of Object.entries(columns)) if (d) p.draw.path(d, { stroke: color, strokeWidth: step - 1 });
-    ends.forEach(([at, color], i) => {
-      const side = i ? -1 : 1;
-      p.line(at, room.y - 4, at, foot, color, 1.6);
-      p.draw.path(`M${at} ${room.y - 4}h${6 * side}l${-6 * side} 7Z`, { fill: color });
+    for (const [stroke, d] of Object.entries(columns)) if (d) p.path(d, { stroke, width: room.w / bars - 1 });
+    places.forEach((t, i) => {
+      const x = at(t), y = i ? foot - 6 : room.y + 3;
+      p.path([[x, room.y - 4], [x, foot]], { stroke: free[i] ? "hand" : "cable", width: 1.6 });
+      p.circle(x, y, 6, { fill: "handle", color: "hand", cursor: "ew-resize", onDrag: {
+        [keys[i]]: ({ dx }) => dx ? Number(pitch(moved(t, dx, 1 / room.w, { min: 0, max: 1 })).toPrecision(5)) : undefined,
+      } });
     });
   });
 }
 
 function gauge(level: number | null) {
-  const step = meter.room / meter.steps;
-  return instruments.face(meter.width, meter.height, p => {
-    p.well(0, 0, meter.width, meter.height);
-    if (level === null) return void p.note("—");
-    const on = round(level * meter.steps);
-    lamps(p, meter.steps, i => i < on, i => `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${meter.height - 22}`, step - 2.4);
-    p.number(level, { x: meter.room + 16, width: meter.width - meter.room - 27, size: 15, format: "percentage" });
-  });
+  const { width, height, steps, room } = meter, step = room / steps;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (level === null) return void p.show(null, 0, 0, width, height);
+    const on = round(level * steps);
+    lamps(p, steps, i => i < on, i => `M${(12 + (i + 0.5) * step).toFixed(1)} 11v${height - 22}`, step - 2.4);
+    p.show(level, room + 14, 0, width - room - 25, height, { unit: "%", align: "end", size: 16 });
+  }).ports({ input: "sound", output: "level" });
 }
 
 export default node({
@@ -64,28 +77,8 @@ export default node({
       columns: heard && levels(heard, edges).map(level => round(level * (room.h - 2))),
     };
   },
-  actions: {
-    slide({ connected, start: values, from, dx, moved }) {
-      if (!filled(values, ...keys)) return {};
-      const press = (from.x - room.x) / room.w, places = keys.map(key => part(values[key]));
-      const away = places.map(at => abs(at - press)), near = away[0] === away[1] ? dx < 0 ? 0 : 1 : away[0] < away[1] ? 0 : 1, long = abs(places[1] - places[0]);
-      const inside = long < 1 && press > min(...places) && press < max(...places) && away[near] > min(0.06, long / 4);
-      const held = (inside ? keys : [keys[near]]).filter(key => !connected.includes(key)), ends = held.map(key => places[keys.indexOf(key)]);
-      const step = (way: number) => max(-min(...ends), min(1 - max(...ends), way / room.w));
-      return Object.fromEntries(held.map((key, i) => [key, moved(values[key], dx, way => pitch(ends[i] + step(way)))]));
-    },
-  },
-  display(context, { columns }) {
-    const { ports, outputs } = context, { low, high } = instruments.samples(context, keys), band: Vector2 | null = low === null || high === null ? null : [low, high];
-    const face = scope(band, keys.map(key => !ports[key].connected), columns ?? []);
-    if (band) face.cursor("ew-resize").onDrag(!keys.every(key => ports[key].connected) && ui.action("slide"));
-    const field = (key: string, i: number) => ui.number(key, {
-      width: rail, height: row, inset: 23,
-      sign: ({ draw, height }, { color }) => draw.path(i ? `M19 ${height / 2 - 6}h-7l7 8ZM19 ${height / 2 - 6}v14` : `M11 ${height / 2 - 6}h7l-7 8ZM11 ${height / 2 - 6}v14`, { fill: color, stroke: color, strokeWidth: 1.4 }),
-    });
-    return [
-      ui.ports(ui.fixed(meter.width, meter.height, gauge(outputs.level)), { input: "sound", output: "level" }),
-      ui.row([ui.column(keys.map(field), { gap: "joined" }), ui.fixed(chart.width, chart.height, face)], { gap: "joined" }),
-    ];
+  display({ low, high }, { level = null, columns }) {
+    const limits = keys.map(key => field(key, { label: "" }).width(rail).height(43));
+    return plate(gauge(level), row(column(...limits), scope(low === null || high === null ? null : [low, high], columns ?? [])));
   },
 });

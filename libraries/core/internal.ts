@@ -1,6 +1,6 @@
 import { homedir } from "node:os";
 import { isAbsolute, join } from "node:path";
-import type { Filled, Kind, Numbers, Picture, Points, Port, Remembered, Same, Size, Sound, Table, Vector3, Vectors } from "./types.ts";
+import type { Filled, Kind, Numbers, Picture, Points, Port, Remembered, Same, Size, Sound, Table, Vector3, Vectors, Writing } from "./types.ts";
 
 export const endings = {
   Images: ["jpg", "jpeg", "jfif", "png", "webp", "gif", "bmp", "exr", "hdr"],
@@ -210,6 +210,31 @@ export const vectors: Vectors = Object.freeze({
     return length > 0 && length < Infinity ? each(v, n => n / length + 0) : null;
   },
 });
+
+export function clipboard<T extends Writing>(options: T, pieces: readonly { readonly text: string; readonly blank?: "open" | "filled" }[]): T {
+  return { ...options, [Symbol.for("gemma.clipboard")]: pieces };
+}
+
+export const keyboard = (() => {
+  const names = ["C", "C♯", "D", "D♯", "E", "F", "F♯", "G", "G♯", "A", "A♯", "B"], least = 21, most = 108, rim = 2, high = 42, short = 26;
+  const places = [0, 1, 1, 2, 2, 3, 4, 4, 5, 5, 6, 6];
+  const keys = Array.from({ length: most - least + 1 }, (_, i) => {
+    const pitch = least + i, step = pitch % 12;
+    return { pitch, black: names[step].length > 1, at: Math.floor(pitch / 12) * 7 + places[step] - 12 };
+  });
+  const whites = keys.filter(key => !key.black), half = 0.35, keyWidth = (width: number) => (width - 2 * rim) / whites.length;
+
+  const noteName = (pitch: number) => names[(pitch % 12 + 12) % 12] + (Math.floor(pitch / 12) - 1);
+
+  const keyAt = (x: number, y: number, width: number) => {
+    const at = (x - rim) / keyWidth(width);
+    const black = y < short ? keys.find(key => key.black && Math.abs(key.at - at) < half) : undefined;
+    return (black ?? whites[Math.max(0, Math.min(whites.length - 1, Math.floor(at)))]).pitch;
+  };
+
+  return { keys, least, most, rim, high, short, half, keyWidth, noteName, keyAt };
+})();
+export const { keyAt, noteName } = keyboard;
 
 export const light = (() => {
   const linear = (c: number) => c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4;

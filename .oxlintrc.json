@@ -11,6 +11,8 @@
   "overrides": [
     { "files": ["libraries/core/types.ts"], "rules": { "typescript/no-explicit-any": "off" } },
     { "files": ["website/site/**", "website/make/saved.js", "page/**"], "env": { "browser": true } },
+    { "files": ["website/make/**"], "globals": { "HTMLRewriter": "readonly" } },
+    { "files": ["website/service/**"], "globals": { "FixedLengthStream": "readonly", "scheduler": "readonly" } },
     { "files": ["target/ui.ts"], "globals": { "current": "readonly", "host": "readonly" } }
   ]
 }

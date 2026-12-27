@@ -1,27 +1,15 @@
 import { constants, copyFileSync, existsSync, mkdirSync, readdirSync, readFileSync, rmSync, statSync, utimesSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { dirname, join } from "node:path";
-import { name, version } from "../../release/version.js";
 import { docs } from "./docs.js";
 import { engine } from "./engine.js";
 import { drawing } from "./faces.js";
+import { page } from "./front.js";
 import { headers } from "./headers.js";
 import { at, families, homes, out, read, root, store, text } from "./kinds.js";
+import { pack } from "./pack.js";
 
 const within = folder => existsSync(folder) ? readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)) : [];
-const count = project => Object.keys(read(at("website/make/projects", project, "workspace.json")).nodes).length;
-
-const paint = source => source.replace(/&/g, "&amp;").replace(/</g, "&lt;")
-  .replace(/("(?:[^"\n]*)"|`[^`]*`)|\b(import|from|export|default|const|if|return|null)\b|\b(\d[\d.]*)\b/g, (all, string, word) => `<span class="${string ? "s" : word ? "k" : "n"}">${all}</span>`);
-
-const written = line => `<span class="line" style="--in:${line.match(/^ */)[0].length + 2}ch">${paint(line)}</span>`;
-
-function page() {
-  const lines = text(homes.get("oscillator").file).trim().split("\n");
-  const fills = { nodes: homes.size, fall: count("fall"), code: lines.map(written).join(""), lines: lines.length, latest: `${version}, ${name}` };
-  return text(at("website/site/index.html")).replace(/(<(?:span|code) data-fill="(\w+)">)/g, (open, _, key) => open + fills[key]);
-}
-
 function gallery(files) {
   const [drawn, told] = ["cards", "told"].map(name => existsSync(`${store}/${name}.json`) ? read(`${store}/${name}.json`) : {}), nodes = {};
   const show = (from, name) => ["webp", "webm"].map(kind => {
@@ -56,39 +44,69 @@ function put(path, { from, text: body }) {
   const to = join(out, path);
   if (from) {
     const { size, mtimeMs, atime, mtime } = statSync(from), old = statSync(to, { throwIfNoEntry: false });
-    if (old?.size === size && Math.abs(old.mtimeMs - mtimeMs) < 2) return;
+    if (old?.size === size && Math.abs(old.mtimeMs - mtimeMs) < 2) return false;
     mkdirSync(dirname(to), { recursive: true });
     copyFileSync(from, to, constants.COPYFILE_FICLONE);
     utimesSync(to, atime, mtime);
-  } else if (!existsSync(to) || (typeof body === "string" ? text(to) !== body : !readFileSync(to).equals(body))) {
+    return true;
+  }
+  if (!existsSync(to) || (typeof body === "string" ? text(to) !== body : !readFileSync(to).equals(body))) {
     mkdirSync(dirname(to), { recursive: true });
     writeFileSync(to, body);
+    return true;
   }
+  return false;
 }
 
-export async function build() {
-  const files = new Map(), site = at("website/site");
-  for (const path of within(site)) files.set(path, { from: join(site, path) });
-  files.set("icon.svg", { from: at("assets/icon.svg") });
-  files.set("index.html", { text: page() });
-  files.set("_headers", { text: headers });
-  const wrong = engine(files), missing = gallery(files);
+export function prepare() {
+  const files = new Map(), wrong = engine(files);
   for (const [path, file] of files) put(path, file);
-  const laid = new Set(files.keys()), troubles = await docs(files);
-  for (const [path, file] of files) if (!laid.has(path)) put(path, file);
-  for (const path of within(out)) if (!files.has(path)) rmSync(join(out, path));
-  if (missing) wrong.push(`${missing} nodes are not drawn yet: just website-cards`);
-  if (!await drawing()) wrong.push("There is no graphics driver here, so the docs have no pictures");
-  for (const path of files.keys()) {
-    const body = readFileSync(join(out, path)), place = [root, homedir()].find(place => body.includes(place));
-    if (place) wrong.push(`${path} says where it was built: ${place}`);
-  }
-  wrong.push(...troubles);
-  for (const trouble of wrong) console.log(trouble);
   return wrong;
 }
 
+export async function build({ tell = () => {}, whole = true, packed = false } = {}) {
+  const files = new Map(), site = at("website/site"), save = path => { if (put(path, files.get(path))) tell(path); };
+  let wrong = [], missing = 0;
+  if (whole) {
+    for (const path of within(site)) if (path !== "index.html") files.set(path, { from: join(site, path) });
+    files.set("icon.svg", { from: join(site, "icon.svg") });
+    files.set("_headers", { text: headers });
+    wrong = engine(files);
+    missing = gallery(files);
+    for (const path of files.keys()) save(path);
+    const saved = new Set(files.keys());
+    files.set("index.html", { text: await page(files, wrong) });
+    for (const path of files.keys()) if (!saved.has(path)) save(path);
+  }
+  const laid = new Set(files.keys()), troubles = await docs(files, { made: save });
+  for (const path of files.keys()) if (!laid.has(path)) save(path);
+  if (whole) {
+    const ids = new Set();
+    new HTMLRewriter().on("[id]", { element(tag) { ids.add(tag.getAttribute("id")); } }).transform(files.get("docs/index.html").text);
+    new HTMLRewriter().on("a[href]", { element(tag) {
+      const href = tag.getAttribute("href"), url = new URL(href, "https://gemma.local/");
+      if (url.origin === "https://gemma.local" && /^\/docs\/?$/.test(url.pathname) && url.hash && !ids.has(decodeURIComponent(url.hash.slice(1)))) wrong.push(`No target in the docs for ${href}`);
+    } }).transform(files.get("index.html").text);
+  }
+  const pages = packed ? await pack(files) : [];
+  if (packed) for (const path of files.keys()) save(path);
+  if (whole) for (const path of within(out)) if (!files.has(path)) rmSync(join(out, path));
+  if (missing) wrong.push(`${missing} nodes are not drawn yet: just website-cards`);
+  if (!await drawing()) wrong.push("There is no graphics driver here, so the docs have no pictures");
+  wrong.push(...troubles);
+  return { wrong, files, pages };
+}
+
+function scanned(files, pages) {
+  return [...pages, ...[...files.keys()].map(path => [path, readFileSync(join(out, path))])].map(([path, body]) => {
+    const place = [root, homedir()].find(place => body.includes(place));
+    return place && `${path} says where it was built: ${place}`;
+  }).filter(Boolean);
+}
+
 if (import.meta.main) {
-  const wrong = await build();
-  process.exit(process.argv[2] === "whole" && wrong.length ? 1 : 0);
+  const finished = process.argv[2] === "whole", { wrong, files, pages } = await build({ packed: finished });
+  wrong.push(...scanned(files, pages));
+  for (const trouble of wrong) console.log(trouble);
+  process.exit(finished && wrong.length ? 1 : 0);
 }

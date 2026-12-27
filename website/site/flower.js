@@ -2,6 +2,8 @@ const NS = "http://www.w3.org/2000/svg", { PI, sin, cos, hypot, max, min } = Mat
 export const paper = { red: "#ff5638", orange: "#ff932e", yellow: "#ffc52e", green: "#12a06b", sky: "#8bd7f3", royal: "#2b5cf0", pink: "#ffb0c6", violet: "#8a5ff2", cream: "#f7edd8", ink: "#14161b" };
 const cuts = [[142, 92, 48, 42, 72], [144, 94, 70, 46, 72], [146, 95, 88, 38, 64], [150, 97, 98, 32, 56], [154, 101, 106, 28, 50], [162, 108, 114, 26, 43], [170, 115, 122, 24, 37]];
 const heart = 47, hair = 1.6, root = 24, rim = 4, drop = 8, words = 12.5, picture = 0.36;
+export const looks = { basics: ["cream", "knob"], data: ["sky", "folder"], math: ["yellow", "signs"], signals: ["pink", "pulse"], motion: ["violet", "pendulum"], devices: ["green", "keys"], graphics: ["orange", "picture"], scene: ["royal", "cube"], sound: ["red", "speaker"] };
+export const bud = ids => ids.map((id, i) => `<ellipse rx="4.600" ry="7.500" cy="-10.500" transform="rotate(${360 * i / ids.length})" fill="${paper[looks[id][0]]}" stroke="${paper.ink}" stroke-width="1.200"/>`).join("") + `<circle r="4.500" fill="${paper.ink}"/>`;
 export const wording = color => ["red", "royal", "green", "violet"].includes(color) ? paper.cream : paper.ink;
 const { red, yellow, green, sky, royal, cream, ink } = paper;
 const bar = (color, x, y, w, h, r = 3) => `<rect x="${x}" y="${y}" width="${w}" height="${h}" rx="${r}" fill="${color}"/>`;

@@ -332,6 +332,26 @@ async fn a_field_shows_the_value_of_the_file_that_its_setting_refuses() {
 }
 
 #[tokio::test]
+async fn an_unset_address_can_be_picked_or_typed() {
+    let mut engine = editor();
+    engine
+        .register(
+            "reader",
+            r#"export default { settings: { file: setting(address(".txt")) } }"#,
+        )
+        .await
+        .unwrap();
+    let mut live = engine.live(&single("reader")).unwrap();
+    assert_eq!(live.interfaces()["n"].config["file"], Value::Null);
+    let card = &look(&mut live, &["n".into()], None).displays["n"];
+    assert!(card["error"].is_null(), "{card}");
+    assert!(card.to_string().contains(r#""type":"file""#));
+    let typed = json!({"gesture":"type","begin":true,"binding":"file","path":"","text":"a.txt"});
+    let edit = live.ui_action("n", "$gemma.edit", &typed).unwrap();
+    assert_eq!(edit.values["file"], "a.txt");
+}
+
+#[tokio::test]
 async fn a_card_without_a_face_pulls_by_the_step_and_lists_what_an_address_names() {
     let mut engine = editor();
     engine

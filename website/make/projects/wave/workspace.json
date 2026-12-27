@@ -1,0 +1,55 @@
+{
+  "nodes": {
+    "distribute": {
+      "kind": "@gemma/scene#distribute",
+      "at": [0, 0],
+      "settings": {
+        "layout": "Grid",
+        "plane": "Floor",
+        "count": 26,
+        "rows": 16,
+        "spacing": [78, 78],
+        "position": [0, 0, 0]
+      }
+    },
+    "falloff": {
+      "kind": "@gemma/motion#falloff",
+      "at": [870, 330],
+      "inputs": { "place": "distribute.places", "reach": "interpolate.result" },
+      "settings": {
+        "shape": "Circle",
+        "mode": "Edge",
+        "fadeWidth": 430,
+        "position": [-700, 0, 400]
+      }
+    },
+    "pose": {
+      "kind": "@gemma/scene#pose",
+      "at": [1480, 0],
+      "inputs": { "items": "distribute.places", "strength": "falloff.weight" },
+      "settings": { "move": [0, 40, 0], "scale": [1, 5.6, 1], "color": [1, 0.338, 0.2196] }
+    },
+    "mesh": {
+      "kind": "@gemma/scene#mesh",
+      "at": [1740, 500],
+      "settings": { "shape": "Box", "width": 66, "height": 66, "depth": 66, "divisions": 1 }
+    },
+    "instance": {
+      "kind": "@gemma/scene#instance",
+      "at": [2330, 250],
+      "inputs": { "original": "mesh.mesh", "places": "pose.items" },
+      "settings": { "held": "Base" }
+    },
+    "oscillator": {
+      "kind": "@gemma/motion#oscillator",
+      "at": [0, 650],
+      "settings": { "rate": 0.125 }
+    },
+    "interpolate": {
+      "kind": "@gemma/math#linear-interpolate",
+      "at": [430, 700],
+      "inputs": { "progress": "oscillator.value" },
+      "settings": { "toLow": 0, "toHigh": 1300 }
+    }
+  }
+}

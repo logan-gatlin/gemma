@@ -1,8 +1,10 @@
-import { boolean, gp, input, instruments, node, number, output, string, ui, union, type Port, type Table, setting, optional } from "@gemma/core";
+import { boolean, gp, input, node, number, output, string, union, type Table, setting, optional } from "@gemma/core";
+import { clipboard } from "@gemma/core/internal.ts";
+import { canvas, field, plate } from "@gemma/ui";
 import { words } from "./slips.ts";
 
 const blank = /\{(\p{L}(?: ?[\p{L}\p{M}\p{N}_-]){0,40})(?::(0{1,20})(?:\.(0{1,20}))?)?\}/gu;
-const line = 19, most = 1200;
+const line = 19, jack = 47, most = 1200;
 
 interface Part { readonly whole: string; readonly name?: string; readonly places?: number; readonly width?: number }
 let recent: (readonly [string, readonly Part[]])[] = [];
@@ -29,14 +31,15 @@ function written(value: unknown, { places, width }: Part) {
   return (value < 0 && Number(size) ? "-" : "") + size.padStart(width, "0");
 }
 
-function pieces(text: string, ports: Table<Port>) {
+function pieces(text: string, values: Table<unknown>) {
   const shown: { readonly text: string; readonly blank?: "filled" | "open" }[] = [];
   let room = most;
   for (const part of partsOf(text)) {
-    const port = part.name && ports[part.name], known = port && port.connected && port.value !== null;
-    const text = (known ? written(port.value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
+    const value = part.name && values[part.name], known = value != null;
+    const text = (known ? written(value, part) : part.whole).slice(0, Math.max(0, room)).toWellFormed();
     if (text) shown.push({ text, ...part.name && { blank: known ? "filled" : "open" } });
     room -= text.length;
+    if (!room) break;
   }
   return shown;
 }
@@ -49,19 +52,13 @@ const help: readonly (readonly [string, string])[] = [
 
 const width = 212, height = 30, x = width / 2;
 
-const clip = () => ui.fixed(width, height, instruments.face(width, height, p => {
-  const { draw, line } = p;
-  p.wire(`M${x - 17} 14V7q0-5 5-5h24q5 0 5 5v7`, 4.6);
-  const plate = (left: number, top: number, w: number, h: number, radius: number) => {
-    draw.rect(left, top, w, h, { radius, fill: "#39454a", shadow: p.cast(1.4) });
-    draw.rect(left + 0.8, top + 0.8, w - 1.6, h - 1.6, { radius: radius - 0.7, fill: gp.linear("#ffffff", "#8f9b9f") });
-  };
-  plate(1, 17.2, width - 2, 12.6, 3);
-  line(4, 26.4, width - 4, 26.4, "#6b787c", 1);
-  line(4, 27.5, width - 4, 27.5, "#eef2f1", 1);
-  plate(x - 46, 9, 92, 16, 4.5);
-  for (const side of [-1, 1]) p.disc(x + side * 35, 17, 3.6, "steel", { shadow: false });
-}));
+const clip = () => canvas(width, height, p => {
+  p.path(`M${x - 17} 14V7q0-5 5-5h24q5 0 5 5v7`, { stroke: "steel", width: 4.6 });
+  p.rect(1, 17, width - 2, 13, { fill: "steel", radius: 3, lift: 1.5 });
+  p.path([[4, 27], [width - 4, 27]], { stroke: "#6b787c" });
+  p.rect(x - 46, 9, 92, 16, { fill: "steel", radius: 4, lift: 1.5 });
+  for (const side of [-1, 1]) p.circle(x + side * 35, 17, 3.6, "steel");
+});
 
 export default node({
   name: "Text",
@@ -79,11 +76,10 @@ export default node({
     if (parts.some(({ name }) => name && values[name] === null)) return null;
     return { text: parts.map(part => part.name && values[part.name] !== undefined ? written(values[part.name], part) : part.whole).join("") };
   },
-  display({ config: { text }, ports }) {
-    const jacks = names(text), { jack } = instruments, rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;
-    let paper = ui.textEditor("text", { help, page: {
-      sheet: true, rows, hint: "Write text…\n{name} makes a port", ...jacks.length && { shows: pieces(text, ports) } } });
-    for (const [i, input] of jacks.entries()) paper = ui.ports(paper, { input, at: (line + jack * i) / height });
-    return [ui.column([clip(), ui.ports(paper, { output: "text" })], { gap: "joined" })];
+  display({ text, ...values }) {
+    const jacks = names(text), rows = Math.max(5, Math.ceil(jack * jacks.length / line)), height = rows * line + 43;
+    const paper = field("text", clipboard({ rows, hint: "Write text…", help, label: "" }, jacks.length ? pieces(text, values) : []));
+    jacks.forEach((input, i) => paper.ports({ input, at: (line + jack * i) / height }));
+    return plate(gp.div().id("text").width(width).children([clip(), paper]));
   },
 });

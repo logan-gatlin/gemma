@@ -1,6 +1,7 @@
-import { any, array, gp, input, instruments, node, number, output, ui, type Good, type Kind, typeOf } from "@gemma/core";
+import { any, array, input, node, number, output, typeOf } from "@gemma/core";
 import { atMost, clamp, itemOf, lengthOf } from "@gemma/core/internal.ts";
-import { example } from "./lists.ts";
+import { canvas, field, plate } from "@gemma/ui";
+import { chip, chipWidth, example } from "./lists.ts";
 
 const maxItems = 16 * 1024 * 1024;
 const bounds = { min: 0, max: 0xffffffff };
@@ -10,50 +11,6 @@ const width = 212, height = 94, slit = 201, edge = 6, room = slit - edge - 9, ga
 function outputLength(size: number | undefined, copies: number) {
   if (copies === 1 || size === undefined) return size;
   return size * copies <= maxItems ? size * copies : undefined;
-}
-
-function printer(list: readonly unknown[] | null, kind: Kind, copies: number, preview: boolean) {
-  const { tray, chipWidth, mint } = instruments, { linear } = gp, count = list?.length ?? 0, places = Math.max(1, copies);
-  const fitted = (room - (count - 1) * apart - count * (places - 1) * gap) / (count * places);
-  const card = Math.max(18, Math.min(chipWidth(list, kind), fitted)), used = count * (places * (card + gap) - gap) + (count - 1) * apart;
-  const more = used > room + 0.01, end = edge + room - (more ? 14 : 0), labels: Good[] = [];
-  let x = edge + Math.max(0, (room - used) / 2), brackets = "";
-  for (const value of list ?? []) {
-    const shown = Math.min(places, Math.floor((end - x + gap + 0.01) / (card + gap)));
-    if (shown < 1) break;
-    const last = x + shown * (card + gap) - gap;
-    labels.push({ value, x: (x + last) / 2, y: rows.list - 2, width: card, height: 23 });
-    for (let k = 0; copies && k < shown; k++) labels.push({ value, x: x + k * (card + gap) + card / 2, y: rows.tape - 0.5, width: card, height: 26, opacity: preview ? 0.4 : 1 });
-    if (copies) brackets += `M${x + 1} 32.5v3H${last - 1}` + (shown < copies ? "" : "v-3");
-    x = last + apart;
-  }
-  return tray(width, height, labels, kind, p => {
-    const { draw, line, text } = p, top = rows.tape - 17;
-    p.well(0, 0, width, 2 * rows.list);
-    p.opening(slit - 1, top - 7, 13, 48);
-    draw.rect(3, top + 2.5, slit + 1, 33, { fill: "#0b101330" });
-    draw.rect(3, top, slit + 2, 33, { fill: linear("#f3dfa6", "#e6cb84") });
-    line(3.5, top + 0.5, 3.5, top + 32.5, "#a98d45", 1);
-    p.note(!count && "—", { y: rows.list });
-    if (brackets) p.path(brackets, mint + "90", 1.2);
-    if (more) text("…", width - 10, rows.list + 3, mint, 12, "end");
-    if (more && copies) text("…", slit - 11, rows.tape + 4, "#453924", 12, "end");
-  }, p => {
-    const { draw, line } = p, top = rows.tape - 24, end = top + 48;
-    if (preview) p.veil({ height: 2 * rows.list });
-    const blade = (tip: number, root: number, back: number, drop: number) => {
-      let teeth = `M${back} ${top + drop}H${root}`;
-      for (let at = top; at < end; at += 4) teeth += `L${tip} ${at + 2}L${root} ${Math.min(at + 4, end - drop)}`;
-      return teeth + `H${back}Z`;
-    };
-    draw.rect(slit - 7, top + 7, 13, 33, { fill: linear("#1a140500", "#1a1405e0", 90) });
-    draw.rect(slit + 5, top + 1, 6, 46, { radius: 2, fill: "#0e1416" });
-    draw.rect(slit - 11, top + 7, 5, 33, { fill: linear("#1a140500", "#1a140560", 90) });
-    draw.path(blade(slit - 7.6, slit - 4.6, slit + 3.4, 0), { fill: "#39454a" });
-    draw.path(blade(slit - 6, slit - 3.6, slit + 2.6, 0.9), { fill: "#c3cccd" });
-    line(slit - 2.8, top + 1, slit - 2.8, end - 1, "#f9fcfb", 1.3);
-    for (const at of [top + 4.4, end - 4.4]) p.screw(slit - 0.2, at, 2.4);
-  });
 }
 
 export default node({
@@ -75,16 +32,42 @@ export default node({
       repeated.fill(list[i], i * copies, (i + 1) * copies);
     return { repeated };
   },
-  display(context) {
-    const { ports } = context, preview = !ports.list.connected;
-    const list = preview ? example : ports.list.value, kind = preview ? number() : itemOf(ports.list.shape);
-    const given = instruments.sample(context, "count"), copies = given === null ? 0 : countOf(given), { error } = context;
-    const face = error ? instruments.screen(height, p => instruments.complain(p, error), width)
-      : ui.fixed(width, height, printer(given === null ? null : list, kind, copies, preview));
-    return [
-      instruments.mount(face, { list: rows.list }, { repeated: rows.tape }),
-      ui.number("count"),
-    ];
+  display({ list, count }, { error }) {
+    const type = typeOf("list"), kind = itemOf(type), values = type ? list : example, opacity = type ? 1 : 0.48;
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, error ? height : 2 * rows.list, "glass");
+      if (error) return p.show(null, 0, 0, width, height);
+      p.rect(slit - 2, 46, 14, 48, "hole");
+      p.rect(3, 53, slit, 33, { fill: ["#f3dfa6", "#e6cb84"], lift: 1 });
+      p.rect(slit - 5, 47, 9, 46, { fill: "steel", radius: 2, lift: 1 });
+      for (const y of [51, 89]) p.circle(slit - 0.5, y, 2.5, "screw");
+      if (!values?.length || count === null) return p.show(null, 0, 0, width, 40);
+      const copies = countOf(count), places = Math.max(1, copies), n = values.length;
+      const fitted = (room - (n - 1) * apart - n * (places - 1) * gap) / (n * places);
+      const widthOf = chipWidth(kind, values[0]), card = fitted < 18 ? widthOf : Math.min(widthOf, fitted);
+      const used = n * (places * (card + gap) - gap) + (n - 1) * apart;
+      const more = used > room + 0.01, end = edge + room - (more ? 14 : 0);
+      let x = edge + Math.max(0, (room - used) / 2);
+      for (const value of values) {
+        const shown = Math.min(places, Math.floor((end - x + gap + 0.01) / (card + gap)));
+        if (shown < 1) break;
+        const last = x + shown * (card + gap) - gap;
+        const label = typeof value === "number" && card < 24 && !Number.isInteger(value) && Math.abs(value) < 1000 && Math.abs(value) >= 0.001
+          ? String(Number(value.toPrecision(3))).replace(/^(-?)0\./, "$1.") : null;
+        const stamp = (x: number, y: number, w: number, h: number) => {
+          if (!label) return chip(p, value, x, y, w, h, kind, opacity);
+          const size = Math.min(12, (w - 2) / (label.length * 0.58 - (label.includes(".") ? 0.24 : 0)));
+          p.show(label, x - w / 2, y - h / 2, w, h, { size, fill: ["#fffef9", "#efede4"], radius: 3, lift: 1, opacity });
+        };
+        stamp((x + last) / 2, rows.list - 2, label ? Math.min(widthOf, last - x) : card, 23);
+        for (let k = 0; copies && k < shown; k++) stamp(x + k * (card + gap) + card / 2, rows.tape, card, 26);
+        if (copies) p.path(`M${x + 1} 32v3H${last - 1}` + (shown < copies ? "" : "v-3"), { stroke: "cable", opacity: 0.65 });
+        x = last + apart;
+      }
+      if (more) p.show("…", width - 24, rows.list - 10, 16, 20, { size: 13 });
+      if (more && copies) p.show("…", slit - 23, rows.tape - 10, 16, 20, { size: 13 });
+    }).ports({ input: "list", at: rows.list / height }).ports({ output: "repeated", at: rows.tape / height });
+    return plate(panel, field("count"));
   },
 
   description: "Repeat each item of a list",

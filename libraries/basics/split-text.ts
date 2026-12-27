@@ -1,6 +1,7 @@
-import { array, choice, input, instruments, node, output, string, ui, setting } from "@gemma/core";
+import { array, choice, input, node, output, string, typeOf, setting } from "@gemma/core";
 import { keysOf } from "@gemma/core/internal.ts";
-import { bar, line, slips, tray, width } from "./slips.ts";
+import { field, plate } from "@gemma/ui";
+import { slips } from "./slips.ts";
 
 const letters = new Intl.Segmenter("en", { granularity: "grapheme" }), example = "A text in parts";
 const ways = {
@@ -28,16 +29,8 @@ export default node({
   }),
   outputs: { parts: output(array(string()), "The pieces in order.") },
   execute: ({ text, mark, at }) => text === null || at === "Mark" && mark == null ? null : { parts: ways[at](text, mark ?? null) },
-  display({ ports: { text }, outputs }) {
-    const { mint, dim } = instruments, preview = !text.connected, words = preview ? example : text.value, parts = preview ? ways.Words(example) : outputs.parts ?? [];
-    const face = instruments.face(width, bar + 4 + tray, p => {
-      p.well(0, 0, width, bar);
-      p.text(words === null ? "—" : line(words.slice(0, 80)), 10, 19.5, preview || words === null ? dim : mint, 13, "start", width - 20);
-      slips(p, parts.slice(0, 200), { top: bar + 4, preview, count: parts.length });
-    });
-    return [
-      ui.column([instruments.mount(ui.fixed(width, bar + 4 + tray, face), { text: bar / 2 }, { parts: bar + 4 + tray / 2 }), ui.select("at", { label: "At", width })], { gap: "normal" }),
-      ui.textLine("mark"),
-    ];
+  display({ text, at, mark }, { parts }) {
+    const preview = !typeOf("text"), list = preview ? ways[at](example, mark ?? null) : parts;
+    return plate(slips(preview ? example : text, list, preview), field("at", { label: "" }), at === "Mark" && field("mark"));
   },
 });

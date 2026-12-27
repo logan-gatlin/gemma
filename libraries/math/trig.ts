@@ -1,12 +1,13 @@
-import { choice, input, node, number, output, ui, type Table, setting } from "@gemma/core";
+import { choice, input, node, number, output, type Table, setting } from "@gemma/core";
 import { keysOf } from "@gemma/core/internal.ts";
-import { recorder, type Linkage } from "./recorder.ts";
+import { field, plate } from "@gemma/ui";
+import { recorder } from "./recorder.ts";
 
-interface Ratio extends Linkage { readonly of: (sin: number, cos: number) => number; readonly color: string }
+interface Ratio { readonly of: (sin: number, cos: number) => number; readonly color: string }
 const functions = {
-  Sin: { of: sin => sin, color: "#63dfcd" },
-  Cos: { of: (sin, cos) => cos, color: "#78baff", ahead: true },
-  Tan: { of: (sin, cos) => sin / cos, color: "#ffbe72", gate: true },
+  Sin: { of: sin => sin, color: "#288275" },
+  Cos: { of: (sin, cos) => cos, color: "#426b96" },
+  Tan: { of: (sin, cos) => sin / cos, color: "#946331" },
 } satisfies Table<Ratio>;
 const names = keysOf(functions);
 
@@ -35,11 +36,10 @@ export default node({
     if (result === null) throw `${op} has no value at ${angle}°`;
     return { result };
   },
-  display(context) {
-    const { op } = context.config, { value: angle } = context.ports.angle, { color, ...linkage }: Ratio = functions[op];
-    const strip = recorder(t => sample(op, t * 360), {
-      color, linkage, phase: angle === null ? null : (angle / 360 % 1 + 1) % 1, value: context.outputs.result, fault: context.error,
-    });
-    return [strip, ui.select("op")];
+  display({ op, angle }, { result }) {
+    return plate(
+      recorder(op, angle, result, degrees => sample(op, degrees), functions[op].color).ports({ input: "angle", output: "result" }),
+      field("op", { label: "" }),
+    );
   },
 });

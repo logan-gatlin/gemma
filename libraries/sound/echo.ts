@@ -1,30 +1,33 @@
-import { createSound, input, instruments, node, number, output, sound, ui, typeOf } from "@gemma/core";
-import { filled } from "@gemma/core/internal.ts";
+import { createSound, input, node, number, output, sound, typeOf } from "@gemma/core";
+import { canvas, field, moved, plate, steady, type Look } from "@gemma/ui";
 import { seconds, viewOf } from "./timeline.ts";
 
 const width = 288, height = 112, rim = 14, top = 14, foot = height - 24, span = width - 2 * rim, tall = foot - top;
 const shortest = 0.001, longest = 60, most = 0.98;
 
-function scope(time: number | null, feedback: number | null, free: boolean, sounding: boolean) {
-  const { mint, amber, low } = instruments, color = sounding ? mint : low;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    const view = viewOf(time ?? 0, 2);
+function scope(time: number | null, feedback: number | null, sounding: boolean) {
+  const color = sounding ? "cable" : "quiet", view = steady(viewOf(time ?? 0, 2));
+  const grip = { cursor: "grab", onDrag: {
+    delay: ({ dx }) => time === null ? undefined : moved(time, dx, view / span, { min: shortest, max: Math.min(longest, view) }),
+    feedback: ({ dy }) => feedback === null ? undefined : moved(feedback, -dy, 1 / tall, { min: 0, max: most }),
+  } } satisfies Look;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
-    p.line(rim, foot - 2, rim, top, color, 5);
+    p.path([[rim, foot - 2], [rim, top]], { stroke: color, width: 5 });
     if (time === null || feedback === null) return;
-    const step = span * time / view;
+    const step = span * time / view, weight = Math.max(1, Math.min(5, 0.6 * step));
     let bars = "";
     for (let k = 2; k * step <= span + 0.5 && k < 300; k++) {
       const level = tall * feedback ** k;
       if (level < 1) break;
       bars += `M${(rim + k * step).toFixed(1)} ${foot - 1}V${(foot - level).toFixed(1)}`;
     }
-    if (bars) p.draw.path(bars, { stroke: color, strokeWidth: Math.max(1, Math.min(5, 0.6 * step)) });
-    const x = rim + step, y = foot - Math.max(2, tall * feedback), hand = free ? amber : mint;
-    p.line(x, foot - 2, x, y, hand, Math.max(1.4, Math.min(5, 0.6 * step)));
-    p.bead(x, y, 6, !free, amber);
-  });
+    if (bars) p.path(bars, { stroke: color, width: weight });
+    const x = rim + step, y = foot - Math.max(2, tall * feedback);
+    p.path([[x, foot - 2], [x, y]], { stroke: typeOf("delay") && typeOf("feedback") ? "cable" : "hand", width: weight });
+    p.circle(x, y, 7, { fill: "handle", color: "hand", ...grip });
+  }).ports({ input: "sound", output: "sound" });
 }
 
 export default node({
@@ -44,21 +47,5 @@ export default node({
     if (!typeOf("sound") || delay === null || feedback === null) return null;
     return { sound: createSound("echo", { from: createSound("mix", { from: sound }), time: delay, feedback }) };
   },
-  actions: {
-    move({ start, dx, dy, moved }) {
-      if (!filled(start, "delay", "feedback")) return {};
-      const view = viewOf(start.delay, 2);
-      return { delay: moved(start.delay, dx, view / span, { max: view }), feedback: moved(start.feedback, -dy, 1 / tall) };
-    },
-  },
-  display(context) {
-    const { ports } = context, { delay, feedback } = instruments.samples(context, ["delay", "feedback"]);
-    const free = !(ports.delay.connected && ports.feedback.connected);
-    const face = scope(delay, feedback, free, ports.sound.value !== null);
-    return [
-      instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("move"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("delay"),
-      ui.number("feedback"),
-    ];
-  },
+  display: ({ sound, delay, feedback }) => plate(scope(delay, feedback, sound !== null), field("delay"), field("feedback")),
 });

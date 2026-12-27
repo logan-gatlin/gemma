@@ -1,200 +1,168 @@
----
-after: execute, live
----
+# Files and channels
 
-# Files and devices
+An address is text that tells Gemma where to read or write a value, from a file on disk to a channel between nodes.
 
-After this page you can write nodes that read a file and follow it, write one, turn the knobs of a device, and show a picture on a monitor or to other programs.
+```plan js
+import { address, read, setting, string } from "@gemma/core";
 
-## Read a file
-
-```bench nodes/line-count file="assets/ferry.txt"
+export default {
+  name: "Read text",
+  settings: { file: setting(address(".txt,.md")) },  | Ask for a file
+  outputs: { text: string() },
+  execute({ file }) {
+    if (!file) return null;                | Nothing chosen
+    const bytes = read(file);              | Follow the file
+    if (bytes === null) return null;       | Still loading
+    return { text: bytes.toString() };
+  },
+};
 ```
 
-```js nodes/line-count#execute
-```
+Choose a text file. Change a word in it and save. The output should follow the edit. Even a file named `data.json` comes in as bytes. To read JSON, decode the bytes and check that the result matches your output type.
 
-A node is ordinary JavaScript, and Bun runs it. So it can import the modules that come with Bun and Node, such as `node:fs/promises`.
+### address(what, { save }?)
 
-This `execute` is `async`, because reading takes time. It runs [in the background](background.md), and the nodes go on meanwhile.
+Use this type for a setting or input to let the user pick an address.
 
-A path begins in the folder of the project. `assets/ferry.txt` is the file `ferry.txt` in the folder `assets` next to `workspace.json`. A path that begins with `/` is a place on the whole computer.
-
-### watchFile(path)
-
-Runs the node again whenever this file changes, and gives back the full path.
-
-Without it the node keeps its first result. Gemma can't see that the code reads a file.
-
-It works for a folder too. Then the node runs again when a file in the folder comes or goes.
-
-It is there only in an `async execute`.
+| What to pass | What opens |
+| --- | --- |
+| `"image/*"`, `"audio/*"` or `".json"` | A file picker. Separate several filters with commas in one string. |
+| `"/"` | A folder picker. |
+| `".txt", { save: true }` | A picker for a new file. Gemma uses the first extension unless the user supplies one. |
+| `"sound:"`, `"camera:"`, `"midi:"` or another prefix | Available sources. Add `{ save: true }` for destinations. See [devices](devices.md). |
+| `"channel:"` | Channels, listed by the sending node’s title. To describe a channel, give that node ordinary [settings](ports.md#settings) named `description`, `category` and `icon`. |
 
 ### read(address)
 
-What is there now, or `null` until it is known. The node runs again when it changes.
+Get the current value and run again when it changes.
 
-`read("assets/ferry.txt")` gives the bytes of a file, and `.toString()` is their text. `read("assets/")` gives the names in a folder.
+The result is `null` while the value is unknown or unset. A missing file throws a fault. An [exact run](time.md#exact-runs) waits for the read.
 
-It throws when nothing is there: "There is no such file: lost.txt".
+| Address | Read | Write |
+| --- | --- | --- |
+| `assets/ferry.txt` | File bytes | Text or bytes |
+| `assets/` | Names in the folder | |
+| `https://…` | Response bytes | |
+| `channel:Breath` | The value sent | Any value |
+| `page:warmth` | A value set by a [web page](web.md) | A value for the page |
+
+Paths begin in the project folder. Start with `/` for an absolute path and write a literal `?` in a file name as `%3F`. The Image, Video and Sound File nodes decode common formats. Save encodes them. For another format your node can work on the bytes directly.
 
 ### write(address, value)
 
-Puts a text or bytes into a file. A file that is there is written over. It returns whether the value was passed on.
+Send a changed value. The return value tells you whether Gemma passed it on, or for a monitor whether it is open.
 
-With `?append` behind the address, every call adds its value after the ones before: `write("log.txt?append", line + "\n")`.
+A value stays until the node writes `null` there, fails or is deleted. A monitor then closes and a file keeps its contents. If several nodes write to the same address, the last one to start wins. [Sound](sound.md) added to the same speaker during a tick mixes together.
+
+A **rehearsal** is a trial run. Gemma sends nothing outside the project during a rehearsal. A [channel](#channels) stays inside the project, so it still works and `write` returns `true`. When you [save a film](time.md#exact-runs), writes to files take effect.
+
+## Read a list from JSON
+
+```js
+import { address, array, number, read, setting } from "@gemma/core";
+
+export default {
+  name: "Sequence",
+  settings: { file: setting(address(".json")) },
+  outputs: { values: array(number()) },
+  execute({ file }) {
+    if (!file) return null;
+    const bytes = read(file);
+    if (bytes === null) return null;
+    let values;
+    try {
+      values = JSON.parse(bytes.toString());
+    } catch {
+      throw "Choose a valid JSON file";
+    }
+    const fits = n => n === null || Number.isFinite(n);
+    if (!Array.isArray(values) || !values.every(fits)) {
+      throw "Choose a list of numbers or gaps";
+    }
+    return { values };
+  },
+};
+```
+
+A file containing `[0, null, 5]` should keep all three places. A file containing `["5"]` is valid JSON but fails the second check. The explicit [list type](lists.md#which-input) lets the next node work through the numbers one by one.
+
+## Replace or append
+
+`write("note.txt", text)` replaces the contents, even if the file already exists. Append `?append` to the address to send every call in order, including repeated copies of the same value. After a parameter like `?9600` use `&append`.
+
+```js
+import { address, boolean, input, setting, string, write } from "@gemma/core";
+
+export default {
+  name: "Add line",
+  settings: { file: setting(address(".txt", { save: true })) },
+  inputs: { line: input(string(), ""), add: input(boolean(), false) },
+  execute({ file, line, add }, last) {
+    if (file && line !== null && add && last.add === false) {
+      write(file + "?append", line + "\n");
+    }
+  },
+};
+```
+
+Choose a file, enter a line and switch Add on. Editing the text while Add stays on runs the node again. Checking the change from off to on ensures only one line is added per press.
+
+## Start a fresh file
+
+Start each recording with a write that replaces the file. Use `write(file, "")` for an empty file or write the opening characters of your format. This node writes a JSON list with one number per tick. An empty input gives a `null` in the list.
+
+```js
+import { address, boolean, input, number, setting, write } from "@gemma/core";
+
+export default {
+  name: "Record values",
+  settings: { file: setting(address(".json", { save: true })) },
+  inputs: {
+    record: input(boolean(), false),
+    value: input(number(), 0),
+  },
+  async *execute(given) {
+    while (given.record && given.file) {
+      const { file } = given;
+      const append = file + "?append";
+      write(file, "[");
+      let comma = "";
+      try {
+        do {
+          write(append, comma + JSON.stringify(given.value));
+          comma = ",";
+          given = yield;
+        } while (given.record && given.file === file);
+      } finally {
+        write(append, "]");
+      }
+    }
+  },
+};
+```
+
+Connect [Count ticks](ports.md#loops) to Value with its loop in place. Choose a new file `a.json` and turn Record on. While recording, change File to a new `b.json`. Turn Record off and open both files. Both should be valid JSON lists. If the last number in `a.json` is 84, the first in `b.json` should be 85.
+
+The run resumes at [`yield`](async.md#several-answers) with the new file name. [`finally`](async.md#cleanup) closes the old list. The outer loop starts the new file and writes 85 before yielding again. A [`return`](execute.md#when-it-runs-again) on the switch would lose that 85.
+
+For a film, follow the same order. Finish the old encoder and append its final bytes to the old file. Start a fresh encoder and file, then write this tick’s picture before the next `yield`.
+
+## Channels
+
+Send a value between nodes with a shared address such as `write("channel:Breath", level)` and `read("channel:Breath")`. The channel exists only while a node sends on it. Ask [`typeOf`](dynamic.md#typeof) for the type at the address.
+
+When the two nodes advance together, the reader gets the value in the same tick after the first tick. If channels form a loop, one read lags by one tick, like a [loop cable](ports.md#loops). For groups that advance separately, see [Run independently](groups.md#run-independently).
+
+## Reuse expensive work
+
+### keep(name, value?)
+
+Store a value on this computer for later runs, even in other projects. Write it with `keep(name, value)`. Read it with `keep(name)`, which gives `null` when nothing is stored.
+
+The name is shared across projects. Include everything the result depends on, such as the source data and the options. Gemma removes the oldest entry when space runs out. When exporting a page or program, Gemma lists the entries read by the project so you can exclude any you want to leave out.
+
+For a value specific to this run or project, use [memory or a setting](execute.md#memory).
 
 ### download(address)
 
-Loads a file, and gives the path where it stays. It asks before it loads a large file. `download` is `async`.
-
-### Values that stay
-
-| Call | What it does |
-| --- | --- |
-| `keep(name, value)` | keeps a value on this computer for any later run or project, and `keep(name)` gives it back or `null` |
-
-It is for what took long to load or to work out. The name counts everywhere, so put into it what the value depends on. The oldest goes when there is no room.
-
-### downloads
-
-Names the large files that a node downloads once and keeps.
-
-```js
-downloads: () => [{ file: "/var/cache/maps/europe.bin", size: 12_000_000 }],
-```
-
-It is a function that gives a list with every file and its size in bytes, whether the file is there yet or not. Gemma reads it when a project [becomes a program](command-line.md#make-a-program-of-a-project). The files that are there go along.
-
-## Write a file
-
-```node nodes/notebook
-```
-
-```js nodes/notebook#execute
-```
-
-A node with `saves: true` gets a `saver`. It writes files beside everything else, so that no tick has to wait for the disk.
-
-`saver` is used in three steps: `start` with a path, then what goes into the file, then `finish`. The ending of the path says what kind of file it is.
-
-| Ending | What goes in | How long |
-| --- | --- | --- |
-| `.mp4` | `picture` and `sound` | until `finish` |
-| `.wav` | `sound` | until `finish` |
-| `.exr` | `picture`, with all its light | one picture |
-| anything else | `text`, or `picture` for a PNG or a JPG | at once |
-
-A file that is there already is never written over. When there is a `note.txt`, the next one is called `note 2.txt`.
-
-### saver
-
-Writes files, and says how far it is.
-
-- `saver.start(path)` begins a file. With the name of a setting after the path, the setting gets the path of the finished file.
-- `saver.picture(image)` puts a picture in. For a film it is called in every run, with the picture of that moment.
-- `saver.sound(sound)` puts a sound in, in every run too.
-- `saver.text(words)` adds a text to the file. A second text can be given, which is written at the very end of the file.
-- `saver.finish()` closes the file.
-- `saver.turned(name, value)` gives `value` when it is another one than in the last run, and else `null`. So a key that is held down writes only once.
-- `saver.complain(words)` puts a sentence on the node, and `saver.complain(null)` takes it away.
-
-And these say how it stands.
-
-- `saver.playing` is `true` while the project plays.
-- `saver.seconds` is how long the film or the sound is by now, or `null` when none is being made.
-- `saver.busy` is `true` as long as a file is not finished.
-- `saver.name` is the name of the last file.
-- `saver.saved` is the full path of the last finished file.
-- `saver.refused` is `true` after `complain`.
-
-The node Save is made with it.
-
-## Turn a device
-
-```node nodes/turn-knob device="Synth" value=0.4
-```
-
-```js nodes/turn-knob#execute
-```
-
-A node with `drives: true` gets the function `drive`. This one turns a knob of a synthesizer.
-
-### drive(control, value)
-
-Sets a control of a device to a value.
-
-It is called in every run, with the value that the control has now. Gemma sends it only when it is another one, and only while the project plays. The name of the control begins like the names for [`watch`](live.md#watch-control-callback), but has "to" instead of "on".
-
-| Control | Value |
-| --- | --- |
-| `Knob 21 to Synthesizer` | from 0 to 1 |
-| `Pitch bend to Synthesizer` | from -1 to 1 |
-| `Key pressure to Synthesizer` | from 0 to 1 |
-| `Notes to Synthesizer` | a list of the keys that are down, `[[60, 0.8], [64, 0.8]]`: which key, and how hard |
-| `Line at 9600 to /dev/ttyUSB0` | a text, sent as one line |
-
-For another MIDI channel than the first, the channel comes after the control: `Knob 21 (channel 2) to Synthesizer`.
-
-## Show a picture on a monitor
-
-```graph
-stripes: nodes/stripes
-wall: nodes/wall
-stripes.image -> wall.image
-```
-
-```js nodes/wall
-```
-
-This node shows the picture at its input `image` on a whole monitor, or on a projector. It has a key for every monitor of the computer.
-
-### window
-
-Names the setting that holds the monitor: `window: { monitor: "monitor" }`.
-
-With it the node gets a window of its own, and `display` gets `windows`. `windows.monitors` is the list of all monitors. `windows.open` is the `id` of the one on which the window is, or `null`.
-
-| Field of a monitor | What it is |
-| --- | --- |
-| `id` | the name of the plug, such as `"HDMI-A-1"` |
-| `name` | the model, or the `id` when two are alike |
-| `place` | where it stands beside the others: x, y, width and height |
-| `width`, `height` | its pixels |
-| `gone` | `true` when it was unplugged while the window was on it |
-
-[`ui.window("monitor", id)`](hands.md#ui-window-name-monitor) opens the window, or closes it when it is open. Escape closes it too, and so do two right clicks in one place. The picture has to come in at an input called `image`.
-
-The window shows the whole picture, as large as it can be, and black around it. A function `fit` can do something else. It gets the picture and the size of the monitor, and gives back the picture that is shown. This one fills the monitor and stretches the picture:
-
-```js
-window: {
-  monitor: "monitor",
-  fit: (image, size) => pass(stretched, { image, size }).image,
-},
-```
-
-`stretched` is a [shader](shaders.md#pass-code-inputs) with `return look(image, at);`.
-
-## Be a camera for other programs
-
-```graph
-stripes: nodes/stripes
-air: nodes/on-air name="Stripes"
-stripes.image -> air.image
-```
-
-```js nodes/on-air
-```
-
-While this node is on, other programs find a camera called "Stripes" in their list, for example in a video call. It shows the picture at the input `image`.
-
-### camera
-
-Names the inputs with the name and the switch: `camera: { name: "name", on: "on" }`.
-
-The camera is as large as the picture. When the name is empty, the title of the node is taken.
-
-`camera` can have a `fit` too. It works as in `window`.
-
-The lamp of [`instruments.sendLamp`](instruments.md#instruments-sendlamp-control) lights up while somebody watches.
+Use `await download(address)` for a large file. Gemma asks the user before downloading and gives you the path to the saved file. The file travels with an exported program.

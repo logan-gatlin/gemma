@@ -1,0 +1,89 @@
+# Devices
+
+Read a device by its address and write to a destination while the project plays.
+
+```js
+import { address, read, setting, texture } from "@gemma/core";
+
+export default {
+  name: "Live camera",
+  settings: { source: setting(address("camera:")) },
+  outputs: { image: texture() },
+  execute({ source }) {
+    return source ? { image: read(source) } : null;
+  },
+};
+```
+
+Pick a camera. The newest [texture](textures.md) appears on Image. Like any [read](files.md#read), the first result may be `null`. For devices that send messages, you get what arrived since the last tick.
+
+## Picture and sound
+
+| Address | Read | Write |
+| --- | --- | --- |
+| `sound:` or `sound:Desk` | [Sound](sound.md) from a microphone | Sound for a speaker |
+| `camera:Desk` | Latest texture | A texture for other programs to see as a camera |
+| `screen:Left` | Latest texture of the monitor | Cover the monitor with a texture. |
+| `window:Notes` | Latest texture of the window | Read only. |
+| `screen:` | A list of monitors with `name`, `x`, `y`, `width` and `height` | |
+
+```js
+import { address, boolean, setting, texture, write } from "@gemma/core";
+
+export default {
+  name: "Projector",
+  settings: { target: setting(address("screen:", { save: true })) },
+  inputs: { image: texture() },
+  outputs: { open: boolean() },
+  execute({ target, image }, last) {
+    if (last.target && last.target !== target) write(last.target, null);
+    return { open: target ? write(target, image) : false };
+  },
+};
+```
+
+The node closes its previous monitor when you choose another. Press Escape to close a monitor until its address changes. For a monitor the result of `write` tells you whether it is open.
+
+## Messages
+
+| Address | Read | Write |
+| --- | --- | --- |
+| `midi:Desk` | MIDI messages, each a `Uint8Array` | One message or a list |
+| `serial:/dev/ttyUSB0?9600` | Bytes at the given speed | Bytes or text |
+| `wss://…` | WebSocket messages | One message or a list |
+| `udp:8000` | Packets, each a `Uint8Array` | |
+| `udp:10.0.0.7:6454` | | One packet or a list |
+
+Use [append](files.md#replace-or-append) for repeated sends, for example `write("serial:/dev/ttyUSB0?9600&append", line)`. A message already sent stays sent. To release a held note, send the release in [`finally`](async.md#cleanup) as in [Hold middle C](async.md#several-answers). Gemma releases all notes when the project stops.
+
+## Mouse, keyboard and gamepad
+
+Use `read("mouse:")` to follow the pointer in a window. To let the user drag a control on a node’s face instead, use [`onDrag`](actions.md#ondrag).
+
+```js
+import { read, vector } from "@gemma/core";
+
+export default {
+  name: "Drag point",
+  outputs: { point: vector(2) },
+  execute() {
+    const mouse = read("mouse:");
+    if (!mouse?.buttons.includes("Left")) return null;
+    return { point: [mouse.x, mouse.y] };
+  },
+};
+```
+
+Hold the left button in the middle of the window. Point should be near `[0, 0]` and follow the pointer until you release the button. Then the output goes empty.
+
+| Address | Value |
+| --- | --- |
+| `mouse:` | `{ x, y, wheel, buttons, width, height }`. The position counts from the center of the window. `wheel` gives the scroll and `width` and `height` give the window size. |
+| `key:` | A list of keyboard keys held down, such as `["KeyA"]`. |
+| `pad:Pad` | `{ axes, buttons }` as on a browser Gamepad. |
+
+`buttons` lists the mouse buttons held down. Test for `"Left"`, `"Middle"`, `"Right"`, `"Back"` or `"Forward"` with `includes`. On a [web page](web.md#follow-the-visitor), a finger counts as `"Left"`.
+
+## Devices in a film
+
+Devices receive values only during playback. What a live device supplies during an [exact run](time.md#exact-runs) is unspecified. For a repeatable film, use a recording as the source.

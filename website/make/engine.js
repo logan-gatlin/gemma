@@ -25,8 +25,9 @@ export function engine(files) {
   for (const [file, script] of Object.entries(gathered(["gpu", "shims", "stand"].map(name => `page/${name}.ts`)))) files.set(file.replace(/ts$/, "js"), { text: script.replace(/(from "\.\/\w+)\.ts"/g, "$1.js\"") });
   files.set("engine/engine.json", { text: JSON.stringify(made) });
   for (const { id } of shipped) {
-    files.set(`engine/library-${id}.json`, { text: JSON.stringify(gathered(scripts(`libraries/${id}`))) });
-    for (const [, inner] of Object.values(gathered(scripts(`libraries/${id}`))).join("\n").matchAll(/new URL\("\.\/([^"]+\.(?:ttf|bin|json|onnx))"/g)) if (existsSync(at("libraries", id, inner))) files.set(`engine/libraries/${id}/${inner}`, { from: at("libraries", id, inner) });
+    const library = gathered(scripts(`libraries/${id}`));
+    files.set(`engine/library-${id}.json`, { text: JSON.stringify(library) });
+    for (const [, inner] of Object.values(library).join("\n").matchAll(/new URL\("\.\/([^"]+\.(?:ttf|bin|json|onnx))"/g)) if (existsSync(at("libraries", id, inner))) files.set(`engine/libraries/${id}/${inner}`, { from: at("libraries", id, inner) });
   }
   if (existsSync(at("libraries/graphics/fonts"))) for (const font of readdirSync(at("libraries/graphics/fonts"))) files.set(`engine/libraries/graphics/fonts/${font}`, { from: at("libraries/graphics/fonts", font) });
   return wrong ? [wrong] : [];

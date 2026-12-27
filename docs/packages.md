@@ -1,34 +1,70 @@
----
-after: project, definition
----
-
 # Packages
 
-After this page you can use nodes of other people, put your own nodes into a package, and give that package away.
+To share nodes between projects, list their scripts in the `gemma` field of a JavaScript package.
 
-A package is a folder with nodes and a file `package.json` that names them. It is an ordinary package for JavaScript, as npm and Bun know it. All nodes that come with Gemma lie in such packages too: `@gemma/basics`, `@gemma/math` and so on.
+## Install a package
 
-## Add a package
+In the library, open “Packages” and give an npm name, a path or a `.tgz` archive. Gemma skips install scripts. Project dependencies go in the project’s `package.json`. You can import code from a dependency even if it has no nodes.
 
-Open the library with Tab and press "Packages" beside the list of nodes. "Add a package" takes one of three things:
+## Make a package in a project
 
-- the name of a package on npm,
-- a folder on your computer,
-- an archive that ends in `.tgz`.
+Create `libraries/warm-colors/` in the [project folder](workspace.md). Put this node in `libraries/warm-colors/warmer.js`.
 
-[Bun](https://bun.sh) downloads the package. Scripts that a package wants to run while it is installed are not run.
+```js drawn
+import { color, input, number } from "@gemma/core";
 
-The nodes of the package now have a part of their own in the library. In the file of the project such a node is called after the package and after itself:
-
-```json
-"kind": "warm-colors#warmer"
+export default {
+  name: "Warmer",
+  description: "Shift a color toward orange.",
+  inputs: {
+    ink: input(color(), [1, 1, 1]),
+    amount: input(number({ min: 0, max: 1, unit: "%" }), 0.5),
+  },
+  outputs: { result: color() },
+  execute({ ink, amount }) {
+    if (ink === null || amount === null) return null;
+    const warm = [1, 0.5, 0];
+    const result = ink.map((n, i) => n + ((warm[i] ?? n) - n) * amount);
+    return { result };
+  },
+};
 ```
 
-A package does not need to have nodes. The nodes of the project can import anything that is in a package, as in any other JavaScript project.
+## Package manifest
 
-## The package.json of a project
+Save this as `libraries/warm-colors/package.json` beside the node.
 
-A project gets a `package.json` with its first package.
+```json
+{
+  "name": "warm-colors",
+  "version": "0.1.0",
+  "type": "module",
+  "description": "Shift colors toward firelight.",
+  "peerDependencies": { "@gemma/core": "^0.1.0" },
+  "peerDependenciesMeta": { "@gemma/core": { "optional": true } },
+  "gemma": {
+    "name": "Warm colors",
+    "groups": { "Move a color": ["warmer"] },
+    "nodes": { "warmer": "./warmer.js" }
+  }
+}
+```
+
+| Field | Meaning |
+| --- | --- |
+| `name` | Package name, the part before `#` in a project. |
+| `peerDependencies` | The version of `@gemma/core` tells which Gemma the package supports. Mark the peer optional as shown. |
+| `gemma.name` | Title in the library. |
+| `gemma.nodes` | Node keys and paths to their scripts. Keep `#`, `/` and `\` out of the keys. |
+| `gemma.groups` | Library headings and the keys under each one. |
+
+## Node names in package files
+
+In a package’s own [variants](variants.md), [demos](shots.md#library-demos) and [shot states](shots.md), a bare `kind` names a key in its `gemma.nodes`. Inside Warm colors, use `"kind": "warmer"`. In a [project](workspace.md#kind), that would mean a local file in `nodes/`. Use `"kind": "warm-colors#warmer"` there to get the package node.
+
+## Project manifest
+
+Add the local package to `package.json` at the root of the project. In an existing file, keep your other dependencies.
 
 ```json
 {
@@ -40,78 +76,24 @@ A project gets a `package.json` with its first package.
 }
 ```
 
-- `dependencies` names the packages that the project uses. `workspace:*` means that the package lies in the project itself.
-- `workspaces` says where such packages lie.
+`workspace:*` selects the package in the project. Downloaded dependencies live in `node_modules`.
 
-Downloaded packages lie in the folder `node_modules`. It does not have to be sent along with a project. When you open a project without it, Gemma downloads the packages again. Until a package is there, its nodes stand on the canvas and say what is missing: "Restore warm-colors#warmer in Packages to resume this node." "Restore packages" tries once more, for example when there was no network.
+## Check the package
 
-## Make a package
-
-"New package" makes an empty package in the folder `libraries` of the project. "New node" puts a node into it, and the menu of a node of your own has "Move to" with the name of the package.
-
-This is a finished one with two nodes:
-
-```files
-Tools/
-  workspace.json
-  package.json
-  libraries/
-    warm-colors/
-      package.json  names the nodes
-      warmer.js
-      colder.js
-      toward.js  what both of them use
-```
-
-```js projects/tools/libraries/warm-colors/warmer
-```
-
-```js projects/tools/libraries/warm-colors/toward
-```
-
-A node in a package looks like any other node. It can import the files that lie beside it.
-
-## The package.json of a package
+Use this [workspace](workspace.md) in the same project. The key after `#` matches an entry in `gemma.nodes`.
 
 ```json
 {
-  "name": "warm-colors",
-  "version": "0.1.0",
-  "type": "module",
-  "description": "Bring colors nearer to a fire or to the sea",
-  "peerDependencies": { "@gemma/core": "^0.1.0" },
-  "peerDependenciesMeta": { "@gemma/core": { "optional": true } },
-  "gemma": {
-    "name": "Warm colors",
-    "groups": { "Move a color": ["warmer", "colder"] },
-    "nodes": { "warmer": "./warmer.js", "colder": "./colder.js" }
+  "nodes": {
+    "test": { "kind": "warm-colors#warmer", "settings": { "amount": 1 } }
   }
 }
 ```
 
-Everything for Gemma stands under `gemma`:
+Result should be orange. Set Amount to 0 and it should match Ink. To distribute more with the node, add [shots or a demo](shots.md) or a [variant](variants.md).
 
-| Field | What it is |
-|---|---|
-| `nodes` | for every node its name in the file of a project, and the script. The name can't have `#`, `/` or `\` in it. |
-| `name` | the title of the package in the library. Without it, the name of the package stands there. |
-| `groups` | the headings of the library, and the nodes that stand under each of them |
+## Ready-made groups
 
-The other fields are those of every package. `description` is the sentence below the title in the library. `peerDependencies` says for which `@gemma/core` the package was made. Gemma brings `@gemma/core` itself, so it is marked as `optional` and never downloaded.
+To include a [group](groups.md) called Chart, copy the contents of `Documents/Gemma/Library/Groups/Chart/` into `groups/Chart/` at the root of the package. Keep `setup.json`, `picture.png` and any [files the group uses](variants.md#include-a-file) together. In [`setup.json`](variants.md#set-up-the-variant), `main` names the group.
 
-A project can have `gemma.nodes` in its own `package.json` as well. Then its nodes can lie elsewhere than in `nodes`.
-
-A package can bring more than nodes: [variants](order.md#variants) in a folder `variants`, and [saved states](shots.md) in a file `shots.json`.
-
-## Give it away
-
-The menu of a package has two ways.
-
-- "Export" writes an archive into the folder `exports`, such as `warm-colors-0.1.0.tgz`. Somebody else adds it with "Add a package".
-- "Publish" puts it on npm. Gemma first shows which files that will be. Everybody can read them then.
-
-"Version" changes the number that both of them use.
-
-## Change a package that is not yours
-
-An installed package can't be changed, and neither can those that come with Gemma. "Make a copy" puts a copy with a new name into the folder `libraries`. This one is yours. Nodes on the canvas stay with the old package until you replace them.
+The `gemma.groups` field in `package.json` only arranges nodes under headings in the library.

@@ -31,8 +31,6 @@ export default node({
   inputs,
   outputs: () => ({ result: output(kindOf(keysOf(ends), ["progress"]), "The value between the two ends.") }),
   execute: given => ({ result: remap(given) }),
-  display(context) {
-    const progress = context.ports.progress.value, result = context.outputs.result;
-    return [rangePanel(context, { given: "progress", first: "toLow", last: "toHigh" }, { value: progress, result, part: result === null ? null : progress })];
-  },
+  display: ({ progress, toLow, toHigh }, { result, error }) =>
+    rangePanel(["progress", progress], ["toLow", toLow], ["toHigh", toHigh], ["result", result, error], result == null ? null : progress),
 });

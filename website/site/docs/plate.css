@@ -9,6 +9,7 @@
 .slot.own .hand path[stroke="none"] { pointer-events: fill; }
 .slot.own .line { white-space: pre-wrap; }
 .slot.own .line[data-single], .slot.own [title] > .line { white-space: pre; overflow: clip; overflow-clip-margin: 2px; }
+.slot.own .line[data-single] { text-overflow: inherit; overflow: hidden; }
 .slot.own .badge { left: 50%; top: 50%; margin: -10.5px; }
 .slot.own .line, .slot.own .tally { pointer-events: none; }
 .slot.own .sheet { box-shadow: none; }

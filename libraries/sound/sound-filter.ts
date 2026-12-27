@@ -1,5 +1,6 @@
-import { choice, createSound, input, instruments, node, number, output, sound, ui, setting } from "@gemma/core";
-import { clamp, filled, keysOf } from "@gemma/core/internal.ts";
+import { choice, createSound, gp, input, node, number, output, setting, sound, type Vector2 } from "@gemma/core";
+import { clamp, keysOf } from "@gemma/core/internal.ts";
+import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { axis, pitch, place } from "./analysis.ts";
 
 const width = 288, height = 128, rim = 10, top = 9, foot = height - 22, span = width - 2 * rim;
@@ -22,22 +23,29 @@ function gain(pass: Pass, hz: number, frequency: number, resonance: number) {
   return passes[pass](w, k) / sqrt((1 - w * w) ** 2 + (k * w) ** 2);
 }
 
-function scope(pass: Pass, frequency: number | null, resonance: number | null, free: boolean, sounding: boolean) {
-  const { mint, amber, low, grid } = instruments, zero = heightOf(1);
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    p.line(rim, zero, width - rim, zero, grid, 1);
+function scope(pass: Pass, frequency: number | null, resonance: number | null, sounding: boolean) {
+  const zero = heightOf(1), at = clamp(place(max(1, frequency ?? 1)));
+  const grip = { cursor: "grab", onDrag: {
+    frequency: ({ dx }) => dx ? Number(pitch(moved(at, dx, 1 / span, { min: 0, max: 1 })).toPrecision(5)) : undefined,
+    resonance({ dy }) {
+      if (!dy || resonance === null) return;
+      const db = moved(20 * log10(resonance), -dy, range / (foot - top));
+      return clamp(Number((10 ** (db / 20)).toPrecision(4)), least, most);
+    },
+  } } satisfies Look;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, { fill: "glass", ...grip });
+    p.path([[rim, zero], [width - rim, zero]], { stroke: "faint" });
     axis(p, rim, foot, span);
     if (frequency === null || resonance === null) return;
-    const at = clamp(place(max(1, frequency))), around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
+    const around = Array.from({ length: 41 }, (_, i) => at + (i - 20) / 400);
     const steps = [...Array.from({ length: 90 }, (_, i) => i / 89), ...around.filter(t => t >= 0 && t <= 1)].sort((a, b) => a - b);
-    const tall = steps.map(t => heightOf(gain(pass, pitch(t), frequency, resonance))), silent = (i: number) => !(tall[i] < foot);
-    const points = steps.map((t, i) => `${(rim + span * t).toFixed(1)} ${tall[i].toFixed(1)}`);
-    p.draw.path(`M${rim} ${foot}L${points.join("L")}L${width - rim} ${foot}Z`, { fill: sounding ? "#78edcb30" : "#b1c4c41c" });
-    p.trace(points.map((point, i) => silent(i) && silent(i - 1) && silent(i + 1) ? "" : (silent(i - 1) && silent(i) || !i ? "M" : "L") + point).join(""), sounding ? mint : low, 1.8);
-    const x = rim + span * at, y = pass === "Notch" ? zero : heightOf(gain(pass, pitch(at), frequency, resonance));
-    p.bead(x, y, 6, !free, amber);
-  });
+    const point = (t: number): Vector2 => [rim + span * t, heightOf(gain(pass, pitch(t), frequency, resonance))];
+    const points = steps.map(point), [x, y] = point(at);
+    p.path(gp.trail([[rim, foot], ...points, [width - rim, foot]], true), sounding ? "#78edcb30" : "#b1c4c41c");
+    p.rect(rim, 3, span, foot - 4, {}, () => p.path(points, { stroke: sounding ? "cable" : "quiet", width: 1.8, glow: 3 }));
+    p.circle(x, pass === "Notch" ? zero : y, 7, { fill: "handle", color: "hand", ...grip });
+  }).ports({ input: "sound", output: "sound" });
 }
 
 export default node({
@@ -58,25 +66,8 @@ export default node({
     if (sound === null || frequency === null || resonance === null) return null;
     return { sound: createSound("filter", { pass: pass.toLowerCase() as Lowercase<Pass>, from: sound, frequency, resonance }) };
   },
-  actions: {
-    bend({ start, dx, dy, moved }) {
-      if (!filled(start, "frequency", "resonance")) return {};
-      const at = clamp(place(max(1, start.frequency))), level = 20 * log10(start.resonance);
-      return {
-        frequency: moved(start.frequency, dx, way => pitch(clamp(at + way / span))),
-        resonance: moved(start.resonance, -dy, way => 10 ** ((level + way * range / (foot - top)) / 20)),
-      };
-    },
-  },
-  display(context) {
-    const { ports, config: { pass } } = context, { frequency, resonance } = instruments.samples(context, ["frequency", "resonance"]);
-    const free = !(ports.frequency.connected && ports.resonance.connected);
-    const face = scope(pass, frequency, resonance, free, ports.sound.value !== null);
-    return [
-      instruments.mount(ui.fixed(width, height, face.onDrag(free && ui.action("bend"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("frequency", { step: 1 }),
-      ui.number("resonance"),
-      ui.select("pass"),
-    ];
-  },
+  display: ({ sound, pass, frequency, resonance }) => plate(
+    scope(pass, frequency, resonance, sound !== null),
+    field("frequency", { step: 1 }), field("resonance"), field("pass", { label: "" }),
+  ),
 });

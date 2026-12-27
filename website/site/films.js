@@ -1,4 +1,3 @@
-export const still = matchMedia("(prefers-reduced-motion: reduce)").matches || navigator.connection?.saveData === true;
 const refused = new Set();
 const mark = (film, on) => { refused[on ? "add" : "delete"](film); film.parentElement?.classList.toggle("refused", on); };
 

@@ -1,8 +1,9 @@
-import { any, array, gp, instruments, node, output, ui, union, type Align, type Good, type Kind, type Tools, input, optional, typeOf } from "@gemma/core";
+import { any, array, node, output, type Kind, input, optional, typeOf } from "@gemma/core";
 import { inWords, isList, itemOf, lengthOf } from "@gemma/core/internal.ts";
-import { common, jackets } from "./lists.ts";
+import { canvas, plate, type Pen } from "@gemma/ui";
+import { chip, chipWidth, common, jackets } from "./lists.ts";
 
-const width = 212, pitch = instruments.jack, strip = 46;
+const width = 212, pitch = 47, strip = 46;
 const flat = (shape: Kind) => isList(itemOf(shape)) ? itemOf(itemOf(shape)) : itemOf(shape);
 const reach = (shape: Kind) => isList(itemOf(shape)) ? undefined : lengthOf(shape);
 const rows = (): readonly (Kind | undefined)[] => Object.values(typeOf("list") ?? {});
@@ -12,59 +13,19 @@ function laid(list: readonly unknown[] | null | undefined, shape: Kind = any()) 
   return isList(itemOf(shape)) ? list.flatMap(items => items ?? []) : list;
 }
 
-function wagon({ draw }: Tools, x: number, y: number, w: number, h: number, color: string) {
-  const rim = Math.min(0.7, w / 4);
-  draw.rect(x, y - h / 2, w, h, { radius: 4, fill: "#0b1012", shadow: { y: 1.5, blur: 2, color: "#0b1013a0" } });
-  draw.rect(x + rim, y - h / 2 + 0.7, w - 2 * rim, h - 1.4, { radius: 3.4, fill: gp.linear(instruments.tint(color, 0.2), instruments.tint(color, -0.25)) });
-}
-
-function goodsOn(list: readonly unknown[], x: number, y: number, room: number, height: number, wide: number) {
-  const fits = Math.floor((room + 4) / (wide + 4)), shown = list.length > fits ? Math.max(0, Math.floor((room - 10) / (wide + 4))) : list.length;
-  return { shown, labels: list.slice(0, shown).map((value, i) => ({ value, x: x + wide / 2 + i * (wide + 4), y, width: wide, height })) };
-}
-
-type Wagon = readonly [x: number, y: number, w: number, h: number, color: string, coupled?: number];
-type Note = readonly [x: number, y: number, text: string, color: string, align?: Align];
-function face(lists: readonly (readonly unknown[] | null)[], kind: Kind) {
-  const chip = instruments.chipWidth(lists.find(list => list?.length), kind) - 2;
-  const { tray } = instruments, rows = Math.max(1, lists.length), height = rows * pitch + strip, end = height - strip / 2 + 1;
-  const total = lists.reduce((sum, list) => sum + (list?.length ?? 0), 0), ready = lists.some(Boolean);
-  const labels: Good[] = [], notes: Note[] = [], wagons: Wagon[] = [];
-  lists.forEach((list, i) => {
-    const y = (i + 0.5) * pitch, color = jackets[i % jackets.length];
-    if (!list) return;
-    const count = String(list.length), tail = 12 + 7 * count.length, on = goodsOn(list, 14, y, width - 26 - tail, 22, chip);
-    wagons.push([8, y, width - 16, 28, color]);
-    labels.push(...on.labels);
-    notes.push([width - 14, y + 4.5, count, "#ffffff", "end"]);
-    if (on.shown < list.length) notes.push([14 + on.shown * (chip + 4), y + 3, "…", "#ffffff", "start"]);
-  });
-  const cars = lists.flatMap((list, i) => list?.length ? { list, color: jackets[i % jackets.length] } : []);
-  if (ready && cars.length) {
-    const gap = Math.min(7, 80 / cars.length), room = width - 12 - (cars.length - 1) * gap, least = Math.min(18, room / cars.length), spare = room - least * cars.length;
-    const wide = Math.min(chip, (room - cars.length * 6) / total - 4);
-    let x = 6;
-    cars.forEach(({ list, color }, i) => {
-      const w = wide >= 0.5 * chip ? list.length * (wide + 4) + 4 : least + spare * list.length / total;
-      wagons.push([x, end, w, 30, color, i && gap]);
-      if (wide >= 0.5 * chip) labels.push(...goodsOn(list, x + 4, end, w, 22, wide).labels);
-      else if (w > 8 + 7.5 * String(list.length).length) notes.push([x + w / 2, end + 4.5, String(list.length), "#ffffff"]);
-      x += w + gap;
-    });
+function wagon(p: Pen, list: readonly unknown[], kind: Kind, i: number, x: number, y: number, room: number, wide: number, count: boolean) {
+  const color = jackets[i % jackets.length], text = String(list.length), tail = count ? 11 + 7 * text.length : 0;
+  p.rect(x, y - 16, room, 32, { fill: "hole", radius: 4 });
+  p.rect(x + 2, y + 14, Math.max(0, room - 4), 2, { fill: color, radius: 1 });
+  if (count) p.show(text, x + room - tail, y - 11, tail - 6, 22, { align: "end", size: 12 });
+  if (wide < 16) {
+    if (room > 7 * text.length + 4) p.show(text, x, y - 11, room, 22, { size: 12 });
+    return;
   }
-  const panel = tray(width, height, labels, kind, p => {
-    p.opening(0, 0, width, height, { fill: "#232d31" });
-    p.draw.rect(1, height - strip, width - 2, strip - 1, { fill: "#141b1e" });
-    p.rod(3, end + 17, width - 3, end + 17, 3);
-    for (const [x, y, w, h, color, coupled] of wagons) {
-      if (coupled) p.rod(x - coupled - 1, y + 6, x + 1, y + 6, 4, "brass");
-      wagon(p, x, y, w, h, color);
-    }
-    for (const [x, y, text, color, align = "middle"] of notes) p.text(text, x, y, color, 12, align);
-    lists.forEach((list, i) => p.note(!list && "—", { y: (i + 0.5) * pitch }));
-    p.note(!total && "—", { y: lists.length ? end : pitch / 2 });
-  }, p => p.lip(0, 0, width, height));
-  return { panel, height, end };
+  const space = room - tail - 5, more = list.length * (wide + 4) > space + 1;
+  const shown = Math.floor((space + 1 - (more ? 12 : 0)) / (wide + 4));
+  list.slice(0, Math.max(0, shown)).forEach((value, j) => chip(p, value, x + 5 + wide / 2 + j * (wide + 4), y, wide, 22, kind));
+  if (more) p.show("…", x + space - 9, y - 10, 13, 20, { size: 12 });
 }
 
 export default node({
@@ -87,11 +48,33 @@ export default node({
     const types = rows(), lists = Object.values(given.list).map((list, i) => laid(list, types[i])).filter(list => list !== null);
     return lists.length ? { chain: lists.flat() } : null;
   },
-  display({ ports }) {
-    const { panel, height, end } = face(ports.list.map(({ value, shape }) => laid(value, shape)), union(any(), ...ports.list.map(({ shape }) => flat(shape))));
-    return [ui.column([
-      instruments.mount(ui.fixed(width, height, panel), Object.fromEntries(ports.list.map(({ name }, i) => [name, (i + 0.5) * pitch])), { chain: end }),
-      instruments.addInput("list"),
-    ])];
+  display({ list }) {
+    const types = rows(), inputs = Object.entries(list).map(([input, items], i) => {
+      const values = laid(items, types[i]), kind = flat(types[i] ?? any());
+      return { input, values, kind, i, wide: chipWidth(kind, values?.[0]) };
+    });
+    const height = Math.max(1, inputs.length) * pitch + strip, end = height - strip / 2;
+    const panel = canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      inputs.forEach(({ values, kind, i, wide }) => {
+        const y = (i + 0.5) * pitch;
+        if (values) wagon(p, values, kind, i, 8, y, width - 16, wide, true);
+        else p.show(null, 0, y - 14, width, 28);
+      });
+      const cars = inputs.flatMap(input => input.values?.length ? [{ ...input, values: input.values }] : []);
+      const total = cars.reduce((n, car) => n + car.values.length, 0), gap = Math.min(6, 60 / cars.length);
+      p.path([[6, end], [width - 6, end]], { stroke: "brass", width: 3 });
+      if (!total) return p.show(null, 0, end - 22, width, 16);
+      const room = width - 16 - (cars.length - 1) * gap, least = Math.min(18, room / cars.length);
+      const wide = Math.min(52, (room - cars.length * 6) / total - 4);
+      let x = 8;
+      for (const { values, kind, i } of cars) {
+        const w = wide >= 16 ? values.length * (wide + 4) + 6 : least + (room - least * cars.length) * values.length / total;
+        wagon(p, values, kind, i, x, end, w, wide, false);
+        x += w + gap;
+      }
+    }).ports({ output: "chain", at: end / height }).ports({ input: "list", at: end / height });
+    inputs.forEach(({ input, i }) => panel.ports({ input, at: (i + 0.5) * pitch / height }));
+    return plate(panel);
   },
 });

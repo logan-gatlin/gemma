@@ -1,51 +1,45 @@
-import { boolean, choice, gp, input, instruments, node, output, ui, setting } from "@gemma/core";
+import { boolean, choice, input, node, output, setting } from "@gemma/core";
+import { canvas, field, plate } from "@gemma/ui";
 
 const ops = ["AND", "OR", "XOR", "NOT"] as const;
 const width = 212, height = 95, y = height / 2, top = 22, bottom = height - top;
 
-type Signal = boolean | null;
-interface Gate { readonly a: Signal; readonly b: Signal; readonly result: Signal; readonly op: typeof ops[number] }
-const gate = ({ a, b, result, op }: Gate) => instruments.face(width, height, p => {
-  const { draw, line, path } = p, { linear } = gp, { mint, low, tint } = instruments, on = result === true;
-  const x = 141.5, r = 42, bend = x - 78, lens = r - 9, weight = 2.4;
-  const unary = op === "NOT", curved = op === "OR" || op === "XOR", pins = unary ? [0] : [-7, 7];
-  const lead = (d: string, value: Signal) => {
-    path(d, "#2a3438", 6);
-    if (value) path(d, mint + "40", 6);
-    path(d, value ? mint : "#5a6a6e", weight);
-  };
-  for (const [i, center] of [top, bottom].entries()) {
-    const active = i < pins.length, end = y + (pins[i] ?? 12);
-    const d = `M0 ${center}H${bend}L${bend + Math.abs(end - center)} ${end}H${active ? x : x - r + 2}`;
-    if (active) lead(d, i ? b : a);
-    else path(d, "#a3adaf", weight);
-    p.well(5, center - 11, 48, 22, 4);
-    p.value(active ? i ? b : a : null, { x: 10, y: center, width: 37, size: 13 });
-  }
-  draw.circle(x, y, r, { fill: "#20272a", shadow: p.cast(1.8) });
-  draw.circle(x, y, r - 0.7, { fill: linear("#fbfcf9", "#7c888c") });
-  draw.circle(x, y, r - 6, { fill: linear("#4d585c", "#e4e9e8") });
-  draw.circle(x, y, r - 7.4, { fill: "#07090a" });
-  lead(`M${x + r - 2} ${y}H${width}`, on);
-  draw.circle(x, y, lens, { fill: on ? linear(tint(mint, 0.6), mint) : linear("#1c2729", "#465757"),
-    ...instruments.glow("gate", on, mint, 10, 0.69) });
+type Signal = boolean | null | undefined;
+const name = (value: Signal) => value == null ? null : value ? "True" : "False";
 
-  const color = on ? "#12493f" : result == null ? low : "#e4eeeb";
-  const mark = (d: string) => path(`M${x} ${y}${d}`, color, 2.6);
-  if (unary) {
-    mark("m-13-14v28l22-14z");
-    draw.circle(x + 13.5, y, 4.5, { stroke: color, strokeWidth: weight });
-  } else if (op === "AND") mark("m-13-13h14a13 13 0 0 1 0 26h-14z");
-  else if (curved) mark("m-13-13q21 0 29 13q-8 13-29 13q10-13 0-26z");
-  if (op === "XOR") mark("m-18-13q10 13 0 26");
-  for (const dy of pins) {
-    const back = curved ? (op === "XOR" ? -18 : -13) + 5 * (1 - (dy / 13) ** 2) : -13;
-    line(x - Math.sqrt(lens ** 2 - dy ** 2), y + dy, x + back, y + dy, color, weight);
-  }
-  line(x + (unary ? 18 : curved ? 16 : 14), y, x + lens, y, color, weight);
-  if (result != null) draw.circle(x - 14, y - 21, 3, { fill: on ? "#ffffff" : "#ffffff50" });
-  p.text(instruments.caption(result), x, y + 25.5, color, 11);
-});
+function gate(a: Signal, b: Signal, result: Signal, op: typeof ops[number]) {
+  const x = 141, lens = 33, unary = op === "NOT", curved = op === "OR" || op === "XOR", pins = unary ? [0] : [-7, 7];
+  return canvas(width, height, p => {
+    const lead = (d: string, value: Signal) => {
+      p.path(d, { stroke: "#2a3438", width: 6 });
+      p.path(d, { stroke: value ? "#74e4cb" : "#5a6a6e", width: 2.5, glow: value ? 5 : 0 });
+    };
+    pins.forEach((offset, i) => {
+      const at = i ? bottom : top, signal = i ? b : a, end = y + offset;
+      lead(`M3 ${at}H64L${64 + Math.abs(end - at)} ${end}H${x}`, signal);
+      p.rect(6, at - 14, 52, 28, "glass");
+      p.show(name(signal), 6, at - 14, 52, 28, { size: 13, color: signal ? "cable" : "quiet" });
+    });
+    lead(`M${x} ${y}H${width - 3}`, result);
+    p.circle(x, y, 42, { fill: "steel", lift: 2 });
+    p.circle(x, y, lens + 3, "hole");
+    p.circle(x, y, lens, { fill: result ? ["#beffec", "#74e4cb"] : ["#1c2729", "#465757"], glow: result ? 10 : 0 });
+    const color = result ? "#12493f" : result == null ? "#869694" : "#e4eeeb";
+    const mark = (d: string) => p.path(`M${x} ${y}${d}`, { stroke: color, width: 2.5 });
+    if (unary) {
+      mark("m-13-14v28l22-14z");
+      p.circle(x + 13.5, y, 4.5, { stroke: color, width: 2.5 });
+    } else if (op === "AND") mark("m-13-13h14a13 13 0 0 1 0 26h-14z");
+    else mark("m-13-13q21 0 29 13q-8 13-29 13q10-13 0-26z");
+    if (op === "XOR") mark("m-18-13q10 13 0 26");
+    for (const dy of pins) {
+      const back = curved ? (op === "XOR" ? -18 : -13) + 5 * (1 - (dy / 13) ** 2) : -13;
+      mark(`m${-Math.sqrt(lens ** 2 - dy ** 2)} ${dy}H${x + back}`);
+    }
+    mark(`m${unary ? 18 : curved ? 16 : 14} 0H${x + lens}`);
+    p.show(name(result), x - 21, y + 14, 42, 16, { color, size: 11 });
+  }).ports({ input: "a", at: top / height }).ports({ input: "b", at: bottom / height }).ports({ output: "result" });
+}
 
 export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
@@ -64,12 +58,5 @@ export default node({
     if (a === null || b === null) return null;
     return { result: { AND: a && !!b, OR: a || !!b, XOR: a !== b, NOT: !a }[op] };
   },
-  display(context) {
-    const { ports: { a, b }, config: { op } } = context;
-    const lamp = gate({ a: a.value, b: b?.value ?? null, result: context.outputs.result, op });
-    return [
-      instruments.mount(ui.fixed(width, height, lamp), { a: top, b: bottom }, { result: y }),
-      ui.select("op"),
-    ];
-  },
+  display: ({ op, a, b }, { result }) => plate(gate(a, b, result, op), field("op", { label: "" })),
 });

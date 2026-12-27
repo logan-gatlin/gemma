@@ -1,26 +1,27 @@
-import { instruments, type Tools } from "@gemma/core";
+import type { Kind } from "@gemma/core";
+import { travel, type Pen } from "@gemma/ui";
+import { chip } from "./lists.ts";
 
 export const width = 212, middle = width / 2, tall = 62, row = 25;
 
-export interface Seat { readonly i: number; readonly x: number; readonly far: number }
-
-export function along(count: number, pitch: number, place: number | null) {
-  const roll = instruments.travel("roll", place ?? 0), reach = 0.5 * width / pitch + 0.6, seats: Seat[] = [];
-  for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(count - 1, roll + reach); i++) seats.push({ i, x: middle + (i - roll) * pitch, far: Math.abs(i - roll) });
-  return seats;
+interface Belt {
+  readonly list: readonly unknown[]; readonly kind: Kind; readonly place: number | null; readonly pitch: number;
+  readonly preview: boolean; readonly color: string; readonly taken?: ReadonlySet<number | null>; readonly lift?: number; readonly dim?: boolean;
 }
 
-export const bed = (p: Tools, top: number) => p.opening(0, top, width, tall, { fill: "#222c30" });
-
-interface Cover { readonly count: number; readonly pitch: number; readonly place: number | null; readonly color: string; readonly taken?: ReadonlySet<number | null>; readonly preview: boolean }
-export function cover(p: Tools, top: number, seats: readonly Seat[], { count, pitch, place, color, taken = new Set([place]), preview }: Cover) {
-  const y = top + row, side = pitch / 2, long = 2 * side - 14;
-  if (preview) p.veil({ y: top, height: tall });
-  p.lip(0, top, width, tall, { ends: 16 });
-  for (const { i, x } of seats) {
-    if (x > 12 && x < width - 12) p.text(String(i), x, top + 54, taken.has(i) ? color : instruments.low, 10);
-    if (taken.has(i) && i !== place) p.line(x - side + 6, top + 43, x + side - 6, top + 43, color, 2);
-  }
-  if (!count) p.note("—", { y });
-  else if (place !== null) p.path(`M${middle - side} ${y - 9}v-6.5h7m${long} 0h7v6.5M${middle - side} ${y + 9}v6.5h7m${long} 0h7v-6.5`, color, 2);
+export function belt(p: Pen, top: number, { list, kind, place, pitch, preview, color, taken = new Set([place]), lift = 0, dim }: Belt) {
+  const y = top + row, roll = travel("roll", place ?? 0), reach = middle / pitch + 0.5, seats: { i: number; far: number }[] = [];
+  for (let i = Math.max(0, Math.ceil(roll - reach)); i <= Math.min(list.length - 1, roll + reach); i++) seats.push({ i, far: Math.abs(i - roll) });
+  p.rect(0, top, width, tall, "glass");
+  if (!list.length) return p.show(null, 0, y - 13, width, 26);
+  if (lift) p.rect(middle - pitch / 2 + 2, y - 15, pitch - 4, 30, { fill: "#0b1113", radius: 4 });
+  p.rect(4, 0, width - 8, top + tall, {}, () => {
+    for (const { i, far } of seats.sort((a, b) => b.far - a.far)) {
+      const x = middle + (i - roll) * pitch, near = lift && place !== null ? Math.max(0, 1 - far) : 0, up = near * near * (3 - 2 * near);
+      chip(p, list[i], x, y - lift * up, pitch - 6 + (94 - pitch) * up, 27 + 9 * up, kind, preview ? 0.48 : dim && i !== place ? 0.58 : 1);
+      if (x > 10 && x < width - 10) p.show(String(i), x - pitch / 2, top + 42, pitch, 16, { color: taken.has(i) ? color : "quiet", size: 11 });
+      if (taken.has(i) && i !== place) p.rect(x - pitch / 2 + 6, top + 41, pitch - 12, 2, color);
+    }
+  });
+  if (place !== null) p.rect(middle - pitch / 2, y - 17, pitch, 34, { stroke: color, width: 2, radius: 4 });
 }

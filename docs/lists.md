@@ -1,96 +1,72 @@
----
-after: ports, nothing
----
-
 # Lists
 
-After this page you know how a node for one value works through a list, and how to write a node that takes a whole list.
+Choose the input type by asking whether one result needs one item or the whole list.
 
-## One node, many items
+```js drawn
+import { array, input, number } from "@gemma/core";
 
-```node nodes/warmth warmth=0.5
+export default {
+  name: "Mean",
+  inputs: { values: input(array(number()), [3, null, 9]) },
+  outputs: { mean: number() },
+  execute({ values }) {
+    if (values === null) return null;
+    const present = values.filter(n => n !== null);
+    if (!present.length) return null;
+    const sum = present.reduce((total, n) => total + n, 0);
+    return { mean: sum / present.length };
+  },
+};
 ```
 
-This node takes one number and gives one color. Nothing in it knows about lists.
+Mean gives 6. Try `[0, null, 10]` for 5, then `[]` and `[null]` for an empty output. Counting only the items you add keeps the divisor right.
 
-```graph
-numbers: Number Series from=0 to=1 count=5
-warmth: nodes/warmth
-numbers.numbers -> warmth.warmth
+## Which input
+
+| Input | What a list of numbers gives `execute` |
+| --- | --- |
+| `number()` | One number at a time. Gemma collects the results into a list. |
+| `array(number())` | The whole list in one run. A single number becomes a one-item list. |
+| `any()` | One item at a time, whatever its type. |
+| `union(any(), array(any()))` | The whole list, even when another input takes one item at a time. A single value can come in too. |
+
+A list from an `any()` **output** is an exception. Gemma does not automatically run through it. Give a list output an explicit `array(…)` type when the receiving node should be able to work item by item.
+
+## One run per item
+
+```js
+import { input, number } from "@gemma/core";
+
+export default {
+  name: "Scale",
+  inputs: { value: number(), factor: input(number(), 2) },
+  outputs: { result: number() },
+  execute({ value, factor }) {
+    if (value === null || factor === null) return null;
+    return { result: value * factor };
+  },
+};
 ```
 
-Now a list of five numbers comes in. Gemma runs the node once for every number and gathers the results. A list of five colors comes out.
-
-The face shows one item at a time. At the top of the node you page through the items. Gemma counts them from 0, on the node and in the code.
-
-This works with every node whose input takes one value. You write `execute` for one value, and lists come for free.
-
-## Two lists at once
-
-When two inputs get a list each, the lists are read side by side: the first with the first, the second with the second.
-
-When only one input gets a list, the other value is used for every item.
-
-Lists of different lengths are a fault.
-
-> A has 3 items, but B has 2
-
-## Lists in lists
-
-A list can hold lists. `[[1, 2], [3, 4]]` doubled is `[[2, 4], [6, 8]]`. Gemma goes as deep as it has to.
-
-## Take the whole list
-
-```bench nodes/average
-```
-
-To see all values at once, an input asks for a list: `array(number())`. Then the node runs once and gets a JavaScript array.
-
-A single number fits in too. It comes as a list with one item.
-
-The list belongs to everybody who gets it. So a node can't change it. Make a copy first, such as `[...numbers]`.
-
-```repair repairs/own-copy
-Sorting stops with a fault here. The node may read the list, but not change it.
-`sort` changes the array on which it is called.
-`[...inputs.numbers]` is a new array with the same numbers.
-```
+| Value | Factor | Result |
+| --- | --- | --- |
+| `[3, 5]` | `2` | `[6, 10]`. A single value applies to every item. |
+| `[3, 5]` | `[2, 4]` | `[6, 20]`. Gemma pairs items by position. |
+| `[3, 5]` | `[2]` | A fault. Lists must have equal lengths except on a [late cable](ports.md#lists-in-a-loop). |
+| `[[3], [5, 7]]` | `2` | `[[6], [10, 14]]`. The same rules apply inside lists. |
 
 ## Gaps
 
-An item of a list can be missing. It is `null` then. Every list can have gaps.
+A gap is an item whose value is `null`. Even `array(number())` accepts `[3, null, 5]`. In Scale, that list with factor 2 gives `[6, null, 10]`. If a run throws, only that item loses its result.
 
-A node that runs once for every item gets the `null` for this item, like any other [nothing](nothing.md). The other items go on.
+See how to spot a gap in [point columns](scenes.md#points-in-columns) or in a [shader list](shaders.md#gaps-in-a-shader-list).
 
-A node that asks for a whole list gets the `null` in it. `list.filter(item => item !== null)` leaves the gaps out.
+## Memory and the face
+
+Each item has its own [memory](execute.md#memory). For records with unique `id` fields, memory follows the id when you reorder the list. Otherwise it follows the position. The face shows one item at a time. The user can page through them.
 
 ### all()
 
-Gives a node that runs once for every item the whole lists: `const [given, last] = all()`. `last.item` says which item it is, beginning with 0.
+Get both arguments of `execute` with the lists intact, from any function of the node.
 
-## When one item fails
-
-```node nodes/root
-```
-
-This node stops when the number is below 0. In a list, only this one item stays empty. The others have their results. The node tells which item it is: "Item 1: A number below 0 has no root".
-
-## Items that remember
-
-A node with a [memory](memory.md) has one memory for every item. Gemma has to know which item is which when the list changes. It goes by the field `id` when the items are records that have one, and every `id` is there only once. All others go by their place in the list.
-
-## Lists of unknown kind
-
-An output that gives `any()` does not say that a list will come. The nodes Parse and Load have such an output, because nobody knows beforehand what is in a text or a file. Gemma then doesn't go through the items.
-
-> Value needs a number, but a list of 3 numbers arrived. A Pick in between gives it one at a time.
-
-The node Pick shows what came. A click on "Everything" gives it a port for the whole list, and this port says what is in the list. So the next node runs once for every item again.
-
-```graph
-text: Parse text="[9, 16, 25]"
-pick: Pick picks=[{"port":"value","path":[],"type":"number","lists":1}]
-root: nodes/root
-text.data -> pick.data
-pick.value -> root.value
-```
+Import `all` from `@gemma/core` and unpack the pair with `const [given, held] = all();`. When Scale runs on the 5 in `[3, 5]`, `given.value` is still `[3, 5]`. Read `held.item` for the index of the item being processed or shown on the face.

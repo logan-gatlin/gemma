@@ -1,32 +1,11 @@
-import { any, array, input, instruments, node, number, output, ui, type Kind, typeOf } from "@gemma/core";
+import { any, array, input, node, output, typeOf } from "@gemma/core";
 import { itemOf, lengthOf } from "@gemma/core/internal.ts";
-import { cord, cordColors, example } from "./lists.ts";
+import { canvas, plate } from "@gemma/ui";
+import { chip, cord, cordColors, example } from "./lists.ts";
 
 const width = 212, height = 112, edge = 8, few = 6, rows = { list: 21, previous: 91 };
 
 const shifted = (list: readonly unknown[]) => list.length ? [null, ...list.slice(0, -1)] : [];
-
-function face(list: readonly unknown[], kind: Kind, preview = false) {
-  const { chipWidth, low, tray } = instruments, count = list.length, whole = count <= few;
-  const room = width - 2 * edge - (whole ? 0 : 12), shown = whole ? count : Math.round(room / (chipWidth(list, kind) + 4));
-  const pitch = Math.min(66, room / Math.max(shown, 1)), left = whole ? (width - count * pitch) / 2 : edge;
-  const place = (i: number) => left + (i + 0.5) * pitch, card = { width: pitch - 4, height: 27 };
-  const labels = Array.from({ length: shown }, (_, i) => [
-    { value: list[i], x: place(i), y: rows.list, ...card },
-    { value: i ? list[i - 1] : null, x: place(i), y: rows.previous, ...card },
-  ]).flat();
-  return tray(width, height, labels, kind, p => {
-    p.opening(0, 0, width, height, { fill: "#232d31" });
-    if (!count) return p.note("—");
-    const cords = Array.from({ length: shown }, (_, i) => cord(place(i), i === count - 1 ? width + 20 : place(i + 1), 38, 74));
-    p.path(cords.join(""), "#00000070", 5.4);
-    cords.forEach((line, i) => p.path(line, cordColors[i % cordColors.length], 3.4));
-    if (!whole) for (const y of [rows.list, rows.previous]) p.text("…", place(shown) - pitch / 2 + 2, y + 3, low, 13, "start");
-  }, p => {
-    if (preview) p.veil();
-    p.lip(0, 0, width, height);
-  });
-}
 
 export default node({
   name: "Previous Item", accent: "#8fc7ff",
@@ -38,8 +17,21 @@ export default node({
   inputs: { list: input(array(any()), null, "The list whose neighbors you want.") },
   outputs: () => ({ previous: output(array(itemOf(typeOf("list")), lengthOf(typeOf("list"))), "For each item, the one before it.") }),
   execute: ({ list }) => list && { previous: shifted(list) },
-  display({ ports: { list } }) {
-    const panel = list.connected ? face(list.value ?? [], itemOf(list.shape)) : face(example, number(), true);
-    return [instruments.mount(ui.fixed(width, height, panel), { list: rows.list }, { previous: rows.previous })];
+  display({ list }, { previous }) {
+    const type = typeOf("list"), kind = itemOf(type), values = type ? list ?? [] : example, output = type ? previous : shifted(example);
+    const count = values.length, shown = count > few ? 5 : count, pitch = Math.min(66, (width - 2 * edge - (count > few ? 12 : 0)) / Math.max(shown, 1));
+    const place = (i: number) => (count > few ? edge : (width - pitch * count) / 2) + pitch * (i + 0.5), opacity = type ? 1 : 0.48;
+    return plate(canvas(width, height, p => {
+      p.rect(0, 0, width, height, "glass");
+      if (!count) return p.show(null, 0, 0, width, height);
+      p.rect(4, 4, width - 8, height - 8, {}, () => {
+        for (let i = 0; i < shown; i++) {
+          chip(p, values[i], place(i), rows.list, pitch - 4, 27, kind, opacity);
+          chip(p, output?.[i], place(i), rows.previous, pitch - 4, 27, kind, opacity);
+          p.path(cord(place(i), i === count - 1 ? width + 20 : place(i + 1), 38, 74), { stroke: cordColors[i], width: 3.4, lift: 1, opacity });
+        }
+      });
+      if (count > shown) for (const y of Object.values(rows)) p.show("…", width - 20, y - 10, 15, 20, { color: "quiet" });
+    }).ports({ input: "list", at: rows.list / height }).ports({ output: "previous", at: rows.previous / height }));
   },
 });

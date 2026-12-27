@@ -282,13 +282,14 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
   };
   const inkOf = (value: unknown, live?: boolean) => value == null ? dim : grounds[live ? "glass" : "paper"].ink;
   const within = (left: number, right: number) => ({ position: "Absolute", inset: edges(0), padding: { left: length(left), right: length(right) } });
-  function line(value: unknown, { width, height, size, left, right, hint, press, color, quiet, field, wrong, align = "start" }: Row): Data {
-    const blank = field && !value && !wrong, text = blank ? hint ?? "" : value == null ? "—" : prints.legible(value as string) || "“”", cut = !press ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
+  function line(value: unknown, { width, height, size, left, right, hint, press, color, quiet, field, wrong, align = "start" }: Row, rows: number): Data {
+    const blank = field && !value && !wrong, text = blank ? hint ?? "" : value == null ? "—" : prints.legible(value as string) || "“”", cut = !press || press.type === "device" ? "Truncate" : text.includes("://") ? "TruncateMiddle" : "TruncateStart";
     return {
       text,
       style: {
         ...within(left, width - right), overflow: { x: "Hidden", y: "Hidden" },
-        text: { color: blank ? quiet : color, font_size: length(0.9 * size), line_height: length(height), white_space: "Nowrap", text_overflow: { [cut]: "…" }, ...align !== "start" && { text_align: align === "end" ? "Right" : "Center" } },
+        ...rows > 1 && { display: "Flex", flex_direction: "Column", justify_content: "Center" },
+        text: { color: blank ? quiet : color, font_size: length(0.9 * size), ...rows > 1 ? { line_height: length(size + 2), line_clamp: rows } : { line_height: length(height), white_space: "Nowrap" }, text_overflow: { [cut]: "…" }, ...align !== "start" && { text_align: align === "end" ? "Right" : "Center" } },
       },
       ...(field && { edit: { ...field, text: value ?? "" } }),
     };
@@ -318,12 +319,14 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
     if (share !== null) draw.line(at(share * parts), middle - 7, at(share * parts), middle + 8, { color: needle, width: 2, round: true });
   }
   function pane(value: unknown, field: Edited | null | undefined, look: PaneLook): Surface {
-    const { width = fieldSize.width, height = fieldSize.height, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
-    const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), middle = height / 2, live = !field;
+    const { width = fieldSize.width, size = 15, label = "", sign, span, note, fault, hint, press, wrong } = look;
+    const typed = hint !== undefined || wrong && typeof value === "string", shown = value ?? fault ?? note, words = !typed && shown != null && !Number.isFinite(shown), live = !field;
     const ground = grounds[live ? "glass" : "paper"], color = wrong ? wrongInk : value != null || !shown ? look.color ?? inkOf(value, live) : low;
     const tag = Math.min(labelWidth(label), labelRoom(width));
     const left = look.inset ?? (tag ? edge + tag + labelGap : edge), end = width - 80, right = width - (press && field ? 34 : edge);
     const from = left + 2, to = end - 8, ruled = span && to - from >= 40, room = ruled ? right - end : right - left;
+    const rows = press?.type === "device" && typeof value === "string" && look.height === undefined ? Math.min(3, Math.ceil(0.9 * size * prints.measure(value) / Math.max(1, room))) : 1;
+    const height = look.height ?? (rows > 1 ? (size + 2) * rows + 8 : fieldSize.height), middle = height / 2;
     const { children: layers = [], ...back } = face(width, height, p => {
       const { draw } = p;
       if (!look.bare) ground.cut(draw, 0, 0, width, height);
@@ -335,7 +338,7 @@ const { instruments, pane, inkOf, portCap, wrongInk, turning, knobFace, dialFace
       else p.value(shown, { ...look, x: right - room, y: middle, width: room, height: 1.3 * size, size, color });
     }).build(width, height);
     const print = { ...look, width, height, size, left, right, room, color, quiet: ground.quiet, live, field };
-    const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print) : figure(value as number | null, print);
+    const { children: suffix = [], ...text } = words ? {} : typed ? line(value, print, rows) : figure(value as number | null, print);
     const children = [...layers, ...suffix];
     if (press && field) children.push(sideKey(press, height));
     if (ruled && field) {

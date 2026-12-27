@@ -2117,10 +2117,10 @@ async fn display_tracks_input_reads_and_binds_the_requested_port_before_and_afte
         export default {
           settings: { gain: setting(number(), 2) }, inputs: () => ({ pos:vector() }),
           outputs: () => ({scaled:vector(2)}),
-          display({ config, ports: {pos} }) {
+          display({ config, ports: {pos}, pos: value }) {
             if (!Object.isFrozen(config) || !Object.isFrozen(pos.shape)) throw Error("mutable");
             return [
-              ui.field(gp.text([pos.connected, pos.shape.length, pos.value?.[0] ?? "empty"].join("/"))),
+              ui.field(gp.text([pos.connected, pos.shape.length, value?.[0] ?? "empty"].join("/"))),
               ui.row([ui.readout({ input: "pos" }),ui.readout({ output: "scaled" })]),
               ui.number("gain",{min:0,max:1})
             ];

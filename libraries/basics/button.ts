@@ -1,21 +1,20 @@
-import { boolean, gp, instruments, node, output, ui, setting } from "@gemma/core";
+import { boolean, node, output, setting } from "@gemma/core";
+import { canvas, plate, travel } from "@gemma/ui";
 
 const size = 124, c = size / 2, collar = c - 7, cap = collar - 9;
 
 function plunger(down: boolean) {
-  const { linear } = gp, lift = instruments.travel("pressed", down ? 1 : 7, down ? 85 : 215), top = c - lift;
-  return instruments.face(size, size, ({ draw, path }) => {
-    draw.circle(c, c, collar, { fill: linear("#383a39", "#111210"), shadow: { y: 2, blur: 2, color: "#10141780" } });
-    draw.circle(c, c, collar - 3, { fill: "#0b0c0b", stroke: "#55554a" });
-    draw.circle(c, c, cap, { fill: "#810f0b", shadow: { y: lift - 1, blur: lift / 2, color: "#150500b0" } });
-    draw.circle(c, top, cap, { fill: linear("#ff7658", "#bf170c"), stroke: "#b81d0a" });
-    draw.circle(c, top, cap - 2, { fill: linear("#ff4125", "#e71b0d"), stroke: "#ff5d3c" });
+  const lift = travel("pressed", down ? 1 : 7, down ? 85 : 215), top = c - lift;
+  return canvas(size, size, p => {
+    p.circle(c, c, collar, { fill: ["#383a39", "#111210"], lift: 2 });
+    p.circle(c, c, collar - 3, { fill: "#0b0c0b", stroke: "#55554a" });
+    p.circle(c, c, cap, { fill: "#810f0b", lift: lift / 2 });
+    p.circle(c, top, cap, { fill: ["#ff7658", "#bf170c"], stroke: "#b81d0a" });
+    p.circle(c, top, cap - 2, { fill: ["#ff4125", "#e71b0d"], stroke: "#ff5d3c" });
     for (const r of [cap * 0.4, cap * 0.68]) for (const offset of [1, 0]) {
-      const arcs = [1, 3, 5].map(third => gp.trail(Array.from({ length: 13 }, (_, i) => {
-        const angle = third * Math.PI / 3 - 0.84 + i * 0.14;
-        return [c + r * Math.cos(angle), top + offset + r * Math.sin(angle)];
-      })));
-      path(arcs.join(""), offset ? "#ffab7d64" : "#b8190d80", 1.3);
+      const point = (angle: number) => `${c + r * Math.cos(angle)} ${top + offset + r * Math.sin(angle)}`;
+      const arcs = [1, 3, 5].map(third => third * Math.PI / 3).map(a => `M${point(a - 0.84)}A${r} ${r} 0 0 1 ${point(a + 0.84)}`);
+      p.path(arcs.join(""), { stroke: offset ? "#ffab7d64" : "#b8190d80", width: 1.3 });
     }
   });
 }
@@ -31,7 +30,7 @@ export default node({
   settings: { pressed: setting(boolean(), false) },
   outputs: { pressed: output(boolean(), "On while the button is held down.") },
   execute: ({ pressed }) => ({ pressed }),
-  display({ config }) {
-    return [ui.ports(ui.fixed(size, size, plunger(config.pressed).onPress(ui.hold("pressed"))), { output: "pressed" })];
+  display({ pressed }) {
+    return plate(plunger(pressed).onDrag({ pressed: ({ held }) => held }).cursor("pointer").ports({ output: "pressed" }));
   },
 });

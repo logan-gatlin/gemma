@@ -11,8 +11,11 @@
   "assets": {
     "directory": "../../target/website-online",
     "binding": "SITE",
-    "run_worker_first": ["/latest.json", "/download", "/install.sh", "/releases/*", "/*.mp4", "/*.webm"]
+    "run_worker_first": [
+      "/", "/player.js", "/nodes.json", "/art/fall.bin", "/docs/", "/docs/world.js", "/docs/painter.js", "/docs/search.json",
+      "/latest.json", "/download", "/install.sh", "/releases/*", "/*.mp4", "/*.webm"
+    ]
   },
   "r2_buckets": [{ "binding": "RELEASES", "bucket_name": "gemma-releases" }],
-  "rules": [{ "type": "Text", "globs": ["**/*.sh"], "fallthrough": false }]
+  "rules": [{ "type": "Text", "globs": ["**/*.sh"], "fallthrough": false }, { "type": "Data", "globs": ["**/*.br"], "fallthrough": false }]
 }

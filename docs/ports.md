@@ -1,121 +1,145 @@
----
-after: make-a-node
----
+# Ports and settings
 
-# Ports and cables
+Cables attach to ports on the node. The standard plate puts inputs on the left and outputs on the right. On [your own face](plate.md#port) you can place a port anywhere.
 
-After this page you know which output fits into which input, and what a loop of cables needs.
+```plan js drawn {"inputs":{"price":10}}
+import {
+  input, number, optional, output, setting
+} from "@gemma/core";
 
-## Inputs and outputs
-
-The ports on the left side of a node are its inputs. The ports on the right side are its outputs.
-
-```js nodes/standby#inputs
+export default {
+  name: "Price",
+  settings: { tax: setting(number({ unit: "%" }), 0.2) },
+  inputs: {
+    price: number(),                      | Needs a cable
+    count: input(number({ min: 0 }), 1),  | Starts at 1
+    discount: optional(number()),         | Can stay open
+  },
+  outputs: { total: output(number(), "Price including tax.") },
+  execute({ price, count, discount = 0, tax }) {
+    if ([price, count, discount, tax].includes(null)) return null;
+    return { total: price * count * (1 - discount) * (1 + tax) };
+  },
+};
 ```
 
-The name of a port is its name in the code. Gemma prints it beside the port as words, so `toLow` becomes "To low".
+Use a setting for a saved value such as Tax that needs no port. Connect 10 to Price. With the other values untouched, Total is 12. The default in `discount = 0` applies while the port is open. A cable carrying `null` makes Total empty.
 
-One output can feed as many inputs as you like. One input takes one cable.
+### inputs
 
-### input(type, value, words, { label, check })
+An object listing the ports that receive values. Its keys are the names you read in `execute`. No port or setting can use `error`, which [shows a message](faults.md#error). A port name cannot start with `>`.
 
-Says what an input takes, which value it holds, and what it is for.
+| Write | Ring | With no cable |
+| --- | --- | --- |
+| `number()` | Orange | `null` until connected. |
+| `input(number(), 1)` | Green | The input’s own value, initially 1. |
+| `optional(number())` | None | `undefined` while free. |
 
-- `type` is the [type of value](types.md) that a cable may bring.
-- `value` is what the input holds until a cable is plugged in. With `null` it holds nothing.
-- `words` is a sentence. It shows when the pointer rests on the port.
-- `label` is the word beside the port, when the name in the code doesn't fit.
-- `check` is a [rule for the value](settings.md#a-rule-of-your-own) that somebody types.
+### input(type, value?, words?, { label, check }?)
 
-Only the type has to be there. When there is nothing else to say, it can stand alone: `inputs: { text: string() }`.
+Add a starting value, a hint or a check to an input [type](types.md).
 
-### output(kind, words)
+The user can change the input’s own value. A cable takes its place while plugged in, even when the cable brings `null`. Hover over the port to see `words`. Use `label` for the visible name. By default `toLow` reads “To low”.
 
-Says what an output gives, and what it is for.
+### settings
 
-```js nodes/standby#outputs
+A record of saved values with no cable. A setting and an input need distinct names.
+
+The user can change settings and input values with a [field](display.md#field), a [press or a drag](actions.md). The project saves just the changes, so untouched values follow edits to your code. Returning an edit from [`execute`](execute.md#what-changes) is a fault.
+
+### setting(type, value?, words?, { label, check }?)
+
+Define a setting with the same options as `input`. Its starting value is `null` if omitted.
+
+### outputs
+
+A record of ports that send values. Give each result a type or use `output` to describe it.
+
+### output(type, words?, { label }?)
+
+Add hover text or a label to an output.
+
+If the user pulls a new node out of an input, Gemma puts that input’s value into the new node’s setting with the same name as its output.
+
+## Check an edit
+
+```js
+import { setting, string } from "@gemma/core";
+
+function check(text) {
+  if (text === null) return;
+  try {
+    new RegExp(text);
+  } catch {
+    throw "Enter a valid regular expression";
+  }
+}
+
+export default {
+  name: "Pattern",
+  settings: {
+    pattern: setting(string(), ".*", "What to match.", { check }),
+  },
+  outputs: { source: string() },
+  execute: ({ pattern }) => ({ source: pattern }),
+};
 ```
 
-An output can be a kind alone too.
+### check(value)
 
-## The ring around a port
+Throw a sentence to reject a value. The function can be `async`.
 
-Every port has a ring, and its color says what the port needs.
+Try typing `[` in Pattern. Gemma undoes the edit and keeps the last valid expression.
 
-| Ring | What it says |
-| --- | --- |
-| orange | This input needs a cable. |
-| green | This input holds a value, and a cable replaces it. |
-| no color | This input can stay free. |
-| violet | This is an output. |
+If `workspace.json` already contains `"pattern": "["`, the card shows your message and the field shows `[` in the fault color. The node runs with its starting value, `".*"`. The file keeps `[` until the user changes Pattern.
 
-Gemma finds the color by itself. An input with a value, such as `input(number(), 50)`, is green. An input without one is orange.
+To underline an error in long text, throw an object such as `{ message: "Missing bracket", place: [3, 14] }`. Line and character numbers both start at 1.
 
-The node Swing swings by itself, and a cable only tells it which moment to show. So the type of its input is `optional`:
+## What connects
 
-```js nodes/swing#inputs
-```
+One output can feed many inputs. Each input takes one cable. The output must provide what the input accepts, with these conversions.
 
-## What fits
+| Output | Input | Result |
+| --- | --- | --- |
+| Single value | List | A one-item list. |
+| List | Single value | One run [per item](lists.md). |
+| `vector(3)` | `vector(2)` | The first two numbers. |
+| `color()` | `vector(3)` | Red, green and blue, leaving out opacity. |
+| `vector(3)` | `number()` | One run per component, with three results in a vector. |
+| Boolean | Number | `true` gives 1 and `false` gives 0. |
+| Number | Text | All the digits, even if the face shows fewer. |
+| Record | Record | Supply all [required fields](types.md#struct). Extra fields travel with them. |
+| `any()` | Any type | Gemma connects the cable and reports a mismatch when the value arrives. |
 
-Every port has a kind, such as number, text or image. A cable fits when the output gives what the input takes.
-
-```fit
-number() -> number()
-number() -> string()
-boolean() -> number()
-texture() -> number()
-```
-
-Gemma turns one kind into another only where there is one obvious way. A number is written as text, and `true` counts as 1 and `false` as 0. A picture never becomes a number.
-
-These also fit:
-
-```fit
-number() -> array(number())
-array(number()) -> number()
-vector(3) -> vector(2)
-vector(3) -> number()
-number() -> any()
-any() -> number()
-```
-
-- **One value into a port for a list.** The node gets a list with this one value.
-- **A list into a port for one value.** The node runs once for every value. This is explained in [Lists](lists.md).
-- **Three numbers into a port for two.** The third number is left out. So a place in space can stand for a place in a picture. A color stays a color and is refused there.
-- **Several numbers that belong together, into a port for one number.** The node runs once for each of them and gives them back together.
-- **Anything into `any()`.** Such a port takes every value.
-- **`any()` into a port with a kind.** The cable can be plugged in, but nobody knows yet what will come. When the wrong thing comes, the node says so.
-
-A record fits when it has all the fields that the input asks for. It may have more.
-
-All kinds stand in [Kinds of values](types.md).
-
-## When it does not fit
-
-Gemma refuses the cable and says why. The sentence is always built in the same way.
-
-> Rate takes a number, not text.
-
-> Rate takes a color, not a list of numbers.
-
-> Smooth needs a mesh with “normals”.
-
-A cable that lies already can stop fitting, for example when you turn a setting that changes the kind of an output. Then the cable stays where it is and brings nothing. The node at its end shows the sentence until the cable fits again.
-
-A cable also stays when its port vanishes. It brings nothing until the port is back.
+For ports that come and go, a row that grows with every cable or an output that follows an input’s type, see [Changing ports](dynamic.md).
 
 ## Loops
 
-A cable can lead back to a node that comes earlier. Then the value of a node depends on itself. The cable that closes the loop is dashed. It brings what its output held one tick ago, and nothing in the first tick.
+A cable that completes a loop appears dashed. This cable is one tick late. It brings `null` on the first tick and the previous tick’s result thereafter. If the source fails, it sends a plain `null`. In [workspace.json](workspace.md#cables), mark the late cable with `~`.
 
-```graph
-hold: nodes/standby standby=1
-double: nodes/double
-wait: Delay delay=1
-hold.result -> double.value
-double.result -> wait.value
-wait.value -> hold.value
+Opening the loop elsewhere leaves the dashed cable one tick late. Unplug it and plug it in again to remove the delay while the loop is open.
+
+Give the loop a starting value. Most nodes return `null` when they receive `null`, so a loop of those nodes stays empty. Use a Switch with a starting value or handle the first tick yourself.
+
+```js
+import { number } from "@gemma/core";
+
+export default {
+  name: "Count ticks",
+  inputs: { before: number() },
+  outputs: { count: number() },
+  execute({ before }) {
+    return { count: (before ?? 0) + 1 };
+  },
+};
 ```
 
-Here a number is doubled, waits for a second, and is doubled again. Without the Delay it would be doubled on every tick.
+Connect Count back to Before. On the first three ticks the output should be 1, 2 and 3. A Delay in the loop adds its own time to the one tick the cable takes. With [fixed steps](time.md#exact-runs) at 120 ticks per second, a one-second Delay makes one trip around the loop take 121 ticks.
+
+Gemma refuses a loop only if the type would grow on every trip. For example, a node that wraps its input in a list would keep adding a level of nesting.
+
+## Lists in a loop
+
+For a node that runs [once per item](lists.md), the lists on ordinary cables set the item count. If all the lists arrive late, the longest one sets the count.
+
+A late list never causes a length fault. If the current list has three items and the late cable brings `[3, 4]`, the third item gets `null`, just as on the first tick. If the current list has only one item, Gemma drops the 4. Items with an `id` keep their previous values when they move.

@@ -20,8 +20,5 @@ export default node({
     if (!Number.isFinite(progress)) throw "The result is too large";
     return { progress };
   },
-  display(context) {
-    const result = context.outputs.progress;
-    return [rangePanel(context, { first: "low", last: "high", found: "progress" }, { value: context.ports.value.value, result, part: result })];
-  },
+  display: ({ value, low, high }, { progress, error }) => rangePanel(["value", value], ["low", low], ["high", high], ["progress", progress, error], progress),
 });

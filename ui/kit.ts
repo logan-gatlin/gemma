@@ -156,10 +156,7 @@ const { kit, whole, standard } = (() => {
     kit: Object.freeze({
       ...parts, plate, ring, icon,
       canvas: (width, height, paint) => painted(width, height, paint),
-      piano: (width, held) => {
-        const { root, height } = instruments.piano(width, new Set(held)) as Surface;
-        return new Element(root).size(width, height);
-      },
+      piano: (width, held) => pianoKeys(width, held),
       title: () => headed([], 0),
       row: (...parts) => held(parts, "row"),
       column: (...parts) => held(parts, "column"),

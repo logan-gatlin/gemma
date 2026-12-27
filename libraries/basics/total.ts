@@ -1,5 +1,6 @@
-import { array, choice, input, instruments, node, number, output, sound, string, struct, texture, ui, union, vector, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
+import { array, choice, input, node, number, output, sound, string, struct, texture, union, vector, type Kind, type Numbers, setting, typeOf } from "@gemma/core";
 import { itemOf, keysOf, lengthOf } from "@gemma/core/internal.ts";
+import { canvas, field, plate, travel } from "@gemma/ui";
 import { example } from "./lists.ts";
 
 const numeric = [number(), vector(2), vector(3), vector(4)];
@@ -45,14 +46,12 @@ function add(list: readonly unknown[], way: Way, none: Measure = 0) {
 
 const width = 236, height = 104, edge = 9, base = height - 12, tones = ["#ff8f7d", "#7de39a", "#7db8ff", "#d9b3ff"];
 
-type SoFar = readonly (Measure | null)[];
-function graph(list: readonly unknown[] | null, soFar: SoFar | null, way: Way, { preview, fault }: { readonly preview: boolean; readonly fault: string | null }) {
-  const { mint } = instruments, count = list?.length;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (fault) return instruments.complain(p, fault);
-    if (!count || !soFar) return p.note("—");
-    const columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
+type SoFar = readonly (number | readonly (number | null)[] | null)[];
+function graph(list: readonly unknown[] | null, soFar: SoFar | null, way: Way, preview: boolean) {
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!list?.length || !soFar) return p.show(null, 0, 0, width, height);
+    const count = list.length, columns = Math.min(109, count), step = (width - 2 * edge) / columns, gap = Math.min(1.5, 0.25 * step);
     const first = soFar.find(value => value !== null), parts = typeof first === "number" ? 0 : first?.length ?? 0;
     const of = (value: unknown, part: number) => !measured(value) ? null : typeof value === "number" ? value : value[part];
     const stacked = way === "Sum" || way === "Count", dense = stacked && count > 48, tracks = Array.from({ length: parts || 1 }, (_, i) => i);
@@ -64,10 +63,10 @@ function graph(list: readonly unknown[] | null, soFar: SoFar | null, way: Way, {
       most = Math.max(most, n);
     }
     const y = (n: number) => Math.round(100 * (base - (base - 14) * (most === least ? 0 : (n / 2 - least / 2) / (most / 2 - least / 2)))) / 100;
-    const wide = Math.round(100 * (step - gap)) / 100;
-    if (least < 0) p.line(edge, y(0), width - edge, y(0), instruments.grid, 1);
+    const wide = step - gap;
+    if (least < 0) p.path([[edge, y(0)], [width - edge, y(0)]], { stroke: "faint" });
     for (const part of tracks) {
-      let bars = "", trace = "", pen = "M", before = 0;
+      let trace = "", pen = "M", before = 0;
       for (let k = 0; k < columns; k++) {
         const i = Math.floor((k + 1) * count / columns) - 1, value = of(list[i], part), now = of(soFar[i], part), x = Math.round(100 * (edge + k * step)) / 100;
         if (now === null) {
@@ -75,18 +74,17 @@ function graph(list: readonly unknown[] | null, soFar: SoFar | null, way: Way, {
           continue;
         }
         const [a, b] = dense ? [y(0), y(now)] : stacked ? [y(before), y(now)] : [y(0), y(value ?? 0)], top = Math.min(a, b);
-        bars += `M${x} ${top}h${wide}v${Math.max(1, Math.abs(a - b)).toFixed(2)}h-${wide}Z`;
+        if (!parts) p.rect(x, top, wide, Math.max(1, Math.abs(a - b)), dense ? "#5fae9c60" : stacked ? "#5fae9c" : "#58777b");
         trace += `${pen === "M" ? `M${x} ${y(now)}` : `H${x}V${y(now)}`}h${wide}`;
         [pen, before] = ["", now];
       }
-      if (bars && !parts) p.draw.path(bars, { fill: dense ? "#5fae9c60" : stacked ? "#5fae9c" : "#58777b" });
-      if (trace) p.path(trace, parts ? tones[part] : "#e8f4ee", parts ? 2 : 1.6);
+      if (trace) p.path(trace, { stroke: parts ? tones[part] : "#e8f4ee", width: parts ? 2 : 1.6 });
       const end = of(soFar.findLast(value => value !== null) ?? null, part);
       if (end === null) continue;
-      const level = instruments.travel(`level:${part}`, y(end), 300, way);
-      p.line(edge, level, width - 2, level, (parts ? tones[part] : mint) + "90", 1.2);
+      const level = travel(`level:${part}`, y(end));
+      p.path([[edge, level], [width - 3, level]], { stroke: parts ? tones[part] : "cable", opacity: 0.55, width: 1.2 });
     }
-    if (preview) p.veil();
+    if (preview) p.rect(4, 4, width - 8, height - 8, { fill: "#13232594", radius: 4 });
   });
 }
 
@@ -113,19 +111,19 @@ export default node({
     if (value !== null && !finite(value)) throw "The result is too large";
     return { value, soFar };
   },
-  display(context) {
-    const { way } = context.config, preview = !context.ports.list.connected, list = preview ? example : context.ports.list.value;
-    const { value, soFar } = preview ? add(example, way) : { value: context.outputs.value, soFar: context.outputs.soFar };
-    const result = instruments.screen(44, p => {
-      if (value !== null && typeof value !== "number") value.forEach((n, i, peers) => p.number(n, { x: 10 + i * (width - 14) / value.length, y: 22, width: (width - 14) / value.length - 6, size: 15, digits: 5, peers, color: tones[i] }));
-      else p.number(value, { x: 12, y: 22, width: width - 24, size: 24, digits: 10, color: preview ? instruments.dim : undefined });
-    }, width);
-    return [
-      ui.column([
-        instruments.mount(ui.fixed(width, height, graph(list, soFar, way, { preview, fault: context.error })), { list: height / 2 }, { soFar: height / 2 }),
-        ui.ports(result, { output: "value" }),
-      ], { gap: "joined" }),
-      ui.select("way"),
-    ];
+  display({ list, way }, last) {
+    const preview = !typeOf("list"), { value, soFar } = preview ? add(example, way) : last;
+    const result = canvas(width, 44, p => {
+      p.rect(0, 0, width, 44, "glass");
+      if (typeof value === "number" || value == null) p.show(value, 12, 0, width - 24, 44, { size: 24, align: "end", color: preview ? "faint" : "cable" });
+      else value.forEach((n, i) => {
+        const w = (width - 14) / value.length;
+        p.show(n, 10 + i * w, 0, w - 6, 44, { size: 15, color: tones[i], align: "end" });
+      });
+    });
+    return plate(
+      graph(preview ? example : list, soFar ?? null, way, preview).ports({ input: "list", output: "soFar" }),
+      result.ports({ output: "value" }), field("way", { label: "" }),
+    );
   },
 });

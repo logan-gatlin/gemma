@@ -1,8 +1,10 @@
-import { gp, instruments, ui, type Face } from "@gemma/core";
+import { gp } from "@gemma/core";
 import { clamp } from "@gemma/core/internal.ts";
+import { canvas, column, field, plate, readout, row } from "@gemma/ui";
+import { isSound } from "./sounds.ts";
 
-const width = 104, band = 28, total = 124, span = total - band, start = band / 2;
-const frame = "#30393c", paper = "#f4efdb", mark = "#47463c";
+const width = 234, band = 34, start = band / 2, span = 96, height = band + span, dial = 104, x = 58;
+const at = (part: number) => start + part * span;
 
 function graduations(a: unknown, b: unknown, margin: number, emit: (offset: number, length: number) => void) {
   if (typeof a !== "number" || typeof b !== "number" || !Number.isFinite(a) || !Number.isFinite(b) || a === b) return;
@@ -21,58 +23,53 @@ function graduations(a: unknown, b: unknown, margin: number, emit: (offset: numb
   }
 }
 
-interface Ends { readonly given?: string; readonly first: string; readonly last: string; readonly found?: string; readonly stops?: boolean }
+type End = readonly [name: string, value: unknown];
 type Share = number | null | undefined;
-const rail = (context: Face, { first, last, stops }: Ends, part: Share, given: Share) => instruments.face(width, total, p => {
-  const { draw, line, path } = p, x = 58, at = (share: number) => start + share * span, limit = 9 / span;
-  draw.rect(0, 0, width, total, { radius: 4, fill: frame });
-  draw.rect(3, 3, width - 6, total - 6, { radius: 1, fill: paper });
-  draw.rect(3, 3, width - 6, 7, { fill: gp.linear("#342a1640", "#342a1600") });
-  if (stops) {
-    const far = width - 3, deep = start - 3;
-    for (const y of [3, at(1)]) {
+const end = ([name, value]: End) => (isSound(value) ? readout(value).ports({ input: name }) : field(name, { label: "" })).width(width - dial - 7).height(band).fontSize(17);
+
+export function rangePanel([input, value]: End, first: End, last: End, [output, result, error]: readonly [string, unknown, (string | null)?], part: Share, given?: Share) {
+  const stops = given !== undefined;
+  const rail = canvas(dial, height, p => {
+    p.rect(0, 0, dial, height, "hole");
+    p.rect(3, 3, dial - 6, height - 6, "paper");
+    if (stops) for (const y of [3, at(1)]) {
       let hatch = "";
-      for (let i = 6; i < far + deep; i += 6) {
-        const low = Math.max(0, i - far), high = Math.min(deep, i - 3);
+      for (let i = 6; i < dial + 11; i += 6) {
+        const low = Math.max(0, i - dial + 3), high = Math.min(start - 3, i - 3);
         hatch += `M${i - low} ${y + low}L${i - high} ${y + high}`;
       }
-      draw.rect(3, y, far - 3, deep, { fill: "#4a525240" });
-      path(hatch, "#30393c70", 1);
+      p.rect(3, y, dial - 6, start - 3, "#4a525240");
+      p.path(hatch, { stroke: "quiet" });
     }
-  }
-  for (const input of [0, 1]) line(3, at(input), stops ? width - 3 : x + 14, at(input), mark, 1.6);
-  let ticks = "", margin = "";
-  graduations(instruments.sample(context, first), instruments.sample(context, last), stops ? 0 : 9, (offset, length) => {
-    const tick = `M${gp.point([x, start + offset])}h-${length.toFixed(2)}`;
-    if (offset < 0 || offset > span) margin += tick;
-    else ticks += tick;
+    let ticks = "", margin = "";
+    graduations(first[1], last[1], stops ? 0 : 10, (offset, length) => {
+      const tick = `M${gp.point([x, start + offset])}h-${length.toFixed(2)}`;
+      if (offset < 0 || offset > span) margin += tick;
+      else ticks += tick;
+    });
+    for (const y of [start, at(1)]) p.path([[4, y], [stops ? dial - 4 : x + 14, y]], { stroke: "bright", width: 1.5 });
+    if (!stops) {
+      for (let i = 1; i < 10; i++) ticks += `M${x} ${at(i / 10)}h${i === 5 ? 11 : 6}`;
+      for (const n of [0, 1]) p.show(String(n), x + 26, at(n), undefined, undefined, { size: 15 });
+    }
+    p.path([[x, stops ? start : 5], [x, stops ? at(1) : height - 5]], { stroke: "bright", width: 1.2 });
+    if (ticks) p.path(ticks, { stroke: "bright" });
+    if (margin) p.path(margin, { stroke: "faint" });
+    const needle = (share: number, opacity: number) => {
+      const y = clamp(at(share), 6, height - 6);
+      p.path([[x - 29, y], [x + 13, y]], { stroke: "#d83a26", width: 2.4, lift: 1, opacity });
+    };
+    if (given != null && given !== part) needle(given, 0.4);
+    if (part != null) needle(part, 1);
   });
-  if (!stops) for (let i = -1; i <= 11; i++) {
-    const tick = `M${gp.point([x, at(i / 10)])}h${i % 5 ? 6 : 11}`;
-    if (i < 0 || i > 10) margin += tick;
-    else ticks += tick;
-  }
-  if (!stops) for (const share of [0, 1]) p.text(String(share), x + 27, at(share) + 5, mark, 14);
-  line(x, stops ? start : 5, x, stops ? at(1) : total - 5, mark, 1.2);
-  if (ticks) path(ticks, mark, 1);
-  if (margin) path(margin, "#aca892", 1);
-  const needle = (share: number, color: string) => {
-    const y = at(Math.max(-limit, Math.min(1 + limit, share)));
-    line(x - 28, y + 1.4, x + 12, y + 1.4, "#1a140a40", 2);
-    line(x - 28, y, x + 12, y, color, 2);
-  };
-  if (given != null && given !== part) needle(given, "#e9a99a");
-  if (part != null) needle(part, "#d83a26");
-});
-
-interface Told { readonly value: unknown; readonly result: unknown; readonly part: Share; readonly given?: Share }
-export function rangePanel(context: Face, { given: input = "value", first, last, found: output = "result", stops = false }: Ends, { value, result, part, given }: Told) {
-  return ui.column([
-    ui.ports(ui.readout(value), { input }),
-    ui.row([
-      ui.column([ui.number(first), ui.number(last)], { gap: total - 2 * band }),
-      ui.fixed(width, total, rail(context, { first, last, stops }, part, given)),
-    ], { gap: "tight" }),
-    ui.ports(ui.readout(result, { fault: context.error }), { output }),
-  ]);
+  return plate(
+    canvas(width, 40, p => {
+      p.rect(0, 0, width, 40, "glass");
+      if (error) return void p.show(error, 8, 0, width - 16, 40, { color: "fault", size: 14 });
+      p.show(value, 10, 4, 92, 32, { size: 17, align: "start" });
+      p.path("M110 20h14m-5-5l5 5-5 5", { stroke: "quiet", width: 1.6 });
+      p.show(result, width - 102, 4, 92, 32, { size: 19, align: "end" });
+    }).ports({ input, output }),
+    row(column(end(first), end(last)).height(height).style({ justify_content: "SpaceBetween" }), rail),
+  );
 }

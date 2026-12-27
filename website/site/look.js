@@ -1,21 +1,22 @@
-import { still } from "./films.js";
+import { still } from "./still.js";
 import { hold } from "./layer.js";
 import { leave, listen, visit } from "./way.js";
 
-const TILE = 512, CLOSEST = 3;
+const TILE = 512, CLOSEST = 3, EDGE = 26, CLEAR = "#1a447000", BLUE = "#1a4470";
 const $ = (at, from = document) => from.querySelector(at), host = $("#look");
 const line = path => `<svg viewBox="0 0 18 18" aria-hidden="true"><path d="${path}"/></svg>`;
 host.innerHTML = `<div class="plane" tabindex="0"></div><button type="button" class="off" aria-label="Close">${line("M4 4l10 10M14 4L4 14")}</button><div class="steps"><button type="button" data-by="1.7" aria-label="Closer">${line("M9 3v12M3 9h12")}</button><button type="button" data-by="0.59" aria-label="Farther">${line("M3 9h12")}</button></div>`;
 const plane = $(".plane", host), fingers = new Map(), tiles = new Map();
 let shown = null, view = { x: 0, y: 0, by: 1 }, speed = [0, 0], turn = 0, tap = null, last = null, from = null, back = null;
 
-const least = () => Math.min(host.clientWidth / shown.wide, host.clientHeight / shown.high);
+const least = () => Math.min((host.clientWidth - 2 * EDGE) / shown.wide, (host.clientHeight - 2 * EDGE) / shown.tall);
 const settle = (at, size, room) => size <= room ? (room - size) / 2 : Math.max(room - size - 70, Math.min(70, at));
 function place() {
-  const { wide, high, name, sheet } = shown, { clientWidth: w, clientHeight: h } = host;
-  view.x = settle(view.x, wide * view.by, w); view.y = settle(view.y, high * view.by, h);
+  const { wide, high, tall, name, hair, sheet } = shown, { clientWidth: w, clientHeight: h } = host;
+  view.x = settle(view.x, wide * view.by, w); view.y = settle(view.y, tall * view.by, h);
   sheet.style.transform = `translate(${view.x}px, ${view.y}px) scale(${view.by})`;
-  if (view.by * devicePixelRatio < 1.1) return;
+  sheet.style.setProperty("--hair", `${Math.min(hair, 1.8 / view.by).toFixed(2)}px`);
+  if (view.by * devicePixelRatio < 0.55) return;
   const span = (at, room, size) => [Math.max(0, Math.floor(-at / view.by / TILE)), Math.min(Math.ceil(size / TILE) - 1, Math.floor((room - at) / view.by / TILE))];
   const [left, right] = span(view.x, w, wide), [top, bottom] = span(view.y, h, high);
   for (let y = top; y <= bottom; y++) for (let x = left; x <= right; x++) {
@@ -23,7 +24,7 @@ function place() {
     if (tiles.has(key)) continue;
     const tile = new Image();
     tiles.set(key, tile);
-    tile.alt = ""; tile.draggable = false; tile.style.cssText = `left:${x * TILE}px;top:${y * TILE}px;width:${Math.min(TILE, wide - x * TILE)}px;height:${Math.min(TILE, high - y * TILE)}px`;
+    tile.className = "tile"; tile.alt = ""; tile.draggable = false; tile.style.cssText = `--from:${-x * TILE}px ${-y * TILE}px;left:${x * TILE}px;top:${y * TILE}px;width:${Math.min(TILE + 1, wide - x * TILE)}px;height:${Math.min(TILE + 1, high - y * TILE)}px`;
     tile.src = `art/${name}/${key}.avif`;
     tile.decode().then(() => { if (tiles.get(key) === tile) sheet.append(tile); }, () => {});
   }
@@ -104,23 +105,54 @@ host.addEventListener("keydown", event => {
 });
 new ResizeObserver(() => { if (shown) zoom(1, 0, 0); }).observe(host);
 
+function lying(link, wide) {
+  const { left, top, width } = $("img", link).getBoundingClientRect();
+  return { x: left, y: top, by: width / wide };
+}
+function carry({ sheet, wide, tall }, a, b, duration) {
+  const middle = ({ x, y, by }) => [x + wide * by / 2, y + tall * by / 2], [from, to] = [middle(a), middle(b)], steps = 30;
+  const frames = Array.from({ length: steps + 1 }, (_, i) => {
+    const part = i / steps, eased = part < 0.5 ? 4 * part ** 3 : 1 - (2 - 2 * part) ** 3 / 2, up = Math.sin(Math.PI * eased);
+    const by = a.by * (b.by / a.by) ** eased * (1 + 0.05 * up), [x, y] = from.map((n, way) => n + (to[way] - n) * eased);
+    return { transform: `translate(${x}px, ${y - 14 * up}px) scale(${by}) rotateX(${9 * up}deg) translate(${-wide / 2}px, ${-tall / 2}px)` };
+  });
+  host.classList.add("carries");
+  const flight = sheet.animate(frames, { duration });
+  return flight.finished.then(() => host.classList.remove("carries"), () => {});
+}
+const dim = (from, to, duration) => {
+  host.animate([{ backgroundColor: from }, { backgroundColor: to }], { duration, fill: "forwards", easing: "ease-in-out" });
+  for (const button of host.querySelectorAll("button")) button.animate([{ opacity: from === CLEAR ? 0 : 1 }, { opacity: from === CLEAR ? 1 : 0 }], { duration, fill: "forwards", easing: from === CLEAR ? "ease-in" : "ease-out" });
+};
 function open(name, quick) {
   const link = $(`[data-project="${name}"]`), { wide, high, at, close: near } = link.dataset, sheet = document.createElement("div"), [x, y] = from ?? at.split(" ").map(Number);
-  shown = { name, wide: +wide, high: +high, close: +near, sheet };
-  sheet.className = "whole"; sheet.style.cssText = `width:${wide}px;height:${high}px`;
-  sheet.innerHTML = `<img src="art/${name}-nodes-large.avif" alt="${$("img", link).alt}" draggable="false">`;
+  const start = lying(link, +wide), strip = $(".plate", link), foot = strip.cloneNode(true), across = strip.clientWidth, tall = +high + strip.offsetHeight * wide / across;
+  shown = { name, link, wide: +wide, high: +high, tall, close: +near, hair: 1 / start.by, sheet };
+  sheet.className = "whole"; sheet.style.cssText = `width:${wide}px;height:${tall}px;--cell:${parseFloat(getComputedStyle($(".field", link)).getPropertyValue("--cell")) / start.by}px;--rim:${parseFloat(getComputedStyle(link).paddingLeft) / start.by}px;--rule:${2 / start.by}px`;
+  sheet.innerHTML = `<img src="${$("img", link).src}" alt="${$("img", link).alt}" draggable="false" style="height:${high}px">`;
+  $(".opens", foot).remove();
+  foot.style.cssText = `top:${high}px;width:${across}px;transform:scale(${wide / across})`;
+  sheet.append(foot);
   back = document.activeElement; from = null; tiles.clear();
-  host.hidden = false; plane.replaceChildren(sheet); hold(true, true);
-  const by = shown.close = Math.max(least(), shown.close);
+  host.hidden = host.inert = false; plane.replaceChildren(sheet); hold(true, true);
+  shown.close = Math.max(least(), shown.close);
+  const by = host.clientWidth < host.clientHeight ? Math.max(least(), host.clientHeight * 0.7 / tall) : least();
   view = { x: host.clientWidth / 2 - x * wide * by, y: host.clientHeight / 2 - y * high * by, by };
   place();
-  if (!still && !quick) host.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
+  link.style.visibility = "hidden";
+  const time = still || quick ? 0 : 560;
+  dim(CLEAR, BLUE, time);
+  if (time) carry(shown, start, view, time);
   plane.focus({ preventScroll: true });
 }
 function close(quick) {
-  const gone = () => { if (!shown) { host.hidden = true; plane.replaceChildren(); } };
-  stop(); fingers.clear(); tiles.clear(); shown = null; hold(false);
-  if (still || quick) gone(); else host.animate([{ opacity: 1 }, { opacity: 0 }], { duration: 140 }).finished.then(gone);
+  const old = shown, { link } = old, time = still || quick ? 0 : 440;
+  const gone = () => {
+    if (shown?.link !== link) link.style.visibility = "";
+    if (!shown) { host.hidden = true; plane.replaceChildren(); }
+  };
+  stop(); fingers.clear(); tiles.clear(); shown = null; hold(false); host.inert = true;
+  if (time) { dim(BLUE, CLEAR, time); carry(old, view, lying(link, old.wide), time).then(gone); } else gone();
   back?.focus({ preventScroll: true });
 }
 function route(path, quick) {
@@ -134,8 +166,8 @@ document.addEventListener("click", event => {
   if (!link || event.ctrlKey || event.metaKey || event.shiftKey) return;
   event.preventDefault();
   if (event.detail) {
-    const [left, top, right, bottom] = (link.dataset.part ?? "0 0 1 1").split(" ").map(Number), box = link.getBoundingClientRect();
-    from = [left + (right - left) * (event.clientX - box.left) / box.width, top + (bottom - top) * (event.clientY - box.top) / box.height];
+    const box = $("img", link).getBoundingClientRect(), share = n => Math.max(0, Math.min(1, n));
+    from = [share((event.clientX - box.left) / box.width), share((event.clientY - box.top) / box.height)];
   }
   visit(link.hash.slice(1));
 });

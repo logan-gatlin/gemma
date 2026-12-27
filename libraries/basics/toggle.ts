@@ -1,58 +1,48 @@
-import { boolean, gp, instruments, node, output, ui, type Paint, setting } from "@gemma/core";
+import { boolean, gp, node, output, setting } from "@gemma/core";
+import { canvas, plate, travel, type Tint } from "@gemma/ui";
 
 const size = 120, c = size / 2, length = 57, ball = 17, radius = 10, seat = 2;
 const joint = Math.sqrt(ball * ball - radius * radius), opening = Math.sqrt(ball * ball - seat * seat);
 
 function lever(on: boolean) {
-  const { linear } = gp, tilt = instruments.travel("on", on ? -1 : 1) * Math.PI / 4;
+  const tilt = travel("on", on ? -1 : 1) * Math.PI / 4;
   const rise = Math.cos(tilt), run = Math.sin(tilt), axis = (s: number) => c + s * run;
   const root = axis(joint), end = axis(length), ry = radius * rise;
   const top = Math.min(root, end) - ry, height = Math.abs(end - root) + 2 * ry;
-  return instruments.face(size, size, ({ draw, line }) => {
-    const disc = (radius: number, fill: Paint) => draw.circle(c, c, radius, { fill });
-    const octagon = (r: number, dy: number, fill: string) => draw.path(gp.trail(Array.from({ length: 8 }, (_, i) => {
+  return canvas(size, size, p => {
+    const disc = (radius: number, fill: Tint) => p.circle(c, c, radius, { fill });
+    const octagon = (r: number, dy: number, fill: string) => p.path(gp.trail(Array.from({ length: 8 }, (_, i) => {
       const angle = (2 * i + 1) * Math.PI / 8;
       return [c + r * Math.cos(angle), c + dy + r * Math.sin(angle)];
     }), true), { fill });
-    draw.circle(c, c, 38, { fill: instruments.ink, shadow: { y: 4, blur: 6, color: "#12181b91" } });
+    p.circle(c, c, 38, { fill: "#20282b", lift: 4 });
     octagon(45, 3, "#444c50");
     octagon(45, 0, "#828c90");
     octagon(44, -1, "#fbfcf8");
     octagon(42, 0, "#b9c1c3");
-    disc(30, linear("#737e82", "#f9faf6"));
+    disc(30, ["#737e82", "#f9faf6"]);
     disc(27, "#121a1c");
-    draw.circle(c, c, 25.5, {
-      fill: on ? linear("#16c63c", "#70ff83") : linear("#192a29", "#425754"),
-      ...instruments.glow("ring", on, "#32ef50", 6, 0.53),
-    });
-    disc(21, linear("#f7faf7", "#4b575b", 135));
-    disc(20, linear("#cbd1d1", "#839093", 135));
-    disc(opening + 1, linear("#596569", "#f3f6f3", 135));
+    p.circle(c, c, 25.5, { fill: on ? ["#16c63c", "#70ff83"] : ["#192a29", "#425754"], glow: on ? 5 : 0 });
+    disc(21, ["#f7faf7", "#4b575b", 135]);
+    disc(20, ["#cbd1d1", "#839093", 135]);
+    disc(opening + 1, ["#596569", "#f3f6f3", 135]);
+    disc(opening, ["#a8b3b6", "#1c2428", 135]);
+    p.circle(c - ball * 0.32, c - ball * 0.26, 4, { fill: "#ffffff52", glow: 4 });
+    p.circle(c, c, opening, { stroke: "#10171a60", width: 1.5 });
 
-    const dx = 0.16, dy = 0.13;
-    disc(opening, linear("#a8b3b6", "#1c2428", 135));
-    draw.circle(c - ball * dx * 2, c - ball * dy * 2, 6, { shadow: { blur: 4.5, color: "#ffffffef" } });
-    for (const width of [1.6, 1.2, 0.8, 0.4]) draw.circle(c, c, opening, { stroke: "#10171a2e", strokeWidth: width });
-    for (let i = 0; i <= 8; i++) {
-      const s = joint + (length - joint) * i / 8, z = s * rise;
-      draw.circle(c + z * dx, axis(s) + z * dy, ry, { shadow: { blur: 1 + z * 0.06, color: "#08101450" } });
-    }
-
-    draw.rect(c - radius, top, 2 * radius, height, { radius: radius - 1, fill: linear("#718186", "#273337", 90) });
-    draw.rect(c - radius + 1, top + 0.5, 2 * radius - 2, height - 1, { radius: radius - 2, fill: linear("#f5f9f9", "#405054", 90) });
-    if (Math.abs(end - root) > 0.01) line(c - 5, root, c - 5, end, "#ffffffcb", 2);
-    draw.rect(c - radius, top, 2 * radius, height, {
-      radius: radius - 1, fill: linear("#14222668", "#14222600", tilt < 0 ? 0 : 180),
-    });
+    p.rect(c - radius, top, 2 * radius, height, { radius: radius - 1, fill: ["#718186", "#273337", 90], lift: 4 * rise });
+    p.rect(c - radius + 1, top + 0.5, 2 * radius - 2, height - 1, { radius: radius - 2, fill: ["#f5f9f9", "#405054", 90] });
+    if (Math.abs(end - root) > 0.01) p.path([[c - 5, root], [c - 5, end]], { stroke: "#ffffffcb", width: 2 });
+    p.rect(c - radius, top, 2 * radius, height, { radius: radius - 1, fill: ["#14222668", "#14222600", tilt < 0 ? 0 : 180] });
 
     const rim = (r: number, y: number, fill: string) => {
       const arc = `a${r} ${r * rise} 0 0 1 `;
-      draw.path(`M${c - r} ${y}${arc}${2 * r} 0${arc}${-2 * r} 0Z`, { fill });
+      p.path(`M${c - r} ${y}${arc}${2 * r} 0${arc}${-2 * r} 0Z`, { fill });
     };
     rim(radius, end, "#566063");
     rim(radius - 0.8, end - 0.4, "#fcfffe");
     rim(radius - 1.2, end + 0.15, tilt < 0 ? "#ccd4d4" : "#a3afb3");
-    draw.circle(c - 2, end - 1, 4, { shadow: { blur: 3, color: "#ffffffab" } });
+    p.circle(c - 2, end - 1, 3, { fill: "#ffffff36", glow: 3 });
   });
 }
 
@@ -67,8 +57,12 @@ export default node({
   settings: { on: setting(boolean(), false) },
   outputs: { on: output(boolean(), "Whether the switch is on.") },
   execute: ({ on }) => ({ on }),
-  display({ config }) {
-    return [ui.ports(ui.fixed(size, size, lever(config.on).onDrag(ui.flick("on"))), { output: "on" })];
+  display({ on }) {
+    let latched: boolean | undefined;
+    return plate(lever(on).onDrag({ on: ({ dy, held }) => {
+      if (Math.abs(dy) >= 12) latched = dy < 0;
+      return latched ?? (held ? undefined : !on);
+    } }).cursor("ns-resize").ports({ output: "on" }));
   },
   description: "Switch between true and false", tags: ["logic", "toggle", "switch", "on off", "flip", "checkbox", "flip-flop"],
 });

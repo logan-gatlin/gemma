@@ -8,16 +8,15 @@ import { html, painter } from "../site/docs/card.js";
 import { Desk } from "../site/docs/engine/desk.js";
 import { arranged, cabled, frame, nested, stacked } from "../site/docs/floor.js";
 import { host } from "../site/docs/engine/host.js";
-import { matched, shapes, tried, walked } from "../site/docs/runs.js";
-import { at, out, source } from "./kinds.js";
+import { at, out } from "./kinds.js";
 import { png } from "./png.js";
 import { widths } from "./width.js";
 
-const ASSETS = "../docs/assets/", base = join(out, "engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2")), code = widths(at("website/site/fonts/cascadia.woff2"));
+const base = join(out, "engine") + "/", bold = widths(at("website/site/fonts/noto-bold.woff2")), plain = widths(at("website/site/docs/fonts/adwaita.woff2")), code = widths(at("website/site/fonts/cascadia.woff2"));
 const measure = (text, size, heavy) => plain(text, size) * (heavy ? 1.05 : 1);
 const get = (place, type) => {
   try {
-    const bytes = readFileSync(place.startsWith(ASSETS) ? join(source(), "examples", "assets", place.slice(ASSETS.length)) : base + place);
+    const bytes = readFileSync(base + place);
     return type ? bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength) : bytes.toString("utf8");
   } catch { return null; }
 };
@@ -40,22 +39,30 @@ async function draws() {
 }
 
 const call = async (name, ...given) => calls[name](...given);
-async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, leads, positions, groups = [], panel, across }) {
-  if (leads) return leads.map(given => calls.lead(given));
-  if (tries) return tried(call, tries.kind, tries.source, tries.given);
-  if (pairs) {
-    const found = await shapes(call, pairs.flat());
-    return Promise.all(pairs.map((_, i) => matched(call, found[2 * i], found[2 * i + 1])));
-  }
-  const desk = new Desk(call, { nodes, cables, files, groups, panel });
-  if (!await desk.open()) return { faults: desk.faults };
+async function draw({ source, nodes, cables = [], files, time = 0, positions, groups = [], shader, check }) {
+  const desk = new Desk(call, { source, nodes, cables, files, groups });
+  try {
+    if (!await desk.open()) return { faults: desk.faults };
+    if (shader && check) {
+      const verdict = await calls.check(desk.stage, nodes[0].id, "source", nodes[0].config.source);
+      if (verdict?.message) return { problem: verdict.message };
+    }
+    return await render(desk, nodes, cables, groups, positions, time);
+  } finally { await desk.close(); }
+}
+
+async function render(desk, nodes, cables, groups, positions, time) {
   desk.time = time;
-  const notes = rows && await walked(call, desk, rows);
-  if (!rows) await desk.play(1000);
-  for (let i = 0; !rows && i < 60 && (desk.went.running || desk.outside.live && i < 4); i++) {
+  await desk.play(1000);
+  const blank = () => nodes.map(({ id }) => id).filter(id => !desk.layouts[id] && !desk.errors[id] && !desk.displays[id]?.error);
+  for (let i = 0; i < 400 && (blank().length || i < 60 && desk.went.running || i < 4 && desk.outside.live); i++) {
     await Bun.sleep(25);
     desk.time += 1 / 60;
     await desk.play();
+  }
+  if (blank().length) {
+    const problem = `No face after ten seconds: ${blank().join(", ")}`;
+    return { problem };
   }
   cap ??= calls.cap();
   const pictures = {}, stills = print => {
@@ -63,18 +70,6 @@ async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, l
     pictures[name] ??= png(print).toString("base64");
     return "prints/" + name;
   };
-  if (panel) {
-    const drawn = async () => {
-      const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
-      return html(paint.panel(desk.panelView, desk));
-    };
-    const far = await drawn();
-    await desk.mount(panel, across);
-    await desk.play();
-    const told = { far, close: await drawn(), pictures, strange: desk.strange };
-    await desk.close();
-    return told;
-  }
   const ids = nodes.map(({ id }) => id).filter(id => desk.layouts[id]), several = ids.length > 1, sizes = Object.fromEntries(ids.map(id => [id, desk.layouts[id].size]));
   const terminals = (group, window) => calls.terminals(desk.interfaces[group.id], group.name, window);
   const { places, size, layouts = {} } = groups.length ? nested(arranged, ids, cables, sizes, groups, terminals) : positions && ids.every(id => positions[id]) ? spread(Object.fromEntries(ids.map(id => [id, positions[id]])), sizes) : several ? arranged(ids, cables, sizes) : { places: { [ids[0]]: [0, 0] }, size: desk.layouts[ids[0]]?.size };
@@ -86,8 +81,7 @@ async function draw({ nodes, cables = [], files, time = 0, pairs, tries, rows, l
     const paint = painter({ measure, cap, parts: desk.parts, prints: desk.prints, stills });
     cards[id] = { size: layout.size, place: places[id], close: narrow.places[id], title: layout.whole, error, html: html(paint({ id, layout, display, facts: desk.facts[kind], wires: plugged, fault: error, sign: desk.sign(id), held: { config: { ...desk.interfaces[id].config, ...config } } })) };
   }
-  const told = { cards, frames, layouts, pictures, size, notes, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, strange: desk.strange, interfaces: desk.interfaces };
-  await desk.close();
+  const told = { cards, frames, layouts, pictures, size, narrow, cables: drawn.map(html).join(""), close: close.map(html).join(""), facts: Object.fromEntries(Object.entries(desk.facts).map(([kind, { name, description }]) => [kind, { name, description }])), wrong: desk.wrong, interfaces: desk.interfaces };
   return told;
 }
 

@@ -6,7 +6,7 @@ let exports, coming;
 
 export const ready = () => coming ??= (async () => {
   const imports = { page: Object.fromEntries(["open", "close", "exchange", "parts", "size", "take"].map(name => [name, stand])) }, load = () => fetch(new URL("../engine/gemma.wasm", import.meta.url));
-  imports.page.width = (at, size, title) => width(decoder.decode(new Uint8Array(exports.memory.buffer, at, size)), title);
+  imports.page.width = (at, size, ...look) => width(decoder.decode(new Uint8Array(exports.memory.buffer, at, size)), ...look);
   let made;
   try { made = await WebAssembly.instantiateStreaming(load(), imports); } catch { made = await WebAssembly.instantiate(await (await load()).arrayBuffer(), imports); }
   ({ instance: { exports } } = made);

@@ -241,7 +241,10 @@ export class Bench {
   given(before) {
     const { example } = this;
     return {
-      nodes: example.nodes.map(node => example.slot ? { ...node, values: { ...node.values, [example.slot]: this.code.trimEnd() } } : node).map(node => before ? { ...node, values: { ...node.values, ...before.node(node.id).config, ...before.node(node.id).given } } : { ...node }),
+      nodes: example.nodes.map(node => {
+        const old = before?.node(node.id);
+        return { ...node, config: { ...node.config, ...old?.config, ...example.slot && { [example.slot]: this.code.trimEnd() } }, given: { ...node.given, ...old?.given } };
+      }),
       cables: example.cables, files: example.own ? { [example.nodes[0].kind + ".js"]: this.code } : example.files,
     };
   }

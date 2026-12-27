@@ -43,6 +43,29 @@ function cells(row, line) {
   return Object.assign(found.map(cell => inline(cell.trim(), line)), { line });
 }
 
+const record = value => value !== null && typeof value === "object" && !Array.isArray(value);
+function picture(block) {
+  const match = /^(?:plan\s+)?(?:js|wgsl)\s+drawn(?:\s+(.*))?$/.exec(block.info);
+  if (!match) return;
+  try {
+    const value = JSON.parse(match[1] ?? "{}"), states = Array.isArray(value) ? value : [value];
+    if (!states.length) throw new Error("Give at least one state to draw");
+    for (const state of states) {
+      if (!record(state)) throw new Error("A state must be an object");
+      for (const [key, item] of Object.entries(state)) {
+        if (key === "settings" || key === "inputs") {
+          if (!record(item)) throw new Error(`${key} must be an object`);
+        } else if (key === "output") {
+          if (typeof item !== "string" || !item) throw new Error("Give an output name");
+        } else if (key === "at") {
+          if (!Number.isFinite(item) || item < 0) throw new Error("Give a time in seconds");
+        } else throw new Error(`Unknown picture option “${key}”`);
+      }
+    }
+    block.drawn = states;
+  } catch (error) { block.wrong = error.message; }
+}
+
 export function blocks(lines, first = 1) {
   const found = [];
   let i = 0;
@@ -58,6 +81,7 @@ export function blocks(lines, first = 1) {
       while (i < lines.length && !shut.test(lines[i])) body.push(lines[i++]);
       const open = i++ >= lines.length, [kind] = info.trim().split(/\s/);
       found.push({ type: "fence", line: at, kind, info: info.trim(), body, open });
+      picture(found.at(-1));
     } else if ((match = HEADING.exec(text))) {
       found.push({ type: "heading", line: line(), level: match[1].length, children: inline(match[2], line()) });
       i++;

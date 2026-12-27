@@ -161,10 +161,11 @@ function editedWords(event: Changed) {
   const text = String(editedNumber(event)), begun = valueAt(event.start[event.binding], event.path) as string;
   return !event.pixels ? begun : begun.includes(",") ? text.replace(".", ",") : text;
 }
-function editSetting(event: Changed) {
-  const { config, start, binding, path, rules, text, pixels, first } = event, held = valueAt(config[binding], path);
+function editSetting(event: Changed & { readonly kind?: Kind }) {
+  const { config, start, binding, path, rules, text, pixels, first, kind } = event, held = valueAt(config[binding], path);
   const clears = text?.trim() === "" && first !== undefined && valueAt(first, path) == null;
-  const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : typeof held === "string" ? text : colors.typed(text, held as Color | null);
+  const words = typeof held === "string" || held == null && kindsAt(kind, readPath(path)).some(part => part.type === "string");
+  const next = pixels === 0 ? valueAt(start[binding], path) : clears ? null : rules ? editedNumber(event) : words ? text : colors.typed(text, held as Color | null);
   return { [binding]: replaceAt(config[binding], path, next) };
 }
 interface Step { readonly binding: string; readonly values: Numbers; readonly by: number; readonly from: number }

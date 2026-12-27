@@ -1,4 +1,5 @@
-import { boolean, createSound, describeSound, gp, input, instruments, node, output, sound, ui, type Plan, type Sound, type Tone, type Tools, setting, optional, delta, typeOf } from "@gemma/core";
+import { boolean, createSound, describeSound, gp, input, node, output, sound, type Plan, type Sound, setting, optional, delta, typeOf } from "@gemma/core";
+import { canvas, plate } from "@gemma/ui";
 
 const width = 236, height = 112, rim = 6, middle = width / 2;
 const most = 16, lanes = 6, fade = 0.025, faint = 0.001, window = 1.5, near = 1e-6, pace = (middle - rim) / window;
@@ -39,47 +40,38 @@ function build(plan: Plan, key: string, run: Run): { readonly sound: Sound; read
   };
 }
 
-function strip(starts: readonly Shown[], name: boolean) {
-  const { dim, low } = instruments, row = (height - 2 * rim) / lanes;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    if (!name) return p.note("—");
+function strip(starts: readonly Shown[], connected: boolean) {
+  const row = (height - 2 * rim) / lanes;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    if (!connected) return void p.show(null, 0, 0, width, height);
     for (const { since, ends, lane } of starts) {
       const from = middle - since * pace, to = ends === null ? middle : from + ends * pace, y = rim + (lane + 0.5) * row, tone = tones[lane];
-      const wave = (left: number, right: number, ink: string) => {
-        let line = "";
-        for (let x = Math.max(rim, left); x < Math.min(width - rim, right); x += 1.5) {
-          const t = (x - from) / pace, loud = (ends === null ? 0.7 : 0.25 + 0.75 * Math.exp(-2.5 * t / ends)) * Math.min(1, 0.4 + 25 * t);
-          const size = Math.max(0.4, 0.46 * row * loud * (0.62 + 0.38 * Math.sin(41 * t + lane) * Math.sin(17.3 * t)));
-          line += `M${x.toFixed(1)} ${(y - size).toFixed(1)}v${(2 * size).toFixed(1)}`;
-        }
-        if (line) p.path(line, ink, 1);
+      const bar = (left: number, right: number, opacity: number) => {
+        const x = Math.max(rim, left), end = Math.min(width - rim, right);
+        if (x < end) p.rect(x, y - 3, end - x, 6, { fill: tone, opacity, radius: 1 });
       };
-      wave(from, Math.min(middle, to), tone);
-      wave(middle, to, tone + "50");
-      if (from > rim) p.line(from, y - 0.46 * row, from, y + 0.46 * row, tone, 2);
+      bar(from, Math.min(middle, to), 1);
+      bar(middle, to, 0.35);
+      if (from > rim) p.path([[from, y - 6], [from, y + 6]], { stroke: tone, width: 2 });
     }
-    p.line(middle, 6, middle, height - 6, starts.length ? "#f3f8ef" : dim, 1.4);
-    p.path(`M${middle - 4} 4h8l-4 5z`, low, 1, low);
-  });
+    p.path([[middle, 6], [middle, height - 6]], { stroke: starts.length ? "bright" : "faint", width: 1.4 });
+    p.path(`M${middle - 4} 4h8l-4 5z`, "quiet");
+  }).ports({ input: "sound", output: "sound" });
 }
 
 function pad(down: boolean, struck: number | null) {
-  const { blend, linear, fade: pale } = gp, light = down ? 1 : struck === null ? 0 : Math.max(0, 1 - struck / 0.3) ** 2;
-  const rubber = [blend("#4b5357", "#8a6237", 0.7 * light), blend("#2b3235", "#5d3f20", 0.7 * light)] as const;
-  const rings = ({ draw, width: w, height: h }: Tools, x: number, y: number, ink: string) => {
-    draw.rect(0, 0, w, h, { radius: 4, fill: blend("#5b3d1f", "#ffa23e", light), ...light > 0 && { shadow: { color: pale("#ffa23e", 0.7 * light), blur: 9 } } });
-    draw.rect(2.5, 2.5, w - 5, h - 5, { radius: 2.5, fill: linear(...rubber) });
-    draw.rect(2.5, 2.5, w - 5, 1.4, { radius: 0.7, fill: "#ffffff38" });
-    for (const [r, share] of [[27, 0.45], [19.5, 0.7]]) {
-      draw.circle(x, y + 1, r, { stroke: "#ffffff1c", strokeWidth: 2 });
-      draw.circle(x, y, r, { stroke: blend("#14191b", "#ffb45e", light * share), strokeWidth: 2 });
+  const light = down ? 1 : struck === null ? 0 : Math.max(0, 1 - struck / 0.3) ** 2;
+  return canvas(width, 84, p => {
+    const ink = gp.blend("#14191b", "#ffb45e", light), y = down ? 44 : 41;
+    p.rect(0, 0, width, 84, "hole");
+    p.rect(3, down ? 5 : 2, width - 6, 76, { radius: 4, fill: ["#4b5357", "#2b3235"], stroke: ink, width: 2, lift: down ? 1 : 4 });
+    for (const r of [27, 19.5]) {
+      p.circle(middle, y + 1, r, { stroke: "#ffffff1c", width: 2 });
+      p.circle(middle, y, r, { stroke: ink, width: 2 });
     }
-    draw.circle(x, y + 1, 12, { fill: "#ffffff24" });
-    draw.circle(x, y, 12, { fill: ink, ...light > 0 && { shadow: { color: pale("#ffa23e", 0.6 * light), blur: 8 } } });
-  };
-  const tone: Tone = [...rubber, "#14191b", "#0d1112", blend("#14191b", "#ffb45e", light)];
-  return instruments.springKeys([[ui.hold("startPressed"), rings, false, { tone, down }]], { width, height: 84 });
+    p.circle(middle, y, 12, { fill: ink, glow: 9 * light });
+  }).cursor("pointer").onDrag({ startPressed: ({ held }) => held }).ports({ input: "start" });
 }
 
 export default node({
@@ -131,11 +123,6 @@ export default node({
       starts: next, last, due: wanted && !struck, shown, struck: last === null ? null : now - last,
     };
   },
-  display({ ports, config }, { shown = [], struck = null }: { readonly shown?: readonly Shown[]; readonly struck?: number | null }) {
-    const down = config.startPressed || ports.start.value === true;
-    return [
-      instruments.mount(ui.fixed(width, height, strip(shown, ports.sound.connected)), { sound: height / 2 }, { sound: height / 2 }),
-      ui.ports(pad(down, struck), { input: "start" }),
-    ];
-  },
+  display: ({ start, startPressed }, { shown = [], struck = null }) =>
+    plate(strip(shown, !!typeOf("sound")), pad(startPressed || start === true, struck)),
 });

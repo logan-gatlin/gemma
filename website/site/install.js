@@ -22,5 +22,7 @@ for (const box of document.querySelectorAll("[data-install]")) {
   });
 }
 
-const latest = await fetch("/latest.json").then(answer => answer.ok ? answer.json() : null).catch(() => null);
-if (latest?.version && latest.name) for (const at of document.querySelectorAll('[data-fill="latest"]')) at.textContent = `${latest.version}, ${latest.name}`;
+export async function news() {
+  const latest = await fetch("/latest.json").then(answer => answer.ok ? answer.json() : null).catch(() => null);
+  if (latest?.version && latest.name) for (const at of document.querySelectorAll('[data-fill="latest"]')) at.textContent = `${latest.version}, ${latest.name}`;
+}

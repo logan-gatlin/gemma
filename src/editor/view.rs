@@ -724,7 +724,7 @@ impl Editor {
             .or(each.map(Some));
         let tally = count.map(|count| {
             let list = symbol("list.svg", px(print.sign() * scale), ink);
-            let brief = count.is_none_or(|count| count < 1000);
+            let brief = count.is_none_or(|count| count < 100);
             let number = count.map(|count| line(words::short(count)));
             let side = px((print.room * 0.5 + PORT_RADIUS - 3.) * scale);
             let above = -px(2. * PORT_RADIUS + 4.) * scale;

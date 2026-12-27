@@ -186,9 +186,24 @@ impl Page {
                 self.stages.remove(&read(given, 1)?);
                 Ok(Value::Null)
             }
+            "shots" => {
+                crate::States::read(&read::<String>(given, 1)?)?;
+                Ok(Value::Null)
+            }
+            "sheet" => {
+                let form = match given.get(2).and_then(Value::as_str) {
+                    Some("setup") => crate::Form::Setup,
+                    Some("demo") => crate::Form::Demo,
+                    _ => crate::Form::Project,
+                };
+                crate::sheet::open(&read::<String>(given, 1)?, form)
+            }
+            "write" => Ok(Value::String(
+                read::<crate::sheet::Edits>(given, 1)?.apply()?.text(),
+            )),
             "graph" => {
-                let graph = read(given, 2)?;
-                self.stage(given)?.install(&graph)
+                let sheet = read::<crate::sheet::Edits>(given, 2)?.apply()?;
+                self.stage(given)?.install(&sheet.graph)
             }
             "advance" => {
                 let (to, limit): (f64, usize) = (read(given, 2)?, read(given, 3)?);

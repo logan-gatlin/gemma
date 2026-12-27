@@ -1,4 +1,5 @@
 import installer from "./install.sh";
+import { page } from "./pages.js";
 
 const system = "linux-x86_64", soon = "public, max-age=60", forever = "public, max-age=31536000, immutable";
 const missing = () => new Response("There is nothing here.\n", { status: 404 });
@@ -44,9 +45,12 @@ async function film(request, site) {
 }
 
 export default {
-  async fetch(request, { SITE, RELEASES }) {
+  async fetch(request, { SITE, RELEASES }, later) {
     if (!["GET", "HEAD"].includes(request.method)) return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
-    const { origin, pathname } = new URL(request.url);
+    const { origin, host, pathname, search } = new URL(request.url);
+    if (request.headers.get("X-Forwarded-Proto") === "http") return new Response(null, { status: 308, headers: { Location: `https://${host}${pathname}${search}`, "Cache-Control": soon } });
+    const found = page(request, pathname, later);
+    if (found) return found;
     if (pathname === "/latest.json") return send(request, RELEASES, "latest.json", soon);
     if (pathname.startsWith("/releases/")) return send(request, RELEASES, pathname.slice(1), forever);
     if (/\.(mp4|webm)$/.test(pathname)) return film(request, SITE);

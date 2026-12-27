@@ -35,7 +35,7 @@ impl Editor {
         self.controls.choosing = Some(cx.spawn_in(window, async move |this, cx| {
             let chosen = chosen.await;
             let _ = this.update(cx, |this, cx| match chosen {
-                Ok(Some(device)) if this.device(&target).is_some() => {
+                Ok(Some(device)) if this.address_setting(&target).is_some() => {
                     this.worker
                         .set_field(&target.node, &target.key, device.into());
                     cx.notify();
@@ -58,16 +58,19 @@ impl Editor {
         self.controls.choosing = Some(cx.spawn_in(window, async move |this, cx| {
             let found = found.await;
             let _ = this.update_in(cx, |this, window, cx| {
-                if this.device(&target).is_some() {
+                if this.address_setting(&target).is_some() {
                     this.open_choices(Whose::Device(target, of, found), at, window, cx);
                 }
             });
         }));
     }
 
-    fn device(&self, target: &Target) -> Option<&str> {
+    pub(super) fn address_setting(&self, target: &Target) -> Option<&str> {
         let config = &self.worker.snapshot.interfaces.get(&target.node)?.config;
-        config.get(&target.key)?.as_str()
+        match config.get(&target.key)? {
+            serde_json::Value::Null => Some(""),
+            value => value.as_str(),
+        }
     }
 
     pub(super) fn device_choices(
@@ -76,7 +79,7 @@ impl Editor {
         of: Outlet,
         found: &[String],
     ) -> Vec<Choice> {
-        let device = self.device(target).unwrap_or_default();
+        let device = self.address_setting(target).unwrap_or_default();
         let choice = |name: &str, text: &str| {
             let item = Item::Device(target.clone(), name.to_owned());
             Choice {

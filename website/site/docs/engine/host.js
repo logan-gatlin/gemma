@@ -18,7 +18,7 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return packs.get(name);
   }
 
-  const engine = pack("engine"), libraries = engine.libraries, main = ["ts", "js"].map(ending => ENGINE + "libraries/core/index." + ending).find(file => text(file) != null);
+  const engine = pack("engine"), libraries = engine.libraries;
 
   function text(file) {
     if (own.has(file)) return own.get(file);
@@ -27,12 +27,14 @@ export function host({ get, width, memory, webgpu = () => { throw new Error("Thi
     return library && library !== "core" ? pack("library-" + library)[inner] : engine.files[inner];
   }
 
+  const main = ENGINE + "libraries/core/index.ts";
+
   function located(name, from) {
     if (name === "@gemma/core") return main;
     const [, library, inner] = /^@gemma\/([^/#]+)(?:\/(.+))?$/.exec(name) ?? [];
     if (library) {
       const open = libraries[library]?.exports[inner ? "./" + inner : "."];
-      return ENGINE + "libraries/" + library + "/" + (open ?? inner ?? "index.js").replace(/^\.\//, "");
+      return ENGINE + "libraries/" + library + "/" + (open ?? inner ?? "index.ts").replace(/^\.\//, "");
     }
     if (name.startsWith(".")) return path.normalize(path.join(path.dirname(from), name));
     return null;

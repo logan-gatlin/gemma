@@ -188,7 +188,9 @@ impl Entry {
         let left = picture.right() + px(kind.space);
         let last = rows.last().into_iter().flatten();
         let low = last.map(|(word, _)| word.descent()).fold(0., f32::max);
-        let lift = (low * size - below).max(0.).ceil();
+        let pad = (size * 0.04).round().max(3.);
+        let depth = low * size + pad;
+        let lift = (depth - below).max(0.).ceil();
         let base = f32::from(cell.bottom()) - (count - 1.) * line - lift;
         let said = rows.iter().enumerate().flat_map(|(at, row)| {
             let base = px(base + at as f32 * line);
@@ -199,12 +201,12 @@ impl Entry {
         let top = base - line + foot;
         let most = (kind.space - 10.).max(8.);
         let side = (size * 0.14).round().clamp(8., most);
-        let up = (size * 0.04).round().max(3.);
-        let down = (size * 0.13).round().max(4.);
+        let down = (size * 0.13).round().max(4.).max(depth - foot);
         let words = Bounds::new(point(left, px(top)), size_of(long, count * line));
+        let bottom = (words.bottom() + px(down)).min(cell.bottom() + px(below));
         let patch = Bounds::from_corners(
-            pos(left.into(), (top - up).max(10.)) - pos(side, 0.),
-            words.bottom_right() + pos(side, down),
+            pos(left.into(), (top - pad).max(4.)) - pos(side, 0.),
+            point(words.right() + px(side), bottom),
         );
         Spot {
             row,

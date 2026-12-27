@@ -1,9 +1,10 @@
-import { array, createSound, instruments, node, output, sound, ui, type Kind, type Press, type Table, setting, any, input, optional } from "@gemma/core";
-import { clamp, listen, type Heard } from "@gemma/core/internal.ts";
+import { any, array, createSound, input, node, number, optional, output, setting, sound, type Kind, type Table } from "@gemma/core";
+import { listen, type Heard } from "@gemma/core/internal.ts";
+import { canvas, column, moved, plate, type Look } from "@gemma/ui";
 import { loudness } from "./analysis.ts";
 import { lamps } from "./meter.ts";
 
-const steps = 30;
+const steps = 30, span = 180, rim = 14, width = 290, height = 47, step = span / steps;
 const { abs, max, min, round, sqrt } = Math;
 const levelAt = (t: number) => 2 * t * t, placeOf = (level: number) => sqrt(max(0, min(2, level)) / 2), whole = placeOf(1);
 
@@ -13,14 +14,24 @@ function peak({ rate, samples }: Heard) {
   return round(loudness(top) * steps);
 }
 
-function strip(level: number | undefined, lit: number, drag?: Press) {
-  return instruments.fader({
-    at: level === undefined ? undefined : placeOf(level), text: instruments.numberText(level ?? 1, { format: "percentage", places: 0 }), off: !level, mark: whole, drag,
-    meter(p, { x, w, meter }) {
-      const step = w / steps;
-      lamps(p, steps, i => i < lit, i => `M${(x + (i + 0.5) * step).toFixed(1)} ${meter - 2.5}v5`, step - 2);
-    },
-  });
+function strip(name: string, lit: number, level?: number, levels?: Table<number>) {
+  return canvas(width, height, p => {
+    p.rect(0, 1, width, height - 2, "glass");
+    p.rect(rim - 2, 13, span + 4, 6, { fill: "#070e10", radius: 3 });
+    for (const t of [0, 0.25, 0.5, whole, 1]) p.path(`M${rim + span * t} 25v4`, { stroke: t === whole ? "bright" : "faint", width: 1.5 });
+    lamps(p, steps, i => i < lit, i => `M${rim + (i + 0.5) * step} 34v5`, step - 2);
+    if (level === undefined) return;
+    const from = placeOf(level), x = rim + from * span, change = (value: number) => ({ ...levels, [name]: value });
+    const grip = { cursor: "ew-resize", onDrag: { levels({ dx }) {
+      if (!dx) return;
+      const at = moved(from, dx, 1 / span, { min: 0, max: 1, stops: [whole] });
+      return change(at === whole ? 1 : Number(levelAt(at).toPrecision(4)));
+    } } } satisfies Look;
+    p.rect(0, 0, span + 2 * rim, height, grip);
+    p.rect(x - 8, 4, 16, 24, { fill: "handle", color: "#b8bfbf", radius: 3, ...grip });
+    p.path(`M${x} 8v16`, { stroke: "#804b24", width: 2 });
+    p.show(level, 208, 7, width - 216, 33, { id: name, type: number({ min: 0, unit: "%" }), onPress: { levels: ({ value }) => change(value) } });
+  }).ports({ input: name });
 }
 
 export default node({
@@ -30,7 +41,6 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round">
     <path d="M4 2v14M9 2v14M14 2v14"/><path d="M2.4 11h3.2M7.4 5.5h3.2M12.4 9h3.2" stroke-width="3"/>
   </svg>`,
-  types: {} as { data: { fade: string } },
   settings: {
     levels: setting(any() as Kind<Table<number>>, {}, "", { check(levels) { if (!Object.values(levels).every(level => level >= 0 && level < Infinity)) throw "Every level is at least 0"; } }),
   },
@@ -46,17 +56,9 @@ export default node({
       peaks: Object.fromEntries(channels.filter(({ played }) => played).map(({ name, sound }) => [name, peak(listen(sound))])),
     };
   },
-  actions: {
-    fade({ start: { levels }, connected, data: name, dx, moved }) {
-      if (!dx) return {};
-      const held = levels[name] ?? 1, from = placeOf(held);
-      const level = moved(held, dx, way => levelAt(clamp(from + way / instruments.faderTravel)), { stops: [1] });
-      return { levels: { ...Object.fromEntries(Object.entries(levels).filter(([key]) => connected.some(name => name === key))), [name]: level } };
-    },
-  },
-  display({ ports, config: { levels } }, { peaks = {} }: { readonly peaks?: Table<number> }) {
-    const rows = ports.sound.map(({ name }) =>
-      ui.ports(strip(levels[name] ?? 1, peaks[name] ?? 0, ui.action("fade", name)), { input: name }));
-    return [ui.ports(ui.column([...rows, ui.ports(strip(undefined, 0), { input: "sound" })], { gap: "joined" }), { output: "mixed" })];
+  display({ sound, levels }, { peaks = {} }: { readonly peaks?: Table<number> }) {
+    const channels = Object.keys(sound), active = Object.fromEntries(Object.entries(levels).filter(([key]) => Object.hasOwn(sound, key)));
+    const strips = channels.map(name => strip(name, peaks[name] ?? 0, levels[name] ?? 1, active));
+    return plate(column(...strips, strip("sound", 0)).ports({ output: "mixed" }));
   },
 });

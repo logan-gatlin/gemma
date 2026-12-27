@@ -1,4 +1,4 @@
-import { instruments, type Tools } from "@gemma/core";
+import type { Pen } from "@gemma/ui";
 import { clamp, memo, type Heard } from "@gemma/core/internal.ts";
 
 const { PI, cos, floor, log10, max, min, sin, sqrt } = Math;
@@ -68,12 +68,11 @@ export function levels(heard: Heard, edges: readonly number[]) {
   return edges.slice(1).map((_, i) => loudness(sqrt(max(0, until[i + 1] - until[i]))));
 }
 
-export function axis(p: Tools, x: number, foot: number, width: number) {
-  const { grid, low } = instruments;
-  p.path(`M${x} ${foot}h${width}`, grid, 1);
+export function axis(p: Pen, x: number, foot: number, width: number) {
+  p.path([[x, foot], [x + width, foot]], { stroke: "faint" });
   for (const [hz, name] of [[100, "100"], [1000, "1k"], [10000, "10k"]] as const) {
     const at = x + width * place(hz);
-    p.line(at, foot, at, foot + 3, low, 1);
-    p.text(name, at, foot + 12.5, low, 9);
+    p.path([[at, foot], [at, foot + 3]], { stroke: "quiet" });
+    p.show(name, at, foot + 12, undefined, undefined, { size: 11, color: "quiet" });
   }
 }

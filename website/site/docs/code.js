@@ -2,7 +2,7 @@ import { el } from "./card.js";
 import { tokens } from "./engine/script.js";
 
 const kinds = { keyword: "k", value: "n", number: "n", string: "s", comment: "c", regex: "s" };
-const simple = /^[\w$]+$/;
+const simple = /^[\w$]+$/, MADE = /\b(?:const |let |function |catch \()([\w$]+)/g;
 const WGSL = /(\/\/.*|\/\*[^]*?\*\/)|("(?:[^"\\\n]|\\.)*"?)|(#[\da-fA-F]{3,8}\b|\b(?:0x[\da-f]+|\d[\d_]*\.?\d*(?:e[+-]?\d+)?)[iufh]?\b)|(@?[A-Za-z_]\w*)|(\s+)|([^])/g;
 const SPOKEN = new Set("alias break case const const_assert continue continuing default diagnostic discard else enable false fn for if input let loop name output override return struct switch true var while to".split(" "));
 const KIND = /^(?:f16|f32|i32|u32|bool|color|picture|gray|map|array|atomic|ptr|sampler|[A-Z]\w*|vec[234]\w?|mat[234]x[234]\w?|texture_\w+)$/;
@@ -35,7 +35,11 @@ function rowed(list) {
 export function pieces(source, names, language) {
   if (language === "wgsl") return rowed(shaded(source, names));
   const list = tokens(source), solid = list.filter(({ type }) => type !== "space" && type !== "comment");
+  const own = source.includes("export default {") ? 1 : 0, made = new Set([...source.matchAll(MADE)].map(([, name]) => name));
+  let depth = 0;
   for (const [i, token] of solid.entries()) {
+    if (/^[{([]$/.test(token.text)) depth++;
+    if (/^[})\]]$/.test(token.text)) depth--;
     const before = solid[i - 1]?.text, after = solid[i + 1]?.text;
     if (token.type === "string") {
       const word = token.text.slice(1, -1);
@@ -46,7 +50,8 @@ export function pieces(source, names, language) {
     token.word = token.text;
     token.look = after === "(" || after === "=>" ? "f" : before === "." || after === ":" ? "p" : "v";
     const whole = before !== "." ? token.text : solid[i - 2]?.type === "name" && names && Object.hasOwn(names, `${solid[i - 2].text}.${token.text}`) ? `${solid[i - 2].text}.${token.text}` : "." + token.text;
-    if (names && Object.hasOwn(names, whole) && (whole[0] !== "." || after === "(")) token.name = whole;
+    if (made.has(whole) || after === ":" && depth !== own) continue;
+    if (names && Object.hasOwn(names, whole) && (whole[0] !== "." || after === "(") && (after === "(" || !names[whole].sign.includes("("))) token.name = whole;
   }
   return rowed(list.map(token => ({ ...token, look: token.look ?? kinds[token.type] })));
 }

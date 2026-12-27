@@ -1,78 +1,58 @@
----
-after: make-a-node
----
-
 # Time
 
-After this page you know when Gemma runs a node, what time it is inside a node, and why a film shows the same movement as the canvas.
+A tick is one step of project time. Live playback uses the time that passed between ticks. A film uses fixed steps.
 
-## Ticks
+```plan js
+import { delta, input, number } from "@gemma/core";
 
-Gemma cuts time into small equal steps. One step is a tick. A project has 120 ticks a second.
-
-On every tick Gemma goes from node to node. It takes the values from the cables, runs the nodes that have something to do, and puts the new values on the cables. A node runs after the nodes that feed it. So a change goes through a whole row of nodes within one tick.
-
-## When a node runs
-
-A node that has nothing new to do does not run. Its last values stay on its outputs. A node runs
-
-- when a value at one of its inputs changed,
-- when one of its settings changed,
-- on every tick, when it asked for the time during its last run,
-- on every tick, when it says so with [`everyTick: true`](memory.md#everytick).
-
-```node nodes/double value=21
+export default {
+  name: "Follow",
+  inputs: { goal: input(number(), 0) },
+  outputs: { value: number() },
+  execute({ goal }, last) {
+    if (goal === null) return null;
+    const before = last.value ?? goal;
+    if (before === goal) return { value: goal };  | Stop following the clock
+    const gap = (before - goal) * 0.5 ** (delta() / 0.1);
+    return { value: Math.abs(gap) < 0.001 ? goal : goal + gap };
+  },
+};
 ```
 
-This node doubles a number. It runs once and then rests until another number comes in.
+Change Goal from 0 to 8. The gap halves every 0.1 seconds. At 0.1 seconds Value is 4 and at 0.2 seconds it is 6. Live ticks can fall between those times. Once the gap is small enough, the node gives the exact goal. Its next run skips `delta()` and it sleeps until Goal changes.
 
-```node nodes/second-hand
-```
+## Choose a clock
 
-This one asks for the time, so it runs on every tick.
-
-```js nodes/second-hand#execute
-```
-
-You don't have to announce this. Gemma sees that the code asks for the time.
-
-The face of a node follows the same rule. It is drawn again when something on it changed, or when `display` asked for the time.
-
-## What time it is
+Reading a clock makes a synchronous node run on every tick. The same applies to a visible face. For work that waits on a promise, see [Async work](async.md).
 
 ### performance.now()
 
-Gives the milliseconds since the project began to run.
+Milliseconds since the project started. Divide by 1000 for seconds.
 
-It counts ticks, not the clock on the wall: on tick 60 it gives 500, however long the computer needed to get there.
+It advances in ticks. Use it for a position that depends on the time since the start, as in [Breath](index.md).
 
-All other ways to ask JavaScript for the time tell the same time.
+### delta()
 
-| You ask for | You get |
-| --- | --- |
-| `performance.now()` | milliseconds since the start, 500 on tick 60 |
-| `Date.now()` | the same in whole milliseconds |
-| `new Date()` | a date that begins with the year 1970 and runs from there |
-| `process.uptime()` | seconds since the start |
+The length of the current tick in seconds.
 
-The date in the world comes from [`realTime()`](execute.md#realtime), which `execute` gets as an argument.
+Multiply a speed in pixels per second by `delta()` to get the distance to move. At 120 pixels per second, a live step of 0.05 seconds moves 6 pixels. A film step of 1/120 second moves 1 pixel.
 
-## Pause, slower, faster
+### Date.now()
 
-Click the empty canvas with the right mouse button and click "Playback".
+Milliseconds on the wall clock. `new Date()` gives the wall time as a date.
 
-- "Pause" stops the ticks. The space bar does the same.
-- "One step" runs one single tick, while the project stands still.
-- "Slower" and "Faster" go from 0.25× to 4×. The ticks stay the same. They only come slower or faster.
-- "To the start" goes back to tick 0. Every node forgets what it remembered.
-- "Rate" sets how many ticks a second has: 60, 120, 240 or 1000.
+## Live playback
 
-## When the computer is too slow
+Each group’s clock starts when its first tick finishes. If opening a large video takes two seconds on that tick, the project still starts at zero. Later waits count in full. If a filter takes 50 milliseconds, all 50 count toward the next step.
 
-When the nodes need longer than their ticks last, the time in the project falls behind and runs slower. Ticks are not left out.
+To keep drawing through a slow calculation, put the calculation in an [independent group](groups.md#run-independently).
 
-There is one exception. When a project ran well and then stood still for more than a second, for example because the computer slept, Gemma makes one long tick out of the missed time. `execute` can see it, because [`delta`](memory.md#delta) says how many seconds have passed since the last tick.
+## Exact runs
 
-## In a film
+When you choose “Save film”, Gemma starts an exact run with [empty memory](execute.md#memory). From the first picture on, every group takes every step in cable order, even a group marked as independent.
 
-When you save a film, Gemma runs the same ticks and takes a picture at the moment of every frame. It waits for every node to finish. So a project that is too heavy to run smoothly still gives a smooth film.
+The rate in [`workspace.json`](workspace.md#beside-nodes) sets the step, by default 1/120 second. Waiting for a [read](files.md#read) or an [async result](async.md#while-the-node-waits) takes wall time. The step in project time stays the same.
+
+Gemma runs the whole project. Check where each Save node and script writes before you start. Even one with no outgoing cable can write a file. For live sources such as a microphone, see [Devices in a film](devices.md#devices-in-a-film).
+
+A [fault](faults.md#stop-or-keep-going) stops the film if the film depends on that branch. A fault elsewhere appears in the report and the film continues. The report also lists returned [`error` messages](faults.md#error).

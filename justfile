@@ -97,17 +97,7 @@ test:
       cargo test --locked --all-targets'
 
 docs: website-engine
-    #!/usr/bin/env bash
-    set -euo pipefail
     bun docs/check.js
-    exec {{ if burst == "" { "" } else { "burst --remote --out target/docs/drawn/sheet.png --" } }} bash -c '
-      set -e
-      bash src/shot/screen.sh
-      [ -d node_modules ] || bun install --frozen-lockfile >/dev/null 2>&1
-      bash website/make/engine.sh >&2
-      bun docs/check.js "$PWD/target/docs/stage"
-      cargo b --quiet --locked --bin gemma-film
-      GEMMA_PROJECT=$PWD/target/docs/stage exec cargo run --quiet --locked --bin gemma -- shot --out target/docs/drawn $(cat target/docs/stage/names)'
 
 export +args: editor
     #!/usr/bin/env bash
@@ -137,7 +127,7 @@ publish:
     exec bun release/publish.js
 
 website port="8318":
-    @exec bun website/make/serve.js {{port}}
+    @exec bun --watch --no-clear-screen website/make/serve.js {{port}}
 
 website-engine:
     {{ if burst == "" { "" } else { "burst --remote --out target/website-engine --" } }} bash website/make/engine.sh
@@ -156,7 +146,7 @@ website-cards *nodes:
     bun website/make/cards.js keep $out
     rm -rf $out
 
-website-art *stages="fall tide run tall":
+website-art *stages="fall tide chapters":
     #!/usr/bin/env bash
     set -euo pipefail
     out=target/website-drawn

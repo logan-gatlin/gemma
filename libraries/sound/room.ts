@@ -1,4 +1,5 @@
-import { createSound, gp, input, instruments, node, number, output, sound, ui, typeOf } from "@gemma/core";
+import { createSound, input, node, number, output, sound, typeOf } from "@gemma/core";
+import { canvas, field, moved, plate, row, steady, type Look } from "@gemma/ui";
 import { clamp } from "@gemma/core/internal.ts";
 import { rough, seconds, viewOf } from "./timeline.ts";
 
@@ -9,50 +10,55 @@ const { log, max, min } = Math;
 const part = (size: number) => log(size / smallest) / log(largest / smallest);
 const sizeAt = (t: number) => smallest * (largest / smallest) ** clamp(t);
 
-function rays(size: number, decay: number, side: number) {
-  const paths = Array<string>(shades).fill(""), scale = side / size, reach = speed * decay / 3;
-  let [x, y, vx, vy, gone] = [0.24, 0.7, 0.83, 0.557, 0];
+const source = [0.24, 0.7];
+
+function rays(size: number, decay: number, side: number, left: number, top: number) {
+  const paths = Array<string>(shades).fill(""), reach = speed * decay / (3 * size);
+  let [x, y, vx, vy, gone] = [...source, 0.83, 0.557, 0];
   for (let i = 0; i < 90 && gone < reach; i++) {
     const t = min(vx > 0 ? (1 - x) / vx : -x / vx, vy > 0 ? (1 - y) / vy : -y / vy), shade = Math.floor(shades * gone / reach);
     const [nx, ny] = [x + vx * t, y + vy * t];
-    paths[shade] += `M${(x * side).toFixed(1)} ${(y * side).toFixed(1)}L${(nx * side).toFixed(1)} ${(ny * side).toFixed(1)}`;
+    paths[shade] += `M${(left + x * side).toFixed(1)} ${(top + y * side).toFixed(1)}L${(left + nx * side).toFixed(1)} ${(top + ny * side).toFixed(1)}`;
     if (nx < 1e-6 || nx > 1 - 1e-6) vx = -vx;
     if (ny < 1e-6 || ny > 1 - 1e-6) vy = -vy;
-    [x, y, gone] = [nx, ny, gone + t * side / scale];
+    [x, y, gone] = [nx, ny, gone + t];
   }
   return paths;
 }
 
-function hall(size: number | null, decay: number | null, free: boolean, sounding: boolean) {
-  const { mint, amber, low, glass } = instruments, color = sounding ? mint : low;
-  return instruments.face(plan.width, height, p => {
-    p.well(0, 0, plan.width, height);
-    if (size === null) return void p.note("—");
-    const side = plan.least + (plan.most - plan.least) * part(size), x = (plan.width - side) / 2, y = plan.middle - side / 2;
-    p.draw.rect(x, y, side, side, { fill: glass, stroke: low, strokeWidth: 1.6 });
-    if (decay !== null) rays(size, decay, side).forEach((d, i) => {
-      if (d) p.draw.path(d.replace(/([ML])([\d.]+) ([\d.]+)/g, (_, mark: string, a: string, b: string) => `${mark}${x + Number(a)} ${y + Number(b)}`),
-        { stroke: gp.fade(color, 0.9 * (1 - i / shades) ** 2), strokeWidth: 1.1 });
+function hall(size: number | null, decay: number | null, sounding: boolean) {
+  const color = sounding ? "cable" : "quiet", range = plan.most - plan.least;
+  return canvas(plan.width, height, p => {
+    const from = part(size ?? smallest), grip = { cursor: "ew-resize", onDrag: {
+      size: ({ dx }) => dx ? Number(sizeAt(moved(from, dx, 2 / range)).toPrecision(4)) : undefined,
+    } } satisfies Look;
+    p.rect(0, 0, plan.width, height, { fill: "glass", ...grip });
+    if (size === null) return void p.show(null, 0, 0, plan.width, height);
+    const side = plan.least + range * from, x = (plan.width - side) / 2, y = plan.middle - side / 2;
+    p.rect(x, y, side, side, { stroke: "quiet", width: 1.6 });
+    if (decay !== null) rays(size, decay, side, x, y).forEach((d, i) => {
+      if (d) p.path(d, { stroke: color, opacity: 0.9 * (1 - i / shades) ** 2, width: 1.1 });
     });
-    p.draw.circle(x + 0.24 * side, y + 0.7 * side, 2.6, { fill: color });
-    p.line(x + side, y, x + side, y + side, free ? amber : mint, 2.6);
+    p.circle(x + source[0] * side, y + source[1] * side, 2.6, color);
+    p.rect(x + side - 4, y, 8, side, { radius: 3, fill: "handle", color: "hand", ...grip });
   });
 }
 
-function tail(decay: number | null, free: boolean, sounding: boolean) {
-  const { mint, amber, low } = instruments, { width, rim, top, foot } = fade;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    const view = viewOf(decay ?? 0, 4);
+function tail(decay: number | null, sounding: boolean) {
+  const { width, rim, top, foot } = fade, view = steady(viewOf(decay ?? 0, 4));
+  const grip = { cursor: "ew-resize", onDrag: {
+    decay: ({ dx }) => decay === null ? undefined : moved(decay, dx, view / span, { min: briefest, max: min(longest, view) }),
+  } } satisfies Look;
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, { fill: "glass", ...grip });
     seconds(p, rim, foot, span, view);
     if (decay === null) return;
     const end = span * decay / view;
     let bars = `M${rim} ${foot - 1}V${top}`;
     for (let i = 1; 3 * i < end; i++) bars += `M${rim + 3 * i} ${foot - 1}v${(-max(1, tall * (1 - 3 * i / end) * (0.45 + 0.55 * rough(i)))).toFixed(1)}`;
-    p.draw.path(bars, { stroke: sounding ? mint : low, strokeWidth: 1.7 });
-    const hand = free ? amber : mint;
-    p.line(rim, top, rim + end, foot, hand, 1.2);
-    p.draw.path(`M${rim + end - 4.5} ${foot - 8}h9l-4.5 8Z`, { fill: hand });
+    p.path(bars, { stroke: sounding ? "cable" : "quiet", width: 1.7 });
+    p.path([[rim, top], [rim + end, foot]], { stroke: typeOf("decay") ? "cable" : "hand", width: 1.2 });
+    p.circle(rim + end, foot - 2, 7, { fill: "handle", color: "hand", ...grip });
   });
 }
 
@@ -73,27 +79,8 @@ export default node({
     if (!typeOf("sound") || size === null || decay === null) return null;
     return { sound: createSound("room", { from: createSound("mix", { from: sound }), size, duration: decay }) };
   },
-  actions: {
-    wall({ start, dx, moved }) {
-      if (start.size === null) return {};
-      const from = part(start.size);
-      return { size: moved(start.size, dx, way => sizeAt(from + 2 * way / (plan.most - plan.least))) };
-    },
-    end({ start, dx, moved }) {
-      if (start.decay === null) return {};
-      const view = viewOf(start.decay, 4);
-      return { decay: moved(start.decay, dx, view / span, { max: view }) };
-    },
-  },
-  display(context) {
-    const { ports } = context, sounding = ports.sound.value !== null, free = (key: "size" | "decay") => !ports[key].connected;
-    const { size, decay } = instruments.samples(context, ["size", "decay"]);
-    const left = hall(size, decay, free("size"), sounding).cursor("ew-resize").onDrag(free("size") && ui.action("wall"));
-    const right = tail(decay, free("decay"), sounding).cursor("ew-resize").onDrag(free("decay") && ui.action("end"));
-    return [
-      ui.ports(ui.row([ui.fixed(plan.width, height, left), ui.fixed(fade.width, height, right)], { gap: "joined" }), { input: "sound", output: "sound" }),
-      ui.number("size", { step: 1 }),
-      ui.number("decay"),
-    ];
-  },
+  display: ({ sound, size, decay }) => plate(
+    row(hall(size, decay, sound !== null), tail(decay, sound !== null)).ports({ input: "sound", output: "sound" }),
+    field("size", { step: 1 }), field("decay"),
+  ),
 });

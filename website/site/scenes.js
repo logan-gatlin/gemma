@@ -1,0 +1,116 @@
+import { part, read } from "./roll.js";
+import { still } from "./still.js";
+
+const $ = at => document.querySelector(at), scenes = new Map(), waiting = [], { max, min } = Math;
+let player, frame, said, moved = 0;
+
+function lose() {
+  player?.terminate();
+  for (const canvas of document.querySelectorAll("main canvas, #sky")) canvas.classList.add("lost");
+  scenes.clear(); waiting.length = 0;
+}
+function look() {
+  frame = undefined;
+  if (document.hidden) return;
+  const seen = {};
+  for (const [name, { host, goal, show }] of scenes) {
+    const { top, width, height } = host.getBoundingClientRect(), from = max(-height - 50, min(innerHeight + 50, top));
+    show?.();
+    seen[name] = { top: from, bottom: from + height, width, height, at: goal({ top, height }) };
+  }
+  const words = JSON.stringify([seen, innerHeight, devicePixelRatio]);
+  if (words !== said) player.postMessage({ seen, room: innerHeight, by: devicePixelRatio });
+  said = words;
+}
+const soon = () => { frame ??= requestAnimationFrame(look); };
+function open(name, canvas, given) {
+  const own = canvas.transferControlToOffscreen();
+  scenes.set(name, { host: canvas, ...given, canvas });
+  player.postMessage({ name, canvas: own }, [own]);
+  new ResizeObserver(soon).observe(canvas);
+  look();
+}
+
+function wired(host) {
+  const floor = host.querySelector(".floor"), world = host.querySelector(".world"), spots = new Map([...world.querySelectorAll(".spot")].map(spot => [spot.dataset.id, spot])), cables = JSON.parse(floor.dataset.cables);
+  const place = spot => { const { style, firstElementChild: { offsetWidth, offsetHeight } } = spot, [x, y] = ["--x", "--y"].map(name => parseFloat(style.getPropertyValue(name))); return [x, y, x + offsetWidth, y + offsetHeight]; };
+  const ends = cables.map(([from, out, to, into]) => [[from, "output", out], [to, "input", into]].map(([id, side, port]) => spots.get(id).querySelector(`.jack[data-side="${side}"][data-port="${port}"] .plug`)));
+  const ropes = cables.map((_, i) => world.querySelector(`.cables.far [data-cable="${i}"]`));
+  let shown = null, seen = null;
+  floor.querySelector(".canvas").classList.add("entire");
+  function look() {
+    const boxes = seen.map(id => place(spots.get(id))), [left, top, right, bottom] = [0, 1, 2, 3].map(i => Math[i < 2 ? "min" : "max"](...boxes.map(box => box[i]))), { clientWidth: wide, clientHeight: high } = floor, pad = min(wide, high) * 0.07;
+    const scale = min(0.62, (wide - 2 * pad) / (right - left), (high - 2 * pad) / (bottom - top));
+    world.style.transform = `translate(${(wide - scale * (left + right)) / 2}px, ${(high - scale * (top + bottom)) / 2}px) scale(${scale})`;
+  }
+  new ResizeObserver(() => { if (seen) look(); }).observe(floor);
+  return (there, view) => {
+    const key = there + "|" + view;
+    if (key === shown) return;
+    shown = key; seen = view;
+    for (const [id, spot] of spots) spot.classList.toggle("out", !there.includes(id));
+    const live = cables.map(([from, , to]) => there.includes(from) && there.includes(to)), plugged = new Set(ends.flatMap((pair, i) => live[i] ? pair : []));
+    for (const [i, rope] of ropes.entries()) rope?.classList.toggle("out", !live[i]);
+    for (const plug of ends.flat()) plug?.classList.toggle("out", !plugged.has(plug));
+    look();
+  };
+}
+function wave() {
+  const at = read([...document.querySelectorAll(".walk .step")], () => 0.62), show = wired($(".wiring"));
+  const all = ["distribute", "falloff", "pose", "mesh", "instance", "oscillator", "interpolate"], views = [[all, all], [1, ["distribute"]], [2, ["falloff"]], [3, ["pose"]], [5, ["mesh", "instance"]], [7, ["oscillator", "interpolate"]], [7, all]].map(([there, view]) => [Array.isArray(there) ? there : all.slice(0, there), view]);
+  open("wave", $("#wave"), { goal: () => max(0, at()), show: () => show(...views[max(0, min(views.length - 1, Math.floor(at() + 0.4)))]) });
+}
+
+function sky() {
+  const canvas = $("#sky"), section = $("#standards");
+  let armed = false, flies = false;
+  const show = () => {
+    const { top, bottom } = section.getBoundingClientRect();
+    if (top > innerHeight || bottom < 0) armed ||= !flies;
+    else if (armed && !flies && top < innerHeight * 0.45 && bottom > innerHeight * 0.5) {
+      armed = false; flies = true; canvas.hidden = false;
+      player.postMessage({ flies: scrollY });
+    }
+  };
+  canvas.hidden = false;
+  open("sky", canvas, {
+    show: () => { if (canvas.classList.contains("ready")) show(); }, goal: () => flies ? scrollY : 0,
+    hide() { flies = false; canvas.hidden = true; },
+    ready() { const { top } = section.getBoundingClientRect(); armed = top > innerHeight * 0.45; canvas.hidden = true; soon(); },
+  });
+}
+function prepare() {
+  const now = performance.now(), calm = now - moved > 160, next = waiting.findIndex(([host]) => {
+    const { top, bottom } = host.getBoundingClientRect(), far = max(top - innerHeight, -bottom) / innerHeight;
+    return far < 0.4 || calm && (far < 1.5 || now > 5000 && innerWidth > 700);
+  });
+  if (next >= 0) waiting.splice(next, 1)[0][1]();
+  if (waiting.length) setTimeout(prepare, 120);
+}
+function rest() {
+  waiting.push([$("#tag"), () => open("tag", $("#tag"), { goal: ({ top, height }) => part(innerHeight - top, 0, innerHeight + height) })], [$("#wave"), wave]);
+  if (!still) waiting.push([$("#standards"), sky]);
+  prepare();
+}
+
+function start() {
+  if (!HTMLCanvasElement.prototype.transferControlToOffscreen) return lose();
+  player = new Worker(new URL("player.js", import.meta.url), { type: "module", name: still ? "still" : "" });
+  player.onerror = lose;
+  const begun = new Promise(done => {
+    player.onmessage = ({ data: { name, ready, lost, gone } }) => {
+      const scene = scenes.get(name);
+      if (ready || lost) scene?.canvas.classList.add(ready ? "ready" : "lost");
+      if (ready) scene?.ready?.();
+      if (gone) scene?.hide();
+      done();
+    };
+  });
+  fetch("art/fall.bin").then(answer => answer.arrayBuffer()).then(file => player.postMessage({ file }, [file]));
+  open("drop", $("#drop"), { goal: ({ height }) => min(1, scrollY / (height * 0.95)), ready: () => setTimeout(() => $(".title img")?.remove(), 1000) });
+  addEventListener("scroll", () => { moved = performance.now(); soon(); }, { passive: true });
+  for (const [host, name] of [[globalThis, "resize"], [document, "visibilitychange"], [document, "prerenderingchange"]]) host.addEventListener(name, soon);
+  const laid = new Promise(done => { if (document.readyState === "loading") document.addEventListener("DOMContentLoaded", done, { once: true }); else done(); });
+  Promise.all([laid, Promise.race([begun, new Promise(done => setTimeout(done, 1500))])]).then(rest);
+}
+start();

@@ -1,161 +1,152 @@
----
-after: ports
----
+# Types
 
-# Kinds of values
-
-After this page you can say what an input takes and what an output gives, for every kind of value there is.
-
-The kind of a port is written with a function, such as `number()`. The kinds on this page come from `@gemma/core`.
+A type tells Gemma which values fit a port or setting and how to show them on the face.
 
 ```js
-import { array, number, string, struct } from "@gemma/core";
+import { array, number, optional, string, struct } from "@gemma/core";
+
+const book = struct({
+  title: string(),
+  year: optional(number({ step: 1 })),
+}, "book");
+
+export default {
+  name: "Shelf",
+  inputs: { books: array(book) },
+  outputs: { titles: array(string()) },
+  execute({ books }) {
+    if (books === null) return null;
+    return { titles: books.map(item => item?.title ?? null) };
+  },
+};
 ```
 
-```exports types
+Values travel on cables as plain data. In this example each book is a record, an object with named fields. The name “book” lets Gemma describe a list as “3 books”. A title is required, the year can be absent and a [gap](lists.md#gaps) stays in its place. `null` means no value and fits every type.
+
+## Numbers and units
+
+### number(options?)
+
+A finite number. Check for division by zero before returning a result.
+
+To try these options on a [face](display.md#field), start with a number named `level` set to 0.5. This field shows it as 50 % with a scale from 0 to 1.
+
+```js part
+field("level", { unit: "%", span: [0, 1] })
 ```
 
-## Single values
+| Option | Effect |
+| --- | --- |
+| `min`, `max` | Clamp values to these limits, including values from a cable. |
+| `span` | Set the range of the little scale in the field, for example `[0, 2]`. |
+| [`step`](#step) | Set the increment when the user drags the field. |
+| `unit` | Show a unit after the number. The units below also change the control. |
 
-### number({ min, max, step, unit })
+- `"%"` shows 0.2 as 20 %.
+- `"s"` shows 13500 seconds as 3:45:00.
+- `"°"` pauses a drag at multiples of 45 degrees.
 
-A number, with or without digits after the point.
+Use seconds for time, degrees counterclockwise for angles and hertz for pitch. Shares, levels and opacity run from 0 to 1.
 
-It has to be finite. `NaN` and `Infinity` are refused on every cable.
+### step
 
-Its options say how the value looks and what the hand can do with it.
+The increment when you drag a number. With `step: 1`, one step takes 2 to 3. Typing 2.3 or sending it over a cable still gives 2.3. The `min` and `max` limits apply in all three cases.
 
-- `min` and `max` are limits. A value beyond them is held at the limit, also when a cable brings it.
-- `step` is how far a number jumps. With `step: 1` it has no digits behind the point.
-- `span` is the range of a small ruler in the field, such as `[0, 2]`.
-- `unit` is a word behind the number. `"%"` shows 0.2 as 20 %, `"s"` shows a time, and `"°"` holds every 45.
+If you need a whole number, choose how to round it in `execute`. For example, `Math.round(2.8)` gives 3 and `Math.trunc(2.8)` gives 2.
 
-### boolean({ names })
+### vector(n, { names, min, max, step, unit }?)
 
-`true` or `false`.
+Several numbers that describe one value, such as `vector(2)` for a position.
 
-`names` are the words on its keys, such as `["Once", "Loop"]`.
+For a position named `place` with value `[3, 4]`, one [field](display.md#field) shows both coordinates.
 
-### string({ rows, language, hint, help })
+```js part
+field("place", { names: ["X", "Y"] })
+```
 
-A text.
+Use `names` to label the fields. The [number options](#number) `min`, `max`, `step` and `unit` apply to each component. For a size you can drag one pixel at a time, use `vector(2, { names: ["W", "H"], step: 1, unit: "px" })`.
 
-`rows` and `language` give it many lines and a large window, as [`"javascript"`, `"json"` or `"wgsl"`](parts.md#a-long-text). `hint` is a gray text while nothing is written.
-
-### address(what, { save })
-
-A text that names something outside, such as a file. Gemma asks for it with a window.
-
-`"image/*"` and `".json"` are files with these endings, and `"/"` is a folder. With `save: true` it is a new file.
-
-### any()
-
-Every value, whatever it is.
-
-For a list, the node runs once for each item. `union(any(), array(any()))` takes a list whole.
-
-## Several numbers
-
-### vector(length, { names })
-
-Numbers that belong together, such as a place or a size.
-
-`vector(2)` is `[x, y]`, and `vector(3)` is `[x, y, z]`. In JavaScript it is an array. For Gemma it is one value and not a list, so a node that takes `vector(2)` runs once for `[3, 4]`. `names` are the words in its fields.
+| Place | Origin and directions |
+| --- | --- |
+| Texture | Pixels from the center, right and up. [Shader pixels](shaders.md) start at the top left. |
+| Space | x right, y up, z toward you. |
+| Node face | Pixels from the top left, right and down. |
 
 ### color()
 
-A color, written as `[red, green, blue]` or as `[red, green, blue, opacity]`.
+Screen red, green and blue from 0 to 1, with optional opacity as the fourth number. Gemma’s own nodes always give four numbers, with 1 for opaque. Your nodes can give three or four. To read either form, use `const [r, g, b, a = 1] = ink` after checking for `null`.
 
-How the numbers are counted stands in [Light and units](light.md).
+`[1, 0.5, 0, 0.25]` is orange at a quarter opacity. [Shaders use light](textures.md#light-and-opacity).
 
-## Lists
+On a [canvas](canvas.md), the squares show through the translucent color.
 
-### array(items, length)
-
-A list, in which every item is of the kind `items`.
-
-```js
-array(number())
-array(vector(2), 4)
-array(union(number(), literal(null)))
+```js glass
+p.show([1, 0.5, 0, 0.25], 8, 8, 80, 40);
 ```
 
-The second one has exactly four items. The third one may have [gaps](lists.md#gaps). Without `length` a list can have any number of items.
+## Text and choices
 
-### points(columns, name, length)
+### string(options?)
 
-A very long list of records, stored as columns of numbers so that it stays fast.
+Text, with a single line for typing or a larger editor.
 
-It is made with [`createPoints`](scene.md#createpoints-attributes-columns-length). Dots and particles come this way.
+- `hint` shows gray text in the empty field.
+- `rows` sets the line count for multiline text with a larger editing window.
+- `language` selects `"javascript"`, `"json"` or `"wgsl"`.
+- `help` supplies pairs for Help, such as `[["x * x", "Square x"]]`.
 
-## Records
+For a file or device picker use [`address`](files.md#address).
 
-### struct(fields, name)
+### boolean({ names }?)
 
-An object with named fields, each of its own kind.
-
-```js
-struct({ title: string(), year: number() }, "book")
-```
-
-With `name`, Gemma calls it "a book" when it speaks about it. Two records fit by their fields, not by their names.
-
-### optional(type)
-
-What may be missing: a field inside `struct`, or an input that can stay free.
-
-```js
-struct({ title: string(), year: optional(number()) })
-```
-
-### transform(dimensions)
-
-Where a thing stands, how it is turned and how large it is, for 2 or 3 dimensions.
-
-It is a record with the fields `x`, `y`, `origin`, and in space also `z`. [`transforms`](scene.md#transforms) builds and joins them.
-
-## Choices
-
-### literal(value)
-
-Exactly this one value: a text, a number, `true`, `false` or `null`.
-
-### union(...kinds)
-
-One of several kinds.
-
-`union(number(), string())` takes both, and `execute` has to look which one came. `union(color(), literal(null))` is a color or nothing.
-
-An output of several kinds fits an input only if the input takes all of them. While a required input of the node is still free, it is enough that the input takes one of them.
+`true` or `false`. Give the two keys labels with `boolean({ names: ["Once", "Loop"] })`.
 
 ### choice(...values)
 
-One of the values that are listed.
+One of the listed values, as in `choice("Walk", "Ride")`.
 
-`choice("Calm", "Steady")` is short for a `union` of two `literal`s. An input of this kind gets a row of buttons on the face.
+## Lists and records
 
-## Pictures, sounds and shapes
+### array(type, length?)
 
-### texture(size)
+A [whole list](lists.md) of this type. `array(vector(2), 4)` takes four positions.
 
-A picture.
+### struct(fields, name?)
 
-It is not an array of pixels, but a small object that stands for the picture. [Pictures](pictures.md) says how to read and make one. `texture({ width: 256, height: 1 })` takes only pictures of this size.
+Give each field of a record a type. Optionally give the record a name as in Shelf.
 
-### sound()
+A missing required field is a fault. Extra fields stay with the record through inputs, outputs and settings, even in a list or inside another record.
 
-A sound, or a description of how to make one.
+For example, a book with `title` and `author` keeps both fields even if the port declares only `title`. [`typeOf`](dynamic.md#typeof) describes the fields that arrive. To change the title and keep the rest, use `{ ...book, title: "Evening" }`.
 
-[Sound](sound.md) says what is in it.
+### optional(type)
 
-### mesh(attributes)
+Allow a record field to be absent or an input to stay free. Reading either gives `undefined`. A present value can still be `null`.
 
-A shape in space, made of triangles.
+### union(...types)
 
-`mesh({ position: vector(3) })` takes every mesh. `mesh({ position: vector(3), normal: vector(3) })` takes only those that have a `normal` for every corner.
+Accept any of the listed types, as in `union(number(), string())`. Gemma tries an exact match first. A book with `title` and `author` matches the member that names both fields before one that names only `title`.
 
-The kinds for lines and drawings, `path()` and `drawing()`, come from `@gemma/graphics`. [Paths and drawings](paths.md) explains them.
+### any()
 
-## Ask what came
+Accept any value. As an input it takes lists item by item. Use `union(any(), array(any()))` to take a single value or a list intact. See [lists from an unknown type](lists.md#which-input).
 
-An output can depend on what comes in. Then `outputs` is a function, and [`typeOf`](many-ports.md#typeof-input) says what came.
+## Pictures, space and sound
+
+| Function | Value |
+| --- | --- |
+| `texture()` | A [grid of pixels](textures.md). |
+| `path()` | [Lines and curves](drawings.md), from `@gemma/graphics`. |
+| `drawing()` | A [stack of painted layers](drawings.md#layers), from `@gemma/graphics`. |
+| `mesh(columns)` | [Triangles](scenes.md#mesh-columns) with at least these columns. |
+| `points(columns)` | A [list of records stored in columns](scenes.md#points-in-columns). |
+| `transform(dimensions)` | [Position, rotation and scale](scenes.md#transforms) in 2 or 3 dimensions. |
+| `sound()` | [Stereo samples for one tick](sound.md). |
+
+For Render, import [`object`](scenes.md#object), [`material`](scenes.md#material), [`light`](scenes.md#light) and [`camera`](scenes.md#camera) from `@gemma/scene`.
+
+## Typed arrays
+
+A typed array stores numbers in a fixed format, such as the bytes of a `Uint8Array` or the samples of a `Float32Array`. Treat an array you receive as read-only. Writing into it has no defined result. To change samples, first make a copy with `const samples = new Float32Array(audio.samples)`.
+
+Gemma doesn’t check typed arrays for `NaN`, even ones you make yourself. Test the numbers you need with `Number.isFinite`. A [gap in a column of points](scenes.md#points-in-columns) uses `NaN` to mark a missing item.

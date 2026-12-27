@@ -1,5 +1,5 @@
-import { createSound, gp, input, instruments, node, number, output, sound, ui, type Vector2 } from "@gemma/core";
-import { clamp } from "@gemma/core/internal.ts";
+import { createSound, input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
 const { asin, cos, PI, sin, SQRT2 } = Math;
@@ -9,27 +9,30 @@ function gains(position: number) {
   return position < 0 ? [near, far] : [far, near];
 }
 
-function scene(position: number | null, free: boolean, sounding: boolean) {
-  const { mint, amber, low, grid } = instruments, { x, y, r } = ear, color = sounding ? mint : low;
-  return instruments.face(width, height, p => {
-    p.well(0, 0, width, height);
-    p.path(`M${x - reach} ${y}A${reach} ${reach} 0 0 1 ${x + reach} ${y}`, grid, 1.4);
-    p.line(x, y - reach - 4, x, y - reach + 4, grid, 1.4);
-    const levels = position === null ? [0, 0] : gains(position), angle = PI / 2 * (position ?? 0);
-    const at: Vector2 = [x + reach * sin(angle), y - reach * cos(angle)];
-    levels.forEach((level, side) => {
+function scene(position: number | null, sounding: boolean) {
+  const { x, y, r } = ear, color = sounding ? "cable" : "quiet";
+  return canvas(width, height, p => {
+    p.rect(0, 0, width, height, "glass");
+    p.path(`M${x - reach} ${y}a${reach} ${reach} 0 0 1 ${2 * reach} 0M${x} ${y - reach - 4}v8`, { stroke: "faint", width: 1.4 });
+    if (position === null) return void p.show(null, 0, 0, width, height);
+    const angle = PI / 2 * position, at: Vector2 = [x + reach * sin(angle), y - reach * cos(angle)];
+    gains(position).forEach((level, side) => {
       const sign = side ? 1 : -1, share = level / SQRT2;
-      if (position !== null) p.line(...at, x + sign * (r + 3), y - 2, gp.fade(color, 0.1 + 0.75 * share), 1 + 1.6 * share);
+      p.path([at, [x + sign * (r + 3), y - 2]], { stroke: color, opacity: 0.1 + 0.75 * share, width: 1 + 1.6 * share });
       for (let i = 0; i < 3; i++) {
         const out = r + 9 + 6 * i, lit = share > (i + 0.5) / 3.2;
-        p.path(`M${x + sign * out * cos(0.5)} ${y - out * sin(0.5)}A${out} ${out} 0 0 ${side} ${x + sign * out * cos(0.5)} ${y + out * sin(0.5)}`, lit ? color : grid, 2);
+        p.path(`M${x + sign * out * cos(0.5)} ${y - out * sin(0.5)}a${out} ${out} 0 0 ${side} 0 ${2 * out * sin(0.5)}`, { stroke: lit ? color : "faint", width: 2 });
       }
+      p.rect(x + sign * (r + 0.5) - 2.5, y - 6, 5, 12, { radius: 2.5, fill: "steel" });
     });
-    p.draw.circle(x, y, r, { fill: gp.linear("#8d979a", "#4a5458") });
-    p.draw.path(`M${x - 5} ${y - r + 1.5}L${x} ${y - r - 6}L${x + 5} ${y - r + 1.5}Z`, { fill: "#8d979a" });
-    for (const sign of [-1, 1]) p.draw.rect(x + sign * (r + 0.5) - 2.5, y - 6, 5, 12, { radius: 2.5, fill: "#b7c1c3" });
-    if (position !== null) p.bead(...at, 7.5, !free, amber);
-  });
+    p.path(`M${x - 5} ${y - r + 2}l5 -8l5 8Z`, "#8d979a");
+    p.circle(x, y, r, ["#8d979a", "#4a5458"]);
+    const grip = { cursor: "ew-resize", onDrag: {
+      pan: ({ dx }) => dx ? Number((asin(moved(sin(angle), dx, 1 / reach, { min: -1, max: 1, stops: [0] })) * 2 / PI).toPrecision(5)) : undefined,
+    } } satisfies Look;
+    p.rect(0, 0, width, height, grip);
+    p.circle(...at, 8, { fill: "handle", color: "hand", ...grip });
+  }).ports({ input: "sound", output: "sound" });
 }
 
 export default node({
@@ -46,19 +49,5 @@ export default node({
   outputs: { sound: output(sound(), "The sound at its new place.") },
   execute: ({ sound, pan }) =>
     sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: pan }) },
-  actions: {
-    swing({ start, dx, moved }) {
-      if (start.pan === null) return {};
-      const from = sin(PI / 2 * start.pan);
-      return { pan: moved(start.pan, dx, way => asin(clamp(from + way / reach, -1, 1)) * 2 / PI, { stops: [0] }) };
-    },
-  },
-  display(context) {
-    const { ports } = context, held = instruments.sample(context, "pan"), free = !ports.pan.connected;
-    const face = scene(held, free, ports.sound.value !== null);
-    return [
-      instruments.mount(ui.fixed(width, height, face.cursor("ew-resize").onDrag(free && ui.action("swing"))), { sound: height / 2 }, { sound: height / 2 }),
-      ui.number("pan"),
-    ];
-  },
+  display: ({ sound, pan }) => plate(scene(pan, sound !== null), field("pan")),
 });

@@ -1,18 +1,16 @@
-import { flower, paper } from "./flower.js";
-import { still } from "./films.js";
+import { flower } from "./flower.js";
+import { still } from "./still.js";
 import { families, go, open as reading, route, total } from "./library.js";
 import { listen } from "./way.js";
 
 const $ = (at, from = document) => from.querySelector(at), bed = $("#bed"), menu = $("#menu"), root = document.documentElement;
 const start = -Math.PI / 2 - 2 * Math.PI * families.findIndex(({ id }) => id === "graphics") / families.length;
 const petals = pick => [families.map(({ id, name, color, art, ids }) => ({ id, word: name, more: String(ids.length), color, art, href: `#${id}`, says: `${name}, ${ids.length} nodes`, pick: () => pick(id) })), { id: "all", word: "nodes", more: String(total), color: "cream", href: "#all", says: `All ${total} nodes`, pick: () => pick("all") }];
-
-$(".bud").innerHTML = families.map(({ color }, i) => `<ellipse rx="4.600" ry="7.500" cy="-10.500" transform="rotate(${360 * i / families.length})" fill="${paper[color]}" stroke="${paper.ink}" stroke-width="1.200"/>`).join("") + `<circle r="4.500" fill="${paper.ink}"/>`;
 const big = flower(...petals(go), { still, start });
 bed.replaceChildren(big.el);
 let seen = false;
 const stands = () => { if (seen && !reading()) big.open(); else big.close(); };
-new IntersectionObserver((all, watch) => { if (all.some(({ isIntersecting }) => isIntersecting)) { seen = true; stands(); watch.disconnect(); } }, { threshold: 0.35 }).observe(bed);
+new IntersectionObserver((all, watch) => { if (all.some(({ isIntersecting }) => isIntersecting)) { seen = true; stands(); watch.disconnect(); } }, { threshold: 0.45 }).observe(bed);
 listen((path, shown) => { route(path, shown); stands(); });
 if (location.hash) { route(location.hash.slice(1), true); stands(); }
 

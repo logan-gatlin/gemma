@@ -1,5 +1,6 @@
-import { array, boolean, input, instruments, node, number, output, string, ui, union } from "@gemma/core";
-import { bar, line, slips, tray, width, words } from "./slips.ts";
+import { array, boolean, input, node, number, output, string, typeOf, union } from "@gemma/core";
+import { field, plate } from "@gemma/ui";
+import { slips, words } from "./slips.ts";
 
 const example = ["A", "text", "from", "parts"];
 const partsOf = (list: readonly unknown[]) => list.filter(part => part !== null).map(words);
@@ -20,16 +21,8 @@ export default node({
   execute({ parts, mark }) {
     return parts === null || mark === null ? null : { text: joined(parts, mark) };
   },
-  display({ ports: { parts, mark }, outputs }) {
-    const { mint, dim } = instruments, preview = !parts.connected, list = preview ? example : parts.value ?? [], between = mark.value ?? "", text = preview ? joined(example, between) : outputs.text ?? null;
-    const face = instruments.face(width, bar + 4 + tray, p => {
-      slips(p, partsOf(list.slice(0, 200)), { mark: between, preview, count: list.length });
-      p.well(0, tray + 4, width, bar);
-      p.text(text === null ? "—" : line(text.slice(0, 80)), 10, tray + 23.5, preview || text === null ? dim : mint, 13, "start", width - 20);
-    });
-    return [
-      instruments.mount(ui.fixed(width, bar + 4 + tray, face), { parts: tray / 2 }, { text: tray + 4 + bar / 2 }),
-      ui.textLine("mark"),
-    ];
+  display({ parts, mark }, { text }) {
+    const preview = !typeOf("parts"), between = mark ?? "";
+    return plate(slips(preview ? joined(example, between) : text, preview ? example : parts, preview, between), field("mark"));
   },
 });

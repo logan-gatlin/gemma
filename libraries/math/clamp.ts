@@ -1,4 +1,4 @@
-import { input, instruments, node, number, output } from "@gemma/core";
+import { input, node, number, output } from "@gemma/core";
 import { rangePanel } from "./range-panel.ts";
 
 export default node({
@@ -18,13 +18,12 @@ export default node({
     if (value === null || min === null || max === null) return null;
     return { result: Math.max(Math.min(min, max), Math.min(value, Math.max(min, max))) };
   },
-  display(context) {
-    const { value, min, max } = instruments.samples(context, ["value", "min", "max"]), result = context.outputs.result;
-    const share = (n: number | null) => {
-      if (n === null || result === null || min === null || max === null) return null;
+  display({ value, min, max }, { result }) {
+    const share = (n?: number | null) => {
+      if (n == null || result == null || min === null || max === null) return null;
       const k = Number.isFinite(max - min) ? 1 : 0.5;
       return min === max ? 0.5 : (n * k - min * k) / (max * k - min * k);
     };
-    return [rangePanel(context, { first: "min", last: "max", stops: true }, { value, result, part: share(result), given: share(value) })];
+    return rangePanel(["value", value], ["min", min], ["max", max], ["result", result], share(result), share(value));
   },
 });

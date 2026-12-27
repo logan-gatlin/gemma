@@ -1,4 +1,4 @@
-import { plural } from "../libraries/core/internal.ts";
+import { keyboard, plural } from "../libraries/core/internal.ts";
 import type { Ends, Kind, Mesh, Picture, Table, Vector2 } from "../libraries/core/index.ts";
 import type { Background, Body, Columns, Config, Def, Draft, Entry, Everything, Face, FaceRequest, Fail, Far, Glimpse, Kinds, Line, Media, Memory, Pixels, Plan, Results, Seen, Shared, Show, Sight, Simulation, Source, State, Step, Steps, Strip, Titled, Toolkit, Values, View, Wants, Widget } from "./types.ts";
 
@@ -108,7 +108,7 @@ export default (api: Surroundings) => {
     let places: ReturnType<typeof placesIn> | undefined;
     const locate = (stack: string) => /ui\.ts[:?]/.test(stack) ? (places ??= placesIn(source?.text ?? toolkitText?.() ?? ""))(stack) : stack;
     try {
-      return { ...(source?.build ?? shippedToolkit as NonNullable<Shipped["build"]>)(() => ({ motion: motionFrame, card: cardNow, hand: handNow })), locate };
+      return { ...(source?.build ?? shippedToolkit as NonNullable<Shipped["build"]>)(() => ({ keyboard, motion: motionFrame, card: cardNow, hand: handNow })), locate };
     } catch (error) {
       if (error instanceof Error && typeof error.stack === "string") error.stack = locate(error.stack);
       throw error;
@@ -583,7 +583,8 @@ export default (api: Surroundings) => {
     }
     const { start, touched } = own;
     own.last = { dx, dy };
-    const event: Hand = { ...values, config, start, ...edit && { first: step.slots[values?.binding ?? ""]?.value } };
+    const slot = edit && step.slots[values?.binding ?? ""];
+    const event: Hand = { ...values, config, start, ...slot && { first: slot.value, kind: slot.kind } };
     if (!edit) {
       if (event.rules?.words) event.text = toolkit.editedWords(event);
       else if (event.rules && ["type", "drag"].includes(event.gesture ?? "")) event.value = toolkit.editedNumber(event);
@@ -968,8 +969,9 @@ export default (api: Surroundings) => {
         const { names: bundles } = step.def, grouped = new Set(Object.values(bundles).flat()), inputNames = [...Object.keys(step.settings), ...Object.keys(bundles), ...Object.keys(ports).filter(name => !grouped.has(name))];
         const taken = (name: string, read: (name: string) => unknown) => Object.hasOwn(step.settings, name) ? config[name] : Object.hasOwn(bundles, name) ? Object.freeze(Object.fromEntries(bundles[name].map(name => [name, read(name)]))) : Object.hasOwn(ports, name) ? read(name) : undefined;
         const arrived = (name: string) => {
+          const value = ports[name].value;
           if (!cache?.inputs) return step.fixed[name];
-          return cache.inputs[name] === undefined && step.slots[name].free ? undefined : ports[name].value;
+          return cache.inputs[name] === undefined && step.slots[name].free ? undefined : value;
         };
         const held = (name: string) => {
           if (cache?.memory && !Object.hasOwn(cache.memory, name) && !cache.memory[ALL]) unmet.add(HELD + name);
@@ -1044,6 +1046,12 @@ export default (api: Surroundings) => {
           if (!Object.hasOwn(config, binding)) fail("surface", "unknown setting " + binding);
           if (step.fields.has(binding) && !editors.has(binding)) editors.set(binding, { element });
         }
+        function accepts(binding: string, type: "string" | "number" | "boolean") {
+          const value = config[binding];
+          if (value !== null) return type === "number" ? Number.isFinite(value) : typeof value === type;
+          const kind = step.slots[binding].kind;
+          return (kind.union ?? [kind]).some(part => part.type === type || typeof part.literal === type);
+        }
         function collectElement(element: Body, depth = 0, drawn = false) {
           if (depth > 32 || !drawn && ++elements > 4096) fail("surface", "element limit exceeded");
           plain(element, "surface element");
@@ -1081,11 +1089,11 @@ export default (api: Surroundings) => {
               bind(binding, element);
               const value = config[binding];
               if (type === "channel" && value !== null && typeof value !== "string") fail("surface", "expected a channel");
-              if (["hold","flip","flick"].includes(type) && typeof value !== "boolean")
+              if (["hold","flip","flick"].includes(type) && !accepts(binding, "boolean"))
                 fail("surface","expected a boolean setting");
-              if (["file", "folder", "target", "device", "learn", "window"].includes(type) && typeof value !== "string")
+              if (["file", "folder", "target", "device", "learn", "window"].includes(type) && !accepts(binding, "string"))
                 fail("surface","expected a string setting");
-              if (["slide","scrub"].includes(type) && !Number.isFinite(value))
+              if (["slide","scrub"].includes(type) && !accepts(binding, "number"))
                 fail("surface","expected a number setting");
               if (!!element.drag !== ["slide","scrub","flick"].includes(type))
                 fail("surface","action does not match gesture");
@@ -1123,11 +1131,11 @@ export default (api: Surroundings) => {
             }
             if (widget.action !== undefined && !Object.hasOwn(step.def.actions, widget.action)) fail("display", "unknown action " + widget.action);
             if (widget.type === "textLine") {
-              if (typeof config[widget.binding ?? ""] !== "string") fail("textLine", "expected a string setting");
+              if (!accepts(widget.binding ?? "", "string")) fail("textLine", "expected a string setting");
               if (widget.press) collectElement({ press: widget.press });
             }
             if (widget.type === "textEditor") {
-              if (typeof config[widget.binding ?? ""] !== "string")
+              if (!accepts(widget.binding ?? "", "string"))
                 fail("textEditor", "expected a string setting");
               if (!["text", "javascript", "json", "wgsl"].includes(widget.language ?? "text"))
                 fail("textEditor", "expected text, javascript, json or wgsl");

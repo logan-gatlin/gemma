@@ -1,351 +1,192 @@
-import { existsSync, readdirSync } from "node:fs";
+import { existsSync } from "node:fs";
 import { basename, join } from "node:path";
 import { words } from "../../docs/markdown.js";
-import { aim, contents, fileOf, keyOf, pages, projectAt } from "../../docs/pages.js";
-import { el, html, plug } from "../site/docs/card.js";
-import { code, fresh } from "../site/docs/code.js";
-import { cut } from "../site/docs/engine/script.js";
-import { opened } from "../site/docs/engine/sheet.js";
-import { NARROW } from "../site/docs/floor.js";
-import { mapped } from "../site/docs/json.js";
-import { reason, reel, running } from "../site/docs/runs.js";
-import { face } from "./faces.js";
-import { called, source, text } from "./kinds.js";
-import { plugs } from "./plugs.js";
+import { aim, contents, keyOf, pages } from "../../docs/pages.js";
+import { el, html } from "../site/docs/card.js";
+import { pieces } from "../site/docs/code.js";
+import { namesOf } from "../site/docs/rank.js";
+import { example, staged } from "./examples.js";
+import { source, text } from "./kinds.js";
 
-const ending = process.env.GEMMA_ENDING ?? "";
-export const home = ending ? "index" + ending : "./";
-const raw = text => ({ raw: text }), LIVE = new Set(["step", "bench", "node", "project", "graph", "ticks", "shader"]);
-const quoted = text => `“${text}”`;
-const KINDS = ["number()", "string()", "boolean()", "any()", "vector(2)", "vector(3)", "color(3)", "color(4)", "array(number())", "array(string())", "array(vector(3))", "transform(3)", "texture()", "sound()", "mesh({ position: vector(3) })"];
+const raw = text => ({ raw: text }), PLAIN = new Set(["color", "id", "look", "name", "pass", "path", "picture", "play", "sound", "view"]);
+const listing = ({ type, rows }) => type === "table" && rows.some(({ signs }) => signs);
+const COPY = el("button", { class: "copy", type: "button", title: "Copy", "aria-label": "Copy" });
+const SMALL = ["glass", "metal"], WIDE = 178, flat = ({ tag }) => tag === "dl" || tag === "table";
 
-class Page {
-  constructor(docs, page) {
-    Object.assign(this, { ...page, docs, title: page.title ?? page.slug, examples: [], troubles: [] });
-    for (let i = 0; i < this.blocks.length; i++) if (this.blocks[i].type === "heading") {
-      let next = i + 1;
-      while (this.blocks[next]?.type === "fence" && (LIVE.has(this.blocks[next].kind) || next > i + 1 && this.blocks[next].kind === "js")) next++;
-      if (next === i + 1 || this.blocks[next]?.type !== "text") continue;
-      const [first] = this.blocks.splice(next, 1);
-      first.ahead = true;
-      this.blocks.splice(i + 1, 0, first);
-    }
-  }
+class Topic {
+  constructor(docs, page) { Object.assign(this, page, { docs, troubles: [], title: page.title ?? page.slug }); }
+  to(id) { return "#" + (this.slug === "index" ? "top" : this.slug) + (id ? "/" + id : ""); }
 
-  next() { return "x" + (this.count = (this.count ?? 0) + 1); }
-  get to() { return this.slug === "index" ? home : this.slug + ending; }
-
-  wrong(line, ...said) {
-    this.troubles.push(`${this.place(line)}: ${said.map(part => typeof part === "string" ? part : words([part])).join("")}`);
-    if (typeof said[0] === "string") said[0] = said[0][0].toUpperCase() + said[0].slice(1);
+  place(line) { return `docs/${basename(this.file)}, line ${line}`; }
+  wrong(line, said) {
+    this.troubles.push(`${this.place(line)}: ${said}`);
     return el("p", { class: "wrong", role: "note" }, el("strong", null, this.place(line)), " ", said);
   }
-  place(line) { return `docs/${basename(this.file)}, line ${line}`; }
 
   inline(parts, inside) {
     return parts.map(part => {
       if (typeof part === "string") return part;
       if (part.type === "break") return el("br");
       if (part.type === "code") return this.coded(part.text, inside);
-      if (part.type === "link") return this.link(part);
-      if (part.type === "image") return this.picture(part);
+      if (part.type === "link") return inside ? this.inline(part.children, true) : this.link(part);
+      if (part.id) return el("dfn", { id: this.to(part.id).slice(1) }, this.inline(part.children, inside));
       return el(part.type, null, this.inline(part.children, inside));
     });
   }
-
   coded(text, inside) {
-    const { names } = this.docs, call = /^(\.?[\w$]+(?:\.[\w$]+)*)(?:\(|$)/.exec(text)?.[1], key = call && Object.hasOwn(names, call) ? call : undefined;
-    if (!key || inside) return el("code", { "data-word": text }, text);
-    return el("a", { class: "name", href: names[key].to, "data-name": key, "data-word": text }, el("code", null, text));
+    const { names } = this, made = el("code", { class: text.length > 26 && "long" }, text), name = /^(\.?[\w$]+(?:\.[\w$]+)*)(?:\(|$)/.exec(text)?.[1];
+    if (inside || !name || PLAIN.has(text) || !Object.hasOwn(names, name) || names[name] === this.within || !names[name].to.includes("/")) return made;
+    return el("a", { class: "name chip", href: names[name].to }, made);
   }
-
-  link({ to, children, line }) {
-    const inner = this.inline(children, true);
-    if (/^https?:/.test(to)) return el("a", { href: to }, inner);
-    if (to.startsWith("at:")) return el("button", { class: "at", type: "button", "data-word": to.slice(3) }, inner);
-    const { page: name, id } = aim(to) ?? { page: "" }, page = name === undefined ? this : this.docs.pages.get(name), planned = this.docs.planned.has(name);
-    const lost = page ? id && !page.ids.has(id) && `${basename(page.file)} has no heading #${id}` : !planned && `there is no page ${to}`;
-    if (lost) {
-      this.troubles.push(`${this.place(line)}: ${lost}`);
-      return el("span", { class: "lost", title: `${this.place(line)}: ${lost}` }, inner);
-    }
-    if (!page) return el("span", { class: "planned", title: "This page is not written yet." }, inner);
-    return el("a", { href: (page === this ? "" : page.to) + (id ? "#" + id : page === this ? "#" : ""), "data-peek": "" }, inner);
+  aimed({ to, line }) {
+    if (/^https?:/.test(to)) return to;
+    const { page: name, id } = aim(to) ?? { page: "" }, page = name === undefined ? this : this.docs.pages.get(name);
+    if (!page || id && !page.ids.has(id)) this.wrong(line, page ? `${basename(page.file)} has nothing called #${id}` : `there is no page ${to}`);
+    return page?.to(id);
   }
-
-  picture({ to, children, line }) {
-    const from = join(source(), to);
-    if (!existsSync(from)) return this.wrong(line, `there is no picture ${to}`);
-    this.docs.files.set("docs/" + to, { from });
-    return el("img", { src: to, alt: words(children), loading: "lazy" });
-  }
-
-  example(path, line) {
-    const file = join(source(), "examples", path + ".js");
-    if (existsSync(file)) {
-      const kind = basename(path).replace(/-\d+$/, "");
-      return { kind, title: `nodes/${kind}.js`, source: text(file), own: true, path };
-    }
-    if (existsSync(join(source(), "examples", path + ".wgsl"))) return { kind: called("Shader").kind, title: "Code in the Shader", source: this.kept(path + ".wgsl"), own: false, slot: "source", language: "wgsl", path };
-    const found = called(path);
-    if (!found) return { problem: this.wrong(line, `there is no example docs/examples/${path}.js and no node called ${quoted(path)}.`) };
-    return { kind: found.kind, title: path, source: text(found.file), own: false, path };
-  }
-
-  kept(file) { return text(join(source(), "examples", file)).trimEnd() + "\n"; }
-  filed(values) {
-    return Object.fromEntries(Object.entries(values).map(([name, value]) => {
-      const file = fileOf(value);
-      if (!file) return [name, value];
-      if (!existsSync(join(source(), "examples", file))) throw `there is no file docs/examples/${file}.`;
-      return [name, this.kept(file).trimEnd()];
-    }));
-  }
+  link(part) { return el("a", { class: part.children.every(({ type }) => type === "code") && "chip", href: this.aimed(part) }, this.inline(part.children, true)); }
 
   async block(block) {
     switch (block.type) {
-      case "heading": {
-        const { level, id, said, name } = block, inner = name ? this.signature(said) : this.inline(block.children, true);
-        return el("h" + Math.min(4, level), { id, class: name ? "defines" : undefined }, id ? el("a", { href: "#" + id }, inner) : inner);
-      }
-      case "text": return el("p", { "data-ahead": block.ahead ? "" : undefined }, this.inline(block.children));
-      case "rule": return el("hr");
-      case "quote": return el("blockquote", null, await this.all(block.children));
-      case "list": return el(block.ordered ? "ol" : "ul", { start: block.start > 1 ? block.start : undefined }, await Promise.all(block.items.map(async item => el("li", null, item.length === 1 && item[0].type === "text" ? this.inline(item[0].children) : await Promise.all(item.map((part, i) => part.type === "text" && !i ? el("span", null, this.inline(part.children)) : this.block(part)))))));
+      case "text": return el("p", null, this.inline(block.children));
+      case "list": return this.list(block);
+      case "quote": return el("blockquote", null, await this.several(block.children));
       case "table": return this.table(block);
       case "fence": return this.fence(block);
+      default: return this.wrong(block.line, `a ${block.type} can't stand here.`);
     }
   }
-  all(blocks) { return Promise.all(blocks.map(block => this.block(block))); }
+  several(blocks) { return Promise.all(blocks.map(block => this.block(block))); }
 
-  signature(said) {
-    const [, name, open, rest = ""] = /^([\w$.]+)(\(?)(.*)$/.exec(said) ?? [, said];
-    return [el("b", null, name), (open || rest) && el("span", null, open, open && el("wbr"), rest)];
+  async list({ ordered, items }) {
+    const given = items.map(([{ children = [] }]) => {
+      const end = children.findIndex((part, i) => i % 2 ? part !== ", " : part.type !== "code");
+      if (children[0]?.type !== "code" || end > 0 && (end % 2 === 0 || !/^:?\s/.test(children[end]))) return;
+      return end < 0 ? [children, []] : [children.slice(0, end), [children[end].replace(/^:?\s+/, ""), ...children.slice(end + 1)]];
+    });
+    if (given.every(Boolean)) return el("dl", { class: "given" }, await Promise.all(items.map(async ([, ...more], i) => {
+      const [first, told] = given[i];
+      return el("div", null, el("dt", null, this.inline(first, !first.some(({ text }) => text?.includes(".")))), el("dd", null, this.inline(told), await this.several(more)));
+    })));
+    return el(ordered ? "ol" : "ul", null, await Promise.all(items.map(async ([first, ...more]) => el("li", null, first.type === "text" ? this.inline(first.children) : await this.block(first), await this.several(more)))));
   }
-
   table({ head, rows }) {
-    const rings = { orange: "required", green: "override", violet: "output", "no color": "optional" }, ringed = head[0] && words(head[0]) === "Ring";
-    return el("div", { class: "scroll" }, el("table", null, el("thead", null, el("tr", null, head.map(cell => el("th", null, this.inline(cell))))),
-      el("tbody", null, rows.map(row => el("tr", { id: row.id }, row.map((cell, i) => el("td", null, ringed && !i && rings[words(cell)] && el("span", { class: "node ring" }, el("span", { class: "jack", "data-role": rings[words(cell)] })), this.inline(cell))))))));
+    const long = way => Math.max(9, Math.min(44, Math.max(...[head, ...rows].map(row => words(row[way] ?? []).length))));
+    return el("table", head.length > 2 ? { style: `--rest:${head.slice(1).map((_, i) => `minmax(0,${long(i + 1)}fr)`).join(" ")}` } : null, head.some(cell => words(cell)) && el("thead", null, el("tr", null, head.map(cell => el("th", null, this.inline(cell))))),
+      el("tbody", null, rows.map(row => el("tr", null, row.map(cell => el("td", null, this.inline(cell)))))));
   }
 
   async fence(block) {
-    const { kind, line } = block, wrong = block.wrong ? block : block.rows?.find(({ wrong }) => wrong);
-    const known = { step: this.step, bench: this.bench, node: this.node, js: this.js, project: this.project, panel: this.panel, graph: this.graph, files: this.listed, terminal: this.terminal, fit: this.fit, ticks: this.ticks, repair: this.repair, exports: this.exported, shader: this.shader, wgsl: this.wgsl, json: this.json, md: this.md }[kind];
-    if (wrong) return this.wrong(wrong.line, wrong.wrong);
-    if (!known) return this.wrong(line, `there is no block called ${quoted(kind)}.`);
+    if (block.wrong) return this.wrong(block.line, block.wrong);
+    const known = { js: this.code, wgsl: this.code, json: this.code, text: this.code, plan: this.plan }[block.kind];
+    if (!known) return this.wrong(block.line, `there is no block called “${block.kind}”.`);
+    const code = known.call(this, block);
+    if (!block.drawn) return code;
+    const pictures = await Promise.all(block.drawn.map(state => this.picture(block, state)));
+    return el("div", { class: "example" }, code, el("div", { class: "states" }, pictures));
+  }
+  get names() {
+    const { names, project } = this.docs;
+    return this.known ??= Object.fromEntries(Object.entries(names).filter(([, { slug }]) => slug === this.slug || !project.has(slug) && !project.has(this.slug)));
+  }
+  shown(lines, language) {
+    const names = ["json", "text"].includes(language) ? undefined : this.names;
+    return pieces(lines.join("\n") + "\n", names, language).map(row => row.map(({ text, look, name }) => name ? el("a", { class: "name", href: names[name].to, tabindex: "-1" }, text) : "ckns".includes(look ?? "-") ? el("span", { class: look }, text) : text));
+  }
+  code(block) {
+    const { kind, path, body, line } = block;
+    if (path && !staged(block)) return this.wrong(line, `there is no picture called “${path}”.`);
+    return el("div", { class: "code" }, el("pre", null, el("code", null, this.shown(body, kind).map((row, i) => i ? ["\n", row] : el("span", { class: "first" }, row)), "\n")), COPY);
+  }
+
+  plan({ rows, path }) {
+    const files = path === "files", codes = rows.map(({ code }) => code), shown = files ? codes : this.shown(codes, path);
+    const lines = rows.map(({ told }, i) => told ? el("span", { class: "line told" }, el("span", null, shown[i], "\n"), el("span", { class: "note" }, this.inline(told))) : el("span", { class: "line" }, shown[i], "\n"));
+    const most = Math.max(0, ...rows.map(({ code, told }) => told ? code.length : 0));
+    return el("div", { class: files ? "code big tree" : "code big" }, el("pre", null, el("code", { style: `--c:${most}ch` }, lines)), COPY);
+  }
+
+  async picture(block, state = {}) {
     try {
-      return await known.call(this, block);
-    } catch (error) {
-      if (typeof error !== "string") throw error;
-      return this.wrong(line, error);
+      const { pictures, size: [width, height], title, html } = await example(block, state);
+      for (const [name, bytes] of Object.entries(pictures)) this.docs.files.set("docs/prints/" + name, { text: Buffer.from(bytes, "base64") });
+      const path = block.drawn ? "drawn" : block.path, fit = ["glass", "metal", "draw"].includes(path) ? 1 : Math.min(0.9, (block.drawn ? 232 : WIDE) / width);
+      const label = [title, state.output, state.at !== undefined && `at ${state.at} s`, ...Object.entries({ ...state.settings, ...state.inputs }).map(([key, value]) => `${key} ${JSON.stringify(value)}`)].filter(Boolean).join(", ");
+      return el("div", { class: "shown", "data-on": path, style: `--w:${width}px;--h:${height}px;--fit:${Math.round(fit * 1000) / 1000}`, role: "img", "aria-label": block.drawn ? label : block.body.join(" ") }, el("div", { inert: true }, raw(html)));
+    } catch (error) { return this.wrong(block.line, error.message); }
+  }
+
+  word(sign, to) {
+    const name = keyOf(sign), dot = name.lastIndexOf(".") + 1, rest = sign.slice(name.length);
+    return el("h5", { class: "word" }, el("a", { href: to }, dot > 1 && [el("span", null, name.slice(0, dot)), el("wbr")], el("b", null, name.slice(dot > 1 ? dot : 0)), rest && el("i", null, rest.slice(0, 1), rest.length > 2 && el("wbr"), rest.slice(1))));
+  }
+  line({ id, signs }, told) {
+    const word = signs.length === 1 ? this.word(signs[0], this.to(id)) : el("h5", { class: "word many" }, signs.map((sign, i) => { const name = keyOf(sign); return [i > 0 && ", ", el("span", null, el("b", null, name), el("i", null, sign.slice(name.length)))]; }));
+    return el("div", { class: "entry small", id: this.to(id).slice(1) }, el("div", { class: "row" }, word, el("div", { class: "body" }, el("p", { class: "said" }, told.map(cell => this.inline(cell))))));
+  }
+  async laid(blocks, named, flow = []) {
+    const made = [], put = () => { if (flow.length) made.push(el("div", { class: named }, flow)); flow = []; };
+    for (const block of blocks) {
+      if (listing(block)) { put(); made.push(...block.rows.map(row => this.line(row, row.slice(1)))); continue; }
+      const one = await this.block(block);
+      if (one && (flat(one) || block.drawn)) { put(); made.push(one); } else if (one) flow.push(one);
     }
+    put();
+    return made;
   }
-
-  async live({ line, path, values }, role) {
-    const { at: time = 0, ...own } = values, found = this.example(path, line);
-    if (found.problem) return found.problem;
-    const { kind, title, source, own: ours, slot, language } = found, example = { id: this.next(), role, path, title, time, nodes: [{ id: "a", kind, values: { ...slot && { [slot]: source.trimEnd() }, ...this.filed(own) } }], cables: [], files: ours ? { [kind + ".js"]: source } : {}, source, own: ours, slot, language };
-    const before = role === "step" && this.examples.findLast(({ role, nodes }) => role === "step" && nodes[0].kind === kind);
-    if (role === "step") example.fresh = [...fresh(before?.source ?? "", source)];
-    this.examples.push(example);
-    const drawn = await face({ nodes: example.nodes, files: example.files, time });
-    const troubles = this.troubled(line, drawn), marks = new Set(example.fresh);
-    return [troubles,
-      marks.size > 0 && el("pre", { class: "news print", "data-for": example.id, "aria-label": "New lines" }, el("code", null, code(source, { names: this.docs.names }).filter((_, i) => marks.has(i + 1)))),
-      el("figure", { class: "example", id: example.id, "data-role": role },
-        el("div", { class: "bed" }, el("div", { class: "fit" }, Object.values(drawn.cards ?? {}).map(({ html }) => raw(html)))),
-        el("div", { class: "glass" }, el("div", { class: "tabs" }, el("b", null, title)),
-          el("pre", { class: "code" }, el("code", null, code(source, { names: this.docs.names, fresh: marks, language })))))];
-  }
-
-  troubled(line, { problem, faults, strange, cards, pictures = {} }) {
-    for (const [name, bytes] of Object.entries(pictures)) this.docs.files.set("docs/prints/" + name, { text: Buffer.from(bytes, "base64") });
-    if (problem) return this.wrong(line, problem);
-    if (faults) return Object.values(faults).map(fault => this.wrong(line, fault));
-    return [...(strange ?? []).map(({ id, name }) => this.wrong(line, `${cards?.[id]?.title ?? id} has no input and no setting called ${quoted(name)}.`))];
-  }
-
-  step(block) { return this.live(block, "step"); }
-  bench(block) { return this.live(block, "bench"); }
-  node(block) { return Promise.all((block.path ? [block] : block.rows).map(row => this.live(row, "node"))); }
-
-  shader(block) { return this.live(block, "bench"); }
-  wgsl({ body, line, path }) {
-    const shown = (source, numbers) => el("pre", { class: "print" }, el("code", null, code(source, { names: this.docs.names, numbers, language: "wgsl" })));
-    if (!path) return shown(body.join("\n") + "\n", false);
-    if (!existsSync(join(source(), "examples", path + ".wgsl"))) return this.wrong(line, `there is no file docs/examples/${path}.wgsl.`);
-    return el("figure", { class: "excerpt", "data-path": path }, el("figcaption", null, "Code in the node"), shown(this.kept(path + ".wgsl"), true));
-  }
-  json({ body }) { return el("pre", { class: "print" }, el("code", null, code(body.join("\n") + "\n", { numbers: false }))); }
-
-  js({ body, line, path }) {
-    if (!path) return el("pre", { class: "print" }, el("code", null, code(body.join("\n") + "\n", { names: this.docs.names, numbers: false })));
-    const [file, part] = path.split("#"), found = this.example(file, line);
-    if (found.problem) return found.problem;
-    let { source, title } = found, from = 1;
-    if (part) {
-      const place = cut(source, part);
-      if (!place) return this.wrong(line, `${title} has no part called ${quoted(part)}.`);
-      const start = source.lastIndexOf("\n", place.from) + 1, end = source.indexOf("\n", place.to);
-      from = source.slice(0, start).split("\n").length;
-      source = source.slice(start, end < 0 ? undefined : end + 1);
+  async entry(row) {
+    const stage = row.more.find(staged), shown = stage && await this.picture(stage), seen = stage && SMALL.includes(stage.path), told = seen && stage.body.every(line => line.startsWith(row.name + "("));
+    this.within = this.docs.names[row.name];
+    const cut = row.more.findIndex(listing), own = (cut < 0 ? row.more : row.more.slice(0, cut)).filter(block => !told || block !== stage);
+    const [first, ...rest] = await this.laid(own, "body", row.told ? [el("p", { class: "said" }, this.inline(row.told.children))] : []);
+    const made = [el("div", { class: seen ? "entry seen" : "entry", id: row.id && this.to(row.id).slice(1) }, el("div", { class: "row" }, this.word(row.said, row.to ? this.aimed(row) : this.to(row.id)), shown, first), rest)];
+    if (cut >= 0) {
+      let open = [];
+      for (const one of await this.laid(row.more.slice(cut), "body")) if (one.attrs.class === "entry small") { if (open.length) made.push(el("div", { class: "entry on" }, open)); open = []; one.attrs.class = "entry small of"; made.push(one); } else open.push(one);
+      if (open.length) made.push(el("div", { class: "entry on" }, open));
     }
-    const least = Math.min(...source.split("\n").filter(line => line.trim()).map(line => /^ */.exec(line)[0].length));
-    source = source.split("\n").map(line => line.slice(least)).join("\n");
-    return el("figure", { class: "excerpt", "data-path": file }, el("figcaption", null, title), el("pre", { class: "print" }, el("code", null, code(source, { names: this.docs.names, from }))));
+    this.within = undefined;
+    return made;
   }
-
-  listed({ rows }) {
-    return el("ul", { class: "files" }, rows.map(({ deep, name, said }) => el("li", { class: name.endsWith("/") ? "folder" : "file", style: `--deep:${deep}` }, el("code", null, name), said.length > 0 && el("span", null, this.inline(said)))));
-  }
-
-  terminal({ body }) {
-    return el("div", { class: "glass terminal" }, el("pre", null, body.map(line => line.startsWith("$ ") ? el("span", { class: "command" }, line.slice(2), "\n") : line + "\n")));
-  }
-
-  async floor(block, example, extra, positions) {
-    example.id = this.next();
-    this.examples.push(example);
-    const drawn = await face({ nodes: example.nodes, cables: example.cables, groups: example.groups, files: example.files, time: example.time, positions });
-    if (example.groups?.length) example.laid = { far: drawn.layouts, close: drawn.narrow };
-    const { size = [0, 0], narrow, cards = {}, frames = [], cables = "", close = "" } = drawn, px = n => n + "px", rope = (name, [wide, high], drawn) => raw(`<svg class="cables ${name}" width="${wide}" height="${high}" aria-hidden="true">${drawn}</svg>`);
-    return { floor: el("figure", { class: "floor", id: example.id, "data-role": example.role }, this.troubled(block.line, drawn),
-      narrow && el("div", { class: "canvas", style: `--wide:${px(size[0])};--high:${px(size[1])};--first:${px(narrow.first)};--tall:${px(narrow.size[1])};--next:${px(narrow.columns?.length > 1 ? NARROW.next : 0)}` }, el("div", { class: "world" },
-        frames.map(({ id, places: [[x, y], [a, b]], sizes: [[w, h], [c, e]], html }) => el("div", { class: "spot frame", "data-id": id, style: `--x:${px(x)};--y:${px(y)};--a:${px(a)};--b:${px(b)};--w:${px(w)};--h:${px(h)};--c:${px(c)};--e:${px(e)}` }, raw(html))),
-        rope("far", size, cables), rope("close", narrow.size, close),
-        Object.entries(cards).map(([id, { place, close, html }]) => el("div", { class: "spot", "data-id": id, style: `--x:${px(place[0])};--y:${px(place[1])};--a:${px(close[0])};--b:${px(close[1])}` }, raw(html))))), extra) };
-  }
-
-  async fit({ rows, line }) {
-    const pairs = rows.map(({ pair }) => pair), known = [...new Set([...KINDS, ...pairs.flat()])], [told, all] = await Promise.all([face({ pairs }), face({ pairs: known.map(kind => [kind, kind]) })]);
-    if (told.problem ?? all.problem) return this.wrong(line, told.problem ?? all.problem);
-    const end = (kind, look, joined) => el("span", { class: "end " + look }, el("code", null, kind), el("span", { class: "jack", "data-role": look === "gives" ? "output" : "required" }, joined && plug(look === "takes", [0])));
-    return el("figure", { class: "fits", "data-kinds": JSON.stringify(known) }, pairs.map(([given, wanted], i) => el("div", { class: "pair", "data-fits": told[i].fits ? "yes" : "no" },
-      end(given, "gives", true), el("i", { class: "rope", "aria-hidden": "true" }), end(wanted, "takes", told[i].fits), el("p", null, reason(told[i])))));
-  }
-
-  async ticks({ rows: told, line, path, values }) {
-    const found = this.example(path, line), rows = Object.fromEntries(told.map(({ port, values }) => [port, values]));
-    if (found.problem) return found.problem;
-    const { kind, title, source, own } = found, given = Object.fromEntries(Object.entries(rows).map(([port, row]) => [port, row[0]]));
-    const example = { id: this.next(), role: "ticks", title, nodes: [{ id: "a", kind, values, given }], files: own ? { [kind + ".js"]: source } : {}, rows };
-    this.examples.push(example);
-    const drawn = await face({ nodes: example.nodes, files: example.files, rows }), { notes } = drawn;
-    return [this.troubled(line, drawn), notes && el("figure", { class: "run", id: example.id },
-      el("div", { class: "bed" }, el("div", { class: "fit" }, Object.values(drawn.cards).map(({ html }) => raw(html)))),
-      el("div", { class: "scroll" }, reel(example, notes, notes.length - 1)))];
-  }
-
-  async repair({ rows, line, path }) {
-    const folder = join(source(), "examples", path), [broken, fixed, tries] = ["broken.js", "fixed.js", "tries.json"].map(file => existsSync(join(folder, file)) ? text(join(folder, file)) : null);
-    if (!broken || !fixed || !tries) return this.wrong(line, `docs/examples/${path} needs broken.js, fixed.js and tries.json.`);
-    const kind = basename(path), given = JSON.parse(tries), example = { id: this.next(), role: "repair", path: path + "/broken", title: `nodes/${kind}.js`, time: 1, nodes: [{ id: "a", kind, values: {} }], cables: [], files: { [kind + ".js"]: broken }, source: broken, own: true };
-    const [drawn, right, before] = await Promise.all([face({ nodes: example.nodes, files: example.files, time: 1 }), ...[fixed, broken].map(source => face({ tries: { kind, source, given } }))]);
-    const failed = right.problem ?? right.find(({ error }) => error)?.error;
-    if (failed) return this.wrong(line, `the repaired node fails too: ${failed}`);
-    if (JSON.stringify(before) === JSON.stringify(right)) return this.wrong(line, "there is nothing to repair, both files do the same.");
-    Object.assign(example, { tries: given.map((given, i) => ({ given, gave: right[i].gave })) });
-    this.examples.push(example);
-    this.troubled(line, { pictures: drawn.pictures });
-    const [task, ...hints] = rows.map(({ said }) => this.inline(said)), chip = (name, value) => el("span", { class: "value" }, el("b", null, name), " ", value);
-    const marks = fresh(broken, fixed), lines = code(fixed, { names: this.docs.names }).filter((_, i) => marks.has(i + 1));
-    return [el("section", { class: "mend", "data-for": example.id },
-      el("p", { class: "task" }, task),
-      el("table", { class: "tries" }, el("thead", null, el("tr", null, el("th", null, "It gets"), el("th", null, "It has to give"), el("th", null, el("span", { class: "hidden" }, "Now")))),
-        el("tbody", null, example.tries.map(({ given, gave }) => el("tr", null, el("td", null, Object.keys(given).length ? Object.entries(given).map(([name, value]) => chip(name, JSON.stringify(value))) : "nothing"), el("td", null, Object.entries(gave ?? { "": "null" }).map(([name, value]) => chip(name, value))), el("td", null, el("span", null, el("i", { class: "lamp" }), el("span", { class: "now" }))))))),
-      hints.map((hint, i) => el("details", null, el("summary", null, i ? "One more hint" : "A hint"), el("p", null, hint))),
-      el("details", null, el("summary", null, "Show the repair"), el("pre", { class: "print" }, el("code", null, lines)))),
-    el("figure", { class: "example", id: example.id, "data-role": "repair" },
-      el("div", { class: "bed" }, el("div", { class: "fit" }, Object.values(drawn.cards ?? {}).map(({ html }) => raw(html)))),
-      drawn.faults && el("p", { class: "fault" }, Object.values(drawn.faults)[0]),
-      el("div", { class: "glass" }, el("div", { class: "tabs" }, el("b", null, example.title)), el("pre", { class: "code" }, el("code", null, code(broken, { names: this.docs.names })))))];
-  }
-
-  exported({ rows, line, path: group }) {
-    const { names } = this.docs, on = { types: "types", fields: "definition" }[group], lead = group === "methods" ? "." : group + ".";
-    const own = group ? Object.keys(names).filter(name => on ? names[name].to.startsWith(this.docs.pages.get(on)?.to + "#") : name.startsWith(lead)) : rows.flatMap(row => row.names);
-    if (!own.length) return this.wrong(line, group ? `there are no names in ${quoted(group)}.` : "a list needs a group or names on the lines below.");
-    const lost = own.find(name => !Object.hasOwn(names, name));
-    if (lost) return this.wrong(rows.find(row => row.names.includes(lost)).line, `no page explains ${quoted(lost)}.`);
-    return el("dl", { class: "index" }, own.map(name => el("div", null, el("dt", null, el("a", { class: "name", href: names[name].to, "data-name": name }, el("code", null, name))), el("dd", null, /^.*?[.!?](?=\s|$)/s.exec(names[name].said)?.[0] ?? names[name].said))));
-  }
-
-  async md({ body, children }) {
-    return [el("pre", { class: "print written" }, el("code", null, body.join("\n") + "\n")), await this.all(children)];
-  }
-
-  project(block, bare) {
-    const { problem, example, files, positions } = this.projected(block, "project");
-    return problem ?? this.floor(block, example, !bare && el("div", { class: "shelf" }, Object.entries(files).sort(([a], [b]) => a.includes("/") - b.includes("/")).map(([name, body]) => this.glass(name, body))), positions);
-  }
-  glass(name, body) { return el("div", { class: "glass", "data-file": name }, el("div", { class: "tabs" }, el("b", null, name)), el("pre", { class: "code" }, el("code", null, code(body, { names: name.endsWith(".js") ? this.docs.names : undefined })))); }
-
-  projected({ line, path }, role) {
-    const folder = projectAt(path, source());
-    if (!folder) return { problem: this.wrong(line, `there is no project docs/examples/${path}.`) };
-    const files = Object.fromEntries(readdirSync(folder, { recursive: true, withFileTypes: true }).filter(entry => entry.isFile()).map(entry => join(entry.parentPath, entry.name).slice(folder.length + 1)).map(name => [name, text(join(folder, name))]));
-    const { panel, ...sheet } = JSON.parse(files["workspace.json"]), { positions, ...graph } = opened(sheet);
-    return { files, positions, panel, example: { role, path, title: path.split("/").at(-1), time: 1.5, ...graph, files: running(files), shelf: files } };
-  }
-
-  async panel(block) {
-    const { problem, example, files, panel } = this.projected(block, "panel"), title = "panel";
-    if (problem) return problem;
-    if (!panel) return this.wrong(block.line, `the project ${example.path} has no ${title}.`);
-    const { from, to } = mapped(files["workspace.json"]).span("panel"), rows = files["workspace.json"].split("\n").slice(from - 1, to), least = /^ */.exec(rows[0])[0].length;
-    const source = rows.map(row => row.slice(least)).join("\n").replace(/^"panel": /, "").replace(/,$/, "") + "\n";
-    Object.assign(example, { id: this.next(), source, own: true, language: "json" });
-    this.examples.push(example);
-    const { nodes, cables, groups, files: own, time } = example, drawn = await face({ nodes, cables, groups, files: own, time, panel, across: 366 });
-    return { floor: el("figure", { class: "floor paneled", id: example.id, "data-role": "panel" }, this.troubled(block.line, drawn),
-      el("div", { class: "bed" }, el("div", { class: "fit" }, ["far", "close"].map(look => el("div", { class: look }, raw(drawn[look] ?? ""))))), this.glass(title, source)) };
-  }
-
-  async graph(block) {
-    if (block.path) return this.project(block, true);
-    const example = { role: "graph", title: "graph", time: 1, nodes: [], cables: [], files: {} };
-    for (const { line, from, to, id, path, values } of block.rows) {
-      if (from) { example.cables.push({ from, to }); continue; }
-      const found = this.example(path, line);
-      if (found.problem) return found.problem;
-      example.nodes.push({ id, kind: found.kind, values: this.filed(values) });
-      if (found.own) example.files[found.kind + ".js"] = found.source;
+  get plates() { const { ahead } = this.parts[0], end = ahead.findIndex(({ type }) => type !== "fence"); return end < 0 ? ahead : ahead.slice(0, end); }
+  async told() {
+    const made = [];
+    let opening;
+    for (const [i, { title, id, ahead, rows }] of this.parts.entries()) {
+      const own = await this.laid(i ? ahead : ahead.slice(this.plates.length), "prose");
+      if (!i && own[0]?.attrs.class === "prose") opening = own.shift();
+      for (const row of rows) own.push(...await this.entry(row));
+      if (title || own.length) made.push(el("div", { class: "part" }, title && el("h4", { id: this.to(id).slice(1) }, title), own));
     }
-    return this.floor(block, example);
+    return { opening, parts: made };
   }
 }
 
-export async function docs(files) {
+export async function docs(files, { made = () => {} } = {}) {
   const from = source();
   if (!existsSync(join(from, "index.md"))) return [];
   const all = { files, pages: new Map(), names: {} };
-  for (const [slug, page] of pages(from)) all.pages.set(slug, new Page(all, page));
-  const groups = contents(all.pages.get("index"));
-  for (const page of groups.flatMap(({ pages }) => pages)) page.page = all.pages.get(page.slug);
-  all.planned = new Set(groups.flatMap(({ pages }) => pages.map(({ slug }) => slug)));
-  all.groups = groups;
-  all.order = groups.flatMap(({ pages }) => pages).filter(({ page }) => page);
-  for (const page of all.pages.values()) for (const [i, block] of page.blocks.entries()) if (block.name && !all.names[block.name]) {
-    const next = page.blocks[i + 1];
-    all.names[block.name] = { to: `${page.to}#${block.id}`, sign: block.said, on: page.title, said: next?.type === "text" ? words(next.children) : "" };
+  for (const [slug, page] of pages(from)) all.pages.set(slug, new Topic(all, page));
+  all.front = all.pages.get("index");
+  all.groups = contents(all.front);
+  all.project = new Set(all.groups.find(({ id }) => id === "project")?.pages.map(({ slug }) => slug));
+  const listed = all.groups.flatMap(({ pages }) => pages).map(({ slug }) => all.pages.get(slug)).filter(Boolean), rowsOf = page => page.parts.flatMap(({ rows }) => rows).filter(({ name, to }) => name && !to);
+  const rowed = (page, { name, said, id, told }) => all.names[name] ??= { slug: page.slug, to: page.to(id), sign: said, said: told ? words(told.children) : "", on: page.title };
+  for (const { rows } of all.pages.get("fields")?.fences ?? []) for (const { code, told } of rows ?? []) for (const [name] of code.matchAll(/\w+/g)) {
+    const page = told && all.pages.get(aim(told[0].to)?.page ?? "fields"), row = page && rowsOf(page).find(row => row.name === name);
+    if (row) rowed(page, row);
+    else if (page && page.slug !== "fields") all.names[name] ??= { slug: page.slug, to: page.to(), sign: name, said: page.lead ? words(page.lead.children) : "", on: page.title };
   }
-  for (const page of all.pages.values()) for (const table of page.blocks) if (table.type === "table") for (const { id, signs, said } of table.rows) for (const sign of signs ?? []) {
-    const name = keyOf(sign);
-    if (/[.(]/.test(sign) && !all.names[name]) all.names[name] = { to: `${page.to}#${id}`, sign, on: page.title, said };
-  }
-  const { sheet } = await import("./sheet.js"), { defs, jack } = await plugs();
-  Object.assign(all, { defs });
-  files.set("docs/art/jack.svg", { text: jack });
-  for (const page of all.pages.values()) files.set(`docs/${page.slug}.html`, { text: "<!doctype html>\n" + html(await sheet(all, page)) + "\n" });
-  const assets = join(from, "examples", "assets");
-  if (existsSync(assets)) for (const file of readdirSync(assets)) files.set("docs/assets/" + file, { from: join(assets, file) });
-  files.set("docs/names.json", { text: JSON.stringify(all.names) });
-  const entries = [...all.pages.values()].flatMap(searched), lost = [], more = existsSync(join(from, "words.json")) ? JSON.parse(text(join(from, "words.json"))) : {};
+  for (const page of listed) for (const row of rowsOf(page)) rowed(page, row);
+  for (const page of listed) for (const { type, rows } of page.all) if (type === "table") for (const { id, signs, said } of rows) for (const sign of signs ?? []) all.names[keyOf(sign)] ??= { slug: page.slug, to: page.to(id), sign, said, on: page.title };
+  const { sheet } = await import("./sheet.js");
+  files.set("docs/index.html", { text: "<!doctype html>\n" + html(await sheet(all)) + "\n" });
+  made("docs/index.html");
+  const entries = listed.flatMap(searched), lost = [], more = existsSync(join(from, "words.json")) ? JSON.parse(text(join(from, "words.json"))) : {};
   for (const [key, said] of Object.entries(more)) {
-    const { page: slug, id } = aim(key) ?? {}, page = all.pages.get(slug), to = page && page.to + (id ? "#" + id : "");
-    const meant = entries.filter(entry => slug ? entry.to === to : ["name", "field"].includes(entry.kind) && entry.title.split(", ").some(sign => keyOf(sign) === key));
-    if (!meant.length) lost.push(`docs/words.json: there is nothing called ${quoted(key)}`);
+    const { page: slug, id } = aim(key) ?? {}, to = all.pages.get(slug)?.to(id);
+    const meant = entries.filter(entry => slug ? entry.to === to : entry.kind === "name" && namesOf(entry.title).includes(key));
+    if (!meant.length) lost.push(`docs/words.json: there is nothing called “${key}”`);
     for (const entry of meant) entry.more = said;
   }
   files.set("docs/search.json", { text: JSON.stringify(entries) });
@@ -353,12 +194,13 @@ export async function docs(files) {
 }
 
 function searched(page) {
-  const found = [{ page: page.title, to: page.to, title: page.title, said: page.lead ? words(page.lead.children) : "", kind: "page" }];
-  const rows = [], told = block => block.type === "text" || block.type === "quote" && block.children ? words(block.children.flatMap(part => part.type === "text" ? [...part.children, " "] : part)) : block.type === "list" ? block.items.flat().map(told).join(" ") : block.type === "table" ? [block.head, ...block.rows.filter(({ signs }) => !signs)].map(row => row.map(words).join(" ")).join(" ") : "";
-  for (const block of page.slug === "index" ? [] : page.blocks) {
-    if (block.type === "heading") found.push({ page: page.title, to: `${page.to}#${block.id}`, title: block.said, said: "", kind: block.name ? "name" : "part" });
-    else if (["text", "quote", "list", "table"].includes(block.type)) found.at(-1).said = (found.at(-1).said + " " + told(block)).trim();
-    if (block.type === "table") for (const { id, signs, said } of block.rows) if (signs) rows.push({ page: page.title, to: `${page.to}#${id}`, title: signs.join(", "), said, kind: signs.some(sign => /[.(]/.test(sign)) ? "name" : "field" });
+  const told = block => block.type === "text" ? words(block.children) : block.type === "list" ? block.items.flat().map(told).join(" ") : block.type === "quote" ? block.children.map(told).join(" ") : block.type === "table" ? block.rows.filter(({ signs }) => !signs).map(row => row.map(words).join(" ")).join(" ") : "";
+  const found = [{ page: page.title, to: page.to(), title: page.title, said: page.lead ? words(page.lead.children) : "", rest: page.parts[0].ahead.map(told).join(" ").trim() || undefined, kind: "page" }];
+  for (const { title, id, ahead, rows } of page.parts) {
+    for (const { type, children } of ahead) if (type === "text") for (const part of children) if (part.id) found.push({ page: page.title, to: page.to(part.id), title: words(part.children), said: words(children), kind: "part" });
+    if (title) found.push({ page: page.title, to: page.to(id), title, said: ahead.map(told).join(" ").trim(), kind: "part" });
+    for (const row of rows) if (!row.to) found.push({ page: page.title, to: page.to(row.id), title: row.said, said: row.told ? words(row.told.children) : "", rest: row.more.map(told).join(" ").trim() || undefined, kind: row.name ? "name" : "part" });
   }
-  return [...found, ...rows];
+  for (const { type, rows } of page.all) if (type === "table") for (const { id, signs, said } of rows) if (signs) found.push({ page: page.title, to: page.to(id), title: signs.join(", "), said, kind: "name" });
+  return found;
 }

@@ -1,12 +1,12 @@
-import { paper, wording } from "./flower.js";
-import { play, rest, still } from "./films.js";
+import { looks, paper, wording } from "./flower.js";
+import { play, rest } from "./films.js";
+import { still } from "./still.js";
 import { hold } from "./layer.js";
 import { leave, level, visit } from "./way.js";
 
 const $ = (at, from = document) => from.querySelector(at), $$ = (at, from = document) => [...from.querySelectorAll(at)];
 export const { families, nodes } = await (await fetch("nodes.json")).json();
 export const total = Object.keys(nodes).length;
-const looks = { basics: ["cream", "knob"], data: ["sky", "folder"], math: ["yellow", "signs"], signals: ["pink", "pulse"], motion: ["violet", "pendulum"], devices: ["green", "keys"], graphics: ["orange", "picture"], scene: ["royal", "cube"], sound: ["red", "speaker"] };
 for (const family of families) {
   [family.color, family.art] = looks[family.id];
   family.ids = family.groups.flatMap(([, ids]) => ids);
@@ -22,12 +22,12 @@ const tint = ({ color }) => `--tint:${paper[color]};--on:${wording(color)}`;
 const square = family => `<i class="square${family.color === "cream" ? " pale" : ""}" style="${tint(family)}"></i>`;
 
 host.innerHTML = `<div class="wall"><div class="rows" tabindex="-1"></div><div class="top"><button type="button" class="shut" aria-label="Close the library">${signs.shut}</button><label class="find">${signs.glass}<input type="search" placeholder="Search ${total} nodes" aria-label="Search ${total} nodes" enterkeyhint="search" autocomplete="off" autocapitalize="none" spellcheck="false"><button type="button" class="clear" aria-label="Clear the search" hidden>${signs.shut}</button></label></div>
-<nav class="rail" aria-label="Families">${families.map(family => `<a href="#${family.id}" style="${tint(family)}">${square(family)}${family.name}</a>`).join("")}</nav></div><aside class="sheet" aria-label="About the node"></aside>`;
-const rows = $(".rows", host), rail = $(".rail", host), sheet = $(".sheet", host), input = $("input", host), clear = $(".clear", host);
+<nav class="rail" aria-label="Families">${families.map(family => `<a href="#${family.id}" style="${tint(family)}">${square(family)}${family.name}</a>`).join("")}</nav></div><aside class="about" aria-label="About the node"></aside>`;
+const rows = $(".rows", host), rail = $(".rail", host), sheet = $(".about", host), input = $("input", host), clear = $(".clear", host);
 
 const tile = (id, slug) => {
   const node = nodes[id], one = slug ? node.ready.find(ready => ready.slug === slug) : node, file = slug ? `${id}-${slug}` : id;
-  return `<li><a class="tile" href="#${node.family.id}/${id}${slug ? `/${slug}` : ""}"${one.film ? ` data-film="${file}"` : ""}><span class="shot"><img src="does/${file}.webp" width="1020" height="680" loading="lazy" decoding="async" alt=""></span><span class="called">${one.name}</span></a></li>`;
+  return `<li><a class="pick" href="#${node.family.id}/${id}${slug ? `/${slug}` : ""}"${one.film ? ` data-film="${file}"` : ""}><span class="shot"><img src="does/${file}.webp" width="1020" height="680" loading="lazy" decoding="async" alt=""></span><span class="called">${one.name}</span></a></li>`;
 };
 const grid = (items, kind = "") => `<ul class="grid ${kind}">${items.map(item => tile(...item.split("/"))).join("")}</ul>`;
 const shelf = ({ id, name, about, groups }) => `<section class="family" data-id="${id}"><h2>${name}</h2>${about ? `<p>${about}</p>` : ""}${groups.map(([word, items]) => (word ? `<h3>${word}</h3>` : "") + grid(items)).join("")}</section>`;
@@ -65,9 +65,9 @@ function jump(id, soft) {
   if (soft && far && !still) rows.animate([{ opacity: 0 }, { opacity: 1 }], { duration: 160 });
   stand();
 }
-const chosen = () => at.id && ($(`.tile[href="#${CSS.escape(at.path)}"]`, rows) ?? $(`.tile[href="#${at.family}/${at.id}"]`, rows));
+const chosen = () => at.id && ($(`.pick[href="#${CSS.escape(at.path)}"]`, rows) ?? $(`.pick[href="#${at.family}/${at.id}"]`, rows));
 function mark() {
-  for (const old of $$(".tile.chosen", rows)) old.classList.remove("chosen");
+  for (const old of $$(".pick.chosen", rows)) old.classList.remove("chosen");
   chosen()?.classList.add("chosen");
 }
 function reveal() {
@@ -84,19 +84,19 @@ function leaf({ id, slug, family }) {
   made.className = "leaf"; made.tabIndex = -1;
   made.innerHTML = `<header><h2>${one.name}</h2>${slug ? `<a class="chip" href="#${family}/${id}">${square(node.family)}${node.name}</a>` : `<a class="chip" href="#${family}">${square(node.family)}${node.family.name}</a>`}</header><p class="says">${one.about}</p>
 <div class="shot hero"><img src="does/${file}.webp" width="1020" height="680" alt="">${one.film ? `<video src="does/${file}.webm" muted playsinline loop preload="none"></video>` : ""}</div>`
-    + (slug ? "" : `<div class="ports" data-part="Ports">${side("Input", node.inputs)}${side("Output", node.outputs)}</div>${known.length ? `<ul class="legend">${known.map(color => `<li style="--ring:${color}">${roles[color]}</li>`).join("")}</ul>` : ""}${part("On the canvas", `<img class="face" src="cards/${id}-large.avif" width="${node.w}" height="${node.h}" loading="lazy" alt="The node ${node.name} as it stands on the canvas">`)}`)
+    + (slug ? "" : `<div class="ports" data-part="Ports">${side("Input", node.inputs)}${side("Output", node.outputs)}</div>${known.length ? `<ul class="roles">${known.map(color => `<li style="--ring:${color}">${roles[color]}</li>`).join("")}</ul>` : ""}${part("On the canvas", `<img class="face" src="cards/${id}-large.avif" width="${node.w}" height="${node.h}" loading="lazy" alt="The node ${node.name} as it stands on the canvas">`)}`)
     + (ready.length ? part("Ready-made", grid(ready, "small")) : "") + (node.similar.length && !slug ? part("Similar", grid(node.similar, "small")) : "");
   return made;
 }
 const cover = () => {
   const made = document.createElement("article");
   made.className = "leaf cover";
-  made.innerHTML = `<h2>${total} nodes</h2><p class="mouse">Point at a picture to see it move.</p><p class="mouse">Click it to read about it here.</p><p class="touch">Tap a picture to read about it here.</p><p>In Gemma, drag it onto the canvas to place it.</p><h3>In the films on this page</h3>${grid(starred, "small")}`;
+  made.innerHTML = `<h2>${total} nodes</h2><p class="mouse">Point at a picture to see it move.</p><p class="mouse">Click it to read about it here.</p><p class="touch">Tap a picture to read about it here.</p><p>In Gemma, drag it onto the canvas to place it.</p><h3>In the scenes on this page</h3>${grid(starred, "small")}`;
   return made;
 };
 const neighbor = by => {
   if (at.slug) { const all = nodes[at.id].ready, next = all[all.findIndex(({ slug }) => slug === at.slug) + by]; return next && `${at.family}/${at.id}/${next.slug}`; }
-  const seen = $$(".tile", rows).map(({ hash }) => hash.slice(1)), all = seen.includes(at.path) ? seen : families.flatMap(({ id, ids }) => ids.map(node => `${id}/${node}`));
+  const seen = $$(".pick", rows).map(({ hash }) => hash.slice(1)), all = seen.includes(at.path) ? seen : families.flatMap(({ id, ids }) => ids.map(node => `${id}/${node}`));
   return all[all.indexOf(at.path) + by];
 };
 const named = path => { const [, id, slug] = path.split("/"); return slug ? nodes[id].ready.find(ready => ready.slug === slug).name : nodes[id].name; };
@@ -133,7 +133,7 @@ function roll(next, loop = true) {
 const seen = tile => { const { top, bottom } = tile.getBoundingClientRect(); return tile.isConnected && top > 100 && bottom < innerHeight; };
 function wander() {
   if (host.hidden || root.dataset.hand !== "touch" || at.id && narrow.matches) return;
-  const all = $$(".tile[data-film]", rows).filter(seen);
+  const all = $$(".pick[data-film]", rows).filter(seen);
   roll(all[(all.indexOf(rolling) + 1) % all.length], false);
 }
 reel.addEventListener("ended", () => { const was = rolling; if (was && !reel.loop) { roll(null); rolling = was; waits = setTimeout(wander, 500); } });
@@ -144,7 +144,7 @@ rows.addEventListener("scroll", () => {
 }, { passive: true });
 host.addEventListener("pointerover", ({ target, pointerType }) => {
   if (pointerType !== "mouse" || root.dataset.hand !== "mouse") return;
-  const over = target.closest(".tile");
+  const over = target.closest(".pick");
   clearTimeout(waits);
   if (over !== rolling) waits = setTimeout(() => roll(over), over ? 70 : 0);
 });
@@ -221,9 +221,9 @@ input.addEventListener("input", () => { fill(); rows.scrollTop = 0; });
 host.addEventListener("keydown", event => {
   const { key, target } = event, step = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: "up", ArrowDown: "down" }[key];
   if (key === "Escape") { event.preventDefault(); if (input.value && !(narrow.matches && at.id)) { input.value = ""; fill(); } else if (narrow.matches && at.id) $(".back", sheet).click(); else shut(); return; }
-  if (key === "Enter" && target === input) return $(".tile", rows)?.click();
+  if (key === "Enter" && target === input) return $(".pick", rows)?.click();
   if (!step || !rows.contains(target) && target !== input || target === input && step !== "down") return;
-  const all = $$(".tile", rows), now = all.indexOf(target);
+  const all = $$(".pick", rows), now = all.indexOf(target);
   let next = all[now < 0 ? 0 : now + step];
   if (now >= 0 && typeof step === "string") {
     const from = target.getBoundingClientRect(), ahead = (step === "down" ? all.slice(now + 1) : all.slice(0, now).reverse()).filter(one => Math.abs(one.getBoundingClientRect().top - from.top) > 9), line = ahead[0]?.getBoundingClientRect().top;

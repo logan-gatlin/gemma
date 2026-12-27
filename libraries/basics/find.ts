@@ -1,7 +1,8 @@
-import { any, array, equalValues, input, instruments, node, number, output, ui, type Good, type Kind } from "@gemma/core";
+import { any, array, equalValues, input, node, number, output, typeOf } from "@gemma/core";
 import { itemOf } from "@gemma/core/internal.ts";
-import { along, bed, cover, middle, row, tall, width } from "./belt.ts";
-import { example } from "./lists.ts";
+import { canvas, plate } from "@gemma/ui";
+import { belt, middle, row, tall, width } from "./belt.ts";
+import { chip, chipWidth, example } from "./lists.ts";
 
 const height = 116, slot = 90;
 
@@ -10,21 +11,6 @@ function find(list: List, value: unknown) {
   if (!list || value === null) return null;
   const at = typeof value === "object" ? list.findIndex(item => equalValues(item, value)) : list.indexOf(value);
   return at < 0 ? null : at;
-}
-
-function face(list: readonly unknown[], kind: Kind, value: unknown, position: number | null, preview = false) {
-  const { mint, amber, low, dim, tray } = instruments, count = list.length, found = position !== null;
-  const wide = instruments.chipWidth(value === null ? list : [value], kind), pitch = Math.max(wide, instruments.chipWidth(list, kind)) + 6, seats = along(count, pitch, position);
-  const chips: Good[] = seats.map(({ i, x }) => ({ value: list[i], x, y: row, width: pitch - 6, height: 27, opacity: value === null || i === position ? 1 : 0.5 }));
-  if (value !== null) chips.push({ value, x: middle, y: slot, width: 72, height: 30, lift: 2, opacity: preview ? 0.4 : 1 });
-  return tray(width, height, chips, kind, p => {
-    bed(p, 0);
-    p.trace(`M0 ${slot}H${middle - 36}`, value === null ? low : preview ? dim : amber, 2.4);
-    if (found) p.path(`M${middle} ${slot - 15}V${tall - 4}`, preview ? dim : mint, 2);
-    if (value === null) p.draw.rect(middle - 36, slot - 15, 72, 30, { radius: 3, stroke: "#8b969a", strokeWidth: 1.4 });
-    p.well(width - 56, slot - 15, 56, 30);
-    p.text(found ? String(position) : "—", width - 28, slot + 6, found && !preview ? mint : dim, 16, "middle", 48);
-  }, p => cover(p, 0, seats, { count, pitch, place: position, color: mint, preview }));
 }
 
 export default node({
@@ -40,9 +26,16 @@ export default node({
   },
   outputs: { index: output(number(), "Where the value first appears, counted from 0.") },
   execute: ({ list, value }) => ({ index: find(list, value) }),
-  display({ ports, outputs }) {
-    const { list, value } = ports, preview = !list.connected && !value.connected;
-    const panel = preview ? face(example, number(), example[1], 1, true) : face(list.value ?? [], itemOf(list.shape), value.value, outputs.index);
-    return [instruments.mount(ui.fixed(width, height, panel), { list: row, value: slot }, { index: slot })];
+  display({ list, value }, { index }) {
+    const type = typeOf("list"), preview = !type && !typeOf("value"), kind = itemOf(type);
+    const values = preview ? example : list ?? [], wanted = preview ? example[1] : value, place = preview ? 1 : index ?? null;
+    const pitch = 6 + chipWidth(kind, wanted ?? values[0]);
+    return plate(canvas(width, height, p => {
+      belt(p, 0, { list: values, kind, pitch, place, preview, color: "cable", dim: wanted != null });
+      p.path([[0, slot], [middle - 36, slot]], { stroke: wanted == null || preview ? "faint" : "#ffb45f", width: 2.4 });
+      if (place != null) p.path([[middle, tall], [middle, slot - 15]], { stroke: preview ? "faint" : "#58cdb5", width: 2 });
+      chip(p, wanted, middle, slot, 72, 30, kind, preview ? 0.48 : 1);
+      p.show(place, width - 56, slot - 15, 56, 30, { fill: "glass", size: 16, color: preview ? "quiet" : "cable" });
+    }).ports({ input: "list", at: row / height }).ports({ input: "value", output: "index", at: slot / height }));
   },
 });

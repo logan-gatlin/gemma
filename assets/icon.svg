@@ -1,12 +1,12 @@
-<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 128 128">
-  <defs>
-    <g id="tiles">
-      <rect x="14" y="14" width="65.6" height="47" rx="11.5" fill="#8bd7f3"/>
-      <rect x="85.6" y="24.2" width="28.4" height="36.8" rx="11.5" fill="#ff5638"/>
-      <rect x="14" y="67" width="32.6" height="36.8" rx="11.5" fill="#ff932e"/>
-      <rect x="52.6" y="67" width="61.4" height="47" rx="11.5" fill="#8a5ff2"/>
-    </g>
-  </defs>
-  <use xlink:href="#tiles" stroke="#14161b" stroke-width="16"/>
-  <use xlink:href="#tiles"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 128 128">
+  <path fill="#14161b" d="M5 36Q5 5 36 5H73Q84 5 86.5 17H99Q123 17 123 42V92Q123 123 92 123H55Q44 123 41.5 111H29Q5 111 5 86Z"/>
+  <g>
+    <path d="M11 35Q11 11 36 11H72Q81 11 81 21V58Q81 61 78 61H14Q11 61 11 58Z" fill="#8bd7f3"/>
+    <path d="M87 26Q87 23 90 23H99Q117 23 117 42V58Q117 61 114 61H90Q87 61 87 58Z" fill="#ff5638"/>
+    <path d="M117 93Q117 117 92 117H56Q47 117 47 107V70Q47 67 50 67H114Q117 67 117 70Z" fill="#b79bff"/>
+    <path d="M41 102Q41 105 38 105H29Q11 105 11 86V70Q11 67 14 67H38Q41 67 41 70Z" fill="#ff932e"/>
+  </g>
+  <path d="M35 36C76 36 52 92 93 92" stroke="#14161b" stroke-width="7" fill="none"/>
+  <circle cx="35" cy="36" r="9" fill="#14161b"/>
+  <circle cx="93" cy="92" r="9" fill="#14161b"/>
 </svg>

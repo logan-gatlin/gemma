@@ -29,7 +29,7 @@ impl Editor {
             },
             _ => unreachable!(),
         };
-        if let Some(current) = self.path_setting(&target).map(str::to_owned)
+        if let Some(current) = self.address_setting(&target).map(str::to_owned)
             && self.browse_files(wish, current, None, window, cx)
         {
             self.controls.wanting = Some(target);
@@ -63,13 +63,13 @@ impl Editor {
             let text = home::within(&root, &path);
             (root, path, text)
         });
-        let before = self.path_setting(&target).map(str::to_owned);
+        let before = self.address_setting(&target).map(str::to_owned);
         let own = target.clone();
         let task = cx.spawn(async move |this, cx| {
             let answer = answer.await;
             let _ = this.update(cx, |this, cx| {
                 this.controls.pathing.remove(&target);
-                if this.path_setting(&target) != before.as_deref() {
+                if this.address_setting(&target) != before.as_deref() {
                     return;
                 }
                 match answer {
@@ -87,11 +87,6 @@ impl Editor {
             });
         });
         self.controls.pathing.insert(own, task);
-    }
-
-    fn path_setting(&self, target: &Target) -> Option<&str> {
-        let config = &self.worker.snapshot.interfaces.get(&target.node)?.config;
-        config.get(&target.key)?.as_str()
     }
 }
 

@@ -1,249 +1,183 @@
----
-after: pictures
----
-
 # Shaders
 
-After this page you can write a small program that the graphics card runs for every pixel of a picture, and give it ports and controls of its own.
+Paste this program into the Shader node to draw a disc.
 
-## A program for one pixel
+```plan wgsl drawn [{"settings":{"size":[400,400]},"output":"image"},{"settings":{"size":[400,400]},"output":"glow"}]
+name Disc;
+input radius: f32 = 120, 0 to 500 px, "Distance to the rim.";
+input ink: color = #ff8800;               | A color control
+output glow: texture;                     | A second texture
 
-```shader shaders/blue
+fn draw(at: vec2f) -> vec4f {
+  let d = length(fromMiddle(at));
+  glow = ink * saturate(1.0 - d / (radius + 40.0));
+  return ink * saturate(radius - d);       | The main texture
+}
 ```
 
-A shader is a function for one pixel. The graphics card calls it for all pixels of the picture, thousands of them at the same time. This is why a shader can draw a large picture anew in every frame.
+Set Size to 400 × 400. The main image should have an orange disc with a radius of 120 pixels. Glow fades from orange at the center to clear at 160 pixels. Both calculations multiply all four components because the result is [light with opacity](textures.md#light-and-opacity).
 
-The language is called WGSL. It is the language of all shaders in Gemma, and of web pages that use WebGPU.
+## Ports in WGSL
 
-You write a shader into the node Shader. Every shader there has a function `draw`. It gets the place of its pixel and gives back a color: red, green, blue and opacity. This one gives the same color everywhere.
+WGSL is a language for programs that run on the graphics card. Shader calls `draw` once per pixel. Put the declarations above `draw` and finish each one with `;`. One `name` line sets the title. An `input` line makes a port with a control.
 
-The numbers are [light](light.md#light-in-pictures), not those of a screen. `0.1, 0.4, 1.0` is a light blue.
+Start each port name with a letter. Use `a` to `z`, `A` to `Z`, digits and `_`. Give each declaration a different name. Gemma reserves names starting with `gemma` in any mix of upper and lower case for its own code. Shader supplies `size` and the main output `image`. You can name an input `image` as in [Fade](#run-a-shader-from-javascript).
 
-## A color for every place
+For a number or vector you can give a starting value, limits and a unit. A unit can be `%`, `°` or up to four letters. To describe any input, end the declaration with a comma and a sentence in double quotes.
 
-```shader shaders/across
-```
-
-`at` is the place of the pixel, counted from the top left corner. `size` is the width and height of the picture. So `at.x / size.x` runs from 0 on the left to 1 on the right.
-
-```shader shaders/disc
-```
-
-`fromMiddle(at)` is the same place, counted from the middle and with up as plus. `length` measures how far that is.
-
-`saturate` keeps a number between 0 and 1. A pixel more than one step inside the edge gets 1, one outside gets 0, and one on the edge gets something in between. This makes the edge smooth.
-
-The whole color is multiplied, also its opacity. So the picture is clear outside of the disc.
-
-## Give it ports
-
-```shader shaders/disc-ports radius=300
-```
-
-The lines at the top are not WGSL. Gemma reads them and makes the ports and the face from them.
-
-- `name Disc;` is the title of the node.
-- `input radius: f32 = 400, 0 to 900 px, "…";` is a port and a control. It begins at 400, goes from 0 to 900, and `px` stands behind the number.
-- In the code, `radius` and `ink` can be used like any other value.
-
-Every part after the type can be left out: the first value, the limits, the unit and the words. A line always ends with a semicolon.
-
-```wgsl
-input radius: f32;
-input radius: f32 = 400;
-input radius: f32 = 400, 0 to 900;
-input radius: f32 = 400, 0 to 900 px;
-input radius: f32 = 400, 0 to 900 px, "How far the disc reaches.";
-```
-
-Without a first value the port begins at 0, or at the nearest number within the limits. A color begins white.
-
-These are the types of an input.
-
-| Type | On the cable | First value | In the code |
-| --- | --- | --- | --- |
-| `f32` | a number | `= 1` | a number |
-| `i32` | a number | `= 4` | a whole number |
-| `bool` | true or false | `= true` | true or false |
-| `vec2f` | two numbers | `= 0, 0` | `offset.x`, `offset.y` |
-| `vec3f` | three numbers | `= 0, 0, 0` | `offset.x`, `offset.y`, `offset.z` |
-| `vec4f` | four numbers | `= 0, 0, 0, 0` | `.x`, `.y`, `.z`, `.w` |
-| `color` | a color | `= #ff8800` | light, times opacity |
-| `texture` | a picture | | read it with `look` |
-| `gray` | a picture | `= 1` | how bright it is, in `look(depth, at).r` |
-| `map` | a picture | `= 1` | its numbers as painted or stored, in `look(depth, at).r` |
-| `array<f32>` | a list of numbers | | `numbers[i]`, `numbersCount` |
-| `array<vec2f>` | a list of points | | `points[i]`, `pointsCount` |
-| `array<vec3f>` | a list of points in space | | `points[i]`, `pointsCount` |
-| `array<color>` | a list of colors | | `colors[i]`, `colorsCount` |
-
-The unit is `%`, `°` or up to four letters. With `%` the control shows 0.5 as 50 %, and the code still gets 0.5.
-
-A Shader can take 16 pictures and 8 lists.
-
-## Change a picture
-
-```graph
-stripes: nodes/stripes
-clock: Clock
-wobble: Shader source=@shaders/wobble.wgsl
-stripes.image -> wobble.image
-clock.elapsed -> wobble.time
-```
-
-```wgsl shaders/wobble
-```
-
-`look(image, at)` gives the color of a picture at a place. This shader doesn't look at its own place but a little to the side. How far to the side changes with the height and the time, and so the picture wobbles.
-
-A shader has no clock. A time comes in through a port like everything else.
-
-The new picture is as large as the first picture that comes in. The port Size decides instead when there is no picture, when a cable is plugged into Size, or when the key "Own size" is pressed.
-
-These functions are there in every Shader.
-
-| Function | What it gives |
-| --- | --- |
-| `look(image, at)` | the color of a picture at a pixel |
-| `fromMiddle(at)` | the place counted from the middle, up is plus |
-| `toPixel(position)` | the other way around |
-| `toScreen(color)` | the numbers of a screen for a light, without the opacity in them |
-| `toLight(color)` | the other way around |
-| `brightnessOf(color)` | how bright a light looks |
-
-## Lists
-
-```graph
-list: List in0=0.3 in1=0.9 in2=0.55 in3=0.7 in4=0.15
-bars: Shader source=@shaders/bars.wgsl
-list.value -> bars.numbers
-```
-
-```wgsl shaders/bars
-```
-
-A list has a second name with `Count` at the end, which says how many things are in it. The list can be empty, and then the count is 0.
-
-## More than one picture
-
-```graph
-ripples: nodes/ripples
-edges: Shader source=@shaders/two-pictures.wgsl
-ripples.image -> edges.image
-```
-
-```wgsl shaders/two-pictures
-```
-
-An `output` line makes one more picture. The code puts a value into its name, and that is the pixel of this picture. What `draw` gives back still goes to Image.
-
-| Type | What the code puts in |
-| --- | --- |
-| `texture` | a color, `vec4f` |
-| `f32` | one number |
-| `vec2f` | two numbers |
-
-## When the code is wrong
-
-The editor on the node checks the code while you type and marks the place of the fault. A line of Gemma that is wrong gets a sentence that says how to write it.
-
-```wgsl
-input size: f32 = 1;
-```
-
-> The name size is taken. Choose another one.
-
-The names of the functions above are taken, and so are those of the usual functions of WGSL.
-
-## Shaders for shapes
-
-Three more nodes speak the same language. The function has another name, because it does something else. There are no `output` lines, and `look(image, uv)` counts the place on a picture from 0 to 1.
-
-They also take fewer pictures and lists.
-
-| Node | Pictures | Lists |
+| Input type | Example start | In the shader |
 | --- | --- | --- |
-| Shader | 16 | 8 |
-| Deform | 14 | 2 |
-| Surface Shader | 11 | 3 |
-| Force | 12 | 4 |
+| `f32` | `= 1` | A number that can have a fraction. |
+| `i32` | `= 1` | A signed 32-bit integer. Use whole numbers for the start and limits. The input drops the fraction, so a rising value counts in steps. 2.9 gives 2 and −2.9 gives −2. |
+| `bool` | `= true` | A boolean. |
+| `vec2f`, `vec3f`, `vec4f` | `= 0, 0` for two components | A vector. |
+| `color` | `= #ff8800` | A screen color converted to light. |
+| `texture` | | Sample with `look(image, at)`. |
+| `gray` | `= 1` | One number per pixel, its brightness in light. For an input named `depth` with a 50 % gray pixel, `look(depth, at).r` is about 0.21. |
+| `map` | `= 1` | The numbers as painted. For the same gray pixel, `look(depth, at).r` is about 0.5. A pixel with two numbers `[x, y]` gives `vec4f(x, y, 0, 1)`. |
+| `array<f32>`, `array<vec2f>`, `array<vec3f>`, `array<color>` | | For a list named `points` use `points[i]`. Gemma supplies `pointsCount`, an `i32` that includes [gaps](#gaps-in-a-shader-list). |
 
-**Deform** moves the points of a mesh. `place` gets one point and says where it goes.
+For `gray` and `map`, the starting value fills the texture when the input has no cable. A cable that brings `null` gives a clear texture.
 
-```graph
-clock: Clock
-mesh: Mesh shape="Plane" width=300 height=200 divisions=24
-sway: Deform source=@shaders/sway.wgsl
-mesh.mesh -> sway.mesh
-clock.elapsed -> sway.time
+Shader accepts up to 16 textures, including `gray` and `map`, and up to 8 lists. You can declare up to 500 inputs besides textures. Each vector or list counts once.
+
+Each `output` line adds a texture. Assign a value to its name inside `draw`.
+
+| Output line | What to assign at each pixel |
+| --- | --- |
+| `output glow: texture;` | A color with opacity, as in Disc. |
+| `output depth: f32;` | One exact number, for example `depth = d;` in Disc. |
+| `output flow: vec2f;` | Two exact numbers, for example `flow = fromMiddle(at);`. |
+
+Use `gray` only for inputs. Extra outputs share 24 bytes per pixel. A `texture` or `vec2f` uses 8 bytes and an `f32` uses 4. For example, Glow, Depth and Flow together use 20 bytes.
+
+## Gaps in a shader list
+
+A [gap](lists.md#gaps) is a `null` item. It keeps its place and counts toward the length. Gemma puts `NaN` (“not a number”) in every component of that item.
+
+For example, give `input points: array<vec2f>;` the list `[[2, 3], null, [4, 5]]`. Then `pointsCount` is 3 and both components of `points[1]` are `NaN`. A test such as `distance(points[i], at) < 10.0` skips that point because the comparison is false.
+
+## Pixel functions
+
+### draw(at)
+
+Return a `vec4f` for one pixel. The argument `at` is a `vec2f` in pixels from the top left.
+
+`size` holds the width and height. The output takes the size of the first input texture that has a value. To override it, choose Own size or connect a cable to Size. The center of the top left pixel is `[0.5, 0.5]`.
+
+| Function | Result |
+| --- | --- |
+| `look(texture, at)` | The sampled color at this pixel. |
+| `fromMiddle(at)` | The same point in pixels from the center, with positive y up. |
+| `toPixel(position)` | The point back in top-left pixel coordinates. |
+
+Use `fromMiddle` and `toPixel` in Shader, in [`pass`](#pass) and in [Surface Shader](#shade). For example, `fromMiddle(s.at)` gives the surface pixel’s position relative to the center of the picture. Deform and Force have no picture, so neither function is available there.
+
+In WGSL use `toScreen(color)` to convert light to screen color, `toLight(color)` for the reverse and `brightnessOf(color)` to measure brightness. All three take a `vec4f`. The first two give a `vec4f` and the last gives an `f32`.
+
+## Run a shader from JavaScript
+
+```js
+import { input, number, texture } from "@gemma/core";
+import { pass } from "@gemma/graphics";
+
+const code = `
+  input image: texture;
+  input amount: f32;
+  fn draw(at: vec2f) -> vec4f {
+    return look(image, at) * amount;
+  }
+`;
+
+export default {
+  name: "Fade",
+  inputs: {
+    image: texture(),
+    amount: input(number({ min: 0, max: 1, unit: "%" }), 0.5),
+  },
+  outputs: { image: texture() },
+  execute({ image, amount }) {
+    if (image === null) return null;
+    return pass(code, { image, amount });
+  },
+};
 ```
-
-```wgsl shaders/sway
-```
-
-**Surface Shader** colors the surface of an object. `shade` gets one spot of the surface and says which light comes from it.
-
-```wgsl shaders/rim
-```
-
-**Force** pushes particles. `push` gets one particle and says how quickly its speed changes.
-
-```wgsl shaders/breeze
-```
-
-| Deform: `v` | Surface Shader: `s` | Force: `p` |
-| --- | --- | --- |
-| `position`, a point of the mesh | `lit`, the color with the lamps on | `position`, where it is |
-| `normal`, the way out of the surface | `color`, the color without light | `velocity`, its way in one second |
-| `out`, one way for all faces that meet there | `normal`, the way out of the surface | `age`, 0 at its start and 1 at its end |
-| `uv`, its place on a picture, 0 to 1 | `toEye`, the way to the camera | |
-| `face`, the number of its face | `facing`, the normal as seen, x and y | |
-| | `position`, its place in the scene | |
-| | `depth`, how far away it is | |
-| | `uv`, its place on a picture, 0 to 1 | |
-| | `at`, this pixel, from the top left | |
-| | `face` and `objectID`, which face and which object | |
-
-A Force can also have a function `meet(p: Particle, other: Particle)`. It gives the push from every particle that is nearer than an input with the name `reach`. Such a Force can take 3 lists.
-
-## A shader in your own node
-
-```bench nodes/ripples speed=1
-```
-
-```js nodes/ripples
-```
-
-A node of your own can draw with the graphics card too. The function for it is in the package `@gemma/graphics`, which comes with Gemma.
-
-The code is the same as in the node Shader, with its `input` and `output` lines.
 
 ### pass(code, inputs)
 
-Draws a picture with a shader and gives back `{ image }`, with one more picture for each `output` line.
+Run Shader code with a value for each input line. Import `pass` from `@gemma/graphics`.
 
-It is imported from `@gemma/graphics`.
+Fade takes its size from the input image. At Amount 0.5 it halves both the light and the opacity. To set the dimensions yourself, add `size: [width, height]` to the inputs. Supply `size` whenever there is no input texture to give the dimensions.
 
-- `code` has a function `fn draw(at: vec2f) -> vec4f`, with `at` from the top left corner.
-- `inputs` has a value for each `input` line, under its name. A color arrives as light.
-- `size` among the inputs is `[width, height]`. Without it the new picture is as large as the first one that comes in.
+The result is `{ image }` plus one texture for each additional output. Declare the matching outputs on your node. To run the Disc code above, declare `outputs: { image: texture(), glow: texture() }` and call `pass(code, { radius, ink, size: [400, 400] })`. On a custom face, show a result with [`screen`](display.md#screen).
 
-A picture can be `null` and is clear then. Any other `null` makes the whole answer `null`.
+A `null` texture samples as transparent. So does `undefined` from a free optional texture input. A `null` for any other input, including a whole list, makes the entire result `null`. A `null` inside a list is a [gap](#gaps-in-a-shader-list).
 
-## Change a picture in your own node
+## Meshes and particles
 
-```graph
-ripples: nodes/ripples
-dim: nodes/dim
-ripples.image -> dim.image
+Deform, Surface Shader and Force have different entry functions. Use `look(texture, uv)` with coordinates from 0 to 1, starting at the bottom left. Leave out `output` lines. Gemma supplies the records below.
+
+| Node | Function | Textures | Lists |
+| --- | --- | --- | --- |
+| Deform | `fn place(v: Vertex) -> vec3f` | 14 | 2 |
+| Surface Shader | `fn shade(s: Surface) -> vec3f` | 11 | 3 |
+| Force | `fn push(p: Particle) -> vec3f` | 12 | 4 |
+| Force with neighbors | `fn meet(p: Particle, other: Particle) -> vec3f` | 12 | 3 |
+
+### place(v)
+
+Return the new position of a mesh vertex. Use `v.out` to move adjoining faces together. It is the shared outward direction where they meet.
+
+`Vertex` has `position`, `normal` and `out` of type `vec3f`, `uv` of type `vec2f`, and `face` of type `u32`.
+
+```wgsl
+fn place(v: Vertex) -> vec3f {
+  return v.position + 10.0 * v.out;
+}
 ```
 
-```js nodes/dim#code
+In Deform, this moves each corner of the [triangle](scenes.md) ten units toward you.
+
+### shade(s)
+
+Return light from a spot on a surface. Start with `s.lit` for the color under the lamps.
+
+| Type in Surface | Fields |
+| --- | --- |
+| `vec3f` | `lit`, `color`, `normal`, `toEye`, `position` |
+| `vec2f` | `uv`, `at` and `facing` (the normal as seen by the camera) |
+| `f32` | `depth` |
+| `u32` | `face`, `objectID` |
+
+```wgsl
+fn shade(s: Surface) -> vec3f {
+  return s.lit * vec3f(1.0, 0.5, 0.0);
+}
 ```
 
-```js nodes/dim#execute
+In Surface Shader, this keeps the red light, halves the green and removes the blue. Use `s.at` for the [pixel position](#pixel-functions) in the picture. To sample an image with `look(image, s.uv)`, give the [mesh](scenes.md#mesh-columns) a `uv` column.
+
+### push(p)
+
+Return a particle’s acceleration. A `Particle` has `position` and `velocity` of type `vec3f`, and `age` of type `f32` from 0 to 1.
+
+```wgsl
+fn push(p: Particle) -> vec3f {
+  return vec3f(0.0, -100.0, 0.0);
+}
 ```
 
-The picture that comes in is one of the inputs, and it also gives the size. A picture of another size than the new one is stretched over it by `look`.
+In Force, a particle starting at rest with just this push moves downward at 100 units per second after one second.
 
-An empty port gives `null`. A `null` instead of a picture is fine for `pass`, and a `null` instead of a number is not. This node gives nothing as long as one of the two is missing.
+### meet(p, other)
+
+Return a push from one neighbor. Declare a number input named `reach` with type `f32`. Gemma averages the pushes from particles closer than `reach`. If you also define `push`, Gemma adds that acceleration to the average.
+
+```wgsl
+input reach: f32 = 50;
+fn meet(p: Particle, other: Particle) -> vec3f {
+  return other.position - p.position;
+}
+```
+
+In Force, this pulls a particle toward the center of its neighbors. With neighbors 10 and 30 units to the right, the push is 20 units to the right. A neighbor exactly 50 units away has no effect.

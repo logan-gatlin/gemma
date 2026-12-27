@@ -1,144 +1,95 @@
----
-after: definition, ports, time
----
-
 # Execute
 
-After this page you know everything that `execute` gets, what it may give back, and how a node tells its own face something.
+Read the inputs and settings you need, then return outputs, a message or values to remember.
 
-`execute` is the function that does the work of a node. Gemma calls it, takes what it gives back, and puts it on the cables.
+```plan js
+import { boolean, input, number } from "@gemma/core";
 
-## What it gets
-
-```js nodes/breath#execute
+export default {
+  name: "Counter",
+  inputs: {
+    trigger: input(boolean(), false),
+    reset: input(boolean(), false),
+  },
+  outputs: { total: number() },
+  execute({ trigger, reset }, last) {
+    if (reset) return { total: 0 };
+    const total = last.total ?? 0;               | The previous output
+    const rise = trigger && last.trigger === false;
+    return { total: rise ? total + 1 : total };  | Count each press once
+  },
+};
 ```
 
-`execute` gets one object. You take out of it what you need. This node takes `inputs` and `config`. The rest of this page goes through everything else that every node gets.
+Turn Trigger on, off and on again. Total should go from 0 to 1 and then to 2. Leave Trigger on and turn Reset on and off. The count stays at 0 until Trigger goes off and on again.
 
-Some fields come only when the node asks for them in its definition.
+### execute(given, last)
 
-| The node says | `execute` also gets | Page |
-| --- | --- | --- |
-| nothing | `inputs`, `config`, `connected`, `column`, `report`, `realTime`, `forward` | this one |
-| nothing | `names` | [Ports in any number](many-ports.md#names) |
-| nothing | `listen`, `openSound` | [Sound](sound.md) |
-| nothing | `openFilm`, `openLive` | [Pictures](pictures.md) |
-| `remembers: true` | `previous`, `saveState`, `changed`, `rises` | [Memory](memory.md) |
-| `everyTick: true` | `tick`, `delta`, `simulationHz`, `ticksFor`, `rest`, `recordTrace` | [Memory](memory.md#run-on-every-tick) |
-| `ahead: "progress"` | `record`, `recorded` | [Memory](memory.md#go-forward-and-backward) |
-| `async execute` | `signal`, `again`, `exporting`, `watchFile`, `againIn`, `warn` | [Slow work](background.md) |
-| `connect` | `arrived` | [Live connections](live.md) |
-| `speaker: true` | `play` | [Sound](sound.md) |
-| `drives: true` | `drive` | [Files and devices](files.md) |
-| `saves: true` | `saver` | [Files and devices](files.md) |
+`given` holds the current inputs and settings by name. `last` holds what came in on the previous run, plus the outputs and memory the node holds now.
 
-When a node uses something that it didn't ask for, Gemma says what is missing: `play: write speaker: true into the node to get it`.
+Both are read-only. Copy a list before sorting it, as in `[...list].sort((a, b) => a - b)`. Copy [typed arrays](types.md#typed-arrays) before writing into them too.
 
-### inputs
+For plain data, Gemma keeps the same object when the value is unchanged. For example, `given.books === last.books` tells you whether a list of book records stayed the same. A newly made texture, mesh, set of points or function counts as new even if it gives the same result.
 
-The values at the inputs, by the names of the ports. A cable that brings nothing gives `null`, and so does an input that needs a cable and has none. An input that is left free is `undefined`.
+## Empty inputs
 
-The values can only be read. A list that has to change is copied first: `[...inputs.numbers]`.
+Gemma runs your function even when an input is empty. Choose the behavior you want.
 
-### config
+| What arrives | What to write |
+| --- | --- |
+| Required input without a cable, or any cable bringing nothing | Test `value === null`. To empty all outputs, `return null`. |
+| Open optional input | Use a default such as `{ size = 12 }`. It applies to `undefined`. |
+| Either kind of absence | `value ?? 12` supplies a fallback and keeps 0, `false` and `""`. |
+| Empty list | `[]` is a list with zero items. Check the length before dividing by it. |
 
-The [settings](settings.md) of the node, by their names. They can only be read here.
+## What changes
 
-## What it gives back
+You can update just part of a result. For a node with outputs `sum` and `count`, `return { sum: null }` clears Sum and leaves Count alone.
 
-`execute` gives back an object with one value for every output.
+A name you omit or set to `undefined` keeps its value. A bare `return` keeps everything. `return null` clears every output and keeps the memory.
+
+| Name in the result | Effect |
+| --- | --- |
+| Output | Put the new value on its cables. Use `null` to clear just that output. |
+| [`error`](faults.md#error) | Show a message until you clear it. |
+| Setting or input with no output of that name | Gemma reports a fault. |
+| Any other name | Keep it in the node’s memory, available to the next run and the [face](display.md). |
+
+When an output shares a name with an input or setting, `given` uses it for the input or setting. In `last` and the result it means the output. A port named `duration` also supplies the length Gemma offers when saving a film.
+
+`execute` cannot edit settings, inputs or ports. For example, `return { reset: false }` in Counter would fail because Reset is an input. To let the user set it, use a [field](display.md#field) or a [press or drag](actions.md) on the face. To change which ports appear, [follow a setting](dynamic.md#follow-a-setting).
+
+## Memory
+
+`last` starts as `{}`. It starts empty again when the project opens or goes back to the start, when the code or an output type changes, and at the start of an [exact run](time.md#exact-runs).
+
+Memory can hold plain data, functions, textures, sounds, meshes, points and typed arrays. A `Map` or a class instance causes a fault. To keep the entries of a map, return `{ entries: [...map] }`.
+
+A counter can read its own output. To keep something private, return an extra name. Here `peak` lasts between readings, even during a gap.
 
 ```js
-return { hour: 15, minute: 32 };
+import { number } from "@gemma/core";
+
+export default {
+  name: "Below peak",
+  inputs: { level: number() },
+  outputs: { difference: number() },
+  execute({ level }, { peak }) {
+    if (level === null) return null;
+    const next = Math.max(peak ?? level, level);
+    return { difference: next - level, peak: next };
+  },
+};
 ```
 
-- `null` for one output means that this output has [nothing](nothing.md) to give.
-- `return null` empties all outputs at once.
-- An output that is not named is a [fault](faults.md), and so is a name that is no output.
+For levels 5, 3, `null` and 4, the differences are 0, 2, `null` and 1. For a value that should survive reopening the project, use a [setting](ports.md#setting). For a calculation shared across projects, see [`keep`](files.md#keep).
 
-A node without outputs gives back `null` or `{}`.
+## When it runs again
 
-Gemma keeps the last result until an input or a setting changes. It can't know about anything else that the code reads. A node that calls `Math.random()` once keeps its number, and a node that reads a file does not notice when the file changes. [Files and devices](files.md) shows how to watch a file.
+Gemma follows what each function reads. In Counter, changing Trigger or Reset runs `execute`. A setting read only in `display` redraws the face without running `execute`. Destructuring with `...rest` or calling `Object.keys(given)` reads everything.
 
-## Is a cable plugged in?
+Every `return` ends the node’s turn for this tick, even a bare `return` after a [`yield`](async.md#several-answers). When the node runs [once per list item](lists.md#one-run-per-item), this rule applies to each item separately. Gemma won’t run that item again in the same tick.
 
-### connected
+To run on every tick, read [time](time.md). For changes outside the node, [read an address](files.md#read). Read what a [function that makes pixels](textures.md#make-pixels-later) needs here, while `execute` is running.
 
-A list with the names of all inputs that have a cable.
-
-```bench nodes/swing
-```
-
-This node swings by itself. As soon as a cable is plugged into Time, it follows the cable.
-
-Here a cable without a value stops the swing instead of letting it run by itself.
-
-The type `optional(number())` takes the orange ring away from the port, because the node works without a cable. It is explained in [Ports and cables](ports.md#the-ring-around-a-port).
-
-## What kind of value comes?
-
-[`typeOf`](many-ports.md#typeof-input) says what is really plugged in.
-
-## Pass a value on
-
-### forward(input)
-
-Gives the value of an input as it is, to put it on an output.
-
-```node nodes/peek
-```
-
-```js nodes/peek#execute
-```
-
-`inputs.value` would do the same. But Gemma unpacks a long list when the code asks for it in `inputs`, and packs it again on the output. `forward` leaves it packed. This is quicker, and it is only good for passing on: the code can't look into it.
-
-### column(input, field, type)
-
-Takes one field out of a list of records and gives it as a list.
-
-```js
-const orders = column("list", "order", "number");
-```
-
-This is quicker than going through a long list yourself. It gives `null` when no item has the field.
-
-`type` can be `"number"`, `"string"` or `"boolean"`. An item whose field holds something else is `null` in the list then. Without `type` everything is taken.
-
-## Tell the face something
-
-### report(value)
-
-Gives `display` a value that is on no output.
-
-```bench nodes/longest-word text="Never odd or even"
-```
-
-The node finds the longest word. On the way it counts the words. Nobody needs this number on a cable, but it is good to see on the face.
-
-```js nodes/longest-word#execute
-```
-
-`display` gets the value as `report`. It is `null` as long as nothing was reported. The value can be a number, a text, a list or an object. A picture can be in it too.
-
-## The time in the world
-
-### realTime()
-
-Gives the milliseconds since 1970, by the clock on the wall.
-
-```node nodes/wall-clock
-```
-
-```js nodes/wall-clock#execute
-```
-
-[`performance.now()`](time.md#performance-now) counts the time of the project. `realTime()` asks the clock of the computer. On the canvas it gives the date and the time of right now, also when the project is slowed down or began long ago.
-
-In a film, `realTime()` begins with the moment at which the saving began, and goes on in the steps of the film. So a clock in a film runs smoothly, however long the computer needs for every frame.
-
-## A small helper
-
-### equalValues(a, b)
-
-Tells whether two values are the same. Lists and objects are compared by what is in them.
+Gemma stops a synchronous run after two seconds. For longer work or a function that returns a promise, write [`async execute`](async.md#one-answer).
