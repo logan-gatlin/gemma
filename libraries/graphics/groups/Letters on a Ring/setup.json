@@ -1,0 +1,60 @@
+{
+  "main": "letters-on-a-ring",
+  "description": "Stand the letters of a text on a ring, all the same way apart, however many there are",
+  "tags": [
+    "circle",
+    "round",
+    "badge",
+    "seal",
+    "stamp",
+    "emblem",
+    "clock",
+    "circular text",
+    "spin",
+    "letters",
+    "typography",
+    "title"
+  ],
+  "nodes": {
+    "letters-on-a-ring": {
+      "name": "Letters on a Ring",
+      "inputs": { "Text": null, "Size": null, "Radius": null, "Rotation": null },
+      "outputs": { "Drawing": "instance.copies" },
+      "ends": [[-420, 240], [2430, 160]],
+      "nodes": {
+        "letters": {
+          "kind": "text-layout",
+          "at": [0, 0],
+          "inputs": { "text": "in.Text", "size": "in.Size" },
+          "settings": { "text": "ROUND·AND·ROUND·", "size": 80 }
+        },
+        "order": {
+          "kind": "@gemma/data#pick",
+          "at": [780, 520],
+          "inputs": { "data": "letters.textPieces" },
+          "settings": {
+            "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }]
+          }
+        },
+        "clockwise": {
+          "kind": "@gemma/basics#sort",
+          "at": [1330, 400],
+          "inputs": { "list": "letters.textPieces", "by": "order.order" },
+          "settings": { "way": "Falling" }
+        },
+        "ring": {
+          "kind": "@gemma/scene#distribute",
+          "at": [780, 960],
+          "inputs": { "items": "letters.textPieces", "radius": "in.Radius", "rotation": "in.Rotation" },
+          "settings": { "layout": "Ring", "radius": 200, "rotation": 90 }
+        },
+        "instance": {
+          "kind": "@gemma/scene#instance",
+          "at": [1850, 0],
+          "inputs": { "original": "clockwise.sorted", "places": "ring.places" }
+        }
+      },
+      "at": [0, 0]
+    }
+  }
+}

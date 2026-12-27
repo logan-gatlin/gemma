@@ -1,16 +1,16 @@
-import { union, type Bounds, type Kind, type Mesh, type Table, type Transform, type Vector3 } from "@gemma/core";
-import { atMost, memo } from "@gemma/core/internal.ts";
+import { struct, union, vector, type Bounds, type Gappy, type Kind, type Mesh, type Table, type Transform, type ValueOf, type Vector3 } from "@gemma/core";
+import { atMost, dense, itemOf, kindsOf, memo, mustMatch, spaces } from "@gemma/core/internal.ts";
 import { bounds, drawing } from "@gemma/graphics";
 import { about, lateMesh } from "@gemma/graphics/pass.ts";
 import { copiedDots, dotsOf, enough } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
 import { isMesh, numbersOf } from "./moved.ts";
-import { drawnAt, isFrames, placesOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
+import { drawnAt, isFrames, placesOf, seatsOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
 import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Seats } from "./laid.ts";
 import { row } from "./on-card.ts";
 import { home } from "./orbit.ts";
 import { portrait } from "./portrait.ts";
-import { added, merged, recipes, transformAt, withCopies } from "./recipe.ts";
+import { added, merged, product, recipes, rowOf, spanOf, transformAt, withCopies } from "./recipe.ts";
 import { around, meshBox } from "./surface.ts";
 import type { Drawing, Layer } from "@gemma/graphics/drawing.ts";
 import { three } from "@gemma/graphics/matrices.ts";
@@ -23,6 +23,11 @@ export type Solid = Geometry | Placed;
 type Original = Drawing | Solid | readonly (Solid | null)[];
 interface Making { broken?: boolean; extent?: Bounds | null }
 interface Copied<T> extends Making { readonly copies: T; readonly held: string }
+export const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
+export type Drawn = Gappy<Drawing | ValueOf<typeof piece>>;
+export type Drawings = readonly (Drawing | null)[];
+export const formsOf = (shape?: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
+export const isDrawn = (shape: Kind) => formsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
 const most = 1_000_000, mostDrawings = 10_000;
 
 const placed = memo((geometry: Geometry) => objects.from({ geometry }));
@@ -32,7 +37,8 @@ export const placedOf = (thing: Solid): Placed => isObject(thing) ? thing : plac
 
 export function copiesOf<T>(shape: Kind<T>): Kind<T> {
   if (shape.union) return union(...shape.union.map(copiesOf)) as Kind<T>;
-  return shape.mesh ? withCopies(shape.mesh) as Kind<T> : shape.items || shape.fields?.geometry || shape.fields?.links ? shape : drawing() as Kind<T>;
+  if (isDrawn(shape)) return drawing() as Kind<T>;
+  return shape.mesh ? withCopies(shape.mesh) as Kind<T> : shape;
 }
 
 export const recipeOf = (mesh: object) => recipes.get(mesh);
@@ -69,6 +75,23 @@ function flatCopies(original: Drawing, places: Seats, held: string) {
   for (let at = 0; at < rows.length; at += row)
     layers.push(...drawnAt(original, transformAt(rows, at), rows.slice(at + 16, at + row), rows[at + 3]));
   return { copies: { layers }, extent: spanned(recipe) };
+}
+
+export const drawingsIn = memo((list: readonly (Drawn | null)[]): Drawings => list.map(item => {
+  const own = item && ("layers" in item ? item : item.drawing);
+  return own && dense(own);
+}));
+
+function dealtCopies(originals: Drawings, places: Seats, held: string) {
+  const { rows } = recipeFor(originals, null, places, () => [0, 0, 0]).laid, layers: Layer[] = [], spans: (Bounds | null)[] = [];
+  originals.forEach((original, i) => {
+    if (!original) return;
+    const box = flatBox(original), [a, b, c] = anchorOf(held, () => box), own = rows.subarray(row * i, row * (i + 1));
+    const at = a || b || c ? product(own, rowOf({ ...spaces.identity(3), origin: [-a, -b, -c] })) : own;
+    layers.push(...drawnAt(original, transformAt(at, 0), at.subarray(16, row), at[3]));
+    spans.push(spanOf(box, at));
+  });
+  return { copies: { layers }, extent: around(spans) };
 }
 
 function meshFrom(attributes: Table<Kind>, recipe: Recipe<Mesh>, made: Making = {}) {
@@ -115,16 +138,28 @@ function solidCopies(original: Solid | readonly (Solid | null)[], places: Seats,
 }
 
 const seated = (table: Listed) => usable(isOnCard(table) ? table : placesOf(table));
-const known = new WeakMap<object, WeakMap<object, Copied<Original>>>();
-export function copied<T extends Original>(original: T, elements: Places | Frames, held: string): Copied<T> {
+const known = new WeakMap<object, WeakMap<object, Copied<unknown>>>();
+function recalled<T>(original: object, elements: Places | Frames, held: string, make: () => Making & { readonly copies: T }) {
   let own = known.get(original);
   if (!own) known.set(original, own = new WeakMap());
   const last = own.get(elements);
   if (last?.held === held && !last.broken) return last as Copied<T>;
-  const flat = "layers" in original;
-  atMost(elements.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
-  const places = isFrames(elements) ? elements.filter(frame => frame !== null) : seated(withoutGaps(elements)) as Settled;
-  const made = Object.assign(flat ? flatCopies(original, places, held) : solidCopies(original, places, held), { held }) as Copied<T>;
+  const made: Copied<T> = Object.assign(make(), { held });
   own.set(elements, made);
   return made;
 }
+const seatsIn = (elements: Places | Frames): Seats => isFrames(elements) ? elements.filter(frame => frame !== null) : seated(withoutGaps(elements)) as Settled;
+
+export const copied = <T extends Original>(original: T, elements: Places | Frames, held: string) => recalled<T>(original, elements, held, () => {
+  const flat = "layers" in original;
+  atMost(elements.length, flat ? mostDrawings : most, flat ? "copies of a drawing" : "copies");
+  const places = seatsIn(elements);
+  return (flat ? flatCopies(original, places, held) : solidCopies(original, places, held)) as Making & { readonly copies: T };
+});
+
+export const dealt = (originals: Drawings, elements: Places | Frames, held: string) => recalled<Drawing>(originals, elements, held, () => {
+  mustMatch(["Original", "Places"], originals, elements);
+  atMost(elements.length, mostDrawings, "drawings");
+  const seats = isFrames(elements) ? elements.flatMap((frame, i) => frame ? [i] : []) : seatsOf(elements);
+  return dealtCopies(seats ? seats.map(i => originals[i]) : originals, seatsIn(elements), held);
+});

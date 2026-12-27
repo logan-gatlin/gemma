@@ -1,9 +1,9 @@
 import { array, choice, input, mesh, node, output, union, vector, setting, typeOf, type Gappy, type Vector3 } from "@gemma/core";
 import { field, plate, readout } from "@gemma/ui";
-import { dense, plural } from "@gemma/core/internal.ts";
+import { dense, memo, plural } from "@gemma/core/internal.ts";
 import { about } from "@gemma/graphics/pass.ts";
-import { drawing } from "@gemma/graphics";
-import { boxOf, copied, copiesOf, geometryOf, holds, isMesh, type Geometry, type Solid } from "./copies.ts";
+import { assemble, drawing } from "@gemma/graphics";
+import { boxOf, copied, copiesOf, dealt, drawingsIn, formsOf, geometryOf, holds, isDrawn, isMesh, piece, type Drawn, type Geometry, type Solid } from "./copies.ts";
 import { flatScreen, preview } from "./copies-screen.ts";
 import { markerFor } from "./marker.ts";
 import { viewSetting } from "./orbit.ts";
@@ -13,7 +13,8 @@ import { previewBox } from "./primitives.ts";
 import { linesShape, objectShape, placement } from "./shapes.ts";
 import type { Drawing } from "@gemma/graphics/drawing.ts";
 
-type Original = Gappy<Drawing> | Solid | readonly (Solid | null)[];
+type Flat = Gappy<Drawing> | readonly (Drawn | null)[];
+type Original = Flat | Solid | readonly (Solid | null)[];
 const sampleGrid = Array.from({ length: 9 }, (_, i): Vector3 => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
 
 const spotsOf = (places: Places | Frames) => isFrames(places) ? placesOf(places.filter(place => place !== null).map(({ origin }) => origin)) : withoutGaps(places);
@@ -21,14 +22,28 @@ const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), p
 
 const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing ? thing.length : 0 };
 const solidsIn = (value: Solid | readonly (Solid | null)[]) => (Array.isArray(value) as boolean ? value as readonly (Solid | null)[] : [value as Solid]).filter(thing => thing !== null);
+const isFlat = (value: Original): value is Flat => {
+  const kind = typeOf("original");
+  return "layers" in value || !!kind && isDrawn(kind);
+};
+const flatCopies = (value: Flat, places: Places | Frames, held: string) => "layers" in value ? copied(dense(value), places, held) : dealt(drawingsIn(value), places, held);
+const together = memo((list: readonly (Drawn | null)[]) => {
+  const drawings = drawingsIn(list);
+  return assemble(list.flatMap((item, i) => {
+    const drawing = drawings[i];
+    return item && drawing ? [{ position: "layers" in item ? [0, 0] as const : dense(item.position), drawing }] : [];
+  }));
+});
 function kindOf(value: Original) {
   if ("layers" in value) return "Drawing";
+  if (isFlat(value)) return plural(value.length, formsOf(typeOf("original")).every(({ fields }) => fields?.drawing) ? "text piece" : "drawing");
   const things = solidsIn(value).map(geometryOf);
   const counts = Object.entries(countOf).map(([word, count]) => [things.reduce((sum, thing) => sum + count(thing), 0), word] as const).filter(([n]) => n > 0);
   return [isMesh(value) ? "Mesh" : "links" in value ? "Lines" : plural(things.length, "object"), ...counts.map(([n, word]) => plural(n, word))].join(", ");
 }
 
-const original = union(drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(objectShape));
+const single = [drawing(), mesh({ position: vector(3) }), linesShape, objectShape, array(objectShape)] as const;
+const original = union(...single, array(union(drawing(), piece)));
 
 export default node({
   name: "Instance",
@@ -40,20 +55,23 @@ export default node({
   </svg>`,
   settings: { held: setting(choice(...holds), "Origin"), view: viewSetting },
   inputs: {
-    original: input(original, null, "The thing to copy."),
+    original: input(original, null, "The thing to copy, or a list with one drawing for each place."),
     places: input(union(spotsShape, array(placement)), null, "Where the copies go, one at each place."),
   },
-  outputs: () => ({ copies: output(copiesOf(typeOf<typeof original>("original") ?? original), "All copies together.") }),
+  outputs: () => ({ copies: output(copiesOf(typeOf<typeof original>("original") ?? union(...single)), "All copies together.") }),
   execute: ({ original, places, held }) => ({
-    copies: original && places ? copied("layers" in original ? dense(original) : original, places, held).copies : null,
+    copies: original && places ? (isFlat(original) ? flatCopies(original, places, held) : copied(original, places, held)).copies : null,
     picture: ({ original, places, held, view }, { copies }) => {
-      const shown = !typeOf("original") && !typeOf("places") ? copied(previewBox(), sampleGrid, held).copies : copies ?? original ?? (places && marked(places));
-      return shown && !("layers" in shown) ? portrait(solidsIn(shown), view) : null;
+      const thing = original && !isFlat(original) ? original : null;
+      if (original && !thing) return null;
+      const shown = !typeOf("original") && !typeOf("places") ? copied(previewBox(), sampleGrid, held).copies : (copies as typeof thing) ?? thing ?? (places && marked(places));
+      return shown ? portrait(solidsIn(shown), view) : null;
     },
   }),
   display({ original, places, held }, { picture, error, copies }) {
-    const veiled = !typeOf("original") && !typeOf("places"), drawing = original && "layers" in original ? dense(original) : null;
-    const flat = drawing && !error && places && copies ? copied(drawing, places, held) : null;
+    const veiled = !typeOf("original") && !typeOf("places"), own = original && isFlat(original) ? original : null;
+    const drawing = own && ("layers" in own ? dense(own) : together(own));
+    const flat = own && !error && places && copies ? flatCopies(own, places, held) : null;
     const count = places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"));
     return plate(
       readout(original && kindOf(original), { color: "cable" }).ports({ input: "original" }),

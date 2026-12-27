@@ -1,0 +1,106 @@
+{
+  "main": "over",
+  "film": { "seconds": 6 },
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": { "kind": "color", "settings": { "hue": 35.52, "saturation": 0.128, "brightness": 0.976 } },
+    "cel": {
+      "kind": "cel",
+      "inputs": {
+        "drawing0": "disc.drawing",
+        "drawing1": "tinted.drawing",
+        "drawing2": "inner-ring.drawing",
+        "drawing3": "small.drawing"
+      },
+      "settings": { "size": [1020, 680] }
+    },
+    "letters-on-a-ring": {
+      "name": "Letters on a Ring",
+      "inputs": {
+        "Text": "text.text",
+        "Size": "size.value",
+        "Radius": "radius.value",
+        "Rotation": "rotation.result"
+      },
+      "outputs": { "Drawing": "instance.copies" },
+      "nodes": {
+        "letters": {
+          "kind": "text-layout",
+          "inputs": { "text": "in.Text", "size": "in.Size" },
+          "settings": { "text": "ROUND·AND·ROUND·", "size": 80, "weight": "Bold" }
+        },
+        "order": {
+          "kind": "@gemma/data#pick",
+          "inputs": { "data": "letters.textPieces" },
+          "settings": {
+            "picks": [{ "port": "order", "path": [true, "order"], "type": "number", "lists": 0 }]
+          }
+        },
+        "clockwise": {
+          "kind": "@gemma/basics#sort",
+          "inputs": { "list": "letters.textPieces", "by": "order.order" },
+          "settings": { "way": "Falling" }
+        },
+        "ring": {
+          "kind": "@gemma/scene#distribute",
+          "inputs": { "items": "letters.textPieces", "radius": "in.Radius", "rotation": "in.Rotation" },
+          "settings": { "layout": "Ring", "radius": 200, "rotation": 90 }
+        },
+        "instance": {
+          "kind": "@gemma/scene#instance",
+          "inputs": { "original": "clockwise.sorted", "places": "ring.places" }
+        }
+      },
+      "at": [0, 0]
+    },
+    "text": { "kind": "@gemma/basics#text", "settings": { "text": "SUNNY·SIDE·UP·SUNNY·SIDE·UP·" } },
+    "size": { "kind": "@gemma/basics#number", "settings": { "value": 76 } },
+    "radius": { "kind": "@gemma/basics#number", "settings": { "value": 230 } },
+    "round": { "kind": "shape", "settings": { "shape": "Ellipse", "width": 600, "height": 600 } },
+    "disc": {
+      "kind": "paint",
+      "inputs": { "path": "round.path" },
+      "settings": { "fill0": [0.11, 0.294, 0.49], "thickness": 0 }
+    },
+    "tinted": {
+      "kind": "@gemma/scene#pose",
+      "inputs": { "items": "letters-on-a-ring.Drawing" },
+      "settings": { "color": [0.976, 0.925, 0.851] }
+    },
+    "middle": { "kind": "shape", "settings": { "shape": "Ellipse", "width": 390, "height": 390 } },
+    "inner-ring": {
+      "kind": "paint",
+      "inputs": { "path": "middle.path" },
+      "settings": { "fill0": [1, 0.773, 0.18], "thickness": 0 }
+    },
+    "core": { "kind": "shape", "settings": { "shape": "Ellipse", "width": 150, "height": 150 } },
+    "small": {
+      "kind": "paint",
+      "inputs": { "path": "core.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "rotation": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Multiply", "b": -30 }
+    }
+  }
+}

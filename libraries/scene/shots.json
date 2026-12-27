@@ -3926,6 +3926,75 @@
           "settings": { "layout": "Ring", "count": 9, "radius": 200, "plane": "Floor" }
         }
       }
+    },
+    "pieces": {
+      "inputs": { "original": "letters.textPieces", "places": "places.places" },
+      "nodes": {
+        "letters": {
+          "kind": "@gemma/graphics#text-layout",
+          "settings": { "text": "Round and round", "size": 80, "weight": "Bold" }
+        },
+        "places": {
+          "kind": "distribute",
+          "inputs": { "items": "letters.textPieces" },
+          "settings": { "layout": "Ring", "rotation": -140 }
+        }
+      }
+    },
+    "loose": {
+      "inputs": { "original": "letters.textPieces" },
+      "nodes": {
+        "letters": {
+          "kind": "@gemma/graphics#text-layout",
+          "settings": { "text": "Round and round", "size": 80, "weight": "Bold" }
+        }
+      }
+    },
+    "drawings": {
+      "inputs": { "original": "drawings.value", "places": "places.places" },
+      "nodes": {
+        "places": {
+          "kind": "distribute",
+          "settings": { "layout": "Line", "count": 3, "spacing": [90, 90], "rotation": 20 }
+        },
+        "drawings": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "red.drawing", "in1": "lost.drawing", "in2": "blue.drawing" }
+        },
+        "red": {
+          "kind": "@gemma/graphics#paint",
+          "inputs": { "path": "ball.path" },
+          "settings": { "fill0": [0.9, 0.3, 0.24], "thickness": 0 }
+        },
+        "lost": {
+          "kind": "@gemma/graphics#paint",
+          "inputs": { "path": "gone.path" },
+          "settings": { "fill0": [0, 0, 0], "thickness": 0 }
+        },
+        "blue": {
+          "kind": "@gemma/graphics#paint",
+          "inputs": { "path": "box.path" },
+          "settings": { "fill0": [0.24, 0.62, 0.9], "thickness": 0 }
+        },
+        "ball": {
+          "kind": "@gemma/graphics#shape",
+          "settings": { "shape": "Ellipse", "width": 70, "height": 70 }
+        },
+        "box": { "kind": "@gemma/graphics#shape", "settings": { "width": 70, "height": 50 } },
+        "gone": { "kind": "@gemma/graphics#shape", "inputs": { "width": "nothing.result" } },
+        "nothing": { "kind": "@gemma/math#math" }
+      }
+    },
+    "unequal": {
+      "error": "Original has 13 items, but Places has 10",
+      "inputs": { "original": "letters.textPieces", "places": "places.places" },
+      "nodes": {
+        "letters": {
+          "kind": "@gemma/graphics#text-layout",
+          "settings": { "text": "Round and round", "size": 80, "weight": "Bold" }
+        },
+        "places": { "kind": "distribute", "settings": { "layout": "Ring", "count": 10 } }
+      }
     }
   },
   "extrude": {

@@ -1,0 +1,127 @@
+{
+  "main": "over",
+  "film": { "seconds": 3, "opens": 1.25 },
+  "nodes": {
+    "over": {
+      "kind": "shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "color",
+      "settings": { "hue": 213.77, "saturation": 0.7624, "brightness": 0.282 }
+    },
+    "cel": {
+      "kind": "cel",
+      "inputs": { "drawing0": "tinted.drawing" },
+      "settings": { "size": [1020, 680] }
+    },
+    "letters-fly-in": {
+      "name": "Letters Fly In",
+      "inputs": { "Text": "text.text", "Size": "size.value", "Time": "time.result" },
+      "outputs": { "Drawing": "instance.copies" },
+      "nodes": {
+        "letters": {
+          "kind": "text-layout",
+          "inputs": { "text": "in.Text", "size": "in.Size" },
+          "settings": { "text": "Hello there", "size": 160, "weight": "Bold" }
+        },
+        "area": { "kind": "shape", "settings": { "width": 1700, "height": 950 } },
+        "scatter": {
+          "kind": "@gemma/scene#distribute",
+          "inputs": { "guide": "area.path", "items": "letters.textPieces" },
+          "settings": { "layout": "Scatter", "seed": 2 }
+        },
+        "from": {
+          "kind": "@gemma/data#pick",
+          "inputs": { "data": "scatter.places" },
+          "settings": {
+            "picks": [
+              { "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 },
+              { "port": "y", "path": [true, "position", 1], "type": "number", "lists": 0 }
+            ]
+          }
+        },
+        "home": {
+          "kind": "@gemma/data#pick",
+          "inputs": { "data": "letters.textPieces" },
+          "settings": {
+            "picks": [
+              { "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 },
+              { "port": "y", "path": [true, "position", 1], "type": "number", "lists": 0 }
+            ]
+          }
+        },
+        "stagger": {
+          "kind": "@gemma/motion#stagger",
+          "inputs": { "list": "letters.textPieces", "time": "in.Time" },
+          "settings": { "delay": 0.06, "each": 0.9 }
+        },
+        "ease": {
+          "kind": "@gemma/motion#curve",
+          "inputs": { "progress": "stagger.progress" },
+          "settings": {
+            "keys": [
+              { "at": 0, "value": 0, "shape": "Bezier" },
+              { "at": 1, "value": 1, "shape": "Bezier" }
+            ]
+          }
+        },
+        "x": {
+          "kind": "@gemma/math#linear-interpolate",
+          "inputs": { "progress": "ease.value", "toLow": "from.x", "toHigh": "home.x" }
+        },
+        "y": {
+          "kind": "@gemma/math#linear-interpolate",
+          "inputs": { "progress": "ease.value", "toLow": "from.y", "toHigh": "home.y" }
+        },
+        "place": {
+          "kind": "@gemma/basics#list",
+          "inputs": { "in0": "x.result", "in1": "y.result" },
+          "settings": { "kind": "Vector" }
+        },
+        "away": {
+          "kind": "@gemma/math#linear-interpolate",
+          "inputs": { "progress": "ease.value" },
+          "settings": { "toLow": 1, "toHigh": 0 }
+        },
+        "pose": {
+          "kind": "@gemma/scene#pose",
+          "inputs": { "items": "place.value", "strength": "away.result" },
+          "settings": { "rotation": [0, 0, 200], "scale": [0.4, 0.4, 1], "opacity": 0 }
+        },
+        "instance": {
+          "kind": "@gemma/scene#instance",
+          "inputs": { "original": "letters.textPieces", "places": "pose.items" }
+        }
+      },
+      "at": [0, 0]
+    },
+    "text": { "kind": "@gemma/basics#text", "settings": { "text": "GATHER\nROUND" } },
+    "size": { "kind": "@gemma/basics#number", "settings": { "value": 225 } },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "time": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Subtract", "b": 0.1 }
+    },
+    "tinted": {
+      "kind": "@gemma/scene#pose",
+      "inputs": { "items": "letters-fly-in.Drawing" },
+      "settings": { "color": [1, 0.773, 0.18] }
+    }
+  }
+}

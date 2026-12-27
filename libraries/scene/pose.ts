@@ -1,6 +1,6 @@
 import { array, color, gp, input, node, number, output, points, struct, transforms, union, vector, type Gappy, type Bounds, type Color, type Filled, type Kind, type Numbers, type Output, type Drawing as Draw, type Sets, type Size, type Transform, type ValueOf, type Vector2, type Vector3, optional, typeOf } from "@gemma/core";
 import { canvas, column, field, moved as drag, plate, readout, row, steady, travel } from "@gemma/ui";
-import { clamp, itemOf, kindsOf, lengthOf, memo, mustMatch, plural, rangeOf, spaces, vectors } from "@gemma/core/internal.ts";
+import { clamp, lengthOf, memo, mustMatch, plural, rangeOf, spaces, vectors } from "@gemma/core/internal.ts";
 import { rgba } from "@gemma/graphics/stops.ts";
 import { fromRecord } from "@gemma/graphics/pass.ts";
 import { columnOf } from "./internal.ts";
@@ -8,7 +8,7 @@ import { assemble, bounds, drawing, pieces, silhouette, specimen } from "@gemma/
 import { around, blank, hairline, handle, picture, plot } from "@gemma/graphics/board.ts";
 import { boxOf, frozen, mapped, stacked, type Drawing } from "@gemma/graphics/drawing.ts";
 import { preview } from "./copies-screen.ts";
-import { copied, reachOf } from "./copies.ts";
+import { copied, formsOf, isDrawn, piece, reachOf } from "./copies.ts";
 import { markerFor } from "./marker.ts";
 import { viewSetting } from "./orbit.ts";
 import { bounded, drawnAt, isTable, moved, part, placeOf, placesOf, spotsShape, whole, withoutGaps, type Change, type Colored, type Places, type Settled } from "./places.ts";
@@ -38,9 +38,6 @@ const changeOf = ({ move, rotation, scale, color, opacity }: Look): Colored => {
 };
 const ready = <T extends { readonly [K in typeof settings[number]]: unknown }>(values: T, connected: readonly string[]): values is Filled<T, "strength" | "move" | "rotation" | "scale" | "opacity"> =>
   settings.every(key => values[key] !== null || key === "color" && !connected.includes(key));
-const formsOf = (shape: Kind) => kindsOf(shape).flatMap(one => one.fields ? [one] : kindsOf(itemOf(one)));
-const piece = struct({ position: union(vector(2), vector(3)), drawing: drawing() }, "text piece");
-const isDrawn = (shape: Kind) => formsOf(shape).every(({ fields }) => fields?.layers || fields?.drawing);
 const placed = (kinds: readonly Kind[] = []) => struct({ ...Object.assign({}, ...kinds.map(kind => kind.fields)), ...whole }, "place");
 
 const centered = memo((item: Drawing): Piece => {

@@ -1,0 +1,70 @@
+{
+  "main": "text-on-path",
+  "description": "Run the letters of a text along a path, each as far from the next as in plain type. Shift moves them along it",
+  "tags": [
+    "type on a path",
+    "curve",
+    "letters",
+    "circle",
+    "along",
+    "follow",
+    "wave",
+    "title",
+    "kinetic",
+    "typography",
+    "warp text"
+  ],
+  "nodes": {
+    "text-on-path": {
+      "name": "Text on Path",
+      "inputs": { "Text": null, "Size": null, "Path": "path.path", "Shift": null },
+      "outputs": { "Drawing": "instance.copies" },
+      "ends": [[-420, 240], [3300, 160]],
+      "nodes": {
+        "letters": {
+          "kind": "text-layout",
+          "at": [0, 0],
+          "inputs": { "text": "in.Text", "size": "in.Size" },
+          "settings": { "text": "Over the hills and far away", "align": "Left", "size": 60 }
+        },
+        "across": {
+          "kind": "@gemma/data#pick",
+          "at": [780, 520],
+          "inputs": { "data": "letters.textPieces" },
+          "settings": {
+            "picks": [{ "port": "x", "path": [true, "position", 0], "type": "number", "lists": 0 }]
+          }
+        },
+        "shifted": {
+          "kind": "@gemma/math#math",
+          "at": [1310, 520],
+          "inputs": { "a": "across.x", "b": "in.Shift" },
+          "settings": { "op": "Add", "b": 0 }
+        },
+        "whole": { "kind": "point-on-path", "at": [1310, 980], "inputs": { "path": "in.Path" } },
+        "share": {
+          "kind": "@gemma/math#math",
+          "at": [1760, 520],
+          "inputs": { "a": "shifted.result", "b": "whole.length" },
+          "settings": { "op": "Divide" }
+        },
+        "spots": {
+          "kind": "point-on-path",
+          "at": [2210, 520],
+          "inputs": { "path": "in.Path", "progress": "share.result" }
+        },
+        "instance": {
+          "kind": "@gemma/scene#instance",
+          "at": [2720, 0],
+          "inputs": { "original": "letters.textPieces", "places": "spots.transform" }
+        }
+      },
+      "at": [0, 0]
+    },
+    "path": {
+      "kind": "path",
+      "at": [-560, 0],
+      "settings": { "points": [[-460, -90], [-170, 90], [170, -90], [460, 90]] }
+    }
+  }
+}

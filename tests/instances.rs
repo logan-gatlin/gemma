@@ -515,6 +515,40 @@ async fn a_pose_goes_as_far_as_its_strength() {
 }
 
 #[tokio::test]
+async fn each_drawing_of_a_list_goes_to_its_own_place() {
+    probe(
+        "", r#"
+        const sides = [2, 4, 6].map(side => area([0, 0], [side, 0], [side, side]));
+        const dealt = (list, places, held = "Origin") => copies.dealt(copies.drawingsIn(list), places, held).copies.layers.map(layer => knots(layer)[2]);
+        expect(near(dealt(sides, [[10, 0], { position: [20, 0], scale: 2 }, [30, 5]]).flat(), [12, 2, 28, 8, 36, 11]));
+        expect(near(dealt([sides[0], null, { position: [70, 70], drawing: sides[2] }], [[10, 0], [20, 0], [30, 5]]).flat(), [12, 2, 36, 11]));
+        const frames = [transforms.from({ position: [10, 0] }), null, transforms.from({ position: [30, 5], rotation: 90 })];
+        for (const places of [[[10, 0], null, { position: [30, 5], rotation: 90 }], frames])
+            expect(near(dealt(sides, places, "Middle").flat(), [11, 1, 27, 8]), dealt(sides, places, "Middle"));
+        for (const places of [[[0, 0], [1, 0]], [[0, 0]]]) {
+            let trouble = "";
+            try { dealt(sides, places); } catch (error) { trouble = error; }
+            expect(trouble === `Original has 3 items, but Places has ${places.length}`, trouble);
+        }
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
+async fn letters_on_a_level_line_keep_the_line_they_are_written_on() {
+    probe(
+        "", r#"
+        const pieces = g.cut(g.typeset({ text: "agx", size: 100, weight: "Regular", align: "Left", position: [0, 0], tracking: 0, leading: 1 }), "Letters", [0, 0, 0, 1]);
+        const all = drawing => g.layersOf(drawing).flatMap(({ path }) => path.contours.flatMap(({ knots }) => knots.flat()));
+        const { copies: written } = copies.dealt(copies.drawingsIn(pieces), pieces.map(({ position }) => position), "Origin");
+        expect(near(all(written), all(g.assemble(pieces)), 1e-6));
+        "#,
+    )
+    .await;
+}
+
+#[tokio::test]
 async fn color_and_opacity_of_a_place_change_its_copy() {
     probe(
         "", r#"
