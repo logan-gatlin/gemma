@@ -161,11 +161,12 @@ async function decode(...[bytes, maxPixels]: Parameters<Decode>) {
   const { width, height } = await new Bun.Image(bytes, { maxPixels }).metadata();
   return { width, height, data: new Uint8Array(4 * width * height) };
 }
+const speakers = files.map(file => /["'`]\s*sound:/i.test(readFileSync(file, "utf8")));
 async function prepare(parts: () => string) {
   const trial = join(here, `.${hashed(parts())}.mjs`);
   writeFileSync(trial, await bundled(`import { rehearsal } from ${quoted(join(here, "rehearsal.ts"))};
 ${parts()}
-export const rehearse = rehearsal({ nodes, helpers });`, [local, packed], { format: "esm" }));
+export const rehearse = rehearsal({ nodes, helpers }, ${quoted(speakers)});`, [local, packed], { format: "esm" }));
   const { rehearse }: { readonly rehearse: ReturnType<typeof rehearsal> } = await import(trial);
   rmSync(trial);
   return rehearse;

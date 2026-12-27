@@ -5,6 +5,7 @@
   "exports": {
     ".": "./index.ts",
     "./internal.ts": "./internal.ts",
+    "./blocks.ts": "./blocks.ts",
     "./transfer.ts": "./transfer.ts"
   }
 }

@@ -301,6 +301,10 @@ impl Editor {
                 BrowserEvent::Put(put) => {
                     bar.update(cx, |bar, cx| bar.put(put.clone(), window, cx));
                 }
+                BrowserEvent::Record(id, seconds) => {
+                    bar.update(cx, |bar, cx| bar.cancel(window, cx));
+                    this.save_take(id.clone(), *seconds, cx);
+                }
                 BrowserEvent::Leave => {
                     bar.update(cx, |bar, cx| bar.cancel(window, cx));
                 }
@@ -321,15 +325,12 @@ impl Editor {
         browser
     }
 
-    pub(super) fn browse_files(
+    fn choosing_files(
         &mut self,
-        wish: Wish,
-        current: String,
-        from: Option<gemma::Endpoint>,
+        errand: Errand,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
-        let errand = wish.errand;
         if (errand == Errand::Film && self.saving_film().is_some())
             || (errand == Errand::Show && self.shipping().is_some())
             || !self.file_bar.update(cx, |bar, cx| {
@@ -348,6 +349,35 @@ impl Editor {
         } else {
             self.drop_all();
             self.leave_picker();
+        }
+        true
+    }
+
+    pub(in crate::editor::view) fn begin_take(
+        &mut self,
+        id: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        if !self.choosing_files(Errand::Film, window, cx) {
+            return;
+        }
+        let length = names::length(self.film_length());
+        self.browser
+            .update(cx, |browser, cx| browser.begin_take(id, length, window, cx));
+    }
+
+    pub(super) fn browse_files(
+        &mut self,
+        wish: Wish,
+        current: String,
+        from: Option<gemma::Endpoint>,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) -> bool {
+        let errand = wish.errand;
+        if !self.choosing_files(errand, window, cx) {
+            return false;
         }
         let root = match errand {
             Errand::Open | Errand::Save | Errand::Show => self
@@ -383,9 +413,8 @@ impl Editor {
             };
             let feeds = film.as_ref().as_ref().ok().map(|(_, feeds)| feeds);
             let seconds = feeds.and_then(|feeds| feeds.seconds).unwrap_or(last);
-            let (sound, side) = feeds.map_or((false, 0), |feeds| (feeds.sound, feeds.side));
+            let side = feeds.map_or(0, |feeds| feeds.side);
             start.length = names::length(seconds);
-            start.sound = sound;
             start.vast = side > browser::SHOWN;
             start
         };
@@ -427,6 +456,9 @@ impl Editor {
         });
         let browser = self.browser.clone();
         let (layer, moving) = browser.update(cx, |browser, cx| {
+            if let Some(take) = browser.take_layer(cx) {
+                return (Some(take), false);
+            }
             let moving = browser.advance(&stage, berth, window);
             (browser.layer(&stage, state, window, cx), moving)
         });

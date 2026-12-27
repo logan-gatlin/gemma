@@ -1,44 +1,53 @@
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
+import type { Conversion } from "../libraries/core/blocks.ts";
 import type { Picture, Sound, Table } from "../libraries/core/index.ts";
 import type { Saver } from "../libraries/core/internal.ts";
 import type { Stored } from "../libraries/graphics/pass-worker.ts";
 import type { Channel } from "./helper.ts";
-import type { Clocks, Fail, Helper, Media, RanAt, Reels, Sounds, Values } from "./types.ts";
+import type { Clocks, Fail, Helper, Media, RanAt, Reels, Values } from "./types.ts";
 
 interface Slot { readonly number: number; readonly at: number; readonly size: number; busy?: boolean }
 interface Shot { readonly handle: Picture | null; readonly time: number }
 interface Flight extends Shot { readonly slot?: Slot; readonly ticket?: ReturnType<Media["copy"]> }
+interface Block { readonly first: number; readonly count: number; readonly value: Sound | null }
+interface Track {
+  readonly saver: Keeper; through: number; until: number; pending?: Block;
+  converting?: { readonly state: Conversion; readonly skip: number };
+}
 interface Take {
   path: string; readonly turn: number; readonly setting?: string; moves: ((path: string) => string)[]; readonly format: Stored; readonly began: number; ended: number | null; flights: Flight[]; readonly slots: Slot[]; end: number; wanted: Shot | null; shown: boolean; told: number;
-  seal?: (seconds: number) => string; ear?: { readonly sound: Sound; readonly from: number; until?: number }; rate?: number; through?: number;
-  given?: Picture | null; channel: Channel | null; finished?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
+  readonly file: string; at: number; closed?: number; readonly audio?: Track; seal?: (seconds: number) => string;
+  given?: Picture | null; channel: Channel | null; finished?: boolean; ready?: boolean; broken?: boolean; left?: boolean; trouble?: unknown; stage?: string; lost?: string; copied?: boolean;
 }
 interface Film { at: string; readonly turn: number }
 interface Keeper {
   readonly id: string; readonly takes: Set<Take>; turn: number; film: Film | null; name: string | null; trouble: string | null; asked: number; gone: boolean;
-  pressed?: boolean; high?: boolean; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
+  warning?: string; pressed?: boolean; high?: boolean; refused?: { readonly input: boolean; readonly file: string; readonly reason: string };
 }
-interface News { readonly free?: number; readonly stage?: string; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
+interface News { readonly free?: number; readonly stage?: string; readonly ready?: boolean; readonly saved?: readonly [path: string, trouble: string | null, moves: number]; readonly error?: string }
 interface Surroundings extends Reels {
-  readonly program: string; readonly channel: Helper["channel"]; readonly isSound: Sounds["isSound"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
-  record(value: Sound, key: object, hear: Parameters<Sounds["record"]>[3]): void;
+  readonly program: string; readonly channel: Helper["channel"]; readonly passes: Clocks["note"]; readonly trace: Values["trace"]; readonly copy: Media["copy"];
+  isSound(value: unknown): value is Sound;
+  span(rate: number): { first: number; count: number; live: boolean };
+  readonly convert: typeof import("../libraries/core/blocks.ts").convert;
+  readonly cut: typeof import("../libraries/core/blocks.ts").cut;
+  readonly warned: (readonly [string | undefined, string])[];
 }
 
 export default (api: Surroundings) => {
   "use strict";
-  const { wall, note, passes, place, resolve, program, channel, copy, isSound, record, trace } = api, fail: Fail = api.fail;
+  const { wall, note, passes, place, resolve, program, channel, copy, isSound, span, convert, trace } = api, fail: Fail = api.fail;
   const { basename, dirname, extname, relative, sep } = process.getBuiltinModule("node:path");
-  const MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
+  const RATE = 48000, MOST = 3, LONG = 1000, OFTEN = 250, CLOSING = 250, formats: Table<Stored | undefined> = { ".mp4": "nv12", ".exr": "rgba16f" };
   const savers = new Map<string | Keeper, Keeper>(), leaving = new Set<Take>(), taken: (readonly [id: string, setting: string, path: string])[] = [], touched = new Set<string>();
-  let performing = false, quiet = false, fixed: number | undefined;
-  const time = () => fixed ?? wall();
+  let performing = false, quiet = false, fixed: number | undefined, fps: number | undefined, selected: string | undefined;
 
   const idle: Saver = Object.freeze({
-    playing: false, seconds: null, busy: false, name: null, saved: null,
+    selected: false, file: null, playing: false, seconds: null, busy: false, name: null, saved: null,
     trigger: () => null, start() {}, picture() {}, sound() {}, text() {}, finish() {},
   });
 
-  const passed = (take: Take) => (take.ended ?? time()) - take.began;
+  const passed = (take: Take) => (take.ended ?? fixed ?? take.at) - take.began;
   const lasts = (take?: Take): take is Take => take?.ended === null;
 
   function tell(take: Take, order: object, ...bytes: readonly Uint8Array[]) {
@@ -49,27 +58,70 @@ export default (api: Surroundings) => {
     if (bytes.byteLength) tell(take, { text: [bytes.byteLength, Buffer.byteLength(last)] }, bytes);
   }
 
-  const sample = (ms: number, rate: number) => Math.round(ms * rate / 1000);
-  function silence(take: Take, until: number) {
-    const { rate, began } = take;
-    if (!rate) return;
-    const start = sample(began, rate);
-    let at = take.through ?? start;
-    while (at < until) {
-      const count = Math.min(until - at, rate);
-      at += count;
-      tell(take, { sound: { size: count * 8, rate, time: (at - start) / rate } }, Buffer.alloc(count * 8));
+  const sample = (ms: number) => Math.round(ms * RATE / 1000);
+
+  function send(take: Take, samples: Float32Array, skip = 0) {
+    const bytes = samples.subarray(skip * 2);
+    if (bytes.length) tell(take, { sound: bytes.byteLength }, new Uint8Array(bytes.buffer, bytes.byteOffset, bytes.byteLength));
+  }
+
+  function flushSound(take: Take, track: Track) {
+    if (!track.converting) return;
+    const { state, skip } = track.converting;
+    if (state.delay) {
+      const tail = convert({ rate: state.source, samples: new Float32Array(0) }, RATE, state, state.delay);
+      send(take, tail.sound.samples, skip);
     }
-    take.through = at;
+    track.converting = undefined;
+  }
+
+  function silence(take: Take, track: Track, until: number) {
+    if (until <= track.through) return;
+    flushSound(take, track);
+    while (track.through < until) {
+      const count = Math.min(until - track.through, RATE);
+      tell(take, { sound: count * 8 }, Buffer.alloc(count * 8));
+      track.through += count;
+    }
+  }
+
+  function append(take: Take, track: Track, { first, count, value }: Block, end: number) {
+    const until = Math.min(first + count, end), from = Math.max(first, track.until);
+    if (until < from || until === from && count > 0) return;
+    if (first > track.until) silence(take, track, first);
+    track.until = until;
+    if (!value) return silence(take, track, until);
+    const { rate, samples } = value;
+    if (track.converting && track.converting.state.source !== rate) flushSound(take, track);
+    const input = from === first ? value : { rate, samples: samples.subarray(2 * Math.round((from - first) * rate / RATE)) };
+    const previous = track.converting?.state, length = api.cut(input, RATE, previous, until - track.through);
+    const { sound, state, dropped } = convert(input, RATE, previous, length);
+    const { saver } = track;
+    if (dropped && dropped > Math.ceil((first + count - until) * rate / RATE) && !saver.warning) {
+      saver.warning = "More sound arrived than fits in the recording. The extra samples were dropped.";
+      if (fixed !== undefined) api.warned.push([saver.id, saver.warning]);
+      else touched.add(saver.id);
+    }
+    const skip = track.converting?.skip ?? state?.delay ?? 0;
+    send(take, sound.samples, skip);
+    track.converting = state && { state, skip: Math.max(0, skip - sound.samples.length / 2) };
+    track.through += length;
   }
 
   function conclude(take: Take) {
-    if (take.rate && take.ended !== null) silence(take, sample(take.ended, take.rate));
+    const { audio, ended } = take;
+    if (audio && ended !== null) {
+      const end = sample(ended);
+      if (audio.pending) append(take, audio, audio.pending, end);
+      silence(take, audio, end);
+      flushSound(take, audio);
+      audio.pending = undefined;
+    }
     if (take.seal && fixed !== undefined) {
       const end = take.seal(passed(take) / 1000);
       write(take, Buffer.from(end), end);
     }
-    tell(take, { finish: passed(take) / 1000 });
+    tell(take, { finish: [passed(take) / 1000, !take.trouble && !take.broken] });
     take.finished = true;
   }
 
@@ -132,7 +184,7 @@ export default (api: Surroundings) => {
       tell(take, { wait: take.told / 1000 });
     }
     if (take.ended === null) return begun;
-    const late = fixed === undefined && wall() - take.ended > (take.shown ? LONG : 10 * LONG);
+    const late = fixed === undefined && take.closed !== undefined && wall() - take.closed > (take.shown ? LONG : 10 * LONG);
     if (late) take.wanted = null;
     if (!take.wanted && (!take.flights.length || take.left && late)) {
       conclude(take);
@@ -141,16 +193,18 @@ export default (api: Surroundings) => {
   }
 
   function finish(take?: Take) {
-    if (lasts(take)) take.ended = time();
+    if (!lasts(take)) return;
+    take.ended = fixed ?? take.at;
+    take.closed = wall();
   }
 
   const talk = () => channel.open(program, ["save", resolve(".")], { detached: true });
 
-  function make(path: string, turn: number, setting?: string) {
+  function make(file: string, path: string, turn: number, began: number, audio?: Track, setting?: string) {
     const take: Take = {
-      path, turn, setting, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began: time(), ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, told: 0, channel: talk(),
+      file, path, turn, setting, at: began, audio, moves: [], format: formats[extname(path).toLowerCase()] ?? "rgba8", began, ended: null, flights: [], slots: [], end: 0, wanted: null, shown: false, told: 0, channel: talk(),
     };
-    tell(take, { open: path });
+    tell(take, { open: [path, !!audio, fps] });
     return take;
   }
 
@@ -178,7 +232,7 @@ export default (api: Surroundings) => {
     if (at !== null && turn > (saver.film?.turn ?? 0)) {
       saver.film = { at, turn };
       if (turn === saver.turn) saver.name = basename(at);
-      if (setting && !copied && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
+      if (setting && !trouble && !copied && dirname(at) === dirname(path)) taken.push([saver.id, setting, fileAddress(relative(resolve("."), at).split(sep).join("/"))]);
     }
     touched.add(saver.id);
   }
@@ -186,9 +240,15 @@ export default (api: Surroundings) => {
   function hear(saver: Keeper, take: Take) {
     const news = outcome(take, take.channel && channel.hear<News>(take.channel));
     if (!news) return;
-    const [saved, said, known] = news.saved ?? [null, take.trouble ? trace(take.trouble) : news.error, 0];
+    if (news.ready) {
+      finish(take);
+      take.finished = take.ready = true;
+      return;
+    }
+    const [saved, said, known] = news.saved ?? [null, news.error, 0];
     const at = saved && take.moves.slice(known).reduce((path, place) => place(path), saved);
-    settle(saver, take, at, said ? [said, take.lost].filter(Boolean).join(" ") : null);
+    const trouble = [take.trouble && trace(take.trouble), said, take.lost].filter(Boolean).join(" ");
+    settle(saver, take, at, trouble || null);
     saver.takes.delete(take);
     take.left = true;
     finish(take);
@@ -233,20 +293,30 @@ export default (api: Surroundings) => {
 
   function face(saver: Keeper): Saver {
     let on: boolean | undefined, begun = false, name: string | undefined;
+    const recording = now(saver), chosen = selected === saver.id;
+    const at = recording ? performance.now() : 0;
+    if (recording) note(() => { recording.at = at; });
     return Object.freeze<Saver>({
+      selected: chosen,
+      file: recording?.file ?? null,
       get playing() { return performing; },
       get seconds() {
-        const take = now(saver);
-        if (!(on ?? take)) return null;
+        if (!(on ?? recording)) return null;
         passes();
-        return on || !take ? 0 : passed(take) / 1000;
+        return on || !recording ? 0 : (at - recording.began) / 1000;
       },
       get busy() { return begun || saver.takes.size > 0; },
       get name() { return name ?? saver.name; },
       get saved() { return saver.film ? fileAddress(saver.film.at) : null; },
       trigger(pressed, input, file, check) {
+        if (chosen) {
+          if (recording) return null;
+          const reason = saver.trouble ?? check();
+          if (reason) throw new Error(reason);
+          return "start";
+        }
         const key = pressed && !saver.pressed, high = input === true, { refused } = saver;
-        const recording = now(saver), stop = key || saver.high && !high;
+        const stop = key || saver.high && !high;
         const cable = performing && high && (!saver.high || refused?.input === true);
         const start = !recording && (key || cable);
         const reason = start || refused && !refused.input && refused.file === file ? check() : null;
@@ -258,13 +328,15 @@ export default (api: Surroundings) => {
         if (recording) return stop ? "stop" : null;
         return start && !reason ? "start" : null;
       },
-      start(path: string, setting?: string) {
-        const file = resolve(fileName(path));
+      start(path: string, setting?: string, audio = false) {
+        const file = resolve(fileName(path)), began = performance.now();
         [on, begun, name] = [true, true, basename(file)];
         note(() => {
           finish(now(saver));
           saver.trouble = null;
-          if (open(saver, file, ++saver.turn, setting)) saver.name = basename(file);
+          saver.warning = undefined;
+          const through = sample(began), track = audio ? { saver, through, until: through } : undefined;
+          if (open(saver, path, file, ++saver.turn, began, track, setting)) saver.name = basename(file);
         });
       },
       picture(handle: Picture | null) {
@@ -277,31 +349,14 @@ export default (api: Surroundings) => {
       },
       sound(value: Sound | null) {
         if (value && !isSound(value)) fail("saver", "expected a sound");
+        const { first, count, live } = span(RATE);
         note(() => {
           const take = now(saver);
-          if (!take) return;
-          if (take.ear?.sound !== value) {
-            if (take.ear) take.ear.until = time();
-            take.ear = value ? { sound: value, from: time() } : undefined;
-          }
-          const { ear } = take;
-          if (ear) record(ear.sound, take, (rate, bytes) => {
-            const listening = take.ear === ear && take.ended === null;
-            if (fixed === undefined) {
-              if (!listening) return false;
-            } else {
-              const first = sample(fixed, rate) - bytes.byteLength / 8;
-              const from = Math.max(first, sample(ear.from, rate), take.through ?? 0);
-              const until = sample(Math.min(fixed, take.ended ?? Infinity, ear.until ?? Infinity), rate);
-              if (until <= from) return listening;
-              take.rate = rate;
-              silence(take, from);
-              take.through = until;
-              bytes = bytes.subarray((from - first) * 8, (until - first) * 8);
-            }
-            if (bytes.byteLength) tell(take, { sound: { size: bytes.byteLength, rate, time: passed(take) / 1000 } }, bytes);
-            return listening;
-          });
+          if (!take?.audio) return;
+          const track = take.audio, block = { first, count, value };
+          if (track.pending) append(take, track, track.pending, first);
+          track.pending = live ? undefined : block;
+          if (live) append(take, track, block, first + count);
         });
       },
       text(words: string, last = "", seal?: (seconds: number) => string) {
@@ -414,19 +469,50 @@ export default (api: Surroundings) => {
 
   return {
     here, ran, news, play, reset, move, flush, drain, end, holds, taken: (ranAt: RanAt) => taken.splice(0).filter(([id]) => ranAt(id) !== undefined), busy: () => savers.values().reduce((count, saver) => count + saver.takes.size, 0),
-    fault(id: string) {
-      for (const saver of savers.values()) if (saver.id === id && faultOf(saver)) return faultOf(saver);
+    select(id: string) { selected = id; },
+    saved(id: string) {
+      for (const saver of savers.values()) if (saver.id === id && saver.film) return saver.film.at;
+      return null;
     },
-    frame(ms: number, mute: boolean) {
+    fault(id: string) {
+      for (const saver of savers.values()) if (saver.id === id && (faultOf(saver) || saver.warning)) return faultOf(saver) ?? saver.warning;
+    },
+    frame(ms: number, mute: boolean, rate: number) {
       fixed = ms;
+      fps = rate;
       quiet = mute;
       performing = !mute;
     },
-    pending: () => leaving.size > 0 || savers.values().some(saver => saver.takes.values().some(take => !lasts(take) || take.wanted || take.flights.length)),
-    faults: () => savers.values().flatMap(saver => faultOf(saver) ? [[saver.id, faultOf(saver)] as [string, string]] : []).toArray(),
+    pending: () => leaving.size > 0 || savers.values().some(saver => saver.takes.values().some(take => !take.ready && (!lasts(take) || take.wanted || take.flights.length))),
+    interrupt(failed: (id: string) => boolean) {
+      for (const saver of savers.values()) if (saver.takes.size && failed(saver.id)) {
+        for (const take of saver.takes) {
+          take.broken = true;
+          finish(take);
+        }
+      }
+    },
+    ready: () => savers.values().some(saver => saver.takes.values().some(take => take.ready)),
+    publish(whole: boolean) {
+      each(take => {
+        if (!take.ready) return;
+        take.ready = false;
+        tell(take, { publish: whole && !take.trouble && !take.broken });
+      });
+    },
+    faults() {
+      const faults: [string, string][] = [];
+      for (const saver of savers.values()) {
+        const fault = faultOf(saver);
+        if (fault) faults.push([saver.id, fault]);
+        saver.trouble = null;
+      }
+      return faults;
+    },
     clear() {
       close();
-      fixed = undefined;
+      selected = undefined;
+      fixed = fps = undefined;
       performing = quiet = false;
       savers.clear();
       touched.clear();

@@ -2,14 +2,13 @@ use crate::{
     editor::blank,
     keeping::{Taken, around, aside, carry, discard, location, recordings},
     release,
-    saving::{Failure, FilmFormat, Paint, Recorder, Recovery, Wave, filmed, folder, mend, print},
+    saving::{
+        Failure, FilmFormat, Paint, RATE, Recorder, Recovery, Wave, destination, filmed, folder,
+        mend, print,
+    },
 };
-use gemma::{Interrupt, Picture, project::moved, sound::Sample};
+use gemma::{CompiledGraph, Interrupt, Picture, project::moved, sound::Sample};
 use gemma_shared::{Stamp, Wary, calm, system, work};
-use image::{
-    GrayImage, Luma,
-    imageops::{self, FilterType},
-};
 use serde::{Deserialize, Serialize};
 use std::{
     env,
@@ -22,9 +21,7 @@ use std::{
     time::{Duration, Instant, SystemTime},
 };
 
-const FPS: u32 = 60;
-const USUAL: u32 = 48_000;
-const APART: f64 = 0.25;
+pub const FPS: u32 = 60;
 const NEAR: f64 = 0.9;
 const PATIENCE: Duration = Duration::from_secs(10);
 const REST: Duration = Duration::from_secs(1);
@@ -32,13 +29,14 @@ const REST: Duration = Duration::from_secs(1);
 #[derive(Deserialize)]
 #[serde(rename_all = "lowercase")]
 enum Order {
-    Open(PathBuf),
+    Open(PathBuf, bool, Option<u32>),
+    Publish(bool),
     Rescue(PathBuf, PathBuf),
     Picture(Option<Place>, f64),
-    Sound { size: usize, rate: u32, time: f64 },
+    Sound(usize),
     Text(usize, usize),
     Wait(f64),
-    Finish(f64),
+    Finish(f64, bool),
     Move(PathBuf, PathBuf, bool),
 }
 
@@ -53,7 +51,7 @@ struct Place {
 
 enum Piece {
     Order(Order),
-    Sound(Vec<Sample>, u32, f64),
+    Sound(Vec<Sample>),
     Text(Vec<u8>, usize),
 }
 
@@ -62,6 +60,7 @@ enum Piece {
 enum News {
     Free(u32),
     Stage(PathBuf),
+    Ready(bool),
     Saved(PathBuf, Option<String>, usize),
     Error(String),
 }
@@ -121,6 +120,7 @@ struct State {
     note: Note,
     moves: usize,
     last: bool,
+    publish: Option<bool>,
     warning: Option<String>,
 }
 
@@ -139,6 +139,7 @@ impl Recording {
             note,
             moves: 0,
             last: true,
+            publish: None,
             warning: None,
         };
         Self {
@@ -306,14 +307,15 @@ impl Recording {
         self.paper.sync_all()
     }
 
-    fn put(&self, file: &File) -> io::Result<(PathBuf, usize)> {
+    fn put(&self, file: &File, whole: bool) -> io::Result<(PathBuf, usize)> {
         self.steady(|goal, made| {
             let hold = || {
                 let state = self.state.lock().unwrap();
                 let stays = state.note.goal == goal;
                 stays.then_some(state).ok_or(io::ErrorKind::NotFound.into())
             };
-            carry(file, made, goal, &Taken::Next, hold).map(|(kept, _, state)| (kept, state.moves))
+            carry(file, made, &destination(goal, whole), &Taken::Next, hold)
+                .map(|(kept, _, state)| (kept, state.moves))
         })
     }
 
@@ -321,7 +323,8 @@ impl Recording {
         let part = error.is_some();
         let mut said = error.unwrap_or_default();
         let note = self.look(|state| state.note.clone());
-        let result = mend(&mut file, &ending(&note.goal), note.whole, &note.end, part);
+        let ending = ending(&note.goal);
+        let result = mend(&mut file, &ending, note.whole, &note.end, part);
         let stays = |said: &str| {
             let mut made = self.made();
             if !Stamp::opened(&file).is_ok_and(|stamp| stamp.is_at(&made)) {
@@ -357,10 +360,10 @@ impl Recording {
                 ));
             }
         }
-        let (kept, moves) = match self.put(&file) {
+        let (kept, moves) = match self.put(&file, !part) {
             Ok(kept) => kept,
             Err(error) => {
-                let goal = self.goal();
+                let goal = destination(&self.goal(), !part);
                 if said.is_empty() {
                     said = sentence(&error, around(&goal));
                 }
@@ -375,11 +378,13 @@ impl Recording {
             said = format!("{warning} {said}");
         }
         let words = (part || !said.is_empty()).then(|| {
-            let part = if part { "first part of the " } else { "" };
-            let words = format!(
-                "The {part}recording is saved as {}. {said}",
-                location(&kept)
-            );
+            let what = match ending.as_str() {
+                "mp4" => "film",
+                "wav" => "sound",
+                _ => "recording",
+            };
+            let part = if part { " up to there" } else { "" };
+            let words = format!("The {what}{part} is saved as {}. {said}", location(&kept));
             words.trim_end().to_owned()
         });
         Ok(Some((kept, words, moves)))
@@ -427,6 +432,10 @@ fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
     thread::spawn(move || {
         let (mut orders, mut send) = (io::stdin().lock(), Some(send));
         while let Ok(Some(piece)) = listen(&mut orders) {
+            if let Piece::Order(Order::Publish(whole)) = piece {
+                recording.state.lock().unwrap().publish = Some(whole);
+                break;
+            }
             if let Piece::Order(Order::Move(from, to, copied)) = &piece {
                 if *copied {
                     let mut state = recording.state.lock().unwrap();
@@ -443,7 +452,7 @@ fn attend(recording: &Arc<Recording>) -> mpsc::Receiver<Piece> {
                 }
                 continue;
             }
-            let last = matches!(piece, Piece::Order(Order::Finish(_)));
+            let last = matches!(piece, Piece::Order(Order::Finish(..)));
             if let Some(send) = &send {
                 let _ = send.send(piece);
             }
@@ -471,7 +480,7 @@ pub fn command() -> i32 {
         return 1;
     };
     let kept = work(|| match &first {
-        Order::Open(file) => save(placed(file, &home), &home, &ring),
+        Order::Open(file, audio, fps) => save(placed(file, &home), &home, &ring, *audio, *fps),
         Order::Rescue(stage, file) => rescue(stage, Some(&placed(file, &home))),
         _ => Ok(None),
     });
@@ -521,17 +530,49 @@ fn rescue(stage: &Path, goal: Option<&Path>) -> Result<Option<Kept>, String> {
     left.deliver(made, Some(String::new()))
 }
 
-fn save(goal: PathBuf, home: &Path, ring: &File) -> Result<Option<Kept>, String> {
+fn save(
+    goal: PathBuf,
+    home: &Path,
+    ring: &File,
+    audio: bool,
+    fps: Option<u32>,
+) -> Result<Option<Kept>, String> {
     let folder = recordings().unwrap_or_default();
     let recording = Recording::fresh(goal).map_err(|error| sentence(&error, &folder))?;
     let recording = Arc::new(recording);
     let pieces = attend(&recording);
     let made = recording.begin(home).inspect_err(|_| recording.forget())?;
     tell(&News::Stage(recording.stage.clone()));
-    let coming = iter::from_fn(|| calm(|| pieces.recv()).ok());
-    let done = record(&recording, &made, coming, ring);
-    let said = done.map_err(|error| sentence(&*error, around(&recording.made())));
-    recording.deliver(made, said.err())
+    let mut complete = false;
+    let coming = iter::from_fn(|| calm(|| pieces.recv()).ok()).inspect(|piece| {
+        if let Piece::Order(Order::Finish(_, whole)) = piece {
+            complete = *whole;
+        }
+    });
+    let done = record(&recording, &made, coming, ring, audio, fps);
+    let error = done
+        .err()
+        .map(|error| sentence(&*error, around(&recording.made())));
+    if fps.is_some() {
+        tell(&News::Ready(true));
+        let publish = calm(|| {
+            let state = recording.state.lock().unwrap();
+            recording
+                .news
+                .wait_while(state, |state| !state.last)
+                .unwrap()
+                .publish
+        });
+        match publish {
+            None => {
+                discard(&made, &recording.made());
+                recording.forget();
+                return Ok(None);
+            }
+            Some(whole) => complete &= whole,
+        }
+    }
+    recording.deliver(made, error.or_else(|| (!complete).then(String::new)))
 }
 
 fn placed(file: &Path, home: &Path) -> PathBuf {
@@ -559,13 +600,13 @@ fn listen(orders: &mut impl BufRead) -> io::Result<Option<Piece>> {
         orders.read_exact(&mut bytes).map(|()| bytes)
     };
     Ok(Some(match serde_json::from_str(&line)? {
-        Order::Sound { size, rate, time } => {
+        Order::Sound(size) => {
             let bytes = bytes(size)?;
             let numbers = bytes.as_chunks::<8>().0.iter().map(|frame| {
                 let [left, right] = [0, 4].map(|at| frame[at..at + 4].try_into());
                 [left, right].map(|side| side.map_or(0., f32::from_le_bytes))
             });
-            Piece::Sound(numbers.collect(), rate, time)
+            Piece::Sound(numbers.collect())
         }
         Order::Text(size, end) => Piece::Text(bytes(size)?, end),
         order => Piece::Order(order),
@@ -597,6 +638,8 @@ fn record(
     made: &File,
     mut pieces: impl Iterator<Item = Piece>,
     ring: &File,
+    audio: bool,
+    fps: Option<u32>,
 ) -> Result<(), Failure> {
     let ending = ending(&recording.goal());
     let look = |place: &Place| -> io::Result<Picture> {
@@ -612,8 +655,9 @@ fn record(
     };
     match &*ending {
         "mp4" => {
-            let mut film =
-                recording.steady(|_, path| Shoot::new((made.try_clone()?, path.into())))?;
+            let mut film = recording
+                .steady(|_, path| Shoot::new((made.try_clone()?, path.into()), audio, fps))?;
+            let mut end = None;
             let shot = pieces.try_for_each(|piece| {
                 film.recorder.place = recording.made();
                 match piece {
@@ -627,40 +671,38 @@ fn record(
                         };
                         film.see(taken.map(shot).transpose()?, time)
                     }
-                    Piece::Sound(sound, rate, time) => film.hear(&sound, rate, time),
+                    Piece::Sound(sound) => film.recorder.record(&sound),
                     Piece::Order(Order::Wait(time)) => film.wait(time),
-                    Piece::Order(Order::Finish(time)) => film.wait(time.max(1. / f64::from(FPS))),
+                    Piece::Order(Order::Finish(time, _)) => {
+                        end = fps.map(|_| time);
+                        film.wait(end.unwrap_or_else(|| time.max(1. / f64::from(FPS))))
+                    }
                     _ => Ok(()),
                 }
             });
-            let done = shot.and_then(|()| film.recorder.finish());
+            let done = shot.and_then(|()| film.recorder.finish(end));
             if done.is_err() {
                 film.recorder.close();
             }
             done
         }
         "wav" => {
-            let (mut made, mut wave) = (Some(made.try_clone()?), None);
-            let mut ear = Ear::default();
+            let mut wave = Wave::new(made.try_clone()?, RATE)?;
             for piece in pieces {
-                if let Piece::Sound(sound, rate, time) = piece {
-                    if let Some(made) = made.take() {
-                        wave = Some(Wave::new(made, rate)?);
-                    }
-                    let Some(wave) = &mut wave else { continue };
-                    ear.hear(&sound, rate, time, |sound| Ok(wave.write(sound)?))?;
+                if let Piece::Sound(sound) = piece {
+                    wave.write(&sound)?;
                 }
             }
-            Ok(wave.map_or(Ok(()), |mut wave| wave.finish())?)
+            Ok(wave.finish()?)
         }
         _ => {
             let mut page = Wary(made);
             for piece in pieces {
-                let (words, end, still) = match piece {
+                let (words, end) = match piece {
                     Piece::Order(Order::Picture(Some(taken), _)) => {
-                        (print(&look(&taken)?, ending.as_ref())?, 0, true)
+                        (print(&look(&taken)?, ending.as_ref())?, 0)
                     }
-                    Piece::Text(words, end) => (words, end, false),
+                    Piece::Text(words, end) => (words, end),
                     _ => continue,
                 };
                 let (words, end) = words.split_at(words.len().saturating_sub(end));
@@ -669,9 +711,6 @@ fn record(
                     note.whole += words.len() as u64;
                     note.end = end.to_vec();
                 })?;
-                if still {
-                    break;
-                }
             }
             Ok(())
         }
@@ -681,162 +720,68 @@ fn record(
 struct Shoot {
     recorder: Recorder,
     made: u32,
+    fps: Option<u32>,
+    next: Option<Option<Picture>>,
 }
 
 impl Shoot {
-    fn new(made: (File, PathBuf)) -> io::Result<Self> {
+    fn new(made: (File, PathBuf), audio: bool, fps: Option<u32>) -> io::Result<Self> {
         let film = FilmFormat {
-            fps: FPS,
+            fps: fps.unwrap_or(FPS),
             size: None,
-            rate: USUAL,
-            live: true,
+            audio,
+            live: fps.is_none(),
         };
         let stop = Interrupt::default();
-        let recorder = Recorder::new(film, &stop, made, Duration::ZERO)?;
-        Ok(Self { recorder, made: 0 })
+        let recorder = Recorder::new(film, &stop, made)?;
+        Ok(Self {
+            recorder,
+            made: 0,
+            fps,
+            next: None,
+        })
     }
 
     fn wait(&mut self, time: f64) -> Result<(), Failure> {
-        while f64::from(self.made) < (time * f64::from(FPS)).round() {
+        let until = match self.fps {
+            Some(fps) => u32::try_from(CompiledGraph::frames_before(
+                Duration::from_secs_f64(time),
+                fps,
+            ))?,
+            None => (time * f64::from(FPS)).round() as u32,
+        };
+        while self.made < until {
+            if let Some(taken) = self.next.take() {
+                self.recorder.change(taken)?;
+            }
             self.recorder.hold()?;
             self.made += 1;
         }
         Ok(())
     }
 
-    fn hear(&mut self, sound: &[Sample], rate: u32, time: f64) -> Result<(), Failure> {
-        let mut ear = Ear {
-            rate: Some(self.recorder.tuned(rate)),
-            heard: self.recorder.heard(),
-        };
-        ear.hear(sound, rate, time, |sound| self.recorder.record(sound))
-    }
-
     fn see(&mut self, taken: Option<Picture>, time: f64) -> Result<(), Failure> {
-        let taken = match (taken, self.recorder.size()) {
-            (Some(taken), Some(size)) if size != (taken.width, taken.height) => {
-                Some(fitted(taken, size)?)
-            }
-            (taken, _) => taken,
-        };
+        if self.fps.is_some() {
+            self.wait(time)?;
+            self.next = Some(taken);
+            return Ok(());
+        }
         let time = if self.made == 0 { 0. } else { time };
         let ahead = f64::from(self.made) - time * f64::from(FPS);
         if ahead > NEAR {
-            return self.recorder.change(taken, time);
+            return self.recorder.change(taken);
         }
         if ahead < -NEAR {
             self.wait(time)?;
         }
         self.made += 1;
-        self.recorder.expose(taken, time)
+        self.recorder.expose(taken)
     }
-}
-
-fn fitted(taken: Picture, (width, height): (u32, u32)) -> Result<Picture, Failure> {
-    let part = [(width, taken.width), (height, taken.height)]
-        .map(|(to, from)| f64::from(to) / f64::from(from));
-    let part = part[0].min(part[1]) / 2.;
-    let [w, h] = [(taken.width, width), (taken.height, height)]
-        .map(|(from, most)| ((f64::from(from) * part).round() as u32).clamp(1, most / 2));
-    let [x, y] = [width / 2 - w, height / 2 - h].map(|room| room / 2);
-    let lay = |plane: Vec<u8>, blank: u8, times: u32| {
-        let print = GrayImage::from_raw(taken.width * times / 2, taken.height * times / 2, plane);
-        let print = print.ok_or("This picture is not complete.")?;
-        let print = imageops::resize(&print, w * times, h * times, FilterType::Triangle);
-        let mut paper = GrayImage::from_pixel(width * times / 2, height * times / 2, Luma([blank]));
-        imageops::replace(&mut paper, &print, (x * times).into(), (y * times).into());
-        Ok::<_, Failure>(paper.into_raw())
-    };
-    let (light, tint) = taken
-        .pixels
-        .split_at(taken.width as usize * taken.height as usize);
-    let tint = tint.as_chunks::<2>().0;
-    let [far, near] = [0, 1].map(|side| lay(tint.iter().map(|tint| tint[side]).collect(), 128, 1));
-    let mut pixels = lay(light.to_vec(), 16, 2)?;
-    pixels.extend(
-        far?.into_iter()
-            .zip(near?)
-            .flat_map(|(far, near)| [far, near]),
-    );
-    Ok(Picture {
-        width,
-        height,
-        pixels,
-    })
-}
-
-#[derive(Default)]
-struct Ear {
-    rate: Option<u32>,
-    heard: usize,
-}
-
-impl Ear {
-    fn hear(
-        &mut self,
-        sound: &[Sample],
-        rate: u32,
-        time: f64,
-        mut write: impl FnMut(&[Sample]) -> Result<(), Failure>,
-    ) -> Result<(), Failure> {
-        let own = *self.rate.get_or_insert(rate);
-        let turned = (rate != own).then(|| paced(sound, f64::from(rate) / f64::from(own)));
-        let sound = turned.as_deref().unwrap_or(sound);
-        let due = (time * f64::from(own)) as usize;
-        let late = due.saturating_sub(self.heard + sound.len());
-        if late > (APART * f64::from(own)) as usize {
-            write(&vec![[0.; 2]; late])?;
-            self.heard += late;
-        }
-        self.heard += sound.len();
-        write(sound)
-    }
-}
-
-fn paced(sound: &[Sample], step: f64) -> Vec<Sample> {
-    let count = (sound.len() as f64 / step).round() as usize;
-    let at = |i: usize| sound[i.min(sound.len() - 1)];
-    let made = (0..count).map(|i| {
-        let place = i as f64 * step;
-        let (a, b, part) = (
-            at(place as usize),
-            at(place as usize + 1),
-            place.fract() as f32,
-        );
-        [0, 1].map(|side| a[side] + (b[side] - a[side]) * part)
-    });
-    made.collect()
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn a_picture_of_another_size_lies_whole_in_the_middle_of_a_film() {
-        let (light, tint) = ([90; 8 * 16], [[60, 200]; 4 * 8]);
-        let taken = Picture {
-            width: 8,
-            height: 16,
-            pixels: [&light[..], tint.as_flattened()].concat(),
-        };
-        let pixels = fitted(taken, (16, 8)).unwrap().pixels;
-        let (light, tint) = pixels.split_at(16 * 8);
-        let shows = |x: usize| (6..10).contains(&x);
-        for (i, shown) in light.iter().enumerate() {
-            assert_eq!(*shown, if shows(i % 16) { 90 } else { 16 });
-        }
-        for (i, shown) in tint.as_chunks::<2>().0.iter().enumerate() {
-            assert_eq!(
-                *shown,
-                if shows(i % 8 * 2) {
-                    [60, 200]
-                } else {
-                    [128; 2]
-                }
-            );
-        }
-    }
 
     fn begun(folder: &Path, name: &str) -> (Recording, File) {
         let (paper, stage) = blank(folder).unwrap().keep().unwrap();
@@ -874,12 +819,12 @@ mod tests {
         let (begun, made) = begun(folder.path(), "tape.json");
         let ring = tempfile::tempfile().unwrap();
         let pieces = ["[1]", ",2]"].map(|piece| Piece::Text(piece.into(), 1));
-        record(&begun, &made, pieces.into_iter(), &ring).unwrap();
+        record(&begun, &made, pieces.into_iter(), &ring, false, None).unwrap();
         let mut made = File::options().append(true).open(begun.made()).unwrap();
         made.write_all(b",[3, 3, 3").unwrap();
         again(begun).unwrap().unwrap();
-        assert_eq!(files(folder.path()), ["tape.json"]);
-        let tape = fs::read_to_string(folder.path().join("tape.json")).unwrap();
+        assert_eq!(files(folder.path()), ["tape unfinished.json"]);
+        let tape = fs::read_to_string(folder.path().join("tape unfinished.json")).unwrap();
         assert_eq!(tape, "[1,2]");
     }
 
@@ -893,11 +838,8 @@ mod tests {
         wave.write(&[[0.5; 2]; 80]).unwrap();
         drop(wave);
         let (_, told, _) = again(begun).unwrap().unwrap();
-        let saved = folder.path().join("take 2.wav");
-        let first = format!(
-            "The first part of the recording is saved as {}.",
-            saved.display()
-        );
+        let saved = folder.path().join("take unfinished.wav");
+        let first = format!("The sound up to there is saved as {}.", saved.display());
         assert_eq!(told.unwrap(), first);
         let sound = fs::read(saved).unwrap();
         assert_eq!(
@@ -905,7 +847,7 @@ mod tests {
             (44 + 480, &480_u32.to_le_bytes()[..])
         );
         assert_eq!(fs::read(take).unwrap(), b"another");
-        assert_eq!(files(folder.path()), ["take 2.wav", "take.wav"]);
+        assert_eq!(files(folder.path()), ["take unfinished.wav", "take.wav"]);
     }
 
     #[test]

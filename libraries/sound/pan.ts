@@ -1,4 +1,6 @@
-import { createSound, input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { delta, input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
+import { period, soundSpan } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 
 const width = 264, height = 124, ear = { x: width / 2, y: height - 26, r: 19 }, reach = 82;
@@ -28,11 +30,16 @@ function scene(position: number | null, sounding: boolean) {
     p.path(`M${x - 5} ${y - r + 2}l5 -8l5 8Z`, "#8d979a");
     p.circle(x, y, r, ["#8d979a", "#4a5458"]);
     const grip = { cursor: "ew-resize", onDrag: {
-      pan: ({ dx }) => dx ? Number((asin(moved(sin(angle), dx, 1 / reach, { min: -1, max: 1, stops: [0] })) * 2 / PI).toPrecision(5)) : undefined,
+      pan: ({ dx }) => dx ? Number((asin(moved(sin(angle), dx, 1 / reach, { min: -1, max: 1, stops: [0] })) * 2 / PI).toPrecision(5)) : position,
     } } satisfies Look;
     p.rect(0, 0, width, height, grip);
     p.circle(...at, 8, { fill: "handle", color: "hand", ...grip });
   }).ports({ input: "sound", output: "sound" });
+}
+
+function matrix(pan: number) {
+  const [left, right] = gains(pan), near = 1 - Math.abs(pan) * (1 - SQRT2 / 2);
+  return pan < 0 ? [near, left - near, 0, right] : [left, 0, right - near, near];
 }
 
 export default node({
@@ -47,7 +54,18 @@ export default node({
     pan: input(number({ min: -1, max: 1, step: 0.01 }), 0, "Where it is heard, from -1 for left to 1 for right."),
   },
   outputs: { sound: output(sound(), "The sound at its new place.") },
-  execute: ({ sound, pan }) =>
-    sound === null || pan === null ? null : { sound: createSound("pan", { from: sound, position: pan }) },
+  execute({ sound, pan }, { shares: last }: { shares?: Ramp[] }) {
+    if (!sound || pan === null) return { sound: null, shares: null };
+    delta();
+    const samples = stereo(sound.samples.length / 2);
+    const { frames, wait } = glide(sound.rate, period(), samples.length / 2, soundSpan(sound.rate).live);
+    const shares = matrix(pan).map((value, i) => ramp(last?.[i], value, frames, wait));
+    for (let i = 0; i < samples.length; i += 2) {
+      const left = sound.samples[i], right = sound.samples[i + 1];
+      samples[i] = next(shares[0]) * left + next(shares[1]) * right;
+      samples[i + 1] = next(shares[2]) * left + next(shares[3]) * right;
+    }
+    return { sound: { ...sound, samples }, shares };
+  },
   display: ({ sound, pan }) => plate(scene(pan, sound !== null), field("pan")),
 });

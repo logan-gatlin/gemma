@@ -1,7 +1,7 @@
 import type { Sent } from "./envoy.ts";
 import type { Addresses, Clock, Distant, Doer, Draft, Errand, Fault, Given, Items, Media, Memory, Pictures, Plan, Reply, Results, Say, Show, Step, Steps, Thread, Owner, Values } from "./types.ts";
 
-interface Task extends Sent, Pick<Draft, "required" | "ticking">, Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "clock" | "value" | "media" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean; readonly closing?: boolean }
+interface Task extends Sent, Pick<Draft, "required" | "ticking" | "scope">, Pick<Doer, "id" | "entry" | "call">, Pick<Errand, "clock" | "value" | "media" | "again"> { readonly read?: readonly string[]; readonly patience: Parameters<Pictures["patient"]>[0]; readonly heard: boolean; readonly closing?: boolean }
 interface Look extends Pick<Reply, "value" | "media"> { readonly clock: Clock; readonly look: string; readonly turn?: number }
 interface Surroundings extends Pick<Values, "emptyOutputs" | "kept" | "sameValue" | "trace" | "Reading">, Pick<Media, "pack" | "unpack" | "opening" | "pictures">, Pick<Given, "clocks" | "probe" | "Retold" | "troubleOf" | "spawn" | "watch"> {
   plan(): Plan; readonly addresses: Addresses; readonly items: Items; again(id: string): void; requested(id: string): boolean; readonly freezeTree: Given["lists"]["freezeTree"];
@@ -217,7 +217,7 @@ export default (api: Surroundings) => {
 
   function post(thread: Thread, run: Errand) {
     const { step, clock, value, media } = run;
-    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.radio.within(run.draft.scope, () => addresses.stampsOf(step.id)) } satisfies Task);
+    thread.port.postMessage({ id: step.id, entry: step.entry, call: step.call, required: run.draft.required, ticking: run.draft.ticking, scope: run.draft.scope, clock, value, media, patience: run.film ? "export" : "still", heard: !!watch.waits, again: run.again, read: step.entry && (step as Step).media.reads.read, number: run.number, mode: run.mode, stamps: addresses.radio.within(run.draft.scope, () => addresses.stampsOf(step.id)) } satisfies Task);
     clearTimeout(thread.timer);
     thread.run = run;
     if (run.draft.plan) run.document = api.plan();
@@ -384,6 +384,7 @@ export default (api: Surroundings) => {
       }
       draft.effects = { files: new Map([...run.reads, ...reply.until?.files ?? []]), paths: reply.until?.paths && new Set(reply.until.paths) };
       draft.reported = run.report;
+      draft.offered = reply.offered;
       draft.timed = Math.max(draft.timed ?? 0, reply.time ?? 0);
       if (reply.skipped) return;
       if (reply.passing === "late") throw { message: reply.error ?? "", passing: "late" } satisfies Fault;
@@ -508,7 +509,7 @@ export default (api: Surroundings) => {
         const previous = typeof prior === "boolean" ? prior ? memory : null : prior;
         const received = kept({ ...freezeTree(inputs) }, previous?.inputs);
         draft = {
-          step: task.closing ? step : undefined, required: task.required, ticking: task.ticking, signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again, film: task.patience === "export" ? task.clock : null,
+          step: task.closing ? step : undefined, required: task.required, ticking: task.ticking, scope: task.scope, signal: run.controller.signal, state: previous?.state ?? null, again: task.again, fresh: task.again, film: task.patience === "export" ? task.clock : null,
           heard: read => reply({ read }),
           draining: draining => reply({ draining }),
           using({ key, names, files, file, whole, heeds, draft }: Owner) {
@@ -555,7 +556,7 @@ export default (api: Surroundings) => {
       pictures.rest();
       const { readFault, proofs = new Set<object>(), kept: retained = new Set<object>() } = watch.run ?? {};
       watch.run = { kept: message.passing === "late" ? retained.union(proofs) : proofs };
-      if (run === current) end({ ...message, readFault, open: draft?.open, skipped: draft?.skipped, cleanup: draft?.cleanup, time: draft?.timed, until: draft && items.untilOf(draft.effects) });
+      if (run === current) end({ ...message, readFault, open: draft?.open, offered: draft?.offered, skipped: draft?.skipped, cleanup: draft?.cleanup, time: draft?.timed, until: draft && items.untilOf(draft.effects) });
     };
   }
 

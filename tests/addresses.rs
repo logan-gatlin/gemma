@@ -38,7 +38,7 @@ impl Place {
         for (kind, source) in nodes {
             let source = format!(
                 "import {{ read, write, keep, download }} from '@gemma/core';
-                import {{ openSound }} from '@gemma/core/internal.ts';
+                import {{ soundFile }} from '@gemma/core/internal.ts';
                 for (const name of ['XDG_CACHE_HOME', 'LOCALAPPDATA', 'HOME']) process.env[name] = {cache};
                 export default {{ {source} }};"
             );
@@ -427,7 +427,7 @@ fn a_line_is_added_once_to_a_tick_that_had_to_be_worked_out_again_for_a_sound() 
     let source = "inputs: { path: string() }, outputs: { seconds: any() },
         execute({ path }) {
             write('log?append', 'x');
-            return { seconds: openSound(path)?.seconds ?? null };
+            return { seconds: soundFile(path)?.seconds ?? null };
         }";
     let worker = "outputs: { path: string() }, async execute() {
         write('log?append', 'y');
@@ -460,6 +460,55 @@ fn a_failed_call_keeps_the_bytes_it_appended() {
         assert!(error.contains("stop"), "{error}");
         until(|| place.text("log") == "x");
     }
+}
+
+#[test]
+fn a_failed_list_item_does_not_lend_its_samples_to_the_next_writer() {
+    let place = Place::new();
+    let list = "outputs:{ n:array(number()) }, execute: () => ({ n:[1,2] })";
+    let send = r#"inputs:{ n:number() }, outputs:{ value:number() }, execute({ n }) {
+        if (delta()) {
+            write("log?append", String(n));
+            write("channel:test" + n, n);
+            write("midi:Desk?append", Uint8Array.of(144, 60+n, 24));
+            write("serial:Desk?append", String(n));
+            write("sound:Desk?append", { rate:48000, samples:new Float32Array(960).fill(n) });
+            if (n === 1) throw "first failed";
+        }
+        return {value:n};
+    }"#;
+    let mut live = place
+        .live(
+            &[("list", list), ("send", send), READER],
+            json!({
+                "a":{"kind":"list"}, "b":{"kind":"send","inputs":{"n":"a.n"}},
+                "c":{"kind":"reader","settings":{"file":"channel:test1"}},
+                "d":{"kind":"reader","settings":{"file":"channel:test2"}}
+            }),
+        )
+        .0;
+    live.perform(true).unwrap();
+    for ms in [0, 10, 20] {
+        let at = Duration::from_millis(ms);
+        live.play_to(at).unwrap();
+        live.refresh_at(&["b".into(), "c".into(), "d".into()], at)
+            .unwrap();
+        if ms == 0 {
+            continue;
+        }
+        assert!(live.errors()["b"].contains("first failed"));
+        assert_eq!(live.results()["c"]["told"], Value::Null);
+        assert_eq!(live.results()["d"]["told"], 2);
+        let bytes = live.said().into_iter().flat_map(|(_, packets, _)| packets);
+        assert_eq!(
+            json!(bytes.collect::<Vec<_>>()),
+            json!([[144, 61, 24], [49], [144, 62, 24], [50], [128, 61, 0]])
+        );
+        let (blocks, _) = live.audio();
+        assert_eq!(blocks.len(), 1);
+        assert_eq!(blocks[0].samples, vec![[2.; 2]; 480]);
+    }
+    until(|| place.text("log") == "1212");
 }
 
 #[test]
@@ -667,12 +716,14 @@ fn a_web_socket_takes_and_gives_messages_until_its_line_ends() {
 }
 
 #[test]
-fn rehearsal_notes_the_direction_of_picture_addresses_without_opening_any_output() {
+fn rehearsal_notes_the_direction_of_picture_and_sound_addresses_without_opening_any_output() {
     let place = Place::new();
-    let source = "settings: { show: setting(boolean(), false) }, outputs: { text: string() },
-        execute({ show }) {
+    let source = "settings: { show: setting(boolean(), false), play: setting(boolean(), false) }, outputs: { text: string() },
+        execute({ show, play }) {
             read('window:Notes');
             read('camera:Desk');
+            read('sound:Desk');
+            if (play) write('SOUND:?append', { rate: 48000, samples: new Float32Array(0) });
             if (show) {
                 const image = { width: 1, height: 1, data: () => Uint8Array.of(1, 2, 3, 255) };
                 write('SCREEN:Left', image);
@@ -682,18 +733,19 @@ fn rehearsal_notes_the_direction_of_picture_addresses_without_opening_any_output
             }
             return { text: 'screen:Right' };
         }";
-    let graph = |show| json!({"a":{"kind":"desk","settings":{"show":show}}});
-    let mut live = place.live(&[("desk", source)], graph(false));
-    for show in [false, true] {
-        live.update(graph(show));
+    let graph = |show, play| json!({"a":{"kind":"desk","settings":{"show":show,"play":play}}});
+    let mut live = place.live(&[("desk", source)], graph(false, false));
+    for (show, play) in [(false, false), (false, true), (true, false)] {
+        live.update(graph(show, play));
         let progress = live.0.rehearse_to(Duration::ZERO, None).unwrap();
-        assert_eq!(progress.presents, show);
+        assert_eq!(progress.presents, show || play);
         let used = live.0.inventory().unwrap();
+        assert_eq!(used.presents, progress.presents);
         assert_eq!(used.captures, ["window:Notes", "camera:Desk"]);
         if show {
-            assert_eq!(used.presents, ["screen:Left", "camera:Out"]);
+            assert_eq!(used.displays, ["screen:Left", "camera:Out"]);
         } else {
-            assert!(used.presents.is_empty());
+            assert!(used.displays.is_empty());
         }
         assert!(live.0.watched().is_none_or(|w| w.controls.is_empty()));
         assert!(live.0.webcams().unwrap().is_empty());
@@ -1032,7 +1084,7 @@ fn a_channel_waits_for_its_sender_to_yield() {
     let mut engine = place.engine(&nodes);
     let mut film = engine.compile(&plan(graph)).unwrap();
     let from = serde_json::from_value(json!({"node":"out","port":"told"})).unwrap();
-    film.export_only(&from, false, 1000).unwrap();
+    film.export_only(&from, 1000).unwrap();
     for tick in 0..3 {
         let time = Duration::from_millis(tick);
         let frame = film.run_at(time).unwrap();
@@ -1063,7 +1115,7 @@ fn a_film_appends_one_gap_when_a_channel_goes_quiet() {
     let graph = plan(json!({"a":{"kind":"send"}, "r":{"kind":"hear"}}));
     let mut film = engine.compile(&graph).unwrap();
     let from = serde_json::from_value(json!({"node":"r","port":"y"})).unwrap();
-    film.export_only(&from, false, 1000).unwrap();
+    film.export_only(&from, 1000).unwrap();
     film.run_at(Duration::from_millis(5)).unwrap();
     drop(film);
     drop(engine);
@@ -1088,7 +1140,7 @@ fn a_film_traces_a_clear_back_to_the_cable_that_failed() {
     }));
     let mut film = engine.compile(&graph).unwrap();
     let from = serde_json::from_value(json!({"node":"r","port":"told"})).unwrap();
-    film.export_only(&from, false, 1000).unwrap();
+    film.export_only(&from, 1000).unwrap();
     let frame = film.run_at(Duration::from_millis(2)).unwrap();
     assert_eq!(frame["r"]["told"], 2);
     let error = film.run_at(Duration::from_millis(3)).unwrap_err();
@@ -1118,7 +1170,7 @@ fn a_film_stops_only_for_the_item_that_held_a_channel_on_its_list() {
         }));
         let mut film = engine.compile(&graph).unwrap();
         let from = serde_json::from_value(json!({"node":"r","port":"told"})).unwrap();
-        film.export_only(&from, false, 1000).unwrap();
+        film.export_only(&from, 1000).unwrap();
         film.run_at(Duration::from_millis(1)).unwrap();
         let next = film.run_at(Duration::from_millis(2));
         if error.is_empty() {

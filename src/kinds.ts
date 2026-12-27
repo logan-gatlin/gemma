@@ -46,7 +46,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
 
   const definitionKeys = [
     "name", "description", "tags", "icon", "accent", "settings", "inputs", "outputs",
-    "display", "execute", "speaker", "saves", "downloads", "ahead", "instead",
+    "display", "execute", "saves", "downloads", "ahead", "instead",
   ];
 
   function checkKey(key: string) {
@@ -107,7 +107,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
   }
 
   const barred: Table<string> = {
-    speaker: "an async execute can't play a sound. Connect a Speaker node to an output instead",
     saves: "an async execute has no saver. Connect a Save node to an output instead",
   };
 
@@ -336,7 +335,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       outputs = {},
       execute = () => null,
       display = null,
-      speaker = false,
       saves = false,
       downloads = () => [],
       ahead,
@@ -353,7 +351,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       fail("accent", "expected #RRGGBB");
     if (!Array.isArray(tags) || !tags.every((tag) => typeof tag === "string" && tag.trim()))
       fail("tags", "expected a list of non-empty strings");
-    for (const [flag, value] of Object.entries({ speaker, saves })) if (typeof value !== "boolean") fail(flag, "expected a boolean");
+    if (typeof saves !== "boolean") fail("saves", "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
     if (ahead !== undefined && typeof ahead !== "string") fail("ahead", "expected the name of an input");
@@ -376,7 +374,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     try { first = asks(hole); } catch { first = asks(); }
     const def: Def = {
       declares, first, known: { settings: {}, inputs: {}, order: { settings: [], inputs: [] } }, open, heard, verdicts: new Map(), ...typeof name === "function" ? { name } : { title: definition.name === undefined ? /([^\\/]+)\.\w+$/.exec(request[3] ?? "")?.[1] : name.trim() },
-      execute, display, accent, speaker, saves, ahead,
+      execute, display, accent, saves, ahead,
       background, generator, request, assets: downloaded.map(({ file, size }) => ({ file, size: Math.round(size) })),
     }, { config, slots, ports, facts } = declared(def);
     def.first = ports;
@@ -387,7 +385,6 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     return JSON.stringify({
       name: within({ ...facts, read: heard.types }, () => titled(def, config)) ?? (typeof name === "string" ? name.trim() : kind),
       name_is_default: definition.name === undefined,
-      speaker,
       saves,
       ahead,
       instead,

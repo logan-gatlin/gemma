@@ -142,12 +142,7 @@ impl Editor {
                         add(name, name, None);
                     }
                     if !selected.is_empty() && !names.iter().any(|name| *name == selected) {
-                        let trouble = if sound {
-                            "Not connected. The system default is used instead"
-                        } else {
-                            "Not connected"
-                        };
-                        add(&selected, &selected, Some(trouble));
+                        add(&selected, &selected, Some("Not connected"));
                     }
                 }
                 this.open_choices(Whose::Device(target, list), at, window, cx);

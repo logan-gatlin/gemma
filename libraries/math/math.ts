@@ -1,4 +1,5 @@
-import { choice, createSound, input, node, output, type Sound, type Table, setting, optional } from "@gemma/core";
+import { choice, input, node, output, type Table, setting, optional } from "@gemma/core";
+import type { Channels } from "@gemma/core/blocks.ts";
 import { keysOf } from "@gemma/core/internal.ts";
 import { canvas, plate, travel } from "@gemma/ui";
 import { either, isSound, kindOf, mix, type Either } from "./sounds.ts";
@@ -37,31 +38,34 @@ const operations = { ...pairs, ...singles }, names = keysOf(operations);
 type Op = keyof typeof operations;
 const unary = (op: Op) => Object.hasOwn(singles, op);
 
-const louder = (a: Either, level: number) => mix(["A", a, level]);
-const sounding: { readonly [K in Op]?: (a: Either, b: Either) => Sound } = {
-  Add: (a, b) => mix(["A", a, 1], ["B", b, 1]),
-  Subtract: (a, b) => mix(["A", a, 1], ["B", b, -1]),
-  Multiply: (a, b) => !isSound(b) ? louder(a, b) : isSound(a) ? createSound("product", { from: [a, b] }) : louder(b, a),
-  Divide(a, b) {
-    if (isSound(b)) throw "B must be a number";
-    return louder(a, 1 / b);
+const sounding: Partial<Record<Op, (a: Either, b: Either, previous?: Channels) => ReturnType<typeof mix>>> = {
+  Add: (a, b, last) => mix(last, [["A", a, 1], ["B", b, 1]]),
+  Subtract: (a, b, last) => mix(last, [["A", a, 1], ["B", b, -1]]),
+  Multiply(a, b, last) {
+    if (!isSound(b)) return mix(last, [["A", a, b]]);
+    if (!isSound(a)) return mix(last, [["B", b, a]]);
+    return mix(last, [["A", a, 1], ["B", b, 1]], true);
   },
-  Negate: a => louder(a, -1),
+  Divide(a, b, last) {
+    if (isSound(b)) throw "B must be a number";
+    return mix(last, [["A", a, 1 / b]]);
+  },
+  Negate: (a, _, last) => mix(last, [["A", a, -1]]),
 };
 
 const plain = (value: Either) => isSound(value) ? NaN : value;
 
-function calculate(op: Op, a: Either | null, second: Either | null) {
+function calculate(op: Op, a: Either | null, second: Either | null, previous?: Channels) {
   const alone = unary(op), b = alone ? 0 : second;
-  if (a === null || b === null) return null;
+  if (a === null || b === null) return { result: null };
   const { of, fault }: Operation = operations[op], heard = isSound(a) || isSound(b), play = sounding[op];
   if (heard && !play) throw `${op} needs ${alone ? "a number" : "numbers"}`;
   const reason = fault?.(plain(a), plain(b));
   if (reason) throw reason;
-  if (heard && play) return play(a, b);
+  if (heard && play) return play(a, b, previous);
   const value = of(plain(a), plain(b));
   if (!Number.isFinite(value)) throw "The result is too large";
-  return value === 0 ? 0 : value;
+  return { result: value === 0 ? 0 : value };
 }
 
 const width = 212, height = 133, first = 19, second = 66, rule = 83;
@@ -89,7 +93,7 @@ export default node({
     ...!unary(op) && { b: input(optional(either), null, "The second number or sound; without it, A goes through unchanged.") },
   }),
   outputs: () => ({ result: output(kindOf(["a", "b"]), "What comes out of the calculation.") }),
-  execute: ({ a, b, op }) => ({ result: b === undefined && !unary(op) ? a : calculate(op, a, b ?? null) }),
+  execute: ({ a, b, op }, { channels }) => b === undefined && !unary(op) ? { result: a } : calculate(op, a, b ?? null, channels),
   display({ op, a, b }, { result }) {
     const { print, sign = print }: Operation = operations[op], alone = unary(op);
     return plate(

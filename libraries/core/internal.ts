@@ -114,18 +114,19 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
   };
 }
 
-export interface SoundFile { readonly seconds: number; readonly shape: readonly number[] }
+export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly shape: readonly number[] }
 export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
-export interface Heard { readonly rate: number; readonly samples: Float32Array }
 
 export interface Saver {
+  readonly selected: boolean;
+  readonly file: string | null;
   readonly playing: boolean;
   readonly seconds: number | null;
   readonly busy: boolean;
   readonly name: string | null;
   readonly saved: string | null;
   trigger(pressed: boolean, input: boolean | null | undefined, file: string, check: () => string | null): "start" | "stop" | null;
-  start(path: string, setting?: string): void;
+  start(path: string, setting?: string, audio?: boolean): void;
   picture(picture: Picture | null): void;
   sound(sound: Sound | null): void;
   text(words: string, end?: string, seal?: (seconds: number) => string): void;
@@ -140,9 +141,9 @@ interface Tools {
   column(input: string, field: string, type: "string"): readonly (string | null)[] | null;
   column(input: string, field: string, type: "boolean"): readonly (boolean | null)[] | null;
   column(input: string, field: string, type?: "any"): readonly unknown[] | null;
-  listen(sound: Sound): Heard;
-  listen(sound: Sound | null): Heard | null;
-  openSound(path: string): SoundFile | null;
+  nodeId(): string;
+  soundSpan(rate: number): { first: number; count: number; live: boolean; playing: boolean; empty: boolean };
+  soundFile(path: string): (SoundFile & { window(index: number): Float32Array }) | null;
   openFilm(path: string): Film | null;
   period(): number;
   simulated(): number;
@@ -150,7 +151,6 @@ interface Tools {
   frameRate(): number;
   monitor(): string | undefined;
   exporting(): boolean;
-  play(sound: Sound | null, device?: string | null): void;
   saver(): Saver;
   recorded(): unknown;
   record(make: () => unknown): void;
@@ -165,8 +165,9 @@ export const mediaIn = tool("mediaIn");
 const plot = tool("plot");
 export const forward = tool("forward");
 export const column = tool("column");
-export const listen = tool("listen");
-export const openSound = tool("openSound");
+export const nodeId = tool("nodeId");
+export const soundSpan = tool("soundSpan");
+export const soundFile = tool("soundFile");
 export const openFilm = tool("openFilm");
 export const period = tool("period");
 export const simulated = tool("simulated");
@@ -174,7 +175,6 @@ export const monitor = tool("monitor");
 export const densityOfPage = tool("densityOfPage");
 export const frameRate = tool("frameRate");
 export const exporting = tool("exporting");
-export const play = tool("play");
 export const saver = tool("saver");
 export const recorded = tool("recorded");
 export const record = tool("record");

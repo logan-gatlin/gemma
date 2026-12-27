@@ -1,4 +1,5 @@
-import type { Kind, Sound, Table } from "../libraries/core/index.ts";
+import { convert, cut } from "../libraries/core/blocks.ts";
+import type { Kind, Table } from "../libraries/core/index.ts";
 import type { Clock, Config, Draft, Effects, Entry, Fail, Fault, Frame, Instance, Kinds, Media, Memory, Plan, Results, Runner, Sample, Shared, Show, Source, Spot, Step, Timeout, Owner, Values, Wire } from "./types.ts";
 
 type Proofs = readonly (ReadonlySet<object> | undefined)[];
@@ -149,7 +150,6 @@ export default (api: Shared & Values & Kinds & Media) => {
     if (frame?.raw && frame.draft?.runner && !frame.step.def.background) return [frame.id, ...frame.draft.trail ?? []];
   }
 
-  const sound = make.sound({ fail, freezeTree, resolve, wall: clocks.wall, useDevice, note, need, place });
   const { makeReaders, channel } = make.helper({ sharing, office, need, wall: clocks.wall, texture(width, height, data) {
     pictures.grow(data.byteLength);
     return resource({ texture: { format: "r8", width, height } }, data);
@@ -161,9 +161,18 @@ export default (api: Shared & Values & Kinds & Media) => {
     alone: "Gemma's program for cameras and screens, gemma-live, is missing",
   };
   const film = make.film({ ...reels, program: programs.film, first: () => !!watch.node?.draft?.ticking && !!watch.node.clock?.elapsed && !watch.node.clock.tick }), eyes = make.live({ ...reels, viewer });
-  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: sound.isSound, record: (value, key, hear) => sound.record(value, watch.moment?.tick ?? 0, key, hear), program: programs.save });
+  const sound = make.sound({ ...reels, channel, sharing, program: programs.save, exact: () => !!graph.compiled, ticking: () => !!watch.node?.draft?.ticking, stamp(file) {
+    const version = disk.stamp(file);
+    (effectsOf(own("soundFile")).files ??= new Map()).set(file, version);
+    return version;
+  } });
+  function span(rate: number, shifted = false) {
+    clocks.note();
+    return clocks.span(rate, undefined, shifted);
+  }
+  const savers = make.saver({ ...reels, channel, passes: clocks.note, trace: error => trace(error), copy, isSound: api.isSound, span, convert, cut, warned, program: programs.save });
 
-  function own(name: string, flag?: "speaker" | "saves" | "ahead" | "background") {
+  function own(name: string, flag?: "saves" | "ahead" | "background") {
     const draft = watch.node?.draft?.runner ? watch.node.draft : fail(name, "only execute can use it");
     if (flag && !draft.runner?.def[flag]) fail(name, flag === "background" ? "only an async execute can use it" : `write ${flag} into the node to use it`);
     return draft;
@@ -206,21 +215,15 @@ export default (api: Shared & Values & Kinds & Media) => {
     },
     forward: (input: string) => brought("forward", input),
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
-    listen(value: Sound | null) {
-      const { clock } = watch.node ?? {};
-      if (!clock || own("listen").runner?.def.background) fail("listen", "only execute can listen to a sound, and not in the background");
-      if (value === null) return null;
-      clocks.note();
-      return sound.listen(value, clock.tick);
-    },
-    openSound: sound.open, openFilm: film.open,
+    nodeId: () => watch.node?.id ?? "",
+    soundSpan: (rate: number) => span(rate, true),
+    soundFile: sound.open, openFilm: film.open,
     period: () => 1 / (watch.node?.clock?.hz ?? graph.live.hz),
     simulated: () => {
       const seconds = clocks.delta(), clock = watch.node?.clock;
       return !clock?.tick ? 0 : clock.elapsed?.tick === clock.tick ? Math.min(0.25, seconds) : seconds;
     },
     exporting: () => !!(graph.compiled || own("exporting").film),
-    play(sound: unknown, device: string | null = null) { (effectsOf(own("play", "speaker")).played ??= []).push({ sound, device }); },
     saver: () => own("saver", "saves").saver,
     recorded: () => recording(watch.node?.id),
     record(make: () => unknown) { own("record", "ahead").recorded = make; },
@@ -333,7 +336,6 @@ export default (api: Shared & Values & Kinds & Media) => {
 
   function runNode(runner: Runner, inputs: Results, previous: Memory | null = null, draft: Draft = {}): Results | Promise<Results> {
     const { def } = runner, hands = def.background ? handing(runner) : runner.hands;
-    sound.begin();
     if (!draft.outer) {
       draft.runner = runner;
       draft.inputs = inputs;
@@ -500,9 +502,15 @@ export default (api: Shared & Values & Kinds & Media) => {
       if (!draft.turn) close(draft, hands);
     }
     const value = checkedOutputs(outputs, given, previous, draft, media);
+    if (draft.scope !== undefined && given) {
+      let root = draft;
+      while (root.outer) root = root.outer;
+      for (const name in outputs) if ((given as Results)[name] !== undefined) (root.offered ??= new Set()).add(name);
+    }
     const state = draft.state = remembered(runner, draft.told ? { ...draft.told, ...given as Results } : given, previous?.state as Results | null, draft);
     if (media.makes && previous) note(() => shorten(previous, state));
     draft.accept?.();
+    if (draft.audio) for (const send of draft.audio.splice(0)) note(send);
     return value;
   }
 
@@ -618,7 +626,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         return result;
       }
 
-      const calm = !def.background && !def.speaker && !def.saves;
+      const calm = !def.background && !def.saves;
       const signature = entry.signature ?? reusable?.signature ?? String(++serial), same = !!reusable && sameValue(reusable.config, config);
       const free = (name: string, value: unknown = null) => value === null && slots[name].free ? undefined : value, shown = ([name]: readonly [string, unknown]) => ![...spec.unused ?? [], ...spec.stray ?? []].includes(name);
       const locals = Object.freeze(Object.fromEntries(Object.entries(own).filter(shown).map(([name, value]) => [name, free(name, freezeTree(value))])));
@@ -736,13 +744,12 @@ export default (api: Shared & Values & Kinds & Media) => {
       const { media } = step, { reads, last: before } = media, frame = media.last = enter(step, raw, { clock, draft }), runs = !refused.length && !timeout;
       let whole = true;
       if (runs && !draft.resume) reads.begin();
-      sound.taking();
       clocks.enter(clock);
       try {
         if (refused.length) throw refused[0];
         if (timeout) throw new Retold(timeout.error);
         const result = answer ? answer() : draft.resume ? draft.resume() : step.run(inputs, previous, draft) as Results;
-        if (!result || !state.plan && sound.asks()) {
+        if (!result) {
           whole = false;
           media.last = before;
           return;
@@ -753,29 +760,25 @@ export default (api: Shared & Values & Kinds & Media) => {
         const warning = draft.fault ?? draft.error;
         if (strict && warning && warning !== old?.error) notes.push(() => { warned.push([step.id, warning]); });
         if (step.def.saves && !draft.idle) notes.push(() => savers.ran(step.id, frame.start));
+        if (draft.audio) notes.push(...draft.audio);
         const trouble = carry(notes.splice(0));
         if (trouble) throw trouble.error;
         outside().saw(step.id, draft.effects?.files, draft.effects?.paths);
         [media.proofs, media.checked] = [frame.proofs, undefined];
-        const { passing: reported, played, drawn } = draft.effects ?? {};
+        const { passing: reported, drawn } = draft.effects ?? {};
         const passing = reported ?? (old?.passing && old.passing.until > tick ? old.passing : undefined);
         const taken = spread && draft.inputs || inputs;
         const sample: { -readonly [K in keyof Sample]: Sample[K] } = {
-          raw, inputs: taken, value, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
-          tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, played, drawn,
+          raw, inputs: taken, value, offered: draft.offered, fault: draft.fault, files: draft.effects?.files, report: draft.reported, error: draft.fault ?? passing?.error ?? draft.error, passing, curve: draft.curve,
+          tick, timed: Math.max(clocks.leave(), draft.timed ?? 0), recorded: draft.recorded, drawn,
           previous: { inputs: taken, outputs: value, state: draft.state ?? null },
         };
         if (!strict) sample.error = pictures.failedIn(value, step.id)?.message ?? sample.error;
         return sample;
       } catch (error) {
         const timed = clocks.leave();
-        if (!state.plan && sound.asks()) {
-          whole = false;
-          media.last = before;
-          return;
-        }
         if (isLate(error)) {
-          if (draft.resume && (state.exact || film.loading()) && state.plan) {
+          if (draft.resume && (state.exact || film.loading() || sound.loading())) {
             state.resume = finish;
             carry(notes.splice(0));
           }
@@ -795,7 +798,6 @@ export default (api: Shared & Values & Kinds & Media) => {
       } finally {
         reads.end(whole);
         if (probe.on && !answer) probe.add("execute", step.id, start);
-        sound.taking();
         frame.draft = undefined;
         leave(null);
       }

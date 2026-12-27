@@ -7,17 +7,23 @@ export default (AsyncLocalStorage: Storage) => {
   const wall = performance.now.bind(performance), start = performance.timeOrigin;
   const outside = new AsyncLocalStorage();
   const asked = new Uint8Array(1);
-  function fixed(tick: number, hz: number, began?: number, elapsed?: Clock["elapsed"]): Clock {
+  function fixed(tick: number, hz: number, began?: number, previous?: Clock, rehearsal?: number): Clock {
+    const elapsed = previous?.rehearsal === undefined ? previous?.elapsed :
+      { tick: 0, time: 0, from: 0, steps: 0, lead: 0 };
     const ms = (elapsed?.time ?? 0) * 1000 + Math.max(0, tick - (elapsed?.tick ?? 0)) * 1000 / hz;
-    return { tick, hz, began, elapsed, ms, delta: 1 / hz };
+    return { tick, hz, began, elapsed, ms, delta: 1 / hz, rehearsal };
   }
   function live(previous: Clock, hz: number, time: number): Clock {
     const tick = previous.tick + 1, ms = tick ? time * 1000 : 0;
     const scheduled = position(previous, 1), start = time + 5e-10;
     const due = start >= scheduled && start < scheduled + 1 / hz ? scheduled * 1000 : ms;
-    return { tick, hz, due, elapsed: { tick, time: tick ? time : 0 }, ms, delta: (ms - previous.ms) / 1000 };
+    const from = previous.elapsed?.time ?? 0, steps = Math.max(0, previous.tick - (previous.elapsed?.tick ?? 0));
+    const lead = previous.elapsed?.lead ?? (tick && previous.rehearsal === undefined ? 1 : 0);
+    const listenFrom = previous.rehearsal ?? previous.elapsed?.listenFrom;
+    return { tick, hz, due, elapsed: { tick, time: tick ? time : 0, from, steps, lead, listenFrom }, ms, delta: (ms - previous.ms) / 1000 };
   }
-  function position({ tick, hz, elapsed, ms, due }: Clock, ahead = 0) {
+  function position({ tick, hz, elapsed, ms, due, rehearsal }: Clock, ahead = 0) {
+    if (rehearsal !== undefined) return rehearsal + ahead / hz;
     if (!elapsed) return Math.max(0, tick + ahead) / hz;
     if (tick === elapsed.tick && !ahead) return elapsed.time;
     return ((due ?? ms) + ahead * 1000 / hz) / 1000;
@@ -84,6 +90,16 @@ export default (AsyncLocalStorage: Storage) => {
   return Object.freeze({
     wall, date, note, echo, sample, asked, available, closed, data,
     now: () => start + wall(),
+    span(rate: number, clock = current, shifted = true) {
+      const { tick, hz, elapsed, rehearsal } = clock;
+      const at = Math.max(0, tick - (elapsed?.tick ?? 0)) + Number(!elapsed && rehearsal === undefined);
+      const lead = shifted && elapsed ? elapsed.lead : 0;
+      const frame = (time: number, steps: number) => Math.round(time * rate + Math.max(0, steps + lead) * rate / hz);
+      const playing = elapsed?.tick === tick, live = playing || rehearsal !== undefined;
+      const first = playing ? frame(elapsed.from, elapsed.steps) : frame(elapsed?.time ?? 0, at - 1);
+      const end = frame(elapsed?.time ?? 0, at);
+      return { first, count: end - first, live, playing, empty: live && !tick };
+    },
     delta() {
       note();
       return current.delta;

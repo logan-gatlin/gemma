@@ -1,6 +1,7 @@
 use super::output::RATE;
 use cpal::{
-    BufferSize, Device, Error, ErrorKind, Host, SampleFormat, StreamConfig, SupportedStreamConfig,
+    BufferSize, Device, DeviceId, Error, ErrorKind, Host, SampleFormat, StreamConfig,
+    SupportedStreamConfig,
     traits::{DeviceTrait, HostTrait},
 };
 use std::{
@@ -73,10 +74,7 @@ pub fn plans(
 }
 
 pub fn ends(error: &Error) -> bool {
-    !matches!(
-        error.kind(),
-        ErrorKind::Xrun | ErrorKind::DeviceChanged | ErrorKind::RealtimeDenied
-    )
+    !matches!(error.kind(), ErrorKind::Xrun | ErrorKind::RealtimeDenied)
 }
 
 #[cfg(target_os = "linux")]
@@ -99,7 +97,7 @@ fn named() -> Option<Host> {
     Some(cpal::default_host())
 }
 
-type Names = Mutex<Option<Vec<String>>>;
+type Names = Mutex<Option<BTreeMap<String, Option<DeviceId>>>>;
 
 pub struct Roster(Arc<Names>);
 
@@ -115,9 +113,12 @@ impl Default for Roster {
 }
 
 impl Roster {
-    pub fn has(&self, name: &str) -> Option<bool> {
+    pub fn changed(&self, name: &str, before: Option<&DeviceId>) -> bool {
         let names = self.0.lock().unwrap_or_else(PoisonError::into_inner);
-        Some(names.as_ref()?.iter().any(|known| known == name))
+        names.as_ref().is_some_and(|known| match known.get(name) {
+            None => true,
+            Some(id) => before.zip(id.as_ref()).is_some_and(|(a, b)| a != b),
+        })
     }
 }
 
@@ -131,7 +132,14 @@ fn watch(seen: &Weak<Names>) {
                 host = named();
                 known(host.as_ref()?, false)
             });
-        let names = known.unwrap_or_default().into_keys().collect();
+        let mut names: BTreeMap<_, _> = known
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(name, device)| (name, device.id().ok()))
+            .collect();
+        if let Some(device) = output("") {
+            names.insert(String::new(), device.id().ok());
+        }
         if let Some(seen) = seen.upgrade() {
             *seen.lock().unwrap_or_else(PoisonError::into_inner) = Some(names);
         }

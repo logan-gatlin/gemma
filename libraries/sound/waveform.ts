@@ -1,11 +1,12 @@
-import { array, input, node, number, output, sound, type Vector2 } from "@gemma/core";
+import { array, input, node, number, output, sound, type Sound, type Vector2 } from "@gemma/core";
+import { past, type Conversion } from "@gemma/core/blocks.ts";
 import { canvas, field, plate } from "@gemma/ui";
-import { listen, type Heard } from "@gemma/core/internal.ts";
+import { incoming } from "./samples.ts";
 
 const width = 266, lane = 58, rim = 9, longest = 0.1, most = 1000, search = 0.025, calm = 0.0008;
 const { abs, floor, max, min, round } = Math;
 
-function begin({ rate, samples }: Heard, frames: number) {
+function begin({ rate, samples }: Sound, frames: number) {
   const last = samples.length / 2 - frames, first = max(0, last - round(search * rate)), reach = max(1, round(calm * rate));
   const mid = (i: number) => samples[2 * i] + samples[2 * i + 1];
   let after = 0, before = 0, best = 1e-4, at = last;
@@ -61,13 +62,14 @@ export default node({
     left: output(array(number()), "The shape of the left side, as values from -1 to 1."),
     right: output(array(number()), "The shape of the right side, as values from -1 to 1."),
   },
-  execute({ sound, window, count }) {
-    const heard = listen(sound);
-    if (!heard || window === null || count === null) return null;
-    const points = floor(count), frames = heard.rate * window;
-    if (!frames) return { left: Array<number>(points).fill(0), right: Array<number>(points).fill(0) };
+  execute({ sound, window, count }, { heard: before, conversion }: { heard?: Sound; conversion?: Conversion }) {
+    const input = sound && incoming(sound, { conversion });
+    const heard = input && past(before, input.sound, Math.ceil((longest + search + calm) * input.sound.rate) + 2);
+    const memory = { heard, conversion: input?.source.conversion ?? null };
+    if (!heard || window === null || count === null) return { ...memory, left: null, right: null };
+    const points = floor(count), frames = min(heard.rate * window, heard.samples.length / 2 - 2);
     const from = begin(heard, Math.ceil(frames) + 1), step = frames / points;
-    return { left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };
+    return { ...memory, left: trace(heard.samples, 0, from, step, points), right: trace(heard.samples, 1, from, step, points) };
   },
   display: (_, { left, right }) => plate(
     canvas(width, 2 * lane, p => {

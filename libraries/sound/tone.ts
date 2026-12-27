@@ -1,6 +1,7 @@
-import { choice, createSound, input, node, number, output, sound, typeOf, type Table, type Vector2, setting } from "@gemma/core";
+import { all, choice, input, node, number, output, sound, typeOf, type Table, type Vector2, setting } from "@gemma/core";
 import { canvas, field, piano, plate } from "@gemma/ui";
-import { keyAt, keysOf, noteName } from "@gemma/core/internal.ts";
+import { keyAt, keysOf, nodeId, noteName, period, soundSpan } from "@gemma/core/internal.ts";
+import { glide, next, ramp, standard, stereo, type Ramp } from "@gemma/core/blocks.ts";
 import { rough } from "./timeline.ts";
 
 const width = 304, height = 100, rim = 10, middle = 42, tall = 27, span = width - 2 * rim, bend = 0.45;
@@ -45,6 +46,23 @@ function scope(wave: Wave | "Noise", hz: number | null | undefined) {
   }).ports({ output: "sound", at: middle / height });
 }
 
+function corner(phase: number, step: number) {
+  if (phase < step) return -((1 - phase / step) ** 2);
+  if (phase > 1 - step) return (1 + (phase - 1) / step) ** 2;
+  return 0;
+}
+
+function sample(wave: Wave, phase: number, step: number) {
+  if (step >= 0.5) return 0;
+  if (wave === "Sine") return sin(2 * PI * phase);
+  if (wave === "Triangle") return 1 - 4 * Math.abs((phase + 0.25) % 1 - 0.5);
+  const half = (phase + 0.5) % 1;
+  if (wave === "Saw") return 2 * half - 1 - corner(half, step);
+  return (phase < 0.5 ? 1 : -1) + corner(phase, step) - corner(half, step);
+}
+
+interface Oscillator { phase?: number; pitch?: Ramp; birth?: number; seed?: number; wave?: Wave | "Noise" }
+
 export default node({
   name: "Tone", accent: "#f0a35e",
   description: "A steady tone at a pitch, or noise",
@@ -55,9 +73,33 @@ export default node({
   settings: { wave: setting(choice(...kinds), "Sine") },
   inputs: ({ wave }) => ({ ...wave !== "Noise" && { frequency: input(number({ unit: "Hz" }), 440, "How high the tone is, in hertz.") } }),
   outputs: { sound: output(sound(), "The tone.") },
-  execute({ frequency, wave }) {
-    if (frequency === undefined) return { sound: createSound("noise") };
-    return frequency === null ? null : { sound: createSound("tone", { tone: wave.toLowerCase() as Lowercase<Wave>, frequency }) };
+  execute({ frequency, wave }, last: Oscillator) {
+    if (frequency === null) return null;
+    const { count, live } = soundSpan(standard), { frames, wait } = glide(standard, period(), count, live);
+    const samples = stereo(count), pitch = ramp(last.pitch, frequency ?? 0, frames, wait);
+    let { phase = 0, birth = 0, seed = 0 } = last;
+    if (wave === "Noise" && !seed) {
+      const id = nodeId();
+      seed = 0x811c9dc5;
+      for (let i = 0; i < id.length; i++) seed = Math.imul(seed ^ id.charCodeAt(i), 0x01000193);
+      seed = Math.imul(seed ^ all()[1].item, 0x9e3779b9) || 1;
+    }
+    for (let i = 0; i < samples.length; i += 2) {
+      let value;
+      const kind = i < 2 * wait ? last.wave ?? wave : wave, step = max(0, next(pitch)) / standard;
+      if (kind === "Noise") {
+        seed ^= seed << 13;
+        seed ^= seed >>> 17;
+        seed ^= seed << 5;
+        value = seed / 2147483648;
+      } else {
+        value = sample(kind, phase, step);
+        phase = (phase + step) % 1;
+      }
+      birth = min(240, birth + 1);
+      samples[i] = samples[i + 1] = value * birth / 960;
+    }
+    return { sound: { samples, rate: standard }, phase, birth, pitch, seed };
   },
   display({ frequency, wave }) {
     const pitch = frequency != null && frequency >= 1 ? noteOf(frequency) : null;
@@ -66,7 +108,7 @@ export default node({
     else if (!typeOf("frequency")) keys.cursor("pointer").onDrag({
       frequency({ from, dx, dy }) {
         const note = keyAt(from.x + dx, from.y + dy, width);
-        return note === pitch && !dx ? undefined : Number((440 * 2 ** ((note - 69) / 12)).toPrecision(5));
+        return note === pitch ? frequency : Number((440 * 2 ** ((note - 69) / 12)).toPrecision(5));
       },
     });
     return plate(scope(wave, frequency), field("wave", { label: "" }), keys, wave !== "Noise" && field("frequency", { min: 0, step: 1 }));

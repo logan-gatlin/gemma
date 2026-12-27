@@ -70,12 +70,6 @@ function goods() {
   }
 
   const heard = (value: unknown): value is Sound => screenOf(value) === "sound";
-  const ripple = ({ voice }: Pick<Sound, "voice">) => {
-    const own = Array.from(voice).reduce((sum, letter) => (31 * sum + letter.charCodeAt(0)) % 9973, 0);
-    const part = (k: number) => (own * k) % 1, [a, b, c] = [part(0.618034), part(0.754878), part(0.56984)];
-    return (t: number) => 0.8 * Math.sqrt(Math.sin(Math.PI * t)) *
-      (0.6 * Math.sin(2 * Math.PI * ((2.2 + 2.6 * b) * t + a)) + 0.4 * Math.sin(2 * Math.PI * ((8 + 5 * c) * t + b)));
-  };
 
   const styles = ([[6, false, 12], [4, false, 8], [3, false, 5], [3, true, 3], [2, true, 2]] as const).map(([digits, bare, letters]) => ({ digits, bare, letters }));
   function on(p: Pick<Tools, "draw" | "text" | "path" | "number">): Pick<Tools, "picture" | "swatch" | "wave" | "value"> {
@@ -94,15 +88,33 @@ function goods() {
       draw.rect(x + 0.5, y + 0.5, width - 1, height - 1, { radius: 2.5, stroke: gp.fade("#ffffff", 0.45 * opacity), strokeWidth: 1 });
     };
 
-    const wave: Tools["wave"] = (of, x, y, width, height, color, weight = 1.6) => {
-      const note = width > 60 && height > 12 ? 14 : 0;
+    const wave: Tools["wave"] = ({ samples }, x, y, width, height, color, fault = instruments.red) => {
+      if (width < 4 || height < 4) return;
+      const weight = 1.6, note = width > 60 && height > 12 ? 14 : 0;
       if (note) p.text("♪", x, y + 5, color, 14, "start");
       x += note;
       width -= note;
-      const count = Math.max(5, Math.round(width / (2.2 * weight))), pitch = width / count;
-      const tall = (i: number) => Math.max(0.04, ...[0, 0.25, 0.5, 0.75, 1].map(k => Math.min(1, Math.abs(of((i + k) / count))))) * height / 2;
-      p.path(Array.from({ length: count }, (_, i) => `M${(x + (i + 0.5) * pitch).toFixed(1)} ${(y - tall(i)).toFixed(1)}v${(2 * tall(i)).toFixed(1)}`).join(""),
-        color, weight);
+      if (!samples.length) {
+        const dash = Math.min(10, width / 2);
+        return p.path(`M${x + (width - dash) / 2} ${y}h${dash}`, color, weight);
+      }
+      const count = Math.round(width / (2.2 * weight)), pitch = width / count, frames = samples.length / 2;
+      const reach = (height - weight) / 2 - Math.min(4, height / 8);
+      let bars = "", tips = "";
+      for (let i = 0; i < count; i++) {
+        const first = Math.floor(i * frames / count), end = Math.max(first + 1, Math.floor((i + 1) * frames / count));
+        let peak = 0;
+        for (let j = first * 2; j < end * 2; j++) {
+          const level = Math.abs(samples[j]);
+          if (level > peak) peak = level;
+        }
+        const at = (x + (i + 0.5) * pitch).toFixed(1), tall = Math.max(0.1, Math.min(1, peak) * reach);
+        const top = (y - tall).toFixed(1), bottom = (y + tall).toFixed(1);
+        bars += `M${at} ${top}V${bottom}`;
+        if (peak > 1) tips += `M${at} ${top}v1M${at} ${bottom}v-1`;
+      }
+      p.path(bars, color, weight);
+      if (tips) p.path(tips, fault, weight);
     };
 
     const value: Tools["value"] = (value, { key, x, y, width, size = 18, height = 1.3 * size, color, digits, shape }) => {
@@ -111,7 +123,7 @@ function goods() {
       if (isNumber(value)) return p.number(value, { key, x, y, width, size, digits, color: ink });
       if (pictured(value)) return picture(value, ...box, { align: "end", backed: true });
       if (isColor(value, shape)) return swatch(value, ...box);
-      if (heard(value)) return wave(ripple(value), x, y, width, height, ink);
+      if (heard(value)) return wave(value, x, y, width, height, ink);
       const room = isVector(value) ? (width + 6) / value.length - 6 : 0, places = Math.min(6, Math.floor(room / 6.5 - 0.35));
       if (places > 2 && isVector(value) && value.every(n => Math.abs(n) < 10 ** (places - Number(n < 0))))
         return value.forEach((n, i) => p.number(n, { key: key && key + "," + i, x: x + i * (room + 6), y, width: room, size, digits: places, peers: value, color: ink }));
@@ -123,5 +135,5 @@ function goods() {
     return { picture, swatch, wave, value };
   }
 
-  return { caption, legible, measure, ripple, on };
+  return { caption, legible, measure, on };
 }

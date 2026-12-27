@@ -370,6 +370,7 @@ impl Playback {
     }
 
     pub fn restart(&mut self, now: Instant) {
+        self.speaker.rest();
         self.devices.iter().for_each(Devices::rest);
         self.progress = Progress::default();
         self.queued = 0;
@@ -410,6 +411,9 @@ impl Playback {
             command,
             Command::Reset | Command::Step | Command::Rehearse { .. }
         );
+        if reset || matches!(command, Command::Pause) {
+            self.speaker.rest();
+        }
         match command {
             Command::Overflow => {
                 return Err("Too many changes came at once.".into());

@@ -254,7 +254,11 @@ async fn an_unset_address_can_be_picked_or_typed() {
     engine
         .register(
             "reader",
-            r#"export default { settings: { file: setting(address(".txt")) } }"#,
+            r#"export default { settings: {
+                file: setting(address(".txt")),
+                mic: setting(address("sound:"), ""),
+                speaker: setting(address("sound:", { save: true }), "sound:")
+            } }"#,
         )
         .await
         .unwrap();
@@ -263,6 +267,8 @@ async fn an_unset_address_can_be_picked_or_typed() {
     let card = &look(&mut live, &["n".into()], None).displays["n"];
     assert!(card["error"].is_null(), "{card}");
     assert!(card.to_string().contains(r#""type":"file""#));
+    assert!(card.to_string().contains(r#""text":"No device""#));
+    assert!(card.to_string().contains(r#""text":"System default""#));
     let typed = json!({"gesture":"type","begin":true,"binding":"file","path":"","text":"a.txt"});
     let edit = live.ui_action("n", "$gemma.edit", &typed).unwrap();
     assert_eq!(edit.values["file"], "a.txt");

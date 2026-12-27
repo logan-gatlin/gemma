@@ -1,15 +1,13 @@
 use super::playback::Status;
 use gemma::{
-    LiveGraph,
-    sound::{Book, Session},
+    LiveGraph, profiler,
+    sound::{Audio, Block},
 };
-use std::time::Instant;
+use std::time::{Duration, Instant};
 
 #[derive(Default)]
 pub(super) struct Speaker {
-    session: Option<(u64, Session)>,
-    book: Book,
-    pace: Option<f64>,
+    session: Option<(u64, Audio)>,
 }
 
 impl Speaker {
@@ -20,57 +18,63 @@ impl Speaker {
         visit: Option<u64>,
         due: impl Fn(f64) -> Instant,
     ) {
-        let mut beats = live.beats();
-        for beat in &beats {
-            self.book.note(beat);
-        }
+        let (blocks, inputs) = live.audio();
         let Some(visit) = visit else {
             return self.leave();
         };
         if self.session.as_ref().is_some_and(|(at, _)| *at != visit) {
             self.leave();
         }
-        if cfg!(test) || self.book.is_blank() && self.session.is_none() {
+        if cfg!(test) || self.session.is_none() && inputs.is_empty() && blocks.is_empty() {
             return;
         }
-        if self.session.is_none() {
-            beats = vec![self.book.anew(status.position)];
+        if !status.runs() {
+            return self.rest();
         }
-        let (_, session) = self
+        let (_, audio) = self
             .session
-            .get_or_insert_with(|| (visit, Session::default()));
-        let pace = status.runs().then_some(status.rate);
-        if pace != self.pace {
-            match pace {
-                Some(pace) => session.play(pace),
-                None => session.pause(),
+            .get_or_insert_with(|| (visit, Audio::default()));
+        let speed = status.rate;
+        audio.speed(speed);
+        audio.inputs(inputs);
+        let period = Duration::from_secs_f64(1. / (f64::from(live.ticks()) * speed));
+        for block in blocks {
+            let end = due(block.end);
+            if profiler::recording().is_some() {
+                profiler::record("sound: tick to queue", end.elapsed());
             }
-            self.pace = pace;
-        }
-        for beat in beats {
-            let due = due(beat.time);
-            if pace.is_some() && gemma::profiler::recording().is_some() {
-                gemma::profiler::record("sound: tick to queue", due.elapsed());
-            }
-            session.beat(beat, due);
+            audio.send(Block {
+                device: block.device,
+                group: block.group,
+                start: due(block.start),
+                end,
+                period,
+                speed,
+                samples: block.samples,
+            });
         }
     }
 
-    pub fn listen(&self, live: &mut LiveGraph) {
-        if let Some((_, session)) = &self.session {
-            live.hear(session.rate(), session.heard());
+    pub fn listen(&mut self, live: &mut LiveGraph) {
+        if let Some((_, audio)) = &mut self.session {
+            live.capture(
+                audio.devices(),
+                audio.groups(),
+                audio
+                    .drain()
+                    .into_iter()
+                    .map(|part| (part.device, part.generation, part.lost, part.samples)),
+            );
         }
     }
 
     pub fn rest(&mut self) {
-        if let Some((_, session)) = &self.session {
-            session.pause();
+        if let Some((_, audio)) = &mut self.session {
+            audio.pause();
         }
-        self.pace = None;
     }
 
     pub fn leave(&mut self) {
         self.session = None;
-        self.pace = None;
     }
 }

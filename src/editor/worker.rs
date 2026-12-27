@@ -3894,12 +3894,9 @@ mod tests {
     async fn a_project_that_listens_opens_paused() {
         for (kind, plays) in [("quiet", true), ("ear", false)] {
             let (folder, paths) = Paths::fixture();
-            for (name, value) in [
-                ("quiet", "null"),
-                ("ear", "createSound('input',{device:''})"),
-            ] {
+            for (name, value) in [("quiet", "null"), ("ear", "read('sound:')")] {
                 let source = format!(
-                    "export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>gp.div()}}"
+                    "import {{read}} from '@gemma/core'; export default {{outputs:{{s:sound()}},execute:()=>({{s:{value}}}),display:()=>gp.div()}}"
                 );
                 std::fs::write(folder.path().join(format!("nodes/{name}.js")), source).unwrap();
             }

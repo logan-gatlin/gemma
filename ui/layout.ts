@@ -99,8 +99,10 @@ function chosen(key: string, { endings, refresh }: { readonly endings?: readonly
   return press("device", { binding: key, choices });
 }
 
-const emptyOf = ({ type, choices }: Press & { readonly choices?: readonly { readonly prefix: string }[] }) =>
-  type === "device" ? choices?.[0]?.prefix === "sound:" ? "System default" : "Choose a device" : type === "channel" ? "Choose a channel" : "From the project folder";
+function emptyOf({ type, choices }: Press & { readonly choices?: readonly { readonly prefix: string }[] }, value: unknown) {
+  if (type === "device" && choices?.[0]?.prefix === "sound:") return value === "sound:" ? "System default" : "No device";
+  return type === "device" ? "Choose a device" : type === "channel" ? "Choose a channel" : "From the project folder";
+}
 
 function press<T extends string, M extends object>(type: T, more: M) {
   const action = { type, ...more };

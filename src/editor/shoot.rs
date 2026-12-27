@@ -6,21 +6,22 @@ use super::{
     helper, trace,
 };
 use crate::{
-    export::{Export, News, Trouble, WAITS, name, saved},
+    export::{Export, News, Pictures, Trouble, WAITS, name, saved},
     keeping::{self, Taken},
+    saver::FPS,
     saving::draft,
 };
 use futures::{StreamExt as _, channel::mpsc};
-use gemma::{Endpoint, Picture};
+use gemma::{CompiledGraph, Endpoint, Picture};
 use gpui::{Context, Task, Window};
 use std::{
     io::{self, PipeWriter},
     path::{Path, PathBuf},
     sync::{Arc, LazyLock},
     thread,
+    time::Duration,
 };
 
-const FPS: u32 = 60;
 const LATE: &str = "A node was still at work, so it shows the last picture before.";
 
 type Develop = Box<dyn FnOnce() -> Still + Send>;
@@ -65,17 +66,18 @@ fn failed(error: impl std::fmt::Display) -> Failure {
 }
 
 impl Job {
-    fn start(export: Export, cx: &mut Context<Editor>) -> io::Result<Self> {
+    fn start(export: Export, file: PathBuf, cx: &mut Context<Editor>) -> io::Result<Self> {
         let pipe = io::pipe()?;
         let (tell, mut news) = mpsc::unbounded();
-        let (held, file) = (pipe.1.try_clone()?, export.file.clone());
-        let (root, node) = (export.root.clone(), export.from.node.clone());
+        let held = pipe.1.try_clone()?;
+        let (root, _, node) = export.source();
+        let (root, node) = (root.to_owned(), node.to_owned());
         thread::Builder::new()
             .name("gemma-film".into())
             .spawn(move || {
                 let hear = |news| _ = tell.unbounded_send(news);
                 let end = match helper::ask("export", &export, pipe, hear) {
-                    Ok(()) => "The film ended too early.".to_owned(),
+                    Ok(()) => "Saving ended too early.".to_owned(),
                     Err(error) => error.to_string(),
                 };
                 let _ = tell.unbounded_send(News::Failed(Trouble {
@@ -167,11 +169,13 @@ impl Editor {
         let leash = put.leash.clone();
         let ready = apart(move || {
             let (graph, _) = shot.work.as_ref().as_ref().map_err(failed)?;
-            Ok(Export {
+            let end = Duration::from_secs_f64(seconds);
+            Ok(Pictures {
                 root: shot.root.clone(),
                 graph: graph.clone(),
                 from: shot.from.clone(),
-                frames: 0..(seconds * f64::from(FPS)).ceil().max(1.) as u32,
+                frames: 0..CompiledGraph::frames_before(end, FPS) as u32,
+                end: Some(end),
                 fps: FPS,
                 size: None,
                 taken: put.stamp(&put.path).map_or(Taken::Next, Taken::Swap),
@@ -179,11 +183,10 @@ impl Editor {
             })
         });
         self.follow_put(leash, ready, window, cx, move |this, export, window, cx| {
-            match Job::start(export, cx) {
-                Ok(job) => this.exports.push(job),
-                Err(error) => return this.answer_put(Err(error.into()), window, cx),
+            let file = export.file.clone();
+            if let Err(error) = this.start_film(Export::Picture(export), file, cx) {
+                return this.answer_put(Err(error.into()), window, cx);
             }
-            this.show_film(cx);
             if this.film_length() != seconds {
                 this.record_step("film length");
                 this.lasting = Some(seconds);
@@ -191,6 +194,76 @@ impl Editor {
             }
             this.answer_put(Ok(()), window, cx);
         });
+    }
+
+    pub(super) fn take_for(&self, id: &str) -> Option<(&'static str, PathBuf)> {
+        let snapshot = &self.worker.snapshot;
+        let save = snapshot.node(id)?;
+        let has = |port: &str| {
+            snapshot.graph.connections.iter().any(|wire| {
+                wire.to.node == id
+                    && wire.to.port == port
+                    && snapshot.routes.source(&wire.from).is_some()
+            })
+        };
+        let image = has("image");
+        let sound = has("sound");
+        if has("file") {
+            return (image || sound)
+                .then(|| ("Save file", self.worker.title(snapshot, save).into()));
+        }
+        let file = save
+            .config
+            .get("file")
+            .and_then(|value| value.as_str())
+            .unwrap_or("")
+            .trim();
+        let file = if file.is_empty() {
+            if image { "take.mp4" } else { "take.wav" }
+        } else {
+            file
+        };
+        let file = super::workspace::local(file)?;
+        let ending = file.extension()?;
+        let title = if image && ending.eq_ignore_ascii_case("mp4") {
+            "Save film"
+        } else if sound && ending.eq_ignore_ascii_case("wav") {
+            "Save sound"
+        } else {
+            return None;
+        };
+        Some((title, snapshot.project.root.join(file)))
+    }
+
+    pub(super) fn save_take(&mut self, id: String, seconds: f64, cx: &mut Context<Self>) {
+        let Some((_, file)) = self.take_for(&id) else {
+            return;
+        };
+        if self.saving_film().is_some() {
+            return;
+        }
+        let snapshot = &self.worker.snapshot;
+        let export = Export::Save {
+            root: snapshot.project.root.clone(),
+            graph: self.capture(&snapshot.graph).graph,
+            id,
+            end: Duration::from_secs_f64(seconds),
+        };
+        if let Err(error) = self.start_film(export, file, cx) {
+            self.warn(error.to_string().into());
+        }
+    }
+
+    fn start_film(
+        &mut self,
+        export: Export,
+        file: PathBuf,
+        cx: &mut Context<Self>,
+    ) -> io::Result<()> {
+        let job = Job::start(export, file, cx)?;
+        self.exports.push(job);
+        self.show_film(cx);
+        Ok(())
     }
 
     fn hear_of_film(&mut self, news: News, cx: &mut Context<Self>) {

@@ -56,7 +56,7 @@ export default (api: Surroundings) => {
     toolkit: shippedToolkit, toolkitText, lists, watch, serialize, deserialize, probe, clocks, graph, enter,
     leave, Undrawn, isUnmade, each, retry, buffers, about, formed, withFields, columnsOf, PIECE, written, spelled, spell, posted, unposted, settleAll, settle, trace, troubleOf, tookTooLong,
     reason, mapRecord, Print, settled, snapshot, sentence, resolveInputs, hand, lookWith, pairOf, limited, declared, resolveOutputs, localValues, buildPlan, within, saidKind,
-    pictures, sound, items, tidy, sameValue, bulk, definitions, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold, models,
+    pictures, items, tidy, sameValue, bulk, definitions, faultOf, background, arriving, wireValue, works, seen, excuse, keepLook, mold, models,
   } = api, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
   const { freezeTree } = lists;
   let toolkit: Toolkit & { locate(stack: string): string }, editorUi = false, motionFrame: Motion | undefined, cardNow: { at: string; count: number; readonly [fact: string]: unknown } | undefined, handNow: object | undefined, mediaErrors: Set<string> | undefined, cardError: (() => string | null) | undefined, cardWaits: typeof cardError;
@@ -384,7 +384,6 @@ export default (api: Surroundings) => {
         const pair = named.has(this as object);
         if (pair && key === "0") return "\0+";
         if (typeof item === "string" && item.startsWith("\0")) return "\0" + item;
-        if (sound.isSound(item)) return "\0!" + JSON.stringify(item);
         const extra = lists.extraOf(item);
         if (extra && !(pair && key === "1")) {
           const parts = [null, item, extra];
@@ -657,8 +656,7 @@ export default (api: Surroundings) => {
 
   function foresee({ step, cache }: ReturnType<typeof steer>, clock: Clock): ReturnType<typeof steer> {
     const { alone } = step;
-    if (!foresees || !alone || step.run === graph.live.plan.get(step.id)?.run || cache.all || cache.error || JSON.stringify(step.outputs).includes('"sound"') ||
-        pictures.isCarrier(step)) return { step, cache };
+    if (!foresees || !alone || step.run === graph.live.plan.get(step.id)?.run || cache.all || cache.error || pictures.isCarrier(step)) return { step, cache };
     const draft: Draft = {};
     enter(step, undefined, { clock });
     clocks.enter(clock);
@@ -764,7 +762,6 @@ export default (api: Surroundings) => {
       const revive = (item: unknown): unknown => {
         if (item === "\0?") return undefined;
         if (typeof item === "string") return !item.startsWith("\0") ? item
-          : item[1] === "!" ? sound.fromCard(JSON.parse(item.slice(2)))
           : item[1] === "\0" ? item.slice(1) : item[1] === "[" || item[1] === "{" ? joined(item.slice(1))
           : shown.media.get(Number(item.slice(1)));
         if (Array.isArray(item)) return item[0] === "\0+" ? withFields(revive(item[1]) as object, freezeTree(revive(item[2]) as Results)) : lists.mark(item.map(revive));

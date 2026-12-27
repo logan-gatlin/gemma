@@ -1,6 +1,7 @@
 import { cached, digest } from "../libraries/core/transfer.ts";
 import { fileFault } from "../libraries/core/internal.ts";
-import type { Picture } from "../libraries/core/index.ts";
+import type { Picture, Sound } from "../libraries/core/index.ts";
+import audio from "./audio.ts";
 import type { Held, Message, Piece, Raw, Source, Value } from "./schemes.ts";
 import type { Active, Asks, Draft, Doer, Errand, Fault, Given, Media, Mode, Office, Outside, Plan, Radio, RanAt, Receipt, Reply, Schemes, Shown, Spot, Step, Thread, Told, Trail, Values } from "./types.ts";
 
@@ -32,6 +33,7 @@ interface Surroundings extends Pick<Given, "clocks" | "inputs" | "disk" | "offic
 export default (api: Surroundings) => {
   "use strict";
   const { schemes, radio, clocks: { wall }, disk, office, watch, again, note, place, eyes, trouble, useDevice } = api, fail: Values["fail"] = api.fail;
+  const samples = audio(api.clocks, radio);
   const { parse, cast, still, shaped, refused, laid, lent, packed, labelled, origin, answerTo, keyOf, weigh, line, local, sight } = schemes;
   const { promises, readdirSync, readFileSync, statSync } = process.getBuiltinModule("node:fs");
   const { basename, dirname } = process.getBuiltinModule("node:path");
@@ -39,7 +41,8 @@ export default (api: Surroundings) => {
   const SCREEN = "screen:", CAMERA = "camera:", NONE: readonly unknown[] = Object.freeze([]);
 
   const seen = new Map<string, Seen>(), entries = new Map<string, Entry>(), goals = new Map<string, Goal>(), reads = new Map<string, Map<string, string>>(), known = new Set<string>(), refs = new Set<string>();
-  const captures = new Map<string, Set<string>>(), presents = new Map<string, Set<string>>();
+  const captures = new Map<string, Set<string>>(), displays = new Map<string, Set<string>>(), speakers = new Set<string>();
+  const presents = () => displays.size > 0 || speakers.size > 0;
   const opened = new Map<string, Iterable<string>>(), touched = new Set<string>(), fresh = new Set<string>(), taken = new Map<string, { readonly name: string; readonly ids: Set<string> }>(), loads = new Map<string, Load>();
   let tuned = new Set<string>(), looking = false, looked = -Infinity, desk: Office | undefined, orders = 0, moves = false, later: (() => boolean)[] = [];
   let says: (readonly [address: string, messages: readonly (readonly number[])[], more: boolean])[] = [], told = "", playing = false, turned: number | undefined;
@@ -76,6 +79,7 @@ export default (api: Surroundings) => {
     if (api.mode() !== "live") return outdated(reads.get(id));
     for (const [key, stamp] of files) {
       if (stamp === MOVED) return true;
+      if (samples.is(key)) { if (samples.stamp() !== stamp) return true; continue; }
       if (radio.is(key)) { if (!radio.fits(key, stamp, item)) return true; continue; }
       const entry = entries.get(key), goal = goals.get(key), own = goal?.kind === "kept" && goal.writer === id && seen.get(key)?.stamp === goal.disk;
       if (entry && (entry.loose || !local(entry)) ? entry.stamp !== stamp : !own && differs(key, stamp, from)) return true;
@@ -84,6 +88,7 @@ export default (api: Surroundings) => {
   }
 
   function fits(key: string, stamp: string) {
+    if (samples.is(key)) return samples.stamp() === stamp;
     if (radio.is(key)) return radio.fits(key, stamp);
     const goal = goals.get(key), entry = entries.get(key), act = goal && aheadOf(goal)?.acts.at(-1);
     if (act) return stamp === act.stamp;
@@ -100,12 +105,17 @@ export default (api: Surroundings) => {
     names.add(name);
   }
 
-  function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>) {
-    if (!files && !reads.has(id)) return;
+  function saw(id: string, files?: Iterable<readonly [path: string, stamp: string]>, paths?: Iterable<string>, draft = watch.node?.draft) {
+    if (!files && !reads.has(id)) {
+      samples.saw(id, undefined, draft);
+      return;
+    }
     known.add(id);
     moves = true;
     if (files) reads.set(id, files instanceof Map ? files : new Map(files));
     else reads.delete(id);
+    samples.saw(id, reads.get(id), draft);
+    radio.forget(([owner], name) => owner === id && !reads.get(id)?.has(name));
     if (paths) {
       opened.set(id, paths);
       disk.opened?.(id, paths);
@@ -228,13 +238,21 @@ export default (api: Surroundings) => {
     const source = last && last.address === address ? last.source : parse(address, id, "read");
     if (source.kind !== "channel") return open(source);
     if (node && source !== last?.source) tunedTo.set(node.step, { address, source });
-    const { value, key, stamp } = channel(source.name, [id], node?.draft);
+    const { value, key, stamp } = channel(source.name, here(), node?.draft);
     if (node?.draft) schemes.observed(node.draft, source, key, stamp);
     return value;
   }
 
   function open(source: Source) {
     const { node } = watch, now = api.mode(), mode = node || now !== "live" ? now : "exact", live = mode === "live", id = node?.id ?? "";
+    if (source.kind === "sound") {
+      if (!live || !node?.clock || !node.draft) return null;
+      useDevice();
+      api.clocks.note();
+      schemes.observed(node.draft, source, source.name, samples.stamp());
+      if (!playing || !node.draft.ticking) return null;
+      return samples.read(source.name, node.draft.scope, node.clock);
+    }
     if (source.kind === "list" && live) useDevice();
     const entry = entryOf(source, mode), goal = goals.get(entry.key), acts = !live && goal && aheadOf(goal)?.acts || [];
     if (sight(source)) {
@@ -331,7 +349,7 @@ export default (api: Surroundings) => {
   function track() {
     if (moves) {
       refs.clear();
-      for (const files of reads.values()) for (const key of files.keys()) if (!radio.is(key)) refs.add(key);
+      for (const files of reads.values()) for (const key of files.keys()) if (!radio.is(key) && !samples.is(key)) refs.add(key);
       moves = false;
     }
   }
@@ -501,7 +519,13 @@ export default (api: Surroundings) => {
 
   function put(spot: Spot, source: Source, value: Value | null, more: boolean, mode: Mode, run?: Errand<Doer>) {
     const draft = run?.draft ?? watch.node?.draft;
-    if (sight(source)) device(presents, spot[0], source.name);
+    if (source.kind === "sound") {
+      known.add(spot[0]);
+      speakers.add(spot[0]);
+      if (mode !== "live" || !draft?.ticking || !playing) return false;
+      return samples.write(source.name, spot, value as Sound | null, more, draft, run);
+    }
+    if (sight(source)) device(displays, spot[0], source.name);
     if (draft?.ticking === false && source.kind !== "kept" && !manual(source, spot[0])) {
       draft.timed ||= 1;
       return false;
@@ -550,6 +574,8 @@ export default (api: Surroundings) => {
 
   function release(prefix: Spot, stays?: (item: unknown) => boolean) {
     const gone = (spot: Spot) => under(spot, prefix) && !(stays && (spot.length === prefix.length || stays(spot[prefix.length])));
+    samples.release(gone);
+    radio.forget(gone);
     radio.release(gone, changed);
     for (const { piles } of entries.values()) for (const [key, { spot }] of piles) if (spot && gone(spot)) piles.delete(key);
   }
@@ -565,6 +591,7 @@ export default (api: Surroundings) => {
   }
 
   function leave(id: string) {
+    samples.leave(id);
     radio.leave(id);
     release([id]);
     saw(id);
@@ -576,7 +603,8 @@ export default (api: Surroundings) => {
       if (goal.writer === id) goal.writer = undefined;
     }
     captures.delete(id);
-    presents.delete(id);
+    displays.delete(id);
+    speakers.delete(id);
     known.delete(id);
   }
 
@@ -712,7 +740,7 @@ export default (api: Surroundings) => {
         run?.reads.set(key, stamp);
         run?.item?.files.set(key, stamp);
         if (run) run.seen = wall();
-        saw(id, [...reads.get(id) ?? [], [key, stamp]], opened.get(id));
+        saw(id, [...reads.get(id) ?? [], [key, stamp]], opened.get(id), run?.draft);
       }
       if ("send" in asks) {
         known.add(id);
@@ -726,6 +754,17 @@ export default (api: Surroundings) => {
       }
       if ("reads" in asks) {
         const source = asks.reads;
+        if (source.kind === "sound") {
+          if (mode !== "live") return answer({ held: { value: null } });
+          const key = source.name, stamp = samples.stamp();
+          run.draft.timed = 2;
+          useDevice();
+          register(key, stamp);
+          try {
+            const value = playing && run.draft.ticking ? samples.read(key, run.draft.scope, run.clock) : null;
+            return answer({ key, stamp, held: { value } });
+          } catch (error) { return answer({ key, stamp, held: { fault: String(error) } }); }
+        }
         if (source.kind === "channel" || sight(source)) {
           if (sight(source)) device(captures, id, source.name);
           try {
@@ -892,6 +931,7 @@ export default (api: Surroundings) => {
   }
 
   function reset() {
+    samples.reset();
     radio.reset();
     changes.clear();
     for (const goal of goals.values()) {
@@ -935,7 +975,7 @@ export default (api: Surroundings) => {
 
   return {
     senders: (id: string, required?: Map<string, string | undefined>) => radio.senders(reads.get(id), required),
-    density: () => density, outside, radio, mode: api.mode,
+    density: () => density, outside, radio, samples, mode: api.mode,
     arrange: (steps: readonly Step[], tick: number) => radio.arrange(steps, tick, reads),
     hear, waitsFor, allow, came, turn, poll, flush, begun, over, saw, leave, moved, outdated, pending, gather, reset,
     lost: (id: string) => release([id]),
@@ -948,6 +988,7 @@ export default (api: Surroundings) => {
     perform(plays: boolean) {
       const begins = plays && !playing;
       playing = plays;
+      if (!plays) samples.reset();
       tune();
       if (begins) for (const goal of goals.values()) if (opens(goal) && line(goal)) resend(goal);
       return says.length > 0;
@@ -971,7 +1012,7 @@ export default (api: Surroundings) => {
     clear() {
       drain();
       reset();
-      for (const known of [entries, goals, reads, opened, taken, seen, captures, presents]) known.clear();
+      for (const known of [entries, goals, reads, opened, taken, seen, captures, displays, speakers]) known.clear();
       known.clear();
       moves = true;
     },
@@ -999,6 +1040,8 @@ export default (api: Surroundings) => {
     },
     busy: () => entries.values().filter(({ loading, stamp }) => loading && !stamp).toArray().length + goals.values().filter(({ waits }) => waits.length).toArray().length + later.length,
     fault(id: string) {
+      const held = samples.fault(id);
+      if (held) return held;
       for (const goal of goals.values()) {
         const fault = goal.fault ?? trouble(goal.name);
         if (fault && (goal.failed?.has(id) || goal.writer === id || goal.pending?.has(id) || radio.claims(goal.key).some(group => group.values().some(voice => voice.spot[0] === id)))) return fault;
@@ -1010,7 +1053,7 @@ export default (api: Surroundings) => {
       return goal && isShown(goal) ? { image: radio.winner(goal.key)?.value as Picture } : undefined;
     },
     asked: () => loads.values().filter(({ size, ids }) => size !== undefined && ids.size).map(({ address, name, from, label, size, ids, refused }) => ({ address, name, from, label, size, nodes: [...ids.keys()], refused: !!refused })).toArray(),
-    presents: () => presents.size > 0,
+    presents,
     taken(plan: Plan) {
       const files = new Map<string, readonly [string, string, number]>(), read = new Map<string, [string, string, string]>();
       for (const [id, { def, kind }] of plan) {
@@ -1023,7 +1066,7 @@ export default (api: Surroundings) => {
         if (size !== undefined) files.set(file, [name, file, size]);
       }
       const names = (uses: Map<string, Set<string>>) => [...new Set(uses.values().flatMap(names => names))];
-      return { kept: [...files.values()], read: [...read.values()], captures: names(captures), presents: names(presents) };
+      return { kept: [...files.values()], read: [...read.values()], captures: names(captures), displays: names(displays), presents: presents() };
     },
     async settled(grace = Infinity, start = wall()) {
       for (gather(); pending(); gather()) {

@@ -1,7 +1,7 @@
 use super::{
     Hold, Presentation,
     files::{shown, walk, words},
-    outputs,
+    visuals,
 };
 use crate::{
     editor::{
@@ -286,8 +286,8 @@ pub fn load(
             .any(|kind| kind.metadata.saves);
     let live = foreign
         || !inventory.captures.is_empty()
-        || !inventory.presents.is_empty()
-        || !matches!(outputs(project, kinds.iter().copied()), Presentation::None);
+        || !inventory.displays.is_empty()
+        || !matches!(visuals(project, kinds.iter().copied()), Presentation::None);
     let film = if film { program("gemma-film")? } else { None };
     if live {
         program("gemma-live")?;

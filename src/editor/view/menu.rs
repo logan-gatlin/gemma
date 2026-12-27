@@ -35,7 +35,7 @@ use std::{
 };
 
 const PETALS: usize = 8;
-const NO_EXPORT: &str = "Needs a picture, a panel or a Virtual Webcam";
+const NO_EXPORT: &str = "Needs a picture, a panel, a Speaker or a Virtual Webcam";
 const SPEEDS: [f64; 5] = [0.25, 0.5, 1., 2., 4.];
 const RATES: [(u32, u8, u32, usize); 4] = [
     (60, 3, SKY, 1),
@@ -180,6 +180,7 @@ pub(super) enum Item {
     Order(Errand, Endpoint),
     Web,
     Lay(Errand, Endpoint),
+    Record(String),
     StopFilm,
     Browse(String),
     Place(Thing),
@@ -273,7 +274,7 @@ impl Item {
             Self::Click(_) => (Art::Plug, VIOLET, TOP),
             Self::Unplug(_) => (Art::Unplug, RED, 7),
             Self::Order(Errand::Page, _) | Self::Lay(Errand::Page, _) => (Art::Globe, GREEN, 3),
-            Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
+            Self::Record(_) | Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
             Self::Web => (Art::Globe, GREEN, 7),
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
@@ -1222,6 +1223,7 @@ impl Editor {
                 }
             }
             Item::Lay(errand, drawing) => self.lay_on_cel(errand, drawing, view),
+            Item::Record(id) => self.begin_take(id, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),

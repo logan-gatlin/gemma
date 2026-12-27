@@ -9,10 +9,11 @@ pub type Code = BTreeMap<PathBuf, Vec<u8>>;
 pub type Texts = BTreeMap<String, String>;
 
 const ORDER: &str = "ui/order.json";
-pub const CORE: [(&str, &str); 3] = [
+pub const CORE: [(&str, &str); 4] = [
     ("core", "libraries/core/index.ts"),
     ("internal", "libraries/core/internal.ts"),
     ("transfer", "libraries/core/transfer.ts"),
+    ("blocks", "libraries/core/blocks.ts"),
 ];
 const TOOLKIT: &str = "
     busy: () => currentCard().context.busy,

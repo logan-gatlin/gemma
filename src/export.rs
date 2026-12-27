@@ -5,7 +5,6 @@ use crate::{
 };
 use gemma::{
     CompiledGraph, Endpoint, Engine, Graph, Interrupt, MediaBuffer, Picture, Project, Values,
-    sound::FILM,
 };
 use gemma_shared::{Sequence, Stamp};
 use image::{DynamicImage, RgbaImage, imageops::FilterType};
@@ -37,8 +36,7 @@ pub fn select(
     project: &Project,
     engine: &mut Engine,
     graph: &Graph,
-    from: Option<&Endpoint>,
-    film: bool,
+    from: Option<&str>,
 ) -> Result<Selection, Failure> {
     let mut warnings = vec![];
     let mut known = HashSet::new();
@@ -55,19 +53,11 @@ pub fn select(
     }
     let graph = engine.settled(graph.clone());
     if let Some(from) = from
-        && !graph.nodes.iter().any(|node| node.id == from.node)
+        && !graph.nodes.iter().any(|node| node.id == from)
     {
-        return Err(format!("There is no {}.", from.node).into());
+        return Err(format!("There is no {from}.").into());
     }
-    let others = graph
-        .nodes
-        .iter()
-        .filter(|node| film && engine.metadata(&node.kind).is_some_and(|kind| kind.speaker));
-    let roots = from
-        .iter()
-        .map(|from| &*from.node)
-        .chain(others.map(|node| &*node.id));
-    let needed = graph.feeding(roots)?;
+    let needed = graph.feeding(from)?;
     for warning in &warnings {
         if warning.card.as_ref().is_some_and(|id| needed.contains(id)) {
             return Err(warning.clone().into());
@@ -80,12 +70,24 @@ pub fn select(
 }
 
 #[derive(Serialize, Deserialize)]
-pub struct Export {
+pub enum Export {
+    Picture(Pictures),
+    Save {
+        root: PathBuf,
+        graph: Graph,
+        id: String,
+        end: Duration,
+    },
+}
+
+#[derive(Serialize, Deserialize)]
+pub struct Pictures {
     pub root: PathBuf,
     pub graph: Graph,
     pub from: Endpoint,
     pub file: PathBuf,
     pub frames: Range<u32>,
+    pub end: Option<Duration>,
     pub fps: u32,
     pub size: Option<(u32, u32)>,
     pub taken: Taken,
@@ -100,12 +102,11 @@ pub enum News {
 }
 
 pub type Tell = fn(News);
-type Shot = (PathBuf, bool, IndexSet<(String, String)>);
+type Shot = (PathBuf, IndexSet<(String, String)>);
 
 #[derive(Debug, Serialize, Deserialize)]
 pub struct Done {
     pub file: PathBuf,
-    sound: bool,
     pub warnings: Vec<Trouble>,
 }
 
@@ -135,9 +136,6 @@ pub fn saved(file: &Path) -> String {
 impl Done {
     pub fn said(&self) -> String {
         let mut said = saved(&self.file);
-        if self.sound {
-            said.insert_str(said.len() - 1, ", with sound");
-        }
         let shown = TOLD
             + self
                 .warnings
@@ -228,12 +226,13 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
         return Err(USAGE.into());
     };
     let (_, root, graph) = editor::load_project(path.into())?;
-    let mut job = Export {
+    let mut job = Pictures {
         root,
         graph,
         from: Endpoint { node, port },
         file: file.into(),
         frames: 0..0,
+        end: None,
         fps: 60,
         size: None,
         taken: Taken::Refuse,
@@ -266,7 +265,7 @@ fn run(mut args: impl Iterator<Item = String>) -> Result<String, Failure> {
             eprintln!("{WAITS}");
         }
     };
-    let done = job.export(&Interrupt::default(), Some(tell))?;
+    let done = Export::Picture(job).export(&Interrupt::default(), Some(tell))?;
     Ok(done.said())
 }
 
@@ -304,22 +303,106 @@ impl Setting {
 }
 
 impl Export {
+    pub fn source(&self) -> (&Path, &Graph, &str) {
+        match self {
+            Self::Picture(job) => (&job.root, &job.graph, &job.from.node),
+            Self::Save {
+                root, graph, id, ..
+            } => (root, graph, id),
+        }
+    }
+
     fn export(self, stop: &Interrupt, tell: Option<Tell>) -> Result<Done, Failure> {
-        let project = Project::open(&self.root)?;
-        let mut engine = Engine::under(stop, &self.root)?;
+        let (root, graph, id) = self.source();
+        let project = Project::open(root)?;
+        let mut engine = Engine::under(stop, root)?;
         if let Some(tell) = tell {
             engine.on_wait(move |waits| tell(News::Waits(waits)));
         }
-        self.write(&project, &mut engine, stop, tell)
+        let selected = select(&project, &mut engine, graph, Some(id))?;
+        let mut beside = vec![];
+        let made = {
+            let mut plan = engine.compile_loosely(&selected.graph)?;
+            let made = match &self {
+                Self::Picture(job) => job.make(&mut plan, stop, tell, &mut beside),
+                Self::Save { id, end, .. } => save(&mut plan, id, *end, tell),
+            };
+            if made.is_err()
+                && let Err(error) = plan.abort()
+                && !stop.ended()
+            {
+                beside.push(error.to_string());
+            }
+            made
+        };
+        let (file, warned) = made.map_err(|error| {
+            let error = selected.blame(&engine, error);
+            beside.iter().fold(error, |error, said| with(error, said))
+        })?;
+        let warnings = warned.iter().filter_map(|(id, said)| {
+            let mut warning = selected.said_by(&engine, id, said)?;
+            close(&mut warning.text);
+            Some(warning)
+        });
+        let beside = beside.into_iter();
+        let beside = beside.map(|text| Trouble { card: None, text });
+        let mut warnings: Vec<_> = beside.chain(warnings).collect();
+        warnings.extend(selected.warnings);
+        Ok(Done { file, warnings })
+    }
+}
+
+impl Selection {
+    fn blame(&self, engine: &Engine, error: Failure) -> Failure {
+        if error.is::<Trouble>() {
+            return error;
+        }
+        let said = error.to_string();
+        let known = said.split_once(": ");
+        let known = known.and_then(|(id, said)| self.said_by(engine, id, said));
+        known.map_or(error, Into::into)
     }
 
-    pub fn write(
-        mut self,
-        project: &Project,
-        engine: &mut Engine,
-        stop: &Interrupt,
-        tell: Option<Tell>,
-    ) -> Result<Done, Failure> {
+    fn said_by(&self, engine: &Engine, id: &str, said: &str) -> Option<Trouble> {
+        let node = self.graph.nodes.iter().find(|node| node.id == id)?;
+        Some(Trouble {
+            card: Some(id.to_owned()),
+            text: format!("{}: {said}", engine.name(&node.kind)?),
+        })
+    }
+}
+
+fn save(
+    plan: &mut CompiledGraph<'_>,
+    id: &str,
+    end: Duration,
+    tell: Option<Tell>,
+) -> Result<Shot, Failure> {
+    let fps = crate::saver::FPS;
+    plan.save_only(id, fps)?;
+    let frames = u32::try_from(CompiledGraph::frames_before(end, fps))?;
+    let steps = frames.min(STEPS as u32);
+    for step in 0..steps {
+        let frame = (u64::from(step) * u64::from(frames) / u64::from(steps)) as u32;
+        plan.run_frame(frame, fps)?;
+        if let Some(tell) = tell {
+            tell(News::Share(step as f32 / steps as f32));
+        }
+    }
+    plan.advance_until(end)?;
+    if let Some(tell) = tell {
+        tell(News::Share(1.));
+    }
+    plan.finish()?;
+    let file = plan.saved_file(id)?.ok_or_else(|| Trouble {
+        card: Some(id.to_owned()),
+        text: "There was nothing to save.".into(),
+    })?;
+    Ok((file.into(), plan.warned()))
+}
+
+impl Pictures {
+    fn check(&self) -> Result<bool, Failure> {
         let ending = self.file.extension().unwrap_or_default();
         let film = ending.eq_ignore_ascii_case("mp4");
         if !film && !ending.eq_ignore_ascii_case("png") {
@@ -346,69 +429,30 @@ impl Export {
             return Err(taken(file).into());
         }
         folder(&self.file)?;
-        let selected = select(project, engine, &self.graph, Some(&self.from), film)?;
-        self.graph = selected.graph;
-        let mut beside = vec![];
-        let made = self.make(engine, stop, film, tell, &mut beside);
-        let (file, sound, warned) = made.map_err(|error| {
-            let error = self.blame(engine, error);
-            beside.iter().fold(error, |error, said| with(error, said))
-        })?;
-        let warnings = warned.iter().filter_map(|(id, said)| {
-            let mut warning = self.said_by(engine, id, said)?;
-            close(&mut warning.text);
-            Some(warning)
-        });
-        let beside = beside.into_iter();
-        let beside = beside.map(|text| Trouble { card: None, text });
-        Ok(Done {
-            file,
-            sound,
-            warnings: beside.chain(warnings).chain(selected.warnings).collect(),
-        })
-    }
-
-    fn blame(&self, engine: &Engine, error: Failure) -> Failure {
-        if error.is::<Trouble>() {
-            return error;
-        }
-        let said = error.to_string();
-        let known = said.split_once(": ");
-        let known = known.and_then(|(id, said)| self.said_by(engine, id, said));
-        known.map_or(error, Into::into)
-    }
-
-    fn said_by(&self, engine: &Engine, id: &str, said: &str) -> Option<Trouble> {
-        let node = self.graph.nodes.iter().find(|node| node.id == id)?;
-        Some(Trouble {
-            card: Some(id.to_owned()),
-            text: format!("{}: {said}", engine.name(&node.kind)?),
-        })
+        Ok(film)
     }
 
     fn make(
         &self,
-        engine: &mut Engine,
+        plan: &mut CompiledGraph<'_>,
         stop: &Interrupt,
-        film: bool,
         tell: Option<Tell>,
         beside: &mut Vec<String>,
     ) -> Result<Shot, Failure> {
-        let mut plan = engine.compile_loosely(&self.graph)?;
-        plan.export_only(&self.from, film, self.fps)?;
-        let start = self.time(self.frames.start);
+        let film = self.check()?;
+        plan.export_only(&self.from, self.fps)?;
         let recorder = || {
             let film = FilmFormat {
                 fps: self.fps,
                 size: self.size,
-                rate: FILM,
+                audio: false,
                 live: false,
             };
             let reel = editor::blank(folder(&self.file)?)?.keep()?;
-            Ok::<_, Failure>(Recorder::new(film, stop, reel, start)?)
+            Ok::<_, Failure>(Recorder::new(film, stop, reel)?)
         };
         let (mut recorder, mut done) = (film.then(recorder).transpose()?, 0);
-        let error = match self.shoot(&mut plan, recorder.as_mut(), tell, (&mut done, beside)) {
+        let error = match self.shoot(plan, recorder.as_mut(), tell, (&mut done, beside)) {
             Ok(made) => return Ok(made),
             Err(error) => error,
         };
@@ -459,23 +503,25 @@ impl Export {
             }
         }
         frames?;
+        if recorder.is_some() || self.frames.len() > 1 {
+            plan.advance_until(self.end.unwrap_or_else(|| self.time(self.frames.end)))?;
+        }
+        plan.finish()?;
+        let warned = plan.warned();
         let Some(recorder) = recorder else {
-            if self.frames.len() > 1 {
-                plan.sound_until(self.time(self.frames.end))?;
-            }
-            plan.finish()?;
-            return Ok((self.file.clone(), false, plan.warned()));
+            return Ok((self.file.clone(), warned));
         };
         if let Some(tell) = tell {
             tell(News::Share(1.));
         }
-        recorder.record(&plan.sound_until(self.time(self.frames.end))?)?;
-        plan.finish()?;
-        let warned = plan.warned();
-        let made = recorder.develop(&self.file, &self.taken);
-        let (file, sound, said) = made.map_err(|error| refused(&self.file, error))?;
+        let made = recorder.develop(
+            &self.file,
+            &self.taken,
+            self.end.map(|end| end.as_secs_f64()),
+        );
+        let (file, said) = made.map_err(|error| refused(&self.file, error))?;
         beside.extend(said);
-        Ok((file, sound, warned))
+        Ok((file, warned))
     }
 
     fn take(
@@ -495,8 +541,7 @@ impl Export {
                 taken.pixels.len() == saving::Paint::Rgba8.weigh(taken.width, taken.height)
             };
             let taken = taken.map(|taken| if plain(&taken) { filmed(taken) } else { taken });
-            recorder.record(&plan.sound())?;
-            return recorder.expose(taken, at).map(|()| None);
+            return recorder.expose(taken).map(|()| None);
         }
         let taken = read_frame(plan, &self.from, &values, at)?;
         self.still(taken, frame, pictures)
@@ -593,7 +638,7 @@ mod tests {
     use serde_json::json;
     use std::{fs, io::Read as _, net::TcpListener, thread};
 
-    fn job(nodes: &[(&str, &str)]) -> (tempfile::TempDir, Export) {
+    fn job(nodes: &[(&str, &str)]) -> (tempfile::TempDir, Pictures) {
         let folder = tempfile::tempdir().unwrap();
         fs::create_dir(folder.path().join("nodes")).unwrap();
         for (kind, source) in nodes {
@@ -606,7 +651,7 @@ mod tests {
         }
         let cards = nodes.iter().map(|(kind, _)| (kind, json!({"kind": kind})));
         let graph = json!({"nodes": cards.collect::<BTreeMap<_, _>>()});
-        let job = Export {
+        let job = Pictures {
             root: folder.path().to_owned(),
             graph: serde_json::from_value(graph).unwrap(),
             from: Endpoint {
@@ -615,6 +660,7 @@ mod tests {
             },
             file: folder.path().join("a.png"),
             frames: 0..1,
+            end: None,
             fps: 60,
             size: None,
             taken: Taken::Refuse,
@@ -627,7 +673,9 @@ mod tests {
         let paint = "{ name: 'Paint', outputs: { image: texture() }, async execute() {
             return { error: 'Old paint', image: { width: 1, height: 1, data: new Uint8Array([1, 2, 3, 4]) } }; } }";
         let (_folder, job) = job(&[("paint", paint), ("broken", "{ outputs: 5 ")]);
-        let done = job.export(&Interrupt::default(), None).unwrap();
+        let done = Export::Picture(job)
+            .export(&Interrupt::default(), None)
+            .unwrap();
         let pixels = image::open(&done.file).unwrap().into_rgba8().into_raw();
         assert_eq!(pixels, [1, 2, 3, 4]);
         assert_eq!(done.warnings[0].card.as_deref(), Some("paint"));
@@ -643,10 +691,13 @@ mod tests {
         let (folder, mut job) = job(&[("paint", paint)]);
         (job.file, job.frames, job.fps) = (folder.path().join("a.mp4"), 0..5, 10);
         fs::write(&job.file, "older").unwrap();
+        fs::write(folder.path().join("a unfinished.mp4"), "first try").unwrap();
         job.taken = Taken::Replace;
-        let said = job.export(&Interrupt::default(), None).unwrap_err();
+        let said = Export::Picture(job)
+            .export(&Interrupt::default(), None)
+            .unwrap_err();
         let said = said.to_string();
-        let kept = folder.path().join("a 2.mp4");
+        let kept = folder.path().join("a unfinished 2.mp4");
         assert!(
             said.contains(&format!(
                 "No paint left (at 0.30 s). The film up to there is saved as {}.",
@@ -667,7 +718,7 @@ mod tests {
                 return { image: { width: 2, height: 2, data: new Uint8Array(16).fill(255) } }; } }";
             let (folder, mut job) = job(&[("paint", paint)]);
             (job.file, job.frames, job.taken) = (folder.path().join("a.mp4"), 0..5, taken.clone());
-            let made = job.export(&Interrupt::default(), None);
+            let made = Export::Picture(job).export(&Interrupt::default(), None);
             let said = made.map_or_else(|error| error.to_string(), |done| done.said());
             let kept = folder.path().join("a 2.mp4");
             let told = match taken {
@@ -694,7 +745,12 @@ mod tests {
         let (folder, job) = job(&[("stuck", &stuck)]);
         let stop = Interrupt::default();
         let ends = stop.clone();
-        let made = thread::spawn(move || job.export(&stop, None).unwrap_err().to_string());
+        let made = thread::spawn(move || {
+            Export::Picture(job)
+                .export(&stop, None)
+                .unwrap_err()
+                .to_string()
+        });
         let (mut engine, _) = server.accept().unwrap();
         ends.end();
         engine.set_nonblocking(true).unwrap();

@@ -1,7 +1,6 @@
 use std::{
     fs::File,
     io::{BufReader, Read, Seek, SeekFrom},
-    path::Path,
 };
 
 const SEGMENT: u64 = 0x1853_8067;
@@ -14,18 +13,19 @@ const TRACK: u64 = 0xae;
 const TRACK_NUMBER: u64 = 0xd7;
 const TRACK_KIND: u64 = 0x83;
 const TRACK_LASTS: u64 = 0x23_e383;
+const CODEC_DELAY: u64 = 0x56aa;
+const DISCARD_PADDING: u64 = 0x75a2;
 const GROUP: u64 = 0xa0;
 const BLOCK: u64 = 0xa1;
 const SIMPLE_BLOCK: u64 = 0xa3;
 const EBML: u64 = 0x1a45_dfa3;
 
-#[derive(Default)]
-pub struct Clusters {
-    pub scale: f64,
-    pub list: Vec<(f64, u64)>,
+struct Clusters {
+    scale: f64,
+    list: Vec<(f64, u64)>,
 }
 
-pub fn is_matroska(mut file: &File) -> bool {
+fn is_matroska(mut file: &File) -> bool {
     file.rewind().is_ok() && number(&mut file, 4) == Some(EBML)
 }
 
@@ -49,7 +49,7 @@ fn header(file: &mut impl Read) -> Option<(u64, Option<u64>)> {
     Some((kind, Some(size & free).filter(|size| *size != free)))
 }
 
-pub fn clusters(file: &File) -> Option<Clusters> {
+fn clusters(file: &File) -> Option<Clusters> {
     let mut file = BufReader::new(file);
     let (mut list, mut scale, mut open) = (vec![], 1e-3, None);
     file.rewind().ok()?;
@@ -80,7 +80,7 @@ pub fn clusters(file: &File) -> Option<Clusters> {
     }
 }
 
-fn screen(file: &File) -> Option<(u64, f64)> {
+fn tracks(file: &File) -> Option<Vec<[u64; 4]>> {
     let mut file = BufReader::new(file);
     let mut tracks = vec![];
     file.rewind().ok()?;
@@ -88,7 +88,7 @@ fn screen(file: &File) -> Option<(u64, f64)> {
         let size = match id {
             SEGMENT | TRACKS => continue,
             TRACK => {
-                tracks.push([0; 3]);
+                tracks.push([0; 4]);
                 continue;
             }
             _ => size?,
@@ -97,6 +97,7 @@ fn screen(file: &File) -> Option<(u64, f64)> {
             TRACK_NUMBER => 0,
             TRACK_KIND => 1,
             TRACK_LASTS => 2,
+            CODEC_DELAY => 3,
             _ => {
                 file.seek_relative(i64::try_from(size).ok()?).ok()?;
                 continue;
@@ -104,26 +105,45 @@ fn screen(file: &File) -> Option<(u64, f64)> {
         };
         tracks.last_mut()?[part] = number(&mut file, size as usize)?;
     }
-    let [track, _, lasts] = tracks.into_iter().find(|[_, kind, _]| *kind == 1)?;
-    Some((track, lasts as f64 * 1e-9))
+    Some(tracks)
 }
 
-fn last(file: &File, at: u64, end: u64, track: u64) -> Option<(u64, u64)> {
+#[derive(Clone, Copy)]
+struct Blocks {
+    first: u64,
+    last: u64,
+    gap: u64,
+    padding: u64,
+}
+
+fn blocks(file: &File, at: u64, end: u64, track: u64) -> Option<Blocks> {
     let mut file = BufReader::new(file);
     let (mut start, mut times) = (0, vec![]);
+    let (mut selected, mut padding) = (false, 0);
     file.seek(SeekFrom::Start(at)).ok()?;
     header(&mut file)?;
     while file.stream_position().ok()? < end
         && let Some((id, size)) = header(&mut file)
     {
         match (id, size) {
-            (GROUP, _) => {}
+            (GROUP, _) => selected = false,
             (TIME, Some(size)) => start = number(&mut file, size as usize)?,
+            (DISCARD_PADDING, Some(size)) if selected => {
+                let bits = size.checked_mul(8)?.checked_sub(1)?;
+                let n = number(&mut file, size as usize)?;
+                if n >> bits == 0 {
+                    padding = n;
+                }
+            }
             (BLOCK | SIMPLE_BLOCK, Some(size)) => {
-                let (number, more) = word(&mut file)?;
+                let Some((number, more)) = word(&mut file) else {
+                    break;
+                };
                 let mut late = [0; 2];
                 file.read_exact(&mut late).ok()?;
-                if number & ((1 << (7 * (more + 1))) - 1) == track {
+                selected = number & ((1 << (7 * (more + 1))) - 1) == track;
+                if selected {
+                    padding = 0;
                     times.push(start.saturating_add_signed(i16::from_be_bytes(late).into()));
                 }
                 let rest = i64::try_from(size).ok()? - more as i64 - 3;
@@ -135,27 +155,67 @@ fn last(file: &File, at: u64, end: u64, track: u64) -> Option<(u64, u64)> {
     }
     times.sort_unstable();
     times.dedup();
+    let first = *times.first()?;
     let last = times.pop()?;
-    Some((last, times.pop().map_or(0, |before| last - before)))
+    let gap = times.pop().map_or(0, |before| last - before);
+    Some(Blocks {
+        first,
+        last,
+        gap,
+        padding,
+    })
 }
 
-pub fn picture(path: &Path) -> Option<f64> {
-    let file = File::open(path).ok()?;
-    if !is_matroska(&file) {
+impl Clusters {
+    fn ends<'a>(
+        &'a self,
+        file: &'a File,
+        track: u64,
+    ) -> impl DoubleEndedIterator<Item = Blocks> + 'a {
+        self.list
+            .iter()
+            .enumerate()
+            .filter_map(move |(i, (_, at))| {
+                let end = self.list.get(i + 1).map_or(u64::MAX, |(_, next)| *next);
+                blocks(file, *at, end, track)
+            })
+    }
+}
+
+pub struct Timing {
+    pub start: f64,
+    pub delay: f64,
+    pub padding: f64,
+    pub clusters: Vec<(f64, u64)>,
+}
+
+pub fn sound_timing(file: &File, id: u32) -> Option<Timing> {
+    let [track, _, _, delay] = tracks(file)?.into_iter().find(|t| t[0] == u64::from(id))?;
+    let clusters = clusters(file)?;
+    let (first, last) = {
+        let mut ends = clusters.ends(file, track);
+        let first = ends.next()?;
+        (first, ends.next_back().unwrap_or(first))
+    };
+    Some(Timing {
+        start: first.first as f64 * clusters.scale,
+        delay: delay as f64 * 1e-9,
+        padding: last.padding as f64 * 1e-9,
+        clusters: clusters.list,
+    })
+}
+
+pub fn picture(file: &File) -> Option<f64> {
+    if !is_matroska(file) {
         return None;
     }
-    let (track, lasts) = screen(&file)?;
-    let Clusters { scale, list } = clusters(&file)?;
-    let mut end = u64::MAX;
-    list.iter().rev().find_map(|(_, at)| {
-        let found = last(&file, *at, end, track);
-        end = *at;
-        let (last, gap) = found?;
-        let lasts = if lasts > 0. {
-            lasts
-        } else {
-            gap as f64 * scale
-        };
-        Some(last as f64 * scale + lasts)
-    })
+    let [track, _, lasts, _] = tracks(file)?.into_iter().find(|t| t[1] == 1)?;
+    let clusters = clusters(file)?;
+    let end = clusters.ends(file, track).next_back()?;
+    let lasts = if lasts > 0 {
+        lasts as f64 * 1e-9
+    } else {
+        end.gap as f64 * clusters.scale
+    };
+    Some(end.last as f64 * clusters.scale + lasts)
 }

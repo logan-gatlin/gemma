@@ -1,13 +1,13 @@
 import { digest, origin as locationOf } from "../libraries/core/transfer.ts";
 import type { Dirent } from "node:fs";
 import { cacheFolder, escapeName, fileAddress, fileFault, fileName, unescapeName } from "../libraries/core/internal.ts";
-import type { Picture } from "../libraries/core/index.ts";
+import type { Picture, Sound } from "../libraries/core/index.ts";
 import type { Draft, Given, Mode, Values } from "./types.ts";
 
 type Outlet = "sound" | "microphone" | "camera" | "midi" | "midiInput" | "serial" | "pad" | "screen" | "screenOutput" | "window";
-export type Kind = "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page";
+export type Kind = "sound" | "file" | "folder" | "kept" | "web" | "news" | "state" | "list" | "sight" | "channel" | "page";
 export type Message = Buffer | string;
-export type Value = Buffer | readonly Message[] | Picture;
+export type Value = Buffer | readonly Message[] | Picture | Sound;
 export type Piece = readonly [value: Uint8Array | null, more: boolean];
 export type Raw = Uint8Array | readonly Dirent[];
 export interface Source { readonly name: string; readonly kind: Kind; readonly label?: string; readonly whole?: boolean; readonly most?: number; readonly socket?: boolean }
@@ -16,7 +16,7 @@ type Parsed = Source & { readonly more: boolean };
 type Picker = Outlet | "channel" | "line" | "single";
 interface Scheme { readonly kind?: Kind; readonly read: Picker; readonly write: Picker | null; readonly speed?: number; readonly most?: number; readonly socket?: boolean }
 
-export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "using" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture }) => {
+export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "using" | "audible" | "inputs"> & Pick<Values, "fail"> & { picture(value: unknown): Picture; sound(value: unknown): Sound }) => {
   "use strict";
   const { deserialize, resolve, serialize } = api, fail: Values["fail"] = api.fail;
   const { join } = process.getBuiltinModule("node:path");
@@ -38,7 +38,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     "window:": { kind: "sight", read: "window", write: null },
     "channel:": { kind: "channel", read: "channel", write: "channel" },
     "page:": { kind: "page", read: "line", write: "line" },
-    "sound:": { read: "microphone", write: "sound" },
+    "sound:": { kind: "sound", read: "microphone", write: "sound" },
   };
 
   function picker(address: string, save = false, path = "address") {
@@ -78,7 +78,8 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (typeof address !== "string" || !address.trim()) fail(what, "expected an address");
     const [, scheme = "", rest = ""] = /^\s*([a-z]+):(.*)$/is.exec(address) ?? [], begin = scheme.toLowerCase() + ":", known = schemes[begin], writes = what === "write";
     const { kind, write, speed, most, socket } = known ?? {}, alone = known?.read === "single";
-    if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && !(kind === "page" && api.inputs)) return null;
+    if (writes && kind === "sound") api.audible?.(id, address);
+    if (mode === "rehearsal" && kind !== "channel" && kind !== "sight" && kind !== "sound" && !(kind === "page" && api.inputs)) return null;
     if (known && !kind) throw `Nothing can be ${writes ? "written" : "read"} at ${begin} here`;
     if (known && !write && writes) throw `This address can only be read: ${address.trim()}`;
     if (kind && (kind === "web" || socket)) {
@@ -92,7 +93,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
     if (head === "screen:" && !writes && !path) return { name: head, kind: "list", more: false };
     if (speed && !words.length) words.push(String(speed));
     const rate = speed && words.length === 1 && /^[1-9]\d*$/.test(words[0]) ? "?" + words.pop() : "";
-    if (kind && !path !== !!alone) throw alone ? `Nothing stands behind ${head} in an address` : `The name of a device is missing behind ${head}`;
+    if (kind && kind !== "sound" && !path !== !!alone) throw alone ? `Nothing stands behind ${head} in an address` : `The name of a device is missing behind ${head}`;
     if (speed && words.length) throw `The speed of a line is a number: ${head}${path}?${speed}`;
     if (words.length) throw `A question mark in the name of a ${kind ? "device" : "file"} is written %3F: ${head}${path}%3F${way}`;
     if (most && !writes && !(Number(path) > 0 && Number(path) < 65_536)) throw `Packets come in at a number: ${head}8000`;
@@ -107,6 +108,7 @@ export default (api: Pick<Given, "deserialize" | "resolve" | "serialize" | "usin
   function cast(source: Source, value: unknown): Value | null {
     if (value === null) return null;
     if (sight(source)) return api.picture(value);
+    if (source.kind === "sound") return api.sound(value);
     if (local(source)) {
       if (typeof value !== "string" && !(value instanceof Uint8Array)) fail("write", "expected a text or bytes for a file");
       return Buffer.from(value as Uint8Array);

@@ -146,7 +146,7 @@ pub fn add(stage: &'static str, count: u64, total: Duration, max: Duration) {
     }
 }
 
-pub fn count(name: &'static str, n: u64) {
+pub fn count(name: impl Into<String>, n: u64) {
     if recording().is_some() {
         *state().counters.entry(name.into()).or_default() += n;
     }

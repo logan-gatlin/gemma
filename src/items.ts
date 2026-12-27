@@ -216,12 +216,9 @@ export default (api: Surroundings) => {
     layout = undefined;
     return api.arrange(draft, [{ place, inputs }]);
   }
-  function send(draft: Draft, { played }: Effects) {
-    if (played) (effectsOf(draft).played ??= []).push(...played);
-  }
   function child(outer: Draft, runner: Step["runner"], at: number, columns?: Table<unknown[]>): Draft {
     return { at, columns, inputs: undefined, state: null, effects: undefined,
-      runner, whole: outer.whole, outer, notes: outer.notes, ticking: outer.ticking, fresh: outer.fresh, again: outer.again, film: outer.film, required: outer.required, signal: outer.signal, waitLate: outer.waitLate, draining: outer.draining, using: outer.using, report: outer.report };
+      runner, scope: outer.scope, whole: outer.whole, outer, notes: outer.notes, ticking: outer.ticking, fresh: outer.fresh, again: outer.again, film: outer.film, required: outer.required, signal: outer.signal, waitLate: outer.waitLate, draining: outer.draining, using: outer.using, report: outer.report };
   }
 
   function spread(step: Step, run: Run): Run {
@@ -305,7 +302,6 @@ export default (api: Surroundings) => {
           const { passing, drawn } = one.effects;
           if (passing) effectsOf(draft).passing ??= { ...passing, error: named(i, passing.error) };
           see(draft, i, drawn);
-          send(draft, one.effects);
           const until = untilOf(one.effects);
           if (until) follow(draft, until);
         }
@@ -322,7 +318,7 @@ export default (api: Surroundings) => {
       const path = [...trail, 0];
       draft.whole = wholes;
       const lists = ports.map(port => inputs[port]), before = ports.map(port => previous?.inputs[port]);
-      const reusable = !def.speaker && !def.saves && !draft.fresh && old?.by === structure;
+      const reusable = !def.saves && !draft.fresh && old?.by === structure;
       const changed = shared.filter(name => !sameValue(inputs[name], previous?.inputs[name])).map(name => step.asked[name]);
       const into = Object.fromEntries(names.map(name => [name, new Array<unknown>(count)])), columns = Object.values(into), past = names.map(name => previous?.outputs[name]);
       const moment = now(), { reads } = media, read: Record<string, Uint8Array> = Object.create(null), row: Items["row"] = { read, count, index: 0 };
@@ -392,6 +388,7 @@ export default (api: Surroundings) => {
         one.inputs = pick(i);
         one.effects = looks ? { drawn: looks[place] } : undefined;
         one.at = i;
+        one.audio = undefined;
         one.timed = undefined;
         clocks.asked[0] = 0;
         return one;
@@ -415,7 +412,6 @@ export default (api: Surroundings) => {
           passing.push(i);
           effectsOf(draft).passing ??= fault === undefined ? effects.passing : { ...effects.passing, error: named(i, effects.passing.error) };
         }
-        if (fault === undefined) send(draft, effects);
       }
       function finish(i: number, one: Draft) {
         note(i, one);

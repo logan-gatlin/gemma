@@ -1,17 +1,18 @@
+import { Stream } from "./streams.ts";
 import type radio from "./radio.ts";
 import type { Options, Progress } from "./simulation.ts";
 import type { Clock, Given, Plan, Simulation, Source, State, Values } from "./types.ts";
 
 type Work = ReturnType<Simulation["advance"]>;
-interface Crossing { readonly wire: Source; readonly key: string; readonly previous?: { owner: string; key: string }; readonly last: boolean; readonly late: boolean }
-interface Delivery { readonly value: unknown; readonly before: unknown }
+interface Crossing { readonly reader: string; readonly stream: Stream; readonly wire: Source; readonly key: string; readonly previous?: { owner: string; key: string }; readonly last: boolean; readonly late: boolean }
+interface Delivery { readonly value: unknown; readonly before: unknown; readonly raw: unknown; readonly fresh: boolean; readonly received: boolean }
 interface Tick {
   readonly document: Plan; readonly sim: Simulation; readonly work: Work; readonly done: () => void;
   readonly dirty: Set<string>; readonly sent: Map<string, Delivery>; readonly again?: string;
   draft?: Exclude<ReturnType<Work["next"]>["value"], undefined | { progress: Progress }>;
 }
 interface Group {
-  readonly id: string; readonly plan: Plan; readonly imports: Crossing[];
+  readonly id: string; readonly plan: Plan; readonly imports: Crossing[]; readonly exports: Crossing[];
   clock: Clock; origin: number; due: number; active: boolean; tick?: Tick;
   sent: Map<string, Delivery>;
 }
@@ -20,6 +21,7 @@ interface Surroundings extends Pick<Given, "clocks" | "watch">, Pick<Values, "sa
   readonly Simulation: new (plan: Plan, hz: number, prior?: Simulation) => Simulation;
   waiting(id: string): boolean; live(): Simulation;
   start(sim: Simulation, time: number | null, options: Options): Pick<Tick, "work" | "done" | "again">;
+  audio(group: string, clock: Clock, origin: number): boolean;
   pressing(id?: string): void;
 }
 
@@ -30,6 +32,9 @@ export default (api: Surroundings) => {
 
   function install(reset = false) {
     const old = groups, { plan, state: { clock } } = live();
+    const streams = new Map<string, Stream>();
+    if (reset) api.radio().forget(() => true);
+    else for (const group of old.values()) for (const crossing of group.imports) streams.set(crossing.key, crossing.stream);
     groups = new Map();
     marked = plan.values().some(step => step.entry.owner || step.wires.some(([, from]) => from.via));
     function group(id: string) {
@@ -37,19 +42,22 @@ export default (api: Surroundings) => {
       if (!own) {
         const prior = reset ? undefined : old.get(id);
         groups.set(id, own = {
-          id, plan: new Map(), imports: [], tick: prior?.tick, clock: prior?.clock ?? clock,
-          origin: prior?.origin ?? 0, due: prior?.due ?? 0, active: true, sent: prior?.sent ?? new Map(),
+          id, plan: new Map(), imports: [], exports: [], tick: prior?.tick, clock: prior?.clock ?? clock,
+          origin: prior?.origin ?? 0, due: prior?.due ?? clocks.position(clock, 1), active: true, sent: prior?.sent ?? new Map(),
         });
       }
       return own;
     }
     if (marked || !reset && old.get("")?.tick) for (const [id, step] of plan) {
       group(step.entry.owner ?? "").plan.set(id, step);
-      for (const [, wire] of step.wires) {
+      for (const [input, wire] of step.wires) {
         let previous: Crossing["previous"];
         wire.via?.forEach(([owner, late], i, via) => {
-          const key = JSON.stringify([wire.node, wire.port, via.slice(0, i + 1)]);
-          group(owner).imports.push({ wire, key, previous, last: i === via.length - 1, late });
+          const source = previous?.owner ?? plan.get(wire.node)?.entry.owner ?? "";
+          const key = JSON.stringify([id, input, wire.node, wire.port, source, via.slice(0, i + 1)]);
+          const crossing = { wire, key, previous, reader: id, stream: streams.get(key) ?? new Stream(), last: i === via.length - 1, late };
+          group(owner).imports.push(crossing);
+          group(source).exports.push(crossing);
           previous = { owner, key };
         });
       }
@@ -67,15 +75,23 @@ export default (api: Surroundings) => {
     const sim = new Simulation(plan, whole.hz, whole);
     sim.state.clock = clock;
     sim.state.edited = whole.state.edited;
+    const at = time === null ? null : Math.max(0, time - group.origin);
+    const next = at === null ? clocks.fixed(clock.tick + 1, whole.hz, undefined, clock) : clocks.live(clock, whole.hz, at);
+    const retry = api.radio().begin(id, next, plan);
     const intake = new Map<Source, unknown>(), sent = new Map<string, Delivery>();
     for (const crossing of imports) {
-      const { wire, key, last, late } = crossing;
-      const before = incoming(crossing), value = late ? group.sent.get(key)?.before ?? null : before;
-      sent.set(key, { value, before });
-      if (last) intake.set(wire, value);
+      const { wire, key, last, late, stream, reader } = crossing;
+      const raw = incoming(crossing), received = stream.ready, prior = group.sent.get(key);
+      const before = stream.read(raw, clocks, next), value = late ? prior?.before ?? null : before;
+      const fresh = late ? !!prior?.received : received;
+      sent.set(key, { value, before, raw, received, fresh });
+      if (last) {
+        intake.set(wire, value);
+        if (fresh || prior?.fresh) retry.add(reader);
+      }
     }
-    api.radio().begin(id);
-    const work = start(sim, time === null ? null : Math.max(0, time - group.origin), { ...options, scope: id, document: whole.plan, intake });
+    if (retry.size) sim.state.retry = retry.union(new Set(sim.state.retry));
+    const work = start(sim, at, { ...options, scope: id, document: whole.plan, intake });
     group.tick = { ...work, dirty: new Set(), document: whole.plan, sim, sent };
   }
 
@@ -97,9 +113,18 @@ export default (api: Surroundings) => {
     if (!state.clock.tick) group.origin = time;
     group.clock = state.clock;
     group.due = group.origin + clocks.position(state.clock, 1);
-    group.active = progress.next !== null || tick.dirty.size > 0 || tick.document !== whole.plan;
+    group.active = api.audio(group.id, state.clock, group.origin) || progress.next !== null || tick.dirty.size > 0 || tick.document !== whole.plan;
     api.radio().finish(group.id, group.plan);
     group.sent = tick.sent;
+    for (const { stream, wire, previous } of group.exports) {
+      if (previous) {
+        const delivery = group.sent.get(previous.key);
+        if (delivery?.fresh) stream.offer(delivery.value, state.clock);
+      } else {
+        const sample = state.samples.get(wire.node);
+        if (sample?.tick === state.clock.tick && sample.offered?.has(wire.port)) stream.offer(sample.value[wire.port], state.clock);
+      }
+    }
     group.tick = undefined;
     tick.done();
   }
@@ -134,13 +159,13 @@ export default (api: Surroundings) => {
     let running = 0;
     for (const group of groups.values()) {
       if (group.tick) running++;
-      else if (group.active || group.imports.some(entry => {
+      else if (group.active || api.radio().pending(group.id) || group.imports.some(entry => {
         const sent = group.sent.get(entry.key);
-        return !sent || !sameValue(sent.before, incoming(entry)) || entry.late && !sameValue(sent.value, sent.before);
+        return !sent || entry.stream.pending || !sameValue(sent.raw, incoming(entry)) || entry.late && (sent.received || sent.fresh || !sameValue(sent.value, sent.before));
       })) next = Math.min(next, group.due);
     }
     if (steps) {
-      if (time === null && !running) state.clock = clocks.fixed(state.clock.tick + 1, hz, undefined, state.clock.elapsed);
+      if (time === null && !running) state.clock = clocks.fixed(state.clock.tick + 1, hz, undefined, state.clock);
       else if (time !== null && moving) state.clock = clocks.live(state.clock, hz, at);
       state.edited = false;
       live().state = { ...state };
@@ -167,6 +192,7 @@ export default (api: Surroundings) => {
     },
     pending: () => groups.values().some(group => !!group.tick),
     drafts: () => groups.values().flatMap(({ tick }) => tick?.draft ? [tick.draft] : []),
-    held: () => groups.values().flatMap(({ sent, tick }) => [...sent.values(), ...tick?.sent.values() ?? []]),
+    fault: (id: string) => groups.values().flatMap(group => group.imports).find(entry => entry.reader === id && entry.stream.fault)?.stream.fault,
+    held: () => groups.values().flatMap(({ sent, tick, imports }) => [...sent.values(), ...tick?.sent.values() ?? [], ...imports.map(entry => entry.stream.held)]),
   };
 };

@@ -2307,7 +2307,7 @@ async fn wire_samples_count_what_is_large() {
           outputs: () => ({ empty: number(), text: string(), list: vector(), sound: sound() }),
           execute: () => ({
             empty: null, text: "one\ntwo", list: Array.from({length:1000}, (_,i) => i),
-            sound: createSound('tone', {tone:'sine', frequency:440})
+            sound: {rate:48000, samples:new Float32Array(800)}
           })
         }"#,
         )

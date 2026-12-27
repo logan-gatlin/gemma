@@ -13,7 +13,7 @@
     },
     "sound-level": { "kind": "sound-level", "inputs": { "sound": "strike.sound" } },
     "strike": { "kind": "strike", "inputs": { "sound": "sound.sound", "start": "compare.result" } },
-    "sound": { "kind": "sound", "settings": { "file": "libraries/sound/demos/beat.flac" } },
+    "sound": { "kind": "sound", "inputs": { "time": "math.result" }, "settings": { "file": "libraries/sound/demos/beat.flac" } },
     "compare": {
       "kind": "@gemma/math#compare",
       "inputs": { "a": "math.result", "b": "b-2.value" },

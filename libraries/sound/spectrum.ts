@@ -1,6 +1,6 @@
-import { array, input, node, number, output, sound } from "@gemma/core";
+import { array, delta, input, node, number, output, sound, type Sound } from "@gemma/core";
+import { past } from "@gemma/core/blocks.ts";
 import { canvas, field, plate } from "@gemma/ui";
-import { listen } from "@gemma/core/internal.ts";
 import { axis, levels, scale } from "./analysis.ts";
 
 const width = 266, height = 124, rim = 9, base = 22, most = 512, room = { w: width - 2 * rim, h: height - rim - base };
@@ -25,9 +25,10 @@ export default node({
     count: input(number({ min: 1, max: most, step: 1 }), 32, "How many parts to split the pitches into."),
   },
   outputs: { levels: output(array(number()), "How loud each part is, from 0 to 1, low pitches first.") },
-  execute({ sound, count }) {
-    const heard = listen(sound);
-    return heard && count !== null ? { levels: levels(heard, edgesOf(floor(count))) } : null;
+  execute({ sound, count }, { heard: before }: { heard?: Sound }) {
+    if (sound) delta();
+    const heard = sound && past(before, sound, 4096);
+    return { heard, levels: heard && count !== null ? levels(heard, edgesOf(floor(count))) : null };
   },
   display: (_, { levels }) => plate(
     canvas(width, height, p => {

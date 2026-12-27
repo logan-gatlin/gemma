@@ -77,33 +77,13 @@ export interface Mesh extends Corners<Float32Array>, Trim {}
 declare const item: unique symbol;
 interface Listing<T> { readonly [item]: T; readonly length: number }
 export type Points<T = unknown> = Listing<T> & { readonly [K in keyof T as string extends K ? never : K]: Column<T[K]> };
-export interface Sound { readonly sound: string; readonly voice: string }
-
-type One = Sound | readonly Sound[];
-type Sounds = Sound | null | readonly (Sound | null)[];
-type Level = number | null;
-export interface SoundOptions {
-  tone: { readonly tone: "sine" | "triangle" | "saw" | "square"; readonly frequency: Level };
-  noise: {};
-  clip: { readonly file: string; readonly position: Level; readonly loop?: boolean };
-  input: { readonly device: string };
-  mix: { readonly from: Sounds; readonly levels?: readonly Level[] };
-  product: { readonly from: Sounds };
-  filter: { readonly from: One; readonly pass: "low" | "high" | "band" | "notch"; readonly frequency: Level; readonly resonance: Level };
-  echo: { readonly from: One; readonly time: Level; readonly feedback: Level };
-  room: { readonly from: One; readonly size: Level; readonly duration: Level };
-  pan: { readonly from: One; readonly position: Level };
-}
-type Planned<O> = { readonly [K in keyof O]-?: K extends "from" ? readonly Plan[] : K extends "loop" ? boolean | null : O[K] };
-export type Plan = { [K in keyof SoundOptions]: { readonly kind: K } & Planned<SoundOptions[K]> & (K extends "clip" ? { readonly seconds: number | null } : unknown) }[keyof SoundOptions];
+export interface Sound { readonly samples: Float32Array; readonly rate: number }
 
 type Column<T> = [Exclude<T, undefined>] extends [string] ? string[] : [Exclude<T, undefined>] extends [boolean] ? boolean[] : Float64Array;
 export interface Media {
   all<G = Remembered, L = G>(): readonly [given: G, last: L & { readonly item: number }];
   signal(): AbortSignal;
   delta(): number;
-  createSound<K extends keyof SoundOptions>(kind: K, options?: SoundOptions[K] & { readonly key?: string }): Sound;
-  describeSound(sound: Sound): Plan;
   glance(picture: PictureSource): Glance | null;
   equalValues(a: unknown, b: unknown): boolean;
   read(address: "page:Area"): { readonly width: number; readonly height: number; readonly x: number; readonly y: number; readonly windowWidth: number; readonly windowHeight: number } | null;
@@ -115,6 +95,7 @@ export interface Media {
   read(address: "mouse:"): { readonly x: number; readonly y: number; readonly buttons: readonly ("Left" | "Middle" | "Right" | "Back" | "Forward")[]; readonly wheel: number; readonly width: number; readonly height: number } | null;
   read(address: "key:"): readonly string[] | null;
   read(address: "screen:"): readonly { readonly name: string; readonly x: number; readonly y: number; readonly width: number; readonly height: number }[] | null;
+  read(address: `sound:${string}`): Sound | null;
   read(address: `pad:${string}`): { readonly axes: readonly number[]; readonly buttons: readonly { readonly pressed: boolean; readonly touched: boolean; readonly value: number }[] } | null;
   read(address: `${"camera" | "screen" | "window"}:${string}`): Picture | null;
   read(address: `${"midi" | "udp"}:${string}`): readonly Uint8Array[] | null;
@@ -188,7 +169,6 @@ export interface Definition<S, I, O, R> {
   readonly icon?: string;
   readonly accent?: string;
 
-  readonly speaker?: boolean;
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly settings?: S | ((values: Table<undefined>) => S);

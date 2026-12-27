@@ -1,5 +1,6 @@
 import type { Pen } from "@gemma/ui";
-import { clamp, memo, type Heard } from "@gemma/core/internal.ts";
+import type { Sound } from "@gemma/core";
+import { clamp } from "@gemma/core/internal.ts";
 
 const { PI, cos, floor, log10, max, min, sin, sqrt } = Math;
 const size = 4096, half = size / 2, quarter = size / 4, rise = 3584;
@@ -35,8 +36,12 @@ function transform() {
   }
 }
 
-const analyse = memo((heard: Heard) => {
-  const { samples } = heard, from = samples.length - 2 * size, power = new Float64Array(half + 1), sums = new Float64Array(half + 1);
+const power = new Float64Array(half + 1), sums = new Float64Array(half + 1);
+let analysed: WeakRef<Sound> | undefined;
+
+function analyse(heard: Sound) {
+  if (analysed?.deref() === heard) return;
+  const { samples } = heard, from = samples.length - 2 * size;
   for (let i = 0; i < size; i++) {
     const place = places[i], weight = shape[i];
     re[place] = samples[from + 2 * i] * weight;
@@ -48,8 +53,8 @@ const analyse = memo((heard: Heard) => {
     power[k] = share * (re[k] ** 2 + im[k] ** 2 + (k === twin ? 0 : re[twin] ** 2 + im[twin] ** 2));
     if (k) sums[k] = sums[k - 1] + (power[k - 1] + power[k]) / 2;
   }
-  return { power, sums };
-});
+  analysed = new WeakRef(heard);
+}
 
 export const lowest = 20, highest = 20000;
 export const pitch = (part: number) => lowest * (highest / lowest) ** part;
@@ -58,9 +63,9 @@ export const scale = (count: number) => Array.from({ length: count + 1 }, (_, i)
 
 export const loudness = (strength: number) => strength > 0 ? clamp(1 + 20 * log10(strength) / 60) : 0;
 
-export function levels(heard: Heard, edges: readonly number[]) {
+export function levels(heard: Sound, edges: readonly number[]) {
   if (!heard.rate) return edges.slice(1).fill(0);
-  const { power, sums } = analyse(heard);
+  analyse(heard);
   const until = edges.map(hz => {
     const at = max(0, min(half, hz * size / heard.rate)), k = min(half - 1, floor(at)), t = at - k;
     return sums[k] + t * (power[k] + t / 2 * (power[k + 1] - power[k]));

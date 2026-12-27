@@ -31,7 +31,7 @@ fn make(file: PathBuf, to: PathBuf, taken: Taken) -> Result<(), Box<dyn Error>> 
         &files.project,
         &doc.graph,
         layout.panel.controls().next().is_some(),
-        !stored.0.presents.is_empty(),
+        stored.0.presents,
     )
     .check("pack")?;
     let (graph, library) = (&doc.graph, &catalog.entries);

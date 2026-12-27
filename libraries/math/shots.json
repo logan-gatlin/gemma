@@ -34,6 +34,7 @@
       "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 5 } } }
     },
     "one-sound": {
+      "after": 0.008333333333333333,
       "inputs": { "a": "beat.sound" },
       "nodes": {
         "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
@@ -56,6 +57,7 @@
       }
     },
     "quieter": {
+      "after": 0.008333333333333333,
       "inputs": { "a": "beat.sound", "b": "b.value" },
       "settings": { "op": "Multiply" },
       "nodes": {
@@ -64,6 +66,7 @@
       }
     },
     "mixed": {
+      "after": 0.008333333333333333,
       "inputs": { "a": "beat.sound", "b": "beat-2.sound" },
       "nodes": {
         "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
@@ -71,6 +74,7 @@
       }
     },
     "no-sound": {
+      "after": 0.008333333333333333,
       "inputs": { "a": "beat.sound" },
       "settings": { "op": "Round" },
       "error": "Round needs a number",
@@ -84,6 +88,7 @@
       "nodes": { "a": { "kind": "@gemma/basics#number", "settings": { "value": 60 } } }
     },
     "sound-and-number": {
+      "after": 0.008333333333333333,
       "inputs": { "a": "beat.sound", "b": "b.value" },
       "error": "B must be a sound",
       "nodes": {
@@ -194,7 +199,7 @@
     },
     "crossfade": {
       "inputs": { "progress": "progress.value", "toLow": "beat.sound", "toHigh": "tone.sound" },
-      "after": 0.5,
+      "after": 0.008333333333333333,
       "nodes": {
         "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.3 } },
         "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },
@@ -203,7 +208,7 @@
     },
     "fade-in": {
       "inputs": { "progress": "progress.value", "toHigh": "beat.sound" },
-      "after": 0.5,
+      "after": 0.008333333333333333,
       "nodes": {
         "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.7 } },
         "beat": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } }
@@ -211,7 +216,7 @@
     },
     "sound-and-number": {
       "inputs": { "progress": "progress.value", "toLow": "beat.sound" },
-      "after": 0.5,
+      "after": 0.008333333333333333,
       "error": "At 1 must be a sound",
       "nodes": {
         "progress": { "kind": "@gemma/basics#number", "settings": { "value": 0.5 } },

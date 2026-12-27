@@ -16,30 +16,52 @@ const stemOf = (file: string | null) => file?.trim().replace(/\.\w+$/, "") || "t
 const usual = (has: (thing: Thing) => boolean) => has("image") ? has("sound") ? "mp4" : "png" : has("sound") ? "wav" : "json";
 
 interface Given {
+  readonly savePressed: boolean;
   readonly image?: Picture | null; readonly sound?: Sound | null; readonly data?: unknown; readonly save?: boolean | null; readonly file: string | null;
 }
 
 const has = (name: string) => typeOf(name) !== undefined;
-const fileOf = ({ file }: Given) => file || (has("file") ? "" : `take.${usual(has)}`);
+function fileOf({ file }: Given, selected: boolean) {
+  if (file?.trim() || has("file")) return file ?? "";
+  return `take.${selected && has("image") ? "mp4" : usual(has)}`;
+}
 
-function hindrance(given: Given, saver: Saver) {
+function hindrance(given: Given, saver: Saver, file: string) {
+  const ending = endingOf(file), needed = uses[ending]?.[0];
+  if (saver.selected && !lasts(ending)) return "The name has to end in .mp4 or .wav.";
   if (!given.file?.trim() && !things.some(has)) return "Connect a cable to Image, Sound or Data.";
-  const file = fileOf(given), ending = endingOf(file), needed = uses[ending]?.[0];
   if (!file) return "Give the file a name first.";
   if (!needed) return "The name has to end in .png, .jpg, .exr, .mp4, .wav, .csv or .json.";
-  if (given[needed] == null) return has(needed) ? `There is no ${needed} yet.` : `Connect a cable to ${named(needed)}.`;
+  if (given[needed] == null) {
+    if (!has(needed)) return `Connect a cable to ${named(needed)}.`;
+    if (needed !== "sound" && !saver.selected) return `There is no ${needed} yet.`;
+  }
   const held = needed === "data" && mediaIn(given.data);
   if (held) return `The data holds ${held === "texture" ? "a picture" : held === "sound" ? "a sound" : "a shape"}, and a .${ending} file has no room for that.`;
   if (lasts(ending) && !saver.playing) return "Press play first. Films and sounds are recorded while the project plays.";
   return null;
 }
 
-function begin(given: Given, saver: Saver) {
-  const file = fileOf(given), ending = endingOf(file), text = uses[ending].includes("data") ? written(ending, given.data) : null;
-  saver.start(file, given.file?.trim() ? undefined : "file");
-  if (text !== null) saver.text(text);
-  if (uses[ending].includes("image")) saver.picture(given.image ?? null);
-  if (uses[ending].includes("sound")) saver.sound(given.sound ?? null);
+function record(given: Given, saver: Saver) {
+  const file = saver.selected && saver.file !== null ? saver.file : fileOf(given, saver.selected);
+  const check = () => hindrance(given, saver, file);
+  const change = saver.trigger(given.savePressed, given.save, file, check);
+  const switching = saver.file !== null && saver.file !== file;
+  if (saver.file !== null) {
+    saver.sound(given.sound ?? null);
+    if (change === "stop" || switching) saver.finish();
+    else if (endingOf(file) === "mp4") saver.picture(given.image ?? null);
+  }
+  if (change === "stop" || change !== "start" && !switching) return;
+  if (switching) {
+    const reason = check();
+    if (reason) throw new Error(reason);
+  }
+  const ending = endingOf(file), media = uses[ending], audio = media.includes("sound") && has("sound");
+  saver.start(file, given.file?.trim() ? undefined : "file", audio);
+  if (media.includes("data")) saver.text(written(ending, given.data));
+  if (media.includes("image")) saver.picture(given.image ?? null);
+  if (audio) saver.sound(given.sound ?? null);
   if (!lasts(ending)) saver.finish();
 }
 
@@ -61,13 +83,8 @@ export default node({
   },
   outputs: { savedFile: output(string(), "The path of the file, once it is written.") },
   execute(given) {
-    const saver = openSaver(), change = saver.trigger(given.savePressed, given.save, given.file ?? "", () => hindrance(given, saver));
-    if (change === "start") begin(given, saver);
-    else if (change === "stop") saver.finish();
-    else if (saver.seconds !== null) {
-      saver.picture(given.image ?? null);
-      saver.sound(given.sound ?? null);
-    }
+    const saver = openSaver();
+    record(given, saver);
     const { seconds, busy, name, saved } = saver;
     return { savedFile: saved, seconds: seconds === null ? null : Math.floor(seconds), busy, name };
   },

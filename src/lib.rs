@@ -29,8 +29,9 @@ pub use graph::{
     States, TRANSMITTER, View, Zone, address, node_id, on_air,
 };
 pub use runtime::{
-    CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory, Kept, LiveGraph, Load,
-    MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict, ui_metrics,
+    AudioBlock, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory, Kept,
+    LiveGraph, Load, MediaBuffer, Metadata, Picture, Prepared, Progress, Rehearsal, Verdict,
+    ui_metrics,
 };
 pub use scripts::{CORE, Code, Kit, Scripts, embedded_prelude, embedded_ui, toolkit};
 pub use shapes::*;

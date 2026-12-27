@@ -20,6 +20,7 @@ mod shot;
 #[cfg(test)]
 #[path = "../tests/shown/mod.rs"]
 mod shown;
+mod sound_file;
 mod windows;
 
 use editor::{Act, Editor, Ended, Front, Tabs, Told};
@@ -141,6 +142,7 @@ fn main() {
         Some("pack") => exit(editor::pack(words)),
         Some("page") => exit(page::command(words)),
         Some("save") => exit(saver::command()),
+        Some("sound-file") => exit(sound_file::command(words)),
         Some("demos") => exit(shot::demos::command(words)),
         Some("windows") => exit(windows::command()),
         Some("kinds") => {

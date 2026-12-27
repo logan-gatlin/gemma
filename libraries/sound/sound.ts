@@ -1,5 +1,6 @@
-import { boolean, createSound, input, node, number, output, sound, typeOf, optional, address } from "@gemma/core";
-import { clamp, memo, momentOf, openSound, wrapped, type SoundFile } from "@gemma/core/internal.ts";
+import { address, boolean, input, node, number, optional, output, sound } from "@gemma/core";
+import { kernel, standard, stereo } from "@gemma/core/blocks.ts";
+import { clamp, memo, momentOf, soundFile, soundSpan, wrapped, type SoundFile } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 
 const width = 264, height = 124, rim = 10, foot = 14, middle = 57, reach = 38, columns = 122;
@@ -30,6 +31,92 @@ function tape(file: SoundFile | null, position: number | null, loop: boolean | n
   }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
 }
 
+const chunk = 16384, guard = 64, fade = 240, tolerance = 0.002 * standard;
+type Reader = NonNullable<ReturnType<typeof soundFile>>;
+interface Head { position: number; speed: number }
+interface Cursor extends Head {
+  clock: number;
+  request: number;
+  leaving: (Head & { left: number }) | null;
+}
+
+function render(file: Reader, loop: boolean, { position, speed }: Head, count: number) {
+  const samples = stereo(count), { frames, rate } = file;
+  if (!frames || !speed || !count) return samples;
+  const ratio = speed * rate / standard, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / standard);
+  const filter = exact ? null : kernel(ratio), taps = filter?.reach ?? 0;
+  let data: Float32Array, edge: Float32Array | undefined, offset = Infinity;
+  function index(frame: number) {
+    if (frame < offset || frame >= offset + chunk) {
+      const k = Math.floor(frame / chunk);
+      data = file.window(k);
+      offset = k * chunk;
+    }
+    return frame - offset + guard;
+  }
+  for (let i = 0; i < count; i++) {
+    let at = (position + i * speed) * rate / standard;
+    if (loop) at = wrapped(at, frames);
+    if (at < 0 || at >= frames) continue;
+    const local = index(at);
+    if (!filter) {
+      samples[i * 2] = data![2 * local];
+      samples[i * 2 + 1] = data![2 * local + 1];
+    } else if (local >= taps - 1 && local + taps < chunk + 2 * guard && (!loop || at >= taps - 1 && at + taps < frames)) {
+      filter.sample(data!, local, samples, 2 * i);
+    } else {
+      edge ??= stereo(2 * taps);
+      const first = Math.floor(at) - taps + 1;
+      for (let j = 0; j < 2 * taps; j++) {
+        const frame = loop ? wrapped(first + j, frames) : first + j;
+        if (frame < 0 || frame >= frames) edge[j * 2] = edge[j * 2 + 1] = 0;
+        else {
+          const k = index(frame);
+          edge[j * 2] = data![2 * k];
+          edge[j * 2 + 1] = data![2 * k + 1];
+        }
+      }
+      filter.sample(edge, at - first, samples, 2 * i);
+    }
+  }
+  return samples;
+}
+
+function follow(file: Reader, loop: boolean, time: number, span: ReturnType<typeof soundSpan>, last?: Cursor) {
+  const { first, count, live } = span, clock = performance.now() * standard / 1000;
+  const request = time * standard, length = file.frames * standard / file.rate;
+  if (!Number.isFinite(request)) throw "Time is too far from the start.";
+  const distance = (d: number) => loop && length ? d - Math.round(d / length) * length : d;
+  const elapsed = last ? clock - last.clock : 0;
+  let speed = last?.speed ?? 1;
+  if (last && elapsed > 0) {
+    const step = request - last.request, expected = elapsed * speed;
+    const around = expected + distance(step - expected);
+    speed = (step && Math.abs(around - expected) < tolerance ? around : step) / elapsed;
+    if (Math.abs(speed - 1) < 1e-8) speed = 1;
+    if (Math.abs(speed + 1) < 1e-8) speed = -1;
+    if (Math.abs(speed) > 8 + 1e-8) speed = !live && !request && last.request > 0 ? 1 : 0;
+  }
+  const start = request + (first - clock) * speed, gap = last ? distance(start - last.position) : 0;
+  let leaving = last?.leaving ?? null, position = start, step = speed;
+  if (!speed) leaving = null;
+  else if (last && last.speed) {
+    if (Math.abs(gap) > tolerance) leaving = { position: last.position, speed: last.speed, left: fade };
+    else if (Math.abs(gap) > 1e-6 && count) {
+      position -= gap;
+      step += gap / Math.max(count, tolerance);
+    }
+  }
+  if (Math.abs(position - Math.round(position)) < 1e-6) position = Math.round(position);
+  const samples = render(file, loop, { position, speed: step }, count);
+  if (leaving) {
+    const n = Math.min(count, leaving.left), old = render(file, loop, leaving, n);
+    for (let i = 0; i < old.length; i++) samples[i] += (old[i] - samples[i]) * (leaving.left - 1 - (i >> 1)) / fade;
+    leaving = n === leaving.left ? null : { ...leaving, position: leaving.position + n * leaving.speed, left: leaving.left - n };
+  }
+  return { samples, cursor: { clock, request, position: position + count * step, speed, leaving } };
+}
+
 export default node({
   name: "Sound", accent: "#f0a35e",
   description: "The sound of a file, such as an MP3, a WAV or a film",
@@ -46,15 +133,18 @@ export default node({
     sound: output(sound(), "The sound of the file."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  execute(given) {
-    const { file: path, loop } = given, track = path?.trim() ? openSound(path) : null;
-    if (!path || !track) return { sound: null, duration: null, track: null };
-    return {
-      sound: createSound("clip", { file: path, position: wrapped(momentOf(given), track.seconds, loop), ...!typeOf("time") && loop !== null && { loop } }),
-      duration: track.seconds, track,
-    };
+  execute({ file: path, time, loop }, last: { track?: SoundFile; cursor?: Cursor }) {
+    const file = path?.trim() ? soundFile(path) : null;
+    if (!file) return { sound: null, duration: null, track: null, cursor: null, error: null };
+    const { rate, frames, seconds, shape, stamp } = file, track = { rate, frames, seconds, shape, stamp }, error = file.warning ?? null;
+    if (time === null || loop === null) return { sound: null, duration: seconds, track, cursor: null, error };
+    const span = soundSpan(standard), previous = stamp === last.track?.stamp ? last.cursor : undefined;
+    const { samples, cursor } = time === undefined
+      ? { samples: render(file, loop, { position: span.first, speed: 1 }, span.count), cursor: null }
+      : follow(file, loop, time, span, previous);
+    return { sound: { samples, rate: standard }, duration: seconds, track, cursor, error };
   },
-  display({ file, time, loop }, { track = null, error }) {
-    return plate(tape(file && !error ? track : null, file && track ? momentOf({ time }) : null, loop), field("file"), field("loop"));
+  display({ file, time, loop }, { track = null, duration }) {
+    return plate(tape(file && duration != null ? track : null, file && track ? momentOf({ time }) : null, loop), field("file"), field("loop"));
   },
 });

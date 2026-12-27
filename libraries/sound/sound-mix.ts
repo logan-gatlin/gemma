@@ -1,18 +1,14 @@
-import { any, array, createSound, input, node, number, optional, output, setting, sound, type Kind, type Table } from "@gemma/core";
-import { listen, type Heard } from "@gemma/core/internal.ts";
+import { any, array, input, node, number, optional, output, setting, sound, type Kind, type Table } from "@gemma/core";
+import { combine, format, overflow, stereo, type Channels } from "@gemma/core/blocks.ts";
+import { period, soundSpan } from "@gemma/core/internal.ts";
+import { strips, unplugged } from "./samples.ts";
 import { canvas, column, moved, plate, type Look } from "@gemma/ui";
 import { loudness } from "./analysis.ts";
-import { lamps } from "./meter.ts";
+import { lamps, peaks, type Peaks } from "./meter.ts";
 
 const steps = 30, span = 180, rim = 14, width = 290, height = 47, step = span / steps;
-const { abs, max, min, round, sqrt } = Math;
+const { max, min, round, sqrt } = Math;
 const levelAt = (t: number) => 2 * t * t, placeOf = (level: number) => sqrt(max(0, min(2, level)) / 2), whole = placeOf(1);
-
-function peak({ rate, samples }: Heard) {
-  let top = 0;
-  for (let i = max(0, samples.length - 2 * round(0.05 * rate)); i < samples.length; i++) top = max(top, abs(samples[i]));
-  return round(loudness(top) * steps);
-}
 
 function strip(name: string, lit: number, level?: number, levels?: Table<number>) {
   return canvas(width, height, p => {
@@ -46,15 +42,20 @@ export default node({
   },
   inputs: { sound: () => input(optional(array(sound())), null, "A sound to mix in.") },
   outputs: { mixed: output(sound(), "All sounds together.") },
-  execute({ sound, levels }) {
-    const channels = Object.entries(sound).map(([name, value]) => {
-      const from = (value ?? []).filter(sound => sound != null);
-      return { name, played: from.length > 0, sound: createSound("mix", { from, levels: from.map(() => levels[name] ?? 1) }) };
-    });
-    return {
-      mixed: channels.some(({ played }) => played) ? createSound("mix", { from: channels.map(({ sound }) => sound) }) : null,
-      peaks: Object.fromEntries(channels.filter(({ played }) => played).map(({ name, sound }) => [name, peak(listen(sound))])),
-    };
+  execute({ sound, levels }, { channels: previous, history }: { channels?: Channels; history?: Table<Peaks> }) {
+    const inputs = strips(sound, levels).filter(({ parts }) => parts.length);
+    const channels: Channels = {}, heard: Record<string, Peaks> = {}, lights: Record<string, number> = {};
+    if (!inputs.length) return { mixed: null, history: heard, peaks: lights, channels };
+    const layout = format(inputs.flatMap(input => input.parts), previous, soundSpan), { rate, count } = layout, samples = stereo(count);
+    for (const { name, parts } of inputs) {
+      const block = combine(parts, channels, previous, period(), layout);
+      for (let i = 0; i < samples.length; i++) samples[i] += block.samples[i];
+      const { left, right } = heard[name] = peaks(block, history?.[name], min(round(rate * 0.05), 9600));
+      lights[name] = round(loudness(max(left.at(-1) ?? 0, right.at(-1) ?? 0)) * steps);
+    }
+    const mixed = { rate, samples };
+    unplugged(sound, mixed, channels, previous);
+    return { mixed, history: heard, peaks: lights, channels, error: overflow(channels) };
   },
   display({ sound, levels }, { peaks = {} }: { readonly peaks?: Table<number> }) {
     const channels = Object.keys(sound), active = Object.fromEntries(Object.entries(levels).filter(([key]) => Object.hasOwn(sound, key)));

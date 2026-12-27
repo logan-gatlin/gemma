@@ -26,7 +26,8 @@ const LAID: &str = "export default { outputs: { image: texture() }, execute() {
     return { image: { width: 16, height: 16, data } };
 } }";
 const HUM: &str = "export default { outputs: { sound: sound() }, execute: () => ({
-    sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }";
+    sound: { rate: 48000, samples: new Float32Array(2 * Math.round(48000 * delta()))
+        .fill((1 + Math.floor(performance.now() / 1000) % 3) / 4) } }) }";
 const ROWS: &str = "export default { outputs: { data: any() }, execute: () => ({
     data: [{ name: 'a, b', size: 1 }, { size: 2.5, place: [1, 2] }] }) }";
 
@@ -92,9 +93,13 @@ impl Desk {
         again();
     }
 
-    fn update(&mut self, pressed: bool) {
+    fn button(&mut self, pressed: bool) {
         let graph = graph(self.paint, &self.file, pressed);
         self.live.update(&graph).unwrap();
+    }
+
+    fn update(&mut self, pressed: bool) {
+        self.button(pressed);
         self.go();
     }
 
@@ -205,15 +210,21 @@ fn files(folder: &Path) -> Vec<String> {
 
 #[test]
 fn a_recording_ends_when_the_project_sleeps_or_closes() {
+    fn record(desk: &mut Desk) {
+        desk.button(true);
+        let start = desk.live.step().unwrap().time;
+        desk.button(false);
+        let end = Duration::from_secs_f64(start + 0.3);
+        until(|| desk.live.rehearse_to(end, None).unwrap().reached);
+        desk.start = Instant::now() - end;
+    }
+
     let mut desk = Desk::new();
     desk.live.perform(true).unwrap();
     desk.name("take.mp4");
     fs::write(desk.folder.path().join("take.mp4"), "mine").unwrap();
-    let start = Instant::now();
-    desk.press();
-    desk.runs(0.3);
+    record(&mut desk);
     desk.live.perform(false).unwrap();
-    let lasted = start.elapsed().as_secs_f64();
     let film = desk.folder.path().join("take 2.mp4");
     until(|| film.exists());
     desk.live.perform(true).unwrap();
@@ -227,7 +238,7 @@ fn a_recording_ends_when_the_project_sleeps_or_closes() {
             "-v",
             "error",
             "-show_entries",
-            "stream=codec_name,width,height,duration",
+            "stream=codec_name,width,height,duration,duration_ts,time_base",
             "-of",
             "json",
         ])
@@ -238,12 +249,13 @@ fn a_recording_ends_when_the_project_sleeps_or_closes() {
     let [picture, sound] = [0, 1].map(|i| &told["streams"][i]);
     assert_eq!([&picture["width"], &picture["height"]], [18, 16], "{told}");
     let seconds: f64 = picture["duration"].as_str().unwrap().parse().unwrap();
-    assert!((0.3..=lasted + 0.02).contains(&seconds), "{told}, {lasted}");
+    assert!((0.3..=0.316667).contains(&seconds), "{told}");
     assert_eq!(sound["codec_name"], "aac");
+    assert_eq!(sound["time_base"], "1/48000");
+    assert_eq!(sound["duration_ts"], 14_400, "{told}");
 
     desk.name("take.wav");
-    desk.press();
-    desk.runs(0.3);
+    record(&mut desk);
     let Desk { folder, live, .. } = desk;
     drop(live);
     until(|| files(folder.path()).contains(&"take.wav".into()));
@@ -252,7 +264,7 @@ fn a_recording_ends_when_the_project_sleeps_or_closes() {
     assert_eq!([&wave[..4], &wave[36..40]], [b"RIFF", b"data"]);
     let size = u32::from_le_bytes(wave[40..44].try_into().unwrap()) as usize;
     assert_eq!(size, wave.len() - 44);
-    assert!(size > 48_000 * 6 / 20, "{size}");
+    assert_eq!(size, 14_400 * 6);
     assert!(wave[44..].iter().any(|byte| *byte != 0));
 }
 
@@ -438,18 +450,23 @@ fn a_film_outlives_its_helper_also_on_another_drive() {
             desk.saved();
             desk.live.errors().get("save").cloned().ok_or(())
         });
-        let film = desk.folder.path().real().unwrap().join("take.mp4");
+        let film = desk
+            .folder
+            .path()
+            .real()
+            .unwrap()
+            .join("take unfinished.mp4");
         let told = format!(
-            "The first part of the recording is saved as {}. The program that saves files stopped.",
+            "The film up to there is saved as {}. The program that saves files stopped.",
             film.display()
         );
         assert_eq!(trouble, told);
         if !all {
             assert_eq!(fs::read(to.join("take.mp4")).unwrap(), b"older");
         }
-        desk.arrives("take.mp4");
-        assert_eq!(files(desk.folder.path()), ["take.mp4"]);
-        assert!(!desk.shows("take.mp4").is_empty());
+        desk.arrives("take unfinished.mp4");
+        assert_eq!(files(desk.folder.path()), ["take unfinished.mp4"]);
+        assert!(!desk.shows("take unfinished.mp4").is_empty());
     }
 }
 
@@ -544,10 +561,10 @@ fn a_film_runs_detached_writers_until_its_exclusive_end_and_reports_their_faults
         node: "paint".into(),
         port: "image".into(),
     };
-    film.export_only(&source, true, 8).unwrap();
+    film.export_only(&source, 8).unwrap();
     film.run_frame(3, 8).unwrap();
     film.run_frame(3, 8).unwrap();
-    film.sound_until(Duration::from_nanos(1_483_333_333))
+    film.advance_until(Duration::from_nanos(1_483_333_333))
         .unwrap();
     film.finish().unwrap();
     let warnings = film.warned();
@@ -616,11 +633,10 @@ fn each_take_gets_its_own_samples_even_when_a_tick_is_longer_than_the_buffer() {
             node: "pulse".into(),
             port: "on".into(),
         },
-        true,
         30,
     )
     .unwrap();
-    film.sound_until(Duration::from_secs(3)).unwrap();
+    film.advance_until(Duration::from_secs(3)).unwrap();
     film.finish().unwrap();
     let second = 48_000 * 6;
     let all = fs::read(folder.path().join("all.wav")).unwrap();

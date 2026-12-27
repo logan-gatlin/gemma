@@ -14,7 +14,7 @@ export interface Kit {
   nodes(...given: readonly [...Grounds, ...words: unknown[]]): { readonly graphics: Files; readonly kinds: readonly NonNullable<Parameters<Dispatch>[1]>["default"][] };
 }
 export interface Scene { readonly kinds: Table<number>; readonly live: readonly [ids: readonly string[], entries: readonly Entry[], hz: number]; readonly shown: readonly [id: string, port: string] }
-interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
+interface Outlook extends Pick<Disk, "opened"> { using?(id: string, sender?: string): void; audible?(id: string, address: string): void; readonly parts: Kit; readonly asset: Asset; readonly recorded: Table<Uint8Array>; heard?(controls: readonly string[]): void; publish?(name: string, value: unknown): void; less?(kind: string, said: string): void; foresee?(codes: readonly string[]): void }
 interface Home extends Outlook { readonly inputs: Map<string, unknown>; resolve(path: string): string }
 interface Heard { readonly controls: readonly string[]; readonly fresh: readonly string[] }
 interface Went { readonly separate?: boolean; readonly steps: number; readonly pending?: boolean; readonly reached: boolean; readonly held: string | null; readonly time: number; readonly next: number | null; readonly running: boolean; readonly watched?: Heard | null; readonly published?: readonly (readonly [string, unknown])[] }
@@ -24,7 +24,7 @@ export type World = ReturnType<ReturnType<typeof worlds>>;
 const VALUE = "page:", FACTS = ["mouse:"], longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",
-  openSound: "A web page can't hear sounds yet", listen: "A web page can't hear sounds yet",
+  soundFile: "A web page can't read sound files yet",
 };
 const refusal = (control: string) => / on port \d+$/.test(control) ? "A web page can't open network sockets" : "A web page can't reach devices yet";
 
@@ -78,7 +78,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     const rehearsal = mode === "rehearsal";
     const bench = stand({
       load: name => parts[name], core, clocks, telling: telling({ budget: () => 2000, here: () => "/gemma/" }), wall, resolve: own.resolve, inputs: own.inputs, mute: rehearsal, denied, defaultHz: hz, weaver: weaver(own.parts.weave), toolkit: ui, channel,
-      graphics: file => packed().graphics[file], opened: own.opened, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
+      graphics: file => packed().graphics[file], opened: own.opened, audible: own.audible, using: rehearsal ? (id, sender) => own.using?.(id, sender) : undefined,
       another: requests => instance(hz, kinds, requests, own),
       recording: id => own.recorded[id ?? ""] ?? null,
     });

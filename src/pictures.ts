@@ -16,12 +16,12 @@ interface Row extends Map<string, Spot> { room?: string }
 interface Surroundings {
   forFace<T>(work: () => T): T;
   readonly lists: Lists; readonly buffers: Buffers; readonly about: About; readonly sheet: Sheet; readonly watch: Watch; readonly isLate: Media["isLate"]; readonly isUnmade: Media["isUnmade"]; readonly Retold: Telling["Retold"]; readonly troubleOf: Telling["troubleOf"]; readonly trace: Values["trace"]; readonly fail: Fail;
-  readonly drawn: { last: unknown }; isSound(value: unknown): boolean; wall(): number; goOn(quietly?: boolean): boolean;
+  readonly drawn: { last: unknown }; wall(): number; goOn(quietly?: boolean): boolean;
 }
 
 export default (memory: number) => (api: Surroundings) => {
   "use strict";
-  const { lists, buffers, about, sheet, watch, wall, isSound, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
+  const { lists, buffers, about, sheet, watch, wall, isLate, isUnmade, Retold, troubleOf, trace, goOn, drawn } = api, fail: Fail = api.fail;
   const LEAST = 128, ROOM: Vector2 = [512, 300], TINY: Vector2 = [LEAST, LEAST], SLACK = 64 * 1024 * 1024, TAPS = 3, SLICE = 3;
   const [DONE, CROWDED, LOST] = [1, -3, -4];
   const troubles = {
@@ -166,7 +166,7 @@ export default (memory: number) => (api: Surroundings) => {
     if (known) return known;
     const extra = lists.extraOf(value);
     if (extra && visit) weigh(extra, visit);
-    if (isSound(value) || Array.isArray(value) && lists.supplied(value)) return NaN;
+    if (Array.isArray(value) && lists.supplied(value)) return NaN;
     if (lists.isPacked(value) || lists.isTable(value)) {
       if (visit) lists.far(value).forEach(visit);
       return NaN;

@@ -10,7 +10,7 @@ interface Lend { readonly known?: readonly object[]; readonly sends?: boolean; r
 export default (api: Shared & Values & Kinds) => {
   "use strict";
   const {
-    core: { array, boolean, literal, mesh, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, isSound, enter, leave, buffers, about,
+    core: { array, boolean, literal, mesh, number, optional, string, struct, union, vector }, lists, watch, serialize, deserialize, probe, clocks, sharing, sheet, Retold, troubleOf, make, graph, enter, leave, buffers, about,
     checkedValue, closures, snapshot, sameValue, extent, shape, trace, record, exactKeys, widthOf, roomOf, bulk,
   } = api, { freezeTree, isFar, own, owned: stored } = lists, fail: Fail = api.fail, plain: Values["plain"] = api.plain;
 
@@ -376,22 +376,9 @@ export default (api: Shared & Values & Kinds) => {
     return Object.freeze(item);
   }
 
-  function refuseSound(item: unknown) {
-    if (isSound(item)) fail("sound", "a node that runs in the background cannot take a sound");
-  }
-
-  function refuseSounds(item: unknown) {
-    if (item === null || typeof item !== "object" || lists.isTyped(item)) return;
-    refuseSound(item);
-    for (const part of Array.isArray(item) ? item : Object.values(item)) refuseSounds(part);
-  }
-
   function pack(root: unknown, { known = [], sends = false, cuts = false, numberOf }: Lend = {}) {
     const places = new Map<unknown, bigint>(known.map((item, place) => [item, BigInt(place)])), media: Parcel[] = [];
-    if (!cuts && pictures.isPlain(root)) {
-      refuseSounds(root);
-      return { value: root, media, handles: known };
-    }
+    if (!cuts && pictures.isPlain(root)) return { value: root, media, handles: known };
     const copy = (given: unknown): unknown => {
       if (typeof given === "function" && numberOf) {
         if (!places.has(given)) {
@@ -402,7 +389,6 @@ export default (api: Shared & Values & Kinds) => {
       }
       if (given === null || typeof given !== "object" || lists.isTyped(given)) return given;
       const item = lists.solid(given) as object;
-      refuseSound(item);
       if (!places.has(item)) {
         const weight = cuts ? pictures.find(item) : NaN;
         if (weight < PIECE) return item;
@@ -504,7 +490,7 @@ export default (api: Shared & Values & Kinds) => {
     set last(value) { if (watch.node?.draft) (watch.node.draft.effects ??= {}).drawn = value; },
   };
 
-  const pictures: Pictures = make.pictures({ forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isSound, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
+  const pictures: Pictures = make.pictures({ forFace, lists, buffers, about, sheet, watch, wall: clocks.wall, isLate, isUnmade, Retold, troubleOf, trace, fail, goOn, drawn });
 
   return {
     forFace, Undrawn, isLate, isUnmade, pairOf, withFields, briefly, copy, filmed, formed, resource, forDisplay, fromRecord, fromCard, lateTexture, lateMesh, columnOf, columnsOf, bufferFor, pixelsAs, PIECE,

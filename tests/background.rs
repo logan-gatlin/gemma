@@ -41,7 +41,7 @@ impl Lab {
         for (kind, source) in nodes {
             let source = format!(
                 r#"import {{ appendFileSync, existsSync }} from "node:fs";
-                import {{ again, exporting, listen, report, watchFile }} from "@gemma/core/internal.ts";
+                import {{ again, exporting, report, watchFile }} from "@gemma/core/internal.ts";
                 const log = text => appendFileSync("log", text + " ");
                 const file = async name => {{ while (!existsSync(name)) await Bun.sleep(1); }};
                 {source}"#
@@ -1753,46 +1753,39 @@ fn threads_share_a_worker_that_outlives_them() {
 }
 
 #[test]
-fn a_node_in_the_background_goes_without_ticks_and_sounds() {
+fn a_node_in_the_background_can_pass_and_process_samples() {
     let lab = Lab::new();
-    for (flag, words) in [("speaker", "can't play a sound"), ("saves", "has no saver")] {
-        let source = format!("export default {{ {flag}: true, async execute() {{}} }}");
-        let error = lab
-            .engine(&[])
-            .register_at("bad", &source, None)
-            .unwrap_err();
-        assert!(error.to_string().contains(words), "{error}");
-    }
+    let source = "export default { saves: true, async execute() {} }";
+    let error = lab
+        .engine(&[])
+        .register_at("bad", source, None)
+        .unwrap_err();
+    assert!(error.to_string().contains("has no saver"), "{error}");
     let nodes = [
         (
-            "tone",
-            "export default { outputs: { sound: sound() }, execute: () => ({
-                sound: createSound('tone', { tone: 'sine', frequency: 440 }) }) }",
+            "source",
+            "export default { outputs: { s: sound() }, execute: () => ({
+            s: {rate:44100, samples:Float32Array.of(1.25, -0.5), label:'one'} }) }",
         ),
         (
             "takes",
-            "export default { inputs: { sound: sound() }, async execute() {} }",
-        ),
-        (
-            "hears",
-            "export default { async execute() { listen(null); } }",
+            "export default { inputs: { s: sound() }, outputs: { heard: any() },
+            async execute({s}) { await Promise.resolve();
+                return {heard:[s.rate, s.label, s.samples instanceof Float32Array, ...s.samples]};
+            } }",
         ),
     ];
     let graph = json!({"nodes":{
-        "tone":{"kind":"tone"},
-        "takes":{"kind":"takes","inputs":{"sound":"tone.sound"}},
-        "hears":{"kind":"hears"}
+        "source":{"kind":"source"},
+        "takes":{"kind":"takes","inputs":{"s":"source.s"}}
     }});
     let mut live = lab.live(&nodes, graph);
     live.step();
     live.settle();
-    for (id, words) in [
-        ("takes", "cannot take a sound"),
-        ("hears", "not in the background"),
-    ] {
-        live.read(id);
-        assert!(live.error(id).contains(words), "{}", live.error(id));
-    }
+    assert_eq!(
+        live.read("takes")["heard"],
+        json!([44100, "one", true, 1.25, -0.5])
+    );
 }
 
 fn shy(nature: &str, late: &str) -> String {

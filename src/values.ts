@@ -114,7 +114,7 @@ export default (api: Shared) => {
     }
     if (typeof value === "function") fail(path, "unexpected function. Did you mean " + value.name + "()?");
     if (typeof value !== "object") fail(path, "expected plain data, got " + typeof value);
-    if (value instanceof Print || settled.has(value) || lists.isTable(value) || lasts && (owned.has(value) || whole(value))) return value;
+    if (value instanceof Print || settled.has(value) || lists.isTable(value) || lasts && (owned.has(value) || bulk(value))) return value;
     if (lasts && lists.isTyped(value)) return bytes(value);
     for (let up = above; up; up = up.above) if (up.value === value) fail(path, "recursive reference");
     const here: Above = { value, above };
@@ -175,7 +175,7 @@ export default (api: Shared) => {
     if (Array.isArray(b)) return false;
     if (lists.isTyped(a) || lists.isTyped(b)) return lists.isTyped(a) && lists.isTyped(b) && a.constructor === b.constructor && a.length === b.length && a.every((n, i) => Object.is(n, b[i]));
     if (lists.isTable(a) || lists.isTable(b)) return false;
-    if (buffers.has(a) || buffers.has(b) || isSound(a) || isSound(b) || lists.sourceOf(a) !== lists.sourceOf(b)) return false;
+    if (buffers.has(a) || buffers.has(b) || lists.sourceOf(a) !== lists.sourceOf(b)) return false;
     const mine = a as Table<unknown>, theirs = b as Table<unknown>, keys = Object.keys(mine);
     return keys.length === Object.keys(theirs).length &&
       keys.every((key) => Object.hasOwn(theirs, key) && sameValue(mine[key], theirs[key]));
@@ -247,7 +247,6 @@ export default (api: Shared) => {
   }
 
   const bulk = (value: unknown) => buffers.has(value) || lists.isPacked(value) || lists.isTable(value);
-  const whole = (value: unknown) => bulk(value) || isSound(value);
   const buffers = new WeakMap() as Buffers, about = new WeakMap() as About;
 
   const sentenceOf = (label: string, kind: Kind, value: unknown, way = "") => {
@@ -333,15 +332,15 @@ export default (api: Shared) => {
     return value.length > 1 && value.length < 5 && value.every(Number.isFinite) ? vector(value.length) : array(kinds.every(kind => sameValue(kind, first)) ? first : any(), value.length);
   }
 
-  const matches = ({ type }: Kind, value: unknown) => type === "sound" ? isSound(value) : typeof value === type && (type !== "number" || Number.isFinite(value));
+  const matches = ({ type }: Kind, value: unknown) => typeof value === type && (type !== "number" || Number.isFinite(value));
 
-  const parts: Table<readonly string[]> = { texture: ["width", "height", "data"], mesh: ["position"], points: ["length"] };
+  const parts: Table<readonly string[]> = { sound: ["samples", "rate"], texture: ["width", "height", "data"], mesh: ["position"], points: ["length"] };
   function alike(spec: Kind, value: object): boolean {
     if (spec.union) return spec.union.some(member => alike(member, value));
     return spec.type === "any" || (Array.isArray(value) ? !!spec.items && (spec.length === undefined || spec.length === value.length) : !!spec.fields || !!spec.items?.fields && Object.hasOwn(value, "length") || !!parts[spec.type]?.every(name => Object.hasOwn(value, name) || name === "data" && !!lists.sourceOf(value)));
   }
   function inColumns(spec: Kind, value: unknown, path: string) {
-    if (value === null || typeof value !== "object" || Array.isArray(value) || !Object.hasOwn(value, "length") || whole(value) || ArrayBuffer.isView(value)) return value;
+    if (value === null || typeof value !== "object" || Array.isArray(value) || !Object.hasOwn(value, "length") || bulk(value) || ArrayBuffer.isView(value)) return value;
     return spec.items?.fields ? fromRecord(spec, value, path) : value;
   }
 
@@ -390,8 +389,12 @@ export default (api: Shared) => {
   function checkedValue(spec: Kind, value: unknown, path: string, extra: Extra = "keep"): unknown {
     if (value === 0) value = 0;
     if (matches(spec, value) || extra === "keep" && known.get(value as object) === spec) return value;
+    if (spec.type === "sound") {
+      if (!isSound(value)) fail(path, "expected a sound with interleaved left and right samples in a Float32Array and a positive whole rate");
+      return passed(spec, snapshot(value, path, true));
+    }
     if (spec.type === "any") {
-      if (whole(value) || lists.isNested(value)) return value;
+      if (bulk(value) || lists.isNested(value)) return value;
       return snapshot(value, path, true);
     }
     if (single.includes(spec.type))
@@ -428,7 +431,7 @@ export default (api: Shared) => {
       if (made) return passed(spec, made);
       if (!value.rows && !(strict && value.far)) {
         const [checked] = value.kinds().map(([i, item]) => checkedValue(items, item, `${path}[${i}]`, extra));
-        if (!strict && !whole(checked)) return value;
+        if (!strict && !bulk(checked)) return value;
       }
       list = value.open();
     } else list = value;
@@ -448,7 +451,7 @@ export default (api: Shared) => {
 
   const bytes = (value: NodeJS.TypedArray) => own(value instanceof Uint8Array ? new Uint8Array(value) : value.slice());
   function readOnce(value: unknown, seen?: Map<object, object>): unknown {
-    if (!value || typeof value !== "object" || owned.has(value) || whole(value) || closures.has(value)) return value;
+    if (!value || typeof value !== "object" || owned.has(value) || bulk(value) || closures.has(value)) return value;
     const prior = seen?.get(value);
     if (prior) return prior;
     if (lists.isTyped(value)) {
@@ -489,7 +492,7 @@ export default (api: Shared) => {
   function choice({ union = [] }: Kind, value: unknown, path: string, extra: Extra = "keep"): { readonly member: Kind; readonly made: unknown } {
     const sure = union.find(member => matches(member, value) || Object.hasOwn(member, "literal") && member.literal === value);
     if (sure) return { member: sure, made: value };
-    const given = value !== null && typeof value === "object" && !whole(value) ? value : null;
+    const given = value !== null && typeof value === "object" && !bulk(value) ? value : null;
     const near = given ? union.filter(member => alike(member, given)) : [];
     if (near.length === 1) return { member: near[0], made: checkedValue(near[0], value, path, extra) };
     const failures = new Map<Kind, string>();
@@ -515,7 +518,7 @@ export default (api: Shared) => {
     return known;
   }
 
-  const { rowsOf, rowsLike } = make.rows({ core: api.core, weaver, whole, list: (x): x is readonly unknown[] => Array.isArray(x) && !lists.extraOf(x), isRecord: lists.isRecord, sameValue });
+  const { rowsOf, rowsLike } = make.rows({ core: api.core, weaver, whole: bulk, list: (x): x is readonly unknown[] => Array.isArray(x) && !lists.extraOf(x), isRecord: lists.isRecord, sameValue });
   function* rowsIn(spec: Kind, list: readonly unknown[]): Generator<Layout | null> {
     if (spec.type === "any") yield* [rowsLike(list), rowsOf(spec)];
     for (const part of spec.union ?? (spec.optional ? [spec.optional] : [])) yield* rowsIn(part, list);
@@ -765,7 +768,7 @@ export default (api: Shared) => {
       return hold ? [[name, hold] as const] : [];
     });
     return !parts.length ? null : once(value => {
-      if (typeof value !== "object" || Array.isArray(value) || whole(value)) return value;
+      if (typeof value !== "object" || Array.isArray(value) || bulk(value)) return value;
       const old = value as Table<unknown>, now = parts.filter(([name]) => Object.hasOwn(old, name)).map(([name, hold]) => [name, hold(old[name])] as const).filter(([name, now]) => !Object.is(now, old[name]));
       return now.length ? own({ ...old, ...Object.fromEntries(now) }) : value;
     });
@@ -930,6 +933,6 @@ export default (api: Shared) => {
   return {
     limited, Reading, Handed, Recalled, portsOf, sameValues, buffers, about, extent, fail, trace, reason, strictly, emptyOutputs, portioned, plain, record, exactKeys, mapRecord, Print,
     answerOf, readOnce, closures, settled, snapshot, sentenceOf, sentence, valueShape, common, named, inWords, checkedValue, rowsOf, tabled, flat, widthOf, roomOf, hand, longPorts, memberOf, bundler,
-    checkedOutputs, admit, arriving, kept, sameValue, bulk, whole, wireValue, mediaIn,
+    checkedOutputs, admit, arriving, kept, sameValue, bulk, wireValue, mediaIn,
   };
 };

@@ -1,5 +1,6 @@
-import { input, node, number, output, sound, typeOf, type Pull, type Vector2 } from "@gemma/core";
-import { clamp, listen } from "@gemma/core/internal.ts";
+import { delta, input, node, number, output, sound, typeOf, type Pull, type Sound, type Vector2 } from "@gemma/core";
+import { past } from "@gemma/core/blocks.ts";
+import { clamp } from "@gemma/core/internal.ts";
 import { canvas, column, field, moved, plate, row } from "@gemma/ui";
 import { axis, highest, levels, lowest, pitch, place, scale } from "./analysis.ts";
 import { lamps } from "./meter.ts";
@@ -16,7 +17,8 @@ function scope(band: Vector2 | null, shown: readonly number[]) {
   const foot = room.y + room.h, places = (band ?? []).map(part), free = keys.map(key => !typeOf(key));
   const from = min(...places), to = max(...places), span = to - from, at = (part: number) => room.x + room.w * part;
   const slide = (i: number) => ({ from: start, dx }: Pull) => {
-    if (!dx || !free[i]) return;
+    if (!free[i]) return;
+    if (!dx) return band?.[i];
     const press = (start.x - room.x) / room.w, away = places.map(t => abs(t - press));
     const near = away[0] === away[1] ? (dx < 0 ? 0 : 1) : away[0] < away[1] ? 0 : 1;
     const inside = span < 1 && press > from && press < to && away[near] > min(0.06, span / 4);
@@ -40,7 +42,7 @@ function scope(band: Vector2 | null, shown: readonly number[]) {
       const x = at(t), y = i ? foot - 6 : room.y + 3;
       p.path([[x, room.y - 4], [x, foot]], { stroke: free[i] ? "hand" : "cable", width: 1.6 });
       p.circle(x, y, 6, { fill: "handle", color: "hand", cursor: "ew-resize", onDrag: {
-        [keys[i]]: ({ dx }) => dx ? Number(pitch(moved(t, dx, 1 / room.w, { min: 0, max: 1 })).toPrecision(5)) : undefined,
+        [keys[i]]: ({ dx }) => dx ? Number(pitch(moved(t, dx, 1 / room.w, { min: 0, max: 1 })).toPrecision(5)) : band?.[i],
       } });
     });
   });
@@ -70,10 +72,11 @@ export default node({
     high: input(pitches, highest, "The highest pitch that counts, in hertz."),
   },
   outputs: { level: output(number(), "How loud it is at this moment, from 0 to 1.") },
-  execute({ sound, low, high }) {
-    const heard = listen(sound);
+  execute({ sound, low, high }, { heard: before }: { heard?: Sound }) {
+    if (sound) delta();
+    const heard = sound && past(before, sound, 4096);
     return {
-      level: !heard || low === null || high === null ? null : levels(heard, [min(low, high), max(low, high)])[0],
+      heard, level: !heard || low === null || high === null ? null : levels(heard, [min(low, high), max(low, high)])[0],
       columns: heard && levels(heard, edges).map(level => round(level * (room.h - 2))),
     };
   },

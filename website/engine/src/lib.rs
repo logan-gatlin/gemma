@@ -20,7 +20,6 @@ mod scripts;
 #[path = "../../../src/shapes.rs"]
 mod shapes;
 mod sheet;
-mod sound;
 mod stage;
 #[path = "../../../src/words.rs"]
 mod words;

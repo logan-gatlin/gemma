@@ -1,27 +1,24 @@
 use super::{
-    Beat, Id, Sample,
-    desk::{Book, Files, Part},
+    Block, Sample,
+    audio::Client,
     devices::{Roster, ends, output, plans},
     fit::Fit,
-    live::{Live, drain, rehearse},
-    mixer::{BLOCK, FADE, Mixer},
-    warm::Grip,
+    queue::{Clock, Queue, Sink},
 };
 use cpal::{
-    Device, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
+    Device, DeviceId, ErrorKind, FromSample, SampleFormat, SizedSample, Stream, StreamConfig,
     traits::{DeviceTrait, StreamTrait},
 };
 use gemma_shared::profiler;
-use rtrb::Consumer;
 use std::{
-    cell::RefCell,
-    collections::{BTreeMap, HashMap},
+    collections::BTreeMap,
     fs::File,
-    hint::black_box,
-    rc::Rc,
     sync::{
-        Arc, LazyLock, Mutex, PoisonError,
-        atomic::{AtomicBool, AtomicI64, AtomicU32, AtomicU64, Ordering::Relaxed},
+        Arc, LazyLock,
+        atomic::{
+            AtomicBool, AtomicI64, AtomicU32, AtomicU64,
+            Ordering::{Acquire, Relaxed, Release},
+        },
         mpsc::{self, RecvTimeoutError, Sender},
     },
     thread,
@@ -39,20 +36,11 @@ const REST: Duration = Duration::from_secs(15);
 const ENDING: Duration = Duration::from_millis(300);
 
 type Error = cpal::Error;
-type Taps = Arc<Mutex<Ears>>;
-
-#[derive(Default)]
-struct Ears {
-    rate: u32,
-    taps: HashMap<Id, Consumer<Sample>>,
-}
+const BLOCK: usize = 128;
 
 enum Order {
-    Enter(u64, Taps),
-    Leave(u64),
-    Play(u64, f64),
-    Pause(u64),
-    Beat(u64, Beat, Instant),
+    Sound(Arc<Client>, Block),
+    Stop(u64),
     Click(Arc<[Sample]>),
     End(Sender<()>),
 }
@@ -65,6 +53,14 @@ static HOUSE: LazyLock<Sender<Order>> = LazyLock::new(|| {
     tx
 });
 
+pub fn send(client: Arc<Client>, block: Block) {
+    let _ = HOUSE.send(Order::Sound(client, block));
+}
+
+pub fn stop(id: u64) {
+    let _ = HOUSE.send(Order::Stop(id));
+}
+
 pub fn click(sound: Arc<[Sample]>) {
     let _ = HOUSE.send(Order::Click(sound));
 }
@@ -76,68 +72,12 @@ pub fn end() {
     }
 }
 
-pub struct Session {
-    id: u64,
-    entered: AtomicBool,
-    taps: Taps,
-}
-
-impl Default for Session {
-    fn default() -> Self {
-        static NEXT: AtomicU64 = AtomicU64::new(1);
-        Self {
-            id: NEXT.fetch_add(1, Relaxed),
-            entered: AtomicBool::new(false),
-            taps: Taps::default(),
-        }
-    }
-}
-
-impl Session {
-    pub fn play(&self, speed: f64) {
-        self.enter();
-        let _ = HOUSE.send(Order::Play(self.id, speed));
-    }
-
-    fn enter(&self) {
-        if !self.entered.swap(true, Relaxed) {
-            let _ = HOUSE.send(Order::Enter(self.id, self.taps.clone()));
-        }
-    }
-
-    pub fn pause(&self) {
-        self.enter();
-        let _ = HOUSE.send(Order::Pause(self.id));
-    }
-
-    pub fn beat(&self, beat: Beat, due: Instant) {
-        self.enter();
-        let _ = HOUSE.send(Order::Beat(self.id, beat, due));
-    }
-
-    pub fn rate(&self) -> u32 {
-        let ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
-        ears.rate
-    }
-
-    pub fn heard(&self) -> Vec<(Id, Vec<Sample>)> {
-        let mut ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
-        let taps = ears.taps.iter_mut();
-        taps.map(|(id, tap)| (*id, drain(tap))).collect()
-    }
-}
-
-impl Drop for Session {
-    fn drop(&mut self) {
-        let _ = HOUSE.send(Order::Leave(self.id));
-    }
-}
-
 struct Pulse {
     base: Instant,
     origin: AtomicI64,
     alive: AtomicI64,
     turns: AtomicU32,
+    submitted: AtomicU64,
     asked: AtomicU32,
     wider: AtomicU32,
     fault: AtomicBool,
@@ -155,6 +95,7 @@ impl Pulse {
             origin: AtomicI64::new(i64::MAX),
             alive: AtomicI64::new(0),
             turns: AtomicU32::new(0),
+            submitted: AtomicU64::new(0),
             asked: AtomicU32::new(0),
             wider: AtomicU32::new(0),
             fault: AtomicBool::new(false),
@@ -195,7 +136,7 @@ impl Pulse {
         after - before
     }
 
-    fn note(&self, at: Instant, frame: u64, rate: u32) {
+    fn note(&self, at: Instant, frame: u64, rate: u32) -> bool {
         let now = self.nanos(at);
         let origin = now - (frame as i128 * 1_000_000_000 / i128::from(rate)) as i64;
         let old = self.origin.load(Relaxed);
@@ -207,9 +148,11 @@ impl Pulse {
         };
         self.origin.store(next, Relaxed);
         self.alive.store(now, Relaxed);
+        self.submitted.store(frame, Release);
         if self.turns.load(Relaxed) < SETTLED {
             self.turns.fetch_add(1, Relaxed);
         }
+        late > 50_000_000 + i64::from(self.asked.load(Relaxed)) * 1_000_000_000 / i64::from(rate)
     }
 
     fn is_settled(&self) -> bool {
@@ -218,9 +161,7 @@ impl Pulse {
 
     fn frame(&self, at: Instant, rate: u32) -> f64 {
         let origin = self.origin.load(Relaxed);
-        if origin == i64::MAX {
-            return 0.;
-        }
+        let origin = if origin == i64::MAX { 0 } else { origin };
         (self.nanos(at) - origin) as f64 * 1e-9 * f64::from(rate)
     }
 
@@ -231,25 +172,12 @@ impl Pulse {
 }
 
 #[cfg(target_os = "linux")]
-fn hurry() -> bool {
-    let wish = libc::sched_param { sched_priority: 40 };
-    let policy = libc::SCHED_FIFO | libc::SCHED_RESET_ON_FORK;
-    unsafe { libc::sched_setscheduler(0, policy, &raw const wish) == 0 }
-}
-
-pub fn enter() -> Grip {
-    hurry();
-    Grip::new(black_box(&[0_u8; 1 << 16]))
-}
-
-#[cfg(target_os = "linux")]
 fn hurries() -> bool {
-    thread::spawn(hurry).join().unwrap_or(false)
-}
-
-#[cfg(not(target_os = "linux"))]
-fn hurry() -> bool {
-    true
+    let mut limit = libc::rlimit {
+        rlim_cur: 0,
+        rlim_max: 0,
+    };
+    unsafe { libc::getrlimit(libc::RLIMIT_RTPRIO, &raw mut limit) == 0 && limit.rlim_cur >= 40 }
 }
 
 #[cfg(not(target_os = "linux"))]
@@ -258,7 +186,7 @@ fn hurries() -> bool {
 }
 
 struct Speaker {
-    mixer: Mixer,
+    sink: Sink,
     pulse: Arc<Pulse>,
     fit: Fit,
     channels: usize,
@@ -268,12 +196,17 @@ struct Speaker {
 impl Speaker {
     fn fill<T: SizedSample + FromSample<f32>>(&mut self, at: Instant, out: &mut [T]) {
         let (channels, frames) = (self.channels, out.len() / self.channels);
-        let end = self.mixer.now() + frames as u64;
-        self.pulse.note(at, end, self.rate);
+        let mut from = self.pulse.submitted.load(Relaxed);
+        let end = from + frames as u64;
+        self.pulse.asked.fetch_max(frames as u32, Relaxed);
+        let reset = self.pulse.note(at, end, self.rate);
+        self.sink.observe(frames, if reset { end } else { 0 });
         let mut block = [[0.; 2]; BLOCK];
         for part in out.chunks_mut(BLOCK * channels) {
             let block = &mut block[..part.len() / channels];
-            self.mixer.render(block);
+            block.fill([0.; 2]);
+            self.sink.mix(from, block);
+            from += block.len() as u64;
             for (frame, [left, right]) in part.chunks_exact_mut(channels).zip(block) {
                 let sides = if channels == 1 {
                     [0.5 * (*left + *right), 0.]
@@ -281,13 +214,15 @@ impl Speaker {
                     [*left, *right]
                 };
                 for (i, sample) in frame.iter_mut().enumerate() {
-                    let value = sides.get(i).map_or(0., |s| s.clamp(-1., 1.));
+                    let value = sides
+                        .get(i)
+                        .filter(|v| v.is_finite())
+                        .map_or(0., |s| s.clamp(-1., 1.));
                     *sample = T::from_sample(value);
                 }
             }
         }
         self.pulse.filled(at);
-        self.pulse.asked.store(frames as u32, Relaxed);
         let lost = self.pulse.fault.swap(false, Relaxed);
         let wider = self.fit.wider(at, frames, self.rate, lost);
         self.pulse.wider.store(wider, Relaxed);
@@ -297,20 +232,18 @@ impl Speaker {
 fn build<T: SizedSample + FromSample<f32>>(
     device: &Device,
     config: StreamConfig,
-    mixer: Mixer,
+    sink: Sink,
     pulse: &Arc<Pulse>,
 ) -> Result<Stream, Error> {
     let mut speaker = Speaker {
-        mixer,
+        sink,
         pulse: pulse.clone(),
         fit: Fit::default(),
         channels: usize::from(config.channels),
         rate: config.sample_rate,
     };
     let faults = pulse.clone();
-    let mut grip = None;
     let play = move |out: &mut [T], _: &cpal::OutputCallbackInfo| {
-        grip.get_or_insert_with(enter);
         speaker.fill(Instant::now(), out);
     };
     let fail = move |error: Error| {
@@ -326,117 +259,168 @@ fn build<T: SizedSample + FromSample<f32>>(
     Ok(stream)
 }
 
+struct Pending {
+    client: Arc<Client>,
+    block: Block,
+}
+
+impl Drop for Pending {
+    fn drop(&mut self) {
+        self.client.received(&self.block);
+    }
+}
+
+impl Pending {
+    fn expires(&self) -> Instant {
+        self.block.end
+            + self.block.period
+            + Duration::from_secs_f64(
+                super::queue::RESERVE + super::tempo::delay(self.block.speed) / f64::from(RATE),
+            )
+    }
+    fn place(&self, queue: &mut Queue, pulse: &Pulse, rate: u32) {
+        let client = &self.client;
+        if client.stopped.load(Relaxed) {
+            return;
+        }
+        let clock = Clock {
+            submitted: pulse.submitted.load(Acquire),
+            start: pulse.frame(self.block.start, rate),
+            burst: pulse.asked.load(Relaxed),
+        };
+        queue
+            .clients
+            .entry(client.id)
+            .or_insert_with(|| client.clone());
+        let ok = queue.send(client.id, &client.stopped, &self.block, clock);
+        client.admission(&self.block, ok);
+    }
+}
+
+#[derive(Default)]
+struct Waiting {
+    pending: Vec<Pending>,
+    ready: bool,
+    expires: Option<Instant>,
+}
+
+impl Waiting {
+    fn place(&mut self, queue: &mut Queue, pulse: &Pulse, rate: u32, next: Option<Pending>) {
+        if !self.ready {
+            let now = next
+                .as_ref()
+                .map_or_else(Instant::now, |p| p.block.end.max(Instant::now()));
+            let submitted = pulse.submitted.load(Acquire);
+            let due = self.expires.is_some_and(|deadline| now >= deadline);
+            let first = submitted == u64::from(pulse.asked.load(Relaxed));
+            if submitted < u64::from(rate / if first || due { 500 } else { 100 }) {
+                if due {
+                    self.expires = None;
+                    self.pending.retain(|p| {
+                        let expires = p.expires();
+                        if expires <= now {
+                            p.block.spent(&p.client);
+                            return false;
+                        }
+                        self.expires = Some(self.expires.map_or(expires, |at| at.min(expires)));
+                        true
+                    });
+                }
+                if let Some(next) = next {
+                    let expires = next.expires();
+                    self.expires = Some(self.expires.map_or(expires, |at| at.min(expires)));
+                    self.pending.push(next);
+                }
+                return;
+            }
+            self.ready = true;
+        }
+        for pending in self.pending.drain(..).chain(next) {
+            pending.place(queue, pulse, rate);
+        }
+    }
+}
+
 struct Stage {
-    live: Live,
+    waiting: Waiting,
+    id: Option<DeviceId>,
+    queue: Queue,
     pulse: Arc<Pulse>,
     rate: u32,
     block: u32,
     used: Instant,
-    way: Way,
-}
-
-enum Way {
-    Device(#[expect(dead_code)] Stream),
-    Nowhere(#[expect(dead_code)] Sender<()>),
+    stream: Stream,
 }
 
 impl Stage {
-    fn open(name: &str, block: Option<u32>, files: &Rc<RefCell<Files>>) -> Option<Self> {
+    fn open(name: &str, device: Device, block: Option<u32>) -> Option<Self> {
         let quick = name.is_empty() || !cfg!(target_os = "linux");
         let usual = || if quick && hurries() { QUICK } else { CALM };
         let block = block.unwrap_or_else(usual);
-        let device = output(name)?;
-        rehearse();
         plans(device.default_output_config(), block)
             .into_iter()
             .find_map(|(format, config)| {
                 let rate = config.sample_rate;
-                let (live, mixer) = Live::new(rate, files.clone());
+                let (queue, sink) = Queue::new(rate);
                 let pulse = Arc::new(Pulse::new());
                 let stream = match format {
-                    SampleFormat::I16 => build::<i16>(&device, config, mixer, &pulse),
-                    SampleFormat::I32 => build::<i32>(&device, config, mixer, &pulse),
-                    SampleFormat::U16 => build::<u16>(&device, config, mixer, &pulse),
-                    _ => build::<f32>(&device, config, mixer, &pulse),
+                    SampleFormat::I16 => build::<i16>(&device, config, sink, &pulse),
+                    SampleFormat::I32 => build::<i32>(&device, config, sink, &pulse),
+                    SampleFormat::U16 => build::<u16>(&device, config, sink, &pulse),
+                    _ => build::<f32>(&device, config, sink, &pulse),
                 };
                 Some(Self {
-                    live,
+                    id: device.id().ok(),
+                    waiting: Waiting::default(),
+                    queue,
                     pulse,
                     rate,
                     block,
                     used: Instant::now(),
-                    way: Way::Device(stream.ok()?),
+                    stream: stream.ok()?,
                 })
             })
     }
 
-    fn silent(files: &Rc<RefCell<Files>>) -> Self {
-        let (live, mut mixer) = Live::new(RATE, files.clone());
-        let pulse = Arc::new(Pulse::new());
-        let (tx, end) = mpsc::channel();
-        let (beats, start) = (pulse.clone(), Instant::now());
-        let _ = thread::Builder::new()
-            .name("gemma-silence".into())
-            .spawn(move || {
-                let mut block = [[0.; 2]; BLOCK];
-                loop {
-                    let due = Duration::from_secs_f64(mixer.now() as f64 / f64::from(RATE));
-                    let wait = due.saturating_sub(start.elapsed());
-                    if end.recv_timeout(wait) != Err(RecvTimeoutError::Timeout) {
-                        return;
-                    }
-                    beats.note(Instant::now(), mixer.now() + BLOCK as u64, RATE);
-                    mixer.render(&mut block);
-                }
-            });
-        Self {
-            live,
-            pulse,
-            rate: RATE,
-            block: QUICK,
-            used: Instant::now(),
-            way: Way::Nowhere(tx),
-        }
-    }
-
-    fn now(&self) -> f64 {
-        self.pulse.frame(Instant::now(), self.rate)
-    }
-
     fn hush(&mut self) -> Duration {
-        self.live.pause();
-        let frames = 3 * self.pulse.asked.load(Relaxed) + FADE;
+        let frames = 3 * self.pulse.asked.load(Relaxed) + self.rate / 500;
         Duration::from_secs_f64(f64::from(frames) / f64::from(self.rate))
     }
 }
 
+struct Listener {
+    client: Arc<Client>,
+    status: Option<bool>,
+}
+
+impl Listener {
+    fn tell(&mut self, device: &str, ok: bool) {
+        if self.status != Some(ok) {
+            self.client.tell(device, ok);
+            self.status = Some(ok);
+        }
+    }
+}
+
 struct House {
+    listeners: BTreeMap<(u64, String), Listener>,
     stages: BTreeMap<String, Stage>,
+    aliases: BTreeMap<String, String>,
     retry: BTreeMap<String, Instant>,
     blocks: BTreeMap<String, u32>,
     roster: Option<Roster>,
-    files: Rc<RefCell<Files>>,
-    book: Book,
-    session: u64,
-    taps: Taps,
-    ears: String,
-    tempo: Option<f64>,
     playing: Option<File>,
 }
 
 impl House {
     fn new() -> Self {
         Self {
+            listeners: BTreeMap::new(),
             stages: BTreeMap::new(),
+            aliases: BTreeMap::new(),
             retry: BTreeMap::new(),
             blocks: BTreeMap::new(),
             roster: None,
-            files: Rc::default(),
-            book: Book::default(),
-            session: 0,
-            taps: Taps::default(),
-            ears: String::new(),
-            tempo: None,
             playing: None,
         }
     }
@@ -446,19 +430,30 @@ impl House {
         unsafe {
             libc::prctl(libc::PR_SET_THP_DISABLE, 1_usize, 0_usize, 0_usize, 0_usize);
         }
+        let mut more = false;
         loop {
-            let order = if self.stages.is_empty() && !self.is_playing() {
+            let order = if self.stages.is_empty() && self.listeners.is_empty() {
                 orders.recv().map_err(|_| RecvTimeoutError::Disconnected)
             } else {
-                orders.recv_timeout(TEND)
+                let busy = self
+                    .stages
+                    .values()
+                    .any(|stage| stage.queue.pending() || !stage.waiting.pending.is_empty());
+                orders.recv_timeout(if more {
+                    Duration::ZERO
+                } else if busy {
+                    Duration::from_millis(2)
+                } else {
+                    TEND
+                })
             };
             match order {
                 Ok(order) => self.take(order),
                 Err(RecvTimeoutError::Timeout) => {}
                 Err(RecvTimeoutError::Disconnected) => return,
             }
-            self.tend();
-            if self.tempo.is_none() || self.book.heard.is_empty() {
+            more = self.tend();
+            if self.listeners.is_empty() {
                 self.playing = None;
             } else if self.playing.is_none() {
                 self.playing = gemma_shared::perform();
@@ -466,272 +461,249 @@ impl House {
         }
     }
 
-    fn is_playing(&self) -> bool {
-        self.tempo.is_some() && !(self.book.heard.is_empty() && self.book.tapped.is_empty())
-    }
-
-    fn place(&self, device: &str) -> Option<String> {
-        if device.is_empty() || self.stages.contains_key(device) {
-            return Some(device.to_owned());
-        }
-        let present = self.roster.as_ref()?.has(device)?;
-        let failed = self.retry.contains_key(device);
-        (!present || failed).then(String::new)
-    }
-
-    fn parts(&self) -> BTreeMap<String, Part> {
-        let mut parts = BTreeMap::<String, Part>::new();
-        for (device, heard) in &self.book.heard {
-            if let Some(place) = self.place(device) {
-                parts.entry(place).or_default().heard.extend(heard);
-            }
-        }
-        if !self.book.tapped.is_empty() {
-            let place = parts.keys().next().cloned().unwrap_or_default();
-            parts.entry(place).or_default().tapped = self.book.tapped.clone();
-        }
-        parts
+    fn route<'a>(&'a self, name: &'a str) -> &'a str {
+        self.aliases.get(name).map_or(name, String::as_str)
     }
 
     fn raise(&mut self, device: &str) {
         let now = Instant::now();
-        let way = self.stages.get(device).map(|stage| &stage.way);
-        let silent = matches!(way, Some(Way::Nowhere(_)));
-        if way.is_some() && !silent || self.retry.get(device).is_some_and(|at| now < *at) {
+        if self.stages.contains_key(self.route(device))
+            || self.retry.get(device).is_some_and(|at| now < *at)
+        {
             return;
         }
         let block = self.blocks.get(device).copied();
-        let stage = Stage::open(device, block, &self.files);
-        if stage.is_none() {
+        let actual = output(device);
+        if let Some(id) = actual.as_ref().and_then(|d| d.id().ok())
+            && let Some((name, _)) = self
+                .stages
+                .iter()
+                .find(|(_, stage)| stage.id.as_ref() == Some(&id))
+        {
+            self.aliases.insert(device.to_owned(), name.clone());
+            self.retry.remove(device);
+            return;
+        }
+        let Some(stage) = actual.and_then(|d| Stage::open(device, d, block)) else {
             let wait = if device.is_empty() { RETRY } else { 10 * RETRY };
             self.retry.insert(device.to_owned(), now + wait);
-            if silent || !device.is_empty() {
-                return;
-            }
-        }
-        let opened = stage.is_some();
-        let mut stage = stage.unwrap_or_else(|| Stage::silent(&self.files));
-        if let Some(pace) = self.tempo {
-            stage.live.play(pace);
-        }
-        if opened {
-            self.retry.remove(device);
-        }
+            return;
+        };
+        self.roster.get_or_insert_default();
+        self.retry.remove(device);
         self.stages.insert(device.to_owned(), stage);
     }
 
     fn lower(&mut self, device: &str) {
-        self.stages.remove(device);
-        if self.ears == device {
-            let mut ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
-            ears.taps.clear();
-        }
-    }
-
-    fn gather(&mut self) {
-        if !self.is_playing() {
-            return;
-        }
-        let devices: Vec<_> = self.book.heard.keys().cloned().collect();
-        for device in devices.iter().filter(|device| !device.is_empty()) {
-            let roster = self.roster.get_or_insert_default();
-            if roster.has(device) == Some(true) {
-                self.raise(device);
+        if let Some(mut stage) = self.stages.remove(device) {
+            drop(stage.stream);
+            stage.queue.disconnect();
+            for p in stage.waiting.pending {
+                p.block.spent(&p.client);
             }
         }
-        for place in self.parts().into_keys() {
-            self.raise(&place);
-            if let Some(stage) = self.stages.get_mut(&place) {
-                stage.used = Instant::now();
+        for ((_, name), listener) in &mut self.listeners {
+            if name == device || self.aliases.get(name).is_some_and(|key| key == device) {
+                self.retry.insert(name.clone(), Instant::now() + RETRY);
+                listener.tell(name, false);
             }
         }
+        self.aliases.retain(|_, key| key != device);
     }
 
     fn take(&mut self, order: Order) {
         match order {
-            Order::Enter(session, taps) => {
-                if session > self.session {
-                    self.clear();
-                    (self.session, self.taps) = (session, taps);
+            Order::Sound(client, block) => {
+                let pending = Pending {
+                    client: client.clone(),
+                    block,
+                };
+                if client.stopped.load(Relaxed) {
+                    return;
                 }
+                let device = pending.block.device.clone();
+                let name = &device;
+                self.raise(name);
+                let listener = self
+                    .listeners
+                    .entry((client.id, name.clone()))
+                    .or_insert_with(|| Listener {
+                        client: client.clone(),
+                        status: None,
+                    });
+                let destination = self.aliases.get(name).unwrap_or(name);
+                let stage = self.stages.get_mut(destination);
+                let ready = stage.is_some();
+                if let Some(stage) = stage {
+                    stage.used = Instant::now();
+                    stage
+                        .waiting
+                        .place(&mut stage.queue, &stage.pulse, stage.rate, Some(pending));
+                } else {
+                    pending.block.spent(&client);
+                    self.retry
+                        .entry(name.clone())
+                        .or_insert_with(|| Instant::now() + RETRY);
+                }
+                listener.tell(name, ready);
             }
-            Order::Leave(session) if session == self.session => {
-                self.tempo = None;
-                self.clear();
-            }
-            Order::Play(session, pace) if session == self.session => {
-                self.tempo = Some(pace);
+            Order::Stop(id) => {
+                self.listeners.retain(|(owner, _), _| id != *owner);
                 for stage in self.stages.values_mut() {
-                    stage.live.play(pace);
+                    stage
+                        .waiting
+                        .pending
+                        .retain(|pending| pending.client.id != id);
+                    stage.queue.stop(id);
                 }
-            }
-            Order::Pause(session) if session == self.session => {
-                self.tempo = None;
-                for stage in self.stages.values_mut() {
-                    stage.live.pause();
-                }
-            }
-            Order::Beat(session, beat, due) if session == self.session => {
-                self.book.note(&beat);
-                self.gather();
-                self.beat(&beat, due);
             }
             Order::End(done) => {
-                self.tempo = None;
+                for listener in self.listeners.values() {
+                    listener.client.stopped.store(true, Relaxed);
+                }
+                self.listeners.clear();
                 let rests = self.stages.values_mut().map(Stage::hush);
                 thread::sleep(rests.max().unwrap_or_default().min(ENDING));
                 self.stages.clear();
+                self.aliases.clear();
+                self.roster = None;
                 let _ = done.send(());
             }
             Order::Click(sound) => {
                 self.raise("");
-                if let Some(stage) = self.stages.get_mut("") {
+                let destination = self.aliases.get("").map_or("", String::as_str);
+                if let Some(stage) = self.stages.get_mut(destination) {
                     stage.used = Instant::now();
-                    stage.live.shoot(sound);
+                    stage.queue.click(&sound);
                 }
             }
-            _ => {}
         }
     }
 
-    fn clear(&mut self) {
-        let beat = Beat {
-            afresh: true,
-            ..Beat::default()
-        };
-        self.book.note(&beat);
-        self.beat(&beat, Instant::now());
-        self.files.take();
-        self.roster = None;
-    }
-
-    fn beat(&mut self, beat: &Beat, due: Instant) {
-        let mut parts = self.parts();
-        for (device, stage) in &mut self.stages {
-            if !stage.pulse.is_settled() {
-                continue;
-            }
-            let part = parts.remove(device).unwrap_or_default();
-            let (due, now) = (stage.pulse.frame(due, stage.rate), stage.now());
-            let fresh = stage.live.beat(beat, &self.book, part, due, now);
-            if fresh.is_empty() {
-                continue;
-            }
-            self.ears.clone_from(device);
-            let mut ears = self.taps.lock().unwrap_or_else(PoisonError::into_inner);
-            ears.rate = stage.rate;
-            for (id, tap) in fresh {
-                match tap {
-                    Some(tap) => ears.taps.insert(id, tap),
-                    None => ears.taps.remove(&id),
-                };
+    fn tend(&mut self) -> bool {
+        let now = Instant::now();
+        let pending: Vec<_> = self
+            .listeners
+            .iter()
+            .filter(|((_, name), listener)| {
+                listener.status == Some(false) && self.retry.get(name).is_some_and(|at| now >= *at)
+            })
+            .map(|((_, name), _)| name.clone())
+            .collect();
+        for name in pending {
+            self.raise(&name);
+            if self.stages.contains_key(self.route(&name)) {
+                self.retry.remove(&name);
+                for ((_, device), listener) in &mut self.listeners {
+                    if device == &name {
+                        listener.tell(device, true);
+                    }
+                }
             }
         }
-    }
-
-    fn tend(&mut self) {
-        self.gather();
-        self.files.borrow_mut().tidy();
         let mut gone = vec![];
         for (device, stage) in &mut self.stages {
-            let now = stage.now();
-            stage.live.tend(now);
+            stage
+                .waiting
+                .place(&mut stage.queue, &stage.pulse, stage.rate, None);
             stage.pulse.report();
             let wider = stage.pulse.wider.load(Relaxed);
             let narrow = wider > stage.block;
             if narrow {
                 self.blocks.insert(device.clone(), wider);
             }
-            let deaf = stage.live.broken || stage.pulse.is_deaf() || narrow;
+            let deaf = stage.pulse.is_deaf() || narrow;
             let roster = self.roster.as_ref();
-            let left = roster.and_then(|roster| roster.has(device)) == Some(false);
-            if deaf || left && !device.is_empty() || stage.used.elapsed() > REST {
+            let changed = roster.is_some_and(|roster| {
+                roster.changed(device, stage.id.as_ref())
+                    || self.aliases.iter().any(|(name, place)| {
+                        place == device && roster.changed(name, stage.id.as_ref())
+                    })
+            });
+            if deaf || changed {
+                self.retry.insert(device.clone(), Instant::now() + RETRY);
+                gone.push(device.clone());
+            } else if stage.used.elapsed() > REST {
+                self.listeners.retain(|(_, name), _| {
+                    name != device && self.aliases.get(name) != Some(device)
+                });
                 gone.push(device.clone());
             }
         }
         for device in gone {
             self.lower(&device);
         }
+        if self.stages.is_empty() {
+            self.roster = None;
+        }
+        Queue::serve(
+            Instant::now(),
+            self.stages
+                .values_mut()
+                .map(|s| (&mut s.queue, s.pulse.submitted.load(Acquire))),
+        )
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{
-        super::{Tone, Voice},
-        *,
-    };
+    use super::*;
 
-    fn played(sizes: &[usize]) -> Vec<f32> {
-        let (mut live, mixer) = Live::new(RATE, Rc::default());
+    #[test]
+    fn cable_clicks_share_the_clock_and_limit_only_after_mixing() {
         let pulse = Arc::new(Pulse::new());
+        let (mut queue, sink) = Queue::new(RATE);
         let mut speaker = Speaker {
-            mixer,
+            sink,
             pulse: pulse.clone(),
             fit: Fit::default(),
             channels: 2,
             rate: RATE,
         };
-        let begun = Instant::now() + DEAF;
-        let frame = |frame: usize| {
-            let at = begun + Duration::from_secs_f64(frame as f64 / f64::from(RATE));
-            (at, pulse.frame(at, RATE))
+        for _ in 0..8 {
+            queue.click(&[[0.25, -0.25]; 256]);
+        }
+        let start = Instant::now();
+        let stopped = Arc::default();
+        let block = Block {
+            device: String::new(),
+            group: String::new(),
+            start,
+            end: start + Duration::from_millis(10),
+            period: Duration::ZERO,
+            speed: 1.,
+            samples: vec![[-1.5, 1.5]; 480],
         };
-        let room = 2 * sizes.iter().max().unwrap();
-        let start = 4 * room;
-        let mut book = Book::default();
-        let mut sound = vec![];
-        let mut ticks = 0..240;
-        live.play(1.);
-        for size in sizes.iter().cycle() {
-            let end = sound.len() / 2 + size;
-            let now = end.saturating_sub(room);
-            while start + 400 * ticks.start + 90 <= now {
-                let Some(tick) = ticks.next() else {
-                    let first = sound.iter().position(|s| *s != 0.).unwrap();
-                    let late = first / 2 - start - room;
-                    assert!(late < 200, "{sizes:?}: {late}");
-                    return sound.split_off(first);
-                };
-                let mut beat = Beat {
-                    tick: tick as u64,
-                    time: tick as f64 / 120.,
-                    turn: vec![(1, 0, Some((tick % 7 + 1) as f64 / 8.))],
-                    ..Beat::default()
-                };
-                if tick == 0 {
-                    let tone = Voice::Tone { tone: Tone::Sine };
-                    let mix = Voice::Mix { from: vec![0] };
-                    beat.set = vec![(0, tone, vec![Some(440.)]), (1, mix, vec![Some(0.5)])];
-                    beat.heard = Some([(String::new(), vec![1])].into());
-                }
-                book.note(&beat);
-                let due = start + 400 * tick;
-                let [due, now] = [due, due + 90].map(|at| frame(at).1);
-                live.beat(&beat, &book, book.part(), due, now);
+        assert!(queue.send(
+            1,
+            &stopped,
+            &block,
+            Clock {
+                start: -640.,
+                submitted: 0,
+                burst: 128
             }
-            let old = sound.len();
-            sound.resize(2 * end, 0.);
-            speaker.fill(frame(now).0, &mut sound[old..]);
-        }
-        unreachable!()
-    }
-
-    #[test]
-    fn a_device_hears_the_same_whatever_it_asks_for() {
-        let usual = played(&[BLOCK]);
-        assert!(usual.len() > 2 * 90_000);
-        for sizes in [
-            &[64][..],
-            &[512],
-            &[1024],
-            &[4096],
-            &[441],
-            &[64, 4096, 512, 7, 1024, 1024],
-        ] {
-            let sound = played(sizes);
-            let odd = usual.iter().zip(&sound).position(|(a, b)| a != b);
-            assert_eq!(odd.filter(|at| *at < 2 * 90_000), None, "{sizes:?}");
-        }
+        ));
+        let mut samples = [0.; 960];
+        crate::tests::allocations::forbid(|| speaker.fill(start, &mut samples));
+        assert!(
+            samples[..512]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|s| *s == [0.5, -0.5])
+        );
+        assert!(
+            samples[512..]
+                .as_chunks::<2>()
+                .0
+                .iter()
+                .all(|s| *s == [-1., 1.])
+        );
+        assert_eq!(pulse.frame(start, RATE).round() as usize, 480);
+        queue.click(&[[0.5; 2]; 16]);
+        crate::tests::allocations::forbid(|| {
+            speaker.fill(start + Duration::from_millis(10), &mut samples)
+        });
     }
 }

@@ -1685,6 +1685,7 @@
   "chain": {
     "sounds": {
       "inputs": { "list0": "list.value" },
+      "after": 0.008333333333333333,
       "nodes": {
         "list": { "kind": "list", "inputs": { "in0": "sound.sound", "in1": "sound-2.sound" } },
         "sound": { "kind": "@gemma/sound#sound", "settings": { "file": "tests/sounds/beat.opus" } },

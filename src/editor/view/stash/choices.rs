@@ -11,6 +11,8 @@ use crate::editor::{
     },
 };
 
+const SAVE: &str = "@gemma/data#save";
+
 impl Editor {
     pub(in crate::editor::view) fn thing_choices(
         &self,
@@ -105,6 +107,7 @@ impl Editor {
         let [card] = cards else {
             return vec![];
         };
+        let save = self.node_kind(card) == Some(SAVE);
         let drawing = || self.drawing_given(card);
         let given = self
             .picture_given(card, at, hit)
@@ -117,7 +120,10 @@ impl Editor {
             Some(lay.side(Some("Adds a Cel".into())))
         };
         let film = match self.saving_film() {
-            None => order(Errand::Film, "Save film"),
+            None if save => self
+                .take_for(card)
+                .map(|(title, _)| Choice::new(Item::Record(card.clone()), title)),
+            None => order(Errand::Film, "Save silent film"),
             Some(shoot) => {
                 let here = self.film_share(card).is_some() || given.is_some() && self.films_afar();
                 let state = if shoot.waits {
@@ -129,6 +135,9 @@ impl Editor {
                 here.then_some(stop)
             }
         };
+        if save {
+            return film.into_iter().collect();
+        }
         let page = order(Errand::Page, "Web page");
         let orders = [order(Errand::Picture, "Save picture"), film, page];
         orders.into_iter().flatten().collect()
@@ -177,7 +186,8 @@ impl Editor {
             all => door.able(all > 0),
         });
         let export = Choice::new(Item::Turn(Page::Export), "Export");
-        let export = export.able(!self.export_choices(cards, at, None).is_empty());
+        let orders = self.export_choices(cards, at, None);
+        let export = export.able(!orders.is_empty());
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {
@@ -185,7 +195,14 @@ impl Editor {
             let kept = kept.is_some_and(|kept| kept.listed);
             list.push(self.code_choice(kind, Some(card)).able(kept));
             list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
-            list.push(export);
+            if kind == SAVE {
+                list.extend(orders.into_iter().map(|order| Choice {
+                    seat: export.seat,
+                    ..order
+                }));
+            } else {
+                list.push(export);
+            }
         } else if let [group] = cards {
             list.push(Choice::new(Item::Open(group.clone()), "Open").keys("Enter"));
             list.push(export.placed(Art::Export, PINK, 2));

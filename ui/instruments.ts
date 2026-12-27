@@ -8,7 +8,7 @@ interface Tools extends Size {
   value(value: unknown, options: Figure & { readonly x: number; readonly y: number; readonly width: number; readonly height?: number; readonly shape?: Kind }): void;
   picture(picture: PictureSource, x: number, y: number, width: number, height: number, look?: { readonly align?: Align; readonly opacity?: number; readonly backed?: boolean }): void;
   swatch(color: Color, x: number, y: number, width: number, height: number, look?: { readonly opacity?: number; readonly shadow?: Shadow }): void;
-  wave(shape: (at: number) => number, x: number, y: number, width: number, height: number, color: string, weight?: number): void;
+  wave(sound: Sound, x: number, y: number, width: number, height: number, color: string, fault?: string): void;
   path(d: string, color: string, width?: number, fill?: string): void;
   line(x1: number, y1: number, x2: number, y2: number, color: string, width?: number): void;
   cross(x: number, y: number, color: string, r?: number): void;

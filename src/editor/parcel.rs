@@ -78,7 +78,7 @@ pub struct Goods {
     pub later: Vec<(String, Option<u64>)>,
 }
 
-pub const UNSEEN: &str = "No screen or camera output seen yet";
+pub const UNSEEN: &str = "No sound, screen or camera output seen yet";
 
 pub enum Presentation {
     Ready,
@@ -91,20 +91,26 @@ impl Presentation {
         match self {
             Self::Ready => (),
             Self::Unseen => eprintln!("gemma {command}: {UNSEEN}."),
-            Self::None => return Err("This project has no panel, screen or camera output."),
+            Self::None => return Err("This project has no panel, sound, screen or camera output."),
         }
         Ok(())
     }
 }
 
 pub fn presentation(project: &Project, graph: &Graph, panel: bool, presents: bool) -> Presentation {
-    if panel || presents {
+    if panel
+        || presents
+        || graph
+            .nodes
+            .iter()
+            .any(|node| node.kind == "@gemma/sound#speaker")
+    {
         return Presentation::Ready;
     }
-    outputs(project, graph.nodes.iter().map(|node| node.kind.as_str()))
+    visuals(project, graph.nodes.iter().map(|node| node.kind.as_str()))
 }
 
-fn outputs<'a>(project: &Project, kinds: impl Iterator<Item = &'a str>) -> Presentation {
+fn visuals<'a>(project: &Project, kinds: impl Iterator<Item = &'a str>) -> Presentation {
     let mut show = Presentation::None;
     for kind in kinds {
         if kind == crate::page::SCREEN {

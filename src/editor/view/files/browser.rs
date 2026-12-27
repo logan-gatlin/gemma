@@ -67,6 +67,7 @@ const PICTURES: [&str; 11] = [
 const FILMS: [&str; 5] = ["mp4", "mov", "mkv", "webm", "avi"];
 
 pub(in crate::editor) enum BrowserEvent {
+    Record(String, f64),
     Pick(PathBuf),
     Put(Put),
     NewFolder(PathBuf, String, Pos),
@@ -80,7 +81,6 @@ pub(super) struct Start {
     pub(super) name: String,
     places: Vec<Vec<Place>>,
     pub(super) length: String,
-    pub(super) sound: bool,
     pub(super) vast: bool,
 }
 
@@ -149,7 +149,7 @@ fn equivalent_file_choices_remember_the_same_folder() {
 pub(in crate::editor) struct Browser {
     input: Entity<InputState>,
     length: Entity<InputState>,
-    sound: bool,
+    take: Option<String>,
     vast: bool,
     text: String,
     name: String,
@@ -273,7 +273,7 @@ impl Browser {
         Self {
             input,
             length,
-            sound: false,
+            take: None,
             vast: false,
             text: String::new(),
             name: String::new(),
@@ -330,7 +330,7 @@ impl Browser {
         let kind = wish.history();
         self.wish = wish;
         self.write("", window, cx);
-        (self.sound, self.vast) = (false, false);
+        self.vast = false;
         self.length
             .update(cx, |field, cx| field.set_value("", window, cx));
         self.sieve.all = false;
@@ -361,7 +361,26 @@ impl Browser {
         cx.notify();
     }
 
+    pub(super) fn begin_take(
+        &mut self,
+        id: String,
+        length: String,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        self.rest();
+        self.take = Some(id);
+        self.vast = false;
+        self.length.update(cx, |field, cx| {
+            field.set_value(length, window, cx);
+            field.focus(window, cx);
+            field.select_all(window, cx);
+        });
+        cx.notify();
+    }
+
     pub(super) fn unload(&mut self) {
+        self.take = None;
         (self.weighing, self.held, self.goods) = (None, None, None);
     }
 
@@ -409,7 +428,7 @@ impl Browser {
             Errand::Folder => "Choose a folder",
             Errand::Package => "Choose a package",
             Errand::Picture => "Save a picture",
-            Errand::Film => "Save a film",
+            Errand::Film => "Save silent film",
             Errand::Show => "Program",
             Errand::Page => "Web page",
         }
@@ -552,12 +571,11 @@ impl Browser {
             folder,
             name,
             length,
-            sound,
             vast,
             places,
         } = start;
         self.places = places;
-        (self.sound, self.vast) = (sound, vast);
+        self.vast = vast;
         if self.length.read(cx).value().is_empty() {
             self.length
                 .update(cx, |field, cx| field.set_value(length, window, cx));
@@ -770,7 +788,12 @@ impl Browser {
     }
 
     pub(in crate::editor::view) fn focus(&self, window: &mut Window, cx: &mut gpui::App) {
-        window.focus(&self.input.focus_handle(cx), cx);
+        let field = if self.take.is_some() {
+            &self.length
+        } else {
+            &self.input
+        };
+        window.focus(&field.focus_handle(cx), cx);
     }
 
     fn at(&self) -> Option<usize> {
@@ -971,6 +994,15 @@ impl Browser {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) -> bool {
+        if self.take.is_some() {
+            if !matches!(stroke.key.as_str(), "enter" | "return") {
+                return false;
+            }
+            if !held {
+                self.record(cx);
+            }
+            return true;
+        }
         let command = stroke.modifiers.secondary(cx);
         let length = self.length.focus_handle(cx).is_focused(window);
         match stroke.key.as_str() {
@@ -1438,6 +1470,68 @@ impl Browser {
             .children(folder)
     }
 
+    fn duration(&self, live: bool, cx: &Context<Self>) -> Div {
+        let step = |text, longer| {
+            button(text, PALE, cx, move |this: &mut Self, window, cx| {
+                this.stretch(longer, window, cx);
+            })
+            .size(px(FIELD))
+            .px_0()
+        };
+        let said = |text: &str| slab(text, 14.).text_color(rgb(QUIET));
+        let vast = "Many players can’t show a film this large";
+        let vast = self.vast.then(|| said(vast).pl(px(4.)));
+        let field = written(kit::field(&self.length, "10 s", live, cx));
+        row()
+            .h(px(FIELD))
+            .gap(px(8.))
+            .child(said("Length"))
+            .child(field.flex_none().w(px(96.)))
+            .child(step("−", false))
+            .child(step("+", true))
+            .children(vast)
+    }
+
+    fn record(&self, cx: &mut Context<Self>) {
+        if let (Some(id), Some(seconds)) = (&self.take, self.seconds(cx)) {
+            cx.emit(BrowserEvent::Record(id.clone(), seconds));
+        }
+    }
+
+    pub(super) fn take_layer(&self, cx: &Context<Self>) -> Option<Div> {
+        self.take.as_ref()?;
+        let save = match self.seconds(cx) {
+            None => idle("Save"),
+            Some(_) => key("Save", cx, |this: &mut Self, _, cx| this.record(cx)),
+        };
+        let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
+        let controls = row()
+            .occlude()
+            .p(px(16.))
+            .gap(px(12.))
+            .rounded(px(20.))
+            .bg(rgb(palette::CREAM))
+            .text_color(rgb(INK))
+            .child(self.duration(true, cx))
+            .child(save)
+            .child(leave.size(px(28.)));
+        let away = div().absolute().inset_0().occlude().on_mouse_down(
+            MouseButton::Left,
+            cx.listener(|_, _, _, cx| {
+                cx.stop_propagation();
+                cx.emit(BrowserEvent::Leave);
+            }),
+        );
+        Some(
+            row()
+                .absolute()
+                .inset_0()
+                .justify_center()
+                .child(away)
+                .child(controls),
+        )
+    }
+
     fn head(&self, plan: &Room, stage: &Stage, state: Option<Div>, cx: &Context<Self>) -> Div {
         let live = stage.browsing;
         let wide = f32::from(stage.view.width) - plan.left - plan.margin;
@@ -1474,30 +1568,9 @@ impl Browser {
             done.max_w(px(CHOOSE.min(0.45 * wide)))
         });
         let leave = cross(INK, cx, |_: &mut Self, _, cx| cx.emit(BrowserEvent::Leave));
-        let length = self.films().then(|| {
-            let step = |text, longer| {
-                button(text, PALE, cx, move |this: &mut Self, window, cx| {
-                    this.stretch(longer, window, cx);
-                })
-                .size(px(FIELD))
-                .px_0()
-            };
-            let said = |text: &str| slab(text, 14.).text_color(rgb(QUIET));
-            let sound = self.sound.then(|| said("with sound").pl(px(4.)));
-            let vast = "Many players can’t show a film this large";
-            let vast = self.vast.then(|| said(vast).pl(px(4.)));
-            let field = written(kit::field(&self.length, "10 s", live, cx));
-            row()
-                .h(px(FIELD))
-                .mt(px(MORE - FIELD))
-                .gap(px(8.))
-                .child(said("Length"))
-                .child(field.flex_none().w(px(96.)))
-                .child(step("−", false))
-                .child(step("+", true))
-                .children(sound)
-                .children(vast)
-        });
+        let length = self
+            .films()
+            .then(|| self.duration(live, cx).mt(px(MORE - FIELD)));
         let first = row()
             .w_full()
             .h(px(FIELD))

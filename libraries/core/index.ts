@@ -118,7 +118,5 @@ export const keep = media("keep");
 export const download = media("download");
 export const signal = media("signal");
 export const delta = media("delta");
-export const createSound = media("createSound");
-export const describeSound = media("describeSound");
 export const glance = media("glance");
 export const equalValues = media("equalValues");

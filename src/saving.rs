@@ -11,11 +11,12 @@ use exr::{
 use gemma::{Interrupt, Picture, project, sound::Sample};
 use gemma_shared::{Wary, calm, system, watch};
 use image::{
-    ExtendedColorType, ImageEncoder as _,
+    ExtendedColorType, GrayImage, ImageEncoder as _, Luma,
     codecs::{
         jpeg::JpegEncoder,
         png::{CompressionType, FilterType, PngEncoder},
     },
+    imageops,
 };
 use serde::Deserialize;
 use std::{
@@ -31,16 +32,15 @@ use std::{
 use tempfile::TempPath;
 
 pub type Failure = Box<dyn Error>;
-pub type Developed = (PathBuf, bool, Option<String>);
+pub const RATE: u32 = 48_000;
 
 const LARGEST: u32 = 32768;
 const HEAVIEST: usize = (1 << 28) - 4;
 const SAMPLE: usize = size_of::<Sample>();
 const SPARE: u64 = 16;
-const LATE: usize = 2;
 const FINE: u8 = 95;
 const HEAD: usize = 44;
-const RATE: usize = 24;
+const RATE_AT: usize = 24;
 const STILL: u32 = 6;
 
 fn full() -> Failure {
@@ -174,7 +174,7 @@ fn element(id: &[u8], body: &[u8]) -> Vec<u8> {
     [id, &size, body].concat()
 }
 
-fn leader((width, height): (u32, u32), rate: u32) -> Vec<u8> {
+fn leader((width, height): (u32, u32), audio: bool) -> Vec<u8> {
     let whole = |id: &[u8], value: u32| element(id, &value.to_be_bytes());
     let track = |number: u32, codec: &[u8], look: Vec<u8>| {
         let track = [
@@ -191,20 +191,24 @@ fn leader((width, height): (u32, u32), rate: u32) -> Vec<u8> {
         whole(b"\xba", height),
         element(b"\x2e\xb5\x24", b"NV12"),
     ];
-    let tone = [
-        element(b"\xb5", &(rate as f32).to_be_bytes()),
-        whole(b"\x9f", 2),
-        whole(b"\x62\x64", 32),
-    ];
-    let tracks = [
-        track(1, b"V_UNCOMPRESSED", element(b"\xe0", &look.concat())),
-        track(2, b"A_PCM/FLOAT/IEEE", element(b"\xe1", &tone.concat())),
-    ];
+    let mut tracks = track(1, b"V_UNCOMPRESSED", element(b"\xe0", &look.concat()));
+    if audio {
+        let tone = [
+            element(b"\xb5", &(RATE as f32).to_be_bytes()),
+            whole(b"\x9f", 2),
+            whole(b"\x62\x64", 32),
+        ];
+        tracks.extend(track(
+            2,
+            b"A_PCM/FLOAT/IEEE",
+            element(b"\xe1", &tone.concat()),
+        ));
+    }
     [
         element(b"\x1a\x45\xdf\xa3", &element(b"\x42\x82", b"matroska")),
         b"\x18\x53\x80\x67\x01\xff\xff\xff\xff\xff\xff\xff".to_vec(),
         element(b"\x15\x49\xa9\x66", &whole(b"\x2a\xd7\xb1", 1)),
-        element(b"\x16\x54\xae\x6b", &tracks.concat()),
+        element(b"\x16\x54\xae\x6b", &tracks),
     ]
     .concat()
 }
@@ -325,7 +329,7 @@ fn read(film: &mut File, at: u64) -> io::Result<[u8; 4]> {
     Ok(read)
 }
 
-fn bind(film: &mut File, lasts: f64, silent: bool) -> io::Result<()> {
+fn bind(film: &mut File, lasts: f64, silent: bool, live: bool) -> io::Result<()> {
     let length = film.metadata()?.len();
     let whole = parts(film, 0, length)?;
     let Some(index) = whole.into_iter().find(|part| &part.kind == b"moov") else {
@@ -335,7 +339,11 @@ fn bind(film: &mut File, lasts: f64, silent: bool) -> io::Result<()> {
         return Ok(());
     };
     let pace = f64::from(u32::from_be_bytes(read(film, head.from + 20)?));
-    let lasts = (lasts * pace).ceil() as u32;
+    let lasts = if live {
+        (lasts * pace).ceil()
+    } else {
+        (lasts * pace).round()
+    } as u32;
     let mut set = vec![];
     for track in parts(film, index.from + 8, index.to)? {
         if &track.kind != b"trak" {
@@ -344,20 +352,23 @@ fn bind(film: &mut File, lasts: f64, silent: bool) -> io::Result<()> {
         let Some(kind) = within(film, &track, &[b"mdia", b"hdlr"])? else {
             continue;
         };
-        match &read(film, kind.from + 16)? {
-            b"vide" => {
-                let shown = within(film, &track, &[b"tkhd"])?;
-                set.extend(shown.map(|part| (part.from + 28, lasts.to_be_bytes())));
-                if let Some(part) = within(film, &track, &[b"edts", b"elst"])? {
-                    set.push((part.to - 12, lasts.to_be_bytes()));
-                }
+        let media = &read(film, kind.from + 16)?;
+        if media == b"soun" && silent {
+            set.push((track.from + 4, *b"free"));
+        } else if media == b"vide" || media == b"soun" && !live {
+            let shown = within(film, &track, &[b"tkhd"])?;
+            set.extend(shown.map(|part| (part.from + 28, lasts.to_be_bytes())));
+            if let Some(part) = within(film, &track, &[b"edts", b"elst"])? {
+                set.push((part.to - 12, lasts.to_be_bytes()));
             }
-            b"soun" if silent => set.push((track.from + 4, *b"free")),
-            _ => {}
         }
     }
     let known = u32::from_be_bytes(read(film, head.from + 24)?);
-    let longest = if silent { lasts } else { lasts.max(known) };
+    let longest = if silent || !live {
+        lasts
+    } else {
+        lasts.max(known)
+    };
     set.push((head.from + 24, longest.to_be_bytes()));
     for (at, value) in set {
         film.seek(SeekFrom::Start(at))?;
@@ -389,6 +400,35 @@ fn dark((width, height): (u32, u32)) -> Vec<u8> {
     let mut dark = vec![128; Paint::Nv12.weigh(width, height)];
     dark[..width as usize * height as usize].fill(16);
     dark
+}
+
+fn fitted(taken: Picture, (width, height): (u32, u32)) -> Result<Vec<u8>, Failure> {
+    let part = [(width, taken.width), (height, taken.height)]
+        .map(|(to, from)| f64::from(to) / f64::from(from));
+    let part = part[0].min(part[1]) / 2.;
+    let [w, h] = [(taken.width, width), (taken.height, height)]
+        .map(|(from, most)| ((f64::from(from) * part).round() as u32).clamp(1, most / 2));
+    let [x, y] = [width / 2 - w, height / 2 - h].map(|room| room / 2);
+    let lay = |plane: Vec<u8>, blank: u8, times: u32| {
+        let print = GrayImage::from_raw(taken.width * times / 2, taken.height * times / 2, plane);
+        let print = print.ok_or("This picture is not complete.")?;
+        let print = imageops::resize(&print, w * times, h * times, imageops::FilterType::Triangle);
+        let mut paper = GrayImage::from_pixel(width * times / 2, height * times / 2, Luma([blank]));
+        imageops::replace(&mut paper, &print, (x * times).into(), (y * times).into());
+        Ok::<_, Failure>(paper.into_raw())
+    };
+    let (light, tint) = taken
+        .pixels
+        .split_at(taken.width as usize * taken.height as usize);
+    let tint = tint.as_chunks::<2>().0;
+    let [far, near] = [0, 1].map(|side| lay(tint.iter().map(|tint| tint[side]).collect(), 128, 1));
+    let mut pixels = lay(light.to_vec(), 16, 2)?;
+    pixels.extend(
+        far?.into_iter()
+            .zip(near?)
+            .flat_map(|(far, near)| [far, near]),
+    );
+    Ok(pixels)
 }
 
 fn darken(pixels: &mut [u8]) {
@@ -460,7 +500,7 @@ fn effort((width, height): (u32, u32), live: bool) -> &'static str {
 pub struct FilmFormat {
     pub fps: u32,
     pub size: Option<(u32, u32)>,
-    pub rate: u32,
+    pub audio: bool,
     pub live: bool,
 }
 
@@ -472,8 +512,7 @@ pub struct Recorder {
     fed: u32,
     fresh: bool,
     last: Vec<u8>,
-    early: File,
-    ahead: usize,
+    early: Option<File>,
     heard: usize,
     silent: bool,
     whole: bool,
@@ -486,9 +525,12 @@ impl Recorder {
         film: FilmFormat,
         stop: &Interrupt,
         (reel, place): (File, PathBuf),
-        start: Duration,
     ) -> io::Result<Self> {
-        let early = tempfile::tempfile_in(around(&place)).map_err(plain)?;
+        let early = film
+            .audio
+            .then(|| tempfile::tempfile_in(around(&place)))
+            .transpose()
+            .map_err(plain)?;
         Ok(Self {
             film,
             stop: stop.clone(),
@@ -498,7 +540,6 @@ impl Recorder {
             fresh: false,
             last: Vec::new(),
             early,
-            ahead: (start.as_secs_f64() * f64::from(film.rate)).round() as usize,
             heard: 0,
             silent: true,
             whole: false,
@@ -509,7 +550,7 @@ impl Recorder {
 
     fn roll(&mut self, taken: (u32, u32)) -> Result<Maker, Failure> {
         let FilmFormat {
-            fps, rate, live, ..
+            fps, audio, live, ..
         } = self.film;
         let (width, height) = self.film.size.unwrap_or(taken);
         check(width, height)?;
@@ -527,10 +568,21 @@ impl Recorder {
             look += &format!(",scale={width}:{height}");
         }
         let effort = effort((width, height), live);
+        let sound = if audio { "-c:a aac -b:a 320k" } else { "-an" };
+        let timing = if live {
+            "-fps_mode vfr".to_owned()
+        } else {
+            let (mut a, mut b) = (RATE, fps);
+            while b != 0 {
+                (a, b) = (b, a % b);
+            }
+            let scale = RATE / a * fps;
+            format!("-fps_mode cfr -r {fps} -movie_timescale {RATE} -video_track_timescale {scale}")
+        };
         let codec = format!(
             "-colorspace bt709 -color_primaries bt709 -color_trc bt709 -color_range tv \
-            -fps_mode vfr -enc_time_base:v 1:{fps} -c:v libx264 {effort} -crf 14 \
-            -c:a aac -b:a 320k -max_muxing_queue_size 4096 -flush_packets 1 \
+            {timing} -enc_time_base:v 1:{fps} -c:v libx264 {effort} -crf 14 \
+            {sound} -max_muxing_queue_size 4096 -flush_packets 1 \
             -movflags +hybrid_fragmented+delay_moov -frag_duration 1000000 -f mp4",
         );
         let mut maker = Maker::start(
@@ -543,11 +595,14 @@ impl Recorder {
             &self.stop,
         )?;
         watch(self.reel.try_clone()?);
-        maker.feed(&leader(taken, rate))?;
-        self.early.rewind()?;
+        maker.feed(&leader(taken, audio))?;
+        let Some(mut early) = self.early.take() else {
+            return Ok(maker);
+        };
+        early.rewind()?;
         let (mut at, mut sound) = (0, Vec::new());
-        while (&mut self.early).take(1 << 16).read_to_end(&mut sound)? > 0 {
-            maker.feed(&block(2, at, rate, sound.len()))?;
+        while (&mut early).take(1 << 16).read_to_end(&mut sound)? > 0 {
+            maker.feed(&block(2, at, RATE, sound.len()))?;
             maker.feed(&sound)?;
             at += sound.len() as u64 / SAMPLE as u64;
             sound.clear();
@@ -569,85 +624,64 @@ impl Recorder {
         Ok(())
     }
 
-    pub fn change(&mut self, taken: Option<Picture>, at: f64) -> Result<(), Failure> {
+    pub fn change(&mut self, taken: Option<Picture>) -> Result<(), Failure> {
         let size = taken.as_ref().map(|taken| (taken.width, taken.height));
-        let Some(own) = self.size().or(size) else {
+        let Some(own) = self.camera.as_ref().map(|(_, size)| *size).or(size) else {
             return Ok(());
         };
         if self.camera.is_none() {
             self.camera = Some((self.roll(own)?, own));
             if self.ticks > 0 {
                 self.last = dark(own);
-                self.show(0)?;
+                let count = if self.film.live { 1 } else { self.ticks };
+                for at in 0..count {
+                    self.show(at)?;
+                }
             }
         }
-        if size.is_some_and(|size| size != own) {
-            return Err(format!("The picture changes its size at {at:.2} s.").into());
-        }
-        self.last = taken.map_or_else(|| dark(own), |taken| taken.pixels);
+        self.last = match taken {
+            None => dark(own),
+            Some(taken) if size == Some(own) => taken.pixels,
+            Some(taken) => fitted(taken, own)?,
+        };
         self.fresh = true;
         Ok(())
     }
 
     pub fn hold(&mut self) -> Result<(), Failure> {
-        if self.fresh || self.film.live && self.ticks >= self.fed + self.film.fps / STILL {
+        if self.fresh || !self.film.live || self.ticks >= self.fed + self.film.fps / STILL {
             self.show(self.ticks)?;
         }
         self.ticks += 1;
-        let rate = self.film.rate as usize;
-        let due = (u64::from(self.ticks) * rate as u64 / u64::from(self.film.fps)) as usize;
-        while self.camera.is_some() && self.heard + rate / LATE < due {
-            let missing = (due - self.heard - rate / LATE).min(rate);
-            self.play(&vec![0; missing * SAMPLE])?;
-            if !self.film.live {
-                self.ahead += missing;
-            }
-        }
         Ok(())
     }
 
-    pub fn expose(&mut self, taken: Option<Picture>, at: f64) -> Result<(), Failure> {
-        self.change(taken, at)?;
+    pub fn expose(&mut self, taken: Option<Picture>) -> Result<(), Failure> {
+        self.change(taken)?;
         self.hold()
     }
 
-    pub fn size(&self) -> Option<(u32, u32)> {
-        self.camera.as_ref().map(|(_, size)| *size)
-    }
-
-    pub fn heard(&self) -> usize {
-        self.heard
-    }
-
-    pub fn tuned(&mut self, rate: u32) -> u32 {
-        if self.camera.is_none() && self.heard == 0 {
-            self.film.rate = rate;
-        }
-        self.film.rate
-    }
-
     pub fn record(&mut self, sound: &[Sample]) -> Result<(), Failure> {
-        let skip = self.ahead.min(sound.len());
-        self.ahead -= skip;
-        let sound = sound[skip..].as_flattened();
-        self.silent &= sound.iter().all(|value| *value == 0.);
-        let bytes = sound
+        let sound: Vec<_> = sound
+            .as_flattened()
             .iter()
-            .flat_map(|value| value.clamp(-1., 1.).to_le_bytes());
-        self.play(&bytes.collect::<Vec<_>>())
-    }
-
-    fn play(&mut self, sound: &[u8]) -> Result<(), Failure> {
+            .flat_map(|value| {
+                let value = limited(*value);
+                self.silent &= value == 0.;
+                value.to_le_bytes()
+            })
+            .collect();
         if sound.is_empty() {
             return Ok(());
         }
         match &mut self.camera {
             Some((camera, _)) => {
                 let at = self.heard as u64;
-                camera.feed(&block(2, at, self.film.rate, sound.len()))?;
-                camera.feed(sound)?;
+                camera.feed(&block(2, at, RATE, sound.len()))?;
+                camera.feed(&sound)?;
             }
-            None => Wary(&mut self.early).write_all(sound)?,
+            None => Wary(self.early.as_mut().ok_or("This film has no sound track.")?)
+                .write_all(&sound)?,
         }
         self.heard += sound.len() / SAMPLE;
         Ok(())
@@ -660,43 +694,59 @@ impl Recorder {
         Ok(())
     }
 
-    fn wrap(&mut self) -> Result<(), Failure> {
+    fn wrap(&mut self, end: Option<f64>) -> Result<(), Failure> {
         let camera = self.camera.take();
         let (camera, _) = camera.ok_or("The node gives no picture in this time.")?;
         camera.finish()?;
-        let lasts = f64::from(self.ticks) / f64::from(self.film.fps);
-        bind(&mut self.reel, lasts, self.silent)?;
+        let pictures = f64::from(self.ticks) / f64::from(self.film.fps);
+        let lasts = if self.film.live || self.silent {
+            end.unwrap_or(pictures)
+        } else {
+            let sound = self.heard as f64 / f64::from(RATE);
+            if end.is_some() {
+                sound
+            } else {
+                pictures.min(sound)
+            }
+        };
+        bind(&mut self.reel, lasts, self.silent, self.film.live)?;
         self.whole = true;
         Ok(())
     }
 
-    pub fn finish(&mut self) -> Result<(), Failure> {
+    pub fn finish(&mut self, end: Option<f64>) -> Result<(), Failure> {
         self.linger()?;
-        self.wrap()
+        self.wrap(end)
     }
 
-    pub fn develop(&mut self, file: &Path, taken: &Taken) -> Result<Developed, Failure> {
-        self.finish()?;
+    pub fn develop(
+        &mut self,
+        file: &Path,
+        taken: &Taken,
+        end: Option<f64>,
+    ) -> Result<(PathBuf, Option<String>), Failure> {
+        self.finish(end)?;
         let (file, said, ()) =
             carry(&self.reel, &self.place, file, taken, || Ok(())).map_err(plain)?;
-        Ok((file, !self.silent, said))
+        Ok((file, said))
     }
 
     pub fn close(&mut self) {
         if !self.whole {
             let _ = self.linger();
-            let _ = self.wrap();
+            let _ = self.wrap(None);
         }
     }
 
     pub fn rescue(mut self, file: &Path) -> Option<String> {
-        let part = if self.whole { "" } else { " up to there" };
+        let whole = self.whole;
         self.close();
+        let goal = destination(file, whole);
         let place = &self.place;
         let kept = match cut(&mut self.reel, true) {
-            Ok(Recovery::Ready) => carry(&self.reel, place, file, &Taken::Next, || Ok(()))
+            Ok(Recovery::Ready) => carry(&self.reel, place, &goal, &Taken::Next, || Ok(()))
                 .map(|(kept, _, ())| kept)
-                .or_else(|_| aside(&self.reel, place, file)),
+                .or_else(|_| aside(&self.reel, place, &goal)),
             Ok(Recovery::Empty) => {
                 discard(&self.reel, place);
                 return None;
@@ -713,11 +763,34 @@ impl Recorder {
             Ok(kept) => format!("saved as {}.", location(&kept)),
             Err(_) => format!("still in {}.", location(place)),
         };
+        let part = if whole { "" } else { " up to there" };
         Some(format!("The film{part} is {is}"))
     }
 
     pub fn discard(self) {
         discard(&self.reel, &self.place);
+    }
+}
+
+pub fn destination(file: &Path, whole: bool) -> PathBuf {
+    let mut goal = file.to_owned();
+    if !whole {
+        let mut name = file.file_stem().unwrap_or_default().to_owned();
+        name.push(" unfinished");
+        if let Some(ending) = file.extension() {
+            name.push(".");
+            name.push(ending);
+        }
+        goal.set_file_name(name);
+    }
+    goal
+}
+
+fn limited(value: f32) -> f32 {
+    if value.is_finite() {
+        value.clamp(-1., 1.)
+    } else {
+        0.
     }
 }
 
@@ -737,7 +810,7 @@ impl Wave {
             (0, &b"RIFF"[..]),
             (4, &long(size + 36)),
             (8, b"WAVEfmt \x10\0\0\0\x01\0\x02\0"),
-            (RATE, &rate.to_le_bytes()),
+            (RATE_AT, &rate.to_le_bytes()),
             (28, &(6 * rate).to_le_bytes()),
             (32, b"\x06\0\x18\0data"),
             (40, &long(size)),
@@ -750,7 +823,7 @@ impl Wave {
     fn mend(sound: &mut File) -> io::Result<bool> {
         let size = sound.metadata()?.len().saturating_sub(HEAD as u64) / 6 * 6;
         if size > 0 {
-            let rate = u32::from_le_bytes(read(sound, RATE as u64)?);
+            let rate = u32::from_le_bytes(read(sound, RATE_AT as u64)?);
             sound.set_len(HEAD as u64 + size)?;
             sound.rewind()?;
             sound.write_all(&Self::head(rate, size))?;
@@ -760,7 +833,7 @@ impl Wave {
 
     pub fn write(&mut self, sound: &[Sample]) -> io::Result<()> {
         for value in sound.as_flattened() {
-            let level = (f64::from(value.clamp(-1., 1.)) * 8_388_607.).round() as i32;
+            let level = (f64::from(limited(*value)) * 8_388_607.).round() as i32;
             self.0.write_all(&level.to_le_bytes()[..3])?;
         }
         Ok(())
@@ -846,6 +919,32 @@ mod tests {
     use crate::patience::until;
     use std::{f32::consts::TAU, fs};
 
+    #[test]
+    fn a_picture_of_another_size_lies_whole_in_the_middle_of_a_film() {
+        let (light, tint) = ([90; 8 * 16], [[60, 200]; 4 * 8]);
+        let taken = Picture {
+            width: 8,
+            height: 16,
+            pixels: [&light[..], tint.as_flattened()].concat(),
+        };
+        let pixels = fitted(taken, (16, 8)).unwrap();
+        let (light, tint) = pixels.split_at(16 * 8);
+        let shows = |x: usize| (6..10).contains(&x);
+        for (i, shown) in light.iter().enumerate() {
+            assert_eq!(*shown, if shows(i % 16) { 90 } else { 16 });
+        }
+        for (i, shown) in tint.as_chunks::<2>().0.iter().enumerate() {
+            assert_eq!(
+                *shown,
+                if shows(i % 8 * 2) {
+                    [60, 200]
+                } else {
+                    [128; 2]
+                }
+            );
+        }
+    }
+
     fn seen(film: &Path) -> Vec<(String, f64)> {
         let told = Command::new("ffprobe")
             .args(["-v", "error", "-show_entries", "stream=codec_name,duration"])
@@ -862,19 +961,50 @@ mod tests {
     }
 
     #[test]
+    fn an_unfinished_film_ends_the_sound_with_its_last_picture() {
+        let folder = tempfile::tempdir().unwrap();
+        let film = FilmFormat {
+            fps: 60,
+            size: None,
+            audio: true,
+            live: false,
+        };
+        let reel = blank(folder.path()).unwrap().keep().unwrap();
+        let mut recorder = Recorder::new(film, &Interrupt::default(), reel).unwrap();
+        recorder
+            .change(Some(Picture {
+                width: 32,
+                height: 32,
+                pixels: dark((32, 32)),
+            }))
+            .unwrap();
+        for _ in 0..30 {
+            recorder.hold().unwrap();
+        }
+        recorder.record(&[[0.2; 2]; 24_400]).unwrap();
+        let file = folder.path().join("take.mp4");
+        recorder.rescue(&file).unwrap();
+        assert!(!file.exists());
+        assert_eq!(
+            seen(&folder.path().join("take unfinished.mp4")),
+            [("h264".into(), 0.5), ("aac".into(), 0.5)]
+        );
+    }
+
+    #[test]
     fn a_film_has_its_sound_and_outlives_its_maker() {
         for (heard, killed) in [(true, false), (false, false), (true, true)] {
             let folder = tempfile::tempdir().unwrap();
             let film = FilmFormat {
                 fps: 60,
                 size: None,
-                rate: 48_000,
+                audio: true,
                 live: false,
             };
-            let (stop, start) = (Interrupt::default(), Duration::ZERO);
+            let stop = Interrupt::default();
             let reel = blank(folder.path()).unwrap().keep().unwrap();
             let made = reel.1.clone();
-            let mut recorder = Recorder::new(film, &stop, reel, start).unwrap();
+            let mut recorder = Recorder::new(film, &stop, reel).unwrap();
             #[cfg(unix)]
             if !heard {
                 let copy = tempfile::tempdir().unwrap();
@@ -892,7 +1022,7 @@ mod tests {
                     height: 16,
                     pixels: vec![tick as u8; 384],
                 });
-                recorder.expose(taken, 0.).unwrap();
+                recorder.expose(taken).unwrap();
             }
             let file = folder.path().join("a.mp4");
             if killed {
@@ -900,15 +1030,31 @@ mod tests {
                 recorder.camera.as_mut().unwrap().0.child.kill().unwrap();
                 recorder.rescue(&file).unwrap();
             } else {
-                let made = recorder.develop(&file, &Taken::Refuse).unwrap();
-                assert_eq!(made, (file.clone(), heard, None));
+                let made = recorder.develop(&file, &Taken::Refuse, None).unwrap();
+                assert_eq!(made, (file.clone(), None));
                 assert_eq!(recorder.heard, 480_800);
+                let frames = Command::new("ffmpeg")
+                    .args(["-v", "error", "-i"])
+                    .arg(&file)
+                    .args(
+                        "-frames:v 31 -fps_mode passthrough -pix_fmt gray -f rawvideo -"
+                            .split_whitespace(),
+                    )
+                    .output()
+                    .unwrap();
+                let mut light = frames.stdout.as_chunks::<256>().0.iter();
+                assert_eq!(light.position(|frame| frame[0] > 8), Some(30));
             }
             #[cfg(unix)]
             if !heard {
                 assert_eq!(fs::metadata(made).unwrap().len(), 0);
             }
-            let streams = seen(&file);
+            let streams = if killed {
+                assert!(!file.exists());
+                seen(&folder.path().join("a unfinished.mp4"))
+            } else {
+                seen(&file)
+            };
             let codecs: Vec<_> = streams.iter().map(|(codec, _)| &**codec).collect();
             let expected: &[_] = if heard { &["h264", "aac"] } else { &["h264"] };
             assert_eq!(codecs, expected);

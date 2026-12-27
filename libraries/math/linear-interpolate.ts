@@ -1,4 +1,5 @@
 import { input, node, number, output, type Values } from "@gemma/core";
+import type { Channels } from "@gemma/core/blocks.ts";
 import { keysOf } from "@gemma/core/internal.ts";
 import { rangePanel } from "./range-panel.ts";
 import { either, isSound, kindOf, mix } from "./sounds.ts";
@@ -10,14 +11,14 @@ const inputs = {
   toHigh: input(either, 1, "What comes out when Progress is 1.", { label: ends.toHigh }),
 };
 
-function remap({ progress, toLow, toHigh }: Values<typeof inputs>) {
-  if (progress === null || toLow === null || toHigh === null) return null;
-  if (isSound(toLow) || isSound(toHigh)) return mix([ends.toLow, toLow, 1 - progress], [ends.toHigh, toHigh, progress]);
-  if (progress === 0) return toLow;
-  if (progress === 1) return toHigh;
+function remap({ progress, toLow, toHigh }: Values<typeof inputs>, previous?: Channels) {
+  if (progress === null || toLow === null || toHigh === null) return { result: null };
+  if (isSound(toLow) || isSound(toHigh)) return mix(previous, [[ends.toLow, toLow, 1 - progress], [ends.toHigh, toHigh, progress]]);
+  if (progress === 0) return { result: toLow };
+  if (progress === 1) return { result: toHigh };
   const result = toLow + (toHigh - toLow) * progress;
   if (!Number.isFinite(result)) throw "The result is too large";
-  return result;
+  return { result };
 }
 
 export default node({
@@ -30,7 +31,7 @@ export default node({
   </svg>`,
   inputs,
   outputs: () => ({ result: output(kindOf(keysOf(ends), ["progress"]), "The value between the two ends.") }),
-  execute: given => ({ result: remap(given) }),
+  execute: (given, { channels }) => remap(given, channels),
   display: ({ progress, toLow, toHigh }, { result, error }) =>
     rangePanel(["progress", progress], ["toLow", toLow], ["toHigh", toHigh], ["result", result, error], result == null ? null : progress),
 });

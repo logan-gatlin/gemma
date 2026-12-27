@@ -1,5 +1,7 @@
-import { choice, createSound, gp, input, node, number, output, setting, sound, type Vector2 } from "@gemma/core";
-import { clamp, keysOf } from "@gemma/core/internal.ts";
+import { choice, gp, input, node, number, output, setting, sound, type Vector2 } from "@gemma/core";
+import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
+import { incoming, settle, type Source } from "./samples.ts";
+import { period, soundSpan, clamp, keysOf } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { axis, pitch, place } from "./analysis.ts";
 
@@ -26,9 +28,9 @@ function gain(pass: Pass, hz: number, frequency: number, resonance: number) {
 function scope(pass: Pass, frequency: number | null, resonance: number | null, sounding: boolean) {
   const zero = heightOf(1), at = clamp(place(max(1, frequency ?? 1)));
   const grip = { cursor: "grab", onDrag: {
-    frequency: ({ dx }) => dx ? Number(pitch(moved(at, dx, 1 / span, { min: 0, max: 1 })).toPrecision(5)) : undefined,
+    frequency: ({ dx }) => dx ? Number(pitch(moved(at, dx, 1 / span, { min: 0, max: 1 })).toPrecision(5)) : frequency,
     resonance({ dy }) {
-      if (!dy || resonance === null) return;
+      if (!dy || resonance === null) return resonance;
       const db = moved(20 * log10(resonance), -dy, range / (foot - top));
       return clamp(Number((10 ** (db / 20)).toPrecision(4)), least, most);
     },
@@ -48,6 +50,8 @@ function scope(pass: Pass, frequency: number | null, resonance: number | null, s
   }).ports({ input: "sound", output: "sound" });
 }
 
+interface Filter extends Source { hz: Ramp; q: Ramp; held: number[]; pass: Pass }
+
 export default node({
   name: "Sound Filter", accent: "#f0a35e",
   description: "Let only the low, the high or some pitches of a sound through",
@@ -62,9 +66,27 @@ export default node({
     resonance: input(number({ min: least, max: most, step: 0.1 }), 0.7, "How strongly the pitches around Frequency stand out."),
   },
   outputs: { sound: output(sound(), "The filtered sound.") },
-  execute({ sound, frequency, resonance, pass }) {
-    if (sound === null || frequency === null || resonance === null) return null;
-    return { sound: createSound("filter", { pass: pass.toLowerCase() as Lowercase<Pass>, from: sound, frequency, resonance }) };
+  execute({ sound, frequency, resonance, pass }, { filter }: { filter?: Filter }) {
+    const input = incoming(sound, filter);
+    if (!input || frequency === null || resonance === null) return { sound: null, filter: null };
+    if (!sound && !filter) return { sound: input.sound, filter: null };
+    const { rate, samples: dry } = input.sound, last = filter?.rate === rate ? filter : undefined;
+    const { frames, wait } = glide(rate, period(), dry.length / 2, soundSpan(rate).live), samples = stereo(dry.length / 2);
+    const hz = ramp(last?.hz, clamp(frequency, 10, 0.49 * rate), frames, wait), q = ramp(last?.q, resonance, frames, wait);
+    const held = last?.held.slice() ?? [0, 0, 0, 0];
+    for (let i = 0; i < samples.length; i += 2) {
+      const kind = i < 2 * wait ? last?.pass ?? pass : pass;
+      const g = tan(PI * next(hz) / rate), k = 1 / max(0.05, next(q)), denominator = 1 + g * (g + k);
+      for (let side = 0; side < 2; side++) {
+        const x = dry[i + side], u = held[side], v = held[side + 2];
+        const band = (u + g * (x - v)) / denominator, low = v + g * band;
+        held[side] = settle(2 * band - u);
+        held[side + 2] = settle(2 * low - v);
+        samples[i + side] = kind === "Low" ? low : kind === "High" ? x - k * band - low : kind === "Band" ? k * band : x - k * band;
+      }
+    }
+    const done = input.ended && !held.some(Boolean);
+    return { sound: { ...input.sound, samples }, filter: done ? null : { ...input.source, hz, q, held, pass } };
   },
   display: ({ sound, pass, frequency, resonance }) => plate(
     scope(pass, frequency, resonance, sound !== null),

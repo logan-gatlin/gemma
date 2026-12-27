@@ -1,7 +1,9 @@
-import { address, array, createSound, input, node, optional, setting, sound } from "@gemma/core";
+import { address, array, input, node, optional, setting, sound, write } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
-import { addressName, listen, play } from "@gemma/core/internal.ts";
-import { measure, meter, width } from "./meter.ts";
+import { combine, format, overflow, type Channels } from "@gemma/core/blocks.ts";
+import { period, soundSpan } from "@gemma/core/internal.ts";
+import { silence, strips, unplugged } from "./samples.ts";
+import { measure, meter, peaks, width, type Peaks } from "./meter.ts";
 
 const height = 124, pitch = 47, cone = 56;
 
@@ -23,21 +25,22 @@ function driver(p: Pen, y: number, push: number) {
 
 export default node({
   name: "Speaker", accent: "#f0a35e",
-  description: "Play sounds. Films get them too",
+  description: "Play sounds in the editor and exported programs",
   tags: ["audio", "output", "play", "listen", "device", "headphones", "volume", "meter", "level", "hear"],
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M2 6.8v4.4h3L9 14.8V3.2L5 6.8zM11.8 6.4q2 2.6 0 5.2M14 4q3.6 5 0 10"/>
   </svg>`,
-  speaker: true,
   settings: { device: setting(address("sound:", { save: true }), "sound:") },
   inputs: { sound: () => input(optional(array(sound())), null, "A sound to play.") },
   outputs: {},
-  execute({ sound, device }) {
-    const sounds = Object.values(sound).flat().filter(sound => sound != null);
-    if (!sounds.length) return { levels: null };
-    const mixed = createSound("mix", { from: sounds });
-    if (device) play(mixed, addressName(device));
-    return { levels: measure(listen(mixed)) };
+  execute({ sound, device }, { channels: previous, history }: { channels?: Channels; history?: Peaks }) {
+    const inputs = strips(sound), parts = inputs.flatMap(input => input.parts), channels: Channels = {};
+    if (!inputs.length) return { levels: null, channels, history: null };
+    const mixed = parts.length ? combine(parts, channels, previous, period(), format(parts, previous, soundSpan)) : silence(history?.rate);
+    unplugged(sound, mixed, channels, previous);
+    if (device && parts.length) write(device + "?append", mixed);
+    const heard = peaks(mixed, history);
+    return { channels, history: heard, levels: measure(heard), error: overflow(channels) };
   },
   display({ sound }, { levels }: { readonly levels?: readonly number[] | null }) {
     const names = [...Object.keys(sound), "sound"], tall = Math.max(height, names.length * pitch);

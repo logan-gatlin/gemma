@@ -2,7 +2,7 @@ mod edits;
 mod matroska;
 
 pub use edits::{Edits, edits};
-pub use matroska::{Clusters, clusters, is_matroska};
+pub use matroska::sound_timing;
 
 use std::{
     fs::{File, Metadata},
@@ -28,6 +28,9 @@ pub fn readable(path: &Path) -> Result<Metadata, String> {
 }
 
 pub fn picture_seconds(path: &Path) -> Option<f64> {
-    let mut file = File::open(path).ok()?;
-    edits::picture(&mut file).or_else(|| matroska::picture(path))
+    picture(&mut File::open(path).ok()?)
+}
+
+pub fn picture(file: &mut File) -> Option<f64> {
+    edits::picture(file).or_else(|| matroska::picture(file))
 }

@@ -1,7 +1,6 @@
-import { address, createSound, gp, node, output, setting, sound } from "@gemma/core";
+import { address, delta, gp, node, output, read, setting, sound, type Sound } from "@gemma/core";
 import { canvas, field, plate, type Pen } from "@gemma/ui";
-import { addressName, listen } from "@gemma/core/internal.ts";
-import { measure, meter, width } from "./meter.ts";
+import { measure, meter, peaks, width, type Peaks } from "./meter.ts";
 
 const height = 124;
 
@@ -31,10 +30,12 @@ export default node({
   </svg>`,
   settings: { device: setting(address("sound:"), "sound:") },
   outputs: { sound: output(sound(), "The live sound of the input.") },
-  execute({ device }) {
-    if (!device) return null;
-    const heard = createSound("input", { device: addressName(device) });
-    return { sound: heard, levels: measure(listen(heard)) };
+  execute({ device }, { history }: { history?: Peaks }) {
+    if (device) delta();
+    const sound = device ? read<Sound>(device) : null;
+    if (!sound) return { sound: null, history: null, levels: [0, 0, 0, 0, 0] };
+    const heard = peaks(sound, history);
+    return { sound, history: heard, levels: measure(heard) };
   },
   display: (_, { levels = [0, 0, 0, 0, 0] }) => plate(
     canvas(width, height, p => {

@@ -128,11 +128,11 @@ export default (api: Surroundings) => {
       if (!goal) return false;
       const { more, ...source } = goal;
       if (run.mode === "rehearsal" && sight(source)) return put(source, null, false);
+      if (source.kind === "channel" || source.kind === "sound" && (!more || value === null)) {
+        if (draft.turn?.controller.signal.aborted || draft.signal?.aborted) return false;
+        draft.accept ??= () => tell({ accept: true });
+      }
       if (source.kind === "channel" || source.kind === "page" || sight(source)) {
-        if (source.kind === "channel") {
-          if (draft.turn?.controller.signal.aborted || draft.signal?.aborted) return false;
-          draft.accept ??= () => tell({ accept: true });
-        }
         const packet = api.pack(sight(source) ? cast(source, value) : value, { sends: true });
         const result = ask({ send: source, packet: { value: packet.value, media: packet.media } });
         if (result.fault) throw result.fault;

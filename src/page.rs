@@ -266,7 +266,7 @@ fn at_time(
     notes: &mut Vec<Trouble>,
 ) -> Result<Still, Failure> {
     let mut plan = engine.compile_loosely(graph)?;
-    plan.export_only(from, false, FPS)?;
+    plan.export_only(from, FPS)?;
     let values = plan.run_at(at)?;
     let shot = read_frame(&mut plan, from, &values, at.as_secs_f64())?;
     plan.finish()?;
@@ -372,7 +372,12 @@ fn scene(
     } = subject;
     let project = Project::open(&root)?;
     let mut engine = Engine::under(stop, &root)?;
-    let selected = select(&project, &mut engine, &graph, from.as_ref(), false)?;
+    let selected = select(
+        &project,
+        &mut engine,
+        &graph,
+        from.as_ref().map(|from| from.node.as_str()),
+    )?;
     let graph = selected.graph;
     let (interfaces, _) = engine.recorded(&graph)?;
     let mut from = match from {
@@ -382,13 +387,10 @@ fn scene(
     let mut notes = selected.warnings;
     for node in &graph.nodes {
         let kind = engine.metadata(&node.kind);
-        let silent = kind.is_some_and(|kind| kind.speaker);
-        let bare = kind.is_some_and(|kind| kind.downloads);
-        let why = match (silent, bare) {
-            (true, _) => "A web page can't play sounds yet.",
-            (_, true) => "A web page can't use its downloaded models yet.",
-            _ => continue,
-        };
+        if !kind.is_some_and(|kind| kind.downloads) {
+            continue;
+        }
+        let why = "A web page can't use its downloaded models yet.";
         let title = engine.name(&node.kind).unwrap_or(&node.id);
         notes.push(Trouble {
             card: Some(node.id.clone()),

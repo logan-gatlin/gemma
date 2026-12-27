@@ -15,8 +15,10 @@ function isPicture(type: Kind) {
   return kinds.length > 0 && kinds.every(({ type }) => type === "texture");
 }
 
-export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, using?: (id: string, sender?: string) => void): Promise<Shown> => {
-  const reads = new Map<string, Set<string>>();
+export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">, speakers: readonly boolean[]) => async (asset: Asset, weave: Kit["weave"], decode: Decode, scene: Scene, recorded: Table<Uint8Array>, using?: (id: string, sender?: string) => void): Promise<Shown> => {
+  const reads = new Map<string, Set<string>>(), sounds = new Map<string, string>();
+  const audible = (id: string) => sounds.set(id, "A web page can't play sounds yet.");
+  for (const { id, kind } of scene.live[1]) if (speakers[scene.kinds[kind]]) audible(id);
   function opened(id: string, paths: Iterable<string>) {
     let seen = reads.get(id);
     if (!seen) reads.set(id, seen = new Set());
@@ -46,7 +48,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
   async function noted(...given: Parameters<typeof feigned>) {
     const { webgpu: card, onto, told, codes } = feigned(...given), whole = given.length > 1;
     const foresee = (more: readonly string[]) => { for (const code of more) codes.add(code); };
-    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, using, opened, parts: { nodes, helpers, weave } });
+    const world = worlds(path => path.startsWith("/made/") ? asset(path) : null, decode, card, "rehearsal")(structuredClone(scene), { asset, recorded, foresee, using, audible, opened, parts: { nodes, helpers, weave } });
     let broke: string | undefined, lacks: Table<string> = {};
     try {
       lacks = await play(world, onto, whole);
@@ -59,5 +61,5 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
     return { broke, told: whole ? { ...told, codes: [...new Set([...told.codes, ...[...codes].map(bare)])] } : told, codes, lacks };
   }
   const { told: shaders, lacks: faults } = await noted("bgra8unorm"), { told: plain, broke, lacks, codes } = await noted("rgba8unorm", { maxStorageBuffersInFragmentStage: 0 });
-  return { faults, shaders, plain, broke, lacks, codes, reads };
+  return { faults: { ...Object.fromEntries(sounds), ...faults }, shaders, plain, broke, lacks, codes, reads };
 };

@@ -329,7 +329,7 @@ const { painted, inWords } = (() => {
           else p.picture(picture, x, y, width, height, { backed: !model });
           return place(frame);
         }
-        if (medium === "sound") return p.wave(instruments.ripple(value as Sound), x, my, width, height, color ?? mint), whole;
+        if (medium === "sound") return p.wave(value as Sound, x, my, width, height, color ?? mint, tones[tone].fault), whole;
         if (medium === "mesh") {
           try {
             put(placed(gp.div().child(modelled(value as Mesh, width, height)), box) as Element);
