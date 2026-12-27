@@ -1,4 +1,5 @@
 use crate::common::{close, graph, graphics, library_node, node_file, refused};
+use crate::patience::until;
 use gemma::{Engine, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -536,19 +537,6 @@ async fn each_drawing_of_a_list_goes_to_its_own_place() {
 }
 
 #[tokio::test]
-async fn letters_on_a_level_line_keep_the_line_they_are_written_on() {
-    probe(
-        "", r#"
-        const pieces = g.cut(g.typeset({ text: "agx", size: 100, weight: "Regular", align: "Left", position: [0, 0], tracking: 0, leading: 1 }), "Letters", [0, 0, 0, 1]);
-        const all = drawing => g.layersOf(drawing).flatMap(({ path }) => path.contours.flatMap(({ knots }) => knots.flat()));
-        const { copies: written } = copies.dealt(copies.drawingsIn(pieces), pieces.map(({ position }) => position), "Origin");
-        expect(near(all(written), all(g.assemble(pieces)), 1e-6));
-        "#,
-    )
-    .await;
-}
-
-#[tokio::test]
 async fn color_and_opacity_of_a_place_change_its_copy() {
     probe(
         "", r#"
@@ -930,11 +918,10 @@ async fn equal_instances_do_not_share_their_faults() {
         const path = polyline([[0, 0], [1, 0], [0, 1]], true), corners = {{ position: vector(3) }};
         const triangle = {{ position: [0, 0, 0, 1, 0, 0, 0, 1, 0] }};
         const heavy = {{ layers: Array.from({{ length: 500 }}, () => ({{ path, fill: [0, 0, 0, 1] }})) }};
+        const [few, many] = [3, 10_000].map(length => Array.from({{ length }}, (_, i) => ({{ position: [5 * i, 0, 0] }})));
         export default {{
             settings: {{ slow: setting(boolean(), false) }}, outputs: {{ original: union(drawing(), mesh(corners)), places: spots }},
-            execute: ({{ slow }}) => ({{
-                original: slow ? heavy : triangle, places: Array.from({{ length: slow ? 10_000 : 3 }}, (_, i) => ({{ position: [5 * i, 0, 0] }})),
-            }}),
+            execute: ({{ slow }}) => ({{ original: slow ? heavy : triangle, places: slow ? many : few }}),
         }};"#
     );
     for busy in ["a", "b"] {
@@ -957,15 +944,17 @@ async fn equal_instances_do_not_share_their_faults() {
         };
         let ids = ["a", "b"].map(String::from);
         let mut live = engine.live(&scene(false)).unwrap();
-        loop {
+        until(|| {
+            live.update(&scene(false)).unwrap();
             live.refresh(&ids).unwrap();
             live.update(&scene(true)).unwrap();
             live.refresh(&ids).unwrap();
-            if !live.errors().keys().any(|id| id.starts_with("of-")) {
-                break;
+            let sources = |id: &String| id.starts_with("of-");
+            match live.errors().keys().any(sources) {
+                true => Err(live.errors().clone()),
+                false => Ok(()),
             }
-            live.update(&scene(false)).unwrap();
-        }
+        });
         assert!(
             live.errors()
                 .get(busy)

@@ -70,7 +70,7 @@ export function deck({ shown, error }: { readonly shown?: Report; readonly error
           onDrag: { trim: ({ dx }) => dx ? { ...cut, of, [key]: moved(cut[key], dx, seconds / wide, limits) } : trim } });
       }
     }
-  }).relative().child(recordKey(side, 48, on, down).onDrag({ recordPressed: ({ held }) => held }).cursor("pointer"));
+  }).relative().child(recordKey("record", side, 48, on, down));
   panel.ports({ input: "value", at: 1 / 6 }).ports({ input: "record", at: 1 / 2 });
   if (!typeOf("progress")) panel.ports({ input: "time", at: 5 / 6 });
   return panel.ports({ output: "value", at: 1 / 3 }).ports({ output: "duration", at: 5 / 6 });

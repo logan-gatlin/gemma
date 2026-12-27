@@ -382,9 +382,10 @@ function grid(p: Pen, left: number, top: number, right: number, bottom: number, 
 }
 
 function runKey(port: "start" | "reset", down: boolean, width: number) {
-  return painted(width, 34, p => {
+  const key = (width: number) => painted(width, 34, p => {
     const x = width / 2, y = down ? 19 : 16, play = port === "start";
     p.rect(0, 0, width, 34, given({ fill: down ? "down" : "key", color: play ? "#c5261e" : undefined }));
     p.path(play ? `M${x - 5} ${y - 7}l12 7 -12 7Z` : `M${x + 6} ${y - 7}l-10 7 10 7ZM${x - 7} ${y - 7}h2.5v14h-2.5Z`, { fill: play ? "#ffffff" : "bright" });
   }).onDrag({ [port + "Pressed"]: ({ held }) => held }).cursor("pointer");
+  return Object.assign(key(width), { button: { port, make: (width: number) => ({ width, height: 34, root: key(width) }) } });
 }

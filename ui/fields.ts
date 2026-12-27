@@ -200,10 +200,6 @@ const { fieldFor, optionsOf, lineOf, onlyNamed, knobFor, ...parts } = (() => {
       return laid([lay(dial.sizeFull(), left, 0, high, high), lay(bar.sizeFull(), left + (side + gap) * scale, 0, strip * scale, high)], width, high);
     }, { brings: broughtBy(spot), least: usual, part: partOf(spot) });
   };
-  const lineOf = (name: string) => {
-    const { settings, value } = currentCard(), pressed = name + "Pressed";
-    if (name !== "start" && name !== "reset" || !settings.includes(pressed)) return fieldFor(name, {}).seat!;
-    return elastic(usual, width => ({ width, height: 34, root: runKey(name, value(pressed) === true || value(name) === true, width) })).seat!;
-  };
+  const lineOf = (name: string) => fieldFor(name, {}).seat!;
   return { field, fieldFor, optionsOf, lineOf, onlyNamed, screen, readout, knob, knobFor, fader, wheel };
 })();

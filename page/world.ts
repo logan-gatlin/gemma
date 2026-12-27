@@ -1,4 +1,4 @@
-import { nounOf, served } from "../src/reach.ts";
+import { refusal, served } from "../src/reach.ts";
 import { unpack } from "./facts.ts";
 import { engine, shared as base, words } from "gemma:parts";
 import type { Table } from "../libraries/core/index.ts";
@@ -27,7 +27,6 @@ const longest = 90_000, patience = 12;
 const denied = {
   openFilm: "A web page can't play films yet",
 };
-const refusal = (control: string) => `A web page can't use ${nounOf(control) ?? "devices"} yet`;
 
 class Memory extends ArrayBuffer {}
 
@@ -109,7 +108,7 @@ export function worlds(shared: Asset, decode: Decode, webgpu: () => unknown, mod
     const hear = ({ controls, fresh }: Heard) => {
       own.heard?.(controls);
       const refused = fresh.filter(name => !served(name));
-      if (refused.length) ask(["touch", refused.map(name => [name, null, refusal(name)] as const)]);
+      if (refused.length) ask(["touch", refused.map(name => [name, null, refusal([name])] as const)]);
     };
     ask(["live", ids, entries, hz]);
     return {

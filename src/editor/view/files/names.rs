@@ -105,12 +105,7 @@ pub fn next_length(text: &str, longer: bool) -> Option<String> {
 }
 
 pub fn length(seconds: f64) -> String {
-    let hundredths = (seconds.clamp(0.01, LONGEST) * 100. - 1e-6).ceil() as u64;
-    let (whole, part) = (hundredths / 100, hundredths % 100);
-    let part = match part {
-        0 => String::new(),
-        part => format!(".{part:02}").trim_end_matches('0').to_owned(),
-    };
+    let (whole, part) = words::hundredths(seconds.clamp(0.01, LONGEST));
     match whole {
         0..60 => format!("{whole}{part} s"),
         _ => words::clock(whole) + &part,

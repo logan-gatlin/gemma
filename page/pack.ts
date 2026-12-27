@@ -6,7 +6,8 @@ import { basename, dirname, extname, isAbsolute, join, relative, resolve, sep } 
 import { deflateRawSync, gunzipSync } from "node:zlib";
 import type { Table } from "../libraries/core/index.ts";
 import { fileAddress, fileName } from "../libraries/core/internal.ts";
-import { library, LIBRARY } from "../src/resolution.ts";
+import { refusal } from "../src/reach.ts";
+import { CORE, steer } from "../src/resolution.ts";
 import type { Answer } from "../src/sound.ts";
 import type { Entry as Step } from "../src/types.ts";
 import { decoder, type Index, type Track } from "./decoder.ts";
@@ -20,7 +21,7 @@ import type { Decode, Scene } from "./world.ts";
 
 interface Still { readonly size: readonly [width: number, height: number]; readonly colors: string; readonly cover?: string | null }
 interface Task extends Scene { readonly name: string; readonly root: string; readonly recorded: Table<string>; readonly still?: Still | null }
-interface Order { readonly program: string; readonly sources: string; readonly libraries: string; readonly linked?: string | null; readonly out: string; readonly prelude: string; readonly files: readonly string[]; readonly scenes: readonly (Task & { readonly kept: readonly (readonly [string, string, number])[] })[] }
+interface Order { readonly program: string; readonly sources: string; readonly libraries: string; readonly linked: string | null; readonly out: string; readonly prelude: string; readonly files: readonly string[]; readonly scenes: readonly (Task & { readonly kept: readonly (readonly [string, string, number])[] })[] }
 interface Plan extends Scene { readonly audio?: Playback; readonly sounds?: Library; readonly folders: Table<readonly Entry[]>; readonly assets: Table<string>; readonly recorded: Table<string>; readonly shaders: Told }
 type Options = Partial<Omit<Bun.BuildConfig, "entrypoints">>;
 
@@ -71,8 +72,8 @@ const readied = (core?: boolean): Bun.BunPlugin => ({
   setup(build) {
     build.onResolve({ filter: /^(node:|bun$|bun:)/ }, ({ path }) => ({ path, external: true }));
     build.onResolve({ filter: /^webgpu$/ }, () => ({ path: "webgpu", namespace: "made" }));
-    build.onResolve({ filter: /^@gemma\/core$/ }, ({ path }) => core ? { path: join(libraries, "core", "index.ts") } : { path, external: true });
-    build.onResolve({ filter: LIBRARY }, ({ path, importer }) => ({ path: library(path, dirname(importer), libraries, link === libraries ? null : link) }));
+    if (!core) build.onResolve({ filter: CORE }, ({ path }) => ({ path, external: true }));
+    steer(build, () => ({ libraries, linked: link }));
     build.onLoad({ filter: /./, namespace: "made" }, () => ({ loader: "js", contents: `export { globals, create } from "node:webgpu";` }));
     build.onLoad({ filter: script }, ({ path }) => {
       if (path === first) return;
@@ -318,7 +319,7 @@ for (const { kept: chosen, ...task } of allScenes) {
     for (const sender of sources.get(id) ?? []) roots.add(sender);
   }
   const skipped = all.filter(({ id, kind, interface: spec }) => !roots.has(id) && foreign.has(dirname(files[kinds[kind]])) && !Object.keys(spec.outputs).length);
-  const unavailable = [...devices].filter(([id]) => roots.has(id)).map(([id, kinds]) => [id, `A web page can't use ${list.format(kinds)} on this computer.`] as const);
+  const unavailable = [...devices].filter(([id]) => roots.has(id)).map(([id, kinds]) => [id, refusal(kinds)] as const);
   faults[task.name] = [...unavailable, ...told(trialFaults).filter(([id]) => !roots.has(id)), ...skipped.map(({ id }) => [id, "The page leaves this node out. It has no outputs and sent no sound in the trial run. Use a Speaker to include sound."] as const)];
   const used = all.filter(({ id }) => roots.has(id));
   scenes.push({ ...task, cache, kinds: Object.fromEntries(used.map(({ kind }) => [kind, kinds[kind]])), live: [ids.filter(id => roots.has(id)), used, hz], recorded: Object.fromEntries(Object.entries(recorded).filter(([id]) => roots.has(id))) });

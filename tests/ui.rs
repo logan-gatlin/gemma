@@ -1586,6 +1586,44 @@ fn the_first_control_of_an_input_decides_the_row_of_a_group() {
     );
 }
 
+#[test]
+fn only_a_key_that_a_card_draws_is_a_key_in_the_row_of_a_group() {
+    let node = |own: &str| {
+        format!(
+            r#"import {{ runKey }} from "@gemma/core/internal.ts"; import {{ field, plate }} from "@gemma/ui"; export default {{
+            settings: {{ startPressed: setting(boolean(), false) }}, inputs: {{ start: input(boolean(), false) }},
+            display: () => plate({own}),
+        }}"#
+        )
+    };
+    for (own, key) in [
+        ("runKey('start', false, 248)", true),
+        ("field('start')", false),
+    ] {
+        let mut engine = editor();
+        engine.register_at("run", &node(own), None).unwrap();
+        let mut graph = single("run");
+        let end = |node: &str| gemma::Endpoint {
+            node: node.into(),
+            port: "start".into(),
+        };
+        let wire = gemma::Connection::new(end("g/in"), end("n"));
+        graph.connections.push(wire);
+        graph.groups.push(gemma::NodeGroup {
+            independent: false,
+            id: "g".into(),
+            name: "g".into(),
+            members: vec!["n".into()],
+            inputs: vec!["start".into()],
+            outputs: vec![],
+        });
+        let mut live = engine.live(&graph).unwrap();
+        let display = &look(&mut live, &["n".into()], None).displays["n"];
+        let row = &display["lines"][0]["surface"]["root"];
+        assert_eq!(row["drag"].is_object(), key, "{own}: {row}");
+    }
+}
+
 #[tokio::test]
 async fn a_control_edits_one_entry_of_a_list_and_shows_what_a_cable_brings() {
     let mut engine = editor();

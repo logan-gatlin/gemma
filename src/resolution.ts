@@ -1,13 +1,10 @@
 import { readFileSync } from "node:fs";
-import { join, sep } from "node:path";
+import { dirname, join, sep } from "node:path";
 
-export const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/(?!core$)([^/]+)(\/.+)?$/;
+export interface Places { readonly libraries: string | null; readonly linked?: string | null; readonly apart?: boolean }
 
-function near(path: string, dir: string, linked?: string | null) {
-  const found = Bun.resolveSync(path, dir);
-  if (linked && found.startsWith(linked + sep)) throw Error(`Cannot find module "${path}"`);
-  return found;
-}
+const LIBRARY = /^(?:@gemma|(?:\.\.\/)+libraries)\/([^/]+)(\/.+)?$/, OWN = /^@gemma\/core(\/|$)/;
+export const CORE = /^@gemma\/core$/;
 
 export function builtIn(path: string, libraries: string) {
   const [, name = "", file] = path.match(LIBRARY) ?? [];
@@ -18,12 +15,29 @@ export function builtIn(path: string, libraries: string) {
   return Bun.resolveSync(typeof target === "string" ? target : key, dir);
 }
 
-export function library(path: string, dir: string, libraries: string, linked?: string | null, apart = false) {
-  const ways = [() => near(path, dir, linked), () => builtIn(path, libraries)];
-  const [first, second] = apart ? ways.reverse() : ways;
+export function found(path: string, dir: string, { libraries, linked, apart }: Places) {
+  if (!libraries || !LIBRARY.test(path)) return Bun.resolveSync(path, dir);
+  const shipped = () => builtIn(path, libraries);
+  if (OWN.test(path)) return shipped();
+  const near = () => {
+    const file = Bun.resolveSync(path, dir);
+    if (linked && file.startsWith(linked + sep)) throw Error(`Cannot find module "${path}"`);
+    return file;
+  };
+  const [first, second] = apart ? [shipped, near] : [near, shipped];
   try { return first(); }
   catch (error) {
     try { return second(); }
     catch { throw error; }
   }
+}
+
+let busy = false;
+export function steer(build: Bun.PluginBuilder, places: () => Places, folder = dirname) {
+  build.onResolve({ filter: LIBRARY }, ({ path, importer }) => {
+    if (busy || !places().libraries) return;
+    busy = true;
+    try { return { path: found(path, folder(importer), places()) }; }
+    finally { busy = false; }
+  });
 }

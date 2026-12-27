@@ -24,7 +24,7 @@ mod tests;
 
 #[cfg(not(target_family = "wasm"))]
 pub use audio::{Audio, Block, Capture};
-pub use decode::{Recording, Survey, decode};
+pub use decode::{APRON, CHUNK, Recording, Survey, decode};
 #[cfg(not(target_family = "wasm"))]
 pub use devices::devices;
 #[cfg(not(target_family = "wasm"))]

@@ -3,7 +3,7 @@ import clock from "./clock.ts";
 import factories from "./factories.ts";
 import lists from "./lists.ts";
 import nodes from "./nodes.ts";
-import { builtIn, library, LIBRARY } from "./resolution.ts";
+import { builtIn, CORE, steer, type Places } from "./resolution.ts";
 import makeSharing from "./sharing.ts";
 import telling from "./telling.ts";
 import toolkit from "./ui.ts";
@@ -21,8 +21,8 @@ import { Script } from "node:vm";
 interface Source { readonly contents: string; readonly loader: "ts" | "tsx" | "jsx" | "js" }
 interface Shelved { readonly path: string; readonly module: Source }
 interface Loaded { readonly default: unknown }
-interface Setup extends Pick<Given, "defaultHz" | "mute" | "programs"> {
-  readonly timeout: number | null; readonly file: string; readonly libraries: string | null; linked: string | null; readonly apart: boolean; readonly prelude: string; readonly overlay: readonly [file: string, source: string] | null;
+interface Setup extends Places, Pick<Given, "defaultHz" | "mute" | "programs"> {
+  readonly timeout: number | null; readonly file: string; linked: string | null; readonly prelude: string; readonly overlay: readonly [file: string, source: string] | null;
   ui: string | null;
 }
 type Init = Call<"init", [setup: Setup]>;
@@ -80,20 +80,16 @@ function moduleSource(path: string, source: string): Source {
 }
 let sequence = 0;
 
-let libraries: string | null = null, linked: string | null = null, apart = false, resolving = false;
-const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file, libraries ?? ""));
+let places: Places = { libraries: null };
+const graphics: Graphics = file => require(builtIn("@gemma/graphics/" + file, places.libraries ?? ""));
 
 Bun.plugin({
   name: "gemma",
   setup(build) {
-    build.onResolve({ filter: /^@gemma\/core$/ }, () => ({ path: "core", namespace: "gemma" }));
-    build.onResolve({ filter: LIBRARY }, ({ path, importer }) => {
-      if (!libraries || resolving) return;
+    build.onResolve({ filter: CORE }, () => ({ path: "core", namespace: "gemma" }));
+    steer(build, () => places, importer => {
       const from = importer.startsWith("gemma:") ? importer.slice(6) : importer;
-      const dir = isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : place;
-      resolving = true;
-      try { return { path: library(path, dir, libraries, linked, apart) }; }
-      finally { resolving = false; }
+      return isAbsolute(from) && !from.startsWith("///node-") ? dirname(from) : place;
     });
     build.onLoad({ filter: /.*/, namespace: "gemma" }, ({ path }) => {
       if (path === "core") return { exports: shipped, loader: "object" };
@@ -273,14 +269,13 @@ function run<T>(fn: () => T, own = false) {
 }
 
 function finder() {
-  const core = libraries && join(libraries, "core", "index.ts");
-  return core ? `Bun.plugin({ name: "gemma", setup(build) { build.onResolve({ filter: /^@gemma\\/core(\\/|$)/ }, ({ path }) => ({ path: path === "@gemma/core" ? ${JSON.stringify(core)} : ${JSON.stringify(core && dirname(core))} + path.slice(11) })); } });` : "";
+  const file = join(dirname(setup[1].file), "finder.js"), { libraries, linked, apart } = places;
+  return `process.getBuiltinModule("node:module").createRequire(${JSON.stringify(file)})(${JSON.stringify(file)}).default(${JSON.stringify({ libraries, linked, apart })});`;
 }
 const programOf = (file: string) => [process.execPath, "-e", `${finder()}await import(${JSON.stringify(file)});`];
 Object.defineProperty(globalThis, Symbol.for("gemma.program"), { value: programOf });
 function helperAt(url: string | URL) {
-  const plugin = finder();
-  return new Worker(url, { preload: plugin ? ["data:text/javascript," + encodeURIComponent(plugin)] : [] });
+  return new Worker(url, { preload: ["data:text/javascript," + encodeURIComponent(finder())] });
 }
 
 const helpers = new Map<string, Worker>();
@@ -351,7 +346,7 @@ async function handle(request: Request): Promise<Result> {
       watch.beat(0);
       setup = request;
       budget = watch.budget = arg.timeout ?? 0;
-      ({ libraries, linked, apart } = arg);
+      places = arg;
       if (arg.overlay) {
         const [file, source] = arg.overlay;
         overlay = { path: resolve(file), module: moduleSource(file, source) };
@@ -383,7 +378,7 @@ async function handle(request: Request): Promise<Result> {
       await dispatch([op, path => moved(path, arg, value), arg, value, extra]);
       moves.push([arg, value]);
       process.chdir(place = moved(place, arg, value));
-      setup[1].linked = linked = request[4];
+      setup[1].linked = request[4];
       return;
     }
     case "installUi": {

@@ -416,7 +416,7 @@ fn unexpected_bun_exit_preserves_the_registered_graph_on_restart() {
 }
 
 #[test]
-fn a_project_opened_later_never_takes_its_core_from_the_link_beside_it() {
+fn a_project_opened_later_never_takes_the_core_from_the_link_beside_it_or_a_copy_of_its_own() {
     let folder = tempfile::tempdir().unwrap();
     let root = folder.path().real().unwrap();
     let [start, project] = ["start", "home/Projects/one"].map(|name| root.join(name));
@@ -434,8 +434,15 @@ fn a_project_opened_later_never_takes_its_core_from_the_link_beside_it() {
     live.move_to(&start, &project, false).unwrap();
     live.register_at("stopped", "process.exit(17); export default {};", None)
         .unwrap_err();
+    for file in ["package.json", "index.ts"] {
+        let text = fs::read_to_string(root.join("old/core").join(file)).unwrap();
+        put(&project, &format!("node_modules/@gemma/core/{file}"), text);
+    }
+    let own = "throw Error('Taken');";
+    put(&project, "node_modules/@gemma/core/internal.ts", own);
     let node = "import { number } from '@gemma/core';
-        export default { outputs: { n: number() }, execute: () => ({ n: 1 }) };";
+        import { equalValues } from '@gemma/core/internal.ts';
+        export default { outputs: { n: number() }, execute: () => ({ n: equalValues(1, 1) ? 1 : 0 }) };";
     live.register_at("demo", node, None).unwrap();
 }
 

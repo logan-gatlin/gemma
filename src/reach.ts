@@ -29,7 +29,8 @@ export function served(control: string) {
   const scheme = schemeOf(control);
   return !!scheme && "page" in scheme;
 }
-export function nounOf(control: string) {
-  const scheme = schemeOf(control);
-  return scheme && "noun" in scheme ? scheme.noun : null;
+const list = new Intl.ListFormat("en");
+export function refusal(controls: Iterable<string>) {
+  const nouns = Array.from(controls, schemeOf).flatMap(scheme => scheme && "noun" in scheme ? [scheme.noun] : []);
+  return `A web page can't use ${list.format(new Set(nouns))} on this computer`;
 }

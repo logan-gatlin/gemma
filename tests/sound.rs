@@ -61,7 +61,7 @@ fn a_sound_file_gives_both_edges_of_each_window_and_forgets_the_previous_file() 
     let info = ask(json!({"open":path}));
     assert_eq!(
         info,
-        json!({"rate":48000, "frames":frames, "seconds":f64::from(frames)/48000.})
+        json!({"rate":48000, "frames":frames, "seconds":f64::from(frames)/48000., "chunk":16_384, "guard":64})
     );
     let window = |index| json!({"window":index});
     for i in [-1_i64, 18, 1 << 40] {

@@ -1001,7 +1001,7 @@ mod tests {
             import assert from "node:assert/strict";
             const { library } = await import("./page/reader.ts");
             const files = seat => Object.fromEntries(Array.from({ length: 60 }, (_, i) => ["n" + i, ["f" + i, ...seat]]));
-            const played = files([0, 1]), rested = files([]), track = { rate: 48000, frames: 64 * 16384, seconds: 22 };
+            const played = files([0, 1]), rested = files([]), track = { rate: 48000, frames: 64, seconds: 22, chunk: 1, guard: 1 };
             const tracks = Object.fromEntries(["x", "y", "z", ...Object.values(played).map(([file]) => file)].map(file => [file, track]));
             for (const [name, ticks, at, expected, silent] of [
                 ["a refused place beside another", 100, i => ({ a: ["x", 10, 11], b: ["x", 40 + (i / 40 | 0), 41 + (i / 40 | 0)] }), { x10: [0, 250, 760], x40: [0], x41: [0], x42: [400], x43: [800] }, "a"],

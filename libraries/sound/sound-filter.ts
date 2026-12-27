@@ -1,12 +1,12 @@
 import { choice, gp, input, node, number, output, setting, sound, type Vector2 } from "@gemma/core";
-import { glide, next, ramp, stereo, type Ramp } from "@gemma/core/blocks.ts";
+import { glide, next, ramp, standard, stereo, type Ramp } from "@gemma/core/blocks.ts";
 import { incoming, settle, type Source } from "./samples.ts";
 import { period, soundSpan, clamp, keysOf } from "@gemma/core/internal.ts";
 import { canvas, field, moved, plate, type Look } from "@gemma/ui";
 import { axis, pitch, place } from "./analysis.ts";
 
 const width = 288, height = 128, rim = 10, top = 9, foot = height - 22, span = width - 2 * rim;
-const loudest = 28, range = 76, least = 0.1, most = 20, rate = 48000;
+const loudest = 28, range = 76, least = 0.1, most = 20;
 const { log10, max, PI, sqrt, tan } = Math;
 const passes = {
   Low: () => 1,
@@ -18,10 +18,10 @@ type Pass = keyof typeof passes;
 const names = keysOf(passes);
 
 const heightOf = (level: number) => top + (foot - top) * clamp((loudest - 20 * log10(max(1e-9, level))) / range);
-const warp = (hz: number) => tan(PI * clamp(hz / rate, 1e-6, 0.4999));
+const warp = (hz: number) => tan(PI * clamp(hz / standard, 1e-6, 0.4999));
 
 function gain(pass: Pass, hz: number, frequency: number, resonance: number) {
-  const w = warp(hz) / warp(clamp(frequency, 10, 0.49 * rate)), k = 1 / resonance;
+  const w = warp(hz) / warp(clamp(frequency, 10, 0.49 * standard)), k = 1 / resonance;
   return passes[pass](w, k) / sqrt((1 - w * w) ** 2 + (k * w) ** 2);
 }
 

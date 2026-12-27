@@ -1,7 +1,7 @@
 import type { Kind, Table } from "../libraries/core/index.ts";
 import { kindsOf } from "../libraries/core/internal.ts";
 import type { Canvas } from "../src/types.ts";
-import { nounOf, served } from "../src/reach.ts";
+import { served } from "../src/reach.ts";
 import { feigned } from "./feigned.ts";
 import { bare, type Told } from "./gpu.ts";
 import type sound from "../src/sound.ts";
@@ -34,7 +34,7 @@ export const rehearsal = ({ nodes, helpers }: Omit<Kit, "weave">) => async (asse
       if (prefix === "sound:") audible(id, written);
     } else if (using && !served(prefix)) {
       if (!devices.has(id)) devices.set(id, new Set());
-      devices.get(id)!.add(nounOf(prefix) ?? prefix);
+      devices.get(id)!.add(prefix);
     }
   }
   function opened(id: string, paths: Iterable<string>) {

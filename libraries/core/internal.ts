@@ -126,7 +126,7 @@ export function memo<Key extends object, T>(build: (key: Key) => T) {
   };
 }
 
-export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly shape: readonly number[] }
+export interface SoundFile { readonly stamp: number; readonly warning?: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly shape: readonly number[] }
 export interface Film extends Size { readonly seconds: number; show(seconds: number): Picture | null }
 
 export interface Saver {
@@ -416,8 +416,8 @@ export function grid(p: object, left: number, top: number, right: number, bottom
   toolkit().grid(p, left, top, right, bottom, columns, rows);
 }
 
-export function recordKey(x: number, y: number, on: boolean, down: boolean): Box {
-  return toolkit().recordKey(x, y, on, down);
+export function recordKey(port: string, x: number, y: number, on: boolean, down: boolean): Box {
+  return toolkit().recordKey(port, x, y, on, down);
 }
 
 export function runKey(port: "start" | "reset", down: boolean, width: number): Box {

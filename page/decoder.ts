@@ -1,6 +1,6 @@
 type Pairs = readonly (readonly [number, number])[];
 export interface Index {
-  readonly decoder: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly warning?: string;
+  readonly decoder: string; readonly rate: number; readonly frames: number; readonly seconds: number; readonly chunk: number; readonly guard: number; readonly warning?: string;
   readonly origin: number; readonly until: number; readonly linear: boolean; readonly chain: boolean;
   readonly points: Pairs; readonly clusters: Pairs; readonly gaps: Pairs;
 }

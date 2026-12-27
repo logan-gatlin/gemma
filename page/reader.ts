@@ -8,8 +8,8 @@ export function reader(find: (path: string) => File | undefined) {
   const source: Source = (_, name) => {
     const file = find(name);
     if (!file) throw new Error("The page does not include this sound: " + name);
-    const { rate, frames, seconds, warning } = file.track;
-    return { facts: { rate, frames, seconds, warning: warning ?? undefined }, window: file.window };
+    const { rate, frames, seconds, chunk, guard, warning } = file.track;
+    return { facts: { rate, frames, seconds, chunk, guard, warning: warning ?? undefined }, window: file.window };
   };
   const made: typeof sound = api => sound({ ...api, source });
   return { sound: made, close: () => forget(source) };

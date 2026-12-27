@@ -1,4 +1,4 @@
-use gemma::sound::{Recording, Survey};
+use gemma::sound::{APRON, CHUNK, Recording, Survey};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use std::{
@@ -35,7 +35,7 @@ impl Desk {
             ring.set_len(0).map_err(|e| e.to_string())?;
             let sound = Recording::open(&path)?;
             sound.check()?;
-            let info = json!({"rate":sound.rate, "frames":sound.frames, "seconds":sound.seconds});
+            let info = json!({"rate":sound.rate, "frames":sound.frames, "seconds":sound.seconds, "chunk":CHUNK, "guard":APRON});
             self.sound = Some(sound);
             return Ok(info);
         }

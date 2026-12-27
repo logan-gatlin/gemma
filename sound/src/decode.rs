@@ -618,7 +618,8 @@ impl Reader {
             }
             #[cfg(feature = "opus")]
             CODEC_ID_OPUS => {
-                ropus::opus::decoder::opus_packet_get_nb_samples(&packet.data, 48000).ok()? as u64
+                ropus::opus::decoder::opus_packet_get_nb_samples(&packet.data, super::RATE as i32)
+                    .ok()? as u64
             }
             CODEC_ID_AAC => 1024,
             CODEC_ID_MP3 if self.format.format_info().format == FORMAT_ID_MP3 => packet.dur.get(),
@@ -986,7 +987,7 @@ impl Recording {
         gaps.sort_unstable();
         serde_json::json!({
             "decoder":decoder, "rate":self.rate, "frames":self.frames, "seconds":self.seconds,
-            "warning":self.warning(), "origin":self.origin, "until":self.until,
+            "chunk":CHUNK, "guard":APRON, "warning":self.warning(), "origin":self.origin, "until":self.until,
             "linear":index.linear, "chain":index.chain, "points":points, "clusters":index.clusters, "gaps":gaps
         })
     }

@@ -41,7 +41,7 @@ fn build(folder: &Path, files: &[(PathBuf, String)]) -> io::Result<()> {
         .current_dir(folder)
         .args(["build", "--bytecode", "--target=bun", "--format=cjs"])
         .args(["--sourcemap=external", "--outdir=out"])
-        .args(["src/bun.ts", "src/office.ts"])
+        .args(["bun", "office", "finder", "imports"].map(|name| format!("src/{name}.ts")))
         .output()?;
     if built.status.success() {
         Ok(())
@@ -84,6 +84,10 @@ fn prepared(engine: &Texts) -> io::Result<PathBuf> {
         }
     }
     Ok(home.join(ENTRY))
+}
+
+pub fn script(name: &str) -> Result<PathBuf, String> {
+    Ok(Scripts::embedded().program()?.with_file_name(name))
 }
 
 impl Scripts {

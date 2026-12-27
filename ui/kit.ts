@@ -193,7 +193,8 @@ function lineIn(card: { readonly root: Data; readonly face?: Data }, port: strin
     const whole = alone(data) || text !== undefined || canvas || image || actsOf(data).length || boxed(data) && !children.flatMap(all).some(alone);
     return whole ? [data] : children.flatMap(controls);
   }
-  const found = controls(card.face ?? card.root), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
-  const { width, height, root } = (seat?.lines ? seat : lineOf(port)).make(fieldSize.width, fieldSize.height, "none");
+  const face = card.face ?? card.root, button = all(face).map(data => buttons.get(data)).find(button => button?.port === port);
+  const found = controls(face), first = found.find(({ id }) => id === port) ?? found.find(data => data.id === undefined && keyOf(data) === port), seat = first && seats.get(first);
+  const { width, height, root } = (button ?? (seat?.lines ? seat : lineOf(port))).make(fieldSize.width, fieldSize.height, "none");
   return { width, height, root: root instanceof Element ? root.build(width, height, 1, "=" + port) : root };
 }

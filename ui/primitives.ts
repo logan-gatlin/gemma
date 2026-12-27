@@ -138,6 +138,8 @@ interface Made extends Size { readonly root: Data | Element }
 type Heading = "inside" | "rail" | "none";
 interface Seating { readonly width: number; readonly least: number; readonly make: (width: number, height: number | undefined, name: Heading, words?: Style) => Made; readonly part?: string; readonly lines?: boolean }
 const seats = new WeakMap<Data, Seating>();
+interface Button { readonly port: string; readonly make: (width: number) => Made }
+const buttons = new WeakMap<Data, Button>();
 interface Brought { readonly input?: string; readonly output?: string }
 function moored(data: Data, brings: Brought = {}) {
   const { ends } = currentCard();
@@ -168,6 +170,7 @@ class Element implements Box {
   hands?: { [K in Way]?: Sets };
   area?: Area;
   seat?: Seating;
+  button?: Button;
   brings?: Brought;
   room?: number;
   railed = false;
@@ -410,6 +413,7 @@ class Element implements Box {
     return tone === ground.tone && inked === !!ground.inked ? this.#filled(data, width, height, depth, at) : standing({ tone, inked }, () => this.#filled(data, width, height, depth, at));
   }
   #filled(data: Data, width: number | undefined, height: number | undefined, depth: number, at: string): Data {
+    if (this.button) buttons.set(data, this.button);
     if (data.words) currentCard().shown.add(data.words.binding);
     if (data.edit) currentCard().shown.add(data.edit.binding);
     if (data.port?.input) currentCard().shown.add(data.port.name);

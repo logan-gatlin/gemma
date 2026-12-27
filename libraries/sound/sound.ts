@@ -14,7 +14,7 @@ const outline = memo((shape: readonly number[]) => {
   return "M" + peaks.map((peak, k) => place(k, -peak)).join("L") + "L" + peaks.map((peak, k) => place(k, peak)).reverse().join("L") + "Z";
 });
 
-function tape(file: SoundFile | null, position: number | null, loop: boolean | null) {
+function tape(file: Track | null, position: number | null, loop: boolean | null) {
   return canvas(width, height, p => {
     p.rect(0, 0, width, height, "glass");
     if (!file) return void p.show(null, 0, 0, width, height);
@@ -31,7 +31,8 @@ function tape(file: SoundFile | null, position: number | null, loop: boolean | n
   }).ports({ input: "time", output: "sound", at: middle / height }).ports({ output: "duration", at: 1 - 15 / height });
 }
 
-const chunk = 16384, guard = 64, fade = 240, tolerance = 0.002 * standard;
+const fade = 240, tolerance = 0.002 * standard;
+type Track = Omit<SoundFile, "chunk" | "guard">;
 type Reader = NonNullable<ReturnType<typeof soundFile>>;
 interface Head { position: number; speed: number }
 interface Cursor extends Head {
@@ -41,7 +42,7 @@ interface Cursor extends Head {
 }
 
 function render(file: Reader, loop: boolean, { position, speed }: Head, count: number) {
-  const samples = stereo(count), { frames, rate } = file;
+  const samples = stereo(count), { frames, rate, chunk, guard } = file;
   if (!frames || !speed || !count) return samples;
   const ratio = speed * rate / standard, exact = Math.abs(ratio) === 1 && Number.isInteger(position * rate / standard);
   const filter = exact ? null : kernel(ratio), taps = filter?.reach ?? 0;
@@ -84,7 +85,7 @@ function render(file: Reader, loop: boolean, { position, speed }: Head, count: n
   return samples;
 }
 
-function ahead({ frames, rate, ahead }: Reader, loop: boolean, { position, speed }: Head) {
+function ahead({ frames, rate, chunk, ahead }: Reader, loop: boolean, { position, speed }: Head) {
   const at = position * rate / standard;
   if (!speed || !loop && speed > 0 && at >= frames) return;
   const here = Math.floor((loop ? wrapped(at, frames) : at) / chunk), end = Math.ceil(frames / chunk);
@@ -146,7 +147,7 @@ export default node({
     sound: output(sound(), "The sound of the file."),
     duration: output(number(), "How long it lasts, in seconds."),
   },
-  execute({ file: path, time, loop }, last: { track?: SoundFile; cursor?: Cursor; left?: number }) {
+  execute({ file: path, time, loop }, last: { track?: Track; cursor?: Cursor; left?: number }) {
     const file = path?.trim() ? soundFile(path) : null;
     if (!file) return { sound: null, duration: null, track: null, cursor: null, left: 0, error: null };
     const { rate, frames, seconds, shape, stamp } = file, track = { rate, frames, seconds, shape, stamp }, error = file.warning ?? null;

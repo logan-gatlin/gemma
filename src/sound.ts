@@ -15,7 +15,7 @@ interface Surroundings extends Reels {
   name(path: string): string; stamp(file: string): string; exact(): boolean; ticking(): boolean;
 }
 
-const FRAMES = 16384, SIZE = (FRAMES + 128) * 8, MOST = 96, SOON = 250, SELDOM = 10_000, LATELY = 3000;
+const MOST = 96, SOON = 250, SELDOM = 10_000, LATELY = 3000;
 const kept = new Set<Window>();
 
 function trim() {
@@ -75,8 +75,8 @@ export default (api: Surroundings) => {
           send();
           return answer;
         }
-        const bytes = size === SIZE && sharing.read({ file: port.ring.file, at: 0, size });
-        give(bytes ? { ...answer, samples: new Float32Array(bytes.buffer, bytes.byteOffset, SIZE / 4) } : { error: "The sound samples are missing", ...answer });
+        const bytes = size && sharing.read({ file: port.ring.file, at: 0, size });
+        give(bytes ? { ...answer, samples: new Float32Array(bytes.buffer, bytes.byteOffset, size / 4) } : { error: "The sound samples are missing", ...answer });
         send();
       },
     };
@@ -89,9 +89,9 @@ export default (api: Surroundings) => {
     reader.error = "The sound file has closed";
   }
 
-  function learn(reader: Reader, { error, warning, rate, frames, seconds, shape, samples }: Answer) {
+  function learn(reader: Reader, { error, warning, rate, frames, seconds, chunk, guard, shape, samples }: Answer) {
     if (error) reader.error = error;
-    else if (rate && frames !== undefined && seconds !== undefined) reader.facts = { stamp: ++serial, rate, frames, seconds, shape: [] };
+    else if (rate && frames !== undefined && seconds !== undefined && chunk && guard) reader.facts = { stamp: ++serial, rate, frames, seconds, chunk, guard, shape: [] };
     else if (shape && reader.facts) reader.facts = { ...reader.facts, shape };
     else if (shape === undefined && !samples) reader.error = "The sound file reader returned an incomplete answer";
     if (warning && reader.facts && reader.facts.warning !== warning) reader.facts = { ...reader.facts, warning };
@@ -167,7 +167,7 @@ export default (api: Surroundings) => {
     check();
     const facts = reader.facts ?? hold(reader, () => reader.facts);
     function want(index: number) {
-      if (!Number.isSafeInteger(index) || index < 0 || index * FRAMES >= facts.frames) fail("soundFile", "outside the sound file");
+      if (!Number.isSafeInteger(index) || index < 0 || index * facts.chunk >= facts.frames) fail("soundFile", "outside the sound file");
       position.wants.add(index);
       position.named = played();
     }

@@ -739,7 +739,8 @@ pub(super) fn imports(
 ) -> Result<Vec<Import>, String> {
     let mut process = bun_command()
         .current_dir(root)
-        .args(["--no-install", "--eval", include_str!("imports.ts")])
+        .arg("--no-install")
+        .arg(gemma::script("imports.js")?)
         .stdin(Stdio::piped())
         .stdout(Stdio::piped())
         .stderr(Stdio::piped())
@@ -1047,6 +1048,38 @@ mod tests {
         let entries = catalog(&paths).entries;
         assert!(entries.contains_key("@gemma/scene#instance"));
         assert!(entries.values().all(|entry| entry.rejected.is_none()));
+    }
+
+    #[test]
+    fn the_imports_name_the_files_that_run() {
+        let (_folder, paths) = project();
+        let own = paths.root.join("node_modules/@gemma/core");
+        fs::create_dir_all(&own).unwrap();
+        fs::write(own.join("package.json"), r#"{"name":"@gemma/core"}"#).unwrap();
+        fs::write(own.join("internal.ts"), "").unwrap();
+        fs::write(own.join("index.ts"), "").unwrap();
+        let (node, libraries) = (
+            paths.root.join("a.ts"),
+            gemma::project::libraries().unwrap(),
+        );
+        let source = r#"import "@gemma/core"; import "@gemma/core/internal.ts"; import "@gemma/graphics";
+            import "../libraries/graphics/pass.ts"; import "./lost.ts";"#;
+        let entry = (&*node, source, &*paths.root);
+        let found = imports(&paths.root, &[entry], false, Some(libraries)).unwrap();
+        let files = found
+            .iter()
+            .map(|import| (import.builtin, import.path.clone()));
+        let file = |name| (false, Some(libraries.join(name)));
+        assert_eq!(
+            files.collect::<Vec<_>>(),
+            [
+                (true, None),
+                file("core/internal.ts"),
+                file("graphics/index.ts"),
+                file("graphics/pass.ts"),
+                (false, None)
+            ]
+        );
     }
 
     #[test]

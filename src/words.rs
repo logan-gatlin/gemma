@@ -44,6 +44,20 @@ pub fn clock(seconds: u64) -> String {
     }
 }
 
+pub fn hundredths(seconds: f64) -> (u64, String) {
+    let all = (seconds * 100. - 1e-6).ceil() as u64;
+    let part = match all % 100 {
+        0 => String::new(),
+        part => format!(".{part:02}").trim_end_matches('0').to_owned(),
+    };
+    (all / 100, part)
+}
+
+pub fn moment(seconds: f64) -> String {
+    let (whole, part) = hundredths(seconds);
+    clock(whole) + &part
+}
+
 pub fn count(n: usize, noun: &str) -> String {
     if n == 1 {
         format!("1 {noun}")

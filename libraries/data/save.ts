@@ -111,7 +111,7 @@ export default node({
         if (!wired) p.rect(5, y, glass - 10, pitch, { cursor: "pointer", onPress: { file: `${stemOf(file)}.${ending}` } });
       });
     });
-    const key = recordKey(width - 34, middle, on, down).onDrag({ savePressed: ({ held }) => held }).cursor("pointer");
+    const key = recordKey("save", width - 34, middle, on, down);
     rows.forEach((input, i) => { if (input in given) panel.ports({ input, at: (i + 0.5) / rows.length }); });
     const picker = filePicker({ hint: "Name, such as take.mp4", endings: [first, ...endings.filter(ending => ending !== first)] });
     return plate(panel.relative().child(key).ports({ output: "savedFile" }), field("file", picker));

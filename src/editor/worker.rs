@@ -4828,7 +4828,9 @@ mod tests {
         let scripts = gemma::Scripts::embedded();
         let engine = root.join("src/simulation.ts");
         for (name, text) in &scripts.engine {
-            fs::write(root.join(format!("src/{name}.ts")), text).unwrap();
+            let core = gemma::CORE.iter().find(|(core, _)| core == name);
+            let place = core.map_or(format!("src/{name}.ts"), |(_, place)| (*place).into());
+            fs::write(root.join(place), text).unwrap();
         }
         fs::write(&engine, "const broken = ;").unwrap();
         until(&mut worker, &mut events, &ids, |worker| {

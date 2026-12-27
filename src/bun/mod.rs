@@ -22,6 +22,8 @@ mod pipes;
 mod preview;
 #[cfg(not(target_family = "wasm"))]
 mod program;
+#[cfg(not(target_family = "wasm"))]
+pub use program::script;
 mod starved;
 use pipes::Pipes;
 pub(crate) use preview::Asks;
