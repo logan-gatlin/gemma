@@ -5,7 +5,7 @@ import { about, lateMesh } from "@gemma/graphics/pass.ts";
 import { copiedDots, dotsOf, enough } from "./dots.ts";
 import { copiedLines, linesOf } from "./lines.ts";
 import { isMesh, numbersOf } from "./moved.ts";
-import { drawnAt, isFrames, placesOf, seatsOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
+import { drawnAt, isFrames, placesOf, present, presentAt, seatsOf, usable, withoutGaps, type Frames, type Listed, type Places, type Settled } from "./places.ts";
 import { isOnCard, joined, LaidHere, placement, Recipe, recipeFor, type Seats } from "./laid.ts";
 import { row } from "./on-card.ts";
 import { home } from "./orbit.ts";
@@ -148,7 +148,7 @@ function recalled<T>(original: object, elements: Places | Frames, held: string, 
   own.set(elements, made);
   return made;
 }
-const seatsIn = (elements: Places | Frames): Seats => isFrames(elements) ? elements.filter(frame => frame !== null) : seated(withoutGaps(elements)) as Settled;
+const seatsIn = (elements: Places | Frames): Seats => isFrames(elements) ? present(elements) : seated(withoutGaps(elements)) as Settled;
 
 export const copied = <T extends Original>(original: T, elements: Places | Frames, held: string) => recalled<T>(original, elements, held, () => {
   const flat = "layers" in original;
@@ -160,6 +160,6 @@ export const copied = <T extends Original>(original: T, elements: Places | Frame
 export const dealt = (originals: Drawings, elements: Places | Frames, held: string) => recalled<Drawing>(originals, elements, held, () => {
   mustMatch(["Original", "Places"], originals, elements);
   atMost(elements.length, mostDrawings, "drawings");
-  const seats = isFrames(elements) ? elements.flatMap((frame, i) => frame ? [i] : []) : seatsOf(elements);
+  const seats = isFrames(elements) ? presentAt(elements) : seatsOf(elements);
   return dealtCopies(seats ? seats.map(i => originals[i]) : originals, seatsIn(elements), held);
 });

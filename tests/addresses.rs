@@ -1,4 +1,4 @@
-use crate::patience::until;
+use crate::{common::library_node, patience::until};
 use gemma::{Engine, Error, Graph, LiveGraph, Load, devices::News};
 use gemma_shared::Real as _;
 use serde_json::{Value, json};
@@ -1239,4 +1239,28 @@ fn a_note_ends_when_its_last_player_goes() {
     live.update(graph(json!([])));
     live.now("a");
     assert_eq!(live.0.said(), [played(128, 60, 0)]);
+}
+
+#[test]
+fn a_lamp_gets_three_channels_for_a_color_and_each_number_of_a_plain_list() {
+    let place = Place::new();
+    let source = "outputs: { colors: array(color()), numbers: array(vector(4)) }, execute: () => ({
+        colors: [[1, 0.2, 0, 0.5], [0, 0.4, 1]], numbers: [[1, 0.2, 0, 0.6]] })";
+    for (port, channels) in [
+        ("colors", vec![128, 26, 0, 0, 102, 255]),
+        ("numbers", vec![255, 51, 0, 153]),
+    ] {
+        let mut engine = place.engine(&[("source", source)]);
+        let lights = library_node("lights");
+        engine.register_at("lights", &lights, None).unwrap();
+        let graph = plan(json!({
+            "source":{"kind":"source"},
+            "lights":{"kind":"lights","inputs":{"levels":format!("source.{port}")}}
+        }));
+        let mut live = Live(engine.live(&graph).unwrap(), 0);
+        live.0.perform(true).unwrap();
+        live.now("lights");
+        let said = live.0.said();
+        assert_eq!(said[0].1[0][18..], channels, "{port}");
+    }
 }

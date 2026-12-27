@@ -1,0 +1,48 @@
+{
+  "main": "pixels",
+  "description": "Show a picture on lamps that hang on a wall, red, green and blue for each",
+  "tags": [
+    "pixel mapping",
+    "led wall",
+    "led strip",
+    "pixel map",
+    "dmx",
+    "art-net",
+    "wled",
+    "video wall",
+    "neopixel"
+  ],
+  "nodes": {
+    "pixels": {
+      "name": "Pixels to Lights",
+      "inputs": { "Image": null },
+      "outputs": { "Places": "sample.places" },
+      "ends": [[-480, 120], [2200, 120]],
+      "nodes": {
+        "resize": {
+          "kind": "@gemma/graphics#resize",
+          "at": [0, 0],
+          "settings": { "fit": "Fill", "size": [400, 240] },
+          "inputs": { "image": "in.Image" }
+        },
+        "soft": {
+          "kind": "@gemma/graphics#blur",
+          "at": [520, 0],
+          "settings": { "radius": 8 },
+          "inputs": { "image": "resize.image" }
+        },
+        "lamps": {
+          "kind": "@gemma/scene#distribute",
+          "at": [0, 620],
+          "settings": { "count": 20, "rows": 12, "spacing": [20, 20] }
+        },
+        "sample": {
+          "kind": "@gemma/scene#color-from-picture",
+          "at": [1040, 200],
+          "inputs": { "image": "soft.image", "places": "lamps.places" }
+        },
+        "lights": { "kind": "lights", "at": [1600, 420], "inputs": { "levels": "sample.colors" } }
+      }
+    }
+  }
+}

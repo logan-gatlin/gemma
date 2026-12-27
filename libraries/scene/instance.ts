@@ -7,7 +7,7 @@ import { boxOf, copied, copiesOf, dealt, drawingsIn, formsOf, geometryOf, holds,
 import { flatScreen, preview } from "./copies-screen.ts";
 import { markerFor } from "./marker.ts";
 import { viewSetting } from "./orbit.ts";
-import { isFrames, placesOf, spotsShape, withoutGaps, type Frames, type Places } from "./places.ts";
+import { eachFrame, framesShape, isFrames, placesOf, present, spotsShape, withoutGaps, type Frames, type Places } from "./places.ts";
 import { portrait } from "./portrait.ts";
 import { previewBox } from "./primitives.ts";
 import { linesShape, objectShape, placement } from "./shapes.ts";
@@ -17,7 +17,12 @@ type Flat = Gappy<Drawing> | readonly (Drawn | null)[];
 type Original = Flat | Solid | readonly (Solid | null)[];
 const sampleGrid = Array.from({ length: 9 }, (_, i): Vector3 => [(i % 3 - 1) * 160, 0, (Math.floor(i / 3) - 1) * 160]);
 
-const spotsOf = (places: Places | Frames) => isFrames(places) ? placesOf(places.filter(place => place !== null).map(({ origin }) => origin)) : withoutGaps(places);
+function spotsOf(places: Places | Frames) {
+  if (!isFrames(places)) return withoutGaps(places);
+  const spots: Vector3[] = [];
+  eachFrame(places, (_, frame) => spots.push([frame[9], frame[10], frame[11]]));
+  return placesOf(spots);
+}
 const marked = (places: Places | Frames) => copied(markerFor(spotsOf(places)), places, "Origin").copies;
 
 const countOf = { triangle: (thing: Geometry) => isMesh(thing) ? about(thing).vertices / 3 : 0, dot: (thing: Geometry) => "length" in thing ? thing.length : 0 };
@@ -56,7 +61,7 @@ export default node({
   settings: { held: setting(choice(...holds), "Origin"), view: viewSetting },
   inputs: {
     original: input(original, null, "The thing to copy, or a list with one drawing for each place."),
-    places: input(union(spotsShape, array(placement)), null, "Where the copies go, one at each place."),
+    places: input(union(spotsShape, framesShape, array(placement)), null, "Where the copies go, one at each place."),
   },
   outputs: () => ({ copies: output(copiesOf(typeOf<typeof original>("original") ?? union(...single)), "All copies together.") }),
   execute: ({ original, places, held }) => ({
@@ -72,7 +77,7 @@ export default node({
     const veiled = !typeOf("original") && !typeOf("places"), own = original && isFlat(original) ? original : null;
     const drawing = own && ("layers" in own ? dense(own) : together(own));
     const flat = own && !error && places && copies ? flatCopies(own, places, held) : null;
-    const count = places && (isFrames(places) ? plural(places.filter(place => place !== null).length, "transform") : plural(withoutGaps(places).length, "place"));
+    const count = places && (isFrames(places) ? plural(present(places).length, "transform") : plural(withoutGaps(places).length, "place"));
     return plate(
       readout(original && kindOf(original), { color: "cable" }).ports({ input: "original" }),
       readout(count, { color: "cable" }).ports({ input: "places" }),

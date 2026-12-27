@@ -122,6 +122,36 @@
     }
   },
   "lights": {
+    "colors": {
+      "inputs": { "levels": "list.value" },
+      "nodes": {
+        "list": {
+          "kind": "@gemma/basics#list",
+          "inputs": {
+            "in0": "color.color",
+            "in1": "color-2.color",
+            "in2": "color-3.color",
+            "in3": "color-4.color"
+          }
+        },
+        "color": {
+          "kind": "@gemma/graphics#color",
+          "settings": { "hue": 8, "saturation": 0.9, "brightness": 1 }
+        },
+        "color-2": {
+          "kind": "@gemma/graphics#color",
+          "settings": { "hue": 42, "saturation": 0.8, "brightness": 1 }
+        },
+        "color-3": {
+          "kind": "@gemma/graphics#color",
+          "settings": { "hue": 170, "saturation": 0.7, "brightness": 0.8 }
+        },
+        "color-4": {
+          "kind": "@gemma/graphics#color",
+          "settings": { "hue": 220, "saturation": 0.8, "brightness": 0.9 }
+        }
+      }
+    },
     "few": {
       "inputs": { "levels": "list.value" },
       "nodes": {

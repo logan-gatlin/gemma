@@ -5,7 +5,7 @@ import { numbersOf } from "./moved.ts";
 import { row } from "./on-card.ts";
 import { colorWidth } from "./surface.ts";
 import { three } from "@gemma/graphics/matrices.ts";
-import { eachName, isTable, type Frames, type Settled } from "./places.ts";
+import { eachFrame, eachName, isFrames, type Frames, type Settled } from "./places.ts";
 import type { Recipe } from "./laid.ts";
 
 const { abs, floor, max, min, sqrt } = Math, { cross, dot, times } = vectors;
@@ -14,7 +14,18 @@ export const added = { copy: number(), color: vector(4) };
 export const withCopies = (attributes: Table<Kind>) => mesh({ ...attributes, ...added });
 
 export function rowsOf(places: Settled | Frames, [a, b, c]: Vector3) {
-  if (!isTable(places)) return product(Float64Array.from(places.flatMap(frame => frame ? [...rowOf(frame)] : [])), rowOf({ ...spaces.identity(3), origin: [-a, -b, -c] }));
+  if (isFrames(places)) {
+    const rows = new Float64Array(row * places.length);
+    eachFrame(places, (i, frame) => {
+      const at = row * i;
+      for (let n = 0; n < 3; n++) {
+        const x = rows[at + n] = frame[n], y = rows[at + 4 + n] = frame[3 + n], z = rows[at + 8 + n] = frame[6 + n];
+        rows[at + 12 + n] = frame[9 + n] - x * a - y * b - z * c;
+      }
+      rows[at + 3] = 1;
+    });
+    return rows;
+  }
   const rows = new Float64Array(row * places.length), { position, rotation, scale, color, opacity } = eachName(name => numbersOf(places, name));
   const way = new Float64Array(9);
   for (let i = 0; i < places.length; i++) {

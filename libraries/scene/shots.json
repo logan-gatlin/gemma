@@ -271,6 +271,120 @@
       }
     }
   },
+  "look-at": {
+    "flat": { "settings": { "target": [140, 90] } },
+    "wall": {
+      "inputs": { "places": "distribute.places" },
+      "settings": { "target": [90, 40] },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 7, "rows": 5, "spacing": [80, 80] }
+        }
+      }
+    },
+    "floor": {
+      "inputs": { "places": "distribute.places" },
+      "settings": { "target": [60, 140, 120] },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "plane": "Floor", "count": 7, "rows": 5, "spacing": [80, 80] }
+        }
+      }
+    },
+    "ring": {
+      "inputs": {
+        "places": "distribute.places",
+        "target": "transform-3d.position",
+        "amount": "falloff.weight"
+      },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "layout": "Ring", "plane": "Floor", "count": 16, "radius": 200 }
+        },
+        "transform-3d": { "kind": "transform-3d", "settings": { "position": [0, 120, 0] } },
+        "falloff": {
+          "kind": "@gemma/motion#falloff",
+          "inputs": { "place": "distribute.places" },
+          "settings": { "reach": -100, "fadeWidth": 260 }
+        }
+      }
+    },
+    "several": {
+      "inputs": { "places": "distribute.places", "target": "distribute-2.places" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "plane": "Floor", "count": 9, "rows": 7, "spacing": [80, 80] }
+        },
+        "distribute-2": {
+          "kind": "distribute",
+          "settings": {
+            "layout": "Ring",
+            "plane": "Floor",
+            "count": 3,
+            "radius": 220,
+            "position": [0, 60, 0]
+          }
+        }
+      }
+    },
+    "crowd": {
+      "inputs": { "places": "distribute.places", "target": "transform-3d.position" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "plane": "Floor", "count": 100, "rows": 50, "spacing": [20, 20] }
+        },
+        "transform-3d": { "kind": "transform-3d", "settings": { "position": [200, 200, 300] } }
+      }
+    },
+    "pointer": {
+      "inputs": { "places": "distribute.places", "target": "pointer.position" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 6, "rows": 4, "spacing": [120, 120] }
+        },
+        "pointer": { "kind": "@gemma/devices#pointer", "settings": { "position": [-180, 120] } }
+      }
+    },
+    "transform": {
+      "inputs": { "places": "transform.transform" },
+      "settings": { "target": [150, -60], "amount": 0.5 },
+      "nodes": {
+        "transform": {
+          "kind": "transform",
+          "settings": { "position": [-80, 20], "rotation": 90, "scale": [2, 1] }
+        }
+      }
+    },
+    "nobody": {
+      "inputs": { "places": "distribute.places", "target": "distribute-2.places" },
+      "nodes": {
+        "distribute": { "kind": "distribute", "settings": { "layout": "Ring", "count": 12 } },
+        "distribute-2": { "kind": "distribute", "settings": { "count": 0 } }
+      }
+    },
+    "missing": {
+      "inputs": { "places": "item.item" },
+      "nodes": { "item": { "kind": "@gemma/basics#item" } }
+    },
+    "mismatch": {
+      "inputs": { "places": "distribute.places", "amount": "falloff.weight" },
+      "error": "Amount has 3 items",
+      "nodes": {
+        "distribute": { "kind": "distribute", "settings": { "layout": "Line" } },
+        "distribute-2": { "kind": "distribute", "settings": { "layout": "Line", "count": 3 } },
+        "falloff": {
+          "kind": "@gemma/motion#falloff",
+          "inputs": { "place": "distribute-2.places" }
+        }
+      }
+    }
+  },
   "mesh": {
     "sphere": { "settings": { "shape": "Sphere" } },
     "plane": { "settings": { "shape": "Plane", "width": 160, "height": 90 } },
@@ -5357,6 +5471,229 @@
           "settings": { "count": 0, "rows": 5, "spacing": [88, 88], "rotation": 0 }
         }
       }
+    }
+  },
+  "color-from-picture": {
+    "wall": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 24, "rows": 13, "spacing": [38, 38] }
+        }
+      }
+    },
+    "strip": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "layout": "Ring", "count": 48, "radius": 210 }
+        }
+      }
+    },
+    "outside": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 16, "rows": 8, "spacing": [110, 110], "rotation": 20 }
+        }
+      }
+    },
+    "clear": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Ring;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = (at - 0.5 * size) / size.y;\n  let a = smoothstep(0.012, 0.0, abs(length(p) - 0.3) - 0.11);\n  return vec4f(linearRGB(0.5 + 0.5 * cos(vec3f(0, 2.1, 4.2) + atan2(p.y, p.x))) * a, a);\n}",
+            "size": [600, 600]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 22, "rows": 22, "spacing": [26, 26] }
+        }
+      }
+    },
+    "gap": {
+      "inputs": { "image": "picture.image", "places": "gap.value" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "gap": {
+          "kind": "@gemma/basics#list",
+          "inputs": {
+            "in0": "list.value",
+            "in1": "list-2.value",
+            "in2": "previous.previous",
+            "in3": "list-4.value",
+            "in4": "list-5.value"
+          }
+        },
+        "previous": { "kind": "@gemma/signals#previous", "inputs": { "value": "list.value" } },
+        "list": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector" },
+          "inputs": { "in0": "number.value", "in1": "number-2.value" }
+        },
+        "number": { "kind": "@gemma/basics#number", "settings": { "value": -300 } },
+        "number-2": { "kind": "@gemma/basics#number", "settings": { "value": 120 } },
+        "list-2": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector" },
+          "inputs": { "in0": "number-3.value", "in1": "number-4.value" }
+        },
+        "number-3": { "kind": "@gemma/basics#number", "settings": { "value": -150 } },
+        "number-4": { "kind": "@gemma/basics#number", "settings": { "value": -60 } },
+        "list-4": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector" },
+          "inputs": { "in0": "number-5.value", "in1": "number-6.value" }
+        },
+        "number-5": { "kind": "@gemma/basics#number", "settings": { "value": 150 } },
+        "number-6": { "kind": "@gemma/basics#number", "settings": { "value": 20 } },
+        "list-5": {
+          "kind": "@gemma/basics#list",
+          "settings": { "kind": "Vector" },
+          "inputs": { "in0": "number-7.value", "in1": "number-8.value" }
+        },
+        "number-7": { "kind": "@gemma/basics#number", "settings": { "value": 300 } },
+        "number-8": { "kind": "@gemma/basics#number", "settings": { "value": -180 } }
+      }
+    },
+    "one": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 1, "rows": 1, "spacing": [38, 38] }
+        }
+      }
+    },
+    "many": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 200, "rows": 120, "spacing": [5, 5] }
+        }
+      }
+    },
+    "tall": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [500, 1600]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 9, "rows": 30, "spacing": [52, 52] }
+        }
+      }
+    },
+    "none": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 0, "rows": 1, "spacing": [38, 38] }
+        }
+      }
+    },
+    "picture": {
+      "inputs": { "image": "picture.image" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        }
+      }
+    },
+    "places": {
+      "inputs": { "places": "distribute.places" },
+      "nodes": {
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 24, "rows": 13, "spacing": [38, 38] }
+        }
+      }
+    },
+    "too-many": {
+      "inputs": { "image": "picture.image", "places": "distribute.places" },
+      "nodes": {
+        "picture": {
+          "kind": "@gemma/graphics#shader",
+          "settings": {
+            "source": "name Evening;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = at / size;\n  var c = mix(vec3f(0.07, 0.16, 0.42), vec3f(1.0, 0.45, 0.25), smoothstep(0.0, 0.75, p.y));\n  let sun = length((at - vec2f(0.68, 0.46) * size) / size.y);\n  c = mix(c, vec3f(1.0, 0.86, 0.4), smoothstep(0.17, 0.165, sun));\n  let hill = 0.72 + 0.07 * sin(7.0 * p.x) + 0.03 * sin(17.0 * p.x);\n  c = mix(c, vec3f(0.05, 0.3, 0.32), smoothstep(-0.003, 0.003, p.y - hill));\n  return vec4f(linearRGB(c), 1);\n}",
+            "size": [960, 540]
+          }
+        },
+        "distribute": {
+          "kind": "distribute",
+          "settings": { "count": 400, "rows": 300, "spacing": [2, 2] }
+        },
+        "total": {
+          "kind": "@gemma/basics#total",
+          "inputs": { "list": "color-from-picture.brightness" }
+        }
+      },
+      "error": "Colors and Brightness hold at most 100,000 places, not 120,000"
     }
   }
 }

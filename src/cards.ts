@@ -1115,7 +1115,7 @@ export default (api: Surroundings) => {
       for (const key of step.fields) {
         if (step.wired.has(key) && Object.hasOwn(config, key)) {
           const current = input(key);
-          driven[key] = buffers.has(current) ? wireValue(current) : lists.open(current);
+          driven[key] = typeof current === "object" ? null : current;
         }
       }
       const isList = ({ type, optional, union }: Kind): boolean => optional ? isList(optional) : union?.some(isList) ?? ["array", "points"].includes(type);

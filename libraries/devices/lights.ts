@@ -1,10 +1,21 @@
-import { array, input, node, number, union } from "@gemma/core";
-import { clamp, plural } from "@gemma/core/internal.ts";
+import { array, color, input, node, number, typeOf, union, type Color, type Gappy, type Kind } from "@gemma/core";
+import { clamp, itemOf, kindsOf, plural } from "@gemma/core/internal.ts";
 import { canvas, field, plate } from "@gemma/ui";
 import { host, send, sendTo } from "./network.ts";
 
 const width = 264, height = 112, edge = 10, left = 24, foot = 22;
 const port = 6454, room = 512, pace = 25, again = 800;
+
+type Levels = Gappy<readonly (number | Color | readonly number[])[]>;
+const isColored = () => {
+  const lists = kindsOf(itemOf(typeOf("levels") as Kind | undefined)).filter(({ items }) => items);
+  return lists.length > 0 && lists.every(({ name }) => name === "color");
+};
+const channelsOf = (levels: Levels, colored: boolean) => !colored ? levels.flat() : levels.flatMap(level => {
+  if (typeof level === "number") return level;
+  const [red = 0, green = 0, blue = 0, opacity = 1] = level ?? [];
+  return [red, green, blue].map(light => (light ?? 0) * (opacity ?? 1));
+});
 
 function packets(levels: readonly number[], universe: number, sequence: number) {
   return Array.from({ length: Math.ceil(levels.length / room) }, (_, i) => {
@@ -29,7 +40,7 @@ export default node({
   name: "Lights", description: "Set stage lights and lamps over the network",
   tags: ["art-net", "artnet", "lighting", "dmx", "stage", "lamp", "led", "strip", "dimmer", "fixture", "universe", "output"],
   inputs: {
-    levels: input(array(union(number(), array(number()))), null, "How bright each channel is, from 0 to 1."),
+    levels: input(array(union(number(), color(), array(number()))), null, "How bright each channel is, from 0 to 1, or a color for three channels in a row."),
     sendTo: host("The network address of the lamp or its control box."),
     universe: input(number({ min: 0, max: 32767, step: 1 }), 0, "Which group of 512 channels to set, counted from 0."),
   },
@@ -40,11 +51,11 @@ export default node({
     const pending = last.pending || levels !== last.levels || host !== last.sendTo || universe !== last.universe;
     if (elapsed < (pending ? pace : again)) return { pending };
     const sequence = (last.sequence ?? 0) % 255 + 1;
-    const frames = packets(levels.flat().map(level => level ?? 0), Math.floor(universe), sequence);
+    const frames = packets(channelsOf(levels, isColored()).map(level => level ?? 0), Math.floor(universe), sequence);
     return { error: send(host, port, frames), then: now, sequence, pending: false };
   },
   display({ levels, sendTo: host }) {
-    const values = levels?.flat() ?? [], count = values.length;
+    const colored = isColored(), triple = colored && !!levels?.every(level => typeof level !== "number"), values = levels ? channelsOf(levels, colored) : [], count = values.length;
     const board = canvas(width, height, p => {
       p.rect(0, 0, width, height, "glass");
       if (!count) return void p.show(null, 0, 0, width, height);
@@ -55,7 +66,7 @@ export default node({
         for (let j = Math.floor(i * count / columns); j < Math.floor((i + 1) * count / columns); j++) level = Math.max(level, values[j] ?? 0);
         const x = left + i * step, size = tall * clamp(level);
         if (step > 4) p.rect(x, edge, wide, tall, { radius: 1.5, fill: "faint", opacity: 0.2 });
-        if (size) p.rect(x, edge + tall - size, wide, size, { radius: Math.min(1.5, size / 2), fill: "hand" });
+        if (size) p.rect(x, edge + tall - size, wide, size, { radius: Math.min(1.5, size / 2), fill: triple && columns === count ? "xyz"[i % 3] : "hand" });
       }
       for (const level of [0, 1]) p.show(level, 4, edge + tall * (1 - level) - 8, 16, 16, { color: "quiet", size: 11 });
       p.show(plural(count, "channel"), left, height - foot, across, foot, { color: "quiet", size: 12, align: "start" });

@@ -1,0 +1,97 @@
+{
+  "main": "over",
+  "film": { "seconds": 4 },
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "cel.image", "under": "plain.image" },
+      "settings": {
+        "source": "name Over;\ninput under: texture;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, at);\n  return c + (1 - c.a) * look(under, at);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "plain": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "tint": "tint.color" },
+      "settings": {
+        "source": "name Plain;\ninput tint: color = #1c4b7d;\n\nfn draw(at: vec2f) -> vec4f { return tint; }\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "tint": {
+      "kind": "@gemma/graphics#color",
+      "settings": { "hue": 213.77, "saturation": 0.76, "brightness": 0.282 }
+    },
+    "cel": {
+      "kind": "@gemma/graphics#cel",
+      "inputs": { "drawing0": "instance.copies", "drawing1": "sun.copies" },
+      "settings": { "size": [1020, 680] }
+    },
+    "instance": {
+      "kind": "instance",
+      "inputs": { "original": "paint.drawing", "places": "look-at.transforms" }
+    },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "path.path" },
+      "settings": { "fill0": [0.976, 0.925, 0.851], "thickness": 0 }
+    },
+    "path": {
+      "kind": "@gemma/graphics#path",
+      "settings": {
+        "points": [[40, 0], [-28, 30], [-14, 0], [-28, -30]],
+        "bend": "Sharp",
+        "ends": "Closed"
+      }
+    },
+    "look-at": {
+      "kind": "look-at",
+      "inputs": { "places": "distribute.places", "target": "point-on-path.position" }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": { "count": 9, "rows": 6, "spacing": [108, 108] }
+    },
+    "sun": {
+      "kind": "instance",
+      "inputs": { "original": "paint-2.drawing", "places": "list.value" }
+    },
+    "list": { "kind": "@gemma/basics#list", "inputs": { "in0": "point-on-path.position" } },
+    "paint-2": {
+      "kind": "@gemma/graphics#paint",
+      "inputs": { "path": "shape.path" },
+      "settings": { "fill0": [1, 0.337, 0.22], "thickness": 0 }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "settings": { "shape": "Ellipse", "width": 110, "height": 110 }
+    },
+    "point-on-path": {
+      "kind": "@gemma/graphics#point-on-path",
+      "inputs": { "path": "road.path", "progress": "math.result" }
+    },
+    "road": {
+      "kind": "@gemma/graphics#path",
+      "settings": {
+        "points": [
+          [-300, 60],
+          [-120, 200],
+          [220, 170],
+          [320, -40],
+          [60, -20],
+          [-60, -210],
+          [-320, -160]
+        ],
+        "ends": "Closed"
+      }
+    },
+    "math": {
+      "kind": "@gemma/math#math",
+      "inputs": { "a": "clock.elapsed" },
+      "settings": { "op": "Divide", "b": 4 }
+    },
+    "clock": { "kind": "@gemma/motion#clock" }
+  }
+}

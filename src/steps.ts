@@ -216,6 +216,12 @@ export default (api: Shared & Values & Kinds & Media) => {
     forward: (input: string) => brought("forward", input),
     column: (input: string, field: string, type?: string) => lists.open(lists.columnOf(brought("column", input), field, type)),
     nodeId: () => watch.node?.id ?? "",
+    cabled(output: string) {
+      own("cabled");
+      const { step } = watch.node!;
+      step.media.tells = true;
+      return step.cabled.includes(output);
+    },
     soundKey(input: string) {
       const source = watch.node?.step.entry.sources[input];
       return input + "." + JSON.stringify([source?.node, source?.port]);
@@ -594,10 +600,10 @@ export default (api: Shared & Values & Kinds & Media) => {
   let serial = 0;
   function buildPlan(order: readonly string[], changed: readonly Entry[], previous?: { readonly plan: Plan }, heard?: (setting: string) => void) {
     const entries = new Map(changed.map(entry => [entry.id, entry]));
-    const plan: Plan = new Map();
+    const plan: Plan = new Map(), cables = Map.groupBy(order.flatMap(id => Object.values((entries.get(id) ?? previous?.plan.get(id)?.entry)?.sources ?? {})), ({ node }) => node);
     for (const id of order) {
-      const old = previous?.plan.get(id);
-      const entry = entries.get(id);
+      const old = previous?.plan.get(id), cabled = [...new Set(cables.get(id)?.map(({ port }) => port))].sort();
+      const entry = entries.get(id) ?? (old?.media.tells && !sameValue(old.cabled, cabled) ? { ...old.entry, signature: undefined } : undefined);
       if (!entry) {
         plan.set(id, old ?? fail(id, "missing plan entry"));
         continue;
@@ -614,12 +620,12 @@ export default (api: Shared & Values & Kinds & Media) => {
       const slots = mapRecord(declares, "inputs", slot => ({ ...slot, kind: common(slot.kind) }));
       const limits = Object.fromEntries(connected.map(name => [name, common(spread.filter(ports => ports.includes(name)).reduce<Kind>(kind => array(kind), slots[name].kind))]));
       const settings: Config = Object.freeze(Object.fromEntries(Object.entries(values).filter(([name]) => !Object.hasOwn(inputs, name) || spec.stray?.includes(name))));
-      const structure = JSON.stringify([kind, entry.owner, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns]);
+      const structure = JSON.stringify([kind, entry.owner, sources, held, ring, ports, Object.keys(settings), Object.keys(groups), def.open && Object.values(slots).map(({ kind }) => kind), shapes, typed, spread, single, turns, old?.media.tells && cabled]);
       const alike = old?.structure === structure && old.def.execute === def.execute ? old : undefined, reusable = alike && (alike.timeout ? sameValue(alike.values, values) : alike.media.reads.fits(alike.values, values)) ? alike : undefined;
       const members = new Set(Object.values(names).flat());
       const media: Step["media"] = reusable?.media ?? {
         reads: alike?.media.reads ?? new Reading([...Object.keys(settings), ...Object.keys(inputs).filter(name => !members.has(name)), ...Object.keys(names)], heard),
-        remembers: alike?.media.remembers, stores: alike?.media.stores, last: null, looks: def.execute === old?.def.execute ? old?.media.looks : undefined,
+        remembers: alike?.media.remembers, stores: alike?.media.stores, tells: old?.media.tells, last: null, looks: def.execute === old?.def.execute ? old?.media.looks : undefined,
       };
       const runner: Runner = { id, def, slots, wants: inputs, outputs, media, hands: handing({ def, wants: inputs, outputs, media }) };
       const all = Object.keys(outputs);
@@ -659,6 +665,7 @@ export default (api: Shared & Values & Kinds & Media) => {
         locals,
         fields: new Set(Object.keys(own)),
         wired,
+        cabled,
         parts: new Set(spread.flat()),
         unsure: new Set(unsure),
         single: new Set(single),

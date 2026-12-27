@@ -1,0 +1,57 @@
+{
+  "main": "dip",
+  "film": { "from": 8, "seconds": 4, "opens": 0.87 },
+  "nodes": {
+    "dip": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Dip to Black;\ninput first: texture, \"The picture before the dip.\";\ninput second: texture, \"The picture after the dip.\";\ninput progress: f32 = 0, 0 to 1 %, \"How far the change has come, with black in the middle.\";\n\nfn draw(at: vec2f) -> vec4f {\n  let left = look(first, at);\n  let right = look(second, at);\n  let bright = 1 - 2 * progress;\n  let shown = select(right.rgb, left.rgb, bright > 0);\n  return vec4f(shown * bright * bright, mix(left.a, right.a, progress));\n}"
+      },
+      "inputs": { "first": "balloon.image", "second": "town.image", "progress": "curve.value" }
+    },
+    "balloon": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Balloon;\ninput clear: bool = false;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let q = p - vec2f(510, 262);\n  var c = over(pale, white, min(min(pill(p, vec2f(90, 210), vec2f(260, 210), 38), pill(p, vec2f(200, 160), vec2f(230, 160), 44)), min(pill(p, vec2f(780, 440), vec2f(960, 440), 38), pill(p, vec2f(850, 395), vec2f(880, 395), 44))));\n  c = over(c, blue, 610 - p.y + 26 * sin(p.x / 120));\n  let low = select(length(q), length(vec2f(q.x * (1 + 0.0030 * max(q.y, 0)), q.y * 0.86)), q.y > 0);\n  let bag = max(low - 222, q.y - 236);\n  let part = q.x / max(sqrt(max(222 * 222 - q.y * q.y * select(1.0, 0.74, q.y > 0), 1)) / select(1.0, 1 + 0.003 * q.y, q.y > 0), 1);\n  let stripe = i32(floor(asin(clamp(part, -1, 1)) / 3.14159 * 7 + 3.5));\n  let tones = array<vec3f, 7>(coral, yellow, coral, cream, coral, yellow, coral);\n  let ropes = min(pill(q, vec2f(-64, 230), vec2f(-40, 316), 4), pill(q, vec2f(64, 230), vec2f(40, 316), 4));\n  let basket = box(q, vec2f(-52, 312), vec2f(52, 388), 12);\n  let all_ = min(min(bag, ropes), basket);\n  c = over(c, navy, ropes);\n  c = over(c, navy, basket);\n  c = over(c, yellow, box(q, vec2f(-52, 326), vec2f(52, 340), 0));\n  c = over(c, tones[clamp(stripe, 0, 6)], bag);\n  c = over(c, navy, max(bag, 218 - q.y));\n  let whole = toLight(vec4f(c, 1));\n  if (!clear) { return whole; }\n  return whole * edge(all_);\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst navy = vec3f(0.067, 0.161, 0.282);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn pill(p: vec2f, a: vec2f, b: vec2f, r: f32) -> f32 {\n  let way = b - a;\n  return length(p - a - way * saturate(dot(p - a, way) / max(dot(way, way), 1e-4))) - r;\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "town": {
+      "kind": "shader",
+      "settings": {
+        "source": "name Town;\ninput night: bool = false;\n\nfn chance(v: vec2f) -> f32 { return fract(sin(dot(v, vec2f(12.99, 78.23))) * 43758.55); }\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  var c = select(pale, ink, night);\n  c = over(c, select(cream, cream, night), ball(p, vec2f(850, 110), 62));\n  for (var row = 0; row < 5; row++) {\n    let base = 250 + 112 * f32(row);\n    let wide = 128.0;\n    let x = p.x + 64 * f32(row % 2) + 13 * f32(row);\n    let i = floor(x / wide);\n    let id = vec2f(i, f32(row));\n    let q = vec2f(x - (i + 0.5) * wide, p.y);\n    let top = base - 78 - 50 * chance(id);\n    let tones = array<vec3f, 5>(coral, cream, yellow, blue, peach);\n    let roofs = array<vec3f, 5>(navy, coral, deep, navy, blue);\n    let kind = i32(floor(chance(id + 7) * 4.99));\n    let wall = select(tones[kind], mix(navy, tones[kind], 0.16), night);\n    let roof = select(roofs[kind], ink, night);\n    c = over(c, wall, max(abs(q.x) - 60, top - q.y));\n    c = over(c, roof, wedge(q, vec2f(0, top - 52), vec2f(72, top + 4), vec2f(-72, top + 4)));\n    for (var k = 0; k < 4; k++) {\n      let spot = vec2f(select(-26.0, 26, k % 2 == 1), top + 34 + 46 * f32(k / 2));\n      let on = chance(id * 3 + f32(k)) > 0.35;\n      let glass = select(select(navy, deep, kind == 0), select(navy, select(yellow, white, chance(id + f32(k)) > 0.7), on), night);\n      c = over(c, glass, box(q, spot - vec2f(12, 15), spot + vec2f(12, 15), 2));\n    }\n  }\n  return toLight(vec4f(c, 1));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst cream = vec3f(0.976, 0.925, 0.851);\nconst peach = vec3f(0.984, 0.863, 0.769);\nconst coral = vec3f(1, 0.337, 0.22);\nconst yellow = vec3f(1, 0.773, 0.18);\nconst pale = vec3f(0.565, 0.718, 0.878);\nconst blue = vec3f(0.247, 0.447, 0.706);\nconst deep = vec3f(0.11, 0.294, 0.49);\nconst navy = vec3f(0.067, 0.161, 0.282);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn edge(far: f32) -> f32 { return saturate(0.5 - far / soft); }\nfn wedge(p: vec2f, a: vec2f, b: vec2f, c: vec2f) -> f32 {\n  let one = b - a; let two = c - b; let three = a - c;\n  let u = p - a; let v = p - b; let w = p - c;\n  let x = u - one * saturate(dot(u, one) / dot(one, one));\n  let y = v - two * saturate(dot(v, two) / dot(two, two));\n  let z = w - three * saturate(dot(w, three) / dot(three, three));\n  let turn = sign(one.x * three.y - one.y * three.x);\n  let d = min(min(vec2f(dot(x, x), turn * (u.x * one.y - u.y * one.x)), vec2f(dot(y, y), turn * (v.x * two.y - v.y * two.x))),\n    vec2f(dot(z, z), turn * (w.x * three.y - w.y * three.x)));\n  return -sqrt(d.x) * sign(d.y);\n}\nfn over(under: vec3f, over: vec3f, far: f32) -> vec3f { return mix(under, over, edge(far)); }\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\nfn box(p: vec2f, low: vec2f, high: vec2f, r: f32) -> f32 {\n  let q = abs(p - 0.5 * (low + high)) - 0.5 * (high - low) + r;\n  return length(max(q, vec2f())) + min(max(q.x, q.y), 0) - r;\n}\nfn ball(p: vec2f, at: vec2f, r: f32) -> f32 { return length(p - at) - r; }\n",
+        "size": [1020, 680],
+        "resize": true,
+        "night": true
+      }
+    },
+    "curve": {
+      "kind": "@gemma/motion#curve",
+      "settings": {
+        "keys": [
+          { "at": 0, "value": 0, "shape": "Bezier" },
+          { "at": 0.1, "value": 0, "shape": "Bezier" },
+          { "at": 0.42, "value": 1, "shape": "Bezier" },
+          { "at": 0.6, "value": 1, "shape": "Bezier" },
+          { "at": 0.92, "value": 0, "shape": "Bezier" },
+          { "at": 1, "value": 0, "shape": "Bezier" }
+        ]
+      },
+      "inputs": { "progress": "turn.result" }
+    },
+    "turn": {
+      "kind": "@gemma/math#math",
+      "settings": { "op": "Mod" },
+      "inputs": { "a": "steps.result", "b": "many.value" }
+    },
+    "steps": {
+      "kind": "@gemma/math#math",
+      "settings": { "op": "Divide" },
+      "inputs": { "a": "clock.elapsed", "b": "every.value" }
+    },
+    "clock": { "kind": "@gemma/motion#clock" },
+    "every": { "kind": "@gemma/basics#number", "settings": {"value": 4} },
+    "many": { "kind": "@gemma/basics#number", "settings": {"value": 1} }
+  }
+}

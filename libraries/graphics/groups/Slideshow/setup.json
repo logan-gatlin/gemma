@@ -1,0 +1,211 @@
+{
+  "main": "slideshow",
+  "description": "Show the pictures of a folder one after another, each fading into the next. Seconds is the time for each picture",
+  "tags": [
+    "photos",
+    "gallery",
+    "album",
+    "carousel",
+    "slides",
+    "presentation",
+    "picture frame",
+    "signage",
+    "kiosk",
+    "folder",
+    "dissolve",
+    "crossfade",
+    "images"
+  ],
+  "nodes": {
+    "slideshow": {
+      "name": "Slideshow",
+      "inputs": { "Folder": null, "Seconds": null, "Fade": null, "Size": null },
+      "outputs": { "Image": "blend.image" },
+      "ends": [[-480, 360], [4800, 120]],
+      "independent": true,
+      "nodes": {
+        "folder": {
+          "kind": "@gemma/data#folder",
+          "at": [0, 0],
+          "settings": { "folder": "", "kind": "Images" },
+          "inputs": { "folder": "in.Folder" }
+        },
+        "files": {
+          "kind": "@gemma/basics#total",
+          "at": [480, 0],
+          "settings": { "way": "Count" },
+          "inputs": { "list": "folder.files" }
+        },
+        "some": {
+          "kind": "@gemma/math#math",
+          "at": [960, 0],
+          "settings": { "op": "Max", "b": 1 },
+          "inputs": { "a": "files.value" }
+        },
+        "clock": { "kind": "@gemma/motion#clock", "at": [0, 560] },
+        "least": { "kind": "@gemma/basics#number", "at": [0, 1080], "settings": {"value": 0.1} },
+        "time": {
+          "kind": "@gemma/math#math",
+          "at": [480, 1080],
+          "settings": { "op": "Max", "b": 5 },
+          "inputs": { "a": "least.value", "b": "in.Seconds" }
+        },
+        "longest": {
+          "kind": "@gemma/math#math",
+          "at": [960, 1080],
+          "settings": { "op": "Multiply", "b": 0.6 },
+          "inputs": { "a": "time.result" }
+        },
+        "fits": {
+          "kind": "@gemma/math#math",
+          "at": [2880, 1240],
+          "settings": { "op": "Min", "b": 1.5 },
+          "inputs": { "a": "longest.result", "b": "in.Fade" }
+        },
+        "turn": {
+          "kind": "@gemma/math#math",
+          "at": [480, 560],
+          "settings": { "op": "Divide" },
+          "inputs": { "a": "clock.elapsed", "b": "time.result" }
+        },
+        "early": {
+          "kind": "@gemma/math#math",
+          "at": [960, 560],
+          "settings": { "op": "Add", "b": 0.1 },
+          "inputs": { "a": "turn.result" }
+        },
+        "next": {
+          "kind": "@gemma/math#math",
+          "at": [1440, 560],
+          "settings": { "op": "Floor" },
+          "inputs": { "a": "early.result" }
+        },
+        "slots": {
+          "kind": "@gemma/basics#list",
+          "at": [1440, 1080],
+          "settings": { "in0": 0, "in1": 1 }
+        },
+        "off": {
+          "kind": "@gemma/math#math",
+          "at": [1920, 760],
+          "settings": { "op": "Subtract" },
+          "inputs": { "a": "next.result", "b": "slots.value" }
+        },
+        "back": {
+          "kind": "@gemma/math#math",
+          "at": [2400, 760],
+          "settings": { "op": "Mod", "b": 2 },
+          "inputs": { "a": "off.result" }
+        },
+        "wanted": {
+          "kind": "@gemma/math#math",
+          "at": [2400, 280],
+          "settings": { "op": "Subtract" },
+          "inputs": { "a": "next.result", "b": "back.result" }
+        },
+        "round": {
+          "kind": "@gemma/math#math",
+          "at": [2880, 0],
+          "settings": { "op": "Mod" },
+          "inputs": { "a": "wanted.result", "b": "some.result" }
+        },
+        "pick": {
+          "kind": "@gemma/basics#item",
+          "at": [3360, 0],
+          "inputs": { "list": "folder.files", "index": "round.result" }
+        },
+        "photo": { "kind": "image", "at": [3360, 440], "inputs": {"file": "pick.item"} },
+        "fit": {
+          "kind": "resize",
+          "at": [3840, 0],
+          "settings": { "fit": "Fill", "size": [1920, 1080] },
+          "inputs": { "image": "photo.image", "size": "in.Size" }
+        },
+        "even": {
+          "kind": "@gemma/math#math",
+          "at": [2880, 760],
+          "settings": { "op": "Mod", "b": 2 },
+          "inputs": { "a": "turn.result" }
+        },
+        "crossfade": {
+          "name": "Crossfade",
+          "inputs": { "Index": "even.result", "Count": null, "Seconds": "fits.result" },
+          "outputs": { "Weights": "fade.result" },
+          "ends": [[-480, 240], [3840, 120]],
+          "nodes": {
+            "each": {
+              "kind": "@gemma/basics#number-series",
+              "at": [0, 480],
+              "settings": { "count": 2 },
+              "inputs": { "count": "in.Count" }
+            },
+            "nth": {
+              "kind": "@gemma/basics#total",
+              "at": [480, 480],
+              "settings": { "way": "Count" },
+              "inputs": { "list": "each.numbers" }
+            },
+            "places": {
+              "kind": "@gemma/math#math",
+              "at": [960, 480],
+              "settings": { "op": "Subtract", "b": 1 },
+              "inputs": { "a": "nth.soFar" }
+            },
+            "gap": {
+              "kind": "@gemma/math#math",
+              "at": [1440, 0],
+              "settings": { "op": "Subtract", "b": 0 },
+              "inputs": { "a": "places.result", "b": "in.Index" }
+            },
+            "whole": {
+              "kind": "@gemma/math#math",
+              "at": [1920, 0],
+              "settings": { "op": "Ceil" },
+              "inputs": { "a": "gap.result" }
+            },
+            "away": {
+              "kind": "@gemma/math#math",
+              "at": [2400, 0],
+              "settings": { "op": "Abs" },
+              "inputs": { "a": "whole.result" }
+            },
+            "chosen": {
+              "kind": "@gemma/math#compare",
+              "at": [2880, 0],
+              "settings": { "op": "<", "b": 1 },
+              "inputs": { "a": "away.result" }
+            },
+            "fade": {
+              "kind": "@gemma/motion#spring",
+              "at": [3360, 0],
+              "settings": { "settle": 2, "bounce": 0 },
+              "inputs": { "value": "chosen.result", "settle": "in.Seconds" }
+            }
+          },
+          "at": [3840, 760]
+        },
+        "one": {
+          "kind": "@gemma/basics#item",
+          "at": [4320, 0],
+          "settings": { "index": 0 },
+          "inputs": { "list": "fit.image" }
+        },
+        "two": {
+          "kind": "@gemma/basics#item",
+          "at": [4320, 440],
+          "settings": { "index": 1 },
+          "inputs": { "list": "fit.image" }
+        },
+        "blend": {
+          "kind": "shader",
+          "at": [4800, 0],
+          "settings": {
+            "source": "name Blend Pictures;\ninput first: texture, \"The first picture.\";\ninput second: texture, \"The second picture.\";\ninput third: texture, \"The third picture.\";\ninput fourth: texture, \"The fourth picture.\";\ninput fifth: texture, \"The fifth picture.\";\ninput sixth: texture, \"The sixth picture.\";\ninput seventh: texture, \"The seventh picture.\";\ninput eighth: texture, \"The eighth picture.\";\ninput weights: array<f32>, \"How much of each picture shows, from 0 to 1.\";\n\nfn part(i: i32, picture: texture_2d<f32>, at: vec2f) -> vec4f {\n  if (i >= weightsCount) { return vec4f(0); }\n  let weight = weights[i];\n  if (weight > 0) { return weight * look(picture, at); }\n  return vec4f(0);\n}\nfn draw(at: vec2f) -> vec4f {\n  if (weightsCount == 0) { return look(first, at); }\n  return part(0, first, at)\n    + part(1, second, at)\n    + part(2, third, at)\n    + part(3, fourth, at)\n    + part(4, fifth, at)\n    + part(5, sixth, at)\n    + part(6, seventh, at)\n    + part(7, eighth, at);\n}"
+          },
+          "inputs": { "first": "one.item", "second": "two.item", "weights": "crossfade.Weights" }
+        }
+      },
+      "at": [0, 0]
+    }
+  }
+}

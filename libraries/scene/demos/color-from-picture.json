@@ -1,0 +1,50 @@
+{
+  "main": "split",
+  "nodes": {
+    "split": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "resize.image", "dots": "render.image" },
+      "settings": {
+        "source": "name Split;\ninput image: texture;\ninput dots: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let p = settle(at);\n  let c = look(dots, at);\n  let lamps = c + (1 - c.a) * toLight(vec4f(ink, 1));\n  let far = (p.x - 500) - 0.32 * (340 - p.y);\n  let whole = mix(look(image, 0.5 * size + (at - 0.5 * size)), toLight(vec4f(white, 1)), saturate(0.5 + (far + 5) / soft));\n  return mix(whole, lamps, saturate(0.5 + (far - 5) / soft));\n}\n\nconst white = vec3f(1, 0.98, 0.95);\nconst ink = vec3f(0.043, 0.114, 0.208);\nvar<private> soft: f32;\nfn settle(at: vec2f) -> vec2f {\n  let scale = max(size.x / 1020, size.y / 680);\n  soft = 1 / scale;\n  return (at - 0.5 * size) / scale + vec2f(510, 340);\n}\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "photo": {
+      "kind": "@gemma/graphics#image",
+      "settings": { "file": "libraries/graphics/demos/photo.webp" }
+    },
+    "resize": {
+      "kind": "@gemma/graphics#resize",
+      "inputs": { "image": "photo.image" },
+      "settings": { "fit": "Fill", "size": [1020, 680] }
+    },
+    "sample": {
+      "kind": "color-from-picture",
+      "inputs": { "image": "resize.image", "places": "distribute.places" }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "settings": { "count": 34, "rows": 23, "spacing": [30, 30] }
+    },
+    "pose": {
+      "kind": "pose",
+      "inputs": { "items": "sample.places" },
+      "settings": { "scale": [5, 5, 5] }
+    },
+    "render": {
+      "kind": "render",
+      "inputs": { "camera": "camera.camera", "object0": "pose.items", "light0": "light.light" }
+    },
+    "camera": {
+      "kind": "camera",
+      "inputs": { "lens": "lens.lens" },
+      "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] }
+    },
+    "lens": {
+      "kind": "lens",
+      "settings": { "projection": "Orthographic", "viewHeight": 680, "size": [1020, 680] }
+    },
+    "light": { "kind": "ambient-light", "settings": { "intensity": 1 } }
+  }
+}

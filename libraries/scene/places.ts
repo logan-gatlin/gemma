@@ -13,7 +13,8 @@ export type Name = keyof typeof whole;
 export type Place = Fields<typeof place>;
 export type Listed = Points<{ readonly [name in string]?: unknown }>;
 export type Places = Listed | readonly (ValueOf<typeof spot> | null)[];
-export type Frames = readonly (Transform | null)[];
+export type Framed = ValueOf<typeof framesShape>;
+export type Frames = readonly (Transform | null)[] | Framed;
 export type Settled = ValueOf<typeof settled>;
 export interface Change { readonly position: Vector3; readonly rotation: Vector3; readonly scale: Vector3; readonly color: Vector4; readonly opacity: number }
 type Shares = ArrayLike<number>;
@@ -26,6 +27,8 @@ export const place = {
 };
 export const named = { ...place, id: optional(number()) };
 export const spot = union(point, struct(place, "place")), spots = points(place, "place"), spotsShape = union(spots, array(spot));
+const axis = union(vector(3), vector(2)), axes = { x: axis, y: axis, z: optional(vector(3)), origin: axis };
+export const framesShape = points(axes, "transform");
 export const whole = { position: vector(3), rotation: vector(3), scale: vector(3), color: rgbaColor, opacity: number() }, settled = points(whole);
 
 const cells = {
@@ -95,9 +98,39 @@ export const placesOf = memo((elements: Places) => {
 });
 
 export const isFrames = (elements: Places | Frames): elements is Frames => {
-  const first = !isTable(elements) && (elements as readonly unknown[]).find(item => item !== null);
+  if (isTable(elements)) return !!about(elements).points.origin;
+  const first = (elements as readonly unknown[]).find(item => item !== null);
   return !!first && typeof first === "object" && "origin" in first;
 };
+export function eachFrame(frames: Frames, see: (i: number, frame: Float64Array) => void) {
+  const frame = new Float64Array(12), { length } = frames;
+  if (isTable(frames)) {
+    const { points } = about(frames), columns = keysOf(axes).map(name => points[name] ? numbersOf(frames, name) : null);
+    for (let i = 0; i < length; i++) {
+      for (let k = 0; k < 4; k++) {
+        const data = columns[k], wide = data ? data.length / length : 0;
+        for (let n = 0; n < 3; n++) frame[3 * k + n] = data && n < wide ? data[wide * i + n] : !data && n === 2 ? 1 : 0;
+      }
+      if (!Number.isNaN(frame[9])) see(i, frame);
+    }
+  } else for (let i = 0; i < length; i++) {
+    const one = frames[i];
+    if (!one) continue;
+    const { x, y, z, origin } = spaces.solid(one);
+    for (let n = 0; n < 3; n++) frame[n] = x[n], frame[3 + n] = y[n], frame[6 + n] = z[n], frame[9 + n] = origin[n];
+    see(i, frame);
+  }
+}
+export const presentAt = memo((frames: Frames): readonly number[] => {
+  const rows: number[] = [];
+  eachFrame(frames, i => rows.push(i));
+  return rows;
+});
+export const present = memo((frames: Frames): Frames => {
+  if (!isTable(frames)) return frames.filter(frame => frame !== null);
+  const rows = presentAt(frames);
+  return rows.length === frames.length ? frames : rowsAt(frames, rows) as unknown as Framed;
+});
 
 export function rowsAt(table: Listed, rows: Numbers): Listed {
   const given = Object.entries(about(table).points).flatMap(([name, type]) => type && (type.type === "number" || type.items?.type === "number") ? [[name, type] as const] : []);

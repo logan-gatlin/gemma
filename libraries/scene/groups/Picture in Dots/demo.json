@@ -1,0 +1,62 @@
+{
+  "main": "over",
+  "nodes": {
+    "over": {
+      "kind": "@gemma/graphics#shader",
+      "inputs": { "image": "dots.Image" },
+      "settings": {
+        "source": "name Over;\ninput image: texture;\n\nfn draw(at: vec2f) -> vec4f {\n  let c = look(image, 0.5 * size + (at - 0.5 * size) / 1.14);\n  return c + (1 - c.a) * toLight(vec4f(ink, 1));\n}\n\nconst ink = vec3f(0.043, 0.114, 0.208);\n",
+        "size": [1020, 680],
+        "resize": true
+      }
+    },
+    "photo": {
+      "kind": "@gemma/graphics#image",
+      "settings": { "file": "libraries/graphics/demos/photo.webp" }
+    },
+    "dots": {
+      "name": "Picture in Dots",
+      "inputs": { "Image": "photo.image" },
+      "outputs": { "Image": "render.image" },
+      "nodes": {
+        "resize": {
+          "kind": "@gemma/graphics#resize",
+          "settings": { "fit": "Fill", "size": [1000, 600] },
+          "inputs": { "image": "in.Image" }
+        },
+        "grid": {
+          "kind": "distribute",
+          "settings": { "count": 200, "rows": 120, "spacing": [5, 5] }
+        },
+        "small": {
+          "kind": "pose",
+          "settings": { "scale": [0.15, 0.15, 0.15] },
+          "inputs": { "items": "grid.places" }
+        },
+        "sample": {
+          "kind": "color-from-picture",
+          "inputs": { "image": "resize.image", "places": "small.items" }
+        },
+        "grow": {
+          "kind": "pose",
+          "settings": { "scale": [8, 8, 8] },
+          "inputs": { "items": "sample.places", "strength": "sample.brightness" }
+        },
+        "lens": {
+          "kind": "lens",
+          "settings": { "projection": "Orthographic", "viewHeight": 600, "size": [2000, 1200] }
+        },
+        "camera": {
+          "kind": "camera",
+          "settings": { "position": [0, 0, 1000], "target": [0, 0, 0] },
+          "inputs": { "lens": "lens.lens" }
+        },
+        "light": { "kind": "ambient-light", "settings": { "intensity": 1 } },
+        "render": {
+          "kind": "render",
+          "inputs": { "camera": "camera.camera", "object0": "grow.items", "light0": "light.light" }
+        }
+      }
+    }
+  }
+}

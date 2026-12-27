@@ -1,0 +1,52 @@
+{
+  "main": "instance",
+  "description": "A wall of eyes that watch the mouse",
+  "tags": ["eye", "watch", "look", "stare", "follow", "pointer", "cursor", "gaze"],
+  "nodes": {
+    "instance": {
+      "kind": "instance",
+      "at": [0, 0],
+      "inputs": { "original": "paint.drawing", "places": "look-at.transforms" }
+    },
+    "paint": {
+      "kind": "@gemma/graphics#paint",
+      "at": [-748, -484],
+      "inputs": { "path": "shape.path" },
+      "settings": {
+        "gradient": "Radial",
+        "fill0": [0.067, 0.161, 0.282],
+        "fill1": [0.067, 0.161, 0.282],
+        "fill2": [0.247, 0.447, 0.706],
+        "fill3": [0.247, 0.447, 0.706],
+        "fill4": [1, 1, 1],
+        "fill5": [1, 1, 1],
+        "radial": [0.42, 0, 1.42, 0],
+        "handles": { "fill1": 0.28, "fill2": 0.3, "fill3": 0.5, "fill4": 0.52 },
+        "stroke": [0.067, 0.161, 0.282],
+        "thickness": 5
+      }
+    },
+    "shape": {
+      "kind": "@gemma/graphics#shape",
+      "at": [-1232, -308],
+      "settings": { "shape": "Ellipse", "width": 104, "height": 104 }
+    },
+    "look-at": {
+      "kind": "look-at",
+      "at": [-572, 308],
+      "inputs": { "places": "distribute.places", "target": "smooth.result" }
+    },
+    "distribute": {
+      "kind": "distribute",
+      "at": [-1452, 220],
+      "settings": { "count": 7, "rows": 4, "spacing": [130, 130] }
+    },
+    "smooth": {
+      "kind": "@gemma/motion#smooth",
+      "at": [-1056, 748],
+      "inputs": { "value": "pointer.position" },
+      "settings": { "rise": 0.12, "fall": 0.12 }
+    },
+    "pointer": { "kind": "@gemma/devices#pointer", "at": [-1496, 748] }
+  }
+}

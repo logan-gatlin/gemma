@@ -301,3 +301,43 @@ async fn nodes_can_use_the_same_arithmetic() {
     let out = &engine.execute("outline", &Values::new(), &given).unwrap()["path"];
     assert_eq!(*out, json!([[5, 0, 0], [6, 0, 0], [6, 1, 0]]));
 }
+
+#[tokio::test]
+async fn places_turn_the_short_way_to_the_nearest_target() {
+    let mut engine = library(&["look-at"]).await;
+    let mut run = |inputs: Value| {
+        let out = engine.execute("look-at", &Values::new(), &values(inputs));
+        out.unwrap()["transforms"].clone()
+    };
+    for (target, side) in [
+        ([7., 1.], [1., 0.]),
+        ([2., 9.], [0., 1.]),
+        ([-3., 1.], [-1., 0.]),
+    ] {
+        let faced = run(json!({"places": [[2, 1]], "target": target}));
+        close(&faced[0]["x"], json!(side));
+    }
+    let own = |degrees: f64, size: f64| {
+        let (sine, cosine) = degrees.to_radians().sin_cos();
+        json!({"x":[size * cosine, size * sine],"y":[-size * sine, size * cosine],"origin":[0,0]})
+    };
+    let half = run(json!({"places": [own(170., 2.)], "target": [0, -5], "amount": 0.5}));
+    close(&half[0], own(220., 2.));
+
+    let ahead = run(json!({"places": [[1, 2, 3]], "target": [1, 2, 8]}));
+    let still = json!({"x":[1,0,0],"y":[0,1,0],"z":[0,0,1],"origin":[1,2,3]});
+    close(&ahead[0], still);
+    let above = run(json!({"places": [[1, 2, 3]], "target": [1, 9, 3]}));
+    let raised = json!({"x":[1,0,0],"y":[0,0,-1],"z":[0,1,0],"origin":[1,2,3]});
+    close(&above[0], raised);
+
+    let places = json!([own(30., 1.), null, own(90., 1.), null]);
+    let nearest = run(json!({"places": places, "target": [[-50, 0], [0, -4]]}));
+    close(&nearest[0]["x"], json!([0, -1]));
+    assert_eq!(nearest[1], Value::Null);
+    let alone = run(json!({"places": places, "target": []}));
+    close(&alone[0], own(30., 1.));
+    close(&alone[2], own(90., 1.));
+    let missing = run(json!({"places": places, "target": null}));
+    assert_eq!(missing, Value::Null);
+}

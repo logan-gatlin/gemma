@@ -1,4 +1,4 @@
-use crate::common::{graph, graphics, library_node, node_file, refused};
+use crate::common::{close, graph, graphics, library_node, node_file, refused};
 use gemma::{Engine, LiveGraph, MediaBuffer, Values};
 use serde_json::{Value, json};
 use std::time::Duration;
@@ -840,6 +840,85 @@ async fn a_missing_value_leaves_no_copies() {
     for config in [json!({"held":"Top"}), json!({"view":[0, 91]})] {
         assert_ne!(refused(&mut engine, "instance", &config), "", "{config}");
     }
+}
+
+#[tokio::test]
+async fn a_place_takes_the_color_of_the_picture_under_it() {
+    if !graphics() {
+        return;
+    }
+    let source = r#"
+        import { fromRecord } from "@gemma/graphics/pass.ts";
+        const quarters = [[255, 0, 0, 255], [0, 255, 0, 255], [0, 0, 255, 51], [255, 255, 255, 255]], side = 40;
+        const data = Uint8Array.from({ length: 4 * side * side }, (_, i) => {
+            const x = (i >> 2) % side, y = Math.floor((i >> 2) / side);
+            return quarters[2 * Math.floor(2 * y / side) + Math.floor(2 * x / side)][i % 4];
+        });
+        const spot = struct({ position: vector(2), id: number(), scale: number(), opacity: optional(number()) }, "place");
+        export default {
+            outputs: { image: texture(), places: array(spot) },
+            execute: () => ({
+                image: fromRecord(texture(), { width: side, height: side, data }),
+                places: [[-10, 10], [10, 10], null, [-10, -10], [10, -10], [21, 0]].map((position, i) => position && { position, id: 7 * i, scale: 2, ...(i === 1 && { opacity: 0.5 }) }),
+            }),
+        };"#;
+    let taker = "export default { inputs: { value: any() }, outputs: { value: any() }, execute: ({ value }) => ({ value }) };";
+    let mut engine = library("color-from-picture").await;
+    for (kind, source) in [("source", source), ("taker", taker)] {
+        engine.register(kind, source.to_owned()).await.unwrap();
+    }
+    let scene = |ports: &[&str]| {
+        let mut nodes = json!({
+            "source":{"kind":"source"},
+            "sample":{"kind":"color-from-picture","inputs":{"image":"source.image","places":"source.places"}},
+        });
+        for port in ports {
+            nodes[port] = json!({"kind":"taker","inputs":{"value":format!("sample.{port}")}});
+        }
+        graph(nodes)
+    };
+    let mut live = engine.live(&scene(&["places"])).unwrap();
+    let ids = ["sample", "places", "colors", "brightness"].map(String::from);
+    live.refresh(&ids[..2]).unwrap();
+    assert_eq!(live.errors().len(), 0, "{:?}", live.errors());
+    let results = live.results();
+    assert_eq!(results["sample"]["colors"], Value::Null);
+    let places = results["places"]["value"].clone();
+    assert_eq!(each(&places, "id"), json!([0, 7, null, 21, 28, 35]));
+    assert_eq!(places[2], Value::Null);
+
+    live.update(&scene(&["places", "colors", "brightness"]))
+        .unwrap();
+    live.refresh(&ids).unwrap();
+    let results = live.results();
+    let colors = json!([
+        [1, 0, 0, 1],
+        [0, 1, 0, 1],
+        null,
+        [0, 0, 1, 0.2],
+        [1, 1, 1, 1],
+        [0, 0, 0, 0]
+    ]);
+    let gray = |r: f64, g: f64, b: f64| {
+        let light = 0.2126 * r + 0.7152 * g + 0.0722 * b;
+        1.055 * light.powf(1. / 2.4) - 0.055
+    };
+    let brightness = json!([
+        gray(1., 0., 0.),
+        gray(0., 1., 0.),
+        null,
+        0.2 * gray(0., 0., 1.),
+        1,
+        0
+    ]);
+    close(&results["colors"]["value"], &colors, 1e-3);
+    close(&results["brightness"]["value"], &brightness, 1e-3);
+    let places = &results["places"]["value"];
+    let mut tints = colors;
+    tints[3][3] = json!(1);
+    close(&each(places, "color"), &tints, 1e-3);
+    let opacity = json!([1, 0.5, null, 0.2, 1, 0]);
+    close(&each(places, "opacity"), &opacity, 1e-3);
 }
 
 #[tokio::test]
