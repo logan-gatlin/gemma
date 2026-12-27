@@ -659,7 +659,9 @@ fn evaluate(
         Edit::RenamePort(port, name) => doc.rename_port(&port, &name),
         Edit::RemovePort(port) => doc.remove_port(&port),
         Edit::Radio(radio) => match radio {
-            Radio::New(card) => doc.new_channel(&card).map(|id| edited.channel = Some(id)),
+            Radio::New(card) => doc
+                .new_channel(card.as_ref())
+                .map(|id| edited.channel = Some(id)),
             Radio::Tune(card, channel) => doc.tune(&card, &channel),
             Radio::Tell(name, channel) => doc.tell_channel(&name, *channel),
             Radio::Drop(id) => doc.drop_channel(&id),
@@ -713,7 +715,8 @@ fn evaluate(
                 None
             }
         });
-        if let Some(card) = card
+        let tuned = |id: &str| doc.live.interfaces()[id].tuned().next().is_some();
+        if let Some(card) = card.filter(|card| seated.is_some() && !tuned(card))
             && doc
                 .graph
                 .nodes
@@ -721,7 +724,7 @@ fn evaluate(
                 .any(|node| node.id == *card && node.kind == gemma::TRANSMITTER)
             && let Some((key, true)) = doc.live.interfaces()[card].wave()
         {
-            _ = doc.new_channel(&Target::new(card, key));
+            _ = doc.new_channel(Some(&Target::new(card, key)));
         }
         edited
             .seated
@@ -2265,6 +2268,12 @@ impl Worker {
 
     pub fn queue(&mut self, edit: Edit) {
         self.enqueue(edit, false);
+    }
+
+    pub fn queue_apart(&mut self, edit: Edit) {
+        self.begin_step();
+        self.queue(edit);
+        self.begin_step();
     }
 
     fn enqueue(&mut self, edit: Edit, drag: bool) {

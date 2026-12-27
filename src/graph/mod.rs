@@ -15,7 +15,7 @@ mod misfits;
 mod sheet;
 mod spread;
 
-pub use channels::{Channel, RECEIVER, TRANSMITTER, on_air};
+pub use channels::{Air, Channel, Freight, RECEIVER, TRANSMITTER, on_air};
 pub use groups::{NodeGroup, Place, Routes};
 pub use misfits::Misfits;
 pub use sheet::{Film, Flaw, Form, Item, Items, LEAVING, Sheet, Spot, States, View, node_id};
@@ -30,6 +30,13 @@ pub struct Graph {
     pub nodes: Vec<Node>,
     pub connections: Vec<Connection>,
     pub groups: Vec<NodeGroup>,
+    pub channels: Vec<Channel>,
+}
+
+impl Graph {
+    pub fn is_empty(&self) -> bool {
+        *self == Self::default()
+    }
 }
 
 impl Default for Graph {
@@ -39,6 +46,7 @@ impl Default for Graph {
             nodes: Vec::new(),
             connections: Vec::new(),
             groups: Vec::new(),
+            channels: Vec::new(),
         }
     }
 }
@@ -181,6 +189,7 @@ pub(crate) struct Step<'a> {
     pub via: BTreeMap<String, Vec<(String, bool)>>,
     pub sources: BTreeMap<String, Endpoint>,
     pub broadcast: Option<Endpoint>,
+    pub air: Option<Air>,
     pub late: BTreeSet<String>,
     pub held: BTreeSet<String>,
     pub open: BTreeSet<String>,
@@ -210,6 +219,7 @@ impl<'a> Step<'a> {
             via: BTreeMap::new(),
             sources: BTreeMap::new(),
             broadcast: None,
+            air: None,
             late: BTreeSet::new(),
             held: BTreeSet::new(),
             open: BTreeSet::new(),
@@ -311,12 +321,10 @@ impl<'a> Step<'a> {
         let typed = sources.filter(|(_, from)| !inferring || upstream.contains_key(&from.node));
         let typed = typed.map(|(port, _)| (port.clone(), shapes[port].clone()));
         let mut typed: Ports = typed.chain(self.untyped()).collect();
-        if let (Some(channel), Some(from)) = (self.node.receives(), &self.broadcast)
-            && let Some(shape) = upstream
-                .get(&from.node)
-                .and_then(|spec| spec.outputs.get(&from.port))
-        {
-            typed.insert(Channel::address(&channel), shape.clone());
+        if let Some(air) = &self.air {
+            let fed = self.broadcast.as_ref();
+            let fed = fed.and_then(|from| upstream.get(&from.node)?.outputs.get(&from.port));
+            air.fill(&mut typed, fed);
         }
         Ok(InputShapes {
             levels,
@@ -361,6 +369,7 @@ impl Graph {
                 .and_then(|name| self.feed(self.transmitter(&name)?))
                 .and_then(|source| routes.source(source))
                 .cloned();
+            step.air = self.air(node);
             step.owner = owner(&node.id);
             steps.push(step);
         }

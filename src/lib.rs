@@ -24,9 +24,9 @@ pub use bun::{
 };
 
 pub use graph::{
-    Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Graph, GraphError, Item, Items,
-    LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings, Sheet, Spot,
-    States, TRANSMITTER, View, address, node_id, on_air,
+    Channel, Connection, DEFAULT_TICKS, Endpoint, Film, Flaw, Form, Freight, Graph, GraphError,
+    Item, Items, LEAVING, MOST_TICKS, Misfits, Node, NodeGroup, Place, RECEIVER, Routes, Settings,
+    Sheet, Spot, States, TRANSMITTER, View, address, node_id, on_air,
 };
 pub use runtime::{
     AudioBlock, Broadcasts, CompiledGraph, Deed, DisplayFrame, Engine, Error, Feeds, Inventory,

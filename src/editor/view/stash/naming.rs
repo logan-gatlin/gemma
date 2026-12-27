@@ -3,7 +3,6 @@ use super::{
     *,
 };
 use crate::editor::disk::apart;
-use crate::editor::document::{channel_name, tidy};
 use crate::editor::packages::{module_path, module_stands};
 use crate::editor::stash::{
     Draft, Refusal, Setup, alike,
@@ -14,7 +13,6 @@ use crate::editor::tabs::TabEvent;
 use crate::editor::view::{
     files::{self, NameSeat, UNREADABLE},
     popup::Face,
-    radio::Ask,
 };
 use gpui::{Entity, EntityId};
 use gpui_component::input::{Input, InputState};
@@ -33,7 +31,6 @@ enum Goal {
     Rename(Thing),
     Folder(PathBuf),
     Package(Want, String, Option<String>),
-    Channel(Ask, String),
     Take(String),
 }
 
@@ -66,7 +63,6 @@ impl Naming {
     pub fn stands(&self, snapshot: &Snapshot) -> bool {
         match &self.goal {
             Goal::Save { cards, .. } => cards.iter().all(|id| snapshot.interfaces.contains_key(id)),
-            Goal::Channel(_, id) => snapshot.declared_channel(id).is_some(),
             Goal::Take(id) => snapshot.interfaces.contains_key(id),
             _ => true,
         }
@@ -207,25 +203,6 @@ impl Editor {
         self.open_naming(Goal::Package(want, owner, card), name, at, window, cx);
     }
 
-    pub(in crate::editor::view) fn name_channel(
-        &mut self,
-        ask: Ask,
-        id: &str,
-        at: Pos,
-        window: &mut Window,
-        cx: &mut Context<Self>,
-    ) {
-        if let Some(channel) = self.worker.snapshot.declared_channel(id) {
-            let text = match ask {
-                Ask::Name => &channel.name,
-                Ask::About => &channel.description,
-                _ => &channel.category,
-            };
-            let goal = Goal::Channel(ask, id.to_owned());
-            self.open_naming(goal, text.clone(), at, window, cx);
-        }
-    }
-
     pub(in crate::editor::view) fn name_length(
         &mut self,
         id: String,
@@ -261,8 +238,6 @@ impl Editor {
     ) {
         let hint = match &goal {
             Goal::Package(want, ..) => want.hint(),
-            Goal::Channel(Ask::About, _) => "Description",
-            Goal::Channel(Ask::Category, _) => "New category",
             Goal::Take(_) => "10 s",
             _ => "Name",
         };
@@ -486,10 +461,9 @@ impl Editor {
                 naming.goal,
                 Goal::Package(Want::Dependency, ..) | Goal::Take(_)
             );
-            let about = matches!(naming.goal, Goal::Channel(Ask::About | Ask::Category, _));
             let new = naming.old.is_none() && !foreign;
             let new = new && !naming.waits;
-            new && (about || !name.trim().is_empty()) && *name != *naming.tried
+            new && !name.trim().is_empty() && *name != *naming.tried
         });
         if new {
             self.submit_name(window, cx);
@@ -513,24 +487,6 @@ impl Editor {
                 if !text.is_empty() {
                     self.package_named(want, owner, card, text, window, cx);
                 }
-                return Ok(None);
-            }
-            Goal::Channel(ask, id) => {
-                let (ask, id) = (*ask, id.clone());
-                let now = &self.worker.snapshot;
-                let text = match ask {
-                    Ask::Name => {
-                        channel_name(&now.graph, &now.interfaces, &now.broadcasts, &id, &text)?
-                    }
-                    Ask::Category => tidy(&text),
-                    _ => text,
-                };
-                self.tell_channel(&id, |channel| match ask {
-                    Ask::Name => channel.name = text,
-                    Ask::About => channel.description = text,
-                    _ => channel.category = text,
-                });
-                self.shut_popup(window, cx);
                 return Ok(None);
             }
             Goal::Take(id) => {
@@ -816,8 +772,7 @@ impl Editor {
         };
         let (heading, choice) = match &naming.goal {
             Goal::Take(_) => (take.as_ref().map(|(title, _)| (*title).to_owned()), None),
-            Goal::Rename(_) | Goal::Channel(Ask::Name | Ask::About, _) => (None, None),
-            Goal::Channel(_, id) => (None, Some(self.category_list(id, naming, cx))),
+            Goal::Rename(_) => (None, None),
             Goal::Folder(_) => (Some("New folder".into()), None),
             Goal::Package(want, owner, _) => (Some(want.title(owner)), None),
             Goal::Save { mains, at, .. } => {
@@ -869,8 +824,7 @@ impl Editor {
         let verb = match &naming.goal {
             _ if busy => "Saving",
             Goal::Rename(_) => "Rename",
-            Goal::Channel(Ask::Name, _) => "Rename",
-            Goal::Channel(..) | Goal::Take(_) => "Save",
+            Goal::Take(_) => "Save",
             Goal::Folder(_) => "Make",
             Goal::Package(want, ..) => want.verb(),
             Goal::Save { .. } if naming.old.is_some() => "Replace",
@@ -913,42 +867,6 @@ impl Editor {
             .children(taken.map(|text| warning(text).px(px(6.))))
             .id("naming")
             .into_any_element()
-    }
-
-    fn category_list(
-        &self,
-        channel: &str,
-        naming: &Naming,
-        cx: &mut Context<Self>,
-    ) -> Part<gpui::Stateful<gpui::Div>> {
-        let rows = self.categories().into_iter().enumerate().map(|(at, name)| {
-            let (id, category) = (channel.to_owned(), name.clone());
-            row()
-                .id(at)
-                .flex_none()
-                .h(px(ROW))
-                .px(px(12.))
-                .rounded_full()
-                .cursor_pointer()
-                .hover(|s| s.bg(rgb(CREASE)))
-                .child(one_line(bold(name, WORD)))
-                .on_mouse_down(
-                    MouseButton::Left,
-                    cx.listener(move |this, _, window, cx| {
-                        cx.stop_propagation();
-                        this.tell_channel(&id, |channel| channel.category.clone_from(&category));
-                        this.shut_popup(window, cx);
-                        cx.notify();
-                    }),
-                )
-        });
-        let rows: Vec<_> = rows.collect();
-        column()
-            .id("categories")
-            .max_h(px(ROWS * ROW))
-            .overflow_y_scroll()
-            .track_scroll(&naming.scroll)
-            .children(rows)
     }
 
     fn main_row(

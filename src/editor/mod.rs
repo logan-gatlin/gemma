@@ -330,6 +330,7 @@ enum Drag {
         initial: Pos,
         press: Pos,
     },
+    Swap(Box<Swap>, Pos),
     Move(Carry),
     Marquee {
         anchor: Pos,
@@ -353,6 +354,13 @@ enum Drag {
         count: usize,
         press: Pixels,
     },
+}
+
+struct Swap {
+    id: String,
+    kind: String,
+    saved: Option<Arc<Saved>>,
+    same: bool,
 }
 
 impl Drag {
@@ -541,9 +549,8 @@ impl Editor {
     }
 
     fn leaves_nothing(&self, path: &std::path::Path) -> bool {
-        let graph = &self.worker.snapshot.graph;
         let unnamed = projects::home::unnamed(path, projects::home::known().as_deref());
-        graph.nodes.is_empty() && graph.groups.is_empty() && unnamed
+        unnamed && self.worker.snapshot.graph.is_empty()
     }
 
     fn part(
@@ -1313,6 +1320,7 @@ impl Editor {
         self.stash.melt();
         self.showroom.restale();
         let library = &self.worker.library;
+        self.showroom.follow(&self.measured, library);
         self.library_layouts.retain(|kind, _| {
             let mut both = self.measured.get(kind).zip(library.get(kind)).into_iter();
             both.any(|(old, new)| new.listed && Arc::ptr_eq(old, new))
@@ -1922,6 +1930,12 @@ impl Editor {
                         self.reveal_new(&kind, saved.as_deref(), position, view);
                     }
                     self.add_node(kind, saved, position);
+                }
+                Drag::Swap(swap, _) if e.position.y >= px(BAR) => {
+                    if let Some(position) = self.positions.get(&swap.id).copied() {
+                        self.settle_on(position);
+                        self.replace(*swap, view);
+                    }
                 }
                 Drag::Wire { again } => {
                     let under = self.node_at(self.pointer);

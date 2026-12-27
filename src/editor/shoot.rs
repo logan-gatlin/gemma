@@ -1,7 +1,7 @@
 use super::{
     Editor,
     disk::apart,
-    document::Refusal,
+    document::{Refusal, fresh_id},
     files::{Failure, Put},
     helper, trace,
     worker::Snapshot,
@@ -27,6 +27,8 @@ const LATE: &str = "A node was still at work, so it shows the last picture befor
 
 pub(super) const SOUND: &str = "Save sound";
 const PRESS: f64 = 1.;
+const CLOCK: &str = "@gemma/motion#clock";
+const COMPARE: &str = "@gemma/math#compare";
 
 type Develop = Box<dyn FnOnce() -> Still + Send>;
 pub(super) type Photo = Arc<LazyLock<Still, Develop>>;
@@ -88,15 +90,16 @@ fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) 
         node: node.to_owned(),
         port: port.to_owned(),
     };
+    let mut next = 1;
     for node in nodes {
-        let [clock, press] = ["clock", "press"].map(|part| format!("{} {part}", node.id));
+        let [clock, press] = [CLOCK, COMPARE].map(|kind| fresh_id(graph, kind, &mut next));
         let start = port(&node.id, "start");
         graph.connections.retain(|wire| wire.to != start);
         graph.connections.extend([
             Connection::new(port(&clock, "elapsed"), port(&press, "a")),
             Connection::new(port(&press, "result"), start),
         ]);
-        let mut held = Node::new(&press, "@gemma/math#compare");
+        let mut held = Node::new(&press, COMPARE);
         held.config.insert("op".into(), "<".into());
         held.config
             .insert("b".into(), PRESS.min(0.5 * seconds).into());
@@ -104,7 +107,7 @@ fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) 
         if let Some(group) = graph.groups.iter_mut().find(home) {
             group.members.extend([clock.clone(), press]);
         }
-        let clock = Node::new(&clock, "@gemma/motion#clock");
+        let clock = Node::new(&clock, CLOCK);
         graph.nodes.extend([clock, held]);
     }
 }

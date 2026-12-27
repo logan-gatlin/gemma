@@ -41,6 +41,10 @@ impl Passage {
         shown.fold(0., f32::max).min(1.)
     }
 
+    pub(super) fn take_last(&self) -> Option<Rc<FrozenPaint>> {
+        self.stays.last().map(|stay| Rc::new(stay.kept.take()))
+    }
+
     pub fn show<K: Into<SharedString>>(
         &mut self,
         views: impl IntoIterator<Item = (K, AnyElement)>,
@@ -78,9 +82,10 @@ impl Passage {
         }
         let passing = |stay: &Stay, view| Passing {
             view,
-            kept: stay.kept.clone(),
+            kept: Some(stay.kept.clone()),
             shown: stay.shown.at(now).clamp(0., 1.),
             rise: self.rise,
+            heard: true,
         };
         let here = |stay: &Stay| views.iter().any(|(key, _)| *key == stay.key);
         let gone = self.stays.iter().filter(|stay| !here(stay));
@@ -95,9 +100,30 @@ impl Passage {
 
 pub(in crate::editor) struct Passing {
     view: Option<AnyElement>,
-    kept: Rc<RefCell<FrozenPaint>>,
+    kept: Option<Rc<RefCell<FrozenPaint>>>,
     shown: f32,
     rise: f32,
+    heard: bool,
+}
+
+impl Passing {
+    fn by(&self) -> Pos {
+        pos(0., self.rise * (1. - self.shown))
+    }
+
+    pub fn heard(self, heard: bool) -> Self {
+        Self { heard, ..self }
+    }
+}
+
+pub(in crate::editor) fn fading(view: impl IntoElement, shown: f32) -> Passing {
+    Passing {
+        view: Some(view.into_any_element()),
+        kept: None,
+        shown,
+        rise: 0.,
+        heard: true,
+    }
 }
 
 impl Element for Passing {
@@ -141,8 +167,11 @@ impl Element for Passing {
         window: &mut Window,
         cx: &mut App,
     ) {
+        let by = self.by();
         if let Some(view) = &mut self.view {
-            view.prepaint(window, cx);
+            window.with_fading(self.shown, by, self.heard, |window| {
+                view.prepaint(window, cx);
+            });
         }
     }
 
@@ -156,14 +185,17 @@ impl Element for Passing {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let by = pos(0., self.rise * (1. - self.shown));
-        match &mut self.view {
-            Some(view) => {
-                let paint = |window: &mut Window| view.paint(window, cx);
-                let kept = window.paint_fading(self.shown, by, paint);
-                self.kept.replace(kept);
+        let by = self.by();
+        window.with_fading(self.shown, by, self.heard, |window| {
+            match (&mut self.view, &self.kept) {
+                (Some(view), Some(kept)) => {
+                    let now = window.paint_kept(|window| view.paint(window, cx));
+                    kept.replace(now);
+                }
+                (Some(view), None) => view.paint(window, cx),
+                (None, Some(kept)) => window.paint_frozen(&kept.borrow(), |_| ()),
+                (None, None) => {}
             }
-            None => window.paint_faded(&self.kept.borrow(), self.shown, by),
-        }
+        });
     }
 }

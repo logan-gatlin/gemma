@@ -1,6 +1,6 @@
 use super::{
     menu::{Choices, Whose},
-    radio::{Channels, Icons},
+    radio::Channels,
     stash::Naming,
     surface::Tree,
     writing::Writing,
@@ -47,7 +47,6 @@ pub(super) enum Face {
     Question(Action, usize),
     Opened(Target, Bounds<Pixels>),
     Channels(Box<Channels>),
-    Icons(Icons),
 }
 
 impl Editor {
@@ -65,13 +64,11 @@ impl Editor {
     fn stands(&self, face: &Face) -> bool {
         let snapshot = &self.worker.snapshot;
         let known = |id: &String| snapshot.interfaces.contains_key(id);
-        let channel = |id: &str| snapshot.declared_channel(id).is_some();
         match face {
             Face::Naming(naming) => naming.stands(snapshot),
             Face::Question(..) => true,
             Face::Opened(target, _) => known(&target.node),
             Face::Channels(channels) => channels.card().is_none_or(known),
-            Face::Icons(icons) => channel(icons.channel()),
             Face::Choices(choices) => match &choices.whose {
                 Whose::Cards(cards) => cards.iter().all(known),
                 Whose::Port(socket) => socket.stands(snapshot),
@@ -84,7 +81,6 @@ impl Editor {
                     wire.socket().stands(snapshot) && end.stands(snapshot)
                 }
                 Whose::Device(target, ..) => known(&target.node),
-                Whose::Channel(id) => channel(id),
                 Whose::Text(Writing::Entry) => self.controls.entry.is_some(),
                 _ => true,
             },
@@ -96,6 +92,7 @@ impl Editor {
             && !self.stands(&popup.face)
         {
             self.fold(None);
+            self.keep_channel();
             let popup = self.popup.take();
             self.popup = popup.and_then(|popup| Some(*popup.under?));
         }
@@ -113,6 +110,7 @@ impl Editor {
 
     pub(super) fn shut_popup(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         self.fold(None);
+        self.keep_channel();
         if let Some(popup) = self.popup.take() {
             self.popup = popup.under.map(|under| *under);
             match popup.face {
@@ -161,10 +159,6 @@ impl Editor {
             Some(Face::Question(..)) => self.question_key(&e.keystroke.key, window, cx),
             Some(Face::Opened(..)) => self.opened_key(&e.keystroke, window, cx),
             Some(Face::Channels(_)) => self.list_key(&e.keystroke.key, window, cx),
-            Some(Face::Icons(_)) => {
-                self.shut_popup(window, cx);
-                true
-            }
         }
     }
 
@@ -211,7 +205,7 @@ impl Editor {
                 }
             }
             Some(Face::Naming(_)) => _ = self.naming_key(way, window, cx),
-            Some(Face::Channels(_)) => _ = self.list_key(way, window, cx),
+            Some(Face::Channels(_)) => self.next_channel_field(way == "up", window, cx),
             Some(Face::Question(..)) => _ = self.question_key(way, window, cx),
             Some(Face::Opened(..)) => self.commit_entry(),
             _ => {}
@@ -356,15 +350,6 @@ impl Editor {
         }
     }
 
-    fn laid(&self, popup: &Popup, cx: &mut Context<Self>) -> Option<gpui::Anchored> {
-        let Face::Channels(list) = &popup.face else {
-            return None;
-        };
-        let anchored = gpui::anchored().position(popup.at);
-        let anchored = anchored.snap_to_window_with_margin(px(MARGIN));
-        Some(anchored.child(self.channels_slip(list, cx)))
-    }
-
     pub(super) fn popup(
         &mut self,
         view: gpui::Size<Pixels>,
@@ -390,21 +375,6 @@ impl Editor {
             .collect()
     }
 
-    fn popup_key_of(&self, popup: &Popup) -> Option<String> {
-        if let Some(under) = &popup.under {
-            return self.popup_key_of(under);
-        }
-        let at = popup.at;
-        match &popup.face {
-            Face::Choices(_) => None,
-            Face::Naming(naming) => (!naming.in_place()).then(|| format!("name {at:?}")),
-            Face::Question(..) => Some(format!("question {at:?}")),
-            Face::Opened(target, _) => Some(format!("opened {} {}", target.node, target.key)),
-            Face::Channels(_) => Some("channels".into()),
-            Face::Icons(_) => Some("icons".into()),
-        }
-    }
-
     fn plain_layer(
         &self,
         view: gpui::Size<Pixels>,
@@ -415,25 +385,33 @@ impl Editor {
         let at = self
             .popup_place(view)
             .map_or(popup.at, |place| place.origin);
-        let (ring, slip) = match &popup.face {
+        let from = popup.at;
+        let (key, ring, slip) = match &popup.face {
             Face::Choices(_) => return None,
-            Face::Naming(naming) => (self.ring(naming), Some(self.naming_slip(naming, cx))),
+            Face::Naming(naming) => {
+                let key = (!naming.in_place()).then(|| format!("name {from:?}"));
+                (key, self.ring(naming), Some(self.naming_slip(naming, cx)))
+            }
             Face::Question(action, at) => {
                 let question = self.package_question(action, *at, cx);
-                (None, Some(question.into_any_element()))
+                let key = format!("question {from:?}");
+                (Some(key), None, Some(question.into_any_element()))
             }
-            Face::Opened(target, _) => (None, self.opened(target, cx)),
-            Face::Channels(list) => (None, Some(self.channels_slip(list, cx))),
-            Face::Icons(icons) => (None, self.icons_slip(icons, cx)),
+            Face::Opened(target, _) => {
+                let slip = self.opened(target, cx);
+                let key = format!("opened {} {}", target.node, target.key);
+                (slip.is_some().then_some(key), None, slip)
+            }
+            Face::Channels(list) => {
+                let slip = self.channels_slip(list, view, cx);
+                (Some("channels".into()), None, Some(slip))
+            }
         };
         let opens = popup.opened().is_some_and(|target| self.unfolding(target));
         if slip.is_none() && !opens {
             return None;
         }
-        let key = slip.as_ref().and_then(|_| self.popup_key_of(popup));
         let note = front.then(|| self.popup_note(cx)).flatten();
-        let under = popup.under.as_deref();
-        let under = under.and_then(|under| self.laid(under, cx));
         let shut = || {
             cx.listener(|this: &mut Self, _: &MouseDownEvent, window, cx| {
                 cx.stop_propagation();
@@ -450,20 +428,27 @@ impl Editor {
             .on_mouse_down(MouseButton::Left, shut())
             .on_mouse_down(MouseButton::Middle, shut())
             .on_mouse_down(MouseButton::Right, shut());
-        let place = gpui::anchored()
-            .position(at)
-            .snap_to_window_with_margin(px(MARGIN))
-            .child(
-                column()
-                    .items_start()
-                    .gap(px(APART))
-                    .children(slip)
-                    .children(note),
-            );
+        let centered = matches!(popup.face, Face::Channels(_));
+        let place = column().gap(px(APART)).children(slip).children(note);
+        let place = if centered {
+            let middle = div()
+                .absolute()
+                .inset_0()
+                .top(px(BAR))
+                .flex()
+                .items_center();
+            let middle = middle.justify_center().child(place.items_center());
+            middle.into_any_element()
+        } else {
+            gpui::anchored()
+                .position(at)
+                .snap_to_window_with_margin(px(MARGIN))
+                .child(place.items_start())
+                .into_any_element()
+        };
         let layer = div()
             .absolute()
             .inset_0()
-            .children(under)
             .children(ring)
             .child(beside)
             .child(place);

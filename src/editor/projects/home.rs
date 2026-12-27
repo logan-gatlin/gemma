@@ -183,7 +183,7 @@ pub fn sweep(project: &Path) {
     let Ok(there) = Stamp::entry(project) else {
         return;
     };
-    let empty = || Workspace::read(project).is_ok_and(|workspace| workspace.is_empty());
+    let empty = || Workspace::read(project).is_ok_and(|workspace| workspace.graph.is_empty());
     if bare && empty() && Stamp::entry(project).is_ok_and(|now| now == there) {
         let _ = fs::remove_file(project);
         let _ = fs::remove_dir(folder.join("nodes"));
@@ -690,8 +690,11 @@ pub(in crate::editor) mod tests {
 
         put(one.with_file_name("nodes/a.js"), "");
         sweep(&one);
-        put(three.clone(), &graph(&["a"]));
-        sweep(&three);
+        for kept in [r#"{"nodes":{},"channels":{"Beat":{}}}"#, &graph(&["a"])] {
+            put(three.clone(), kept);
+            sweep(&three);
+            assert!(three.is_file());
+        }
         let named = create(&top.join("Untitled song"), EMPTY.as_bytes()).unwrap();
         sweep(&named);
         assert!(one.is_file() && three.is_file() && named.is_file());

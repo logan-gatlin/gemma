@@ -14,8 +14,8 @@ use serde::{
 use serde_json::{Value, value::RawValue};
 
 use super::{
-    Connection, DEFAULT_TICKS, Endpoint, Graph, GraphError, MOST_TICKS, Node, NodeGroup, Place,
-    Settings,
+    Channel, Connection, DEFAULT_TICKS, Endpoint, Graph, GraphError, MOST_TICKS, Node, NodeGroup,
+    Place, Settings,
 };
 use crate::words::misread;
 
@@ -118,6 +118,8 @@ struct Page {
         skip_serializing_if = "Option::is_none"
     )]
     view: Option<View>,
+    #[serde(default, skip_serializing_if = "IndexMap::is_empty")]
+    channels: IndexMap<String, Channel>,
     nodes: Items,
 }
 
@@ -696,6 +698,11 @@ impl Page {
                 return Err(Flaw::new(&["view", "center"], FAR));
             }
         }
+        if let Some(name) = self.channels.keys().find(|name| is_blank(name)) {
+            return Err(Flaw::new(&["channels", name], NAMELESS));
+        }
+        let channels = self.channels.into_iter();
+        let channels = channels.map(|(name, channel)| Channel { name, ..channel });
         let mut opening = Opening {
             sheet: Sheet {
                 main: self.main,
@@ -706,6 +713,7 @@ impl Page {
                 view: self.view,
                 graph: Graph {
                     ticks,
+                    channels: channels.collect(),
                     ..Graph::default()
                 },
                 ..Sheet::default()
@@ -745,8 +753,19 @@ impl Sheet {
             project: self.project.clone(),
             ticks: Some(self.graph.ticks).filter(|ticks| *ticks != DEFAULT_TICKS),
             view: self.view.clone(),
+            channels: self.channels(),
             nodes: self.nodes(),
         }
+    }
+
+    fn channels(&self) -> IndexMap<String, Channel> {
+        let graph = &self.graph;
+        let told = graph.channels.iter().filter(|channel| {
+            **channel != Channel::called(&channel.name)
+                || graph.transmitter(&channel.name).is_none()
+        });
+        told.map(|channel| (channel.name.clone(), channel.clone()))
+            .collect()
     }
 
     fn nodes(&self) -> Items {
@@ -969,6 +988,7 @@ mod tests {
   "project": "../Evening",
   "ticks": 240,
   "view": { "zoom": 0.45, "center": [1350, 250.5] },
+  "channels": { "Beat": {}, "Warm": { "description": "Evening", "carries": "color" } },
   "nodes": {
     "warm": {
       "kind": "@gemma/basics#color",

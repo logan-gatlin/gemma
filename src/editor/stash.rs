@@ -89,7 +89,6 @@ impl Saved {
         let (key, _) = kind.interface.wave()?;
         let config = [(key.to_owned(), json!(Channel::address(&channel.name)))];
         Some(Self {
-            path: PathBuf::from("channel").join(&channel.name),
             name: channel.name.clone(),
             about: channel.description.clone(),
             tags: vec![channel.category.clone()],
@@ -233,12 +232,26 @@ impl Fit {
 
     pub fn make(self, doc: &mut Document, catalog: &mut Catalog) -> Result<Fitted, String> {
         let name = self.saved.name.clone();
-        self.put(doc, catalog)
-            .map_err(|error| format!("Could not use {name}. {error}"))
+        let mut copies = vec![];
+        self.put(doc, catalog, &mut copies).map_err(|error| {
+            for copy in copies {
+                let _ = std::fs::remove_file(copy);
+            }
+            format!("Could not use {name}. {error}")
+        })
     }
 
-    fn put(self, doc: &mut Document, catalog: &mut Catalog) -> Result<Fitted, String> {
+    fn put(
+        self,
+        doc: &mut Document,
+        catalog: &mut Catalog,
+        copies: &mut Vec<PathBuf>,
+    ) -> Result<Fitted, String> {
         let (mut clip, main) = self.saved.open()?;
+        let mut nodes = clip.graph.nodes.iter();
+        if matches!(self.goal, Goal::Swap(..)) && nodes.all(|node| node.id != main) {
+            return Err("A group cannot replace a node.".into());
+        }
         let kinds = Kinds::of(&catalog.entries);
         if let Some(trouble) = kinds.trouble(&self.saved) {
             return Err(trouble);
@@ -248,7 +261,7 @@ impl Fit {
             catalog.ensure(doc, &node.kind)?;
         }
         clip.layout.complete(&clip.graph);
-        store::bring_files(&self.saved.path, &mut clip, doc, catalog)?;
+        store::bring_files(&self.saved.path, &mut clip, doc, catalog, copies)?;
         let mut nodes = clip.graph.nodes.iter();
         let kind = nodes.find(|node| node.id == main);
         let kind = kind.map(|node| node.kind.clone());
@@ -257,7 +270,7 @@ impl Fit {
             Goal::Add { canvas, at, .. } => (None, canvas, Some(at)),
             Goal::Apply(id) => (Some(id), None, None),
             Goal::Swap(id, at) => {
-                let kind = kind.ok_or("A group cannot replace a node.")?;
+                let kind = kind.expect("the main node");
                 let same = |node: &&gemma::Node| node.id == id && node.kind == kind;
                 match doc.graph.nodes.iter().find(same) {
                     Some(_) => (Some(id), None, None),
@@ -290,7 +303,7 @@ impl Fit {
                 }
             })?
         } else {
-            doc.paste(clip.graph, canvas.as_deref(), vec![])?
+            doc.bring(clip.graph, canvas.as_deref())?
         };
         doc.copy_brought(&clip.brought, &ids);
         doc.record_brought(&ids[&main], &ids);

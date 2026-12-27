@@ -1,6 +1,6 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
-use gemma::{Connection, Graph, Node, NodeGroup};
+use gemma::{Connection, Graph, Interfaces, Node, NodeGroup};
 
 use super::{Document, NODE_GONE, Refusal};
 
@@ -119,23 +119,33 @@ impl Document {
         let wires = std::mem::take(&mut clip.connections).into_iter();
         let (taken, wires): (Vec<_>, Vec<_>) = wires.partition(taken);
         clip.connections = wires;
+        let (specs, _) = match taken.is_empty() {
+            true => Default::default(),
+            false => self.live.rehearse(&clip, false).unwrap_or_default(),
+        };
         let mut next: Vec<_> = taken.into_iter().map(|wire| wire.from.node).collect();
         let mut units: Vec<Unit> = vec![];
         while let Some(card) = next.pop() {
             if card != main && !units.iter().any(|unit| unit.id == card) {
                 let unit = Unit::of(&clip, &card);
-                let feeds = unit.wires.iter().map(|wire| wire.from.node.clone());
+                let wires = unit.wires.iter().map(|wire| &wire.from.node);
+                let wireless = unit
+                    .nodes
+                    .iter()
+                    .flat_map(|node| senders(&clip, &specs, node));
+                let feeds = wires.chain(wireless).cloned();
                 next.extend(feeds.filter(|feed| !unit.ends.contains(feed)));
                 units.push(unit);
             }
         }
-        drop_unused(&mut clip, units.iter().collect());
+        drop_unused(&mut clip, &specs, None, units.iter().collect());
         let mut nodes = clip.nodes.iter_mut();
         let node = nodes.find(|node| node.id == main).ok_or(NODE_GONE)?;
         self.keep_wired(node, id, &graph.connections)?;
         let canvas = self.routes().home(id).map(str::to_owned);
         let seat = Some((main, id));
-        let (graph, ids, next_id) = self.merge(graph, clip, seat, canvas.as_deref(), vec![])?;
+        let (graph, ids, next_id) =
+            self.merge(graph, clip, seat, canvas.as_deref(), vec![], false)?;
         self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)
@@ -213,7 +223,7 @@ impl Document {
         let wires = std::mem::take(&mut graph.connections).into_iter();
         let (feeds, wires): (Vec<_>, Vec<_>) = wires.partition(feeds);
         graph.connections = wires;
-        drop_unused(&mut graph, units);
+        drop_unused(&mut graph, self.live.interfaces(), Some(id), units);
         let there = |wire: &Connection| graph.place(&wire.from.node).is_some();
         let feeds: Vec<_> = feeds.into_iter().filter(there).collect();
         graph.connections.extend(feeds);
@@ -221,12 +231,28 @@ impl Document {
     }
 }
 
-fn drop_unused(graph: &mut Graph, mut units: Vec<&Unit>) {
+fn senders<'a>(
+    graph: &'a Graph,
+    specs: &'a Interfaces,
+    node: &Node,
+) -> impl Iterator<Item = &'a String> + use<'a> {
+    let slots = specs.get(&node.id).into_iter();
+    let slots = slots.flat_map(|spec| spec.tuned());
+    let heard = slots.filter(|(_, send, _)| !send);
+    let heard = heard.filter_map(|(.., name)| graph.sender(specs, &name));
+    heard.map(|node| &node.id)
+}
+
+fn drop_unused(graph: &mut Graph, specs: &Interfaces, seat: Option<&str>, mut units: Vec<&Unit>) {
     loop {
         let ends: HashSet<_> = units.iter().flat_map(|unit| &unit.ends).collect();
         let wires = graph.connections.iter();
         let used = wires.filter(|wire| !ends.contains(&wire.to.node));
-        let used: HashSet<_> = used.map(|wire| &wire.from.node).collect();
+        let listeners = graph.nodes.iter();
+        let listeners =
+            listeners.filter(|node| !ends.contains(&node.id) && Some(&*node.id) != seat);
+        let heard = listeners.flat_map(|node| senders(graph, specs, node));
+        let used: HashSet<_> = used.map(|wire| &wire.from.node).chain(heard).collect();
         let count = units.len();
         units.retain(|unit| !unit.ends.iter().any(|end| used.contains(end)));
         if units.len() == count {
@@ -273,7 +299,7 @@ mod tests {
 
     fn cut(doc: &Document, ids: &[&str]) -> Graph {
         let ids: Vec<_> = ids.iter().map(|id| (*id).to_owned()).collect();
-        excerpt(&doc.graph, &ids, false).0
+        excerpt(&doc.graph, doc.live.interfaces(), &ids, false).0
     }
 
     fn node<'a>(doc: &'a Document, id: &str) -> &'a Node {
@@ -467,6 +493,26 @@ mod tests {
         assert_eq!(brought[&new["mix-3"]], new[&outer]);
         doc.refit(plain, &outer, &new[&outer]).unwrap();
         assert_eq!(doc.graph.nodes.len(), 5);
+    }
+
+    #[tokio::test]
+    async fn a_companion_stays_while_someone_listens_to_it() {
+        let (mut doc, red, _) = mixes().await;
+        for (kind, save) in [("sender", true), ("listener", false)] {
+            let node = format!(
+                "export default {{ settings: {{ on: setting(address('channel:', {{save: {save}}}), 'channel:Beat') }} }}"
+            );
+            doc.live.register(kind, &node).await.unwrap();
+        }
+        let mut clip = cut(&doc, &["mix-3"]);
+        clip.nodes.push(Node::new("sender-1", "sender"));
+        let sender = wear(&mut doc, &clip)["sender-1"].clone();
+        let listener = doc.add("listener").unwrap();
+        wear(&mut doc, &red);
+        assert!(ids(&doc).contains(&&*sender));
+        doc.delete(&HashSet::from([listener])).unwrap();
+        wear(&mut doc, &red);
+        assert!(!ids(&doc).contains(&&*sender));
     }
 
     #[tokio::test]

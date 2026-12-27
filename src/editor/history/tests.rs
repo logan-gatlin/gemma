@@ -1,6 +1,7 @@
 use super::*;
 use crate::editor::{
     catalog::Destination,
+    document::Radio,
     sources::Paths,
     stash::{self, Fit, Goal, Saved},
     worker::{Edited, Reply},
@@ -781,4 +782,20 @@ fn changing_the_sign_of_zero_is_not_an_edit() {
     assert!(below == above);
     let value = above.nodes[0].config["value"][0].as_f64().unwrap();
     assert!(value.is_sign_positive());
+}
+
+#[tokio::test]
+async fn undoing_a_new_channel_keeps_the_words_typed_just_before() {
+    let mut desk = Desk::new().await;
+    desk.press([Edit::Radio(Radio::New(None))]).await;
+    let mut told = desk.worker.snapshot.graph.channels[0].clone();
+    told.description = "remember".into();
+    desk.worker.begin_step();
+    let tell = Radio::Tell(told.name.clone(), Box::new(told.clone()));
+    desk.worker.queue_apart(Edit::Radio(tell));
+    desk.worker.queue(Edit::Radio(Radio::New(None)));
+    desk.settle().await;
+    assert_eq!(desk.worker.snapshot.graph.channels.len(), 2);
+    desk.go(Way::Undo).await;
+    assert_eq!(desk.worker.snapshot.graph.channels, [told]);
 }

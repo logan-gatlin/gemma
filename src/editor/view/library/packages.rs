@@ -158,7 +158,7 @@ impl Editor {
         )
     }
 
-    pub(super) fn package_list(&self, cx: &Context<Self>) -> Div {
+    pub(super) fn package_list(&self, cx: &Context<Self>) -> (Div, Div) {
         use crate::editor::view::authoring::packages::Want;
         let project = &self.worker.snapshot.project;
         let used = |name: &&String| !project.dependencies.contains_key(*name);
@@ -182,53 +182,34 @@ impl Editor {
         let ways = row()
             .flex_wrap()
             .gap(px(8.))
-            .mt(px(12.))
-            .mb(px(18.))
+            .mt(px(22.))
             .when(free, |s| {
                 s.child(self.ask_button("Add a package", YELLOW, ask(Want::Dependency), cx))
                     .child(self.ask_button("New package", CREASE, ask(Want::Package), cx))
             })
             .when(!free, |s| s.child(dead_button("Working…")))
             .child(self.more_button("", cx));
-        self.plain_page()
-            .child(write(
-                "Packages",
-                Text {
-                    size: 46.,
-                    line: 54.,
-                },
-            ))
-            .child(ways)
+        let words = column().child(self.page_title("Packages")).child(ways);
+        let page = column()
             .children(self.report(cx))
-            .child(column().children(rows))
+            .child(column().children(rows));
+        (words, page)
     }
 
-    pub(super) fn package_page(&mut self, name: &str, cx: &mut Context<Self>) -> Div {
+    pub(super) fn package_page(&mut self, name: &str, cx: &mut Context<Self>) -> (Div, Div) {
         let project = &self.worker.snapshot.project;
         let package = project.packages.get(name).cloned();
         let sign = Sign::new(name, &project.labels);
         let id = Some(name).filter(|name| !name.is_empty() && *name != sign.name);
         let state = id.map(|id| format!("{id}, ")).unwrap_or_default() + &self.package_state(name);
-        let back = quiet_button("All packages", cx, |this: &mut Self, _, cx| {
-            this.show_package(None, cx);
-        });
-        let side = if self.showroom.space.small() {
-            20.
-        } else {
-            32.
-        };
-        let mut body = column().px(px(side));
-        if !sign.about.is_empty() {
-            let about = Text {
-                size: 17.,
-                line: 24.,
-            };
-            body = body.child(told(sign.about.clone(), about).pt(px(2.)));
-        }
-        body = body
-            .child(told(state, SIDE).pt(px(4.)).text_color(rgb(FADED)))
-            .child(row().mt(px(12.)).child(self.more_button(name, cx)))
-            .children(self.report(cx));
+        let words = column()
+            .child(self.page_title(&sign.name))
+            .when(!sign.about.is_empty(), |s| {
+                s.child(self.page_words(sign.about.clone()))
+            })
+            .child(told(state, SIDE).pt(px(8.)).text_color(rgb(FADED)))
+            .child(row().mt(px(20.)).child(self.more_button(name, cx)));
+        let mut body = column().children(self.report(cx));
         let row = self.showroom.signs.iter().any(|sign| sign.package == name);
         if row {
             let library = self.worker.library.iter();
@@ -239,7 +220,9 @@ impl Editor {
             let mut nodes: Vec<_> = nodes.map(|(key, node)| Item::node(key, node)).collect();
             nodes.sort_by_key(|item| item.name.to_lowercase());
             if !nodes.is_empty() {
-                let tiles = self.sheet_tiles(nodes, self.sheet_grid(), cx);
+                let node = |_: &Self, at: usize| nodes.get(at).cloned();
+                let grid = self.sheet_grid();
+                let tiles = self.sheet_tiles(("Nodes", nodes.len()), node, grid, cx);
                 body = body.child(self.block("Nodes").child(tiles));
             }
         }
@@ -272,7 +255,6 @@ impl Editor {
         body = body
             .children(part("Shared files", files))
             .children(part("Uses", needs));
-        let head = self.page_top(&sign.name, Some(back));
-        column().pb(px(44.)).child(head).child(body)
+        (words, body)
     }
 }

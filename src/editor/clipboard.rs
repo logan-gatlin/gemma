@@ -88,7 +88,10 @@ impl Paste {
             catalog.ensure(doc, &node.kind)?;
         }
         let canvas = self.canvas.as_deref();
-        let ids = doc.paste(clip.graph, canvas, self.feeds)?;
+        let ids = match from {
+            None => doc.paste(clip.graph, canvas, self.feeds)?,
+            Some(_) => doc.bring(clip.graph, canvas)?,
+        };
         doc.copy_brought(&clip.brought, &ids);
         notes.extend(doc.note.take().map(|note| note.text));
         doc.note = (!notes.is_empty()).then(|| notes.join("\n").into());
@@ -108,7 +111,7 @@ impl Paste {
 impl Editor {
     pub(super) fn cut(&self, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
         let snapshot = &self.worker.snapshot;
-        excerpt(&snapshot.graph, cards, fed)
+        excerpt(&snapshot.graph, &snapshot.interfaces, cards, fed)
     }
 
     pub(super) fn capture(&self, graph: &Graph) -> Workspace {

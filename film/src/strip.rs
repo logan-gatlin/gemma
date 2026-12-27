@@ -3,13 +3,14 @@ use std::{io::Write, path::Path, process::exit, time::Duration};
 
 const PATIENCE: Duration = Duration::from_secs(20);
 
-type Show = fn(&Path, [i32; 2]) -> Result<(), String>;
+type Show = fn(&Path, [i32; 2], f64) -> Result<(), String>;
 
 pub fn play(mut words: impl Iterator<Item = std::ffi::OsString>, show: Show) -> ! {
     let path = words.next().unwrap_or_default();
     let mut side = || words.next()?.to_str()?.parse::<i32>().ok();
     let room = [side().unwrap_or(0), side().unwrap_or(0)];
-    let shown = show(Path::new(&path), room);
+    let from = words.next().and_then(|from| from.to_str()?.parse().ok());
+    let shown = show(Path::new(&path), room, from.unwrap_or(0.));
     exit(i32::from(shown.is_err()))
 }
 
@@ -19,7 +20,7 @@ fn say(bytes: &[u8]) -> Result<(), String> {
     said.map_err(|error| error.to_string())
 }
 
-pub fn still(path: &Path, [width, height]: [i32; 2]) -> Result<(), String> {
+pub fn still(path: &Path, [width, height]: [i32; 2], _: f64) -> Result<(), String> {
     std::thread::spawn(|| {
         std::thread::sleep(PATIENCE);
         exit(1)
@@ -43,12 +44,22 @@ pub fn still(path: &Path, [width, height]: [i32; 2]) -> Result<(), String> {
     say(&bytes)
 }
 
-pub fn roll(path: &Path, room: [i32; 2]) -> Result<(), String> {
+pub fn roll(path: &Path, room: [i32; 2], from: f64) -> Result<(), String> {
     let mut reader = Reader::open(path)?;
-    say(&(1. / reader.facts.rate).to_le_bytes())?;
+    let seconds = reader.facts.seconds;
+    let pace = 1. / reader.facts.rate;
+    let mut from = if seconds > 0. { from % seconds } else { 0. };
+    if from > 0. {
+        reader.seek(from)?;
+    }
+    say(&pace.to_le_bytes())?;
     let mut bytes = vec![];
     loop {
-        while let Some((.., picture)) = reader.next() {
+        while let Some((_, to, picture)) = reader.next() {
+            if from > 0. && to <= from + pace / 2. {
+                continue;
+            }
+            from = 0.;
             reader.shrink(&picture, room, &mut bytes)?;
             say(&bytes)?;
         }

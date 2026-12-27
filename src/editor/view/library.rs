@@ -9,7 +9,8 @@ mod stock;
 
 use super::{menu::Whose, stash::Thing, *};
 use crate::editor::{
-    motion::{self, MOVE, QUICK, Slide},
+    catalog::Library,
+    motion::{self, Glide, QUICK, Slide},
     plugs::Want,
     stash::{Card, Cast, Saved},
 };
@@ -23,15 +24,15 @@ use gpui::{
 use gpui_component::input::{self, InputState};
 use marks::Pose;
 use palette::{
-    ASH, CHALK, CORNER, CREAM, CREASE, FADED, HAZE, INK, INSIDE, MIST, ORANGE, PATCH, RED, SEAM,
-    SHADE, TILE, YELLOW, fade, ink, tint,
+    ASH, CHALK, CORNER, CREAM, CREASE, FADED, HAZE, INK, INSIDE, MIST, ORANGE, PATCH, SEAM, TILE,
+    YELLOW, fade, ink, tint,
 };
 use plan::{HEAD, Plan, Space};
 use print::{Keep, Print};
 use search::Search;
 pub(in crate::editor) use sheet::facts;
-use std::{cell::RefCell, sync::Arc};
-use stock::{Item, Rack, Row, Shelf, Sign, Wish};
+use std::{cell::RefCell, ops::Range, path::PathBuf, sync::Arc};
+use stock::{Item, Rack, Row, Shelf, Sign, Wish, kind_of};
 pub(super) use stock::{OWN, Ware, shelved};
 use wall::{Escape, Scroll, Way};
 
@@ -43,6 +44,9 @@ const RESTED: Duration = Duration::from_millis(900);
 const AT_ONCE: usize = 4;
 const FAR: f32 = 5.;
 const STANDS: usize = 160;
+const OPEN: u64 = 320;
+const PARKED: usize = 4;
+const RESTING: usize = 32;
 
 #[derive(Clone, PartialEq)]
 enum Page {
@@ -53,17 +57,40 @@ enum Page {
     Package(String),
 }
 
+#[derive(Clone, Copy, Default)]
+struct Pages {
+    board: f32,
+    sheet: f32,
+}
+
+impl Pages {
+    fn at(width: f32, open: f32, node: bool) -> Self {
+        let left = width * (1. - open.clamp(0., 1.));
+        if node {
+            Self {
+                board: left - width,
+                sheet: left,
+            }
+        } else {
+            Self {
+                board: 0.,
+                sheet: -left,
+            }
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
 enum On {
     Wall,
     Hero,
     Card,
     Sheet,
+    Entry,
     Part,
 }
 
 type Spot = (On, String);
-type Places = (HashMap<String, Pos>, Vec<(plan::Mark, f32)>);
 type Drawn = Rc<RefCell<HashMap<Spot, Bounds<Pixels>>>>;
 
 struct Press {
@@ -78,8 +105,15 @@ struct Order {
     query: String,
     swap: Option<String>,
     want: Option<Want>,
-    channels: Vec<gemma::Channel>,
     space: Space,
+}
+
+#[derive(Clone)]
+struct Hold {
+    key: String,
+    above: f32,
+    at: f32,
+    ringed: bool,
 }
 
 impl Order {
@@ -97,24 +131,35 @@ pub(in crate::editor) struct Showroom {
     count: usize,
     misfits: bool,
     order: Option<Order>,
+    channels: Vec<gemma::Channel>,
+    counted: u64,
     stale: bool,
     version: usize,
     scroll: Scroll,
+    hold: Option<Hold>,
     rail: ScrollHandle,
     standing: Option<String>,
     page: Page,
+    ring: Option<String>,
+    shown: Option<String>,
     told: bool,
     read: Page,
-    aside: Slide,
-    places: Places,
-    shift: Slide,
+    lost: bool,
+    open: Glide,
+    pages: Pages,
+    previous: Option<Rc<gpui::FrozenPaint>>,
+    gone: Option<Rc<gpui::FrozenPaint>>,
+    due: bool,
     clicked: Option<(String, Pos)>,
-    before: Option<(Page, bool, f32)>,
+    before: Option<(Page, Option<Hold>)>,
     turned: Slide,
     leaf: ScrollHandle,
     travel: Scroll,
     leafed: f32,
     seen: HashMap<String, f32>,
+    rows: HashMap<String, Range<f32>>,
+    sound: Option<(String, bool)>,
+    alarm: bool,
     kin: Option<(String, Vec<Item>)>,
     over: Option<(Spot, Instant)>,
     press: Option<Press>,
@@ -123,10 +168,12 @@ pub(in crate::editor) struct Showroom {
     reading: Option<Task<()>>,
     unread: bool,
     wanted: Vec<Wanted>,
+    later: Vec<Wanted>,
+    foreseen: Option<(Extent, usize)>,
     coming: usize,
     photos: Vec<Arc<Saved>>,
     stands: HashMap<(String, On), Entity<Stand>>,
-    reel: Option<Reel>,
+    reels: Vec<Reel>,
     tick: Option<Task<()>>,
     flight: Option<Flight>,
     published: Option<String>,
@@ -150,17 +197,25 @@ impl Showroom {
             count: 0,
             misfits: false,
             order: None,
+            channels: vec![],
+            counted: 0,
             stale: true,
             version: 1,
             scroll: Scroll::new(),
+            hold: None,
             rail: ScrollHandle::new(),
             standing: None,
             page: Page::Cover,
+            ring: None,
+            shown: None,
             told: false,
             read: Page::Cover,
-            aside: Slide::rest(0.),
-            places: Places::default(),
-            shift: Slide::rest(1.),
+            lost: false,
+            open: Glide::rest(0.),
+            pages: Pages::default(),
+            previous: None,
+            gone: None,
+            due: false,
             clicked: None,
             before: None,
             turned: Slide::rest(1.),
@@ -168,6 +223,9 @@ impl Showroom {
             travel: Scroll::new(),
             leafed: 0.,
             seen: HashMap::new(),
+            rows: HashMap::new(),
+            sound: None,
+            alarm: false,
             kin: None,
             over: None,
             press: None,
@@ -176,10 +234,12 @@ impl Showroom {
             reading: None,
             unread: true,
             wanted: vec![],
+            later: vec![],
+            foreseen: None,
             coming: 0,
             photos: vec![],
             stands: HashMap::new(),
-            reel: None,
+            reels: vec![],
             tick: None,
             flight: None,
             published: None,
@@ -198,15 +258,140 @@ impl Showroom {
         self.version += 1;
     }
 
+    pub(super) const fn version(&self) -> usize {
+        self.version
+    }
+
     pub(super) fn publish(&mut self, kind: Option<String>) {
         self.published = kind;
     }
 
-    fn chosen(&self) -> Option<&str> {
-        match &self.page {
+    pub(in crate::editor) fn follow(&mut self, old: &Library, new: &Library) {
+        let stems = new.iter().map(|(key, node)| (&*node.stem, &**key));
+        let stems: HashMap<_, _> = stems.collect();
+        let follow = |key: &mut String| {
+            let kind = kind_of(key);
+            let now = old.get(kind).and_then(|node| stems.get(&*node.stem));
+            if let Some(now) = now.filter(|now| **now != kind) {
+                *key = format!("{now}{}", &key[kind.len()..]);
+            }
+        };
+        let before = self.before.as_mut();
+        let (before, held) = before.map(|(page, hold)| (page, hold.as_mut())).unzip();
+        let pages = [Some(&mut self.page), Some(&mut self.read), before];
+        let pages = pages.into_iter().flatten().filter_map(|page| match page {
             Page::Node(key) => Some(key),
             _ => None,
+        });
+        let holds = [self.hold.as_mut(), held.flatten()].into_iter().flatten();
+        let swap = self.order.as_mut().and_then(|order| order.swap.as_mut());
+        let spots = [self.ring.as_mut(), self.lead.as_mut(), swap];
+        let tiles = self.plan.tiles.iter_mut().map(|tile| &mut tile.item.key);
+        let over = self.over.as_mut().map(|((_, key), _)| key);
+        let hand = [
+            self.press.as_mut().map(|press| &mut press.key),
+            self.clicked.as_mut().map(|(key, _)| key),
+            over,
+        ];
+        pages
+            .chain(holds.map(|hold| &mut hold.key))
+            .chain(spots.into_iter().flatten())
+            .chain(hand.into_iter().flatten())
+            .chain(tiles)
+            .for_each(follow);
+    }
+
+    fn chosen(&self) -> Option<&str> {
+        match &self.page {
+            Page::Node(key) if self.told => Some(key),
+            Page::Node(key) => self.plan.ring(key),
+            _ => None,
         }
+    }
+
+    fn settled(&self, now: Instant) -> Option<&str> {
+        let key = self.chosen()?;
+        let still = !self.due && !self.open.moving(now);
+        let shown = if self.speaks() {
+            self.read == self.page && self.open.end() == 1. && !self.turned.moving(now)
+        } else {
+            let picture = self.plan.tiles[self.plan.find(key)?].picture;
+            let middle = HEAD + f32::from(picture.center().y) - self.scroll.end();
+            let seen = (plan::SEARCH..self.space.height).contains(&middle);
+            seen && self.open.end() == 0. && !self.scroll.moving(now)
+        };
+        (still && shown).then_some(key)
+    }
+
+    fn stands_at(&self) -> Option<usize> {
+        let Page::Node(key) = &self.page else {
+            return None;
+        };
+        let ringed = |key: &String| self.plan.find(self.plan.ring(key)?);
+        ringed(key).or_else(|| ringed(self.ring.as_ref()?))
+    }
+
+    fn close_page(&mut self) {
+        self.told = false;
+        if let Page::Node(key) = &self.page
+            && self.plan.ring(key).is_none()
+        {
+            let ring = self.ring.clone();
+            let ring = ring.filter(|ring| self.plan.ring(ring).is_some());
+            self.page = ring.map_or(Page::Cover, Page::Node);
+        }
+        if let Some(ring) = self.chosen().map(str::to_owned) {
+            self.reveal(&ring, false);
+        }
+    }
+
+    fn hold(&self) -> Option<Hold> {
+        let at = self.scroll.end();
+        let space = self
+            .order
+            .as_ref()
+            .map_or(&self.space, |order| &order.space);
+        let ring = self.stands_at();
+        let ring = ring.filter(|ring| self.plan.reveal(*ring, at, space) == at);
+        let ringed = ring.map(|ring| &self.plan.tiles[ring].item.key);
+        let kept = self.hold.as_ref().filter(|hold| hold.at == at);
+        if let Some(hold) = kept.filter(|hold| ringed.is_none_or(|key| hold.key == *key)) {
+            return Some(hold.clone());
+        }
+        let first = || (at > 0.).then(|| self.plan.first_seen(at));
+        let tile = self.plan.tiles.get(ring.or_else(first)?)?;
+        Some(Hold {
+            key: tile.item.key.clone(),
+            above: f32::from(tile.picture.top()) - at,
+            at,
+            ringed: ring.is_some(),
+        })
+    }
+
+    fn stay(&mut self, hold: Option<Hold>) {
+        let at = hold.as_ref().map_or(0., |hold| hold.at);
+        let found = hold.and_then(|hold| {
+            let tile = self.plan.find(self.plan.ring(&hold.key)?)?;
+            Some((hold, tile))
+        });
+        let Some((mut hold, tile)) = found else {
+            self.hold = None;
+            if at != self.scroll.end() {
+                self.scroll.rest(at);
+            }
+            return;
+        };
+        let top = f32::from(self.plan.tiles[tile].picture.top());
+        let goal = if at > 0. { top - hold.above } else { 0. };
+        let mut goal = goal.clamp(0., self.most());
+        if hold.ringed {
+            goal = self.plan.reveal(tile, goal, &self.space);
+        }
+        if goal != self.scroll.end() {
+            self.scroll.rest(goal);
+        }
+        hold.at = goal;
+        self.hold = Some(hold);
     }
 
     fn speaks(&self) -> bool {
@@ -222,55 +407,6 @@ impl Showroom {
         self.told = true;
     }
 
-    fn anchor(&self) -> Option<&str> {
-        let offset = self.scroll.end();
-        let read = match (&self.page, &self.read) {
-            (Page::Node(key), _) | (_, Page::Node(key)) => Some(key.as_str()),
-            _ => None,
-        };
-        let kind = |key: &str| key.split('\n').next().map(str::len);
-        let read = read.and_then(|key| {
-            let at = self.plan.find(key);
-            at.or_else(|| self.plan.find(&key[..kind(key)?]))
-        });
-        let seen = read.filter(|at| {
-            let picture = self.plan.tiles[*at].picture;
-            let (top, bottom) = (picture.top().into(), picture.bottom().into());
-            plan::visible(top, bottom, offset, &self.space)
-        });
-        let at = seen.unwrap_or_else(|| self.plan.first_seen(offset));
-        self.plan.tiles.get(at).map(|tile| &*tile.item.key)
-    }
-
-    fn rewrap(&mut self, plan: Plan, space: &Space) {
-        let now = Instant::now();
-        let offset = self.scroll.at(now);
-        let key = self.anchor().map(str::to_owned);
-        let at = |plan: &Plan| {
-            let at = plan.find(key.as_ref()?)?;
-            Some(f32::from(plan.tiles[at].picture.top()))
-        };
-        let moved = at(&plan).zip(at(&self.plan));
-        let moved = moved.map_or(0., |(new, old)| new - old);
-        let left = space.left();
-        let tiles = self.plan.tiles.iter().map(|tile| {
-            let place = tile.picture.origin + pos(left, HEAD - offset);
-            (tile.item.key.clone(), place)
-        });
-        let heads = self.plan.heads.iter();
-        let heads = heads.map(|head| (head.mark, HEAD + head.top - offset));
-        self.places = (tiles.collect(), heads.collect());
-        self.shift = Slide::new(0., 1., motion::span(MOVE), now);
-        self.scroll
-            .rest((offset + moved).clamp(0., plan.most(space)));
-        self.plan = plan;
-        if space.aside
-            && let Some(key) = self.chosen().map(str::to_owned)
-        {
-            self.reveal(&key, true);
-        }
-    }
-
     fn most(&self) -> f32 {
         self.plan.most(&self.space)
     }
@@ -279,15 +415,17 @@ impl Showroom {
         if matches!(page, Page::Cover | Page::Lost) {
             self.told = false;
         }
-        if self.page != page {
-            self.page = page;
-            self.travel.rest(0.);
+        if let Page::Node(key) = &page
+            && let Some(ring) = self.plan.ring(key)
+        {
+            self.ring = Some(ring.to_owned());
         }
+        self.page = page;
     }
 
     fn turn_to(&mut self, page: Page) {
         if self.page != page {
-            let stays = self.space.aside && !matches!(page, Page::Cover | Page::Lost);
+            let stays = self.speaks() && matches!(page, Page::Package(_) | Page::Packages);
             self.show(page);
             let from = if stays { 0. } else { 1. };
             self.turned = Slide::new(from, 1., motion::span(QUICK), Instant::now());
@@ -295,8 +433,7 @@ impl Showroom {
     }
 
     fn reveal(&mut self, key: &str, glide: bool) {
-        let kind = key.split('\n').next().unwrap_or(key);
-        let at = self.plan.find(key).or_else(|| self.plan.find(kind));
+        let at = self.plan.ring(key).and_then(|key| self.plan.find(key));
         let Some(at) = at else {
             return;
         };
@@ -308,19 +445,42 @@ impl Showroom {
         }
     }
 
+    fn covers(&self, x: f32) -> bool {
+        (0. ..self.space.width).contains(&(x - self.pages.sheet))
+    }
+
+    fn board_x(&self, pointer: Pos) -> Option<f32> {
+        let x = f32::from(pointer.x);
+        let free = !self.speaks() && !self.covers(x);
+        free.then_some(x - self.pages.board)
+    }
+
+    fn faint(&self, now: Instant) -> bool {
+        !matches!(self.read, Page::Node(_)) && self.turned.at(now) < 0.5
+    }
+
     fn under(&self, pointer: Pos, now: Instant) -> Option<Spot> {
-        let (x, y) = (f32::from(pointer.x), f32::from(pointer.y));
-        let space = &self.space;
-        if x >= space.wall() {
+        if self.speaks() {
+            if self.faint(now) {
+                return None;
+            }
             let drawn = self.drawn.borrow();
-            let mut spots = drawn.iter().filter(|((on, _), _)| *on != On::Wall);
             let leaf = self.leaf.bounds();
-            let inside =
-                |bounds: &Bounds<Pixels>| bounds.contains(&pointer) && leaf.contains(&pointer);
-            let spot = spots.find(|((on, _), bounds)| *on != On::Part && inside(bounds));
-            return spot.map(|(spot, _)| spot.clone());
+            return drawn.iter().find_map(|((on, key), bounds)| {
+                if !bounds.contains(&pointer) {
+                    return None;
+                }
+                match on {
+                    On::Hero | On::Card => Some((*on, key.clone())),
+                    On::Entry if leaf.contains(&pointer) => Some((On::Sheet, key.clone())),
+                    _ => None,
+                }
+            });
         }
-        if y < BAR + plan::SEARCH {
+        let x = self.board_x(pointer)?;
+        let y = f32::from(pointer.y);
+        let space = &self.space;
+        if y < BAR + plan::SEARCH || !self.scroll.landed(now) {
             return None;
         }
         let local = pos(x - space.left(), y - BAR - HEAD + self.scroll.at(now));
@@ -339,31 +499,150 @@ impl Showroom {
 
     fn bounds_of(&self, key: &str) -> Option<Bounds<Pixels>> {
         let drawn = self.drawn.borrow();
-        let mut places = [On::Card, On::Hero, On::Wall, On::Sheet].into_iter();
-        places.find_map(|on| drawn.get(&(on, key.to_owned())).copied())
+        let places = [On::Card, On::Hero, On::Wall, On::Sheet].into_iter();
+        let places = places.filter_map(|on| Some((on, *drawn.get(&(on, key.to_owned()))?)));
+        let places: Vec<_> = places.collect();
+        let seen = |(on, bounds): &&(On, Bounds<Pixels>)| {
+            let x = f32::from(bounds.center().x);
+            self.covers(x) == (*on != On::Wall) && (0. ..self.space.width).contains(&x)
+        };
+        if let Some((_, bounds)) = places.iter().find(seen) {
+            return Some(*bounds);
+        }
+        let (_, mut bounds) = *places.first()?;
+        let most = px(self.space.width) - bounds.size.width;
+        bounds.origin.x = bounds.origin.x.min(most).max(px(0.));
+        Some(bounds)
+    }
+
+    fn seen(&self, on: On, bounds: Bounds<Pixels>) -> bool {
+        match on {
+            On::Wall => bounds.bottom() > px(BAR + plan::SEARCH),
+            On::Sheet => bounds.intersects(&self.leaf.bounds()),
+            _ => true,
+        }
+    }
+
+    fn marked(&self, on: On) -> HashMap<String, Range<f32>> {
+        let top = f32::from(self.leaf.bounds().top()) - self.leafed;
+        let drawn = self.drawn.borrow();
+        let marked = drawn.iter().filter(|((spot, _), _)| *spot == on);
+        let marked = marked.map(|((_, name), at)| {
+            let [from, to] = [at.top(), at.bottom()].map(|at| f32::from(at) - top);
+            (name.clone(), from..to)
+        });
+        marked.collect()
     }
 
     fn parts(&self) -> HashMap<String, f32> {
-        let top = f32::from(self.leaf.bounds().top()) - self.leafed;
-        let drawn = self.drawn.borrow();
-        let parts = drawn.iter().filter(|((on, _), _)| *on == On::Part);
-        let parts = parts.map(|((_, name), at)| (name.clone(), f32::from(at.top()) - top));
-        parts.collect()
+        let parts = self.marked(On::Part).into_iter();
+        parts.map(|(name, at)| (name, at.start)).collect()
     }
 
-    fn end_reel(&mut self, cx: &mut App) {
+    pub(super) fn rest_films(&mut self, cx: &mut App) {
         self.tick = None;
-        if let Some(reel) = self.reel.take() {
+        let playing = self.reels.iter().rposition(Reel::plays_on);
+        let kept = playing.map(|at| self.reels.swap_remove(at));
+        self.drop_films(cx);
+        self.reels.extend(kept.map(|mut reel| {
+            reel.stop();
+            reel
+        }));
+    }
+
+    fn drop_films(&mut self, cx: &mut App) {
+        self.tick = None;
+        for reel in self.reels.drain(..) {
             reel.end(cx);
         }
     }
 
-    fn advance(&mut self, now: Instant) -> bool {
-        let aside = f32::from(u8::from(self.space.aside));
-        self.aside.go(aside, motion::span(MOVE), now);
-        if self.speaks() {
-            self.read = self.page.clone();
+    fn play(&mut self, goal: Option<(PathBuf, Extent)>, now: Instant, cx: &mut App) {
+        let goal = goal.as_ref();
+        let asked =
+            |reel: &Reel| goal.is_some_and(|(film, size)| *film == reel.film && *size == reel.size);
+        self.reels.retain(|reel| reel.begun() || asked(reel));
+        for reel in &mut self.reels {
+            let on = asked(reel);
+            reel.plays(on, now);
         }
+        if let Some((film, size)) = goal
+            && !self.reels.iter().any(|reel| asked(reel) && reel.winds())
+        {
+            let last = self.reels.iter().rfind(|reel| asked(reel));
+            let from = last.map_or(0., Reel::reached);
+            self.reels.push(Reel::new(film.clone(), *size, from));
+        }
+        let mut still: Vec<_> = self.reels.iter_mut().collect();
+        still.retain(|reel| reel.winds() && !reel.moving(now));
+        let spare = still.len().saturating_sub(PARKED);
+        still.into_iter().take(spare).for_each(Reel::stop);
+        let whole = |reel: &Reel| reel.shown(now).is_some_and(|(_, shown)| shown >= 1.);
+        let covered = |at: usize| {
+            let (under, over) = (&self.reels[at], &self.reels[at + 1..]);
+            let same = |reel: &&Reel| reel.film == under.film && reel.size == under.size;
+            over.iter().filter(same).any(whole)
+        };
+        if let Some(at) = (0..self.reels.len()).find(|at| covered(*at)) {
+            self.reels.remove(at).end(cx);
+        }
+        let spare = self.reels.len().saturating_sub(RESTING);
+        for reel in self.reels.drain(..spare) {
+            reel.end(cx);
+        }
+    }
+
+    fn open_at_once(&mut self) {
+        self.open = Glide::rest(f32::from(self.speaks()));
+        self.previous = None;
+        self.due = false;
+    }
+
+    fn slide(&mut self, now: Instant, library: &Passage) -> bool {
+        let goal = f32::from(self.speaks());
+        if !self.turned.moving(now) {
+            self.previous = None;
+        }
+        if std::mem::take(&mut self.lost) {
+            self.gone = library.take_last();
+        }
+        if self.speaks() {
+            self.gone = None;
+            if self.read != self.page {
+                self.travel.rest(0.);
+                self.drawn.borrow_mut().clear();
+                self.previous = None;
+                if matches!(self.page, Page::Node(_)) && self.open.end() == 1. && motion::enabled()
+                {
+                    self.previous = library.take_last();
+                    self.turned = Slide::new(0., 1., motion::span(OPEN), now);
+                    self.open = Glide::rest(1.);
+                }
+            }
+            self.read = self.page.clone();
+        } else if self.open.at(now) <= 0. {
+            self.read = Page::Cover;
+            self.gone = None;
+        }
+        let due = std::mem::take(&mut self.due);
+        if self.open.end() != goal {
+            if goal > 0. && !due && !self.open.moving(now) && motion::enabled() {
+                self.due = true;
+            } else {
+                let span = motion::span(OPEN).as_secs_f32() * 1000.;
+                self.open.go(goal, span, 0., now);
+            }
+        }
+        self.pages = Pages::at(
+            self.space.width,
+            self.open.at(now),
+            matches!(self.read, Page::Node(_)),
+        );
+        self.due || self.open.moving(now)
+    }
+
+    fn advance(&mut self, now: Instant, library: &Passage) -> bool {
+        let slides = self.slide(now, library);
         let (most, room) = (self.most(), self.space.height);
         self.scroll.turn(most, room, now);
         let leaf = f32::from(self.leaf.max_offset().y);
@@ -371,11 +650,7 @@ impl Showroom {
         if self.leaf.max_offset().y > px(0.) || self.travel.end() == 0. {
             self.travel.turn(leaf, room, now);
         }
-        self.aside.moving(now)
-            || self.shift.moving(now)
-            || self.turned.moving(now)
-            || self.scroll.moving(now)
-            || self.travel.moving(now)
+        slides || self.turned.moving(now) || self.scroll.moving(now) || self.travel.moving(now)
     }
 }
 
@@ -389,6 +664,7 @@ struct Stand {
 #[derive(Clone, PartialEq)]
 struct Look {
     saved: Option<Arc<Saved>>,
+    alone: bool,
     room: gpui::Size<Pixels>,
     bounds: Bounds<Pixels>,
     scale: f32,
@@ -399,7 +675,7 @@ impl Stand {
     fn card(editor: &WeakEntity<Editor>, kind: &str, look: &Look, cx: &mut App) -> Option<Div> {
         let card = editor.update(cx, |editor, cx| {
             editor.at_scale(look.scale, |editor| {
-                editor.held_card(kind, look.saved.as_deref(), true, Guise::Stocked, cx)
+                editor.held_card(kind, look.saved.as_deref(), look.alone, Guise::Stocked, cx)
             })
         });
         Some(cards::place(card.ok().flatten()?, look.bounds))
@@ -504,18 +780,19 @@ impl Editor {
         let room = &mut self.showroom;
         room.show(Page::Cover);
         room.read = Page::Cover;
-        room.aside = Slide::rest(0.);
-        room.shift = Slide::rest(1.);
-        room.space.aside = false;
+        room.open_at_once();
         room.clicked = None;
         room.before = None;
         room.order = None;
         room.press = None;
         room.over = None;
+        room.ring = None;
+        room.shown = None;
         room.travel.rest(0.);
         self.rescan_stash(cx);
         self.focus_picker(window, cx);
         self.restock(cx);
+        self.showroom.open_at_once();
         cx.notify();
     }
 
@@ -559,10 +836,16 @@ impl Editor {
     pub(super) fn rack(&self) -> Rack {
         let kinds = self.kinds();
         let mut rack = Rack::default();
-        for saved in self.all_saved() {
+        let swaps = matches!(self.picker, Some(Picker::Swap(_)));
+        let fits = |saved: &&Arc<Saved>| !(swaps && saved.is_group());
+        for saved in self.all_saved().iter().filter(fits) {
             let ware = Ware {
                 saved: saved.clone(),
                 trouble: kinds.trouble(saved),
+                broken: saved.stems().find_map(|stem| {
+                    let key = kinds.key(stem)?;
+                    self.fault_of(self.worker.library.get(key)?)
+                }),
                 ends: self.ends(saved),
             };
             match kinds.home(saved) {
@@ -578,6 +861,7 @@ impl Editor {
             let tuned = self.receivers().into_iter().map(|saved| Ware {
                 saved,
                 trouble: None,
+                broken: None,
                 ends: None,
             });
             rack.kinds.entry(key.to_owned()).or_default().extend(tuned);
@@ -609,13 +893,20 @@ impl Editor {
             query: self.showroom.search.read(cx).value().to_string(),
             swap: self.swap_kind().map(str::to_owned),
             want: self.wanted().filter(|_| self.laid.is_some()),
-            channels: self.worker.snapshot.channels().collect(),
             space: self.showroom.space,
         };
         let stale = self.showroom.stale;
-        if !stale && self.showroom.order.as_ref() == Some(&order) {
+        let same = !stale && self.showroom.order.as_ref() == Some(&order);
+        let edits = self.worker.snapshot.edits();
+        if same && self.showroom.counted == edits {
             return;
         }
+        self.showroom.counted = edits;
+        let channels: Vec<_> = self.worker.snapshot.channels().collect();
+        if same && self.showroom.channels == channels {
+            return;
+        }
+        self.showroom.channels = channels;
         let mut rack = self.rack();
         let library = &self.worker.library;
         let labels = &self.worker.snapshot.project.labels;
@@ -685,26 +976,20 @@ impl Editor {
         let plan = Plan::new(shelves, &order.space);
         let known = |key: &str| rack.find(key, library).is_some();
         let kept = self.showroom.chosen().is_none_or(known);
+        let hold = self.showroom.hold();
         let first = plan.tiles.first().map(|tile| tile.item.key.clone());
         let room = &mut self.showroom;
         let former = room.plan.tiles.first().map(|tile| &*tile.item.key);
         let led = former.is_some() && former == room.chosen();
         let last = room.order.replace(order.clone());
-        let turned = last
-            .as_ref()
-            .is_some_and(|last| last.space.aside != order.space.aside && last.query == order.query);
         room.rack = rack;
         room.count = count;
         room.misfits = misfits;
         room.stale = false;
         room.kin = None;
-        if turned {
-            room.rewrap(plan, &order.space);
-        } else {
-            room.plan = plan;
-            room.shift = Slide::rest(1.);
-        }
+        room.plan = plan;
         if !kept {
+            room.lost = room.told;
             room.show(Page::Cover);
         }
         let asked = last.as_ref().is_some_and(|last| !last.blank());
@@ -719,21 +1004,27 @@ impl Editor {
             room.ahead = 2;
         } else if !order.blank() {
             if !asked {
-                room.before = Some((room.page.clone(), room.told, room.scroll.end()));
+                room.before = Some((room.page.clone(), hold.clone()));
             }
             if !same || !kept {
+                room.told = false;
                 room.scroll.rest(0.);
                 room.show(match first.filter(|_| !lost) {
                     Some(first) => Page::Node(first),
                     None => Page::Lost,
                 });
+            } else {
+                room.stay(hold);
             }
         } else if asked {
             let before = room.before.take();
-            let (page, told, scroll) = before.unwrap_or((Page::Cover, false, 0.));
-            room.scroll.rest(scroll);
-            room.show(page);
-            room.told = told;
+            let (page, hold) = before.unwrap_or((Page::Cover, None));
+            room.stay(hold);
+            room.told = false;
+            room.show(match page {
+                Page::Node(key) => Page::Node(key),
+                _ => Page::Cover,
+            });
         } else if order.want.is_some() && last.as_ref().is_none_or(|last| last.want != order.want) {
             room.scroll.rest(0.);
             room.show(first.map_or(Page::Cover, Page::Node));
@@ -742,16 +1033,30 @@ impl Editor {
         {
             room.show(Page::Node(swap.clone()));
             room.reveal(&swap, false);
-        } else if led && let Some(first) = first {
-            room.show(Page::Node(first));
+        } else {
+            room.stay(hold);
+            if led && let Some(first) = first {
+                room.show(Page::Node(first));
+            }
         }
     }
 
     pub(super) fn show_published(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if self.showroom.published.is_some()
-            && self.picker.is_some()
-            && !self.showroom.search.read(cx).value().is_empty()
-        {
+        if self.picker.is_none() {
+            return;
+        }
+        let Some(new) = self.showroom.published.take() else {
+            return;
+        };
+        self.restock(cx);
+        let kinds = self.kinds();
+        let shown = self.showroom.chosen().map(kind_of);
+        if shown.map(|shown| kinds.tile(shown)) == Some(kinds.tile(&new)) {
+            return;
+        }
+        self.showroom.published = Some(new);
+        self.showroom.stale = true;
+        if !self.showroom.search.read(cx).value().is_empty() {
             self.focus_picker(window, cx);
         }
     }
@@ -763,11 +1068,10 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let aside = self.showroom.speaks();
-        self.showroom.space = Space::new(view, window.scale_factor(), aside);
+        self.showroom.space = Space::new(view, window.scale_factor());
         self.read_demos(cx);
         self.restock(cx);
-        let moving = self.showroom.advance(now);
+        let moving = self.showroom.advance(now, &self.passages.library);
         if self.advance_flight(now) || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
@@ -790,6 +1094,7 @@ impl Editor {
             let _ = this.update(cx, |this, cx| {
                 this.showroom.demos = found;
                 this.showroom.reading = None;
+                this.showroom.foreseen = None;
                 this.redraw(cx);
             });
             cx.background_executor().timer(RESTED).await;
@@ -801,7 +1106,7 @@ impl Editor {
     }
 
     fn still(&mut self, demo: &Demo, size: gpui::Size<Pixels>) -> Option<Div> {
-        let pixels = self.showroom.space.pixels;
+        let pixels = self.showroom.space.still_pixels();
         let wanted = (demo.still.clone(), films::extent(size, pixels));
         let still = films::still(&wanted, Instant::now());
         self.showroom.wanted.push(wanted);
@@ -810,20 +1115,29 @@ impl Editor {
 
     fn foresee_stills(&mut self) {
         let room = &mut self.showroom;
-        let (size, pixels) = (room.space.wall_grid().picture, room.space.pixels);
+        let (size, pixels) = (room.space.wall_grid().picture, room.space.still_pixels());
+        let extent = films::extent(size, pixels);
+        if room.reading.is_some() || room.foreseen == Some((extent, room.version)) {
+            return;
+        }
+        room.foreseen = Some((extent, room.version));
         let library = self.worker.library.values().filter(|node| node.listed);
         let demos = library.filter_map(|node| room.demos.of(&node.stem));
-        let wanted = demos.map(|demo| (demo.still.clone(), films::extent(size, pixels)));
-        room.wanted.extend(wanted);
+        let wanted = demos.map(|demo| (demo.still.clone(), extent));
+        room.later = wanted.take(films::spare(extent)).collect();
     }
 
     fn fetch_stills(&mut self, cx: &mut Context<Self>) {
         let room = &mut self.showroom;
         while room.coming < AT_ONCE {
-            let Some(at) = room.wanted.iter().position(films::claim) else {
+            let next = |wanted: &mut Vec<Wanted>| {
+                let at = wanted.iter().position(films::claim);
+                let mut passed = wanted.drain(..at.map_or(wanted.len(), |at| at + 1));
+                at.and_then(|_| passed.next_back())
+            };
+            let Some(wanted) = next(&mut room.wanted).or_else(|| next(&mut room.later)) else {
                 return;
             };
-            let wanted: Wanted = room.wanted.drain(..=at).next_back().expect("a picture");
             room.coming += 1;
             let file = wanted.clone();
             let made = cx.background_spawn(async move { films::develop(&file) });
@@ -844,22 +1158,30 @@ impl Editor {
 
     fn stand(
         &mut self,
-        (on, kind): (On, &str),
+        (on, item): (On, &Item),
         room: gpui::Size<Pixels>,
         pad: f32,
         cx: &mut Context<Self>,
-    ) -> Option<Div> {
-        let saved = self.showroom.rack.chosen.get(kind);
+    ) -> Option<(Div, Bounds<Pixels>)> {
+        let kind = item.kind.as_str();
+        let saved = self.showroom.rack.state(item);
         let saved = saved.filter(|saved| self.cast(saved).is_some()).cloned();
-        let layout = self.held_layout(kind, saved.as_deref(), true)?;
+        let alone = on != On::Card || matches!(self.picker, Some(Picker::Swap(_)));
+        let layout = self.held_layout(kind, saved.as_deref(), alone)?;
         let whole = Bounds::new(Pos::default(), room);
-        let fit = match on {
-            On::Hero | On::Card => plan::inside,
-            On::Wall | On::Sheet | On::Part => plan::from_top,
+        let (bounds, scale) = if on == On::Card {
+            plan::inside(
+                whole,
+                layout.bounds.size,
+                pad,
+                self.showroom.space.preview_scale(),
+            )
+        } else {
+            plan::from_top(whole, layout.bounds.size, pad)
         };
-        let (bounds, scale) = fit(whole, layout.bounds.size, pad);
         let look = Look {
             saved,
+            alone,
             room,
             bounds,
             scale,
@@ -869,21 +1191,23 @@ impl Editor {
         if stands.len() > STANDS {
             stands.clear();
         }
-        let editor = cx.weak_entity();
-        let stand = stands.entry((kind.to_owned(), on)).or_insert_with(|| {
-            cx.new(|_| Stand {
+        let spot = (kind.to_owned(), on);
+        let known = stands.get(&spot);
+        let known = known.filter(|stand| stand.read(cx).look == look).cloned();
+        let stand = known.unwrap_or_else(|| {
+            let editor = cx.weak_entity();
+            let new = cx.new(|_| Stand {
                 editor,
                 kind: kind.to_owned(),
-                look: look.clone(),
+                look,
                 print: Keep::default(),
-            })
+            });
+            stands.insert(spot, new.clone());
+            new
         });
-        if stand.read(cx).look != look {
-            stand.update(cx, |stand, _| stand.look = look);
-        }
         let view = AnyView::from(stand.clone());
         let view = view.cached(StyleRefinement::default().size_full());
-        Some(div().absolute().inset_0().child(view))
+        Some((div().absolute().inset_0().child(view), bounds))
     }
 
     fn demo_picture(
@@ -893,6 +1217,7 @@ impl Editor {
         size: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> Div {
+        let now = Instant::now();
         let (on, _) = spot;
         if let Some(chosen) = self.showroom.rack.chosen.get(&item.kind).cloned() {
             self.ask_cast(&chosen, cx);
@@ -902,7 +1227,7 @@ impl Editor {
         let Some(demo) = self.demo_of(item).cloned() else {
             let Some(ware) = &item.ware else {
                 let pad = f32::from(size.width) * 0.06;
-                let card = self.stand((*on, &item.kind), size, pad, cx);
+                let card = self.stand((*on, item), size, pad, cx).map(|(card, _)| card);
                 return whole.child(paper::scrap()).children(card);
             };
             if let Some(sign) = self.channel_sign(&ware.saved) {
@@ -916,16 +1241,16 @@ impl Editor {
             return self.photo(&ware.saved, size).relative();
         };
         let whole = whole.bg(rgb(TILE));
-        let over = self.showroom.over.as_ref();
-        let plays = over.is_some_and(|(over, _)| over == spot) || *on == On::Hero;
-        let film = self.showroom.reel.as_ref().filter(|reel| {
-            plays
-                && Some(&reel.film) == demo.film.as_ref()
-                && reel.size == self.reel_size(size, &demo)
-        });
-        let film = film.and_then(Reel::shown).cloned();
+        let extent = self.reel_size(size, &demo);
+        let ours =
+            |film: &PathBuf, size: Extent| Some(film) == demo.film.as_ref() && size == extent;
+        let reels = self.showroom.reels.iter();
+        let reels = reels.filter(|reel| ours(&reel.film, reel.size));
+        let layers = reels.filter_map(|reel| reel.shown(now));
+        let layers = layers.map(|(frame, shown)| filled(frame).opacity(shown));
+        let layers: Vec<_> = layers.collect();
         let still = self.still(&demo, size);
-        whole.children(still).children(film.as_ref().map(filled))
+        whole.children(still).children(layers)
     }
 
     fn demo_of(&self, item: &Item) -> Option<&Demo> {
@@ -945,9 +1270,14 @@ impl Editor {
     }
 
     fn play_demo(&mut self, now: Instant, window: &mut Window, cx: &mut Context<Self>) {
-        let live = self.picker.is_some() && motion::enabled();
+        let covered = self.authoring.editing() || self.raised(cx) >= 1.;
+        let live = self.picker.is_some() && motion::enabled() && !covered;
         let room = &self.showroom;
-        let still = !room.scroll.moving(now) && !room.travel.moving(now) && room.press.is_none();
+        let still = !room.scroll.moving(now)
+            && !room.travel.moving(now)
+            && !room.open.moving(now)
+            && !room.due
+            && room.press.is_none();
         let film = |item: &Item, size: gpui::Size<Pixels>| {
             let demo = self.demo_of(item)?;
             Some((demo.film.clone()?, self.reel_size(size, demo)))
@@ -958,35 +1288,28 @@ impl Editor {
             .filter(|((on, _), _)| matches!(on, On::Wall | On::Sheet));
         let find = |key: &str| room.rack.find(key, &self.worker.library);
         let pointed = over.and_then(|(spot, _)| {
-            let seen = room.drawn.borrow().get(spot).map(|bounds| bounds.size)?;
-            film(&find(&spot.1)?, seen)
+            let bounds = room.drawn.borrow().get(spot).copied();
+            let bounds = bounds.filter(|bounds| room.seen(spot.0, *bounds))?;
+            film(&find(&spot.1)?, bounds.size)
         });
         let due = over.map_or(Duration::ZERO, |(_, since)| {
             (*since + HOVER).saturating_duration_since(now)
         });
         let hero = || {
-            let item = find(room.chosen().filter(|_| room.speaks())?)
-                .filter(|item| self.hero_shown(item))?;
-            film(&item, sheet::hero(&room.space))
+            let key = room.chosen().filter(|_| room.speaks())?;
+            let size = room.drawn.borrow().get(&(On::Hero, key.into()))?.size;
+            film(&find(key)?, size)
         };
         let ready = still && due.is_zero();
         let waits = pointed.is_some() && !ready;
         let goal = if waits { None } else { pointed.or_else(hero) };
         let room = &mut self.showroom;
-        let same = |reel: &Reel| goal.as_ref() == Some(&(reel.film.clone(), reel.size));
-        if !live || !(waits && still) && !room.reel.as_ref().is_some_and(same) {
-            room.end_reel(cx);
-            let goal = goal.filter(|_| live);
-            room.reel = goal.map(|(film, size)| Reel::new(film, size));
-        }
-        if let Some(reel) = &mut room.reel {
+        room.play(goal.filter(|_| live), now, cx);
+        for reel in &mut room.reels {
             reel.turn(now, window, cx);
         }
-        let next = room.reel.as_ref().and_then(|reel| reel.wait(now));
-        let next = next
-            .into_iter()
-            .chain((waits && still).then_some(due))
-            .min();
+        let next = room.reels.iter().filter_map(|reel| reel.wait(now));
+        let next = next.chain((waits && still).then_some(due)).min();
         room.tick = next.filter(|_| live).map(|next| {
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(next).await;
@@ -996,7 +1319,11 @@ impl Editor {
     }
 
     pub(super) fn library_travel(&self, now: Instant) -> f32 {
-        self.passages.library.at(now)
+        if motion::enabled() {
+            self.passages.library.at(now)
+        } else {
+            f32::from(self.picker.is_some())
+        }
     }
 
     pub(super) fn library_shortcuts(surface: Div, cx: &Context<Self>) -> Div {
@@ -1077,17 +1404,32 @@ impl Editor {
             self.show_library(Picker::Add { aim }, window, cx);
         }
         self.show_package(None, cx);
+        if self.library_travel(Instant::now()) <= 0. {
+            self.showroom.open_at_once();
+        }
     }
 
-    fn page_back(&mut self) -> bool {
-        let page = match &self.showroom.page {
-            _ if self.authoring.drop_report() => return true,
-            Page::Package(_) => Page::Packages,
-            Page::Packages => Page::Cover,
-            _ => return false,
-        };
-        self.showroom.turn_to(page);
+    pub(super) fn page_back(&mut self) -> bool {
+        if self.authoring.drop_report() {
+            return true;
+        }
+        if !self.showroom.speaks() {
+            return false;
+        }
+        match self.showroom.page {
+            Page::Package(_) => self.showroom.turn_to(Page::Packages),
+            Page::Packages => self.showroom.show(Page::Cover),
+            _ => self.showroom.close_page(),
+        }
         true
+    }
+
+    fn leave_page(&mut self, _: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        cx.stop_propagation();
+        if !self.page_back() {
+            self.shut_library(window, cx);
+        }
+        self.redraw(cx);
     }
 
     pub(super) fn library_key(
@@ -1098,14 +1440,21 @@ impl Editor {
         cx: &mut Context<Self>,
     ) -> bool {
         self.restock(cx);
-        let item = self.chosen_item();
+        let item = self
+            .chosen_item()
+            .filter(|item| self.stands_shown(&item.key));
         match key {
             "escape" => match Escape::of(&self.showroom.search, self.held_key.repeats, cx) {
                 Escape::Stay => {}
-                _ if self.page_back() => {}
+                _ if self.page_back() => self.redraw(cx),
                 Escape::Clear => self.clear_search(window, cx),
                 Escape::Close => self.shut_library(window, cx),
             },
+            "enter" | "return" if cmd => {
+                if let Some(item) = item {
+                    self.showroom.tell(item.key);
+                }
+            }
             "enter" | "return" => {
                 if let Some(item) = item {
                     self.place(&item.key, None, window, cx);
@@ -1134,6 +1483,10 @@ impl Editor {
         self.item(self.showroom.chosen()?)
     }
 
+    fn stands_shown(&self, key: &str) -> bool {
+        self.showroom.shown.as_deref() == Some(key)
+    }
+
     fn thing(item: &Item) -> Thing {
         match &item.ware {
             Some(ware) => Thing::Saved(ware.saved.clone()),
@@ -1142,7 +1495,9 @@ impl Editor {
     }
 
     fn chosen_own(&self) -> Option<(Thing, Pos)> {
-        let item = self.chosen_item()?;
+        let item = self
+            .chosen_item()
+            .filter(|item| self.stands_shown(&item.key))?;
         let thing = Some(Self::thing(&item)).filter(|thing| self.owns_thing(thing))?;
         let bounds = self.showroom.bounds_of(&item.key);
         let at = bounds.map_or(self.pointer, |bounds| bounds.bottom_left() + pos(8., 4.));
@@ -1206,36 +1561,56 @@ impl Editor {
                         initial,
                         press: press.at,
                     });
-                    self.take_out(kind, saved, from, None);
+                    self.take_out((kind, saved), false, from, None);
                 } else {
-                    self.take_out(kind, saved.clone(), from, Some(initial));
+                    self.take_out((kind, saved.clone()), false, from, Some(initial));
                     self.reveal_new(kind, saved.as_deref(), initial, view);
                     self.add_node(kind.into(), saved, initial);
                 }
             }
             Some(Picker::Swap(id)) => {
-                let position = self.positions[&id];
-                self.take_out(kind, saved.clone(), from, Some(position));
-                if let Some(flight) = &mut self.showroom.flight {
-                    flight.alone = true;
+                let goal = self.positions.get(&id).copied();
+                let goal = goal.filter(|_| press.is_none());
+                self.take_out((kind, saved.clone()), true, from, goal);
+                let swap = Swap {
+                    id,
+                    kind: kind.into(),
+                    saved,
+                    same,
+                };
+                match press {
+                    Some(press) => self.drag = Some(Drag::Swap(Box::new(swap), press.at)),
+                    None => self.replace(swap, view),
                 }
-                self.reveal_new(kind, saved.as_deref(), position, view);
-                self.worker.queue(match saved {
-                    Some(saved) if same => Edit::Set {
-                        id,
-                        values: saved.config.clone().unwrap_or_default(),
-                        scrub: None,
-                    },
-                    Some(saved) => {
-                        let goal = Goal::Swap(id, position);
-                        Edit::Fit(Box::new(Fit { saved, goal }))
-                    }
-                    None => Edit::Swap(id, kind.into(), position),
-                });
             }
             None => {}
         }
         cx.notify();
+    }
+
+    pub(in crate::editor) fn replace(&mut self, swap: Swap, view: gpui::Size<Pixels>) {
+        let Swap {
+            id,
+            kind,
+            saved,
+            same,
+        } = swap;
+        let Some(position) = self.positions.get(&id).copied() else {
+            return;
+        };
+        self.reveal_new(&kind, saved.as_deref(), position, view);
+        self.worker.queue(match saved {
+            Some(saved) if same => Edit::Set {
+                id,
+                values: saved.config.clone().unwrap_or_default(),
+                scrub: None,
+            },
+            Some(saved) => {
+                let goal = Goal::Swap(id, position);
+                Edit::Fit(Box::new(Fit { saved, goal }))
+            }
+            None => Edit::Swap(id, kind, position),
+        });
     }
 
     fn is_itself(&self, item: &Item) -> bool {
@@ -1288,22 +1663,20 @@ impl Editor {
 
     pub(super) fn pull_out(
         &mut self,
+        kind: &str,
         saved: Arc<Saved>,
         press: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        let Some(kind) = self.receiver().map(str::to_owned) else {
-            return;
-        };
         self.ask_cast(&saved, cx);
         self.focus.focus(window, cx);
         let view = window.viewport_size();
-        let initial = self.block_position(Some(&saved), &kind, self.aim(Some(press), view), view);
+        let initial = self.block_position(Some(&saved), kind, self.aim(Some(press), view), view);
         let from = Bounds::centered_at(press, size(px(190.), px(120.)));
-        self.take_out(&kind, Some(saved.clone()), Some(from), None);
+        self.take_out((kind, Some(saved.clone())), false, Some(from), None);
         self.drag = Some(Drag::Create {
-            kind,
+            kind: kind.to_owned(),
             saved: Some(saved),
             initial,
             press,
@@ -1327,8 +1700,7 @@ impl Editor {
 
     fn step_wall(&mut self, way: Way, cx: &mut Context<Self>) {
         let room = &self.showroom;
-        let at = room.chosen().and_then(|key| room.plan.find(key));
-        let at = match at {
+        let at = match room.stands_at() {
             Some(at) => room.plan.step(at, way),
             None => room.plan.first_seen(room.scroll.end()),
         };
@@ -1337,11 +1709,8 @@ impl Editor {
         };
         let key = tile.item.key.clone();
         let room = &mut self.showroom;
-        room.show(Page::Node(key.clone()));
-        room.told = true;
-        if room.space.aside {
-            room.reveal(&key, true);
-        }
+        room.turn_to(Page::Node(key.clone()));
+        room.reveal(&key, true);
         self.redraw(cx);
     }
 
@@ -1360,10 +1729,23 @@ impl Editor {
     pub(super) fn leave_button(&self, now: Instant, cx: &mut Context<Self>) -> Option<Div> {
         let bar = self.file_bar.read(cx);
         let shown = self.library_travel(now).max(self.raised(cx));
+        let paged = self.picker.is_some() && !bar.filing();
+        let covered = if paged {
+            self.showroom.open.at(now)
+        } else {
+            0.
+        };
+        let shift = if paged { self.showroom.pages.board } else { 0. };
+        let shown = if shift < 0. {
+            shown
+        } else {
+            shown * (1. - covered)
+        };
         let open = self.picker.is_some() || bar.filing();
+        let open = open && !(paged && self.showroom.speaks());
         let button = row()
             .absolute()
-            .left(px(ADD_INSET))
+            .left(px(ADD_INSET + shift))
             .top(px(ADD_TOP))
             .size(px(ADD_SIZE))
             .justify_center()
@@ -1394,21 +1776,45 @@ impl Editor {
     ) -> Option<Div> {
         if self.picker.is_none() {
             self.showroom.drawn.borrow_mut().clear();
-            self.showroom.end_reel(cx);
+            self.showroom.drop_films(cx);
+            self.showroom.shown = None;
             return None;
         }
+        let shown = self.showroom.settled(now).map(str::to_owned);
+        self.showroom.shown = shown.filter(|_| self.library_travel(now) >= 1.);
         let pointer = self.pointer;
         self.showroom.point(pointer, now);
         self.play_demo(now, window, cx);
         self.showroom.seen = self.showroom.parts();
+        self.showroom.rows = self.showroom.marked(On::Entry);
         self.showroom.drawn.borrow_mut().clear();
-        if self.showroom.reach_variants() {
+        if self.showroom.show_trouble() | self.showroom.reach_variants() {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         self.showroom.wanted.clear();
-        let board = self.board(now, cx);
-        let sheet = self.showroom.aside.at(now);
-        let sheet = (sheet > 0.).then(|| self.sheet(sheet, now, cx));
+        let open = self.showroom.open.at(now);
+        let board = if open < 1. {
+            self.board(now, cx)
+        } else {
+            let ear = written_line(&self.showroom.search, |line| line);
+            div().absolute().size_0().overflow_hidden().child(ear)
+        };
+        let sheet = open > 0. || self.showroom.due;
+        let sheet = sheet.then(|| self.sheet(now, cx));
+        if self.showroom.alarm {
+            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+        }
+        let speaks = self.showroom.speaks();
+        let sheet = sheet.map(|sheet| passage::fading(sheet, 1.).heard(speaks));
+        let shade = (open > 0. && !speaks).then(|| {
+            div()
+                .absolute()
+                .top(px(BAR))
+                .bottom_0()
+                .left(px(self.showroom.pages.sheet))
+                .w_full()
+                .occlude()
+        });
         let photos = std::mem::take(&mut self.showroom.photos);
         self.develop_photos(&photos, self.photo_room(), cx);
         if let Some(ware) = self.chosen_item().and_then(|item| item.ware) {
@@ -1421,7 +1827,8 @@ impl Editor {
             .inset_0()
             .bg(rgb(INSIDE))
             .text_color(rgb(CHALK))
-            .child(board)
+            .child(passage::fading(board, 1.).heard(!speaks))
+            .children(shade)
             .children(sheet);
         let whole = whole
             .occlude()
@@ -1429,6 +1836,10 @@ impl Editor {
             .capture_any_mouse_down(cx.listener(Self::press_again))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::press_library))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::ask_library))
+            .on_mouse_down(
+                MouseButton::Navigate(gpui::NavigationDirection::Back),
+                cx.listener(Self::leave_page),
+            )
             .on_mouse_up(MouseButton::Left, cx.listener(Self::let_go_in_library))
             .on_scroll(cx.listener(Self::scroll_library));
         Some(self.wall_keys(whole, cx))
@@ -1474,7 +1885,7 @@ impl Editor {
         self.showroom.point(e.position, Instant::now());
         let spot = self.showroom.over.as_ref().map(|(spot, _)| spot.clone());
         let Some((on, key)) = spot else {
-            if f32::from(e.position.x) < self.showroom.space.wall() {
+            if !self.showroom.speaks() {
                 self.showroom.turn_to(Page::Cover);
             }
             return self.redraw(cx);
@@ -1497,9 +1908,6 @@ impl Editor {
     fn let_go_in_library(&mut self, _: &MouseUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         let room = &mut self.showroom;
         if let Some(press) = room.press.take().filter(|press| press.opens) {
-            if room.space.aside {
-                room.reveal(&press.key, true);
-            }
             room.clicked = Some((press.key.clone(), press.at));
             room.tell(press.key);
         }
@@ -1529,7 +1937,7 @@ impl Editor {
         self.pointer = e.position;
         let room = &mut self.showroom;
         let x = f32::from(e.position.x);
-        if x >= room.space.wall() {
+        if room.speaks() {
             let most = f32::from(room.leaf.max_offset().y);
             room.travel.wheel(e, most);
         } else if x >= room.space.left() || room.rail.max_offset().y <= px(0.) {

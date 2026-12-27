@@ -1,20 +1,84 @@
 use indexmap::IndexSet;
-use serde_json::Value;
+use serde::{Deserialize, Serialize};
 use std::{borrow::Cow, collections::HashMap};
 
-use super::{Endpoint, Graph, Node, Settings};
-use crate::{Interface, Interfaces};
+use super::{Endpoint, Graph, Node};
+use crate::{Interface, Interfaces, Ports, Shape};
 
 pub const TRANSMITTER: &str = "@gemma/signals#transmitter";
 pub const RECEIVER: &str = "@gemma/signals#receiver";
 const ON_AIR: &str = "value";
 
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(default, deny_unknown_fields, expecting = "an object")]
 pub struct Channel {
+    #[serde(skip)]
     pub name: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub description: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub icon: String,
+    #[serde(skip_serializing_if = "String::is_empty")]
     pub category: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub carries: Option<Freight>,
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub enum Freight {
+    Number,
+    Text,
+    Boolean,
+    Color,
+    Image,
+    Sound,
+}
+
+impl Freight {
+    pub const ALL: [Self; 6] = [
+        Self::Number,
+        Self::Text,
+        Self::Boolean,
+        Self::Color,
+        Self::Image,
+        Self::Sound,
+    ];
+
+    pub fn shape(self) -> Shape {
+        match self {
+            Self::Number => Shape::Number,
+            Self::Text => Shape::String,
+            Self::Boolean => Shape::Boolean,
+            Self::Color => Shape::Union {
+                union: [3, 4]
+                    .map(|length| Shape::vector(Some(length), Some("color".into())))
+                    .into(),
+            },
+            Self::Image => Shape::Texture,
+            Self::Sound => Shape::Sound,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq)]
+pub struct Air {
+    address: String,
+    said: Option<Shape>,
+}
+
+impl Air {
+    pub(crate) fn fill(&self, typed: &mut Ports, fed: Option<&Shape>) {
+        let suits = |shape: &&Shape| {
+            self.said.as_ref().is_none_or(|said| {
+                let item = shape.item().is_some_and(|item| said.sure_of(item));
+                **shape != Shape::NULL && (item || said.sure_of(shape))
+            })
+        };
+        if let Some(shape) = fed.filter(suits).or(self.said.as_ref()) {
+            typed.insert(self.address.clone(), shape.clone());
+        }
+    }
 }
 
 impl Channel {
@@ -27,17 +91,40 @@ impl Channel {
         (!name.is_empty()).then(|| super::address::unescape(name))
     }
 
-    pub fn tell(&self, settings: &mut Settings, spec: &Interface) {
-        let before = spec.broadcast(&self.name);
-        for (key, old, text) in [
-            ("description", before.description, &self.description),
-            ("icon", before.icon, &self.icon),
-            ("category", before.category, &self.category),
-        ] {
-            if spec.describes(key) && old != *text {
-                settings.insert(key.to_owned(), text.as_str().into());
+    pub fn called(name: &str) -> Self {
+        Self {
+            name: name.to_owned(),
+            ..Self::default()
+        }
+    }
+
+    fn words(&mut self) -> [(&'static str, &mut String); 3] {
+        [
+            ("description", &mut self.description),
+            ("icon", &mut self.icon),
+            ("category", &mut self.category),
+        ]
+    }
+
+    pub fn backed(mut self, spec: Option<&Interface>) -> Self {
+        for (key, word) in self.words() {
+            if let Some(said) = spec.and_then(|spec| spec.text(key))
+                && word.is_empty()
+            {
+                said.clone_into(word);
             }
         }
+        self
+    }
+
+    pub fn unbacked(mut self, mut kept: Self, spec: Option<&Interface>) -> Self {
+        for ((key, word), (_, kept)) in self.words().into_iter().zip(kept.words()) {
+            let said = spec.and_then(|spec| spec.text(key));
+            if kept.is_empty() && said == Some(word.as_str()) {
+                word.clear();
+            }
+        }
+        self
     }
 }
 
@@ -54,21 +141,9 @@ impl Interface {
         Some((key, send))
     }
 
-    pub fn describes(&self, key: &str) -> bool {
-        self.texts.iter().any(|text| text == key) && !self.unused.contains(key)
-    }
-
-    pub fn broadcast(&self, name: &str) -> Channel {
-        let word = |key: &str| {
-            let word = self.config.get(key).filter(|_| self.describes(key));
-            word.and_then(Value::as_str).unwrap_or_default().to_owned()
-        };
-        Channel {
-            name: name.to_owned(),
-            description: word("description"),
-            icon: word("icon"),
-            category: word("category"),
-        }
+    fn text(&self, key: &str) -> Option<&str> {
+        let told = self.texts.iter().any(|text| text == key) && !self.unused.contains(key);
+        self.config.get(key).filter(|_| told)?.as_str()
     }
 
     pub fn tuned(&self) -> impl Iterator<Item = (&str, bool, Cow<'_, str>)> {
@@ -98,18 +173,41 @@ impl Node {
 
 impl Graph {
     pub fn channels<'a>(&'a self, specs: &'a Interfaces) -> impl Iterator<Item = Channel> {
-        let names: IndexSet<_> = specs
-            .values()
-            .flat_map(|spec| spec.tuned())
-            .filter_map(|(_, send, name)| send.then_some(name))
-            .collect();
-        names
-            .into_iter()
-            .filter_map(|name| self.channel(specs, &name))
+        let sent = specs.values().flat_map(|spec| spec.tuned());
+        let sent = sent.filter_map(|(_, send, name)| send.then_some(name));
+        let sent: IndexSet<_> = sent.collect();
+        let fresh = sent.into_iter().filter(|name| self.stored(name).is_none());
+        let fresh = fresh.map(|name| Channel::called(&name));
+        self.channels.iter().cloned().chain(fresh)
+    }
+
+    pub fn stored(&self, name: &str) -> Option<&Channel> {
+        self.channels.iter().find(|channel| channel.name == name)
     }
 
     pub fn channel(&self, specs: &Interfaces, name: &str) -> Option<Channel> {
-        Some(specs[&self.sender(specs, name)?.id].broadcast(name))
+        let sent = || self.sender(specs, name).map(|_| Channel::called(name));
+        self.stored(name).cloned().or_else(sent)
+    }
+
+    pub fn enroll(&mut self, specs: &Interfaces) {
+        self.channels = self.channels(specs).collect();
+        self.channels.sort_by(|a, b| a.name.cmp(&b.name));
+    }
+
+    pub(super) fn air(&self, node: &Node) -> Option<Air> {
+        let said = |name: &str| Some(self.stored(name)?.carries?.shape());
+        let heard = node.receives().map(|name| Air {
+            address: Channel::address(&name),
+            said: said(&name),
+        });
+        heard.or_else(|| {
+            let name = node.transmits()?;
+            Some(Air {
+                address: Channel::address(&name),
+                said: said(&name).or(Some(Shape::Any)),
+            })
+        })
     }
 
     pub fn sender(&self, specs: &Interfaces, name: &str) -> Option<&Node> {

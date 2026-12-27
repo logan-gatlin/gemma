@@ -489,6 +489,7 @@ pub fn bring_files(
     clip: &mut Workspace,
     doc: &mut Document,
     catalog: &Catalog,
+    copies: &mut Vec<PathBuf>,
 ) -> Result<(), String> {
     if !saved.join(FILES).is_dir() {
         return Ok(());
@@ -503,10 +504,14 @@ pub fn bring_files(
         let Some(from) = brought(saved, path) else {
             return Ok(path.to_owned());
         };
-        let (to, _) = bring(&from, &catalog.sources.project.root).map_err(|error| {
+        let root = &catalog.sources.project.root;
+        let (to, new) = bring(&from, root).map_err(|error| {
             let name = from.file_name().unwrap_or_default().to_string_lossy();
             io::Error::other(format!("Could not copy {name} into the project. {error}"))
         })?;
+        if new {
+            copies.push(root.join(&to));
+        }
         known.insert(path.to_owned(), to.clone());
         Ok(to)
     });
@@ -679,6 +684,29 @@ pub(in crate::editor) mod tests {
     }
 
     #[test]
+    fn a_replacement_that_fails_leaves_no_file_in_the_project() {
+        let mut desk = Desk::new();
+        let sun = desk.root.join("art/sun.png");
+        put(&sun, "sun");
+        let mut group = picture("art/sun.png");
+        group["name"] = json!("Sky");
+        let group = desk.setup(json!({"nodes":{"g":group}}), "g");
+        desk.save_as("Sky", None, group, false).unwrap();
+        let node = desk.setup(picture("art/sun.png"), "a");
+        desk.save("Sun", node, false).unwrap();
+        fs::remove_file(sun).unwrap();
+        let assets = desk.root.join("assets");
+        let count = || fs::read_dir(&assets).map_or(0, Iterator::count);
+        let all = desk.list();
+        assert_eq!(all.len(), 2);
+        for saved in all {
+            let goal = Goal::Swap("gone".into(), Default::default());
+            desk.fit(&saved, goal).unwrap_err();
+            assert_eq!(count(), 0);
+        }
+    }
+
+    #[test]
     fn a_variant_keeps_its_files_and_gives_them_to_the_project_that_uses_it() {
         let mut desk = Desk::new();
         put(&desk.root.join("art/sun.png"), "sun");
@@ -754,7 +782,15 @@ pub(in crate::editor) mod tests {
         let mut odd = desk.setup(picture("files/../../../secret.txt"), "a");
         let place = desk.shelf.join("Variants/Image/Odd");
         fs::create_dir(place.join(FILES)).unwrap();
-        bring_files(&place, &mut odd.workspace, &mut desk.doc, &desk.catalog).unwrap();
+        let mut copies = vec![];
+        bring_files(
+            &place,
+            &mut odd.workspace,
+            &mut desk.doc,
+            &desk.catalog,
+            &mut copies,
+        )
+        .unwrap();
         let config = &odd.workspace.graph.nodes[0].config;
         assert_eq!(config["file"], "files/../../../secret.txt");
     }

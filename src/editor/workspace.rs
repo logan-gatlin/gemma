@@ -312,10 +312,6 @@ impl Workspace {
         include_str!("starter.json")
     }
 
-    pub fn is_empty(&self) -> bool {
-        self.graph.nodes.is_empty() && self.graph.groups.is_empty()
-    }
-
     #[cfg(test)]
     pub fn bare() -> Self {
         let text = Self::fresh().replace("@gemma/graphics#", "");

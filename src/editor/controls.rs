@@ -851,6 +851,7 @@ impl Editor {
     }
 
     pub fn commit_entry(&mut self) {
+        self.keep_channel();
         let Some(entry) = self.controls.entry.take() else {
             return;
         };

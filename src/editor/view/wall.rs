@@ -53,8 +53,18 @@ impl ScrollbarHandle for Reel {
     }
 }
 
+const LEAP: u64 = 460;
+const STRIDE: f32 = 110.;
+
+struct Leap {
+    left: Slide,
+    since: Slide,
+    from: f32,
+}
+
 pub struct Scroll {
     travel: Slide,
+    leap: Option<Leap>,
     reel: Reel,
 }
 
@@ -62,6 +72,7 @@ impl Scroll {
     pub fn new() -> Self {
         Self {
             travel: Slide::rest(0.),
+            leap: None,
             reel: Reel::default(),
         }
     }
@@ -75,11 +86,52 @@ impl Scroll {
     }
 
     pub fn moving(&self, now: Instant) -> bool {
-        self.travel.moving(now)
+        self.travel.moving(now) || self.leap.is_some()
     }
 
     pub fn rest(&mut self, offset: f32) {
         self.travel = Slide::rest(offset);
+    }
+
+    pub fn leap(&mut self, offset: f32, most: f32, room: f32) {
+        let now = Instant::now();
+        let (goal, at) = (offset.clamp(0., most), self.at(now));
+        let span = motion::span(LEAP);
+        if (goal - at).abs() < room * 0.7 || span.is_zero() {
+            self.travel = Slide::new(at, goal, span, now);
+            return;
+        }
+        let stride = STRIDE.copysign(goal - at);
+        let from = self.shown(now);
+        self.travel = Slide::new(goal - stride, goal, span, now);
+        let since = Slide::new(0., 1., span, now);
+        self.leap = Some(match self.leap.take() {
+            Some(leap) if from < 0.3 => Leap {
+                from: leap.leaving(now),
+                left: leap.left,
+                since,
+            },
+            _ => Leap {
+                left: Slide::new(at, at + stride, span, now),
+                since,
+                from,
+            },
+        });
+    }
+
+    pub fn shown(&self, now: Instant) -> f32 {
+        let shown = |leap: &Leap| ((leap.since.linear(now) - 0.28) / 0.6).clamp(0., 1.);
+        self.leap.as_ref().map_or(1., shown)
+    }
+
+    pub fn landed(&self, now: Instant) -> bool {
+        self.shown(now) >= 0.5
+    }
+
+    pub fn leaving(&self, now: Instant) -> Option<(f32, f32)> {
+        let leap = self.leap.as_ref()?;
+        let shown = leap.leaving(now);
+        (shown > 0.).then(|| (leap.left.at(now), shown))
     }
 
     pub fn go(&mut self, offset: f32, most: f32) {
@@ -97,6 +149,7 @@ impl Scroll {
     }
 
     pub fn turn(&mut self, most: f32, room: f32, now: Instant) -> bool {
+        self.leap.take_if(|leap| !leap.since.moving(now));
         let Turn { offset, pulled, .. } = self.reel.0.get();
         let offset = if pulled { offset } else { self.end() };
         let limited = offset.clamp(0., most);
@@ -125,6 +178,12 @@ impl Scroll {
                         .viewport_from_layout(),
                 )
         })
+    }
+}
+
+impl Leap {
+    fn leaving(&self, now: Instant) -> f32 {
+        self.from * (1. - self.since.linear(now) / 0.34).max(0.)
     }
 }
 

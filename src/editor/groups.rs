@@ -852,7 +852,7 @@ impl Editor {
     pub(super) fn escape(&mut self, cx: &mut Context<Self>) {
         let told = self.drop_remark();
         if self.fold_strip() || self.inspector.take().is_some() {
-        } else if matches!(self.drag, Some(Drag::Create { .. })) {
+        } else if matches!(self.drag, Some(Drag::Create { .. } | Drag::Swap(..))) {
             self.end_drag();
             self.cancel_wire();
         } else if self.wire_source.is_some() {

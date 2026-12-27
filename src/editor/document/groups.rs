@@ -14,7 +14,11 @@ pub(super) fn free_name(wish: &str, taken: &[impl AsRef<str>]) -> String {
     let end = wish.rsplit_once(' ');
     let base = end.filter(|(_, end)| end.parse::<u32>().is_ok());
     let base = base.map_or(wish, |(base, _)| base);
-    let numbered = (2..).map(|n| format!("{base} {n}"));
+    let numbered = (2..).map(|n| {
+        let end = format!(" {n}");
+        let base: String = base.chars().take(LONGEST_NAME - end.len()).collect();
+        base.trim_end().to_owned() + &end
+    });
     let mut names = std::iter::once(wish.to_owned()).chain(numbered);
     names.find(free).expect("endless names")
 }
@@ -379,6 +383,15 @@ mod tests {
         wires
     }
 
+    #[test]
+    fn a_numbered_name_is_never_too_long() {
+        let long = "a".repeat(LONGEST_NAME);
+        let next = free_name(&long, &[&long]);
+        assert_eq!(next, format!("{} 2", "a".repeat(LONGEST_NAME - 2)));
+        assert_eq!(tidy(&next), next);
+        assert_eq!(free_name(&next, &[&long, &next]), next.replace('2', "3"));
+    }
+
     fn group_of<const N: usize>(doc: &mut Document, ids: [&str; N]) -> String {
         doc.group(&ids.map(str::to_owned), &[]).unwrap()
     }
@@ -723,7 +736,12 @@ mod tests {
         doc.connect(port(&inlet, "Hue"), port("color-2", "hue"))
             .unwrap();
         assert_eq!(hues(&doc), [77, 210]);
-        let (clip, _) = excerpt(&doc.graph, std::slice::from_ref(&group), false);
+        let (clip, _) = excerpt(
+            &doc.graph,
+            doc.live.interfaces(),
+            std::slice::from_ref(&group),
+            false,
+        );
         let ids = doc.paste(clip, None, vec![]).unwrap();
         let specs = doc.live.interfaces();
         let copied = ["color-1", "color-2"].map(|id| &specs[&ids[id]].config["hue"]);

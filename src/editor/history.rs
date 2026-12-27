@@ -4,7 +4,7 @@ use super::{
     worker::{Edited, Snapshot, Worker},
     workspace, *,
 };
-use gemma::{Graph, Interfaces, Node, NodeGroup, Values};
+use gemma::{Channel, Graph, Interfaces, Node, NodeGroup, Values};
 use gpui::Keystroke;
 use serde_json::Value;
 use std::{collections::BTreeMap, path::Path, sync::Arc};
@@ -66,6 +66,7 @@ pub struct Parts {
     nodes: Vec<Arc<Node>>,
     connections: Arc<Vec<Connection>>,
     groups: Arc<Vec<NodeGroup>>,
+    channels: Arc<Vec<Channel>>,
     brought: Arc<BTreeMap<String, String>>,
 }
 
@@ -81,6 +82,7 @@ impl PartialEq for Parts {
             && nodes().all(|(a, b)| same(a, b))
             && same(&self.connections, &other.connections)
             && same(&self.groups, &other.groups)
+            && same(&self.channels, &other.channels)
             && same(&self.brought, &other.brought)
     }
 }
@@ -116,6 +118,7 @@ impl Parts {
             nodes: nodes.collect(),
             connections: share(like.map(|like| &like.connections), &graph.connections),
             groups: share(like.map(|like| &like.groups), &graph.groups),
+            channels: share(like.map(|like| &like.channels), &graph.channels),
             brought: share(like.map(|like| &like.brought), brought),
         }
     }
@@ -127,6 +130,7 @@ impl Parts {
             nodes: nodes.collect(),
             connections: (*self.connections).clone(),
             groups: (*self.groups).clone(),
+            channels: (*self.channels).clone(),
         }
     }
 
@@ -152,6 +156,7 @@ impl Parts {
         let old = &doc.graph;
         let settings = old.connections == graph.connections
             && old.groups == graph.groups
+            && old.channels == graph.channels
             && old.ticks == graph.ticks
             && old.nodes.len() == graph.nodes.len()
             && old

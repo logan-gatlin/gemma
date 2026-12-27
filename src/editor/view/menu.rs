@@ -8,7 +8,6 @@ use super::{
     palette::{CREAM, FADED, GREEN, INK, ORANGE, PINK, RED, ROYAL, SKY, VIOLET, YELLOW},
     plant::Level,
     popup::Face,
-    radio::Ask,
     stash::Thing,
     writing::Writing,
     *,
@@ -51,7 +50,6 @@ pub(super) enum Whose {
     Cable(Connection),
     Between(WireSource, Endpoint, Vec<Between>),
     Text(Writing),
-    Channel(String),
     Tab(Tab),
 }
 
@@ -144,7 +142,6 @@ pub(super) enum Item {
     AddNode,
     Transfer(Transfer),
     Channels,
-    Channel(Ask, String),
     Wireless(Vec<Connection>),
     Insert(Connection),
     Leave,
@@ -821,7 +818,6 @@ impl Editor {
             (Whose::Text(writing), _) => self.text_choices(writing, choices.asked, cx),
             (Whose::Cable(wire), page) => self.cable_choices(wire, page),
             (Whose::Between(wire, end, steps), _) => self.step_choices(wire, end, steps),
-            (Whose::Channel(id), _) => self.channel_choices(id),
             (Whose::Device(_, choices), _) => choices.clone(),
         }
     }
@@ -878,7 +874,6 @@ impl Editor {
             Whose::Between(..) => sign(Art::Insert, "Between"),
             Whose::Text(Writing::Code) => sign(Art::Code, "Code"),
             Whose::Text(_) => sign(Art::Letter, "Text"),
-            Whose::Channel(id) => self.channel_heart(id),
         }
     }
 
@@ -1067,8 +1062,7 @@ impl Editor {
             Item::AddNode if held => self.lay_wire(at, window, cx),
             Item::AddNode => self.toggle_library(false, Some(at), window, cx),
             Item::Transfer(transfer) => self.transfer_cards(transfer, Some(at), view, cx),
-            Item::Channels => self.open_channels(None, at, window, cx),
-            Item::Channel(ask, id) => self.ask_channel(ask, id, at, window, cx),
+            Item::Channels => self.open_channels(None, window, cx),
             Item::Wireless(wires) => self.make_wireless(wires, window.viewport_size()),
             Item::Insert(wire) => self.insert_node(wire, at, window, cx),
             Item::Open(group) => self.enter_group(&group, view),

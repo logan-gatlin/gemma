@@ -117,7 +117,11 @@ impl Editor {
         let unfinished = matches!(
             self.drag,
             Some(
-                Drag::Create { .. } | Drag::Marquee { .. } | Drag::Wire { .. } | Drag::Jack { .. }
+                Drag::Create { .. }
+                    | Drag::Swap(..)
+                    | Drag::Marquee { .. }
+                    | Drag::Wire { .. }
+                    | Drag::Jack { .. }
             )
         );
         if unfinished || self.wire_source.is_some() {

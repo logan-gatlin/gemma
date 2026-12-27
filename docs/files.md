@@ -163,7 +163,7 @@ For a film, follow the same order. Finish the old encoder and append its final b
 
 ## Channels
 
-Send a value between nodes with a shared address such as `write("channel:Breath", level)` and `read("channel:Breath")`. The channel exists only while a node sends on it. Ask [`typeOf`](dynamic.md#typeof) for the type at the address.
+Send a value between nodes with a shared address such as `write("channel:Breath", level)` and `read("channel:Breath")`. While no node sends on it, `read` gives `null`. Ask [`typeOf`](dynamic.md#typeof) for the type at the address.
 
 To let the user choose the channel, put the address in a [setting](ports.md#settings). You can choose a different key on each node.
 
@@ -172,7 +172,7 @@ To let the user choose the channel, put the address in a [setting](ports.md#sett
 | `out: setting(address("channel:", { save: true }))` | `if (out) write(out, level)` |
 | `inbox: setting(address("channel:"))` | `const level = inbox ? read(inbox) : null` |
 
-When the user renames the channel, Gemma changes the addresses and keeps the keys `out` and `inbox`. To describe a channel in the picker, give the sending node settings named `description`, `category` and `icon`.
+When the user renames the channel, Gemma changes the addresses and keeps the keys `out` and `inbox`. The user gives a channel its description, icon, category and kind of value in the list of channels. The channel stays in the project until the user removes it. Where the user has not given a description, icon or category, Gemma takes it from text settings named `description`, `icon` and `category` on the sending node.
 
 When the two nodes advance together, the reader gets the value in the same tick after the first tick. If channels form a loop, one read lags by one tick, like a [loop cable](ports.md#loops). For groups that advance separately, see [Run independently](groups.md#run-independently).
 

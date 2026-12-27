@@ -1,4 +1,4 @@
-import { address, any, input, node, union, array, setting, string, write } from "@gemma/core";
+import { address, any, array, input, node, setting, typeOf, union, write } from "@gemma/core";
 import { radio } from "./radio.ts";
 
 export default node({
@@ -8,11 +8,11 @@ export default node({
   accent: "#61e3c2",
   name: "Transmitter", description: "Send a value on a channel, to every receiver tuned to it",
   tags: ["wireless", "send", "radio", "broadcast", "channel", "global", "variable", "share", "remote", "named", "cable", "wire", "reroute", "tunnel"],
-  settings: {
-    transmits: setting(address("channel:", { save: true })),
-    description: setting(string()), icon: setting(string()), category: setting(string()),
+  settings: { transmits: setting(address("channel:", { save: true })) },
+  inputs({ transmits }) {
+    const kind = transmits && typeOf(transmits) || any();
+    return { value: input(union(kind, array(kind)), null, "The value to send.") };
   },
-  inputs: { value: input(union(any(), array(any())), null, "The value to send.") },
   outputs: {},
   execute({ transmits, value }, last) {
     if (last.transmits && last.transmits !== transmits) write(last.transmits, null);

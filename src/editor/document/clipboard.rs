@@ -1,10 +1,15 @@
 use std::collections::{HashMap, HashSet};
 
-use gemma::{Connection, Endpoint, Graph};
+use gemma::{Connection, Endpoint, Graph, Interfaces};
 
 use super::{Document, GROUP_GONE, NODE_GONE, fresh_id, groups::free_name};
 
-pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connection>) {
+pub fn excerpt(
+    graph: &Graph,
+    specs: &Interfaces,
+    cards: &[String],
+    fed: bool,
+) -> (Graph, Vec<Connection>) {
     let inside = cards.iter().flat_map(|id| graph.contents(id));
     let ids: HashSet<_> = cards.iter().map(String::as_str).chain(inside).collect();
     let nodes = graph.nodes.iter();
@@ -16,7 +21,13 @@ pub fn excerpt(graph: &Graph, cards: &[String], fed: bool) -> (Graph, Vec<Connec
     let copied = |end: &Endpoint| ids.contains(&*end.node) || ends.contains(&end.node);
     let wires = graph.connections.iter();
     let wires = wires.filter(|wire| copied(&wire.to) && (fed || copied(&wire.from)));
+    let specs = nodes.iter().filter_map(|node| specs.get(&node.id));
+    let tuned = specs.flat_map(|spec| spec.addressed());
+    let tuned: HashSet<_> = tuned.map(|(_, _, name)| name).collect();
+    let channels = graph.channels.iter();
+    let channels = channels.filter(|channel| tuned.contains(channel.name.as_str()));
     let mut part = Graph {
+        channels: channels.cloned().collect(),
         connections: wires.cloned().collect(),
         nodes: nodes.iter().copied().cloned().collect(),
         groups: groups.iter().copied().cloned().collect(),
@@ -35,7 +46,26 @@ impl Document {
         canvas: Option<&str>,
         feeds: Vec<Connection>,
     ) -> Result<HashMap<String, String>, String> {
-        let (graph, ids, next_id) = self.merge(self.graph.clone(), clip, None, canvas, feeds)?;
+        self.lay_down(clip, canvas, feeds, true)
+    }
+
+    pub fn bring(
+        &mut self,
+        clip: Graph,
+        canvas: Option<&str>,
+    ) -> Result<HashMap<String, String>, String> {
+        self.lay_down(clip, canvas, vec![], false)
+    }
+
+    fn lay_down(
+        &mut self,
+        clip: Graph,
+        canvas: Option<&str>,
+        feeds: Vec<Connection>,
+        ours: bool,
+    ) -> Result<HashMap<String, String>, String> {
+        let (graph, ids, next_id) =
+            self.merge(self.graph.clone(), clip, None, canvas, feeds, ours)?;
         self.admit(graph)?;
         self.next_id = next_id;
         Ok(ids)
@@ -48,6 +78,7 @@ impl Document {
         seat: Option<(&str, &str)>,
         canvas: Option<&str>,
         feeds: Vec<Connection>,
+        ours: bool,
     ) -> Result<(Graph, HashMap<String, String>, usize), String> {
         let within = clip.routes().map_err(|e| e.to_string())?;
         let mut ids = HashMap::new();
@@ -107,7 +138,7 @@ impl Document {
             }
             graph.connections.push(wire);
         }
-        self.part_channels(&mut graph, &ids.values().collect())?;
+        self.join_channels(&mut graph, &ids.values().collect(), clip.channels, ours)?;
         Ok((graph, ids, next_id))
     }
 }
@@ -136,7 +167,7 @@ mod tests {
 
     fn cut(doc: &Document, cards: &[&str], fed: bool) -> (Graph, Vec<Connection>) {
         let cards: Vec<_> = cards.iter().map(|id| (*id).to_owned()).collect();
-        excerpt(&doc.graph, &cards, fed)
+        excerpt(&doc.graph, doc.live.interfaces(), &cards, fed)
     }
 
     fn sampled(doc: &mut Document, id: &str, output: &str) -> serde_json::Value {

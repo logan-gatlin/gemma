@@ -1102,7 +1102,7 @@ pub(crate) struct Frame {
     pub(crate) dispatch_tree: DispatchTree,
     pub(crate) scene: Scene,
     pub(crate) hitboxes: Vec<Hitbox>,
-    reaches: Vec<(Range<usize>, Bounds<Pixels>)>,
+    reaches: Vec<Reach>,
     pub(crate) window_control_hitboxes: Vec<(WindowControlArea, Hitbox)>,
     pub(crate) deferred_draws: Vec<DeferredDraw>,
     pub(crate) input_handlers: Vec<Option<PlatformInputHandler>>,
@@ -1239,19 +1239,33 @@ impl Frame {
     fn hit_test_for(&self, position: Point<Pixels>, button: Option<MouseButton>) -> HitTest {
         let mut set_hover_hitbox_count = false;
         let mut hit_test = HitTest::default();
-        let outside = self
+        let reaches = self
             .reaches
             .iter()
-            .filter(|(_, reach)| !reach.contains(&position));
-        let outside: SmallVec<[_; 4]> = outside.map(|(range, _)| range).collect();
+            .filter(|reach| {
+                reach.deaf || reach.by != Point::default() || !reach.clip.contains(&position)
+            });
+        let reaches: SmallVec<[_; 4]> = reaches.collect();
         for (index, hitbox) in self.hitboxes.iter().enumerate().rev() {
+            let around = reaches.iter().filter(|reach| reach.range.contains(&index));
+            let mut at = position;
+            let mut within = true;
+            let mut deaf = false;
+            for reach in around {
+                at = at - reach.by;
+                within &= reach.clip.contains(&position);
+                deaf |= reach.deaf;
+            }
             let bounds = hitbox.bounds.intersect(&hitbox.content_mask.bounds);
-            let inside = match &hitbox.test {
-                Some(test) => test.distance(hitbox.id, position, button) == 0.,
-                None => bounds.contains(&position),
-            };
-            if inside && !outside.iter().any(|range| range.contains(&index)) {
-                hit_test.ids.push(hitbox.id);
+            let inside = within
+                && match &hitbox.test {
+                    Some(test) => test.distance(hitbox.id, at, button) == 0.,
+                    None => bounds.contains(&at),
+                };
+            if inside {
+                if !deaf {
+                    hit_test.ids.push(hitbox.id);
+                }
                 if !set_hover_hitbox_count
                     && hitbox.behavior == HitboxBehavior::BlockMouseExceptScroll
                 {
@@ -2031,6 +2045,13 @@ fn default_bounds(
         (false, false) => display_bounds.origin,
     };
     window_bounds_ctor(Bounds::new(final_origin, base_size))
+}
+
+struct Reach {
+    range: Range<usize>,
+    by: Point<Pixels>,
+    clip: Bounds<Pixels>,
+    deaf: bool,
 }
 
 #[derive(Default)]
@@ -5256,11 +5277,7 @@ impl Window {
     ) -> R {
         self.invalidator.debug_assert_paint_or_prepaint();
         if self.invalidator.prepaints() {
-            let start = self.next_frame.hitboxes.len();
-            let result = f(self);
-            let end = self.next_frame.hitboxes.len();
-            self.next_frame.reaches.push((start..end, clip));
-            return result;
+            return self.with_reach(Point::default(), clip, false, f);
         }
         let scale_factor = self.scale_factor();
         let mut by = by.scale(scale_factor);
@@ -5282,17 +5299,24 @@ impl Window {
         result
     }
 
-    fn with_fading<R>(
+    #[allow(missing_docs)]
+    pub fn with_fading<R>(
         &mut self,
         fade: f32,
         by: Point<Pixels>,
+        heard: bool,
         f: impl FnOnce(&mut Self) -> R,
     ) -> R {
-        self.invalidator.debug_assert_paint();
+        self.invalidator.debug_assert_paint_or_prepaint();
+        let whole = Bounds::new(Point::default(), self.viewport_size);
+        if self.invalidator.prepaints() {
+            let clip = if heard { whole } else { Bounds::default() };
+            return self.with_reach(by, clip, fade < 0.5, f);
+        }
         let placing = Placing {
             scale: 1.,
             by: by.scale(self.scale_factor()).map(|v| v.round()),
-            clip: self.cover_bounds(Bounds::new(Point::default(), self.viewport_size)),
+            clip: self.cover_bounds(whole),
             fade,
         };
         let outer = self.next_frame.scene.begin_placing(placing);
@@ -5301,27 +5325,36 @@ impl Window {
         result
     }
 
-    #[allow(missing_docs)]
-    pub fn paint_fading(
+    fn with_reach<R>(
         &mut self,
-        fade: f32,
         by: Point<Pixels>,
-        draw: impl FnOnce(&mut Self),
-    ) -> FrozenPaint {
+        clip: Bounds<Pixels>,
+        deaf: bool,
+        f: impl FnOnce(&mut Self) -> R,
+    ) -> R {
+        let start = self.next_frame.hitboxes.len();
+        let result = f(self);
+        let range = start..self.next_frame.hitboxes.len();
+        self.next_frame.reaches.push(Reach {
+            range,
+            by,
+            clip,
+            deaf,
+        });
+        result
+    }
+
+    #[allow(missing_docs)]
+    pub fn paint_kept(&mut self, draw: impl FnOnce(&mut Self)) -> FrozenPaint {
         let start = (
             self.next_frame.scene.len(),
             self.next_frame.painted_images.len(),
         );
-        self.with_fading(fade, by, draw);
+        draw(self);
         let scene = &self.next_frame.scene;
         let kept = scene.copy(start.0..scene.len());
         let images = self.next_frame.painted_images[start.1..].to_vec();
         FrozenPaint(std::cell::OnceCell::from((kept, images)))
-    }
-
-    #[allow(missing_docs)]
-    pub fn paint_faded(&mut self, saved: &FrozenPaint, fade: f32, by: Point<Pixels>) {
-        self.with_fading(fade, by, |window| window.paint_frozen(saved, |_| ()));
     }
 
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects

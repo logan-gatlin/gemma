@@ -20,7 +20,7 @@ use crate::{
     Config, Connection, Endpoint, Graph, GraphError, Interface, Interfaces, Node, Ports, Shape,
     Values,
     devices::{News, Said, Watched},
-    graph::{InputShapes, Step},
+    graph::{Air, InputShapes, Step},
 };
 
 #[derive(Debug, Error)]
@@ -202,6 +202,7 @@ struct Seen {
     held: BTreeSet<String>,
     open: BTreeSet<String>,
     doors: BTreeSet<String>,
+    air: Option<Air>,
     fed: Vec<Option<(Shape, bool)>>,
 }
 
@@ -251,6 +252,7 @@ impl Seen {
             held: step.held.clone(),
             open: step.open.clone(),
             doors: step.doors.clone(),
+            air: step.air.clone(),
             fed: feeds(step, interfaces).map(|fed| fed.map(own)).collect(),
         }
     }
@@ -266,6 +268,7 @@ impl Seen {
             && self.held == step.held
             && self.open == step.open
             && self.doors == step.doors
+            && self.air == step.air
             && feeds(step, interfaces).eq(fed)
     }
 }
@@ -843,6 +846,9 @@ impl Engine {
     ) -> Result<(Step<'a>, Interface, InputShapes), Error> {
         const TURNS: usize = 4;
         let mut types = Ports::new();
+        if let Some(air) = &step.air {
+            air.fill(&mut types, None);
+        }
         let mut turn = 0;
         loop {
             let (own, interface) = self.declare_step(step, &types)?;

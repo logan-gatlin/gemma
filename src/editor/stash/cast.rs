@@ -72,7 +72,8 @@ impl Cue {
                 node.kind = kind.to_owned();
             }
         }
-        let alone = !saved.is_group() && saved.cards.len() <= 1;
+        let nodes = saved.cards.iter().all(|card| card.kind.is_some());
+        let alone = !saved.is_group() && saved.cards.len() <= 1 && nodes;
         Ok(Self { clip, main, alone })
     }
 

@@ -1,16 +1,13 @@
 mod beams;
-mod icons;
+mod details;
+mod draft;
 mod list;
 
 use super::{
-    art::Art,
-    flower::TOP,
     instruments::{CONTROL_RADIUS, shadow},
-    menu::{Choice, Whose},
-    nine::{Emblem, Heart},
     palette::{
-        ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, GREEN, INK, LOW, MIST, PINK, PRESS, RED, SKY,
-        SMALL_WORD, VIOLET, WORD, YELLOW, blend, ink,
+        ASH, CARDBOARD, CORNER, CREAM, CREASE, FADED, INK, LOW, MIST, PRESS, SMALL_WORD, WORD,
+        YELLOW, blend, ink,
     },
     tone::{CHOOSE, DEAD, tone},
     *,
@@ -26,7 +23,6 @@ use gpui::RenderImage;
 use std::{cell::RefCell, sync::Arc};
 
 pub(super) use beams::{Beam, Beams};
-pub(super) use icons::{Ask, Icons};
 pub(super) use list::Channels;
 
 const DISC: f32 = 22.;
@@ -126,28 +122,42 @@ impl Snapshot {
         self.graph.channel(&self.interfaces, name)
     }
 
+    fn backed(&self, channel: Channel) -> Channel {
+        let spec = self.sender(&channel.name);
+        let spec = spec.and_then(|sender| self.interfaces.get(&sender.id));
+        channel.backed(spec.map(|spec| &**spec))
+    }
+
     fn receivers(&self, name: &str) -> impl Iterator<Item = &Node> {
         self.graph.receivers(&self.interfaces, name)
     }
 
     fn channel(&self, name: &str) -> Option<Channel> {
-        let spec = self.interfaces.get(&self.sender(name)?.id)?;
-        Some(spec.broadcast(name))
+        let heard = || Some(Channel::called(self.broadcasts.get_key_value(name)?.0));
+        let channel = self.declared_channel(name).or_else(heard);
+        channel.map(|channel| self.backed(channel))
     }
 
     pub(super) fn channels(&self) -> impl Iterator<Item = Channel> {
         let declared = self.graph.channels(&self.interfaces);
-        let quiet = declared.filter(|channel| !self.broadcasts.contains_key(&channel.name));
-        quiet.chain(self.broadcasts.keys().filter_map(|name| self.channel(name)))
+        let heard = self.broadcasts.keys();
+        let heard = heard.filter(|name| self.declared_channel(name).is_none());
+        let all = declared.chain(heard.map(|name| Channel::called(name)));
+        all.map(|channel| self.backed(channel))
     }
 
     fn sent(&self, channel: &str) -> Option<&Endpoint> {
         self.routes.source(self.graph.feed(self.sender(channel)?)?)
     }
 
-    fn carried(&self, channel: &str) -> Option<&Shape> {
+    fn carried(&self, channel: &str) -> Option<Shape> {
+        let said = self.graph.stored(channel).and_then(|told| told.carries);
+        if let Some(said) = said {
+            return Some(said.shape());
+        }
         let given = self.sent(channel).and_then(|from| self.given(from));
-        given.or_else(|| Some(&self.broadcasts.get(channel)?.1))
+        let given = given.or_else(|| Some(&self.broadcasts.get(channel)?.1));
+        given.cloned()
     }
 
     fn given(&self, from: &Endpoint) -> Option<&Shape> {
@@ -156,7 +166,10 @@ impl Snapshot {
 }
 
 impl Editor {
-    fn icon_of(&self, channel: &Channel) -> Option<&str> {
+    fn icon_of<'a>(&'a self, channel: &'a Channel) -> Option<&'a str> {
+        if channel.icon.starts_with('<') {
+            return Some(&channel.icon);
+        }
         let snapshot = &self.worker.snapshot;
         let mut kinds = self.worker.library.values();
         let kind = if channel.icon.is_empty() {
@@ -168,20 +181,9 @@ impl Editor {
         Some(&kind?.metadata.icon)
     }
 
-    pub(super) fn channel_heart(&self, id: &str) -> Heart {
-        let Some(channel) = self.worker.snapshot.channel(id) else {
-            return Heart::default();
-        };
-        let icon = self.icon_of(&channel).and_then(|icon| badge(icon, INK));
-        let emblem = match icon {
-            Some(icon) => Emblem::Icon(icon, self.tone_of(id)),
-            None => Emblem::Art(Art::Radio),
-        };
-        Heart::new(emblem, &channel.name)
-    }
-
     fn tone_of(&self, channel: &str) -> u32 {
-        self.worker.snapshot.carried(channel).map_or(DEAD, tone)
+        let shape = self.worker.snapshot.carried(channel);
+        shape.as_ref().map_or(DEAD, tone)
     }
 
     fn sign_of(&self, channel: &Channel) -> Sign {
@@ -205,13 +207,12 @@ impl Editor {
         };
         let snapshot = &self.worker.snapshot;
         let name = name.as_ref();
-        let channel = snapshot.channel(name).unwrap_or_else(|| Channel {
-            name: name.to_owned(),
-            ..Channel::default()
-        });
+        let channel = snapshot.channel(name);
+        let gone = channel.is_none();
+        let channel = channel.unwrap_or_else(|| Channel::called(name));
         let mut sign = self.sign_of(&channel);
         let sender = snapshot.sender(name);
-        if sender.is_none_or(|sender| sends && sender.id != id) {
+        if gone || sends && sender.is_none_or(|sender| sender.id != id) {
             sign.lost = true;
             sign.color = DEAD;
         }
@@ -224,7 +225,7 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        self.open_channels(Some(target), self.pointer, window, cx);
+        self.open_channels(Some(target), window, cx);
     }
 
     pub(super) fn make_wireless(&mut self, wires: Vec<Connection>, view: gpui::Size<Pixels>) {

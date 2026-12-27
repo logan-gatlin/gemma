@@ -207,7 +207,7 @@ fn renamed<'a>(
     texts.iter().any(written).then_some([gone, come])
 }
 
-fn fresh_id(graph: &Graph, kind: &str, next: &mut usize) -> String {
+pub fn fresh_id(graph: &Graph, kind: &str, next: &mut usize) -> String {
     let stem = node_id(kind);
     loop {
         let id = format!("{stem}-{next}");
@@ -331,6 +331,7 @@ impl Document {
             return Ok(());
         }
         hold_rows(candidate, next.interfaces());
+        candidate.enroll(next.interfaces());
         let late = candidate.late();
         for wire in &mut candidate.connections {
             wire.late = late.contains(&wire.to);

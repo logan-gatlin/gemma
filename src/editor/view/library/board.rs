@@ -46,7 +46,8 @@ pub(super) fn edge(color: u32) -> Div {
 
 impl Showroom {
     pub(super) fn sign_under(&self, pointer: Pos, now: Instant) -> Option<String> {
-        let (x, y) = (f32::from(pointer.x), f32::from(pointer.y));
+        let x = self.board_x(pointer)?;
+        let y = f32::from(pointer.y);
         let space = &self.space;
         if x < space.left() {
             let at = y - BAR - RAIL_TOP - f32::from(self.rail.offset().y);
@@ -55,7 +56,7 @@ impl Showroom {
             let sign = self.signs.get(at).filter(|_| inside)?;
             return Some(sign.package.clone()).filter(|package| real(package));
         }
-        if x >= space.wall() || y < BAR + plan::SEARCH {
+        if y < BAR + plan::SEARCH || !self.scroll.landed(now) {
             return None;
         }
         let package = self.plan.sign_at(y - BAR - HEAD + self.scroll.at(now))?;
@@ -70,52 +71,73 @@ fn real(package: &str) -> bool {
 impl Editor {
     pub(super) fn board(&mut self, now: Instant, cx: &mut Context<Self>) -> Div {
         let room = &self.showroom;
+        let left = room.space.left();
+        let shift = room.pages.board;
+        let (offset, shown) = (room.scroll.at(now), room.scroll.shown(now));
+        let landed = room.scroll.landed(now);
+        let leaving = room.scroll.leaving(now);
+        let bar = room.scroll.bar(room.most());
+        let empty = room.plan.tiles.is_empty() && self.worker.starting();
+        let leaving = leaving.map(|(offset, shown)| {
+            let stretch = self.stretch(offset, false, cx).id("leaving");
+            passage::fading(stretch, shown).heard(false)
+        });
+        let stretch = self.stretch(offset, true, cx);
+        div()
+            .absolute()
+            .top(px(BAR))
+            .bottom_0()
+            .left(px(shift))
+            .w_full()
+            .overflow_hidden()
+            .children(leaving)
+            .child(passage::fading(stretch, shown).heard(landed))
+            .when(empty, |s| {
+                let text = div().absolute().left(px(left)).top(px(HEAD));
+                s.child(text.text_color(rgb(HAZE)).child("Loading nodes"))
+            })
+            .child(self.board_top(cx))
+            .child(self.rail(cx))
+            .children(bar)
+    }
+
+    fn stretch(&mut self, offset: f32, stays: bool, cx: &mut Context<Self>) -> Div {
+        let room = &self.showroom;
         let space = room.space;
         let whole = |v: f32| (v * space.pixels).round() / space.pixels;
-        let offset = whole(room.scroll.at(now));
+        let offset = whole(offset);
         let left = space.left();
-        let shift = room.shift.at(now);
-        let (tiles_were, heads_were) = &room.places;
         let seen = |top: f32, bottom: f32| bottom > 0. && top < space.height;
-        let wide = space.width - space.side * room.aside.at(now);
         let mut heads = vec![];
         for head in &room.plan.heads {
-            let mut top = HEAD + head.top - offset;
-            let was = heads_were.iter().find(|(mark, _)| *mark == head.mark);
-            if let Some((_, was)) = was.filter(|_| shift < 1.) {
-                top = was + (top - was) * shift;
-            }
+            let top = HEAD + head.top - offset;
             if seen(top, top + head.bottom - head.top) {
                 let line = self.board_head(head.mark, &space, cx);
                 let line = line.absolute().left(px(left)).top(px(whole(top)));
-                heads.push(line.w(px(wide - left - space.right())));
+                heads.push(line.w(px(space.room())));
             }
         }
         let name = space.name();
         let near = room.plan.tiles.iter().filter_map(|tile| {
             let mut corner = tile.picture.origin + pos(left, HEAD - offset);
-            let was = tiles_were.get(&tile.item.key).filter(|_| shift < 1.);
-            if let Some(was) = was {
-                corner = *was + (corner - *was) * shift;
-            }
             corner.y = px(whole(corner.y.into()));
             let bounds = Bounds::new(corner, tile.picture.size);
             let (top, bottom) = (f32::from(bounds.top()), f32::from(bounds.bottom()));
             seen(top - GAP, bottom + GAP + name.line).then(|| (tile.item.clone(), bounds))
         });
         let near: Vec<_> = near.collect();
-        let chosen = room.chosen().map(|key| match room.plan.find(key) {
-            Some(_) => key.to_owned(),
-            None => key.split('\n').next().unwrap_or(key).to_owned(),
-        });
+        let chosen = room.chosen().and_then(|key| room.plan.ring(key));
+        let chosen = chosen.map(str::to_owned);
         let mut tiles = vec![];
         for (item, bounds) in near {
             let spot = (On::Wall, item.key.clone());
-            let drawn = bounds + pos(0., BAR);
-            self.showroom.drawn.borrow_mut().insert(spot.clone(), drawn);
+            if stays {
+                let drawn = bounds + pos(self.showroom.pages.board, BAR);
+                self.showroom.drawn.borrow_mut().insert(spot.clone(), drawn);
+            }
             let marked = chosen.as_ref() == Some(&item.key);
             let over = self.showroom.over.as_ref();
-            let over = over.is_some_and(|(over, _)| *over == spot);
+            let over = stays && over.is_some_and(|(over, _)| *over == spot);
             let shown = self.demo_picture(&spot, &item, bounds.size, cx);
             let ring = Bounds::new(Pos::default(), bounds.size).dilate(px(2. * RING));
             let ring = cards::place(div(), ring);
@@ -138,33 +160,14 @@ impl Editor {
                 });
             tiles.push(tile);
         }
-        let most = self.showroom.most();
-        let bar = self.showroom.scroll.bar(most);
-        let empty = self.showroom.plan.tiles.is_empty() && self.worker.starting();
-        div()
-            .absolute()
-            .top(px(BAR))
-            .bottom_0()
-            .left_0()
-            .w(px(wide))
-            .overflow_hidden()
-            .children(heads)
-            .children(tiles)
-            .when(empty, |s| {
-                let text = div().absolute().left(px(left)).top(px(HEAD));
-                s.child(text.text_color(rgb(HAZE)).child("Loading nodes"))
-            })
-            .child(self.board_top(cx))
-            .child(self.rail(cx))
-            .children(bar)
+        div().absolute().inset_0().children(heads).children(tiles)
     }
 
     pub(super) fn item_name(&self, item: &Item, text: Text) -> Div {
         let node = self.worker.library.get(&item.kind);
-        let broken = match &item.ware {
-            Some(ware) => ware.trouble.is_some(),
-            None => node.is_some_and(|node| node.rejected.is_some()),
-        };
+        let ware = item.ware.as_ref();
+        let broken = ware.is_some_and(|ware| ware.trouble.is_some() || ware.broken.is_some())
+            || node.is_some_and(|node| node.rejected.is_some());
         row()
             .gap(px(6.))
             .font_family(fonts::TITLE)
@@ -294,13 +297,13 @@ impl Editor {
                     .top_0()
                     .left_0()
                     .right_0()
-                    .h(px(62.))
+                    .h(px(plan::SEARCH))
                     .bg(rgb(INSIDE)),
             )
             .child(
                 div()
                     .absolute()
-                    .top(px(62.))
+                    .top(px(plan::SEARCH))
                     .left_0()
                     .right_0()
                     .bottom_0()
@@ -318,7 +321,7 @@ impl Editor {
         let room = &mut self.showroom;
         let space = room.space;
         let searched = room.order.as_ref().is_some_and(|order| !order.blank());
-        let standing = room.plan.standing(room.scroll.end(), &space);
+        let standing = room.plan.standing(room.scroll.end());
         let standing = standing.filter(|_| !searched).map(str::to_owned);
         if standing != room.standing {
             let at = |package: &String| room.signs.iter().position(|it| it.package == *package);
@@ -366,7 +369,7 @@ impl Editor {
                     this.focus_search(window, cx);
                     let room = &mut this.showroom;
                     if let Some(top) = room.plan.start(&package) {
-                        room.scroll.go(top, room.most());
+                        room.scroll.leap(top, room.most(), space.height);
                     }
                     this.redraw(cx);
                 }),

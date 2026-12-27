@@ -44,6 +44,7 @@ pub struct Sign {
 pub struct Ware {
     pub saved: Arc<Saved>,
     pub trouble: Option<String>,
+    pub broken: Option<String>,
     pub ends: Option<Arc<Interface>>,
 }
 
@@ -142,10 +143,15 @@ impl Item {
     }
 }
 
+pub fn kind_of(key: &str) -> &str {
+    key.split('\n').next().unwrap_or(key)
+}
+
 impl Rack {
     pub fn find(&self, key: &str, library: &Library) -> Option<Item> {
         let Some((kind, path)) = key.split_once('\n') else {
-            return Some(Item::node(key, library.get(key)?));
+            let node = library.get(key).filter(|node| node.listed);
+            return Some(Item::node(key, node?));
         };
         let kept = self.kinds.get(kind).into_iter().flatten();
         let mut wares = kept.chain(&self.groups).chain(&self.lost);
@@ -247,8 +253,7 @@ impl Wish<'_> {
             .collect();
         nodes.sort_by_key(|(place, ..)| *place);
         let part = |key: &str, loose: bool| {
-            let kind = key.split('\n').next()?;
-            let (home, id) = split(&library.get(kind)?.stem);
+            let (home, id) = split(&library.get(kind_of(key))?.stem);
             let groups = labels.get(home).map_or(&[][..], |label| &label.groups);
             Some((home, (!loose).then(|| seat_in(groups, id).0)))
         };

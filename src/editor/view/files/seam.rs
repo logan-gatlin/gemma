@@ -637,6 +637,7 @@ impl Editor {
             self.end_drag();
             self.save_workspace(cx);
         }
+        self.showroom.rest_films(cx);
         self.hand = None;
         self.store_workspace();
         self.haul = None;
@@ -701,7 +702,7 @@ impl Editor {
         Stakes {
             work: self.worker.stake(),
             code: self.authoring.unapplied(cx),
-            entry: self.controls.entry.is_some(),
+            entry: self.controls.entry.is_some() || self.types_channel(),
             running: running.or(renames),
             exports: self.exports.iter().map(|job| job.file.clone()).collect(),
             refused: refused.map(str::to_owned),

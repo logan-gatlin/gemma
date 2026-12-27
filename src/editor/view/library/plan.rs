@@ -1,9 +1,10 @@
-use super::stock::{Item, Shelf, Sign};
+use super::films;
+use super::stock::{Item, Shelf, Sign, kind_of};
 use crate::editor::{BAR, Pos, pos, sources::split, view::wall::Way};
 use gpui::{Bounds, Pixels, point, px, size};
 
 pub const HEAD: f32 = 76.;
-pub const SEARCH: f32 = 60.;
+pub const SEARCH: f32 = 62.;
 pub const GAP: f32 = 16.;
 pub const LINE: f32 = 20.;
 pub const UNDER: f32 = 6.;
@@ -18,8 +19,6 @@ const SEEN: f32 = 84.;
 pub struct Space {
     pub width: f32,
     pub height: f32,
-    pub side: f32,
-    pub aside: bool,
     pub pixels: f32,
     columns: usize,
     step: f32,
@@ -36,7 +35,7 @@ const fn text(size: f32, line: f32) -> Text {
 }
 
 impl Space {
-    pub fn new(view: gpui::Size<Pixels>, pixels: f32, aside: bool) -> Self {
+    pub fn new(view: gpui::Size<Pixels>, pixels: f32) -> Self {
         let (width, height) = (f32::from(view.width), f32::from(view.height));
         let mut space = Self {
             width,
@@ -48,26 +47,28 @@ impl Space {
         let whole = space.room() + GAP;
         let left = (whole / (wish + GAP) / 2.).round().max(1.);
         space.step = whole / left / 2.;
-        space.side = whole / 2.;
-        space.columns = left as usize * if aside { 1 } else { 2 };
-        space.aside = aside;
+        space.columns = left as usize * 2;
         space
+    }
+
+    pub fn still_pixels(&self) -> f32 {
+        films::sharpness(size(px(self.width), px(self.height)), self.pixels)
     }
 
     pub fn large(&self) -> bool {
         self.width >= 1900.
     }
 
+    pub fn preview_scale(&self) -> f32 {
+        (self.width / 1180.).clamp(1., 1.6)
+    }
+
     pub fn small(&self) -> bool {
         self.width < 1200.
     }
 
-    pub fn wall(&self) -> f32 {
-        self.width - if self.aside { self.side } else { 0. }
-    }
-
     pub fn pill(&self) -> f32 {
-        self.width - self.side - self.left() - self.right()
+        (self.room() - GAP) / 2.
     }
 
     pub fn left(&self) -> f32 {
@@ -79,7 +80,7 @@ impl Space {
     }
 
     pub fn room(&self) -> f32 {
-        (self.wall() - self.left() - self.right()).max(80.)
+        (self.width - self.left() - self.right()).max(80.)
     }
 
     pub fn title(&self) -> Text {
@@ -157,7 +158,7 @@ impl Grid {
     }
 }
 
-#[derive(Clone, Copy, PartialEq)]
+#[derive(Clone, Copy)]
 pub enum Mark {
     Sign(usize),
     Row(usize, usize),
@@ -256,11 +257,17 @@ impl Plan {
     }
 
     pub fn most(&self, space: &Space) -> f32 {
-        (HEAD + self.height + END - space.height).max(0.)
+        let last = self.stretches.last().map_or(0., |it| it.top);
+        (HEAD + self.height + END - space.height).max(last)
     }
 
     pub fn find(&self, key: &str) -> Option<usize> {
         self.tiles.iter().position(|tile| tile.item.key == key)
+    }
+
+    pub fn ring(&self, key: &str) -> Option<&str> {
+        let tile = self.find(key).or_else(|| self.find(kind_of(key)))?;
+        Some(&self.tiles[tile].item.key)
     }
 
     pub fn under(&self, at: Pos, space: &Space) -> Option<usize> {
@@ -305,9 +312,8 @@ impl Plan {
         stretch.map(|it| it.top).or_else(tile)
     }
 
-    pub fn standing(&self, offset: f32, space: &Space) -> Option<&str> {
-        let at_end = offset > 0. && offset >= self.most(space) - 4.;
-        let line = if at_end { f32::MAX } else { offset + SEEN };
+    pub fn standing(&self, offset: f32) -> Option<&str> {
+        let line = offset + SEEN;
         let before = self.stretches.iter().rfind(|it| it.top <= line);
         let stretch = before.or(self.stretches.first())?;
         Some(&stretch.package)
@@ -367,19 +373,16 @@ impl Plan {
     }
 }
 
-pub fn visible(top: f32, bottom: f32, offset: f32, space: &Space) -> bool {
-    HEAD + bottom > offset && HEAD + top < offset + space.height
-}
-
 pub fn inside(
     whole: Bounds<Pixels>,
     extent: gpui::Size<Pixels>,
     pad: f32,
+    limit: f32,
 ) -> (Bounds<Pixels>, f32) {
     let room = whole.dilate(px(-pad));
     let across = room.size.width / extent.width.max(px(1.));
     let down = room.size.height / extent.height.max(px(1.));
-    let scale = across.min(down).clamp(0.02, 1.);
+    let scale = across.min(down).clamp(0.02, limit);
     let extent = extent.map(|v| v * scale);
     let corner: Pos = whole.center() - pos(extent.width.into(), extent.height.into()) * 0.5;
     (Bounds::new(corner, extent), scale)
@@ -390,7 +393,7 @@ pub fn from_top(
     extent: gpui::Size<Pixels>,
     pad: f32,
 ) -> (Bounds<Pixels>, f32) {
-    let (row, scale) = inside(whole, size(extent.width, px(1.)), pad);
+    let (row, scale) = inside(whole, size(extent.width, px(1.)), pad, 1.);
     let tall = extent.height * scale;
     let top = (row.center().y - tall / 2.).max(whole.top() + px(pad));
     let extent = size(row.size.width, tall);
@@ -420,8 +423,8 @@ mod tests {
         };
         let shelf = |rows| Shelf { sign: None, rows };
         let views = [(1440., 900., 1.), (2560., 1440., 2.), (900., 600., 1.25)];
-        for ((width, height, pixels), aside) in views.into_iter().zip([false, true, true]) {
-            let space = Space::new(size(px(width), px(height)), pixels, aside);
+        for (width, height, pixels) in views {
+            let space = Space::new(size(px(width), px(height)), pixels);
             let shelves = vec![
                 shelf(vec![row("a", 7), row("b", 2)]),
                 shelf(vec![row("c", 9)]),
@@ -433,12 +436,8 @@ mod tests {
                 let mut before = plan.tiles[..i].iter();
                 assert!(before.all(|other| !other.picture.intersects(&spot)));
                 let offset = plan.reveal(i, 0., &space);
-                assert!(visible(
-                    spot.top().into(),
-                    spot.bottom().into(),
-                    offset,
-                    &space
-                ));
+                assert!(HEAD + f32::from(spot.bottom()) > offset);
+                assert!(HEAD + f32::from(spot.top()) < offset + space.height);
             }
             let mut at = 0;
             for _ in 0..40 {

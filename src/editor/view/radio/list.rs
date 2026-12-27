@@ -1,25 +1,75 @@
+use super::details::Open;
 use super::*;
 use crate::editor::{stash::Saved, view::popup::Face};
-use gpui::{Entity, ScrollHandle};
+use gpui::{Entity, Focusable, ScrollHandle};
 use gpui_component::input::InputState;
+use std::ops::Range;
 
-const WIDTH: f32 = 700.;
-const TALL: f32 = 430.;
+const WIDE: f32 = 1000.;
+const TALL: f32 = 640.;
+const LIST: f32 = 384.;
 const LINE: f32 = 46.;
 const HEAD: f32 = 30.;
 const LOOSE: &str = "Without category";
+const ABOUT: &str = "A channel carries a value to any number of receivers, without cables.";
 
 pub(in crate::editor::view) struct Channels {
-    target: Option<Target>,
-    search: Entity<InputState>,
+    pub(super) target: Option<Target>,
+    pub(super) search: Entity<InputState>,
     scroll: ScrollHandle,
-    mark: Option<String>,
+    pub(super) open: Open,
+    pub(super) known: Known,
     press: Option<(String, Pos)>,
+}
+
+#[derive(Default)]
+pub(super) struct Known {
+    seen: (String, u64, usize),
+    any: bool,
+    rows: Vec<Row>,
+    categories: Vec<String>,
 }
 
 impl Channels {
     pub fn card(&self) -> Option<&String> {
         self.target.as_ref().map(|target| &target.node)
+    }
+
+    pub(super) fn first(&self) -> Option<&str> {
+        let line = self.known.rows.iter().find_map(Row::channel)?;
+        Some(&line.name)
+    }
+
+    fn near(&self) -> (Range<usize>, f32, f32) {
+        let from = -f32::from(self.scroll.offset().y) - TALL / 2.;
+        let (mut near, mut top) = (0..0, 0.);
+        let (mut above, mut below) = (0., 0.);
+        for (at, row) in self.known.rows.iter().enumerate() {
+            let end = top + row.tall();
+            if end < from {
+                (near, above) = (at + 1..at + 1, end);
+            } else if top < from + 2. * TALL {
+                near.end = at + 1;
+            } else {
+                below += row.tall();
+            }
+            top = end;
+        }
+        (near, above, below)
+    }
+
+    fn show(&self, row: usize) {
+        let rows = &self.known.rows;
+        let top: f32 = rows[..row].iter().map(Row::tall).sum();
+        let room = f32::from(self.scroll.bounds().size.height);
+        let offset = self.scroll.offset();
+        let least = top + rows[row].tall() - room;
+        let goal = (-f32::from(offset.y)).max(least).min(top);
+        self.scroll.set_offset(pos(f32::from(offset.x), -goal));
+    }
+
+    fn now<'a>(&'a self, id: &'a str) -> &'a str {
+        self.open.draft.now(id).map_or(id, |told| &told.name)
     }
 }
 
@@ -31,20 +81,11 @@ struct Line {
     icon: Option<String>,
     color: u32,
     from: Option<String>,
-    count: usize,
 }
 
 enum Row {
     Head(String),
     Channel(Line),
-}
-
-fn row_head(name: String) -> Div {
-    row()
-        .flex_none()
-        .h(px(HEAD))
-        .px(px(10.))
-        .child(bold(name, WORD).text_color(rgb(FADED)))
 }
 
 impl Row {
@@ -65,17 +106,14 @@ impl Row {
 
 impl Editor {
     pub(in crate::editor::view) fn channels(&self) -> Option<&Channels> {
-        let popup = self.popup.as_ref()?;
-        let list = |face: &'_ Face| matches!(face, Face::Channels(_));
-        let below = popup.under.as_deref().filter(|under| list(&under.face));
-        match &below.unwrap_or(popup).face {
+        match &self.plain_popup()?.face {
             Face::Channels(list) => Some(list),
             _ => None,
         }
     }
 
-    fn channels_mut(&mut self) -> Option<&mut Channels> {
-        match &mut self.popup.as_mut()?.face {
+    pub(super) fn channels_mut(&mut self) -> Option<&mut Channels> {
+        match &mut self.plain_popup_mut()?.face {
             Face::Channels(list) => Some(list),
             _ => None,
         }
@@ -84,42 +122,50 @@ impl Editor {
     pub(in crate::editor::view) fn open_channels(
         &mut self,
         target: Option<Target>,
-        at: Pos,
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
         self.drop_all();
         let search = cx.new(|cx| line_input(window, cx));
         search.update(cx, |search, cx| search.focus(window, cx));
-        on_change(&search, window, cx, |this, _, cx| {
-            if let Some(list) = this.channels_mut() {
-                list.mark = None;
-            }
-            cx.notify();
-        });
+        on_change(&search, window, cx, |_, _, cx| cx.notify());
+        let tuned = target.as_ref().and_then(|target| self.channel_at(target));
         let list = Channels {
             target,
             search,
             scroll: ScrollHandle::new(),
-            mark: None,
+            open: Open::new(window, cx),
+            known: Known::default(),
             press: None,
         };
-        self.open_popup(at, Face::Channels(Box::new(list)));
+        self.open_popup(Pos::default(), Face::Channels(Box::new(list)));
+        let known = |name: &String| self.worker.snapshot.channel(name).is_some();
+        if let Some(tuned) = tuned.filter(known) {
+            self.open_channel(Some(&tuned), cx);
+        }
         cx.notify();
+    }
+
+    fn channel_at(&self, target: &Target) -> Option<String> {
+        let name = Channel::from_address(self.address_setting(target)?)?;
+        Some(name.into_owned())
+    }
+
+    pub(super) fn whereabouts(&self, id: &str) -> String {
+        let snapshot = &self.worker.snapshot;
+        let name = self.node_title(id).unwrap_or_default();
+        let home = snapshot.routes.home(id);
+        match home.and_then(|home| snapshot.graph.group(home)) {
+            Some(group) => format!("{name}, in {}", group.name),
+            None => name,
+        }
     }
 
     fn line(&self, channel: &Channel) -> Line {
         let snapshot = &self.worker.snapshot;
         let source = snapshot.sent(&channel.name);
-        let from = snapshot.sender(&channel.name).map(|sender| {
-            let id = &sender.id;
-            let name = self.node_title(id).unwrap_or_default();
-            let home = snapshot.routes.home(id);
-            match home.and_then(|home| snapshot.graph.group(home)) {
-                Some(group) => format!("{name}, in {}", group.name),
-                None => name,
-            }
-        });
+        let from = snapshot.sender(&channel.name);
+        let from = from.map(|sender| self.whereabouts(&sender.id));
         let shape = snapshot.carried(&channel.name);
         let category = || {
             let kind = &snapshot.node(&source?.node)?.kind;
@@ -136,30 +182,29 @@ impl Editor {
             name: channel.name.clone(),
             about: channel.description.clone(),
             category,
-            word: shape.map(gemma::words::kind).unwrap_or_default(),
+            word: shape.as_ref().map(gemma::words::kind).unwrap_or_default(),
             icon: self.icon_of(channel).map(str::to_owned),
-            color: shape.map_or(DEAD, tone),
+            color: shape.as_ref().map_or(DEAD, tone),
             from,
-            count: snapshot.receivers(&channel.name).count(),
         }
     }
 
-    pub(in crate::editor::view) fn categories(&self) -> Vec<String> {
-        let channels = self.worker.snapshot.channels();
-        let mut names: Vec<_> = channels
-            .map(|channel| self.line(&channel).category)
-            .collect();
-        names.retain(|name| !name.is_empty());
-        names.sort_by_key(|name| name.to_lowercase());
-        names.dedup();
-        names
-    }
-
-    fn rows(&self, list: &Channels, cx: &gpui::App) -> Vec<Row> {
+    pub(super) fn known_channels(&self, list: &Channels, cx: &gpui::App) -> Option<Known> {
         let query = list.search.read(cx).value().to_lowercase();
+        let edits = self.worker.snapshot.edits();
+        let seen = (query, edits, self.showroom.version());
+        if list.known.seen == seen {
+            return None;
+        }
+        let query = &seen.0;
         let channels = self.worker.snapshot.channels();
-        let lines = channels.map(|channel| self.line(&channel));
-        let found = lines.filter(|line| {
+        let lines: Vec<_> = channels.map(|channel| self.line(&channel)).collect();
+        let any = !lines.is_empty();
+        let named = lines.iter().filter(|line| !line.category.is_empty());
+        let mut categories: Vec<_> = named.map(|line| line.category.clone()).collect();
+        categories.sort_by_key(|name| name.to_lowercase());
+        categories.dedup();
+        let found = lines.into_iter().filter(|line| {
             let from = line.from.as_deref().unwrap_or_default();
             let text = [&line.name, &line.about, &line.category, &line.word, from].join("\n");
             let text = text.to_lowercase();
@@ -172,30 +217,43 @@ impl Editor {
         });
         let mut rows = vec![];
         let mut before = None;
+        let plain = found.iter().all(|line| line.category.is_empty());
         for line in found {
-            if before.as_ref() != Some(&line.category) {
+            if !plain && before.as_ref() != Some(&line.category) {
                 rows.push(Row::Head(line.category.clone()));
                 before = Some(line.category.clone());
             }
             rows.push(Row::Channel(line));
         }
-        rows
+        Some(Known {
+            seen,
+            any,
+            rows,
+            categories,
+        })
     }
 
-    pub(in crate::editor::view) fn on_air(&self, cx: &gpui::App) -> Vec<String> {
+    pub(in crate::editor::view) fn on_air(&self) -> Vec<String> {
         let Some(list) = self.channels() else {
             return vec![];
         };
         let from = -f32::from(list.scroll.offset().y);
         let mut top = 0.;
-        let mut seen = vec![];
-        for row in self.rows(list, cx) {
+        let mut seen: Vec<_> = list
+            .open
+            .draft
+            .name()
+            .map(str::to_owned)
+            .into_iter()
+            .collect();
+        for row in &list.known.rows {
             let end = top + row.tall();
             if let Row::Channel(line) = row
                 && end > from
                 && top < from + TALL
+                && !seen.contains(&line.name)
             {
-                seen.push(line.name);
+                seen.push(line.name.clone());
             }
             top = end;
         }
@@ -211,36 +269,32 @@ impl Editor {
 
     fn take_channel(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
         let target = self.channels().and_then(|list| list.target.clone());
+        let Some(target) = target else {
+            return self.open_channel(Some(id), cx);
+        };
         self.shut_popup(window, cx);
-        if let Some(target) = target {
-            return self
-                .worker
-                .queue(Edit::Radio(Radio::Tune(target, id.to_owned())));
-        }
-        if let Some(end) = self.worker.snapshot.sender(id).map(|node| node.id.clone()) {
-            self.visit(&end, window.viewport_size());
-        }
+        self.worker
+            .queue(Edit::Radio(Radio::Tune(target, id.to_owned())));
     }
 
-    fn next_receiver(&mut self, id: &str, window: &mut Window, cx: &mut Context<Self>) {
-        let ends: Vec<_> = self
-            .worker
-            .snapshot
-            .receivers(id)
-            .map(|node| node.id.clone())
-            .collect();
-        let last = ends.iter().rposition(|end| self.selected.contains(end));
-        let next = last.map_or(0, |last| (last + 1) % ends.len());
-        if let Some(end) = ends.get(next) {
-            self.shut_popup(window, cx);
-            self.visit(end, window.viewport_size());
-        }
-    }
-
-    fn pull_receiver(&mut self, id: &str, press: Pos, window: &mut Window, cx: &mut Context<Self>) {
-        let Some(saved) = self.tuned(id) else { return };
+    pub(super) fn pull_card(
+        &mut self,
+        id: &str,
+        kind: Option<&str>,
+        press: Pos,
+        window: &mut Window,
+        cx: &mut Context<Self>,
+    ) {
+        let Some(kind) = kind.map(str::to_owned) else {
+            return;
+        };
+        let told = self.channels().and_then(|list| list.open.draft.now(id));
+        let told = told.cloned().or_else(|| self.worker.snapshot.channel(id));
+        let Some(saved) = told.and_then(|channel| self.tuned(&channel, &kind)) else {
+            return;
+        };
         self.shut_popup(window, cx);
-        self.pull_out(Arc::new(saved), press, window, cx);
+        self.pull_out(&kind, Arc::new(saved), press, window, cx);
     }
 
     fn radio_kind(&self, stem: &str) -> Option<&str> {
@@ -258,10 +312,8 @@ impl Editor {
         self.radio_kind(RECEIVER)
     }
 
-    fn tuned(&self, channel: &str) -> Option<Saved> {
-        let kind = &self.worker.library[self.receiver()?];
-        let channel = self.worker.snapshot.channel(channel)?;
-        Saved::tuned(&channel, kind)
+    fn tuned(&self, channel: &Channel, kind: &str) -> Option<Saved> {
+        Saved::tuned(channel, &self.worker.library[kind])
     }
 
     pub(in crate::editor::view) fn receivers(&self) -> Vec<Arc<Saved>> {
@@ -277,16 +329,16 @@ impl Editor {
                     Some((spec, from)) => want.takes(spec, &from.port),
                     None => snapshot
                         .carried(&channel.name)
-                        .is_some_and(|given| want.suits(given)),
+                        .is_some_and(|given| want.suits(&given)),
                 }
             })
         };
         let channels = snapshot.channels().filter(fits);
-        let tuned = channels.filter_map(|channel| self.tuned(&channel.name));
+        let tuned = channels.filter_map(|channel| self.tuned(&channel, self.receiver()?));
         tuned.map(Arc::new).collect()
     }
 
-    pub(in crate::editor::view) fn sent_to(&self, saved: &Saved) -> Option<&Shape> {
+    pub(in crate::editor::view) fn sent_to(&self, saved: &Saved) -> Option<Shape> {
         let channel = saved.channel.as_ref()?;
         self.worker.snapshot.carried(&channel.name)
     }
@@ -304,18 +356,27 @@ impl Editor {
         let Some(list) = self.channels() else {
             return false;
         };
-        let rows = self.rows(list, cx);
-        let rows = rows.iter().enumerate();
+        if key == "escape" {
+            if !self.shut_icons() {
+                self.shut_popup(window, cx);
+            }
+            cx.notify();
+            return true;
+        }
+        if !list.search.focus_handle(cx).is_focused(window) {
+            return false;
+        }
+        let rows = list.known.rows.iter().enumerate();
         let lines: Vec<_> = rows
-            .filter_map(|(item, row)| Some((item, row.channel()?)))
+            .filter_map(|(item, row)| Some((item, row.channel()?.name.clone())))
             .collect();
-        let mark = list.mark.as_ref();
-        let at = mark.and_then(|mark| lines.iter().position(|(_, line)| line.name == *mark));
+        let open = list.open.draft.name();
+        let at = open.and_then(|open| lines.iter().position(|(_, name)| name == open));
         match key {
-            "escape" => self.shut_popup(window, cx),
             "enter" | "return" if !self.held_key.repeats => {
-                if let Some((_, line)) = lines.get(at.unwrap_or(0)) {
-                    self.take_channel(&line.name, window, cx);
+                if let Some((_, name)) = lines.get(at.unwrap_or(0)) {
+                    let name = list.now(name).to_owned();
+                    self.take_channel(&name, window, cx);
                 }
             }
             "up" | "down" if !lines.is_empty() => {
@@ -325,11 +386,9 @@ impl Editor {
                     (Some(at), "down") => (at + 1) % lines.len(),
                     (Some(at), _) => (at + lines.len() - 1) % lines.len(),
                 };
-                let (item, name) = (lines[next].0, lines[next].1.name.clone());
-                if let Some(list) = self.channels_mut() {
-                    list.scroll.scroll_to_item(item);
-                    list.mark = Some(name);
-                }
+                let (item, name) = &lines[next];
+                list.show(*item);
+                self.open_channel(Some(name), cx);
             }
             "enter" | "return" | "up" | "down" => {}
             _ => return false,
@@ -340,14 +399,12 @@ impl Editor {
 
     fn line_row(&self, line: &Line, list: &Channels, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = line.name.clone();
-        let chosen = list
-            .target
-            .as_ref()
-            .and_then(|target| self.address_setting(target))
-            .and_then(Channel::from_address)
-            .as_deref()
-            == Some(&line.name);
-        let marked = list.mark.as_ref() == Some(&line.name);
+        let open = list.open.draft.name() == Some(&line.name);
+        let target = list.target.as_ref();
+        let chosen = match target {
+            Some(target) => self.channel_at(target).as_ref() == Some(&line.name),
+            None => open,
+        };
         let (ground, words, side) = match chosen {
             true => (INK, CREAM, ASH),
             false => (CREAM, INK, FADED),
@@ -359,16 +416,11 @@ impl Editor {
         };
         let faint = |s: Div| s.text_size(px(SMALL_WORD)).text_color(rgb(side));
         let color = on_cream(line.color);
-        let (press, pull, take) = (id.clone(), id.clone(), id.clone());
-        let (menu, next) = (id.clone(), id.clone());
+        let [press, pull, take, edit] = [(); 4].map(|()| id.clone());
         let value = self.worker.previews.channels.get(&id);
-        let face = one_line(div())
-            .text_right()
-            .text_size(px(WORD))
-            .child(value.cloned().unwrap_or_else(|| "—".into()));
-        let from = match &line.from {
-            Some(from) => one_line(div()).child(from.clone()),
-            None => faint(div()).child("Nobody"),
+        let value = match &line.from {
+            Some(_) => value.cloned().unwrap_or_else(|| "—".into()),
+            None => String::new(),
         };
         let name = column()
             .flex_1()
@@ -377,28 +429,15 @@ impl Editor {
             .when(!line.about.is_empty(), |s| {
                 s.child(faint(one_line(div())).child(line.about.clone()))
             });
-        let count = row()
-            .flex_none()
-            .w(px(56.))
-            .h(px(PRESS))
-            .justify_center()
-            .gap(px(6.))
-            .rounded_full()
-            .child(symbol("receiver.svg", px(13.), side))
-            .child(bold(line.count.to_string(), WORD))
-            .when(line.count > 0, |s| {
-                s.cursor_pointer()
-                    .hover(move |s| s.bg(gpui::Hsla::from(rgb(words)).opacity(0.18)))
-                    .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                    .on_mouse_up(
-                        MouseButton::Left,
-                        cx.listener(move |this, _, window, cx| {
-                            cx.stop_propagation();
-                            this.next_receiver(&next, window, cx);
-                            cx.notify();
-                        }),
-                    )
-            });
+        let pencil = target.map(|_| {
+            icon_button(
+                "pencil.svg",
+                13.,
+                words,
+                cx,
+                move |this: &mut Self, _, cx| this.open_channel(Some(&edit), cx),
+            )
+        });
         row()
             .id(gpui::SharedString::from(id))
             .flex_none()
@@ -406,60 +445,58 @@ impl Editor {
             .px(px(10.))
             .gap(px(12.))
             .rounded(px(CORNER))
-            .bg(rgb(if marked { near } else { ground }))
+            .bg(rgb(if open { near } else { ground }))
+            .when(chosen, |s| s.bg(rgb(INK)))
             .text_color(rgb(words))
             .cursor_pointer()
             .hover(move |s| s.bg(rgb(near)))
             .child(disc(line.icon.as_deref(), color, 28.))
             .child(name)
-            .child(faint(one_line(div()).w(px(88.)).flex_none()).child(line.word.clone()))
-            .child(row().flex_none().w(px(108.)).justify_end().child(face))
             .child(
-                row()
+                one_line(div())
                     .flex_none()
-                    .w(px(124.))
-                    .gap(px(7.))
+                    .max_w(px(110.))
+                    .text_right()
                     .text_size(px(WORD))
-                    .child(symbol("transmitter.svg", px(13.), side))
-                    .child(from),
+                    .child(value),
             )
-            .child(count)
+            .children(pencil)
             .on_mouse_down(
                 MouseButton::Left,
                 cx.listener(move |this, e: &MouseDownEvent, _, cx| {
                     cx.stop_propagation();
                     if let Some(list) = this.channels_mut() {
-                        list.press = Some((press.clone(), e.position));
+                        list.press = Some((list.now(&press).to_owned(), e.position));
                     }
                 }),
             )
             .on_mouse_move(cx.listener(move |this, e: &MouseMoveEvent, window, cx| {
-                let list = this.channels_mut();
-                let press = list.and_then(|list| list.press.clone());
-                let Some((held, from)) = press.filter(|_| e.dragging()) else {
+                let list = this.channels().filter(|_| e.dragging());
+                let press = list.and_then(|list| {
+                    let press = list.press.as_ref();
+                    press.filter(|(held, _)| held == list.now(&pull))
+                });
+                let Some((_, from)) = press.cloned() else {
                     return;
                 };
-                if held == pull && (e.position - from).magnitude() > 6. {
-                    this.pull_receiver(&held, from, window, cx);
+                if (e.position - from).magnitude() > 6. {
+                    let kind = this.receiver().map(str::to_owned);
+                    this.pull_card(&pull, kind.as_deref(), from, window, cx);
                     cx.notify();
                 }
             }))
             .on_mouse_up(
                 MouseButton::Left,
                 cx.listener(move |this, _, window, cx| {
-                    let press = this.channels_mut().and_then(|list| list.press.take());
-                    if press.is_some_and(|(held, _)| held == take) {
+                    let held = this.channels_mut().and_then(|list| {
+                        let (held, _) = list.press.take()?;
+                        (held == list.now(&take)).then_some(held)
+                    });
+                    if let Some(held) = held {
                         cx.stop_propagation();
-                        this.take_channel(&take, window, cx);
+                        this.take_channel(&held, window, cx);
                         cx.notify();
                     }
-                }),
-            )
-            .on_mouse_down(
-                MouseButton::Right,
-                cx.listener(move |this, e: &MouseDownEvent, window, cx| {
-                    cx.stop_propagation();
-                    this.raise_choices(Whose::Channel(menu.clone()), e.position, window, cx);
                 }),
             )
             .into_any_element()
@@ -468,40 +505,30 @@ impl Editor {
     pub(in crate::editor::view) fn channels_slip(
         &self,
         list: &Channels,
+        view: gpui::Size<Pixels>,
         cx: &mut Context<Self>,
     ) -> gpui::AnyElement {
-        let rows = self.rows(list, cx).into_iter().map(|row| match row {
-            Row::Channel(line) => self.line_row(&line, list, cx),
+        let (near, above, below) = list.near();
+        let blank = |tall: f32| div().flex_none().h(px(tall));
+        let rows = list.known.rows[near].iter().map(|line| match line {
+            Row::Channel(line) => self.line_row(line, list, cx),
             Row::Head(category) => {
                 let name = match category.is_empty() {
                     true => LOOSE.to_owned(),
-                    false => category,
+                    false => category.clone(),
                 };
-                row_head(name).into_any_element()
+                let head = row().flex_none().h(px(HEAD)).px(px(10.));
+                head.child(bold(name, WORD).text_color(rgb(FADED)))
+                    .into_any_element()
             }
         });
         let rows: Vec<_> = rows.collect();
-        let none = rows.is_empty().then(|| {
-            let words = match self.worker.snapshot.channels().next().is_none() {
-                true => "A channel carries a value to any number of receivers, without cables.",
-                false => "No channel is called that.",
-            };
-            said(words).px(px(10.)).py(px(8.))
-        });
-        let target = list.target.as_ref().filter(|target| {
-            let spec = self.worker.snapshot.interfaces.get(&target.node);
-            spec.and_then(|spec| spec.channels.get(&target.key)) == Some(&true)
-        });
-        let new = target.cloned().map(|target| {
-            button(
-                "New channel",
-                YELLOW,
-                cx,
-                move |this: &mut Self, window, cx| {
-                    this.shut_popup(window, cx);
-                    this.worker.queue(Edit::Radio(Radio::New(target.clone())));
-                },
-            )
+        let any = list.known.any;
+        let none = list.known.rows.is_empty();
+        let none = none.then(|| said("No channel is called that.").p(px(10.)));
+        let target = list.target.clone();
+        let new = button("New channel", YELLOW, cx, move |this: &mut Self, _, _| {
+            this.worker.queue(Edit::Radio(Radio::New(target.clone())));
         });
         let clear = |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {
             if let Some(list) = this.channels() {
@@ -510,22 +537,50 @@ impl Editor {
             }
         };
         let field = search(&list.search, "Search channels", true, clear, cx);
+        let page = div().flex().size_full();
+        let page = if any {
+            let left = column()
+                .flex_none()
+                .w(px(LIST))
+                .h_full()
+                .p(px(16.))
+                .gap(px(10.))
+                .child(row().flex_none().gap(px(8.)).child(field).child(new))
+                .children(none)
+                .child(
+                    column()
+                        .id("channels")
+                        .flex_1()
+                        .min_h_0()
+                        .overflow_y_scroll()
+                        .track_scroll(&list.scroll)
+                        .child(blank(above))
+                        .children(rows)
+                        .child(blank(below)),
+                );
+            let line = div().flex_none().w(px(2.)).h_full().bg(rgb(CREASE));
+            let right = self.channel_details(&list.open, &list.known.categories, cx);
+            let right = right.map(|right| right.flex_1().min_w_0().h_full());
+            page.child(left).child(line).children(right)
+        } else {
+            let middle = page.flex_col().items_center().justify_center().gap(px(16.));
+            middle.child(said(ABOUT)).child(new)
+        };
+        let wide = f32::from(view.width - px(80.)).min(WIDE);
+        let tall = f32::from(view.height - px(120.)).min(TALL);
         slip()
-            .w(px(WIDTH))
-            .p(px(12.))
-            .gap(px(8.))
+            .w(px(wide))
+            .h(px(tall))
+            .overflow_hidden()
+            .capture_any_mouse_down(cx.listener(|this, e: &MouseDownEvent, window, cx| {
+                let list = this.channels();
+                if !list.is_some_and(|list| list.open.types_at(e.position, window, cx)) {
+                    this.keep_channel();
+                }
+            }))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_mouse_down(MouseButton::Right, |_, _, cx| cx.stop_propagation())
-            .child(row().gap(px(8.)).child(field).children(new))
-            .children(none)
-            .child(
-                column()
-                    .id("channels")
-                    .max_h(px(TALL))
-                    .overflow_y_scroll()
-                    .track_scroll(&list.scroll)
-                    .children(rows),
-            )
+            .child(page)
             .into_any_element()
     }
 }

@@ -83,7 +83,6 @@ pub(super) use passage::Passage;
 pub(super) use player::Player;
 pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol};
-use radio::Ask;
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
 pub(super) use stash::Stash;
@@ -1186,10 +1185,7 @@ impl Editor {
         self.sync_files(true, window, cx);
         self.use_new_card(window, cx);
         self.take_back_card(cx);
-        if let Some(channel) = self.unnamed.take() {
-            let at = self.place.unwrap_or(self.pointer);
-            self.name_channel(Ask::Name, &channel, at, window, cx);
-        }
+        self.follow_channel(window, cx);
         let beside = std::mem::take(&mut self.worker.beside);
         if !beside.is_empty() {
             self.warn(beside.join(" ").into());
@@ -1275,7 +1271,7 @@ impl Render for Editor {
         visible.extend(self.moving_doors(&shown));
         visible.sort_unstable();
         visible.dedup();
-        self.worker.channels = self.on_air(cx);
+        self.worker.channels = self.on_air();
         let mut requested: HashSet<_> = visible.iter().cloned().collect();
         let time = self.animation_time();
         let mut wires = Vec::new();

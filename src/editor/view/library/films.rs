@@ -1,4 +1,7 @@
-use crate::editor::sources::split;
+use crate::editor::{
+    motion::{self, MOVE, Slide},
+    sources::split,
+};
 use gpui::{App, Pixels, RenderImage, Size, Window};
 use image::{ImageReader, imageops::FilterType};
 use std::{
@@ -21,6 +24,8 @@ const AHEAD: usize = 4;
 const BEHIND: u64 = 8;
 const WAIT: Duration = Duration::from_millis(8);
 const LEAST: Duration = Duration::from_millis(2);
+const SLOW: Duration = Duration::from_millis(60);
+const REST: u64 = 700;
 
 pub type Extent = (u32, u32);
 
@@ -95,6 +100,11 @@ pub fn extent(size: Size<Pixels>, pixels: f32) -> Extent {
     (whole(size.width), whole(size.height))
 }
 
+pub fn sharpness(view: Size<Pixels>, pixels: f32) -> f32 {
+    let whole = f32::from(view.width) * f32::from(view.height);
+    pixels.min((KEPT as f32 / 4. / whole.max(1.)).sqrt())
+}
+
 pub type Wanted = (File, Extent);
 
 struct Still {
@@ -114,6 +124,10 @@ thread_local! {
 
 fn weight((width, height): Extent) -> usize {
     width as usize * height as usize * 4
+}
+
+pub fn spare(extent: Extent) -> usize {
+    KEPT / 2 / weight(extent)
 }
 
 pub fn still(wanted: &Wanted, now: Instant) -> Option<Arc<RenderImage>> {
@@ -187,19 +201,22 @@ pub fn develop((file, (width, height)): &Wanted) -> Option<Arc<RenderImage>> {
 pub struct Reel {
     pub film: PathBuf,
     pub size: Extent,
-    frames: Receiver<(f64, Vec<u8>)>,
-    start: Option<Instant>,
+    from: f64,
+    frames: Option<Receiver<(f64, Vec<u8>)>>,
+    speed: Slide,
+    turned: Instant,
+    at: f64,
+    since: Option<Instant>,
     pace: f64,
     count: u64,
     shown: Option<Arc<RenderImage>>,
-    over: bool,
 }
 
-fn roll(film: &Path, size: Extent, tell: impl Fn((f64, Vec<u8>)) -> bool) -> Option<()> {
+fn roll(film: &Path, size: Extent, from: f64, tell: impl Fn((f64, Vec<u8>)) -> bool) -> Option<()> {
     let mut child = Command::new(gemma::program("gemma-film"))
         .arg("strip")
         .arg(film)
-        .args([size.0.to_string(), size.1.to_string()])
+        .args([size.0.to_string(), size.1.to_string(), from.to_string()])
         .stdin(Stdio::null())
         .stdout(Stdio::piped())
         .stderr(Stdio::null())
@@ -221,48 +238,70 @@ fn roll(film: &Path, size: Extent, tell: impl Fn((f64, Vec<u8>)) -> bool) -> Opt
 }
 
 impl Reel {
-    pub fn new(film: PathBuf, size: Extent) -> Self {
+    pub fn new(film: PathBuf, size: Extent, from: f64) -> Self {
         let (tell, frames) = sync_channel(AHEAD);
         let path = film.clone();
         let _ = thread::Builder::new()
             .name("gemma-strip".into())
-            .spawn(move || roll(&path, size, |frame| tell.send(frame).is_ok()));
+            .spawn(move || roll(&path, size, from, |frame| tell.send(frame).is_ok()));
         Self {
             film,
             size,
-            frames,
-            start: None,
+            from,
+            frames: Some(frames),
+            speed: Slide::rest(1.),
+            turned: Instant::now(),
+            at: 0.,
+            since: None,
             pace: 0.,
             count: 0,
             shown: None,
-            over: false,
         }
     }
 
+    pub fn plays(&mut self, on: bool, now: Instant) {
+        if on && !self.moving(now) {
+            self.turned = now;
+        }
+        let span = motion::span(if on { MOVE } else { REST });
+        self.speed.go(f32::from(on), span, now);
+    }
+
     pub fn turn(&mut self, now: Instant, window: &mut Window, cx: &mut App) {
-        let passed = self.start.map_or(0., |start| (now - start).as_secs_f64());
+        if !self.moving(now) {
+            return;
+        }
+        let passed = now.saturating_duration_since(self.turned).as_secs_f64();
+        self.turned = now;
+        if self.since.is_some() {
+            self.at += passed * f64::from(self.speed.at(now));
+        }
         let due = if self.pace > 0. {
-            (passed / self.pace) as u64
+            (self.at / self.pace) as u64
         } else {
             0
         };
         let mut newest = None;
         while self.count <= due {
-            let (pace, frame) = match self.frames.try_recv() {
+            let Some(frames) = &self.frames else {
+                break;
+            };
+            let (pace, frame) = match frames.try_recv() {
                 Ok(frame) => frame,
                 Err(error) => {
-                    self.over = error == TryRecvError::Disconnected;
+                    if error == TryRecvError::Disconnected {
+                        self.frames = None;
+                    }
                     break;
                 }
             };
             self.pace = pace.clamp(0.005, 1.);
-            self.start.get_or_insert(now);
+            self.since.get_or_insert(now);
             self.count += 1;
             newest = Some(frame);
         }
         if due > self.count + BEHIND {
-            let passed = Duration::from_secs_f64(self.count as f64 * self.pace);
-            self.start = now.checked_sub(passed);
+            self.at = self.count as f64 * self.pace;
         }
         let newest = newest.and_then(|frame| picture(self.size, frame, false));
         if newest.is_some()
@@ -272,16 +311,44 @@ impl Reel {
         }
     }
 
-    pub fn wait(&self, now: Instant) -> Option<Duration> {
-        let next = self.start.map(|start| {
-            let next = start + Duration::from_secs_f64(self.count as f64 * self.pace);
-            next.saturating_duration_since(now).max(LEAST)
-        });
-        (!self.over).then(|| next.unwrap_or(WAIT))
+    pub fn moving(&self, now: Instant) -> bool {
+        self.winds() && (self.speed.end() > 0. || self.speed.moving(now))
     }
 
-    pub fn shown(&self) -> Option<&Arc<RenderImage>> {
-        self.shown.as_ref()
+    pub fn wait(&self, now: Instant) -> Option<Duration> {
+        self.moving(now).then(|| {
+            if self.since.is_none() {
+                return WAIT;
+            }
+            let left = (self.count as f64 * self.pace - self.at).max(0.);
+            let speed = f64::from(self.speed.at(now)).max(0.05);
+            Duration::from_secs_f64(left / speed).clamp(LEAST, SLOW)
+        })
+    }
+
+    pub fn plays_on(&self) -> bool {
+        self.winds() && self.speed.end() > 0.
+    }
+
+    pub fn winds(&self) -> bool {
+        self.frames.is_some()
+    }
+
+    pub fn stop(&mut self) {
+        self.frames = None;
+    }
+
+    pub fn reached(&self) -> f64 {
+        self.from + self.count as f64 * self.pace
+    }
+
+    pub fn begun(&self) -> bool {
+        self.shown.is_some()
+    }
+
+    pub fn shown(&self, now: Instant) -> Option<(&Arc<RenderImage>, f32)> {
+        let shown = Slide::new(0., 1., motion::span(MOVE), self.since?);
+        Some((self.shown.as_ref()?, shown.linear(now)))
     }
 
     pub fn end(self, cx: &mut App) {

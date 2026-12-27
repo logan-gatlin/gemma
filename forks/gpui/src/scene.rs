@@ -133,11 +133,14 @@ impl Scene {
 
     pub(crate) fn begin_placing(&mut self, placing: Placing) -> Option<Placing> {
         debug_assert!(self.layer_stack.is_empty(), "placed within a layer");
+        self.paint_operations
+            .push(PaintOperation::StartPlacing(placing));
         self.placing.replace(placing.within(self.placing))
     }
 
     pub(crate) fn end_placing(&mut self, outer: Option<Placing>) {
         debug_assert!(self.layer_stack.is_empty(), "a layer placed in part");
+        self.paint_operations.push(PaintOperation::EndPlacing);
         self.placing = outer;
     }
 
@@ -373,6 +376,7 @@ impl Scene {
     }
 
     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+        let mut outer = Vec::new();
         for operation in &prev_scene.paint_operations[range] {
             match operation {
                 PaintOperation::Primitive(primitive) => {
@@ -390,6 +394,12 @@ impl Scene {
                 PaintOperation::EndLayer => self.pop_layer(),
                 PaintOperation::Claim(claim) => self.claim(claim.clone()),
                 PaintOperation::OnLayer(layer) => self.on_layer(*layer),
+                PaintOperation::StartPlacing(placing) => outer.push(self.begin_placing(*placing)),
+                PaintOperation::EndPlacing => {
+                    if let Some(outer) = outer.pop() {
+                        self.end_placing(outer);
+                    }
+                }
             }
         }
     }
@@ -644,6 +654,8 @@ pub(crate) enum PaintOperation {
     EndLayer,
     Claim(Claim),
     OnLayer(Option<u32>),
+    StartPlacing(Placing),
+    EndPlacing,
 }
 
 impl Claim {
