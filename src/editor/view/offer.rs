@@ -4,14 +4,20 @@ use super::{
     strip::word,
     *,
 };
-use crate::release::{self, News, Next, Note};
+use crate::release::{self, News, Note, called};
 use futures::StreamExt as _;
 use gpui::{Entity, EventEmitter, Render};
+use semver::Version;
 use std::sync::mpsc::Sender;
 
+const ALONE: &str = if cfg!(target_os = "linux") {
+    "This copy does not update itself. The one from gemma.logan.md does."
+} else {
+    "This copy does not update itself. gemma.logan.md has the newest one."
+};
 const WARNING: &str = "Projects from before may not open in it.";
 
-pub(in crate::editor) struct Restart(pub Next);
+pub(in crate::editor) struct Restart;
 
 impl EventEmitter<Restart> for Offer {}
 
@@ -22,9 +28,9 @@ enum Page {
 }
 
 pub(in crate::editor) struct Offer {
-    orders: Option<Sender<()>>,
+    orders: Option<Sender<bool>>,
     news: Option<News>,
-    ready: Option<Next>,
+    ready: Option<Version>,
     notes: Vec<Note>,
     open: Option<Page>,
     alone: bool,
@@ -89,15 +95,19 @@ impl Offer {
 
     pub fn show_version(&mut self, cx: &mut Context<Self>) {
         self.open = Some(Page::Version);
-        cx.notify();
+        self.look(false, cx);
     }
 
     fn hear(&mut self, news: News, cx: &mut Context<Self>) {
+        let known = matches!(self.news, Some(News::Ready(_) | News::Later(_)));
+        if known && news == News::Looking {
+            return;
+        }
         let before = self.ready.clone();
         match &news {
             News::Ready(next) => self.ready = Some(next.clone()),
-            News::Newest | News::Later(_) => self.ready = None,
-            News::Looking | News::Loading(..) | News::Trouble(_) => {}
+            News::Looking | News::Loading(..) => {}
+            News::Newest | News::Later(_) | News::Trouble(_) => self.ready = None,
         }
         self.news = Some(news);
         if self.open.is_some() || before != self.ready {
@@ -105,13 +115,13 @@ impl Offer {
         }
     }
 
-    fn ask(&mut self, cx: &mut Context<Self>) {
+    pub fn look(&mut self, asked: bool, cx: &mut Context<Self>) {
         let loading = matches!(self.news, Some(News::Looking | News::Loading(..)));
         if let Some(orders) = &self.orders
             && !loading
         {
-            self.news = Some(News::Looking);
-            let _ = orders.send(());
+            let _ = orders.send(asked);
+            self.hear(News::Looking, cx);
         }
         cx.notify();
     }
@@ -150,8 +160,12 @@ impl Offer {
         });
         let ready = self.updates().then(|| {
             let open = self.open == Some(Page::Version);
-            self.sign(GREEN, "New version".into(), open, cx, move |this, _| {
-                this.open = (!open).then_some(Page::Version);
+            self.sign(GREEN, "New version".into(), open, cx, move |this, cx| {
+                if open {
+                    this.open = None;
+                } else {
+                    this.show_version(cx);
+                }
             })
         });
         row()
@@ -192,38 +206,35 @@ impl Offer {
 
     fn version(&self, close: Div, cx: &Context<Self>) -> Div {
         let (said, act) = match &self.news {
-            _ if self.orders.is_none() => ("This Gemma does not update itself.".into(), None),
+            _ if self.orders.is_none() => (ALONE.into(), None),
             None | Some(News::Looking) => ("Looking for a newer one.".into(), None),
             Some(News::Newest) => ("This is the newest one.".into(), None),
             Some(News::Loading(next, share)) => (
-                format!("{} is loading, {:.0} %.", next.name, 100. * share),
+                format!("{} is loading, {:.0} %.", called(next), 100. * share),
                 None,
             ),
             Some(News::Ready(next)) => {
-                let restart = next.clone();
-                let restart = button(
-                    "Restart to update",
-                    YELLOW,
-                    cx,
-                    move |_: &mut Self, _, cx| {
-                        cx.emit(Restart(restart.clone()));
-                    },
-                );
+                let restart = button("Restart to update", YELLOW, cx, |_: &mut Self, _, cx| {
+                    cx.emit(Restart);
+                });
                 (
-                    format!("{} {} is ready. {WARNING}", next.name, next.version),
+                    format!(
+                        "{} {next} is ready and opens at the next start. {WARNING}",
+                        called(next)
+                    ),
                     Some(restart),
                 )
             }
             Some(News::Later(next)) => (
                 format!(
-                    "{} {} is ready. It can start when nothing is playing or shown. {WARNING}",
-                    next.name, next.version
+                    "{} {next} is ready and opens at the next start. {WARNING}",
+                    called(next)
                 ),
                 None,
             ),
             Some(News::Trouble(said)) => {
                 let again = button("Look again", YELLOW, cx, |this: &mut Self, _, cx| {
-                    this.ask(cx);
+                    this.look(true, cx);
                 });
                 (said.clone(), Some(again))
             }

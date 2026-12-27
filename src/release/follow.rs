@@ -1,141 +1,188 @@
 use super::{
-    home::{FRESH, Home, own},
+    called,
+    crash::{self, Crash, crashed},
+    home::Home,
     name,
-    needs::{Note, because},
-    update::Next,
+    needs::Note,
+    record::{Folder, Record},
 };
-use futures::channel::oneshot;
 use gemma_shared::system;
-use semver::Version;
 use std::{
     env,
-    fs::File,
+    ffi::OsString,
+    fs::{self, File},
     io::{self, Write as _},
-    process::Command,
-    sync::{Mutex, Once},
+    path::Path,
+    process::{self, Command},
+    sync::{Mutex, OnceLock},
     thread::{sleep, spawn},
     time::{Duration, Instant},
 };
 
 const BEFORE: &str = "GEMMA_BEFORE";
 const BACK: &str = "GEMMA_BACK";
+const RESUMES: &str = "GEMMA_RESUMES";
 const PATIENCE: Duration = Duration::from_secs(60);
-const SURE: Duration = Duration::from_secs(1);
 const PAUSE: Duration = Duration::from_millis(100);
 
-static THEN: Mutex<Option<Command>> = Mutex::new(None);
+static THEN: Mutex<Option<(Command, Option<File>)>> = Mutex::new(None);
+static SIGN: OnceLock<OsString> = OnceLock::new();
+static SAID: OnceLock<OsString> = OnceLock::new();
+static FAILED: OnceLock<Folder> = OnceLock::new();
 
-pub fn follow(next: Next) {
-    let Ok(own) = system::own() else { return };
-    let mut own = Command::new(own);
-    let version = next.version.to_string();
-    own.args(["follow", &version, &next.name]).env_remove(FRESH);
-    then(own);
+pub enum Way {
+    Own,
+    Gone,
+    Crashed(Crash),
 }
 
-pub(super) fn then(program: Command) {
-    *THEN.lock().unwrap() = Some(program);
-}
-
-pub fn restart() {
-    if let Some(mut then) = THEN.lock().unwrap().take() {
-        eprintln!(
-            "Gemma could not restart: {}",
-            system::become_program(&mut then)
-        );
+pub fn follow() {
+    if let Ok(own) = system::own() {
+        let mut own = Command::new(own);
+        own.env(RESUMES, "");
+        then(own, None);
     }
 }
 
-pub fn followed(mut words: impl Iterator<Item = String>) -> i32 {
-    let version = words.next().and_then(|version| version.parse().ok());
-    let (Some(home), Some(version), Some(name)) = (Home::here(), version, words.next()) else {
-        return 2;
-    };
-    if starts(&home, &version).is_ok_and(|starts| starts) {
-        return 0;
-    }
-    let _ = home.refuse(&version);
-    let mut old = back(&home, &own(), format!("{name} did not start"));
-    eprintln!(
-        "Gemma could not restart: {}",
-        system::become_program(&mut old)
-    );
-    1
+pub(super) fn then(program: Command, held: Option<File>) {
+    *THEN.lock().unwrap() = Some((program, held));
 }
 
-pub(super) fn back(home: &Home, version: &Version, why: String) -> Command {
-    let mut program = Command::new(home.program(version));
-    program.env(BACK, why).env_remove(FRESH);
+pub(super) fn back(program: &Path, why: &str) -> Command {
+    let mut program = Command::new(program);
+    program.env(BACK, why);
     program
 }
 
-fn starts(home: &Home, version: &Version) -> io::Result<bool> {
-    let signs = tempfile::NamedTempFile::new()?;
-    let mut program = Command::new(home.program(version));
-    program.env(BEFORE, signs.path()).env_remove(BACK);
-    let mut program = program.spawn()?;
-    let late = Instant::now() + PATIENCE;
-    let mut signed = 0;
-    while signed > 0 || Instant::now() < late {
-        sleep(PAUSE);
-        signed = signs.as_file().metadata()?.len();
-        if signed > 1 {
-            return Ok(true);
-        }
-        if let Some(end) = program.try_wait()? {
-            if end.success() {
-                let _ = turn(home, version);
-            }
-            return Ok(end.success());
+fn turn_into(program: &mut Command) {
+    let error = system::become_program(program);
+    eprintln!("Gemma could not restart: {error}");
+}
+
+pub fn restart() {
+    if let Some((mut program, _held)) = THEN.lock().unwrap().take() {
+        turn_into(&mut program);
+    }
+}
+
+fn take(key: &str, into: &OnceLock<OsString>) -> bool {
+    let told = env::var_os(key).map(|told| into.set(told));
+    unsafe { env::remove_var(key) };
+    told.is_some()
+}
+
+pub fn way() -> Way {
+    let sent = take(BEFORE, &SIGN) | take(BACK, &SAID);
+    let Some(home) = Home::here().filter(|_| !sent) else {
+        return Way::Own;
+    };
+    let Some(record) = home.record() else {
+        return Way::Own;
+    };
+    let leads = home.me.as_ref() == Some(&record.current);
+    let opens = if leads {
+        record.opens()
+    } else {
+        &record.current
+    };
+    let Some(_held) = home.hold(opens) else {
+        return Way::Own;
+    };
+    if !leads {
+        turn_into(&mut Command::new(home.program(opens)));
+        return Way::Own;
+    }
+    let crashed = crashed(opens);
+    if crashed
+        && let Some(to) = record.way_back(opens)
+        && let Some(held) = home.hold(to)
+    {
+        let (broken, to) = (opens.clone(), to.clone());
+        return Way::Crashed(Crash {
+            home,
+            broken,
+            to,
+            held,
+        });
+    }
+    if let Some(next) = &record.next {
+        let started = if crashed {
+            Ok(false)
+        } else {
+            starts(&home.program(next))
+        };
+        match started {
+            Ok(true) => return Way::Gone,
+            Ok(false) => _ = FAILED.set(next.clone()),
+            Err(_) => {}
         }
     }
-    program.kill()?;
-    program.wait()?;
+    Way::Own
+}
+
+fn starts(program: &Path) -> io::Result<bool> {
+    let sign = tempfile::NamedTempFile::new()?.into_temp_path();
+    let child = Command::new(program).env(BEFORE, &sign).spawn();
+    let Ok(mut child) = child else {
+        return Ok(false);
+    };
+    let late = Instant::now() + PATIENCE;
+    while Instant::now() < late && matches!(child.try_wait(), Ok(None)) && sign.exists() {
+        sleep(PAUSE);
+    }
+    if fs::remove_file(&sign).is_err() {
+        return Ok(true);
+    }
+    let _ = child.kill();
+    let _ = child.wait();
     Ok(false)
 }
 
-pub(super) fn turn(home: &Home, version: &Version) -> io::Result<()> {
-    let _lock = home.lock()?;
-    home.turn_to(version)
-}
-
-fn sign() {
-    let signs = env::var_os(BEFORE).map(|signs| File::options().append(true).open(signs));
-    if let Some(Ok(mut signs)) = signs {
-        let _ = signs.write_all(&[1]);
-    }
-}
-
-pub fn continues() -> bool {
-    env::var_os(BEFORE).is_some() || env::var_os(BACK).is_some()
+fn sign(at: &Path) -> io::Result<()> {
+    File::options().append(true).open(at)?.write_all(&[1, 1])?;
+    fs::remove_file(at)
 }
 
 pub fn opened() {
-    sign();
+    if SIGN.get().is_some_and(|at| sign(at.as_ref()).is_err()) {
+        crash::end();
+        gemma::left();
+        process::exit(1);
+    }
+    if let Some(failed) = FAILED.get() {
+        spawn(|| judge(|record, _| record.fails(failed)));
+    }
 }
 
-pub fn arrived() -> Option<oneshot::Receiver<Note>> {
-    static ARRIVED: Once = Once::new();
-    env::var_os(BEFORE)?;
-    let mut told = None;
-    ARRIVED.call_once(|| {
-        let (tell, hear) = oneshot::channel();
-        told = Some(hear);
-        spawn(move || {
-            sleep(SURE);
-            sign();
-            let home = Home::here()?;
-            let turned = turn(&home, &own());
-            let _ = home.greet();
-            let trouble = format!("{} runs, but the next start opens the old one", name());
-            tell.send(Note::new("Old one stays", because(&trouble, turned.err()?)))
-                .ok()
-        });
+fn judge(change: impl FnOnce(&mut Record, &Folder)) {
+    if let Some(home) = Home::here()
+        && let Some(me) = &home.me
+    {
+        let _ = home.change(|record| change(record, me));
+        let _ = home.greet();
+        home.clear();
+    }
+}
+
+pub fn judged(well: bool) {
+    judge(|record, me| {
+        if well {
+            record.works(me);
+        } else {
+            record.doubts(me);
+        }
     });
-    told
 }
 
-pub fn brought_back() -> Option<Note> {
-    let why = env::var(BACK).ok()?;
-    Some(Note::new(why, format!("{} is back.", name())))
+pub fn resumes() -> bool {
+    env::var_os(RESUMES).is_some()
+}
+
+pub fn notes() -> Vec<Note> {
+    let failed = FAILED.get().map(Folder::version);
+    let failed = failed.map(|failed| format!("{} did not start", called(&failed)));
+    let said = || Some(SAID.get()?.to_string_lossy().into_owned());
+    let why = failed.or_else(said).into_iter();
+    why.map(|why| Note::new(why, format!("{} is back.", name())))
+        .collect()
 }

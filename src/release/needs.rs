@@ -39,9 +39,9 @@ impl fmt::Display for Note {
     }
 }
 
-pub fn because(trouble: &str, error: io::Error) -> String {
+pub fn told(error: io::Error) -> String {
     let error = plain(error).to_string();
-    format!("{trouble}. {}.", error.trim_end_matches('.'))
+    format!("{}.", error.trim_end_matches('.'))
 }
 
 enum Driver {

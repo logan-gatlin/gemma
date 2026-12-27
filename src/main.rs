@@ -30,7 +30,7 @@ use gpui_component::{
     highlighter::{LanguageConfig, LanguageRegistry},
 };
 use gpui_renderer_wgpu::CosmicTextSystem;
-use release::Crash;
+use release::{Crash, Way};
 use std::{process, sync::Arc};
 
 enum Shown {
@@ -50,7 +50,11 @@ impl Shown {
                 let extent = size(px(width.into()), px(height.into()));
                 return Bounds::new(Default::default(), extent);
             }
-            Self::Told(_) | Self::Crash(_) | Self::Farewell => Told::SIZE,
+            Self::Told([_, note]) => {
+                let more = note.matches("\n\n").count() as f32;
+                Told::SIZE + size(px(0.), px(72. * more))
+            }
+            Self::Crash(_) | Self::Farewell => Told::SIZE,
         };
         Bounds::centered(None, extent, cx)
     }
@@ -87,8 +91,27 @@ fn exit(code: i32) -> ! {
     process::exit(code)
 }
 
+fn bare() -> bool {
+    #[cfg(target_os = "linux")]
+    return gpui::guess_compositor() == "headless";
+    #[cfg(not(target_os = "linux"))]
+    false
+}
+
+fn begin() -> Shown {
+    let way = if bare() { Way::Own } else { release::way() };
+    let shown = match way {
+        Way::Own => Shown::Tabs,
+        Way::Gone => exit(0),
+        Way::Crashed(crash) => Shown::Crash(crash),
+    };
+    editor::share();
+    shown
+}
+
 fn main() {
-    let mut words = std::env::args().skip(1);
+    let mut words = std::env::args();
+    let called = words.next().unwrap_or_default();
     let first = words.next();
     if first.as_deref() == Some("inspect-folder") {
         exit(i32::from(editor::inspect().is_err()));
@@ -102,14 +125,14 @@ fn main() {
         gemma::rehearse();
     }
     let shown = match first.as_deref() {
-        None => {
-            release::settle_in();
-            editor::share();
-            Crash::last().map_or(Shown::Tabs, Shown::Crash)
-        }
+        None if called.ends_with("Install Gemma") => Shown::Told(release::install().1),
+        None => begin(),
         Some("remove") => Shown::Farewell,
-        Some("install") => exit(release::install()),
-        Some("follow") => exit(release::followed(words)),
+        Some("install") => {
+            let (done, said) = release::install();
+            println!("{}", said.join("\n\n"));
+            exit(i32::from(!done))
+        }
         Some("version") => {
             println!("{}", release::full());
             return;
@@ -132,15 +155,15 @@ fn main() {
             exit(editor::describe_kinds(words.any(|word| word == "--told")))
         }
         Some("shot") => Shown::Scenes(shot::command(words).unwrap_or_else(|code| exit(code))),
+        Some(path) if editor::ask_for(path) => begin(),
         Some(_) => {
             eprintln!(
-                "Usage: gemma [play | pack | page | profile | export | shot | demos | windows | kinds | version | install | remove]"
+                "Usage: gemma [PROJECT | play | pack | page | profile | export | shot | demos | windows | kinds | version | install | remove]"
             );
             exit(2)
         }
     };
-    #[cfg(target_os = "linux")]
-    if !matches!(shown, Shown::Scenes(_)) && gpui::guess_compositor() == "headless" {
+    if !matches!(shown, Shown::Scenes(_)) && bare() {
         release::explain(&"There is no desktop here.");
         exit(1);
     }

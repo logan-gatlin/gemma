@@ -3,15 +3,18 @@ mod crash;
 mod follow;
 mod home;
 mod needs;
+mod record;
 mod update;
 
 pub use bell::{hang, rung};
 pub use crash::{Crash, begin, end};
-pub use follow::{arrived, continues, follow, followed, opened, restart};
-pub use home::{Removal, hold, install, licenses, notes, remove, settle_in};
+pub use follow::{Way, follow, judged, notes, opened, restart, resumes, way};
+pub use home::{Removal, hold, install, licenses, remove};
 pub use needs::{Note, explain};
-pub use update::{News, Next, start};
+pub use record::version_in;
+pub use update::{News, start};
 
+use semver::Version;
 use std::sync::LazyLock;
 
 pub const VERSION: &str = env!("CARGO_PKG_VERSION");
@@ -26,6 +29,10 @@ fn word(version: &str) -> &str {
     let number = version.rsplit('.').next().unwrap_or(version);
     let mineral = number.parse().ok().and_then(|at: usize| MINERALS.get(at));
     mineral.copied().unwrap_or(number)
+}
+
+pub fn called(version: &Version) -> String {
+    word(&version.to_string()).to_owned()
 }
 
 pub fn full() -> String {

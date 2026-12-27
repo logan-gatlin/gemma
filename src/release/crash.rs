@@ -1,10 +1,10 @@
 use super::{
-    follow::{back, continues, then, turn},
-    home::{FRESH, Home, own},
-    name, word,
+    called,
+    follow::{back, then},
+    home::Home,
+    record::Folder,
 };
 use gemma_start::runs;
-use semver::Version;
 use std::{
     env,
     fs::{self, File},
@@ -22,8 +22,8 @@ struct Mark {
 }
 
 impl Mark {
-    fn new(folder: &Path, version: &Version, number: u32) -> io::Result<Self> {
-        let name = format!("{}{number}", prefix(version));
+    fn new(folder: &Path, program: &Folder, number: u32) -> io::Result<Self> {
+        let name = format!("{}{number}", prefix(program));
         let fresh = folder.join(format!(".{name}"));
         let held = File::create(&fresh)?;
         held.lock_shared()?;
@@ -37,8 +37,8 @@ impl Mark {
     }
 }
 
-fn prefix(version: &Version) -> String {
-    format!("gemma-{version}-")
+fn prefix(Folder(program): &Folder) -> String {
+    format!("gemma-{program}-")
 }
 
 fn folder() -> Option<PathBuf> {
@@ -46,8 +46,8 @@ fn folder() -> Option<PathBuf> {
     dirs::runtime_dir().or(own)
 }
 
-fn left(folder: &Path, version: &Version) -> Vec<PathBuf> {
-    let prefix = prefix(version);
+fn left(folder: &Path, program: &Folder) -> Vec<PathBuf> {
+    let prefix = prefix(program);
     let entries = fs::read_dir(folder).into_iter().flatten().flatten();
     entries
         .filter(|entry| entry.file_name().to_string_lossy().starts_with(&prefix))
@@ -56,21 +56,21 @@ fn left(folder: &Path, version: &Version) -> Vec<PathBuf> {
         .collect()
 }
 
-pub fn crashed(version: &Version) -> bool {
-    folder().is_some_and(|folder| !left(&folder, version).is_empty())
+pub fn crashed(program: &Folder) -> bool {
+    folder().is_some_and(|folder| !left(&folder, program).is_empty())
 }
 
-fn forget() {
-    let left = folder().map(|folder| left(&folder, &own()));
+fn forget(program: &Folder) {
+    let left = folder().map(|folder| left(&folder, program));
     for mark in left.into_iter().flatten() {
         let _ = fs::remove_file(mark);
     }
 }
 
 pub fn begin() {
-    if let Some(folder) = folder().filter(|_| Home::here().is_some()) {
-        forget();
-        *OPEN.lock().unwrap() = Mark::new(&folder, &own(), process::id()).ok();
+    if let Some((folder, me)) = folder().zip(Home::here().and_then(|home| home.me)) {
+        forget(&me);
+        *OPEN.lock().unwrap() = Mark::new(&folder, &me, process::id()).ok();
     }
 }
 
@@ -92,53 +92,52 @@ pub fn end() {
 }
 
 pub struct Crash {
-    home: Home,
-    before: Version,
+    pub(super) home: Home,
+    pub(super) broken: Folder,
+    pub(super) to: Folder,
+    pub(super) held: File,
 }
 
 impl Crash {
-    pub fn last() -> Option<Self> {
-        let home = Home::here().filter(|_| !continues() && crashed(&own()))?;
-        let before = home.before()?;
-        Some(Self { home, before })
-    }
-
     pub fn said(&self) -> [String; 2] {
-        let (own, before) = (name(), word(&self.before.to_string()).to_owned());
+        let [broken, to] = [&self.broken, &self.to].map(|folder| called(&folder.version()));
         [
-            format!("{own} crashed"),
+            format!("{broken} crashed"),
             format!(
-                "Open it again, or go back to {before}. \
-                Projects that you saved since then may not open in {before}."
+                "Open it again, or go back to {to}. \
+                Projects that you saved since then may not open in {to}."
             ),
         ]
     }
 
     pub fn open_again(self) {
-        forget();
-        let mut program = Command::new(self.home.program(&own()));
-        program.env_remove(FRESH);
-        then(program);
+        forget(&self.broken);
+        if let Some(me) = &self.home.me {
+            then(Command::new(self.home.program(me)), None);
+        }
     }
 
     pub fn go_back(self) {
-        let _ = self.home.refuse(&own());
-        let _ = turn(&self.home, &self.before);
-        forget();
-        then(back(
-            &self.home,
-            &self.before,
-            format!("{} crashed", name()),
-        ));
+        let Self {
+            home,
+            broken,
+            to,
+            held,
+        } = self;
+        if home.change(|record| record.go_back(&broken, &to)).is_ok() {
+            forget(&broken);
+        }
+        let why = format!("{} crashed", called(&broken.version()));
+        then(back(&home.program(&to), &why), Some(held));
     }
 }
 
 #[test]
 fn only_what_ended_without_a_word_has_crashed() {
     let folder = tempfile::tempdir().unwrap();
-    let version = Version::new(0, 0, 1);
-    let open = |number| Mark::new(folder.path(), &version, number).unwrap();
-    let crashed = || left(folder.path(), &version).len();
+    let program = Folder("v0.0.1-a".into());
+    let open = |number| Mark::new(folder.path(), &program, number).unwrap();
+    let crashed = || left(folder.path(), &program).len();
     let [first, second, third] = [1, 2, 3].map(open);
     first.end();
     assert_eq!(crashed(), 0);
@@ -146,5 +145,5 @@ fn only_what_ended_without_a_word_has_crashed() {
     assert_eq!(crashed(), 1);
     third.end();
     assert_eq!(crashed(), 1);
-    assert!(left(folder.path(), &Version::new(0, 0, 10)).is_empty());
+    assert!(left(folder.path(), &Folder("v0.0.1-ab".into())).is_empty());
 }

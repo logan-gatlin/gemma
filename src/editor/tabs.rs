@@ -19,7 +19,7 @@ use super::{
     },
     ways::{self, Pose, Stage, Stood, Ways},
 };
-use crate::release::{self, Next};
+use crate::release;
 use gpui::{
     AnyElement, App, AsyncWindowContext, Bounds, Context, Entity, EntityId, EventEmitter,
     Focusable, Global, IntoElement, KeyDownEvent, MouseButton, MouseDownEvent, MouseMoveEvent,
@@ -191,7 +191,7 @@ pub struct Tabs {
     count: usize,
     kept: Option<projects::Bar>,
     pub(super) offer: Entity<Offer>,
-    next: Option<Next>,
+    renews: bool,
     pub(super) finger: Finger,
     pub(super) naming: Option<Naming>,
     moving: Vec<PathBuf>,
@@ -200,6 +200,9 @@ pub struct Tabs {
 
 const SLACK: Pixels = px(4.);
 const LINGER: Duration = Duration::from_millis(500);
+const SECOND: Duration = Duration::from_secs(1);
+const CALM: usize = 10;
+const STUCK: usize = 30;
 const HURRY: Duration = Duration::from_secs(3);
 
 enum Way {
@@ -240,7 +243,7 @@ impl Tabs {
         });
         let asked = disk::read(cx.background_executor(), || {
             tints::recall();
-            (!release::continues())
+            (!release::resumes())
                 .then(Paths::asked_for)
                 .flatten()
                 .map(|(_, file)| file)
@@ -251,9 +254,9 @@ impl Tabs {
         });
         let front = cx.new(|cx| Editor::home(window, cx));
         let offer = cx.new(Offer::new);
-        cx.subscribe_in(&offer, window, |this, _, Restart(next), window, cx| {
+        cx.subscribe_in(&offer, window, |this, _, _: &Restart, window, cx| {
             this.aim_at(Aim::Quit, cx);
-            this.next = Some(next.clone());
+            this.renews = true;
             if this.may_quit(window, cx) {
                 this.leave(window);
             }
@@ -297,7 +300,7 @@ impl Tabs {
             count: 0,
             kept: None,
             offer,
-            next: None,
+            renews: false,
             finger: Finger::default(),
             naming: None,
             moving: vec![],
@@ -349,7 +352,37 @@ impl Tabs {
         .detach();
         #[cfg(target_os = "linux")]
         tabs.feel(window, cx);
+        cx.spawn(async move |this, cx| {
+            let (mut calm, mut bad) = (0, 0);
+            while calm < CALM {
+                cx.background_executor().timer(SECOND).await;
+                let runs = this.read_with(cx, |this, cx| this.runs(cx)).ok()?;
+                calm = if runs == Some(true) { calm + 1 } else { 0 };
+                let doubted = bad >= STUCK;
+                bad += match runs {
+                    Some(true) => 0,
+                    Some(false) => STUCK / 3,
+                    None => 1,
+                };
+                if !doubted && bad >= STUCK {
+                    cx.background_spawn(async { release::judged(false) }).await;
+                }
+            }
+            cx.background_spawn(async { release::judged(true) }).await;
+            Some(())
+        })
+        .detach();
         tabs
+    }
+
+    fn runs(&self, cx: &App) -> Option<bool> {
+        let front = (!self.at_home()).then_some(&self.front);
+        let mut engines = [self.spare.as_ref(), front].into_iter().flatten();
+        if engines.clone().any(|engine| engine.read(cx).stopped()) {
+            return Some(false);
+        }
+        let ready = self.kept.is_some() && self.spare.is_some();
+        (ready && engines.all(|engine| !engine.read(cx).starting())).then_some(true)
     }
 
     fn untouched(&self, cx: &App) -> bool {
@@ -476,10 +509,6 @@ impl Tabs {
         let faces = editor.update(cx, |editor, _| editor.new_faces());
         if faces.is_some_and(|faces| self.faces.learn(&faces)) {
             self.show_faces(cx);
-        }
-        let runs = !editor.read(cx).at_home() && !editor.read(cx).starting();
-        if runs && let Some(trouble) = release::arrived() {
-            self.note(async { trouble.await.into_iter().collect() }, cx);
         }
         if self.wants(cx) {
             let ready = async move |this: WeakEntity<Self>, cx: &mut AsyncWindowContext| {
@@ -1448,7 +1477,7 @@ impl Tabs {
 
     fn aim_at(&mut self, aim: Aim, cx: &mut Context<Self>) {
         self.aim = aim;
-        self.next = None;
+        self.renews = false;
         for editor in self.open.iter().filter_map(|tab| tab.editor.as_ref()) {
             editor.update(cx, |editor, _| editor.forget_answers());
         }
@@ -1471,11 +1500,11 @@ impl Tabs {
 
     #[allow(clippy::disallowed_methods)]
     fn leave(&mut self, window: &mut Window) {
-        if let Some(next) = self.next.take() {
+        if self.renews {
             if let Some(bar) = self.kept.take() {
                 bar.keep(true);
             }
-            release::follow(next);
+            release::follow();
         }
         window.remove_window();
     }
@@ -1626,7 +1655,10 @@ impl Tabs {
             return front.update(cx, |front, cx| front.shut_choices(window, cx));
         }
         self.end_name(window, cx);
-        let newer = self.offer.read(cx).newer();
+        let newer = self.offer.update(cx, |offer, cx| {
+            offer.look(false, cx);
+            offer.newer()
+        });
         front.update(cx, |front, cx| front.open_about(newer, at, window, cx));
     }
 

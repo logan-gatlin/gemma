@@ -804,7 +804,8 @@ impl Editor {
             (Whose::Gemma(newer), _) => {
                 let licensed = choices.asked.licensed;
                 let licenses = licensed.then(|| Choice::new(Item::Licenses, "Licenses"));
-                let version = Choice::new(Item::Version, "New version").sometimes(*newer);
+                let version = if *newer { "New version" } else { "Version" };
+                let version = Choice::new(Item::Version, version);
                 licenses.into_iter().chain([version]).collect()
             }
             (Whose::Start, _) => vec![

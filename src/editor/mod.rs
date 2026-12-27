@@ -53,7 +53,7 @@ mod worker;
 mod workspace;
 mod wrap;
 use carry::{Carry, Flight};
-pub use disk::{FULL, blank, plain, stage};
+pub use disk::{FULL, blank, plain};
 pub use helper::{serve, tell};
 use layout::{CardLayout, FALLBACK_WIDTH};
 pub use parcel::amount;
@@ -74,6 +74,7 @@ use gpui::{
     Bounds, Context, FocusHandle, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, ScrollDelta, Window, point, px, size,
 };
+pub use sources::ask_for;
 use stash::{Fit, Goal, Saved};
 pub use stash::{NODES as OWN_NODES, nodes::stem as own_kind};
 use std::{

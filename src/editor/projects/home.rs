@@ -8,6 +8,7 @@ use crate::{
         workspace::{EMPTY, Workspace},
     },
     naming::flaw,
+    release::version_in,
 };
 use gemma::project::{SHARED, libraries};
 use gemma_shared::{Real as _, Stamp, publish_folder, system};
@@ -85,7 +86,7 @@ fn link_at(link: &Path, libraries: &Path) -> io::Result<()> {
             version
                 .file_name()
                 .and_then(|v| v.to_str())
-                .is_some_and(|v| v.parse::<semver::Version>().is_ok())
+                .is_some_and(|name| version_in(name).is_some())
                 && version.parent() == libraries.parent().and_then(Path::parent)
         });
         old.ends_with("libraries") && (near || old.join("core/package.json").is_file())
@@ -622,7 +623,7 @@ pub(in crate::editor) mod tests {
         let folder = tempfile::tempdir_in("target").unwrap();
         let top = folder.path().real().unwrap();
         let [old, new, other] =
-            ["1.0.0/libraries", "new/libraries", "other/libraries"].map(|dir| top.join(dir));
+            ["v1.0.0-a/libraries", "new/libraries", "other/libraries"].map(|dir| top.join(dir));
         for dir in [&old, &new] {
             put(dir.join("core/package.json"), "{}");
         }

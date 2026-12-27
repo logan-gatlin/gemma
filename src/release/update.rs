@@ -1,5 +1,4 @@
-use super::home::{Home, own};
-use crate::editor::{FULL, stage};
+use super::{called, home::Home, needs::told, record::own};
 use ed25519_dalek::{Signature, VerifyingKey};
 use futures::channel::mpsc::{UnboundedReceiver, UnboundedSender, unbounded};
 use gemma_shared::system;
@@ -12,6 +11,7 @@ use std::{
     env,
     fs::{self, File, TryLockError},
     io::{self, BufRead as _, BufReader},
+    mem::take,
     path::Path,
     process::{Child, Command, Stdio},
     sync::mpsc::{Receiver, RecvTimeoutError, Sender, channel},
@@ -25,24 +25,17 @@ const TURN: &str = "turn";
 const LETTER: u64 = 1 << 16;
 const ROOM: u64 = 6;
 const SOON: Duration = Duration::from_secs(20);
-const OFTEN: Duration = Duration::from_hours(6);
-const AGAIN: Duration = Duration::from_mins(30);
+const OFTEN: Duration = Duration::from_mins(30);
 const TICK: Duration = Duration::from_secs(3);
 const TRIAL: Duration = Duration::from_mins(2);
-
-#[derive(Clone, Debug, PartialEq)]
-pub struct Next {
-    pub version: Version,
-    pub name: String,
-}
 
 #[derive(Clone, Debug, PartialEq)]
 pub enum News {
     Looking,
     Newest,
-    Loading(Next, f32),
-    Ready(Next),
-    Later(Next),
+    Loading(Version, f32),
+    Ready(Version),
+    Later(Version),
     Trouble(String),
 }
 
@@ -74,7 +67,7 @@ fn bytes<const N: usize>(text: &str) -> Option<[u8; N]> {
     bytes?.try_into().ok()
 }
 
-fn opened(letter: &[u8], key: &str, own: &Version) -> Result<Option<(Next, Parcel)>, ()> {
+fn opened(letter: &[u8], key: &str, known: &Version) -> Result<Option<(Version, Parcel)>, ()> {
     let mut letter: Letter = serde_json::from_slice(letter).map_err(drop)?;
     let version: Version = letter.version.parse().map_err(drop)?;
     let Some(parcel) = letter.files.remove(&kind()) else {
@@ -88,7 +81,7 @@ fn opened(letter: &[u8], key: &str, own: &Version) -> Result<Option<(Next, Parce
     let (key, signature) = key.zip(signature).ok_or(())?;
     key.verify_strict(said.as_bytes(), &signature)
         .map_err(drop)?;
-    Ok((version > *own).then_some((Next { version, name }, parcel)))
+    Ok((version > *known).then_some((version, parcel)))
 }
 
 fn begin(mut command: Command) -> io::Result<Child> {
@@ -117,6 +110,7 @@ fn fetch(url: &str, path: &Path, most: u64, mut watch: impl FnMut() -> bool) -> 
             let said = said.transpose()?.unwrap_or_default();
             return Err(match said.trim() {
                 "ENOSPC" | "EDQUOT" => io::ErrorKind::StorageFull.into(),
+                "size" | "416" => io::ErrorKind::InvalidData.into(),
                 said => io::Error::new(io::ErrorKind::NotConnected, said),
             });
         }
@@ -147,17 +141,17 @@ fn is_whole(path: &Path, parcel: &Parcel) -> bool {
         && print().is_ok_and(|print| bytes(&parcel.sha256) == Some(print.into()))
 }
 
-fn unpack(home: &Home, path: &Path, version: &Version) -> io::Result<()> {
-    let work = stage(&home.loading())?;
+fn unpack(path: &Path, to: &Path) -> io::Result<()> {
     let file = XzReader::new(BufReader::new(File::open(path)?), true);
-    tar::Archive::new(file).unpack(&work)?;
-    let folder = fs::read_dir(&work)?
+    tar::Archive::new(file).unpack(to)?;
+    let whole = fs::read_dir(to)?
         .next()
         .ok_or(io::ErrorKind::InvalidData)??;
-    let program = folder.path().join("program");
-    let _ = system::write_down(&program);
-    let _lock = home.lock()?;
-    home.take(&program, version)
+    for part in fs::read_dir(whole.path().join("program"))? {
+        let part = part?;
+        fs::rename(part.path(), to.join(part.file_name()))?;
+    }
+    fs::remove_dir_all(whole.path())
 }
 
 fn works(program: &Path) -> io::Result<bool> {
@@ -176,238 +170,181 @@ fn works(program: &Path) -> io::Result<bool> {
     Ok(false)
 }
 
-struct Trouble {
-    said: String,
-    again: Duration,
-}
+struct Trouble(String);
 
 fn silent(_: io::Error) -> Trouble {
     let site = SITE.trim_start_matches("https://");
-    Trouble {
-        said: format!("{site} does not answer."),
-        again: AGAIN,
-    }
+    Trouble(format!("{site} does not answer."))
 }
 
 fn local(error: io::Error) -> Trouble {
-    let said = match error.kind() {
+    Trouble(match error.kind() {
         io::ErrorKind::PermissionDenied | io::ErrorKind::ReadOnlyFilesystem => {
-            "Gemma may not write into its own folder".into()
+            "Gemma may not write into its own folder.".into()
         }
-        _ => crate::editor::plain(error).to_string(),
-    };
-    let again = if said == FULL { OFTEN } else { AGAIN };
-    Trouble {
-        said: format!("{}.", said.trim_end_matches('.')),
-        again,
-    }
+        _ => told(error),
+    })
 }
 
 fn wrong() -> Trouble {
-    Trouble {
-        said: "The new version arrived damaged.".into(),
-        again: AGAIN,
-    }
+    Trouble("The new version arrived damaged.".into())
 }
 
-fn wait_for_calm() {
-    while gemma_shared::performing() {
-        thread::sleep(TICK);
-    }
+fn unfit(version: &Version) -> Trouble {
+    let name = called(version);
+    Trouble(format!("{name} does not run well on this computer."))
 }
 
-fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<Option<Next>, Trouble> {
+fn known(home: &Home) -> Result<Version, Trouble> {
+    let record = home.record().ok_or(io::ErrorKind::NotFound);
+    let record = record.map_err(|kind| local(kind.into()))?;
+    Ok(record.opens().version().max(own()))
+}
+
+fn look(home: &Home, asked: bool, tell: &dyn Fn(News)) -> Result<bool, Trouble> {
     tell(News::Looking);
     let site = env::var("GEMMA_SITE").unwrap_or_else(|_| SITE.into());
     let letter = tempfile::NamedTempFile::new().map_err(local)?;
     let url = format!("{site}/latest.json");
     fetch(&url, letter.path(), LETTER, || true).map_err(silent)?;
     let letter = fs::read(letter.path()).map_err(local)?;
-    let found = opened(&letter, KEY.trim().trim_matches('"'), &own()).map_err(|()| wrong())?;
-    let Some((next, parcel)) = found else {
-        return Ok(None);
+    let key = KEY.trim().trim_matches('"');
+    let found = opened(&letter, key, &known(home)?).map_err(|()| wrong())?;
+    let Some((version, parcel)) = found else {
+        return Ok(true);
     };
     let part = home.loading().join(&parcel.sha256);
     let report = || {
         tell(part.metadata().map_or(News::Looking, |part| {
-            News::Loading(next.clone(), part.len() as f32 / parcel.size as f32)
+            News::Loading(version.clone(), part.len() as f32 / parcel.size as f32)
         }));
     };
-    let url = format!("{site}{}", parcel.file);
-    prepare(home, &next, asked, &report, || {
-        load(home, &url, &next.version, &parcel, &report)
-    })?;
-    Ok(Some(next))
-}
-
-fn prepare(
-    home: &Home,
-    Next { version, name }: &Next,
-    asked: bool,
-    report: &dyn Fn(),
-    load: impl FnOnce() -> Result<(), Trouble>,
-) -> Result<(), Trouble> {
+    let number = version.to_string();
+    if asked {
+        home.change(|record| {
+            record.forgive(&number);
+            record.forgive(&parcel.sha256);
+        })
+        .map_err(local)?;
+    }
     fs::create_dir_all(home.loading()).map_err(local)?;
     let turn = File::create(home.loading().join(TURN)).map_err(local)?;
     while matches!(turn.try_lock(), Err(TryLockError::WouldBlock)) {
         report();
         thread::sleep(TICK);
     }
-    if home.refused().as_ref() == Some(version) {
-        if !asked {
-            let _lock = home.lock().map_err(local)?;
-            home.tidy(None);
-            return Err(unfit(name));
+    if version <= known(home)? {
+        return Ok(true);
+    }
+    let refused = |what: &str| home.record().is_some_and(|record| record.refuses(what));
+    if refused(&number) {
+        return Err(unfit(&version));
+    }
+    if refused(&parcel.sha256) {
+        return Err(wrong());
+    }
+    let full = |error: io::Error| {
+        if error.kind() == io::ErrorKind::StorageFull {
+            let _ = fs::remove_file(&part);
         }
-        home.forgive().map_err(local)?;
-    }
-    let program = home.program(version);
-    if !program.exists() {
-        load()?;
-    }
-    let held = File::open(&program).map_err(local)?;
-    let _ = held.lock_shared();
-    let tried = home.tried(version).exists() || {
-        wait_for_calm();
-        works(&program).unwrap_or(false)
+        local(error)
     };
-    let _lock = home.lock().map_err(local)?;
-    if !tried {
-        let _ = held.unlock();
-        home.refuse(version).map_err(local)?;
-        home.tidy(None);
-        return Err(unfit(name));
-    }
-    fs::write(home.tried(version), "").map_err(local)?;
-    home.tidy(Some(version));
-    Ok(())
-}
-
-fn load(
-    home: &Home,
-    url: &str,
-    version: &Version,
-    parcel: &Parcel,
-    report: &dyn Fn(),
-) -> Result<(), Trouble> {
-    let place = home.loading();
-    let part = place.join(&parcel.sha256);
-    let have = || part.metadata().map_or(0, |part| part.len());
-    for old in fs::read_dir(&place).map_err(local)?.flatten() {
-        let path = old.path();
-        if path != part && old.file_name() != TURN {
-            let _ = fs::remove_dir_all(&path).or_else(|_| fs::remove_file(path));
+    for old in fs::read_dir(home.loading()).map_err(local)?.flatten() {
+        if old.path() != part && old.file_name() != TURN {
+            let _ = fs::remove_file(old.path());
         }
     }
-    let done = loop {
-        if system::room(&place).is_some_and(|room| room + have() < ROOM * parcel.size) {
-            break Err(local(io::ErrorKind::StorageFull.into()));
-        }
-        if have() >= parcel.size {
-            break Ok(());
-        }
-        wait_for_calm();
+    let have = part.metadata().map_or(0, |part| part.len());
+    if system::room(&home.folder).is_some_and(|room| room + have < ROOM * parcel.size) {
+        return Err(full(io::ErrorKind::StorageFull.into()));
+    }
+    if have < parcel.size {
+        let url = format!("{site}{}", parcel.file);
         let calm = || {
             report();
             !gemma_shared::performing()
         };
-        match fetch(url, &part, parcel.size, calm) {
-            Ok(()) => break Ok(()),
-            Err(error) if error.kind() == io::ErrorKind::Interrupted => {}
-            Err(error) if error.kind() == io::ErrorKind::StorageFull => break Err(local(error)),
-            Err(error) => return Err(silent(error)),
+        if let Err(error) = fetch(&url, &part, parcel.size, calm) {
+            match error.kind() {
+                io::ErrorKind::Interrupted => return Ok(false),
+                io::ErrorKind::StorageFull => return Err(full(error)),
+                io::ErrorKind::InvalidData => {}
+                _ => return Err(silent(error)),
+            }
         }
-    };
-    let done = done.and_then(|()| {
-        if !is_whole(&part, parcel) {
-            return Err(wrong());
+    }
+    if !is_whole(&part, &parcel) {
+        let _ = fs::remove_file(&part);
+        if have == 0 {
+            home.change(|record| record.refuse(&parcel.sha256))
+                .map_err(local)?;
         }
-        wait_for_calm();
-        unpack(home, &part, version).map_err(local)
-    });
+        return Err(wrong());
+    }
+    let fresh = home.fresh(&version, |to| unpack(&part, to));
+    let (folder, _held) = fresh.map_err(full)?;
+    let works = works(&home.program(&folder)).unwrap_or(false);
+    home.change(|record| {
+        if works {
+            record.stage(&folder);
+        } else {
+            record.refuse(&number);
+        }
+    })
+    .map_err(local)?;
     let _ = fs::remove_file(&part);
-    done
-}
-
-fn unfit(name: &str) -> Trouble {
-    Trouble {
-        said: format!("{name} does not run on this computer."),
-        again: OFTEN,
+    if works {
+        Ok(true)
+    } else {
+        Err(unfit(&version))
     }
 }
 
-fn watch(home: &Home, orders: &Receiver<()>, news: &UnboundedSender<News>) {
+fn watch(home: &Home, orders: &Receiver<bool>, news: &UnboundedSender<News>) {
     system::step_back(10);
     system::spare_disk();
     let tell = |news_: News| drop(news.unbounded_send(news_));
-    let (mut ready, mut calm) = (None::<Next>, true);
-    let gone = |ready: &mut Option<Next>| {
-        let gone = ready.take_if(|next| !home.program(&next.version).exists());
-        if gone.is_some() {
-            tell(News::Newest);
-        }
-        gone.is_some()
-    };
+    let (mut found, mut last, mut asked) = (None, None, false);
     let mut due = Instant::now() + SOON;
     loop {
-        let wait = due.saturating_duration_since(Instant::now());
-        let wait = if ready.is_some() {
-            wait.min(TICK)
-        } else {
-            wait
-        };
-        let asked = match orders.recv_timeout(wait) {
-            Ok(()) => true,
-            Err(RecvTimeoutError::Timeout) => false,
-            Err(RecvTimeoutError::Disconnected) => return,
-        };
-        if !asked && Instant::now() < due {
-            if gone(&mut ready) {
+        match orders.recv_timeout(TICK) {
+            Ok(order) => {
+                (asked, last) = (asked | order, None);
                 due = Instant::now();
-            } else if let Some(next) = &ready
-                && calm == gemma_shared::performing()
-            {
-                calm = !calm;
-                let next = next.clone();
-                tell(if calm {
-                    News::Ready(next)
-                } else {
-                    News::Later(next)
-                });
             }
-            continue;
+            Err(RecvTimeoutError::Timeout) => {}
+            Err(RecvTimeoutError::Disconnected) => return,
         }
-        let again = match look(home, asked, &tell) {
-            Ok(None) => {
-                ready = None;
-                tell(News::Newest);
-                OFTEN
+        let calm = !gemma_shared::performing();
+        if calm && Instant::now() >= due {
+            match look(home, take(&mut asked), &tell) {
+                Ok(false) => continue,
+                Ok(true) => found = Some(None),
+                Err(Trouble(said)) => found = Some(Some(said)),
             }
-            Ok(Some(next)) => {
-                calm = !gemma_shared::performing();
-                ready = Some(next.clone());
-                tell(if calm {
-                    News::Ready(next)
-                } else {
-                    News::Later(next)
-                });
-                OFTEN
-            }
-            Err(Trouble { said, again }) => {
-                gone(&mut ready);
-                tell(match (&ready, asked) {
-                    (Some(next), false) if calm => News::Ready(next.clone()),
-                    (Some(next), false) => News::Later(next.clone()),
-                    _ => News::Trouble(said),
-                });
-                again
-            }
+            home.clear();
+            last = None;
+            due = Instant::now() + OFTEN;
+        }
+        let opens = home.record().map(|record| record.opens().clone());
+        let now = match (
+            opens.filter(|opens| home.me.as_ref() != Some(opens)),
+            &found,
+        ) {
+            (Some(next), _) if calm => News::Ready(next.version()),
+            (Some(next), _) => News::Later(next.version()),
+            (None, Some(Some(said))) => News::Trouble(said.clone()),
+            (None, Some(None)) => News::Newest,
+            (None, None) => continue,
         };
-        due = Instant::now() + again;
+        if last.as_ref() != Some(&now) {
+            last = Some(now.clone());
+            tell(now);
+        }
     }
 }
 
-pub fn start() -> Option<(Sender<()>, UnboundedReceiver<News>)> {
+pub fn start() -> Option<(Sender<bool>, UnboundedReceiver<News>)> {
     let home = Home::here()?;
     let ((order, orders), (tell, news)) = (channel(), unbounded());
     let thread = thread::Builder::new().name("gemma-update".into());
@@ -421,36 +358,6 @@ mod tests {
     use super::*;
     use ed25519_dalek::{Signer as _, SigningKey};
     use serde_json::json;
-
-    #[test]
-    fn a_refused_version_that_works_when_asked_again_stays() {
-        let folder = tempfile::tempdir().unwrap();
-        let home = Home(folder.path().to_owned());
-        let next = Next {
-            version: Version::new(9, 0, 0),
-            name: "Dacite".into(),
-        };
-        let look = |asked, works| {
-            let load = || {
-                let program = home.program(&next.version);
-                fs::create_dir(home.place(&next.version)).unwrap();
-                if works {
-                    system::link("/bin/true", program).unwrap();
-                } else {
-                    File::create(program).unwrap();
-                }
-                Ok(())
-            };
-            prepare(&home, &next, asked, &|| (), load).is_ok()
-        };
-        let looks = [(false, false), (false, true), (true, true), (false, false)];
-        let offered = looks.map(|(asked, works)| {
-            let offered = look(asked, works);
-            assert_eq!(home.program(&next.version).exists(), offered);
-            offered
-        });
-        assert_eq!(offered, [false, false, true, true]);
-    }
 
     #[test]
     fn only_a_newer_version_signed_for_this_system_is_taken() {
@@ -467,7 +374,7 @@ mod tests {
         let said = |version: &str, system: &str| format!("{version} Dacite {system} 5 {print}");
         let open = |letter: String, own: &str| {
             let found = opened(letter.as_bytes(), &public, &own.parse().unwrap());
-            found.map(|found| found.map(|(next, _)| next.version.to_string()))
+            found.map(|found| found.map(|(version, _)| version.to_string()))
         };
         let good = letter("0.0.3", said("0.0.3", &kind()));
         assert_eq!(open(good.clone(), "0.0.2"), Ok(Some("0.0.3".into())));

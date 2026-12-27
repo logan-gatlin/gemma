@@ -308,6 +308,27 @@ pub(super) fn home_of(project: &Project, stem: &str) -> PathBuf {
     }
 }
 
+const ASKED: &str = "GEMMA_ASKED";
+
+fn holds_project(dir: &Path) -> bool {
+    dir.join("package.json").is_file()
+        || dir.join(projects::USUAL).is_file()
+        || dir.join("nodes").is_dir()
+}
+
+pub fn ask_for(path: &str) -> bool {
+    let Ok(mut path) = Path::new(path).real() else {
+        return false;
+    };
+    if holds_project(&path) {
+        path.push(projects::USUAL);
+    } else if !path.is_file() || path.extension().is_none_or(|kind| kind != "json") {
+        return false;
+    }
+    unsafe { std::env::set_var(ASKED, path) };
+    true
+}
+
 #[derive(Clone)]
 pub(super) struct Paths {
     pub root: PathBuf,
@@ -318,11 +339,8 @@ impl Paths {
         let root = std::env::var_os("GEMMA_PROJECT")
             .map(PathBuf::from)
             .or_else(|| {
-                std::env::current_dir().ok().filter(|dir| {
-                    dir.join("package.json").is_file()
-                        || dir.join("workspace.json").is_file()
-                        || dir.join("nodes").is_dir()
-                })
+                let dir = std::env::current_dir().ok();
+                dir.filter(|dir| holds_project(dir))
             })?;
         Some(Self { root })
     }
@@ -348,6 +366,9 @@ impl Paths {
     }
 
     pub fn asked_for() -> Option<(Self, PathBuf)> {
+        if let Some(own) = std::env::var_os(ASKED).map(PathBuf::from) {
+            return Some((Self::of(&own, None), own));
+        }
         let chosen = Self::chosen()?;
         let own = chosen.root.join(projects::USUAL);
         let gemma = gemma::project::libraries().and_then(Path::parent);
