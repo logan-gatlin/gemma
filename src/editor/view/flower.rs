@@ -1,8 +1,10 @@
 use super::{
     art::{Art, Sheet},
     menu::Choice,
-    nine::{Emblem, Heart, Nine, Stand},
-    palette::{self, CREAM, Cut, DROP, HEART, INK, LOW, RIM, ink, share},
+    nine::{Emblem, Heart, ICON, Nine, PHOTO, Stand},
+    palette::{
+        self, CREAM, Cut, DROP, HEART, INK, LOW, RIM, SIDE_WORD, SMALL_WORD, WORD, ink, share,
+    },
     *,
 };
 use crate::editor::motion::{self, Spring};
@@ -20,6 +22,11 @@ const CLOSE: f32 = PI / 5.1;
 const CROWD: usize = 5;
 const BESIDE: f32 = 6.;
 const BEYOND: f32 = 14.;
+const WITHIN: f32 = 4.;
+const ROW: f32 = 14.;
+const SIDE_ROW: f32 = 13.;
+const LEAST_SIDE: f32 = 24.;
+const ART: f32 = 34.;
 
 pub(super) const AROUND: [usize; 8] = [5, 8, 7, 6, 3, 0, 1, 2];
 const LATE: f32 = 0.014;
@@ -306,6 +313,106 @@ impl Form {
         at
     }
 
+    fn outline(&self, seat: usize) -> Outline {
+        let laid = |seat: usize| self.petal(seat, 1., 0., 0.);
+        let slim = self.ring.iter().filter(|at| match self.slim[seat] {
+            true => self.slim[**at] && **at > seat,
+            false => self.slim[**at] && !self.crowded(),
+        });
+        Outline {
+            own: laid(seat),
+            over: slim.map(|at| laid(*at)).collect(),
+        }
+    }
+
+    fn room(&self, seat: usize, outline: &Outline, y: f32) -> Option<(f32, f32)> {
+        let rest = f32::from(self.words[seat].x);
+        let (left, right) = Self::within(rest, &crossings(&outline.own, y), y)?;
+        let over = outline.over.iter().filter_map(|edge| {
+            let ends = crossings(edge, y);
+            Some((*ends.first()?, *ends.last()?))
+        });
+        let over = over.filter(|(from, to)| *from < right && *to > left);
+        let (left, right) = over.fold((left, right), |(left, right), (from, to)| {
+            match from + to > 2. * rest {
+                true => (left, right.min(from)),
+                false => (left.max(to), right),
+            }
+        });
+        Some((left, right))
+    }
+
+    fn within(rest: f32, ends: &[f32], y: f32) -> Option<(f32, f32)> {
+        let off = |(left, right): &(f32, f32)| (left - rest).max(rest - right).max(0.);
+        let rooms = ends
+            .as_chunks()
+            .0
+            .iter()
+            .map(|[left, right]| (*left, *right));
+        let (left, right) = rooms.min_by(|a, b| off(a).total_cmp(&off(b)))?;
+        let heart = (HEART.powi(2) - y.powi(2)).max(0.).sqrt();
+        match heart {
+            0. => Some((left, right)),
+            _ if rest > heart => Some((left.max(heart), right)),
+            _ if rest < -heart => Some((left, right.min(-heart))),
+            _ => None,
+        }
+    }
+
+    fn beside(&self, seat: usize, fit: &Fit, block: &Block) -> f32 {
+        let edge = self.outline(seat);
+        let at = self.words[seat] + fit.shift;
+        let (x, y) = (f32::from(at.x), f32::from(at.y) + fit.scale * block.y);
+        let ends = [-1., 1.].map(|end| self.room(seat, &edge, y + end * fit.scale * block.high));
+        let halves = ends.into_iter().flatten();
+        let halves = halves.map(|(left, right)| (x - left).min(right - x));
+        2. * (halves.fold(FARTHEST, f32::min) - WITHIN).max(LEAST_SIDE * fit.scale)
+    }
+
+    fn fit(&self, seat: usize, blocks: &[Block]) -> Fit {
+        let edge = self.outline(seat);
+        let (rest, out) = (self.words[seat], toward(self.ways[seat], 1.));
+        let hides = self.slim[seat] && self.crowded();
+        let place = |scale: f32, down: f32| {
+            let (mut low, mut high) = (f32::NEG_INFINITY, f32::INFINITY);
+            for block in blocks {
+                for end in [-1., 1.] {
+                    let y = f32::from(rest.y) + down + scale * (block.y + end * block.high);
+                    let (left, right) = self.room(seat, &edge, y)?;
+                    let half = scale * block.wide + WITHIN;
+                    (low, high) = (low.max(left + half), high.min(right - half));
+                }
+            }
+            let over = (low - high).max(0.);
+            let x = match over > 0. {
+                true => (low + high) / 2.,
+                false => f32::from(rest.x).clamp(low, high),
+            };
+            let shift = pos(x - f32::from(rest.x), down);
+            let inward = -f32::from(shift.x * f32::from(out.x) + shift.y * f32::from(out.y));
+            let hidden = if hides { 4. * inward.max(0.) } else { 0. };
+            let cost = shift.magnitude() as f32 + hidden + 90. * (1. - scale) + 40. * over;
+            Some((cost, Fit { shift, scale }))
+        };
+        let mut best = (
+            f32::INFINITY,
+            Fit {
+                shift: Pos::default(),
+                scale: 1.,
+            },
+        );
+        for scale in [1., 0.94, 0.88, 0.82, 0.76] {
+            for down in [0., -2., 2., -4., 4., -7., 7., -10., 10.] {
+                if let Some(found) = place(scale, down)
+                    && found.0 < best.0
+                {
+                    best = found;
+                }
+            }
+        }
+        best.1
+    }
+
     pub fn aim(&self, way: Pos, hub: f32) -> Option<usize> {
         if (way.magnitude() as f32) < hub {
             return Some(HUB);
@@ -353,6 +460,35 @@ impl Form {
             Bounds::from_corners(whole.origin.min(&at), whole.bottom_right().max(&at))
         })
     }
+}
+
+struct Outline {
+    own: Vec<Pos>,
+    over: Vec<Vec<Pos>>,
+}
+
+fn crossings(edge: &[Pos], y: f32) -> Vec<f32> {
+    let ends = edge.iter().zip(edge.iter().cycle().skip(1));
+    let ends = ends.filter_map(|(a, b)| {
+        let [ax, ay, bx, by] = [a.x, a.y, b.x, b.y].map(f32::from);
+        ((ay - y) * (by - y) < 0.).then_some(ax + (bx - ax) * (y - ay) / (by - ay))
+    });
+    let mut ends: Vec<_> = ends.collect();
+    ends.sort_by(f32::total_cmp);
+    ends
+}
+
+#[derive(Clone, Copy)]
+struct Block {
+    y: f32,
+    high: f32,
+    wide: f32,
+}
+
+#[derive(Clone, Copy)]
+struct Fit {
+    shift: Pos,
+    scale: f32,
 }
 
 #[derive(Clone, Copy)]
@@ -612,7 +748,7 @@ impl Bloom {
         }
     }
 
-    pub fn draw(&self, nine: &Nine, empty: Option<usize>) -> Drawn {
+    pub fn draw(&self, nine: &Nine, empty: Option<usize>, window: &Window) -> Drawn {
         let mut drawn = Drawn {
             shade: Sheet::default(),
             petals: Sheet::default(),
@@ -620,7 +756,6 @@ impl Bloom {
             fade: self.fade.at.clamp(0., 1.),
             labels: vec![],
             heart: None,
-            lines: self.form.lines(),
         };
         let seats = (0..9).filter_map(|seat| Some((seat, nine[seat].as_ref()?)));
         let mut seats: Vec<_> = seats.collect();
@@ -634,6 +769,7 @@ impl Bloom {
                     choice,
                     Petal {
                         form: &self.shown,
+                        settled: &self.form,
                         seat,
                         middle: self.at(),
                         size: self.size(),
@@ -643,6 +779,7 @@ impl Bloom {
                         fold: self.folded(seat),
                         empty: empty == Some(seat),
                     },
+                    window,
                 );
             }
         }
@@ -673,6 +810,7 @@ impl Stem {
 
 struct Petal<'a> {
     form: &'a Form,
+    settled: &'a Form,
     seat: usize,
     middle: Pos,
     size: f32,
@@ -696,10 +834,33 @@ impl Petal<'_> {
     }
 }
 
+pub(super) struct Line {
+    pub text: String,
+    pub at: Pos,
+    pub size: f32,
+    pub wide: f32,
+    pub high: f32,
+    pub side: bool,
+}
+
+fn wide(text: &str, size: f32, window: &Window) -> f32 {
+    let run = gpui::TextRun {
+        len: text.len(),
+        font: gpui::font(fonts::TITLE).bold(),
+        color: gpui::black(),
+        background_color: None,
+        underline: None,
+        strikethrough: None,
+    };
+    let system = window.text_system();
+    f32::from(system.layout_line(text, px(size), &[run], None).width)
+}
+
 pub(super) struct Label {
     pub seat: usize,
     pub picture: Pos,
-    pub word: Pos,
+    pub scale: f32,
+    pub lines: Vec<Line>,
     pub ink: u32,
     pub clear: f32,
 }
@@ -719,7 +880,6 @@ pub(super) struct Drawn {
     pub fade: f32,
     pub labels: Vec<Label>,
     pub heart: Option<Middle>,
-    pub lines: usize,
 }
 
 impl Drawn {
@@ -754,7 +914,7 @@ impl Drawn {
         });
     }
 
-    fn petal(&mut self, choice: &Choice, petal: Petal) {
+    fn petal(&mut self, choice: &Choice, petal: Petal, window: &Window) {
         let Petal {
             seat,
             middle,
@@ -767,6 +927,45 @@ impl Drawn {
         let color = choice.color;
         let clear = (2. * open - 1.).clamp(0., 1.);
         let worded = !choice.text.is_empty();
+        let most = petal.settled.lines();
+        let rows = choice.rows(most - usize::from(choice.side.is_some()));
+        let sided = choice.side.is_some() || choice.wraps();
+        let up = match (worded, sided) {
+            (false, _) => 0.,
+            (_, true) => 9. + 7. * choice.lines().len().clamp(2, most) as f32,
+            _ => 13.,
+        };
+        let long = choice.cut(most) || choice.text.split(' ').any(|word| word.len() > 9);
+        let size_of = if long { SMALL_WORD } else { WORD };
+        let first = 29. - up;
+        let half = |text: &str| wide(text, size_of, window) / 2.;
+        let picture = match (choice.photo(), &choice.icon) {
+            (Some(_), _) => (PHOTO.height, PHOTO.width),
+            (None, Some(_)) => (ICON, ICON),
+            _ => (ART, ART),
+        };
+        let mut blocks = vec![Block {
+            y: -up,
+            high: picture.0 / 2.,
+            wide: picture.1 / 2.,
+        }];
+        if worded {
+            blocks.extend(rows.iter().zip(0..).map(|(text, n)| Block {
+                y: first + ROW * (n as f32 + 0.5),
+                high: ROW * 0.36,
+                wide: half(text),
+            }));
+        }
+        let beside = choice.side.as_deref().map(|text| {
+            let block = Block {
+                y: first + ROW * rows.len() as f32 + SIDE_ROW / 2.,
+                high: SIDE_ROW * 0.36,
+                wide: (wide(text, SIDE_WORD, window) / 2.).min(LEAST_SIDE),
+            };
+            (text, block)
+        });
+        blocks.extend(beside.map(|(_, block)| block));
+        let fit = petal.settled.fit(seat, &blocks);
         let (at, scale) = {
             let shape = petal.shape(0.);
             let shade = shape.iter().map(|at| *at + pos(0., DROP + 4. * lit) * size);
@@ -784,25 +983,39 @@ impl Drawn {
             self.petals.add(color, shape);
             let rest = petal.form.words[seat];
             let far = 20. + (rest.magnitude() as f32 * (1. + 0.06 * lit) - 20.) * open;
-            let at = middle + toward(way_of(rest) + petal.turn(), far * size);
+            let at =
+                middle + toward(way_of(rest) + petal.turn(), far * size) + fit.shift * open * size;
             let clear = clear * (1. - 2. * fold).max(0.);
-            (at, 0.52 * (1. + 0.12 * lit) * clear)
+            (at, 0.52 * fit.scale * (1. + 0.12 * lit) * clear)
         };
-        let sided = choice.side.is_some() || choice.wraps();
-        let up = match (worded, sided) {
-            (false, _) => 0.,
-            (_, true) => 9. + 7. * choice.lines().len().clamp(2, petal.form.lines()) as f32,
-            _ => 13.,
-        };
-        let picture = at - pos(0., up * size);
+        let picture = at - pos(0., up * fit.scale * size);
         if !choice.pictured() && !petal.empty && scale > 0. {
             self.petals.picture(choice.art, picture, scale, lit, color);
         }
-        let below = 29. - up + 9. + 3. * lit;
+        let line = |text: String, y: f32, (points, high): (f32, f32), side| Line {
+            wide: wide(&text, points * fit.scale, window),
+            at: at + pos(0., y * fit.scale + 3. * lit),
+            size: points * fit.scale,
+            high: high * fit.scale,
+            text,
+            side,
+        };
+        let words = rows.into_iter().zip(&blocks[1..]);
+        let words = words.map(|(text, block)| line(text, block.y, (size_of, ROW), false));
+        let beside = beside.map(|(text, block)| {
+            let room = petal.settled.beside(seat, &fit, &block);
+            let points = SIDE_WORD * fit.scale;
+            let text = match wide(text, points, window) > room {
+                true => layout::ellipsize(text, px(room), |text| px(wide(text, points, window))),
+                false => text.to_owned(),
+            };
+            line(text, block.y, (SIDE_WORD, SIDE_ROW), true)
+        });
         self.labels.push(Label {
             seat,
             picture,
-            word: at + pos(0., below - 9.),
+            scale: fit.scale,
+            lines: words.filter(|_| worded).chain(beside).collect(),
             ink: ink(color),
             clear: clear * (1. - 3. * fold).max(0.),
         });

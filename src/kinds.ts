@@ -11,7 +11,7 @@ type Written = Partial<Omit<Def, "name">> & {
   readonly name?: string | Def["name"]; readonly description?: string; readonly tags?: readonly string[]; readonly icon?: string;
   readonly settings?: Config | ((values: Config) => Config); readonly inputs?: Config | ((values: Config) => Config); readonly outputs?: Config | ((values: Config) => Config);
 };
-interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; downloads?(): Def["assets"] }
+interface Inner { readonly saves?: boolean; readonly ahead?: string; readonly instead?: Table<readonly string[]>; readonly starts?: string; downloads?(): Def["assets"] }
 
 export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["schemes"]>["picker"]; onAir(name: string): Kind | undefined }) => {
   "use strict";
@@ -335,7 +335,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       outputs = {},
       execute = () => null,
       display = null,
-    } = definition, { saves = false, downloads = () => [], ahead, instead = {} }: Inner = Reflect.get(definition, inner) ?? {};
+    } = definition, { saves = false, downloads = () => [], ahead, starts, instead = {} }: Inner = Reflect.get(definition, inner) ?? {};
     if (typeof name !== "function" && (typeof name !== "string" || !name.trim())) fail("name", "expected a title, or a function of the settings that gives one");
     if (typeof description !== "string") fail("description", "expected a string");
     if (
@@ -350,7 +350,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
     if (typeof saves !== "boolean") fail("saves", "expected a boolean");
     const downloaded = typeof downloads === "function" ? downloads() : null;
     if (!Array.isArray(downloaded) || !downloaded.every(part => typeof part?.file === "string" && Number.isFinite(part.size))) fail("downloads", "expected a function that gives the file and the size of each part that the node downloads");
-    if (ahead !== undefined && typeof ahead !== "string") fail("ahead", "expected the name of an input");
+    for (const [fact, port] of Object.entries({ ahead, starts })) if (port !== undefined && typeof port !== "string") fail(fact, "expected the name of an input");
     if (!Object.values(mapRecord(instead, "instead", names => names)).every(names => Array.isArray(names) && names.every(name => typeof name === "string"))) fail("instead", 'expected inputs for a setting, such as { file: ["value"] }');
     if (Object.hasOwn(definition, "execute") && typeof definition.execute !== "function")
       fail("execute", "expected a function");
@@ -384,6 +384,7 @@ export default (api: Shared & Values & { picker: ReturnType<Shared["make"]["sche
       saves,
       ahead,
       instead,
+      starts,
       downloads: downloaded.length > 0,
       config,
       choices: choicesOf(Object.keys(config).map(key => [key, slots[key].kind])),

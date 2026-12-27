@@ -1,19 +1,39 @@
 use super::*;
 use crate::editor::motion::{self, Glide};
 use gpui::{
-    App, Element, ElementId, FrozenPaint, GlobalElementId, InspectorElementId, LayoutId,
+    App, Element, ElementId, FrozenPaint, GlobalElementId, InspectorElementId, LayoutId, PaintMark,
     SharedString, Style,
 };
-use std::cell::RefCell;
 
 const SPAN: u64 = 260;
 const RISE: f32 = 10.;
 
+pub(in crate::editor) trait Redraws: Sized + 'static {
+    fn draw_again(&mut self, cx: &mut Context<Self>);
+}
+
+impl Redraws for Editor {
+    fn draw_again(&mut self, cx: &mut Context<Self>) {
+        self.redraw(cx);
+    }
+}
+
+type Last = Rc<Cell<Option<PaintMark>>>;
+
 struct Stay {
     key: SharedString,
     shown: Glide,
-    kept: Rc<RefCell<FrozenPaint>>,
+    last: Last,
+    kept: Option<Rc<FrozenPaint>>,
     fresh: bool,
+}
+
+impl Stay {
+    fn freeze(&mut self, window: &Window) {
+        if let Some(last) = self.last.take() {
+            self.kept = Some(Rc::new(window.freeze(&last)));
+        }
+    }
 }
 
 pub(in crate::editor) struct Passage {
@@ -41,16 +61,18 @@ impl Passage {
         shown.fold(0., f32::max).min(1.)
     }
 
-    pub(super) fn take_last(&self) -> Option<Rc<FrozenPaint>> {
-        self.stays.last().map(|stay| Rc::new(stay.kept.take()))
+    pub(super) fn take_last(&mut self, window: &Window) -> Option<Rc<FrozenPaint>> {
+        let stay = self.stays.last_mut()?;
+        stay.freeze(window);
+        stay.kept.take()
     }
 
-    pub fn show<K: Into<SharedString>>(
+    pub fn show<K: Into<SharedString>, V: Redraws>(
         &mut self,
         views: impl IntoIterator<Item = (K, AnyElement)>,
         now: Instant,
         window: &mut Window,
-        cx: &mut Context<Editor>,
+        cx: &mut Context<V>,
     ) -> Vec<Passing> {
         let views = views.into_iter().map(|(key, view)| (key.into(), view));
         let views: Vec<(SharedString, _)> = views.collect();
@@ -60,7 +82,8 @@ impl Passage {
                 self.stays.push(Stay {
                     key: key.clone(),
                     shown: Glide::rest(0.),
-                    kept: Rc::default(),
+                    last: Last::default(),
+                    kept: None,
                     fresh: span > 0.,
                 });
             }
@@ -73,34 +96,44 @@ impl Passage {
             if !fresh && stay.shown.end() != goal {
                 stay.shown.go(goal, span, 0., now);
             }
+            if here {
+                stay.kept = None;
+            } else {
+                stay.freeze(window);
+            }
             let moves = fresh || stay.shown.moving(now);
             moving |= moves;
             here || moves
         });
         if moving {
-            cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
+            cx.on_next_frame(window, |this, _, cx| this.draw_again(cx));
         }
-        let passing = |stay: &Stay, view| Passing {
-            view,
-            kept: Some(stay.kept.clone()),
+        let passing = |stay: &Stay, seen| Passing {
+            seen,
             shown: stay.shown.at(now).clamp(0., 1.),
             rise: self.rise,
             heard: true,
         };
         let here = |stay: &Stay| views.iter().any(|(key, _)| *key == stay.key);
         let gone = self.stays.iter().filter(|stay| !here(stay));
-        let mut all: Vec<_> = gone.map(|stay| passing(stay, None)).collect();
+        let mut all: Vec<_> = gone
+            .filter_map(|stay| Some(passing(stay, Seen::Kept(stay.kept.clone()?))))
+            .collect();
         for (key, view) in views {
             let stay = self.stays.iter().find(|stay| stay.key == key);
-            all.extend(stay.map(|stay| passing(stay, Some(view))));
+            all.extend(stay.map(|stay| passing(stay, Seen::Live(view, stay.last.clone()))));
         }
         all
     }
 }
 
+enum Seen {
+    Live(AnyElement, Last),
+    Kept(Rc<FrozenPaint>),
+}
+
 pub(in crate::editor) struct Passing {
-    view: Option<AnyElement>,
-    kept: Option<Rc<RefCell<FrozenPaint>>>,
+    seen: Seen,
     shown: f32,
     rise: f32,
     heard: bool,
@@ -118,8 +151,7 @@ impl Passing {
 
 pub(in crate::editor) fn fading(view: impl IntoElement, shown: f32) -> Passing {
     Passing {
-        view: Some(view.into_any_element()),
-        kept: None,
+        seen: Seen::Live(view.into_any_element(), Last::default()),
         shown,
         rise: 0.,
         heard: true,
@@ -145,9 +177,9 @@ impl Element for Passing {
         window: &mut Window,
         cx: &mut App,
     ) -> (LayoutId, ()) {
-        let layout = match &mut self.view {
-            Some(view) => view.request_layout(window, cx),
-            None => {
+        let layout = match &mut self.seen {
+            Seen::Live(view, _) => view.request_layout(window, cx),
+            Seen::Kept(_) => {
                 let nowhere = Style {
                     position: gpui::Position::Absolute,
                     ..Style::default()
@@ -168,7 +200,7 @@ impl Element for Passing {
         cx: &mut App,
     ) {
         let by = self.by();
-        if let Some(view) = &mut self.view {
+        if let Seen::Live(view, _) = &mut self.seen {
             window.with_fading(self.shown, by, self.heard, |window| {
                 view.prepaint(window, cx);
             });
@@ -186,16 +218,12 @@ impl Element for Passing {
         cx: &mut App,
     ) {
         let by = self.by();
-        window.with_fading(self.shown, by, self.heard, |window| {
-            match (&mut self.view, &self.kept) {
-                (Some(view), Some(kept)) => {
-                    let now = window.paint_kept(|window| view.paint(window, cx));
-                    kept.replace(now);
-                }
-                (Some(view), None) => view.paint(window, cx),
-                (None, Some(kept)) => window.paint_frozen(&kept.borrow(), |_| ()),
-                (None, None) => {}
+        window.with_fading(self.shown, by, self.heard, |window| match &mut self.seen {
+            Seen::Live(view, last) => {
+                let mark = window.paint_marked(|window| view.paint(window, cx));
+                last.set(Some(mark));
             }
+            Seen::Kept(kept) => window.paint_frozen(kept, |_| ()),
         });
     }
 }

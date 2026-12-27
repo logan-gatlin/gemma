@@ -1,6 +1,6 @@
-import { boolean, gp, input, node, number, output, type Sets, type Vector2, setting, optional, delta } from "@gemma/core";
+import { boolean, gp, input, number, output, type Sets, type Vector2, setting, optional, delta } from "@gemma/core";
 import { canvas, field, moved, plate } from "@gemma/ui";
-import { clamp, filled, grid } from "@gemma/core/internal.ts";
+import { clamp, filled, grid, node } from "@gemma/core/internal.ts";
 import { key } from "./transport.ts";
 
 const width = 236, height = 124, lane = 58, plateau = 34, left = 13, top = 18, bottom = height - 16, tall = bottom - top;
@@ -88,7 +88,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.8 15 5.4 3l3 5.4h4L16.2 15"/>
   </svg>`,
-  settings: { startPressed: setting(boolean(), false) },
+  settings: { startPressed: setting(boolean(), false) }, starts: "start",
   inputs: {
     start: input(optional(boolean()), null, "Rises when this turns on, and falls when it turns off."),
     attack: input(lasting, 0.1, "How long it takes to rise to 1, in seconds."),

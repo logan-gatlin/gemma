@@ -67,23 +67,32 @@ pub(super) struct Made {
     file: PathBuf,
 }
 
-fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) {
-    let (Ok(feeding), Ok(routes)) = (graph.feeding(specs, [save]), graph.routes()) else {
+fn press_start(
+    graph: &mut Graph,
+    specs: &Interfaces,
+    starts: impl Fn(&Node) -> Option<String>,
+    save: &str,
+    seconds: f64,
+) {
+    let Ok(routes) = graph.routes() else {
         return;
     };
-    let starts = |node: &&Node| {
-        let spec = specs.get(&node.id);
-        feeding.contains(&node.id)
-            && spec.is_some_and(|spec| {
-                spec.config.contains_key("startPressed") && spec.inputs.contains_key("start")
-            })
+    let heard = graph.connections.iter();
+    let heard = heard.filter(|wire| wire.to.node == save && wire.to.port == "sound");
+    let heard = heard.filter_map(|wire| Some(routes.source(&wire.from)?.node.as_str()));
+    let Ok(feeding) = graph.feeding(specs, heard) else {
+        return;
     };
-    let nodes: Vec<_> = graph.nodes.iter().filter(starts).cloned().collect();
-    let started = |wire: &Connection| {
-        let start = wire.to.port == "start" && nodes.iter().any(|node| node.id == wire.to.node);
-        start && routes.source(&wire.from).is_some()
-    };
-    if graph.connections.iter().any(started) {
+    let fed = graph.nodes.iter().filter(|node| feeding.contains(&node.id));
+    let ports = fed.filter_map(|node| {
+        Some(Endpoint {
+            node: node.id.clone(),
+            port: starts(node)?,
+        })
+    });
+    let ports: Vec<_> = ports.collect();
+    let mut wires = graph.connections.iter();
+    if wires.any(|wire| ports.contains(&wire.to) && routes.source(&wire.from).is_some()) {
         return;
     }
     let port = |node: &str, port: &str| Endpoint {
@@ -91,9 +100,9 @@ fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) 
         port: port.to_owned(),
     };
     let mut next = 1;
-    for node in nodes {
+    for start in ports {
         let [clock, press] = [CLOCK, COMPARE].map(|kind| fresh_id(graph, kind, &mut next));
-        let start = port(&node.id, "start");
+        let node = start.node.clone();
         graph.connections.retain(|wire| wire.to != start);
         graph.connections.extend([
             Connection::new(port(&clock, "elapsed"), port(&press, "a")),
@@ -103,7 +112,7 @@ fn press_start(graph: &mut Graph, specs: &Interfaces, save: &str, seconds: f64) 
         held.config.insert("op".into(), "<".into());
         held.config
             .insert("b".into(), PRESS.min(0.5 * seconds).into());
-        let home = |group: &&mut NodeGroup| group.members.contains(&node.id);
+        let home = |group: &&mut NodeGroup| group.members.contains(&node);
         if let Some(group) = graph.groups.iter_mut().find(home) {
             group.members.extend([clock.clone(), press]);
         }
@@ -300,7 +309,7 @@ impl Editor {
     }
 
     pub(super) fn save_take(&mut self, id: String, seconds: f64, cx: &mut Context<Self>) {
-        let Some((title, file)) = self.take_for(&id) else {
+        let Some((_, file)) = self.take_for(&id) else {
             return;
         };
         if self.saving_film().is_some() {
@@ -309,9 +318,11 @@ impl Editor {
         self.wanted = None;
         let snapshot = &self.worker.snapshot;
         let mut graph = self.capture(&snapshot.graph).graph;
-        if title == SOUND {
-            press_start(&mut graph, &snapshot.interfaces, &id, seconds);
-        }
+        let starts = |node: &Node| {
+            let kind = self.worker.library.get(&node.kind)?;
+            kind.metadata.starts.clone()
+        };
+        press_start(&mut graph, &snapshot.interfaces, starts, &id, seconds);
         let export = Export::Save {
             root: snapshot.project.root.clone(),
             graph,
@@ -474,5 +485,28 @@ mod tests {
         assert!(stops(&now, "b"));
         now.interfaces = ["a", "b"].map(|id| (id.into(), Default::default())).into();
         assert!(stops(&now, "a") && !stops(&now, "b"));
+    }
+
+    #[test]
+    fn a_take_starts_only_what_feeds_its_sound() {
+        let port = |node: &str, port: &str| Endpoint {
+            node: node.into(),
+            port: port.into(),
+        };
+        let mut graph = Graph {
+            nodes: ["heard", "seen", "save"].map(|id| Node::new(id, id)).into(),
+            connections: vec![
+                Connection::new(port("heard", "value"), port("save", "sound")),
+                Connection::new(port("seen", "value"), port("save", "image")),
+            ],
+            ..Graph::default()
+        };
+        let starts = |node: &Node| (node.id != "save").then(|| "start".to_owned());
+        press_start(&mut graph, &Interfaces::default(), starts, "save", 4.);
+        let started = |id: &str| {
+            let start = port(id, "start");
+            graph.connections.iter().any(|wire| wire.to == start)
+        };
+        assert!(started("heard") && !started("seen"));
     }
 }

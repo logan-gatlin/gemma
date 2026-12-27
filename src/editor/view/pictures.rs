@@ -1,7 +1,8 @@
 use super::{Faces, sketch::Plan};
 use crate::editor::{
     disk::{TIMEOUT, single},
-    project_preview::{plan, preview},
+    project_preview::{self, plan, preview},
+    stash,
 };
 use futures::future::{Either, select};
 use gpui::{Context, RenderImage, Task};
@@ -60,19 +61,12 @@ impl Picture {
     }
 }
 
-pub enum Likeness<T = Plan> {
+pub enum Likeness {
     Picture(Picture),
-    Drawn(Arc<T>),
+    Drawn(Arc<Plan>),
 }
 
-impl<T> Likeness<T> {
-    pub fn mat(&self) -> Option<u32> {
-        match self {
-            Self::Picture(picture) => picture.mat,
-            Self::Drawn(_) => None,
-        }
-    }
-
+impl Likeness {
     pub fn extent(&self) -> Option<Extent> {
         match self {
             Self::Picture(picture) => Some(picture.extent),
@@ -81,23 +75,29 @@ impl<T> Likeness<T> {
     }
 }
 
-pub fn project(path: &Path, faces: &Faces, room: Extent, spare: f32) -> Option<Likeness> {
-    if let Some(picture) = preview(path).and_then(|png| cut(png, room, spare)) {
-        return Some(Likeness::Picture(picture));
-    }
-    Some(Likeness::Drawn(plan(path, faces)?))
+fn kept(png: Option<Vec<u8>>, room: Extent, spare: f32) -> Option<Likeness> {
+    cut(png?, room, spare).map(Likeness::Picture)
 }
 
-struct Print<V, T> {
-    likeness: Option<Likeness<T>>,
+pub fn project(path: &Path, faces: &Faces, room: Extent, spare: f32) -> Option<Likeness> {
+    kept(preview(path), room, spare).or_else(|| Some(Likeness::Drawn(plan(path, faces)?)))
+}
+
+pub fn group(folder: &Path, faces: &Faces, room: Extent) -> Option<Likeness> {
+    let picture = kept(stash::picture(folder), room, 0.);
+    picture.or_else(|| Some(Likeness::Drawn(project_preview::group(folder, faces)?)))
+}
+
+struct Print<V> {
+    likeness: Option<Likeness>,
     room: Extent,
     faces: Arc<Faces>,
     version: V,
     since: Instant,
 }
 
-pub struct Pictures<V, T = Plan> {
-    prints: HashMap<PathBuf, Print<V, T>>,
+pub struct Pictures<V> {
+    prints: HashMap<PathBuf, Print<V>>,
     coming: HashMap<PathBuf, Coming>,
 }
 
@@ -106,7 +106,7 @@ struct Coming {
     late: bool,
 }
 
-impl<V, T> Default for Pictures<V, T> {
+impl<V> Default for Pictures<V> {
     fn default() -> Self {
         Self {
             prints: HashMap::new(),
@@ -115,13 +115,13 @@ impl<V, T> Default for Pictures<V, T> {
     }
 }
 
-impl<V: Clone + Send + PartialEq + 'static, D: Send + Sync + 'static> Pictures<V, D> {
-    pub fn get(&self, path: &Path) -> Option<(Option<&Likeness<D>>, Instant)> {
+impl<V: Clone + Send + PartialEq + 'static> Pictures<V> {
+    pub fn get(&self, path: &Path) -> Option<(Option<&Likeness>, Instant)> {
         let print = self.prints.get(path)?;
         Some((print.likeness.as_ref(), print.since))
     }
 
-    pub fn current(&self, path: &Path, version: &V) -> Option<(Option<&Likeness<D>>, Instant)> {
+    pub fn current(&self, path: &Path, version: &V) -> Option<(Option<&Likeness>, Instant)> {
         let print = self.prints.get(path)?;
         (print.version == *version).then_some((print.likeness.as_ref(), print.since))
     }
@@ -142,7 +142,7 @@ impl<V: Clone + Send + PartialEq + 'static, D: Send + Sync + 'static> Pictures<V
         version: V,
         room: Extent,
         faces: Arc<Faces>,
-        likeness: Option<Likeness<D>>,
+        likeness: Option<Likeness>,
     ) {
         self.coming.remove(&path);
         let since = self
@@ -174,7 +174,7 @@ impl<V: Clone + Send + PartialEq + 'static, D: Send + Sync + 'static> Pictures<V
         &mut self,
         wanted: &[(PathBuf, V, Extent)],
         faces: &Arc<Faces>,
-        load: fn(&Path, &V, &Faces, Extent) -> Option<Likeness<D>>,
+        load: fn(&Path, &V, &Faces, Extent) -> Option<Likeness>,
         arrive: for<'t> fn(&'t mut T, &mut Context<T>) -> &'t mut Self,
         cx: &mut Context<T>,
     ) {

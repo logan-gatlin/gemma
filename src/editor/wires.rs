@@ -1,4 +1,4 @@
-use super::{view::Pen, *};
+use super::{gather::End, view::Pen, *};
 use lyon_geom::LineSegment;
 use std::{
     cell::RefCell,
@@ -167,6 +167,16 @@ impl Trail {
         scale: 1.,
         width: 0.,
     };
+
+    pub fn posed(&self, by: Camera) -> Self {
+        let points = self.points.iter();
+        Self {
+            points: points.map(|(far, at)| (*far, by.project(*at))).collect(),
+            shown: self.shown.clone(),
+            scale: self.scale * by.scale(),
+            width: self.width * by.scale(),
+        }
+    }
 
     fn walk(&self) -> impl FnMut(f32) -> Pos {
         let mut ahead = &self.points[..];
@@ -351,11 +361,11 @@ impl Flow {
     const INK: f32 = 0.55;
     const MASK: [i32; 2] = [256, 16];
 
-    pub fn paint(lights: &[(Self, Rc<Trail>)], origin: Pos, window: &mut Window) {
+    pub fn paint(lights: &[(Self, Rc<Trail>, f32)], origin: Pos, window: &mut Window) {
         let [length, width] = Self::MASK.map(gpui::DevicePixels);
         let (density, room) = (window.scale_factor(), window.content_mask().bounds);
         let mut pieces = vec![];
-        for (flow, trail) in lights {
+        for (flow, trail, _) in lights {
             flow.pieces(trail, origin, room, density, &mut pieces);
         }
         let painted = window.paint_mask("light".into(), size(length, width), Self::mask, pieces);
@@ -501,10 +511,14 @@ impl Editor {
     }
 
     pub(super) fn wire_course(&self, wire: &Connection) -> Course {
-        let joint = self.cables.joint(&wire.to);
         let from = self.port_on_card(&wire.from, false);
         let to = self.port_on_card(&wire.to, true);
         let ends = [from, to].map(|end| end.expect("connected port in current graph"));
+        self.course(wire, ends)
+    }
+
+    pub(super) fn course(&self, wire: &Connection, ends: [End; 2]) -> Course {
+        let joint = self.cables.joint(&wire.to);
         let [(from, a), (to, b)] = ends;
         let route = Route {
             from: from.out(self.cables.outlet_joint(&wire.from).shoulder),

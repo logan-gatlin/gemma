@@ -20,17 +20,35 @@ pub enum Command {
     Again,
 }
 
-impl Command {
-    pub fn name(self) -> &'static str {
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Rescue {
+    New,
+    Save,
+    SaveAs,
+    Again,
+}
+
+impl Rescue {
+    pub fn word(self) -> &'static str {
         match self {
             Self::New => "New project",
             Self::Save => "Save",
             Self::SaveAs => "Save as",
             Self::Again => "Open again",
-            Self::Open | Self::Export | Self::Close | Self::StartPage | Self::NextTab => "",
         }
     }
 
+    pub fn command(self) -> Command {
+        match self {
+            Self::New => Command::New,
+            Self::Save => Command::Save,
+            Self::SaveAs => Command::SaveAs,
+            Self::Again => Command::Again,
+        }
+    }
+}
+
+impl Command {
     pub fn pressed(stroke: &Keystroke, cx: &App) -> Option<Self> {
         Self::called(stroke, stroke.modifiers.secondary(cx))
     }
@@ -130,7 +148,7 @@ pub type Code = Vec<(EntityId, usize)>;
 pub struct Risk {
     pub code: Code,
     pub unsaved: bool,
-    pub blocked: Option<(String, Command)>,
+    pub blocked: Option<(String, Rescue)>,
     pub refused: Option<String>,
     pub exports: Vec<Arc<PathBuf>>,
     pub renames: bool,
@@ -176,7 +194,7 @@ pub enum Question {
         again: bool,
     },
     Close {
-        lost: Option<(String, Command)>,
+        lost: Option<(String, Rescue)>,
         refused: Option<String>,
         code: bool,
         given: Code,
@@ -193,7 +211,7 @@ pub enum Question {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum Way {
     Cancel,
-    Keep(Command),
+    Keep(Rescue),
     Agree,
 }
 
@@ -250,11 +268,11 @@ pub enum Recovery {
 }
 
 impl Recovery {
-    pub fn options(self) -> (&'static [Command], Option<Command>) {
-        use Command::{Again, Save, SaveAs};
+    pub fn options(self) -> (&'static [Rescue], Option<Rescue>) {
+        use Rescue::{Again, New, Save, SaveAs};
         match self {
             Self::None => (&[], None),
-            Self::New => (&[Command::New], None),
+            Self::New => (&[New], None),
             Self::Retry => (&[Save, SaveAs], Some(SaveAs)),
             Self::Copy => (&[SaveAs], Some(SaveAs)),
             Self::Again => (&[Again], None),
@@ -282,7 +300,7 @@ impl Trouble {
             recovery,
         }
     }
-    pub fn ways(&self) -> &'static [Command] {
+    pub fn ways(&self) -> &'static [Rescue] {
         self.recovery.options().0
     }
 }
@@ -535,9 +553,9 @@ impl Flow {
             }
             Some((Request::Put(_), trouble)) => {
                 let reason = format!("{}. {}", trouble.title, trouble.reason);
-                Some((reason, Command::SaveAs))
+                Some((reason, Rescue::SaveAs))
             }
-            Some((_, trouble)) if !safe => Some((trouble.reason, Command::SaveAs)),
+            Some((_, trouble)) if !safe => Some((trouble.reason, Rescue::SaveAs)),
             _ => risk.blocked,
         };
         if lost.is_none() && risk.unsaved {
@@ -666,12 +684,12 @@ impl Flow {
                 }
                 Next::Close
             }
-            (Way::Keep(command), question) => {
+            (Way::Keep(rescue), question) => {
                 let Question::Close { given, .. } = question else {
                     return self.cancel();
                 };
                 self.closing = Some(given);
-                self.start(command)
+                self.start(rescue.command())
             }
         }
     }
@@ -827,7 +845,7 @@ mod tests {
             panic!("{:?}", flow.step)
         };
         assert_eq!(flow.step, Step::Browsing);
-        assert_eq!(trouble.ways(), [Command::New]);
+        assert_eq!(trouble.ways(), [Rescue::New]);
         flow.begin(Command::New);
         assert_eq!(flow.picked("/w/a.json".into()), open("/w/a.json"));
         assert_eq!(flow.made(3, Ok(new())), Next::Nothing);
@@ -1073,7 +1091,7 @@ mod tests {
         }
 
         fn save_copy(&mut self) {
-            self.decide(Way::Keep(Command::SaveAs));
+            self.decide(Way::Keep(Rescue::SaveAs));
             assert_eq!(self.flow.step, Step::Choosing);
             let next = self.flow.put(project(COPY, false));
             self.follow(next);
@@ -1186,7 +1204,7 @@ mod tests {
         assert_eq!((desk.closed, desk.asked), (true, 1));
 
         let mut desk = Desk::new(0, false, None);
-        desk.risk.blocked = Some(("Bad JSON".into(), Command::SaveAs));
+        desk.risk.blocked = Some(("Bad JSON".into(), Rescue::SaveAs));
         desk.press_close();
         assert_eq!(desk.question(), ("Bad JSON", false));
         assert_eq!(desk.saves, 0);
@@ -1277,7 +1295,7 @@ mod tests {
             let mut desk = Desk::new(0, true, full());
             desk.press_close();
             if in_dialog {
-                desk.decide(Way::Keep(Command::SaveAs));
+                desk.decide(Way::Keep(Rescue::SaveAs));
                 assert_eq!(desk.flow.cancel(), Next::Nothing);
             } else {
                 desk.decide(Way::Cancel);
@@ -1492,13 +1510,13 @@ mod tests {
         );
         assert_eq!(
             trouble(Command::SaveAs, "/w/b.json"),
-            ("Could not save b.json".into(), &[Command::SaveAs][..])
+            ("Could not save b.json".into(), &[Rescue::SaveAs][..])
         );
         assert_eq!(
             trouble(Command::Save, ""),
             (
                 "Could not save song.json".into(),
-                &[Command::Save, Command::SaveAs][..]
+                &[Rescue::Save, Rescue::SaveAs][..]
             )
         );
     }

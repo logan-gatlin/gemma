@@ -1,7 +1,10 @@
 use super::{
     super::{
         Tabs,
-        projects::{self, tints},
+        projects::{
+            self,
+            tints::{self, Tint},
+        },
         tabs::{Naming, Tab},
         ways::{Stage, bar_name},
     },
@@ -47,7 +50,7 @@ struct Row {
 
 pub(in crate::editor) struct Flap {
     pub ear: Ear,
-    pub tint: u32,
+    pub tint: Tint,
     said: Vec<Said>,
     room: [f32; 2],
     dim: f32,
@@ -58,8 +61,8 @@ pub(in crate::editor) struct Flap {
 
 impl Flap {
     fn card(&self, room: Bounds<Pixels>, window: &mut Window) {
-        let face = blend(self.tint, INK, self.dim);
-        let rim = blend(tints::rim(self.tint), INK, self.dim);
+        let face = blend(self.tint.face, INK, self.dim);
+        let rim = blend(self.tint.rim, INK, self.dim);
         self.ear.paint(room, 0., [face, rim], window);
     }
 
@@ -76,7 +79,7 @@ impl Flap {
 
     pub fn write_at(&self, ear: Ear, clear: f32, window: &mut Window, cx: &mut App) {
         let by = pos(ear.from - self.ear.from, ear.up - self.ear.up);
-        let ink = blend(INK, self.tint, self.dim * 2.);
+        let ink = blend(INK, self.tint.face, self.dim * 2.);
         let [from, till] = self.room.map(|x| x + f32::from(by.x));
         let room = Bounds::from_corners(pos(from, ear.up), pos(till, ear.edge));
         ear::within(room, window, |window| {
@@ -91,7 +94,7 @@ impl Flap {
                 window.paint_quad(fill(key, rgb(ink).opacity(clear)).corner_radii(px(5.)));
             }
             let cross = Bounds::centered_at(key.center(), size(px(MARK), px(MARK)));
-            let color = rgb(if lit { self.tint } else { ink }).opacity(clear);
+            let color = rgb(if lit { self.tint.face } else { ink }).opacity(clear);
             let whole = gpui::TransformationMatrix::default();
             let _ = window.paint_svg(cross, "close.svg".into(), None, whole, color.into(), cx);
         }
@@ -231,7 +234,7 @@ impl Tabs {
         })
     }
 
-    pub(in crate::editor) fn tint(&self, path: &Path, cx: &App) -> u32 {
+    pub(in crate::editor) fn tint(&self, path: &Path, cx: &App) -> Tint {
         let gallery = self.gallery(cx);
         let known = gallery.map(|gallery| gallery.read(cx).tint(path));
         known.unwrap_or_else(|| tints::of(&[path]))

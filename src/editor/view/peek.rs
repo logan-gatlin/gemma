@@ -8,7 +8,7 @@ use super::{
 use crate::editor::{
     Tabs,
     motion::{self, Glide},
-    projects::{self, tints},
+    projects,
     ways::Stage,
 };
 use gpui::{App, BoxShadow, Task};
@@ -152,9 +152,9 @@ impl Tabs {
                 let near = BoxShadow::new(px(0.), px(2.), ink.opacity(0.3)).blur_radius(px(5.));
                 let far = BoxShadow::new(px(0.), px(9.), ink.opacity(0.3)).blur_radius(px(26.));
                 window.paint_drop_shadows(card, px(4.).into(), &[far, near]);
-                let rim = fill(card.dilate(px(1.)), rgb(tints::rim(tint)));
+                let rim = fill(card.dilate(px(1.)), rgb(tint.rim));
                 window.paint_quad(rim.corner_radii(px(5.)));
-                window.paint_quad(fill(card, rgb(tint)).corner_radii(px(4.)));
+                window.paint_quad(fill(card, rgb(tint.face)).corner_radii(px(4.)));
                 if !blank {
                     face.paint(picture.inset(px(5.)), window, cx);
                 }

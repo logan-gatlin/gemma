@@ -11,6 +11,7 @@ mod document;
 mod files;
 mod film;
 mod finger;
+mod gather;
 mod groups;
 mod guests;
 mod held_key;
@@ -447,6 +448,7 @@ pub struct Editor {
     typography: layout::Typography,
     positions: Tracked<HashMap<String, Pos>>,
     afloat: Tracked<HashMap<String, Flight>>,
+    shifts: gather::Shifts,
     order: Tracked<Vec<String>>,
     selected: HashSet<String>,
     selected_wire: Option<Connection>,
@@ -620,6 +622,11 @@ impl Editor {
                 while held(&this, cx) {
                     cx.background_executor().timer(ways::FRAME).await;
                 }
+                let takes = this.update(cx, |editor, _| editor.takes_live(&reply));
+                if takes.unwrap_or_default() {
+                    let _ = cx.update(|window, cx| window.draw(cx).clear(cx));
+                    let _ = this.update(cx, |editor, _| editor.canvas.still = false);
+                }
                 match this
                     .update_in(cx, |editor, window, cx| {
                         let reply = match reply {
@@ -692,6 +699,7 @@ impl Editor {
             typography: layout::Typography::new(window),
             positions: Default::default(),
             afloat: Default::default(),
+            shifts: Default::default(),
             order: Default::default(),
             camera: Camera::default(),
             viewport: Default::default(),
@@ -901,6 +909,7 @@ impl Editor {
             return Change::Bars;
         }
         let mut change = self.effect(&reply, cx);
+        let stood = self.before(&reply);
         let sketched = self.worker.sketched();
         let first_run = matches!(
             reply,
@@ -1014,6 +1023,14 @@ impl Editor {
                 }
                 false
             }
+            Reply::Edited(Edited {
+                snapshot,
+                layout: None,
+                ..
+            }) => {
+                changed.extend(self.worker.snapshot.reshaped(snapshot));
+                false
+            }
             Reply::Ready { .. } | Reply::Edited(_) | Reply::Canvas(_) => true,
             _ => false,
         };
@@ -1063,6 +1080,7 @@ impl Editor {
         }
         let mut dissolved = Vec::new();
         let mut fresh = false;
+        let mut brought = None;
         let mut grouped = None;
         let mut split = None;
         let mut named = None;
@@ -1078,6 +1096,7 @@ impl Editor {
         }) = &reply
         {
             fresh = added.is_some();
+            brought = added.as_ref().map(|(id, _)| id.clone());
             if let Some((id, _)) = added {
                 split = Some((id.clone(), self.worker.snapshot.graph.connections.clone()));
             }
@@ -1197,6 +1216,7 @@ impl Editor {
             self.meet_library();
         }
         let refresh_ports = edited || restored.is_some() || sketched;
+        let reloaded = restored.is_some();
         if let Some(layout) = restored {
             let kept = former.as_ref().is_some_and(|former| former.stands());
             self.restore_layout(layout, kept);
@@ -1217,7 +1237,10 @@ impl Editor {
         }
         if full_layout {
             self.relayout();
-        } else if !changed.is_empty() {
+        } else if edited || !changed.is_empty() {
+            if edited {
+                changed.extend(self.retitled());
+            }
             changed.extend(self.regrouped(&changed));
             self.relayout_cards(Some(&changed));
         }
@@ -1252,6 +1275,12 @@ impl Editor {
         }
         if self.part_cards() {
             change = Change::All;
+        }
+        if let Some(stood) = stood {
+            self.shift(stood, brought.as_deref());
+        }
+        if edited && !reloaded && matches!(change, Change::All) {
+            change = Change::Graph;
         }
         self.meet_entry();
         let released = works && self.settle_drags();
@@ -1340,6 +1369,16 @@ impl Editor {
             self.library_layouts.insert(kind.clone(), layout);
         }
         self.meet_faces();
+    }
+
+    fn retitled(&self) -> Vec<String> {
+        let snapshot = &self.worker.snapshot;
+        let nodes = snapshot.graph.nodes.iter();
+        let renamed = nodes.filter(|node| {
+            let card = self.layouts.get(&node.id);
+            card.is_some_and(|card| card.title != self.worker.title(snapshot, node))
+        });
+        renamed.map(|node| node.id.clone()).collect()
     }
 
     fn relayout(&mut self) {
@@ -1608,7 +1647,7 @@ impl Editor {
     }
 
     fn start(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
-        if self.drag.is_some() || self.authoring.editing() {
+        if self.drag.is_some() || self.authoring.editing() || self.shifts.missed {
             return;
         }
         self.settle_view();
@@ -2004,7 +2043,7 @@ impl Editor {
 
     fn right_click(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
-        if self.authoring.editing() {
+        if self.authoring.editing() || self.shifts.missed {
             return;
         }
         if self.wire_source.is_some() && self.laid.is_none() {

@@ -4,6 +4,7 @@ use super::{
     marks::Pose,
     print::{Keep, Placed, Print},
     radio::Beams,
+    shift::{Seat, Sway, faded},
     sights::Sights,
     wires::{Course, Lights, Routes},
     *,
@@ -74,7 +75,14 @@ impl Proof {
         let print = self
             .print
             .get((), window, |(), window| make(room, scale, window))?;
-        Some((print, Pose { scale, legend }))
+        Some((
+            print,
+            Pose {
+                scale,
+                legend,
+                ..Pose::STILL
+            },
+        ))
     }
 }
 
@@ -149,6 +157,7 @@ struct Shown {
     plugs: Proof,
     source: Option<Source>,
     runs: Runs,
+    worn: bool,
     live: Option<Slot<Live>>,
     places: Option<(Bounds<Pixels>, targets::Places)>,
 }
@@ -161,6 +170,11 @@ impl Shown {
 
     fn proofs(&self) -> impl Iterator<Item = &Proof> {
         self.faces.iter().chain([&self.case, &self.plugs])
+    }
+
+    fn stands(&self) -> bool {
+        let mut face = self.faces.iter().chain([&self.case]);
+        !self.faces.is_empty() && face.all(|proof| !proof.print.blank())
     }
 
     fn weight(&self) -> usize {
@@ -185,7 +199,12 @@ impl Shown {
         window: &mut Window,
         cx: &mut App,
     ) -> Option<Vec<(Rc<Print>, Pose)>> {
+        let known = |editor: &Editor, _: &App| editor.worker.snapshot.interfaces.contains_key(id);
+        let known = editor.read_with(cx, known).unwrap_or_default();
         let mut part = |proof: &mut Proof, cut: Cut<'_>| {
+            if !known {
+                return Some((proof.print.print()?.clone(), Pose::STILL));
+            }
             proof.show(window, |size, scale, window| {
                 let _span = profiler::node_span("card: print", id);
                 Print::new(size, scale, window, cx, |cx| {
@@ -215,7 +234,7 @@ impl Shown {
     }
 }
 
-fn plugs(jacks: &[Jack], size: gpui::Size<Pixels>, scale: f32) -> Div {
+pub(super) fn plugs(jacks: &[Jack], size: gpui::Size<Pixels>, scale: f32) -> Div {
     let legs: Vec<_> = jacks.iter().flat_map(Jack::legs).cloned().collect();
     let legs = (!legs.is_empty()).then(|| {
         drawing(scale, move |bounds, scale, pen| {
@@ -283,6 +302,30 @@ struct Spot {
     id: String,
     corner: Pos,
     bare: bool,
+    seat: Option<Seat>,
+    ghost: bool,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Deck {
+    Under,
+    Resting,
+    Floating,
+    Above,
+}
+
+#[derive(Clone, Copy, PartialEq)]
+pub(super) enum Holds {
+    Cards,
+    Nothing,
+}
+
+pub(super) struct Guest {
+    pub id: String,
+    pub room: gpui::Size<Pixels>,
+    pub seat: Seat,
+    pub deck: Deck,
+    pub holds: Holds,
 }
 
 #[derive(Default)]
@@ -292,8 +335,10 @@ struct Layer {
 }
 
 pub(super) struct Decks {
+    pub under: Vec<AnyElement>,
     pub resting: Vec<AnyElement>,
     pub floating: Vec<AnyElement>,
+    pub above: Vec<AnyElement>,
     pub plugs: AnyElement,
 }
 
@@ -304,7 +349,7 @@ enum Sheets {
 }
 
 enum Drawn {
-    Prints(Vec<Placed>),
+    Prints(Vec<Placed>, f32),
     Element(AnyElement),
 }
 
@@ -318,19 +363,51 @@ fn set(
 ) -> (Vec<Drawn>, Vec<(String, Hitbox)>) {
     let mut covers = vec![];
     let cards = editor.update(cx, |editor, _| {
+        let aloft = editor.aloft();
         let canvas = &mut editor.canvas;
         let cards = std::mem::take(&mut canvas.cards);
-        (cards, canvas.opening, editor.aloft())
+        (cards, canvas.opening, aloft, canvas.spent)
     });
-    let (mut cards, opening, aloft) = cards.unwrap_or_default();
-    let drawn = spots.into_iter().filter_map(|Spot { id, corner, bare }| {
+    let (mut cards, opening, aloft, mut spent) = cards.unwrap_or_default();
+    let (most, mut blank) = (room(cx), false);
+    let drawn = spots.into_iter().filter_map(|spot| {
+        let Spot {
+            id,
+            corner,
+            bare,
+            seat,
+            ghost,
+        } = spot;
         let shown = cards.get_mut(&id)?;
         if opening && shown.case.print.blank() {
             return None;
         }
         let corner = origin + corner;
         let stand = shown.case.stand;
-        if let Some(mut prints) = shown.prints(editor, &id, window, cx) {
+        if let Some(seat) = seat {
+            if !ghost && !aloft {
+                let behavior = HitboxBehavior::BlockMouseExceptScroll;
+                let cover = window.insert_hitbox(Bounds::new(corner, stand.size()), behavior);
+                covers.push((id.clone(), cover));
+            }
+            let start = (!shown.stands()).then(Instant::now);
+            if start.is_some() && spent >= most {
+                blank = true;
+                return None;
+            }
+            let prints = shown.prints(editor, &id, window, cx);
+            spent += start.map_or(Duration::ZERO, |start| start.elapsed());
+            let corner = origin + seat.corner;
+            let pose = Pose {
+                scale: seat.scale,
+                legend: layout::PRINT.opacity(seat.scale),
+                finest: stand.scale,
+            };
+            if ghost || prints.is_some() {
+                let prints = prints?.into_iter().map(|(print, _)| (print, corner, pose));
+                return Some(Drawn::Prints(prints.collect(), seat.fade));
+            }
+        } else if let Some(mut prints) = shown.prints(editor, &id, window, cx) {
             if sheets == Sheets::Plugs {
                 prints.drain(..prints.len() - 1);
             } else if bare {
@@ -343,7 +420,7 @@ fn set(
             }
             let prints = prints.into_iter();
             let prints = prints.map(|(print, pose)| (print, corner, pose));
-            return Some(Drawn::Prints(prints.collect()));
+            return Some(Drawn::Prints(prints.collect(), 1.));
         }
         if sheets == Sheets::Plugs {
             return None;
@@ -362,11 +439,15 @@ fn set(
         Some(Drawn::Element(element))
     });
     let drawn = drawn.collect();
-    let _ = editor.update(cx, |editor, _| editor.canvas.cards = cards);
+    let _ = editor.update(cx, |editor, _| {
+        let canvas = &mut editor.canvas;
+        (canvas.cards, canvas.spent) = (cards, spent);
+        canvas.blank |= blank;
+    });
     (drawn, covers)
 }
 
-fn room(cx: &App) -> Duration {
+pub(super) fn room(cx: &App) -> Duration {
     if ways::lead(cx) { SPARE } else { TURN }
 }
 
@@ -427,6 +508,12 @@ impl Away {
         self.0.drain(..self.0.len() - kept);
     }
 
+    fn wear(&mut self) {
+        for left in &mut self.0 {
+            left.shown.worn = true;
+        }
+    }
+
     fn take(&mut self, id: &str) -> Option<Shown> {
         let place = self.0.iter().position(|left| left.id == id)?;
         Some(self.0.remove(place).shown)
@@ -457,6 +544,9 @@ pub(in crate::editor) struct Canvas {
     all: bool,
     opening: bool,
     resent: bool,
+    pub(in crate::editor) blank: bool,
+    pub(in crate::editor) still: bool,
+    pub(super) spent: Duration,
     pub(in crate::editor) pixels: f32,
     stale: HashMap<String, Instant>,
     touched: Vec<String>,
@@ -506,6 +596,9 @@ impl Canvas {
             all: false,
             opening: false,
             resent: false,
+            blank: false,
+            still: false,
+            spent: Duration::ZERO,
             pixels: 1.,
             stale: HashMap::new(),
             touched: vec![],
@@ -541,6 +634,12 @@ impl Canvas {
         self.opening
     }
 
+    pub fn live(&self) -> impl Iterator<Item = &String> {
+        let cards = self.cards.iter();
+        let live = cards.filter(|(_, shown)| shown.live.is_some());
+        live.map(|(id, _)| id)
+    }
+
     pub fn ready(&self, id: &str) -> bool {
         let printed = |shown: &Shown| !shown.case.print.blank();
         !self.opening || self.cards.get(id).is_some_and(printed)
@@ -571,6 +670,11 @@ impl Canvas {
 
     pub fn owe(&mut self, ids: impl IntoIterator<Item = String>) {
         self.owed.extend(ids);
+    }
+
+    fn wear_all(&mut self) {
+        self.owed.extend(self.cards.keys().cloned());
+        self.away.wear();
     }
 
     pub fn owe_all(&mut self) {
@@ -626,6 +730,7 @@ pub(in crate::editor) enum Change {
         faces: HashSet<String>,
         cards: HashSet<String>,
     },
+    Graph,
     All,
 }
 
@@ -637,11 +742,21 @@ pub(super) struct Wire {
     pub flow: Flow,
     pub seen: bool,
     pub afloat: bool,
+    pub gathers: bool,
+    pub sway: Option<Sway>,
 }
 
 impl Wire {
     pub fn shines(&self) -> bool {
         self.seen && self.look.live
+    }
+
+    pub fn deck(&self) -> usize {
+        if self.gathers {
+            2
+        } else {
+            usize::from(self.afloat)
+        }
     }
 }
 
@@ -657,6 +772,10 @@ impl Editor {
             Change::Still => (),
             Change::All => {
                 self.canvas.owe_all();
+                cx.notify();
+            }
+            Change::Graph => {
+                self.canvas.wear_all();
                 cx.notify();
             }
             Change::Bars => self.redraw(cx),
@@ -820,8 +939,8 @@ impl Editor {
         })
     }
 
-    pub(super) fn painted(&mut self, wires: &[Wire]) -> [Vec<Light>; 2] {
-        let mut decks = [vec![], vec![]];
+    pub(super) fn painted(&mut self, wires: &[Wire]) -> [Vec<Light>; 3] {
+        let mut decks = [vec![], vec![], vec![]];
         if !self.worker.status.active || !wires.iter().any(Wire::shines) {
             return decks;
         }
@@ -829,7 +948,12 @@ impl Editor {
         self.canvas.lights.update(routes);
         let lit = wires.iter().enumerate().filter(|(_, wire)| wire.shines());
         for (i, wire) in lit {
-            decks[usize::from(wire.afloat)].push((wire.flow, self.canvas.lights.along(i)));
+            let trail = self.canvas.lights.along(i);
+            let (trail, fade) = match wire.sway {
+                Some(sway) => (Rc::new(trail.posed(sway.view)), sway.fade),
+                None => (trail, 1.),
+            };
+            decks[wire.deck()].push((wire.flow, trail, fade));
         }
         decks
     }
@@ -872,7 +996,12 @@ impl Editor {
         let hovers = near.is_some_and(|near| lives(&old, near));
         let scale = self.camera.scale();
         let now = Instant::now();
-        let turns = self.turns(&old, now, room(cx));
+        let spare = if self.shifts.idle() {
+            room(cx)
+        } else {
+            Duration::ZERO
+        };
+        let turns = self.turns(&old, now, spare);
         let held = matches!(self.drag, Some(Drag::Pan { still: false, .. }));
         let rests = self.canvas.travel.rests_in(self.camera, held, now);
         if rests.is_none() {
@@ -881,14 +1010,22 @@ impl Editor {
         let mut stale = std::mem::take(&mut self.canvas.stale);
         let mut aged = std::mem::take(&mut self.canvas.aged);
         aged.extend(self.canvas.owed.drain());
-        let [mut resting, mut floating] = [Layer::default(), Layer::default()];
+        let mut layers = [(); 4].map(|()| Layer::default());
         let mut plugs = vec![];
         let mut touched = vec![];
         let flying = self.in_flight().map(str::to_owned);
         let near = self.camera.unproject_bounds(viewport).dilate(Plan::MARGIN);
         for card in &self.plan().cards {
             let id = &self.order[card.card];
-            if !card.extent.intersects(&near) && !self.in_use(id) || flying.as_ref() == Some(id) {
+            if flying.as_ref() == Some(id) {
+                continue;
+            }
+            let (deck, moved) = self.moved_seat(id).unzip();
+            let reach = moved.as_ref().is_some_and(|seat| {
+                let size = self.layouts[id].bounds.size.map(|side| side * seat.scale);
+                Bounds::new(seat.corner, size).intersects(&viewport)
+            });
+            if !card.extent.intersects(&near) && !self.in_use(id) && !reach {
                 continue;
             }
             let bounds = self.card_bounds(id);
@@ -903,8 +1040,8 @@ impl Editor {
                 scale,
                 legend: layout::PRINT.opacity(scale),
             };
-            let new = !old.contains_key(id);
             let shown = old.remove(id).or_else(|| self.canvas.away.take(id));
+            let new = shown.is_none();
             let mut shown = shown.unwrap_or_default();
             let used = !self.canvas.opening && self.in_use(id);
             let near = !self.canvas.opening && self.touches(card);
@@ -912,12 +1049,15 @@ impl Editor {
                 touched.push(id.clone());
             }
             let hovered = shown.live.is_some() && window.shows_hover_style();
-            let live = used || near && (rests.is_none() || hovered || self.canvas.resent);
+            let still = self.canvas.still || moved.is_some();
+            let live =
+                !still && (used || near && (rests.is_none() || hovered || self.canvas.resent));
             let ports = ports.remove(id).unwrap_or_default();
             let jacks = self.jacks(id, &ports);
             let first = live || new || shown.case.stand.room != stand.room;
-            let goes = first || turns.contains(id);
-            let owed = aged.remove(id);
+            let gathers = matches!(deck, Some(Deck::Above));
+            let goes = first || !gathers && turns.contains(id);
+            let owed = aged.remove(id) | std::mem::take(&mut shown.worn);
             if owed && !goes {
                 self.canvas.aged.insert(id.clone());
             }
@@ -942,6 +1082,9 @@ impl Editor {
                 false => [true; 2],
             };
             let clean = clean && still;
+            let holds = gathers && !first && !worn && shown.stands();
+            shown.worn = holds && !clean;
+            let clean = clean || holds;
             shown.faces.resize_with(shown.runs.count(), Proof::default);
             let faces = shown.faces.iter_mut().enumerate();
             let faces = faces.map(|(run, face)| (face, !worn || kept && run % 2 == 0));
@@ -952,7 +1095,12 @@ impl Editor {
             shown.jacks = jacks;
             let corner = self.seat(card.extent).origin;
             let afloat = self.floats(id);
-            let layer = if afloat { &mut floating } else { &mut resting };
+            let deck = deck.unwrap_or(if afloat {
+                Deck::Floating
+            } else {
+                Deck::Resting
+            });
+            let layer = &mut layers[deck as usize];
             if live {
                 let spots = std::mem::take(&mut layer.spots);
                 layer.cards.push(self.printed(spots, Sheets::Whole, cx));
@@ -980,15 +1128,67 @@ impl Editor {
                     self.canvas.cursor = cursor.map(|cursor| (id.clone(), cursor));
                 }
                 let bare = !afloat && tied.contains(id);
-                let spot = |id: &String| Spot {
+                let spot = |seat: Option<Seat>| Spot {
                     id: id.clone(),
                     corner,
                     bare,
+                    seat,
+                    ghost: false,
                 };
-                plugs.extend(bare.then(|| spot(id)));
-                layer.spots.push(spot(id));
+                plugs.extend((bare && moved.is_none()).then(|| spot(None)));
+                layer.spots.push(spot(moved));
             }
             self.canvas.cards.insert(id.clone(), shown);
+        }
+        let plugged = self.shifts.plugged();
+        for guest in self.guests(viewport) {
+            let shown = old.remove(&guest.id);
+            let shown = shown.or_else(|| self.canvas.away.take(&guest.id));
+            let mut shown = shown.unwrap_or_default();
+            let stand = Stand {
+                room: guest.room,
+                scale,
+                legend: layout::PRINT.opacity(scale),
+            };
+            shown.worn |= aged.remove(&guest.id) | stale.remove(&guest.id).is_some();
+            (shown.live, shown.places) = (None, None);
+            let ports = ports.remove(&guest.id).unwrap_or_default();
+            let jacks = match guest.holds {
+                Holds::Cards => self.jacks(&guest.id, &ports),
+                Holds::Nothing => {
+                    let seats = plugged.get(guest.id.as_str());
+                    let bare = |jack: &Jack| {
+                        let mut seats = seats.into_iter().flatten();
+                        if seats.any(|at| (*at - jack.seat.at).magnitude() < 1.) {
+                            jack.clone()
+                        } else {
+                            jack.bare()
+                        }
+                    };
+                    shown.jacks.iter().map(bare).collect()
+                }
+            };
+            let same = shown.jacks == jacks;
+            shown.jacks = jacks;
+            if guest.holds != Holds::Cards && !shown.stands() {
+                continue;
+            }
+            shown.faces.resize_with(shown.runs.count(), Proof::default);
+            let Shown {
+                case, faces, plugs, ..
+            } = &mut shown;
+            for proof in faces.iter_mut().chain([case]) {
+                proof.turn(true, stand);
+            }
+            plugs.turn(same, stand);
+            layers[guest.deck as usize].spots.push(Spot {
+                id: guest.id.clone(),
+                corner: guest.seat.corner,
+                bare: false,
+                seat: Some(guest.seat),
+                ghost: true,
+            });
+            self.canvas.cards.insert(guest.id, shown);
         }
         let cards = &self.canvas.cards;
         let near = &mut self.near_popup;
@@ -1010,19 +1210,23 @@ impl Editor {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
         if self.canvas.opening {
-            let mut spots: Vec<_> = resting.spots.iter().chain(&floating.spots).collect();
+            let spots = layers.iter().flat_map(|layer| &layer.spots);
+            let mut spots: Vec<_> = spots.collect();
             spots.sort_by_key(|spot| spot.corner.y);
             let ids = spots.into_iter().map(|spot| spot.id.clone());
-            resting.cards.push(Self::rehearsed(ids.collect(), cx));
+            let rehearsed = Self::rehearsed(ids.collect(), cx);
+            layers[Deck::Resting as usize].cards.push(rehearsed);
         }
-        let [resting, floating] = [resting, floating].map(|layer| {
+        let [under, resting, floating, above] = layers.map(|layer| {
             let mut cards = layer.cards;
             cards.push(self.printed(layer.spots, Sheets::Whole, cx));
             cards
         });
         Decks {
+            under,
             resting,
             floating,
+            above,
             plugs: self.printed(plugs, Sheets::Plugs, cx),
         }
     }
@@ -1032,7 +1236,8 @@ impl Editor {
         let plan = self.plan();
         let cards = plan.cards.iter();
         let cards = cards.map(|card| (card, &self.order[card.card]));
-        let casts = cards.filter(|(_, id)| self.floats(id)).map(|(card, id)| {
+        let casts = cards.filter(|(_, id)| self.floats(id) && !self.shifts.holds(id));
+        let casts = casts.map(|(card, id)| {
             let shadows = instruments::lifted(scale, self.height_of(id, now));
             (self.seat(card.extent), self.layouts[id].corner, shadows)
         });
@@ -1176,11 +1381,11 @@ impl Editor {
             move |_, (drawn, covers), window, cx| {
                 for drawn in drawn {
                     match drawn {
-                        Drawn::Prints(prints) => {
+                        Drawn::Prints(prints, fade) => faded(fade, window, |window| {
                             for (print, corner, pose) in prints {
                                 print.paint(corner, pose, window, cx);
                             }
-                        }
+                        }),
                         Drawn::Element(mut element) => {
                             window.with_free_size(|window| element.paint(window, cx));
                         }
@@ -1213,8 +1418,9 @@ impl Editor {
             }
             let fresh = editor.update(cx, |this, cx| {
                 this.pointer = e.position;
+                this.press_on(e);
                 this.redraw(cx);
-                !this.canvas.resent
+                !this.canvas.resent && !this.shifts.missed
             });
             if !fresh.unwrap_or_default() {
                 return;

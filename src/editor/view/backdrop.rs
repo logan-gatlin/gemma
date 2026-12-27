@@ -2,9 +2,11 @@ use super::{
     marks::{Pose, Sheet},
     print::Print,
     radio::Beam,
+    shift::{Sway, faded},
     sights::Sight,
     *,
 };
+use std::time::{Duration, Instant};
 
 #[derive(Clone, Default, PartialEq)]
 struct Scenery {
@@ -47,6 +49,8 @@ impl Render for Backdrop {
     }
 }
 
+const AWAY: usize = 1024;
+
 pub(in crate::editor) struct Cable {
     path: Rc<WirePath>,
     look: Look,
@@ -60,7 +64,7 @@ impl Editor {
         (sights, beams): (Vec<Sight>, Vec<Beam>),
         window: &mut Window,
         cx: &mut Context<Self>,
-    ) -> [Div; 2] {
+    ) -> [Div; 3] {
         let pan = cards::whole(self.camera.pan, window);
         let scenery = Scenery {
             pan,
@@ -77,38 +81,64 @@ impl Editor {
         });
         let paper = backdrop.show(same, false);
         let mut old = std::mem::take(&mut self.canvas.cables);
-        let mut decks = [vec![], vec![]];
+        let mut decks = [vec![], vec![], vec![]];
+        let (most, mut spent, mut blank) = (cards::room(cx) / 2, Duration::ZERO, false);
         for wire in wires.iter().filter(|wire| wire.seen) {
             let Wire {
                 to, course, look, ..
             } = wire;
             let plain = !look.selected && !look.hovered;
             let path = if plain { &course.first } else { &course.path };
+            let finest = course.path.scale / path.scale;
+            let inner = wire.gathers && wire.sway.is_some();
             let kept = old.remove(to);
             let same = |cable: &Cable| cable.look == *look && Rc::ptr_eq(&cable.path, path);
             let cable = match kept {
                 Some(cable) if same(&cable) => cable,
-                _ => Cable {
-                    path: path.clone(),
-                    look: *look,
-                    print: Rc::new(Print::of(Sheet::drawn(window, |pen| {
+                _ if inner && spent >= most => {
+                    blank = true;
+                    continue;
+                }
+                _ => {
+                    let start = Instant::now();
+                    let print = Print::of(Sheet::drawn(window, |pen| {
                         path.paint(*look, Pos::default(), pen);
-                    }))),
-                },
+                    }));
+                    if inner {
+                        print.cut(finest, window);
+                        spent += start.elapsed();
+                    }
+                    Cable {
+                        path: path.clone(),
+                        look: *look,
+                        print: Rc::new(print),
+                    }
+                }
             };
+            let sway = wire.sway.unwrap_or(Sway::STILL);
             let pose = Pose {
-                scale: course.path.scale / path.scale,
+                scale: sway.view.scale() * finest,
+                finest,
                 ..Pose::STILL
             };
-            decks[usize::from(wire.afloat)].push((cable.print.clone(), pan, pose));
+            let print = (cable.print.clone(), pan + sway.view.pan, pose, sway.fade);
+            decks[wire.deck()].push(print);
             self.canvas.cables.insert(to.clone(), cable);
         }
-        let [resting, floating] = decks.map(|prints| {
+        self.canvas.blank |= blank;
+        self.canvas.spent = spent;
+        if old.len() <= AWAY {
+            old.retain(|to, _| self.layouts.contains_key(&to.node) && !self.here(&to.node));
+            self.canvas.cables.extend(old);
+        }
+        let [resting, floating, inner] = decks.map(|prints| {
             let cables = canvas(
                 |_, _, _| (),
                 move |bounds, _, window, cx| {
-                    for (print, corner, pose) in &prints {
-                        print.paint(bounds.origin + *corner, *pose, window, cx);
+                    for (print, corner, pose, fade) in &prints {
+                        faded(*fade, window, |window| {
+                            print.paint(bounds.origin + *corner, *pose, window, cx);
+                        });
                     }
                 },
             );
@@ -117,6 +147,10 @@ impl Editor {
         let layer = || div().absolute().size_full();
         let laid = self.film.is_none();
         let paper = layer().when(laid, |s| s.child(paper));
-        [paper.child(resting), layer().child(floating)]
+        [
+            paper.child(resting),
+            layer().child(floating),
+            layer().child(inner),
+        ]
     }
 }

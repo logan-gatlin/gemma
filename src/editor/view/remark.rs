@@ -1,5 +1,5 @@
 use super::{
-    files::Command,
+    files::Rescue,
     palette::{CREAM, CREASE, INK, ORANGE, SAYING, YELLOW},
     *,
 };
@@ -14,7 +14,7 @@ pub(in crate::editor) struct Remark {
     at: Option<Pos>,
     pub note: Note,
     cards: Vec<String>,
-    ways: Vec<Command>,
+    ways: Vec<Rescue>,
     copies: Option<String>,
     end: Option<Task<()>>,
     refused: bool,
@@ -69,7 +69,7 @@ impl Editor {
         }
     }
 
-    pub(in crate::editor) fn offer(&mut self, refusal: String, ways: Vec<Command>) {
+    pub(in crate::editor) fn offer(&mut self, refusal: String, ways: Vec<Rescue>) {
         self.refuse_at(None, refusal);
         if let Some(remark) = &mut self.remark {
             remark.ways = ways;
@@ -198,9 +198,9 @@ impl Editor {
         });
         let ways = remark.ways.iter().enumerate().map(|(at, &way)| {
             let face = if at == 0 { YELLOW } else { CREASE };
-            button(way.name(), face, cx, move |this: &mut Self, window, cx| {
+            button(way.word(), face, cx, move |this: &mut Self, window, cx| {
                 this.file_bar
-                    .update(cx, |bar, cx| bar.command(way, window, cx));
+                    .update(cx, |bar, cx| bar.command(way.command(), window, cx));
             })
             .occlude()
         });

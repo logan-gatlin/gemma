@@ -166,13 +166,15 @@ pub(super) fn picture(art: Art, size: f32) -> impl IntoElement {
 }
 
 pub(super) fn lively(art: Art, size: f32, lit: f32, on: u32) -> impl IntoElement {
-    let paint = move |bounds: Bounds<Pixels>, (), window: &mut Window, _: &mut gpui::App| {
+    let paint = move |bounds: Bounds<Pixels>, _: f32, pen: &mut marks::Pen| {
         let mut sheet = Sheet::default();
-        let middle = bounds.center();
-        sheet.picture(art, middle, size / 100., lit, on);
-        sheet.paint(1., window);
+        let scale = f32::from(bounds.size.width) / 100.;
+        sheet.picture(art, bounds.center(), scale, lit, on);
+        for (points, color) in sheet.shapes {
+            pen.polygon(points, rgb(color));
+        }
     };
-    canvas(|_, _, _| (), paint).flex_none().size(px(size))
+    print::drawing(1., paint).flex_none().size(px(size))
 }
 
 #[derive(Clone, Copy, PartialEq)]
@@ -199,6 +201,7 @@ pub(super) enum Art {
     Port(u32),
     Rename,
     Film,
+    Sound,
     Picture,
     Stop,
     Export,
@@ -507,6 +510,14 @@ impl Art {
                     on.bar(CREAM, [x, 61., 8., 8.], 0.);
                 }
                 on.disc(RED, (50., 45.), 11.);
+            }
+            Self::Sound => {
+                for (n, tall) in [20., 44., 64., 36., 18.].into_iter().enumerate() {
+                    let tall = tall + 12. * h * [1., -1.][n % 2];
+                    let color = if n == 2 { RED } else { INK };
+                    let left = 16.5 + 14. * n as f32;
+                    on.bar(color, [left, 45. - tall / 2., 9., tall], 4.5);
+                }
             }
             Self::Picture => {
                 on.bar(CREAM, [14., 16., 72., 58.], 4.);

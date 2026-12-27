@@ -490,8 +490,21 @@ mod tests {
         }
     }
 
+    fn half<T>(all: impl IntoIterator<Item = T>, first: usize) -> impl Iterator<Item = T> {
+        all.into_iter().skip(first).step_by(2)
+    }
+
     #[test]
-    fn every_saved_state_is_a_valid_graph() {
+    fn every_even_saved_state_is_a_valid_graph() {
+        check_states(0);
+    }
+
+    #[test]
+    fn every_odd_saved_state_is_a_valid_graph() {
+        check_states(1);
+    }
+
+    fn check_states(first: usize) {
         let showcase = showcase();
         let scenes = showcase
             .scenes(&Options::default(), Path::new("out"))
@@ -511,7 +524,10 @@ mod tests {
             assert!(graph.place(&scene.subject).is_some(), "{}", scene.name);
             (scene.name.clone(), graph)
         };
-        check(&project, &scenes.iter().map(read).collect::<Vec<_>>());
+        check(
+            &project,
+            &half(&scenes, first).map(read).collect::<Vec<_>>(),
+        );
     }
 
     fn check_files(project: &Project, saved: impl Iterator<Item = (PathBuf, Graph)>) {
@@ -532,9 +548,18 @@ mod tests {
     }
 
     #[test]
-    fn every_shipped_demo_is_a_valid_graph() {
+    fn every_even_shipped_demo_is_a_valid_graph() {
+        check_demos(0);
+    }
+
+    #[test]
+    fn every_odd_shipped_demo_is_a_valid_graph() {
+        check_demos(1);
+    }
+
+    fn check_demos(first: usize) {
         let showcase = showcase();
-        let demos = showcase.demos().into_iter().map(|film| {
+        let demos = half(showcase.demos(), first).map(|film| {
             let demo = demos::read(&film);
             let (graph, ..) = demo.unwrap_or_else(|e| panic!("{}: {e}", film.file.display()));
             (film.file, graph)

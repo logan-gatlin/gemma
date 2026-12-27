@@ -1,12 +1,29 @@
 use super::{lasts, memory, remembered, revise};
+use crate::editor::view::colors::{ORANGE, RED, SKY, YELLOW};
 use std::{
     collections::{BTreeMap, BTreeSet},
     path::{Path, PathBuf},
     sync::{Mutex, MutexGuard, PoisonError},
 };
 
-pub const TINTS: [u32; 6] = [0xffc52e, 0x8bd7f3, 0xff5638, 0x43c08c, 0xb79cff, 0xff932e];
-pub const RIMS: [u32; 6] = [0x8a5200, 0x0e3a62, 0x8c1500, 0x0b4a31, 0x40277e, 0x8a3a00];
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Tint {
+    pub face: u32,
+    pub rim: u32,
+}
+
+const fn tint(face: u32, rim: u32) -> Tint {
+    Tint { face, rim }
+}
+
+pub const TINTS: [Tint; 6] = [
+    tint(YELLOW, 0x8a5200),
+    tint(SKY, 0x0e3a62),
+    tint(RED, 0x8c1500),
+    tint(0x43c08c, 0x0b4a31),
+    tint(0xb79cff, 0x40277e),
+    tint(ORANGE, 0x8a3a00),
+];
 const FILE: &str = "colors.json";
 
 type Given = BTreeMap<PathBuf, usize>;
@@ -101,16 +118,11 @@ pub fn free(path: &Path) {
     }
 }
 
-pub fn of(names: &[&Path]) -> u32 {
+pub fn of(names: &[&Path]) -> Tint {
     let colors = colors();
     let known = colors.as_ref().map(|colors| &colors.given);
     let own = names.iter().find_map(|name| known?.get(*name));
     TINTS[own.map_or(0, |own| own % TINTS.len())]
-}
-
-pub fn rim(tint: u32) -> u32 {
-    let own = TINTS.iter().position(|one| *one == tint);
-    RIMS[own.unwrap_or(1)]
 }
 
 #[cfg(test)]

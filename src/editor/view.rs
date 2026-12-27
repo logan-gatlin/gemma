@@ -4,7 +4,7 @@ mod backdrop;
 mod bar;
 mod cables;
 mod cards;
-mod colors;
+pub(super) mod colors;
 mod controls;
 mod device;
 mod diagnostics;
@@ -38,6 +38,7 @@ mod popup;
 mod print;
 mod radio;
 mod remark;
+mod shift;
 mod sights;
 pub(super) mod sketch;
 mod stash;
@@ -63,7 +64,7 @@ use cards::Wire;
 pub(super) use cards::{Canvas, Change};
 pub(super) use files::{Browser, Command, FileBar, Gallery, Laid, Stakes};
 use gemma::Place;
-pub(super) use glimpse::{Faces, Glimpse};
+pub(super) use glimpse::Faces;
 use gpui::{
     AnyElement, CursorStyle, FontWeight, KeyDownEvent, KeyUpEvent, ModifiersChangedEvent,
     MouseButton, ScrollEvent, canvas, fill, linear_color_stop, linear_gradient, prelude::*, rgb,
@@ -85,6 +86,8 @@ pub(super) use popup::Popup;
 use print::{Div, Part, div, drawing, fitted, free, image, printing, scene, stepped, symbol};
 pub(super) use radio::Sign;
 pub(super) use remark::Remark;
+pub(super) use shift::Plates;
+use shift::{Plugs, Spun, Sway};
 pub(super) use stash::Stash;
 use std::{
     cell::Cell,
@@ -116,6 +119,7 @@ pub(super) struct Passages {
     file: Passage,
     issue: Passage,
     loads: Passage,
+    trouble: Passage,
     remark: Passage,
     draft: Passage,
 }
@@ -129,6 +133,7 @@ impl Default for Passages {
             file: Passage::slips(),
             issue: Passage::slips(),
             loads: Passage::slips(),
+            trouble: Passage::slips(),
             remark: Passage::slips(),
             draft: Passage::covers(),
         }
@@ -137,7 +142,7 @@ impl Default for Passages {
 
 pub(super) type Gap = Rc<Cell<Bounds<Pixels>>>;
 
-type Light = (Flow, Rc<Trail>);
+type Light = (Flow, Rc<Trail>, f32);
 
 #[derive(Clone, Copy)]
 enum Rim {
@@ -1069,6 +1074,7 @@ impl Editor {
                                 return;
                             }
                             this.act_at(e.position);
+                            this.press_on(e);
                             this.begin_step();
                             this.dismiss_remark(cx);
                         });
@@ -1084,7 +1090,13 @@ impl Editor {
         let pan = cards::whole(self.camera.pan, window);
         let lights = canvas(
             |_, _, _| (),
-            move |bounds, _, window, _| Flow::paint(&lights, bounds.origin + pan, window),
+            move |bounds, _, window, _| {
+                for lights in lights.chunk_by(|a, b| a.2 == b.2) {
+                    shift::faded(lights[0].2, window, |window| {
+                        Flow::paint(lights, bounds.origin + pan, window);
+                    });
+                }
+            },
         );
         let layer = gpui::div().absolute().size_full();
         layer.child(lights.absolute().size_full())
@@ -1204,7 +1216,10 @@ impl Render for Editor {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         let mut phases = profiling::Phases::begin();
         self.restore_focus(window, cx);
-        self.canvas.pixels = window.scale_factor();
+        let pixels = window.scale_factor();
+        if std::mem::replace(&mut self.canvas.pixels, pixels) != pixels {
+            self.give_way();
+        }
         let now = Instant::now();
         self.advance_animation(now);
         let (mechanical, relayout) = self.cables.advance(now);
@@ -1250,7 +1265,7 @@ impl Render for Editor {
         if let Some(roof) = self.browser.read(cx).roof(view) {
             viewport.size.height = viewport.size.height.min(px(roof));
         }
-        let flies = self.fly(now);
+        let flies = self.fly(now) | self.advance_shifts(now);
         self.update_hover(cx);
         let plan = self.plan();
         let snapshot = &self.worker.snapshot;
@@ -1280,44 +1295,111 @@ impl Render for Editor {
         let shutting = self.try_socket(touched.as_ref());
         let guiding = self.guide_head(touched.as_ref()) || shutting;
         let mut connections = Connections::new(&self.cables);
+        let mut plugs = Plugs::new(&self.cables);
+        let shifts = &self.shifts;
+        let tethers = shifts.tethers();
         let snapshot = &self.worker.snapshot;
         let near = world.dilate(Plan::MARGIN);
         let cables = plan.cables.iter().filter(|_| !hidden);
-        for cable in cables.filter(|cable| cable.reach.intersects(&near)) {
+        for cable in cables {
             let wire = &snapshot.graph.connections[cable.wire];
+            let moves = shifts.moves(wire);
+            if !moves && !cable.reach.intersects(&near) {
+                continue;
+            }
             let ready = [&wire.from, &wire.to].map(|end| self.canvas.ready(&end.node));
             if self.lifted(wire) || ready != [true; 2] {
                 continue;
             }
-            let course = self.wire_course(wire);
-            let path = &course.path;
-            connections.outlet(&wire.from, path.outlet);
-            connections.join(&wire.to, self.cables.joint(&wire.to), path.plug);
-            let look = Look {
-                live: self.flows(wire),
-                misfit: snapshot.misfit(&wire.to).is_some(),
-                selected: self.selected_wire.as_ref() == Some(wire),
-                hovered: self.hovered_wire.as_ref() == Some(wire),
-                strands: snapshot.lists.carried(&wire.to),
-            };
-            connections.lay(wire, &course.legs, look);
-            let seen = path.visible_in(viewport - self.camera.pan);
+            let look = self.look_of(wire);
             let source = snapshot.routes.source(&wire.from);
-            wires.push(Wire {
-                from: wire.from.clone(),
-                to: wire.to.clone(),
-                course,
+            let mut spun = Spun {
+                wire,
                 look,
+                role: self.card_data(&wire.to.node).role(&wire.to.port),
                 flow: Flow::new(source.unwrap_or(&wire.from), time),
-                seen,
-                afloat: self.floats(&wire.from.node) || self.floats(&wire.to.node),
-            });
+                ends: None,
+                loose: [None; 2],
+                sway: None,
+                gathers: false,
+            };
+            let first = wires.len();
+            let tied = tethers.get(&wire.to).into_iter().flatten();
+            for tether in tied.filter(|tether| tether.real.from == wire.from) {
+                let Some(ends) = self.tether_ends(tether) else {
+                    continue;
+                };
+                let end = &tether.wire.to;
+                let tethered = Spun {
+                    wire: &tether.wire,
+                    role: self.card_data(&end.node).role(&end.port),
+                    ends: Some(ends),
+                    gathers: true,
+                    loose: [&tether.docks[0], &tether.docks[1]]
+                        .map(|dock| dock.as_ref().map(|_| 1.)),
+                    ..spun
+                };
+                wires.push(self.spin(tethered, viewport, &mut connections, &mut plugs));
+            }
+            if wires.len() == first {
+                if let Some(gather) = shifts.gathering(wire) {
+                    spun.ends = self.gathered_ends(gather, wire);
+                    spun.sway = Some(self.gather_sway(gather));
+                    spun.gathers = true;
+                } else {
+                    let fades = [&wire.from, &wire.to].map(|end| shifts.fade(&end.node));
+                    let fade = fades[0].min(fades[1]);
+                    spun.ends = moves.then(|| self.free_ends(wire)).flatten();
+                    spun.gathers = moves;
+                    spun.sway = Sway::faded(fade);
+                    spun.loose = fades.map(|own| (own > fade).then_some(fade));
+                }
+                wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
+            }
+            let seen = wires[first..].iter().any(|wire| wire.seen);
             if seen
                 && (self.film.is_some() || !requested.contains(&wire.to.node))
                 && let Some(source) = source
                 && requested.insert(source.node.clone())
             {
                 visible.push(source.node.clone());
+            }
+        }
+        for strand in &shifts.strands {
+            let wire = &strand.wire;
+            let fades = [&wire.from, &wire.to].map(|end| shifts.fade(&end.node));
+            let fade = fades[0].min(fades[1]);
+            let spun = Spun {
+                wire,
+                look: strand.look,
+                role: strand.role,
+                flow: Flow::new(&wire.from, time),
+                ends: Some(self.strand_ends(strand)),
+                loose: [&wire.from, &wire.to].map(|end| (!shifts.leaves(end)).then_some(fade)),
+                sway: Sway::faded(fade),
+                gathers: false,
+            };
+            wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
+        }
+        for gather in shifts.gathers.iter().filter(|gather| gather.inward) {
+            let inside = snapshot.insides.get(&gather.group);
+            for &wire in inside.iter().flat_map(|inside| &inside.wires) {
+                let wire = &snapshot.graph.connections[wire];
+                if !gather.holds(&wire.from.node) || !gather.holds(&wire.to.node) {
+                    continue;
+                }
+                let source = snapshot.routes.source(&wire.from);
+                let spun = Spun {
+                    wire,
+                    look: self.look_of(wire),
+                    role: gemma::Role::default(),
+                    flow: Flow::new(source.unwrap_or(&wire.from), time),
+                    ends: self.gathered_ends(gather, wire),
+                    loose: [None; 2],
+                    sway: Some(self.gather_sway(gather)),
+                    gathers: true,
+                };
+                wires.push(self.spin(spun, viewport, &mut connections, &mut plugs));
             }
         }
         let mut tied = HashSet::new();
@@ -1333,9 +1415,11 @@ impl Render for Editor {
         }
         self.canvas
             .routes()
-            .forget(snapshot.graph.connections.len());
+            .forget(snapshot.graph.connections.len().max(wires.len()));
         let moving = self.moving(&mut connections, aim.as_ref());
         let ports = connections.by_card();
+        let loose = self.loose_plugs(plugs);
+        let stand_ins = self.stand_ins(window);
         if mechanical || guiding || travels || flies {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
@@ -1358,19 +1442,26 @@ impl Render for Editor {
             self.canvas.beams.wait(now),
         ];
         self.await_label(waits.into_iter().flatten().min(), cx);
-        let [backdrop, raised_cables] = self.backdrop(&wires, (sights, beams), window, cx);
-        let [lights, raised_lights] = self.painted(&wires);
+        let [backdrop, raised_cables, gathered_cables] =
+            self.backdrop(&wires, (sights, beams), window, cx);
+        let [lights, raised_lights, gathered_lights] = self.painted(&wires);
         let mut layers = vec![
             backdrop.into_any_element(),
             self.lights(lights, window, cx).into_any_element(),
         ];
         let decks = self.cards(viewport, ports, &tied, window, cx);
+        layers.extend(decks.under);
+        layers.push(stand_ins.into_any_element());
+        layers.push(gathered_cables.into_any_element());
+        layers.push(self.shine(gathered_lights, window).into_any_element());
         layers.extend(decks.resting);
         layers.push(raised_cables.into_any_element());
         layers.push(self.shine(raised_lights, window).into_any_element());
         layers.push(decks.plugs);
         layers.push(self.casts(now).into_any_element());
         layers.extend(decks.floating);
+        layers.extend(decks.above);
+        layers.extend(loose.into_iter().map(IntoElement::into_any_element));
         let ghosts = self.ghosts(cx);
         let workspace = self.workspace(layers, moving, cx);
         let workspace = workspace
@@ -1400,6 +1491,8 @@ impl Render for Editor {
         let loads = (!self.authoring.editing() && raised <= 0.).then(|| self.load_slips(view, cx));
         let loads = loads.into_iter().flatten();
         let loads = self.passages.loads.show(loads, now, window, cx);
+        let trouble = self.trouble_slip(cx);
+        let trouble = self.passages.trouble.show(trouble, now, window, cx);
         let issue = self.issue_slip(view, cx);
         let issue = self.passages.issue.show(issue, now, window, cx);
         let remark = self.remark(view, cx);
@@ -1506,8 +1599,7 @@ impl Render for Editor {
             })
             .when(shut > 0. && self.film.is_none(), |s| {
                 let slip = div().absolute().inset_0().opacity(shut);
-                s.child(self.top_bar(cx).opacity(shut))
-                    .child(slip.children(file_slip))
+                s.child(slip.children(trouble).children(file_slip))
             })
             .children(library)
             .children(gallery)

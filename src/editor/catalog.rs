@@ -934,12 +934,17 @@ impl Catalog {
             .live
             .validation(Some((path, source)))
             .map_err(|e| e.to_string())?;
+        let shared = self.sources.has_shipped(path);
         for (key, entry) in &self.entries {
+            let apart = !shared && self.sources.ships(&entry.stem);
+            if apart && !doc.graph.nodes.iter().any(|node| node.kind == *key) {
+                continue;
+            }
             let origin = self.sources.path(&entry.stem);
             stage
                 .register_at(key, entry.runnable(), Some(&origin))
                 .map_err(NodeKind::diagnostic)?;
-            if entry.rejected.is_none() {
+            if !apart && entry.rejected.is_none() {
                 NodeKind::resolve(&mut stage, key, entry.runnable())
                     .map_err(|e| format!("{}: {e}", entry.metadata.name))?;
             }

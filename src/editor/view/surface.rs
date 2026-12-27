@@ -551,20 +551,11 @@ fn measure(
         measuring: Some((locations.clone(), &asked)),
         ..Tree::plain("", display, FINE)
     };
-    let tree = match asked.room {
-        Some(_) => tree.root(asked.root, "", cx).into_any_element(),
-        None => tree.element(asked.root, Slot::Free, "", cx),
-    };
-    let mut element = div().flex().text_size(px(13. * FINE)).child(tree);
-    if let Some(size) = asked.room {
-        element = element.w(size.width * FINE).h(size.height * FINE);
-    }
-    let mut element = element.into_any_element();
+    let tree = tree.element(asked.root, Slot::Free, "", cx);
+    let whole = div().flex().text_size(px(13. * FINE)).child(tree);
+    let mut element = whole.into_any_element();
     let id = element.request_layout(window, cx);
-    let room = asked.room.map_or(
-        size(AvailableSpace::MaxContent, AvailableSpace::MaxContent),
-        |size| size.map(|side| AvailableSpace::Definite(side * FINE)),
-    );
+    let room = size(AvailableSpace::MaxContent, AvailableSpace::MaxContent);
     window.compute_layout(id, room, cx);
     let whole = window.layout_bounds(id);
     let rects = locations.take().into_iter();

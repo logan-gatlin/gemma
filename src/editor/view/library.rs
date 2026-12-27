@@ -598,13 +598,13 @@ impl Showroom {
         self.due = false;
     }
 
-    fn slide(&mut self, now: Instant, library: &Passage) -> bool {
+    fn slide(&mut self, now: Instant, library: &mut Passage, window: &Window) -> bool {
         let goal = f32::from(self.speaks());
         if !self.turned.moving(now) {
             self.previous = None;
         }
         if std::mem::take(&mut self.lost) {
-            self.gone = library.take_last();
+            self.gone = library.take_last(window);
         }
         if self.speaks() {
             self.gone = None;
@@ -614,7 +614,7 @@ impl Showroom {
                 self.previous = None;
                 if matches!(self.page, Page::Node(_)) && self.open.end() == 1. && motion::enabled()
                 {
-                    self.previous = library.take_last();
+                    self.previous = library.take_last(window);
                     self.turned = Slide::new(0., 1., motion::span(OPEN), now);
                     self.open = Glide::rest(1.);
                 }
@@ -641,8 +641,8 @@ impl Showroom {
         self.due || self.open.moving(now)
     }
 
-    fn advance(&mut self, now: Instant, library: &Passage) -> bool {
-        let slides = self.slide(now, library);
+    fn advance(&mut self, now: Instant, library: &mut Passage, window: &Window) -> bool {
+        let slides = self.slide(now, library, window);
         let (most, room) = (self.most(), self.space.height);
         self.scroll.turn(most, room, now);
         let leaf = f32::from(self.leaf.max_offset().y);
@@ -1071,7 +1071,9 @@ impl Editor {
         self.showroom.space = Space::new(view, window.scale_factor());
         self.read_demos(cx);
         self.restock(cx);
-        let moving = self.showroom.advance(now, &self.passages.library);
+        let moving = self
+            .showroom
+            .advance(now, &mut self.passages.library, window);
         if self.advance_flight(now) || moving {
             cx.on_next_frame(window, |this, _, cx| this.redraw(cx));
         }
@@ -1513,6 +1515,9 @@ impl Editor {
         let key = match thing {
             Thing::Node(kind) => kind.clone(),
             Thing::Saved(saved) => {
+                if let Some(trouble) = self.kinds().trouble(saved) {
+                    return self.refuse(trouble);
+                }
                 let kind = self.kinds().home(saved).filter(|_| !saved.is_group());
                 let kind = kind.map(|kind| self.kinds().tile(kind).to_owned());
                 Item::key(kind.as_deref().unwrap_or_default(), saved)

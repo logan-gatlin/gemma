@@ -350,10 +350,12 @@ impl Editor {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if let Some(node) = self.worker.library.get(kind) {
-            let path = path_of(&self.worker.snapshot.project, &node.stem);
-            self.read_code(path, card, None, false, window, cx);
-        }
+        let node = self.worker.library.get(kind);
+        let Some(node) = node.filter(|node| node.listed) else {
+            return self.refuse("The file of this node is gone.");
+        };
+        let path = path_of(&self.worker.snapshot.project, &node.stem);
+        self.read_code(path, card, None, false, window, cx);
     }
 
     pub(in crate::editor) fn move_drafts(

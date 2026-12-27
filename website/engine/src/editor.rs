@@ -135,12 +135,11 @@ fn boxed(root: &Primitive, room: gpui::Size<Pixels>, path: &str, pushes: &Pushes
     let asked = Asked {
         root,
         face: None,
-        room: Some(room),
         pushes,
         title: ("", px(0.)),
         words: &|_| vec![],
     };
-    boxes::tell_at(&asked, &HashMap::new(), path)
+    boxes::tell(&asked, room, &HashMap::new(), path)
 }
 
 fn plate(
@@ -160,7 +159,6 @@ fn plate(
     let whole = Asked {
         root,
         face: None,
-        room: Some(layout.bounds.size),
         pushes: &Pushes::default(),
         title: (short, advance(short, Type::Title)),
         words: &|shows| {
@@ -177,7 +175,7 @@ fn plate(
         });
     }
     let mut told = laid(spec, title, &layout);
-    told["root"] = boxes::tell(&whole, &layout.riders);
+    told["root"] = boxes::tell(&whole, layout.bounds.size, &layout.riders, "");
     told["pieces"] = json!(pieces);
     told
 }

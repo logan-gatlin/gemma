@@ -2,10 +2,13 @@ mod fold;
 use super::{
     lettering::{FALL, RISE, Word},
     look::Said,
-    palette::{INK, RED, SKY, YELLOW},
+    palette::INK,
     *,
 };
-use crate::editor::view::ear::{Ear, MIDDLE};
+use crate::editor::{
+    projects::tints::{TINTS, Tint},
+    view::ear::{Ear, MIDDLE},
+};
 pub(in crate::editor) use fold::Fold;
 use gpui::{App, ContentMask, CutPath, PathBuilder, Transform};
 use resvg::{
@@ -14,11 +17,9 @@ use resvg::{
 };
 use std::sync::{Arc, LazyLock};
 
-pub(super) const GROUND: u32 = 0x12335a;
 const MILK: u32 = 0xf9f8eb;
 pub(super) const WORDS: [&str; 2] = ["Open a file", "New project"];
-const RIMS: [u32; 3] = [0x0e3a62, 0x8a5200, 0x8c1500];
-const FACES: [u32; 3] = [SKY, YELLOW, RED];
+const SLEEVES: [Tint; 3] = [TINTS[1], TINTS[0], TINTS[2]];
 const WIDE: f32 = 8865.;
 const BASE: f32 = 1540.;
 const HIGH: f32 = 0.176;
@@ -233,7 +234,7 @@ impl Sleeve {
         let bounds = Bounds::from_corners(pos(0., top), point(self.view.width, px(foot.max(top))));
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             self.shadow.paint(tab, edge, window);
-            window.paint_cut_path(&path, pos(0., edge - 1.), 1., rgb(RIMS[0]));
+            window.paint_cut_path(&path, pos(0., edge - 1.), 1., rgb(SLEEVES[0].rim));
             window.paint_cut_path(&path, pos(0., edge), 1., rgb(face));
         });
     }
@@ -415,8 +416,8 @@ impl Folders {
             self.shadow
                 .paint([tab.from, tab.till], stack.edges[at], window);
             let folder = &self.cuts[at];
-            window.paint_cut_path(folder, origin - pos(0., 1.), 1., rgb(RIMS[at]));
-            window.paint_cut_path(folder, origin, 1., rgb(FACES[at]));
+            window.paint_cut_path(folder, origin - pos(0., 1.), 1., rgb(SLEEVES[at].rim));
+            window.paint_cut_path(folder, origin, 1., rgb(SLEEVES[at].face));
             if at == 2 {
                 let name = self.plan.name().at + pos(0., stack.edges[at] - tab.edge);
                 window.paint_cut_path(&self.cover, name, 1., rgb(MILK));

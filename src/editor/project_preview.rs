@@ -4,6 +4,7 @@ mod store;
 use super::{
     Editor,
     catalog::{Kinds, Library},
+    stash::Setup,
     tabs::TabEvent,
     view::{
         Faces, pictures,
@@ -67,28 +68,52 @@ pub(super) fn forget_preview(project: &Path) {
 pub(super) fn plan(project: &Path, faces: &Faces) -> Option<Arc<Plan>> {
     let bytes = bounded(project, LARGEST)?;
     let workspace = Workspace::parse(&bytes).ok()?;
+    let mut mark = DefaultHasher::new();
+    bytes.hash(&mut mark);
     let kept = cards::kept(project);
     let cards = kept
         .as_ref()
         .and_then(|kept| cards::unpack(kept, &workspace.graph));
+    if cards.is_none() {
+        return shipped(workspace, mark, faces, false);
+    }
+    kept.hash(&mut mark);
+    sketched(workspace, (Library::new(), cards), &mark, faces, false)
+}
+
+pub(super) fn group(folder: &Path, faces: &Faces) -> Option<Arc<Plan>> {
+    let setup = Setup::read(folder).ok()?;
     let mut mark = DefaultHasher::new();
-    bytes.hash(&mut mark);
-    let library = if cards.is_some() {
-        kept.hash(&mut mark);
-        Library::new()
-    } else {
-        let library = faces.shipped(&workspace.graph)?;
-        let sources = library.iter().map(|(kind, own)| (kind, &own.source));
-        sources.for_each(|own| own.hash(&mut mark));
-        library
-    };
+    setup.text().hash(&mut mark);
+    shipped(setup.workspace, mark, faces, true)
+}
+
+fn shipped(
+    workspace: Workspace,
+    mut mark: DefaultHasher,
+    faces: &Faces,
+    whole: bool,
+) -> Option<Arc<Plan>> {
+    let library = faces.shipped(&workspace.graph)?;
+    let sources = library.iter().map(|(kind, own)| (kind, &own.source));
+    sources.for_each(|own| own.hash(&mut mark));
+    sketched(workspace, (library, None), &mark, faces, whole)
+}
+
+fn sketched(
+    workspace: Workspace,
+    (library, cards): (Library, Option<Cards>),
+    mark: &DefaultHasher,
+    faces: &Faces,
+    whole: bool,
+) -> Option<Arc<Plan>> {
     let kinds = Kinds {
         library,
         port_cap: Arc::default(),
         project: Arc::default(),
         cards: cards.map(Arc::new),
     };
-    Plan::of(mark.finish(), || Matter::of(workspace, kinds, faces))
+    Plan::of(mark.finish(), || Matter::of(workspace, kinds, faces, whole))
 }
 
 fn pictured(shape: &Shape) -> bool {

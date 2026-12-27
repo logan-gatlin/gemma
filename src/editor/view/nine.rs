@@ -1,10 +1,10 @@
 use super::{
     art::Art,
-    flower::{Form, HUB, Middle, Pose, Stem, TOP, toward},
+    flower::{Form, HUB, Line, Middle, Pose, Stem, toward},
     menu::{Choice, Choices, Item, printed},
     palette::{
         CREAM, DROP_DARK, GREEN, HEART, INK, ORANGE, PINK, ROYAL, SIDE_WORD, SKY, SMALL_WORD,
-        VIOLET, WORD, YELLOW,
+        VIOLET, YELLOW,
     },
     plant::{Level, Under},
     popup::Face,
@@ -26,9 +26,9 @@ const ORDER: [usize; 8] = [1, 5, 7, 3, 2, 8, 6, 0];
 const COLORS: [u32; 9] = [
     PINK, SKY, YELLOW, ROYAL, CREAM, GREEN, ORANGE, VIOLET, CREAM,
 ];
-const ICON: f32 = 32.;
+pub(super) const ICON: f32 = 32.;
 const HEART_WORD: f32 = 74.;
-const PHOTO: gpui::Size<f32> = gpui::Size {
+pub(super) const PHOTO: gpui::Size<f32> = gpui::Size {
     width: 62.,
     height: 40.,
 };
@@ -185,6 +185,8 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
             );
         }
     }
+    let always = |choice: &Choice| choice.stand == Stand::Always;
+    let steady = !loose.iter().all(always) && nine.iter().flatten().chain(&loose).any(always);
     for (at, choice) in free.into_iter().zip(loose) {
         let color = COLORS[at];
         nine[at] = Some(Choice { color, ..choice });
@@ -202,7 +204,12 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
         }
     }
     let stands = nine.each_ref();
-    let stands = stands.map(|choice| choice.as_ref().map(|choice| choice.stand));
+    let mut stands = stands.map(|choice| choice.as_ref().map(|choice| choice.stand));
+    if steady {
+        for seat in ORDER {
+            stands[seat].get_or_insert(Stand::Sometimes(false));
+        }
+    }
     for petal in &mut nine {
         petal.take_if(|choice| !choice.there());
     }
@@ -214,78 +221,59 @@ pub(super) fn arrange(choices: Vec<Choice>, turn: usize, heart: Heart) -> Nine {
 }
 
 impl Editor {
-    fn painted_flower(&self, level: &Level, empty: Option<usize>) -> Div {
+    fn painted_flower(&self, level: &Level, empty: Option<usize>, window: &Window) -> Div {
         let nine = &level.seen;
-        let drawn = level.bloom.draw(nine, empty);
-        let most = drawn.lines;
+        let drawn = level.bloom.draw(nine, empty, window);
         let labels = drawn.labels.iter().filter(|label| label.clear > 0.);
         let labels = labels.map(|label| {
             let choice = nine[label.seat].as_ref().expect("a petal");
-            let lines = match &choice.side {
-                Some(_) => most - 1,
-                None => most,
-            };
-            let long =
-                choice.short(most).is_some() || choice.text.split(' ').any(|word| word.len() > 9);
-            let wide = match (long, choice.wraps()) {
-                (true, _) => 82.,
-                (_, true) => 58.,
-                _ => 70.,
-            };
-            let small = if long { SMALL_WORD } else { WORD };
             let photo = choice.photo().map(|saved| {
-                let place = Bounds::centered_at(label.picture, PHOTO.map(px));
-                self.photo(saved, PHOTO.map(px))
+                let extent = PHOTO.map(|side| px(side * label.scale));
+                let place = Bounds::centered_at(label.picture, extent);
+                self.photo(saved, extent)
                     .absolute()
                     .left(place.left())
                     .top(place.top())
                     .rounded(px(5.))
             });
             let icon = choice.icon.clone().map(|icon| {
-                let place = Bounds::centered_at(label.picture, size(px(ICON), px(ICON)));
+                let side = ICON * label.scale;
+                let place = Bounds::centered_at(label.picture, size(px(side), px(side)));
                 div()
                     .absolute()
                     .left(place.left())
                     .top(place.top())
-                    .size(px(ICON))
-                    .p(px(ICON * 0.15))
+                    .size(px(side))
+                    .p(px(side * 0.15))
                     .rounded(px(6.))
                     .bg(rgb(INK))
                     .child(gpui::img(icon).size_full())
             });
-            let word = |text: String| div().w_full().text_center().child(text);
-            let side = choice.side.clone().map(|side| {
-                word(side)
-                    .truncate()
-                    .text_size(px(SIDE_WORD))
-                    .line_height(px(13.))
-                    .pb(px(3.))
-                    .opacity(0.8)
+            let words = label.lines.iter().map(|line| {
+                let Line { at, size, .. } = line;
+                div()
+                    .absolute()
+                    .left(at.x - px(line.wide / 2. + 1.))
+                    .top(at.y - px(line.high / 2.))
+                    .w(px(line.wide + 2.))
+                    .text_center()
+                    .whitespace_nowrap()
+                    .text_size(px(*size))
+                    .line_height(px(line.high))
+                    .opacity(if line.side { 0.8 } else { 1. })
+                    .child(line.text.clone())
             });
-            let words = column()
-                .absolute()
-                .left(label.word.x - px(wide / 2.))
-                .top(label.word.y)
-                .w(px(wide))
-                .items_center()
-                .text_size(px(small))
-                .line_height(px(14.))
-                .font_family(fonts::TITLE)
-                .font_weight(gpui::FontWeight::BOLD)
-                .text_color(rgb(label.ink))
-                .child(
-                    word(choice.short(lines).unwrap_or(choice.text.clone()))
-                        .line_clamp(lines)
-                        .pb(px(3.)),
-                )
-                .children(side);
+            let words: Vec<_> = words.collect();
             div()
                 .absolute()
                 .inset_0()
                 .opacity(label.clear)
+                .font_family(fonts::TITLE)
+                .font_weight(gpui::FontWeight::BOLD)
+                .text_color(rgb(label.ink))
                 .children(photo)
                 .children(icon)
-                .child(words)
+                .children(words)
         });
         let labels: Vec<_> = labels.collect();
         let heart = drawn.heart.as_ref();
@@ -404,7 +392,7 @@ impl Editor {
         let flowers = fold
             .levels
             .iter()
-            .map(|(level, next)| self.painted_flower(level, *next));
+            .map(|(level, next)| self.painted_flower(level, *next, window));
         let stems = self.painted_stems(links.collect());
         Some(stems.children(flowers.collect::<Vec<_>>()))
     }
@@ -460,7 +448,7 @@ impl Editor {
         let levels = levels.chain([(&choices.now, left(depth))]);
         let gone = choices.gone.iter();
         let levels = levels.chain(gone.map(|(at, level)| (level, left(*at))));
-        let flowers = levels.map(|(level, empty)| self.painted_flower(level, empty));
+        let flowers = levels.map(|(level, empty)| self.painted_flower(level, empty, window));
         let flowers: Vec<_> = flowers.collect();
         let flower = self.painted_stems(choices.stems()).children(flowers);
         let form = choices.now.bloom.form.clone();
@@ -472,7 +460,7 @@ impl Editor {
         let hint = mark.and_then(|at| nine[at].as_ref()).and_then(|choice| {
             match (&choice.under, choice.keys) {
                 (Some(under), _) => Some(under.clone()),
-                (None, "") => choice.short(form.lines()).map(|_| choice.text.clone()),
+                (None, "") => choice.cut(form.lines()).then(|| choice.text.clone()),
                 (None, keys) => Some(printed(keys)),
             }
         });
@@ -621,18 +609,14 @@ impl Editor {
         };
         let far = (e.position - choices.from).magnitude() as f32;
         let since = choices.since.elapsed();
-        let tap = choices.tap && since < TAP;
+        let tap = choices.tap.filter(|_| since < TAP);
         let chosen = since > HOLD && far > FLICK;
-        let under = if tap {
-            Some(Under::Seat(TOP))
-        } else {
-            choices.under()
-        };
+        let under = tap.map(Under::Seat).or_else(|| choices.under());
         match under {
             _ if !choices.held => {}
             Some(Under::Earlier(level)) => self.go_back(level, Some(e.position), cx),
             Some(Under::Seat(HUB)) => {}
-            _ if !chosen && !tap => {}
+            _ if !chosen && tap.is_none() => {}
             Some(Under::Seat(mark)) => self.take_tile(mark, e.position, window, cx),
             None => self.shut_popup(window, cx),
         }
@@ -644,7 +628,20 @@ impl Editor {
     fn press_tile(&mut self, e: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         cx.stop_propagation();
         if e.button == MouseButton::Right {
-            return self.shut_popup(window, cx);
+            let on = self
+                .choices()
+                .is_some_and(|choices| choices.covers(e.position));
+            self.shut_popup(window, cx);
+            let below = e.position.y > px(BAR) && self.canvas_focused(cx) && self.film.is_none();
+            let other = !on && below && {
+                let target = self.target_at(e.position, Some(e.button)).is_some();
+                target || self.wire_at(e.position).is_some()
+            };
+            if other {
+                self.commit_entry();
+                self.right_click(e, window, cx);
+            }
+            return;
         }
         if let Some(choices) = self.choices_mut() {
             choices.moved = true;

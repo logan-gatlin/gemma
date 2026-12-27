@@ -117,6 +117,6 @@ If you remove a source from a mix, its last sample fades out the same way. Gemma
 
 ## Record sound
 
-Connect Tone to the Sound input of Save and choose a `.wav` file. For a film, choose `.mp4` and also connect Image. Only the sound you connect to Save goes into the film. Speaker and `write("sound:?append", audio)` play in the editor, in an exported program or on a [web page](web.md#play-sound).
+Connect Tone to the Sound input of Save and choose a `.wav` file. For a film, choose `.mp4` and also connect Image. Only the sound you connect to Save goes into the film. “Save film” and “Save sound” start every node that leads to Sound and has a Start input, such as Envelope, unless you start one of them with a cable. Speaker and `write("sound:?append", audio)` play in the editor, in an exported program or on a [web page](web.md#play-sound).
 
 Save waits for frames that fall in the next block because of rounding. It pads the sound only at the end of the file. See [how to start Save from a cable](files.md#start-save-or-tape-from-a-cable) and [how to save a film](time.md#exact-runs).

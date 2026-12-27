@@ -261,6 +261,7 @@ struct Told {
 
 struct Boxes<'a> {
     asked: &'a Asked<'a>,
+    room: Option<gpui::Size<Pixels>>,
     riders: &'a HashMap<String, f32>,
     tree: TaffyTree<Leaf>,
     noted: Vec<(NodeId, String)>,
@@ -374,7 +375,7 @@ impl Boxes<'_> {
     }
 
     fn lay(&mut self, root: NodeId) -> NodeId {
-        let room = self.asked.room;
+        let room = self.room;
         let sides = [
             room.map(|room| f32::from(room.width)),
             room.map(|room| f32::from(room.height)),
@@ -450,16 +451,12 @@ impl Boxes<'_> {
 pub fn measure(asked: &Asked<'_>) -> Found {
     let mut boxes = Boxes {
         asked,
+        room: None,
         riders: &HashMap::new(),
         tree: TaffyTree::new(),
         noted: vec![],
     };
-    let slot = if asked.room.is_some() {
-        Slot::Fill
-    } else {
-        Slot::Free
-    };
-    let root = boxes.part(asked.root, &Letters::default(), "", slot);
+    let root = boxes.part(asked.root, &Letters::default(), "", Slot::Free);
     let whole = boxes.lay(root.id);
     let bounds = |id| {
         let mut bounds = boxes.bounds(id);
@@ -480,13 +477,15 @@ pub fn measure(asked: &Asked<'_>) -> Found {
     }
 }
 
-pub fn tell(asked: &Asked<'_>, riders: &HashMap<String, f32>) -> Value {
-    tell_at(asked, riders, "")
-}
-
-pub fn tell_at(asked: &Asked<'_>, riders: &HashMap<String, f32>, path: &str) -> Value {
+pub fn tell(
+    asked: &Asked<'_>,
+    room: gpui::Size<Pixels>,
+    riders: &HashMap<String, f32>,
+    path: &str,
+) -> Value {
     let mut boxes = Boxes {
         asked,
+        room: Some(room),
         riders,
         tree: TaffyTree::new(),
         noted: vec![],

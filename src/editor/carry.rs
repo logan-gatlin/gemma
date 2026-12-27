@@ -36,6 +36,15 @@ pub(super) struct Flight {
 }
 
 impl Flight {
+    pub fn from(at: Pos) -> Self {
+        Self {
+            at,
+            from: at,
+            glide: None,
+            height: Slide::rest(0.),
+        }
+    }
+
     fn hold(&mut self, at: Pos, now: Instant) {
         self.at = at;
         self.glide = None;
@@ -142,12 +151,10 @@ impl Editor {
         }
         let now = Instant::now();
         for (id, start) in &carry.starts {
-            let flight = self.afloat.entry(id.clone()).or_insert_with(|| Flight {
-                at: *start,
-                from: *start,
-                glide: None,
-                height: Slide::rest(0.),
-            });
+            let flight = self
+                .afloat
+                .entry(id.clone())
+                .or_insert_with(|| Flight::from(*start));
             flight.hold(*start + way, now);
         }
     }

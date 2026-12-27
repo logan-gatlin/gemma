@@ -71,7 +71,7 @@ impl Setup {
         })
     }
 
-    fn text(&self) -> String {
+    pub fn text(&self) -> String {
         let description = Some(&self.description).filter(|text| !text.is_empty());
         let sheet = Sheet {
             main: Some(self.main.clone()),

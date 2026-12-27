@@ -32,10 +32,7 @@ impl Editor {
                     list.extend(self.move_choices(kind, &own.stem));
                 }
             }
-            Thing::Saved(saved) => {
-                let whole = self.kinds().trouble(saved).is_none();
-                list.extend(whole.then_some(place));
-            }
+            Thing::Saved(_) => list.push(place),
             Thing::Project(project) => {
                 let copy = Choice::new(Item::Copy(project.clone()), "Duplicate");
                 list.extend(asked.owned.then_some(copy));
@@ -52,8 +49,10 @@ impl Editor {
         }
         list.extend(folder);
         let rename = Choice::new(Item::Rename(thing.clone()), "Rename").keys("F2");
-        let rename = if project { rename.seat(TOP) } else { rename };
-        list.extend(asked.renames.then_some(rename));
+        list.push(match project {
+            true => rename.seat(TOP).sometimes(asked.renames),
+            false => rename,
+        });
         let remove = Choice::new(Item::Remove(thing.clone()), "Delete");
         list.push(match thing {
             Thing::Project(_) => remove.sometimes(asked.removes),
@@ -85,18 +84,18 @@ impl Editor {
         };
         let name = &own.metadata.name;
         let put = Choice::new(Item::Put(kind.to_owned()), "Put in library");
-        match Twins::of(&self.worker.library).of_kind(own) {
-            None => {
-                let only = format!("{name} is only in this project");
-                vec![put.under(only).sometimes(true)]
-            }
-            Some(twin) => {
-                let other = format!("The library has another {name}");
-                let take = Choice::new(Item::Take(kind.to_owned()), "Take from library");
-                let choices = [put.under(other.clone()), take.under(other)];
-                choices.map(|way| way.sometimes(!twin.same)).into()
-            }
-        }
+        let twin = Twins::of(&self.worker.library).of_kind(own);
+        let differs = twin.as_ref().is_some_and(|twin| !twin.same);
+        let state = match &twin {
+            None => format!("{name} is only in this project"),
+            Some(_) => format!("The library has another {name}"),
+        };
+        let take = Choice::new(Item::Take(kind.to_owned()), "Take from library");
+        vec![
+            put.under(state.clone())
+                .sometimes(twin.is_none() || differs),
+            take.under(state).sometimes(differs),
+        ]
     }
 
     pub(in crate::editor::view) fn export_choices(
@@ -120,30 +119,27 @@ impl Editor {
             let lay = Choice::new(Item::Lay(Laid::Picture(errand), drawing()?), text);
             Some(lay.side(Some("Adds a Cel".into())))
         };
-        let film = match self.saving_film() {
-            None if save => self
-                .take_for(card)
-                .map(|(title, _)| Choice::new(Item::Record(card.clone()), title)),
-            None => order(Errand::Film, "Save silent film"),
+        let drawn = !save && (given.is_some() || drawing().is_some());
+        let here = self.saving_film().filter(|_| self.stops_film(card, drawn));
+        let film = match here {
             Some(shoot) => {
-                let drawn = !save && (given.is_some() || drawing().is_some());
-                let here = self.stops_film(card, drawn);
                 let state = if shoot.waits {
                     "Waits for free graphics memory".to_owned()
                 } else {
                     crate::export::name(&shoot.file)
                 };
-                let stop = Choice::new(Item::StopFilm, "Stop saving").under(state);
-                here.then_some(stop)
+                Some(Choice::new(Item::StopFilm, "Stop saving").under(state))
             }
+            None if save => self
+                .take_for(card)
+                .map(|(title, _)| Choice::new(Item::Record(card.clone(), title), title)),
+            None => order(Errand::Film, "Save silent film"),
         };
         if save {
             return film.into_iter().collect();
         }
         let page = order(Errand::Page, "Web page");
-        let free = self.saving_film().is_none();
-        let sound = || self.sound_choice(card, at, hit).map(|sound| sound.seat(4));
-        let sound = free.then(sound).flatten();
+        let sound = self.sound_choice(card, at, hit);
         let orders = [order(Errand::Picture, "Save picture"), film, page, sound];
         orders.into_iter().flatten().collect()
     }
@@ -176,9 +172,7 @@ impl Editor {
         let groups = cards.iter().any(|id| graph.group(id).is_some());
         let ungroup = Choice::new(Item::Ungroup, "Ungroup").keys("Ctrl+Shift+G");
         if let Some((card, kind)) = self.card_node(cards) {
-            let kept = self.worker.library.get(kind);
-            let kept = kept.is_some_and(|kept| kept.listed);
-            list.extend(kept.then(|| self.code_choice(kind, Some(card))));
+            list.push(self.code_choice(kind, Some(card)));
             list.push(Choice::new(Item::Replace, "Replace").keys("Shift+Tab"));
             list.push(export);
         } else if let [group] = cards {
@@ -193,13 +187,11 @@ impl Editor {
             list.push(Choice::new(Item::Independent(group.clone()), text));
         } else {
             list.push(Choice::new(Item::Group, "Group").keys("Ctrl+G"));
-            if let Some((id, _)) = self.node_at(at) {
-                let out = Choice::new(Item::Deselect(id.to_owned()), "Deselect");
-                list.push(
-                    out.keys("Middle click")
-                        .sometimes(self.selected.contains(id)),
-                );
-            }
+            let under = self.node_at(at).map(|(id, _)| id);
+            let under = under.filter(|id| self.selected.contains(*id));
+            let out = Item::Deselect(under.unwrap_or_default().to_owned());
+            let out = Choice::new(out, "Deselect").keys("Middle click");
+            list.push(out.sometimes(under.is_some()));
             list.push(ungroup.sometimes(groups));
         }
         list
@@ -215,15 +207,13 @@ impl Editor {
         let changed = !set.is_empty();
         list.push(Choice::new(Item::Factory(set), "Factory settings").sometimes(changed));
         let node = self.card_node(cards);
-        if !self.mains(cards).is_empty() {
-            let group = cards.len() == 1 && node.is_none();
-            let text = if group {
-                "Save group"
-            } else {
-                "Save as variant"
-            };
-            list.push(Choice::new(Item::Save(cards.to_vec()), text));
-        }
+        let group = cards.len() == 1 && node.is_none();
+        let text = if group {
+            "Save group"
+        } else {
+            "Save as variant"
+        };
+        list.push(Choice::new(Item::Save(cards.to_vec()), text));
         if let [card] = cards {
             list.push(Choice::new(Item::Name(card.clone()), "Rename").keys("F2"));
             if graph.group(card).is_some() {
@@ -242,14 +232,10 @@ impl Editor {
         list.extend(saved.map(|saved| {
             let guests = (saved.guests > 0).then(|| format!("+{}", saved.guests));
             let wear = Choice::new(Item::Wear(id.clone(), saved.clone()), &*saved.name);
-            wear.side(guests)
+            wear.side(guests).sometimes(true)
         }));
-        if list.len() > before {
-            list.push(Choice::new(
-                Item::Browse(kind.to_owned()),
-                "Show in library",
-            ));
-        }
+        let browse = Choice::new(Item::Browse(kind.to_owned()), "Show in library");
+        list.push(browse.sometimes(list.len() > before));
         list
     }
 

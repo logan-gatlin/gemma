@@ -31,7 +31,7 @@ pub struct Face {
 pub(super) struct Lead {
     sender: Option<mpsc::Sender<Request>>,
     node: Option<String>,
-    begin: bool,
+    start: Option<gemma::Basis>,
     steps: Vec<Step>,
     in_flight: Option<(u64, Instant)>,
     pub(super) painted: Option<Instant>,
@@ -43,6 +43,7 @@ pub(super) struct Lead {
 impl Lead {
     fn leave(&mut self) {
         self.node = None;
+        self.start = None;
         self.steps.clear();
         self.wanted = self.next;
     }
@@ -70,6 +71,7 @@ impl Lead {
     }
 
     fn push(&mut self, step: Step) {
+        self.wanted = self.wanted.min(self.next);
         let same = |(old, before): &Step, (new, now): &Step| {
             old == new
                 && match new.as_deref() {
@@ -117,9 +119,12 @@ impl Worker {
                     return;
                 }
             }
+            self.lead.start = self.previews.basis.only(id);
+            if self.lead.start.is_none() {
+                return self.lead.give_up();
+            }
             self.lead.node = Some(id.to_owned());
             self.lead.steps.clear();
-            self.lead.begin = true;
         } else if !leads {
             return;
         }
@@ -132,7 +137,9 @@ impl Worker {
             return;
         }
         let Some(id) = &self.lead.node else { return };
-        let Some(basis) = self.previews.basis.only(id) else {
+        let start = self.lead.start.take();
+        let begin = start.is_some();
+        let Some(basis) = start.or_else(|| self.previews.basis.only(id)) else {
             return self.lead.give_up();
         };
         let number = self.lead.next;
@@ -140,7 +147,7 @@ impl Worker {
             number,
             basis,
             ahead: gemma::Ahead {
-                begin: std::mem::take(&mut self.lead.begin),
+                begin,
                 steps: std::mem::take(&mut self.lead.steps),
             },
             popup: json!(self.popup),
@@ -182,7 +189,7 @@ impl Worker {
     pub(super) fn keep_ahead(&mut self, displays: &mut Displays) {
         let id = self.lead.node.as_ref();
         if id.is_some_and(|id| displays.contains_key(id) && self.confirmed(id)) {
-            self.lead.wanted = self.lead.next;
+            self.lead.wanted = self.lead.next + u64::from(!self.lead.steps.is_empty());
         }
         let mut ahead = std::mem::take(&mut self.lead.ahead);
         ahead.retain(|id| !self.confirmed(id));
@@ -350,6 +357,48 @@ mod tests {
         assert_eq!(worker.snapshot.graph.nodes[0].config["at"], 0.9);
         assert!(worker.lead.ahead.is_empty());
 
+        while worker.lead.in_flight.is_some() {
+            worker.receive(events.next().await.unwrap()).unwrap();
+        }
+        worker.lag = Duration::from_secs(1);
+        pull(&mut worker, "other", "at", true, 0.);
+        drag(&mut worker, "at", true, 0.);
+        drag(&mut worker, "at", false, 0.5);
+        let mut late = vec![];
+        while !worker.drawn() {
+            match events.next().await.unwrap() {
+                reply @ Reply::Ahead(_) => late.push(reply),
+                reply => worker.receive(reply).unwrap(),
+            }
+            worker.request(ids.to_vec(), None);
+        }
+        for reply in std::mem::take(&mut late) {
+            worker.receive(reply).unwrap();
+        }
+        while worker.lead.in_flight.is_some() {
+            worker.receive(events.next().await.unwrap()).unwrap();
+        }
+        assert_eq!(text(&worker), "1.4 2.8");
+        assert!(worker.lead.ahead.is_empty());
+        drag(&mut worker, "at", false, 0.6);
+        while worker.lead.in_flight.is_some() {
+            match events.next().await.unwrap() {
+                reply @ Reply::Ahead(_) => worker.receive(reply).unwrap(),
+                reply => late.push(reply),
+            }
+        }
+        assert_eq!(text(&worker), "1.5 3");
+        for reply in late {
+            worker.receive(reply).unwrap();
+        }
+        while !worker.drawn() {
+            worker.request(ids.to_vec(), None);
+            if !worker.drawn() {
+                worker.receive(events.next().await.unwrap()).unwrap();
+            }
+        }
+        assert_eq!(text(&worker), "1.5 3");
+
         worker.lag = Duration::from_secs(1);
         drag(&mut worker, "more", true, 1.);
         assert!(worker.lead.node.is_some());
@@ -358,7 +407,7 @@ mod tests {
             worker.request(ids.to_vec(), None);
         }
         assert!(worker.lead.ahead.is_empty());
-        assert_eq!(text(&worker), "0.9 1.8");
+        assert_eq!(text(&worker), "1.5 3");
         assert!(worker.snapshot.interfaces["n"].inputs.contains_key("extra"));
     }
 }

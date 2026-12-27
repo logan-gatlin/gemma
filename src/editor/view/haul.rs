@@ -83,7 +83,10 @@ fn presses(kind: &NodeKind) -> Vec<Press> {
 
 fn takes_models(kind: &NodeKind) -> bool {
     presses(kind).iter().any(|press| match press {
-        Press::File { filters, .. } => filters.iter().any(|(name, _)| name == "Models"),
+        Press::File { filters, .. } => {
+            let mut endings = filters.iter().flat_map(|(_, endings)| endings);
+            endings.any(|ending| ending == "glb")
+        }
         _ => false,
     })
 }

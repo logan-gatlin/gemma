@@ -1,6 +1,5 @@
 use super::*;
 use crate::editor::{
-    projects::tints,
     view::{
         bar::Flap,
         ear::{self, EDGE, Ear},
@@ -221,10 +220,13 @@ impl Fold {
         let Some((ear, dock)) = ear.zip(self.dock.as_ref()) else {
             return folders.paint(self.at..self.at + 1, &stack, window, cx);
         };
-        let rim = tints::rim(dock.tint);
+        let Tint { face, rim } = dock.tint;
         let (colors, corner) = match self.tile {
-            Some(_) => ([dock.tint, rim], 3. * (1. - close)),
-            None => ([self.face(close), blend(RIMS[self.at], rim, close)], 0.),
+            Some(_) => ([face, rim], 3. * (1. - close)),
+            None => (
+                [self.face(close), blend(SLEEVES[self.at].rim, rim, close)],
+                0.,
+            ),
         };
         if self.tile.is_none() {
             window.with_element_opacity(Some(1. - close), |window| {
@@ -249,10 +251,10 @@ impl Fold {
     }
 
     fn face(&self, close: f32) -> u32 {
-        let own = FACES[self.at];
+        let own = SLEEVES[self.at].face;
         self.dock
             .as_ref()
-            .map_or(own, |dock| blend(own, dock.tint, close))
+            .map_or(own, |dock| blend(own, dock.tint.face, close))
     }
 
     fn front(&self, turn: Turn, window: &mut Window, cx: &mut App) {
@@ -287,7 +289,7 @@ impl Fold {
             return face.paint(print.front, window, cx);
         }
         let plain = match (&self.tile, &self.dock) {
-            (Some(_), Some(dock)) => dock.tint,
+            (Some(_), Some(dock)) => dock.tint.face,
             _ => self.face(close),
         };
         let tone = |amount| match printed {

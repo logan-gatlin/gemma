@@ -121,6 +121,13 @@ impl Editor {
         })
     }
 
+    pub(in crate::editor) fn plates(&self, group: &NodeGroup) -> Option<Plates> {
+        let mut glimpse = self.look_into(group, &self.troubles(group))?;
+        glimpse.plates.retain(|plate| plate.band.is_some());
+        glimpse.threads.clear();
+        Some(Plates::new(glimpse, self.glimpse(group)?))
+    }
+
     pub(super) fn flows(&self, wire: &Connection) -> bool {
         let snapshot = &self.worker.snapshot;
         let source = snapshot.routes.source(&wire.from);

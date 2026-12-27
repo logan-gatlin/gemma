@@ -21,6 +21,7 @@ use crate::editor::{
     packages::Action,
     parcel::{NOTHING, Presentation, UNSEEN},
     plugs,
+    shoot::SOUND,
     stash::{Fit, Goal, Saved},
     tabs::{Deed, TabEvent},
 };
@@ -32,7 +33,9 @@ use std::{
 };
 
 const PETALS: usize = 8;
+const LONGEST: usize = 13;
 const MANAGING: &str = "Gemma is still working on the packages.";
+const SAVING: &str = "Gemma is still saving a film or a sound.";
 
 pub(super) type Between = (String, Option<Arc<Saved>>);
 
@@ -86,7 +89,7 @@ pub(super) struct Choices {
     pub mark: Option<usize>,
     pub moved: bool,
     pub held: bool,
-    pub tap: bool,
+    pub tap: Option<usize>,
     pub asked: Asked,
 }
 
@@ -119,7 +122,7 @@ impl Choices {
             mark: None,
             moved: false,
             held: true,
-            tap: false,
+            tap: None,
             asked: Asked::default(),
         }
     }
@@ -160,7 +163,7 @@ pub(super) enum Item {
     Order(Errand, Endpoint),
     Web,
     Lay(Laid, Endpoint),
-    Record(String),
+    Record(String, &'static str),
     StopFilm,
     Browse(String),
     Place(Thing),
@@ -228,7 +231,8 @@ impl Item {
             Self::Order(Errand::Page, _) | Self::Lay(Laid::Picture(Errand::Page), _) => {
                 (Art::Globe, GREEN, 3)
             }
-            Self::Record(_) | Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
+            Self::Record(_, SOUND) | Self::Lay(Laid::Sound, _) => (Art::Sound, PINK, 6),
+            Self::Record(..) | Self::Order(..) | Self::Lay(..) => (Art::Film, ORANGE, 5),
             Self::Web => (Art::Globe, GREEN, 7),
             Self::StopFilm => (Art::Stop, RED, 5),
             Self::Turn(Page::Settings) => (Art::Settings, YELLOW, 6),
@@ -330,15 +334,22 @@ impl Choice {
         lines
     }
 
-    pub fn short(&self, most: usize) -> Option<String> {
+    pub fn cut(&self, most: usize) -> bool {
+        let lines = self.lines();
+        lines.len() > most || lines.iter().any(|line| line.chars().count() > LONGEST)
+    }
+
+    pub fn rows(&self, most: usize) -> Vec<String> {
         let mut lines = self.lines();
-        let cut = lines.len() > most || lines.iter().any(|line| line.chars().count() > 13);
-        cut.then(|| {
-            lines.truncate(most);
-            let last = lines.last_mut().expect("a line");
-            *last = last.chars().take(10).chain(['…']).collect();
-            lines.join(" ")
-        })
+        let more = lines.len() > most;
+        lines.truncate(most);
+        let last = lines.len() - 1;
+        for (at, line) in lines.iter_mut().enumerate() {
+            if line.chars().count() > LONGEST || more && at == last {
+                *line = line.chars().take(LONGEST - 3).chain(['…']).collect();
+            }
+        }
+        lines
     }
 
     pub fn wraps(&self) -> bool {
@@ -507,8 +518,11 @@ impl Editor {
             return self.open_card_menu(&card, at, window, cx);
         };
         let nine = self.nine(choices, cx);
-        let top = nine[TOP].as_ref();
-        let tap = top.is_some_and(|top| matches!(top.item, Item::Click(_)));
+        let does = |does: fn(&Item) -> bool| {
+            (0..9).find(|seat| nine[*seat].as_ref().is_some_and(|at| does(&at.item)))
+        };
+        let tap = does(|item| matches!(item, Item::Click(_)));
+        let tap = tap.or_else(|| does(|item| matches!(item, Item::Unplug(_))));
         if let Some(choices) = self.choices_mut() {
             choices.tap = tap;
             choices.now.bloom = Bloom::new(at, choices.since + nine::TAP);
@@ -516,34 +530,33 @@ impl Editor {
     }
 
     fn port_choices(&self, socket: &Socket, at: Pos) -> Vec<Choice> {
-        let mut list = vec![];
         let click = self.port_click(socket);
-        let wired = socket.wired(&self.worker.snapshot);
-        let same = matches!(click, Some((_, Some(Edit::Disconnect(_)))));
-        let first = click.is_none();
-        if let Some((does, _)) = click {
-            let choice = Choice::new(Item::Click(socket.clone()), words::capital(does));
-            list.push(match same {
-                true => choice.placed(Art::Unplug, RED, TOP),
-                false => choice,
-            });
+        let click = click.filter(|(_, edit)| !matches!(edit, Some(Edit::Disconnect(_))));
+        let click =
+            click.map(|(does, _)| Choice::new(Item::Click(socket.clone()), words::capital(does)));
+        let mut list = match socket.input {
+            true => vec![],
+            false => {
+                let cards = std::slice::from_ref(&socket.endpoint.node);
+                self.export_choices(cards, at, Some(&socket.endpoint.port))
+            }
+        };
+        if click.is_some() {
+            for choice in &mut list {
+                choice.seat = choice.seat.map(|seat| match seat {
+                    TOP => 3,
+                    3 => 8,
+                    seat => seat,
+                });
+            }
         }
-        if !same {
-            let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
-            list.push(unplug.sometimes(wired));
-        }
-        if !socket.input {
-            let cards = std::slice::from_ref(&socket.endpoint.node);
-            let exports = self
-                .export_choices(cards, at, Some(&socket.endpoint.port))
-                .into_iter();
-            list.extend(exports.map(|choice| match choice.seat {
-                _ if first => choice,
-                Some(TOP) => choice.seat(3),
-                Some(3) => choice.seat(8),
-                _ => choice,
-            }));
-        }
+        list.extend(click);
+        let unplug = Choice::new(Item::Unplug(socket.clone()), "Disconnect");
+        let unplug = match list[..] {
+            [] => unplug.seat(TOP),
+            _ => unplug,
+        };
+        list.push(unplug.sometimes(socket.wired(&self.worker.snapshot)));
         list
     }
 
@@ -943,8 +956,8 @@ impl Editor {
             true => Choice::new(Item::Turn(Page::Ship), "Export").sometimes(true),
             false => deed(Deed::Export, "Export", "").sometimes(tab.ships),
         };
-        let rename = renames.then(|| deed(Deed::Rename, "Rename", "F2"));
-        let rest = [
+        vec![
+            deed(Deed::Rename, "Rename", "F2").sometimes(renames),
             deed(Deed::SaveAs, "Save as", "Ctrl+Shift+S"),
             Choice::new(Item::Folder(tab.path.clone()), "Show its folder").placed(
                 Art::Folder,
@@ -952,8 +965,7 @@ impl Editor {
                 7,
             ),
             export,
-        ];
-        rename.into_iter().chain(rest).collect()
+        ]
     }
 
     pub(in crate::editor) fn open_about(
@@ -1048,6 +1060,13 @@ impl Editor {
             Item::Turn(_) | Item::More => {}
             Item::Package(_) | Item::Sure(_) if busy => self.refuse_at(at, MANAGING),
             Item::Ask(want, _) if busy && want != Want::File => self.refuse_at(at, MANAGING),
+            Item::Record(..)
+            | Item::Order(Errand::Film, _)
+            | Item::Lay(Laid::Sound | Laid::Picture(Errand::Film), _)
+                if self.saving_film().is_some() =>
+            {
+                self.refuse_at(at, SAVING);
+            }
             Item::Leave => self.leave_group(),
             Item::Playback => self.toggle_player(window, cx),
             Item::Travel(way) => self.travel(way, cx),
@@ -1089,7 +1108,7 @@ impl Editor {
                 }
             }
             Item::Lay(laid, from) => self.lay(laid, from, view),
-            Item::Record(id) => self.name_length(id, at, window, cx),
+            Item::Record(id, _) => self.name_length(id, at, window, cx),
             Item::StopFilm => self.stop_export(true, cx),
             Item::Browse(kind) => self.browse_variants(kind, window, cx),
             Item::Place(thing) => self.place_thing(&thing, window, cx),

@@ -1,5 +1,6 @@
-import { boolean, input, node, number, output } from "@gemma/core";
+import { boolean, input, number, output } from "@gemma/core";
 import { field, plate } from "@gemma/ui";
+import { node } from "@gemma/core/internal.ts";
 import { countdown } from "./alarm-face.ts";
 import { keys } from "./transport.ts";
 
@@ -9,7 +10,7 @@ export default node({
   accent: "#ffbc73",
   name: "Alarm", description: "Ring after a time. Hold Start to repeat",
   tags: ["timer", "boolean", "clock", "alarm", "countdown", "pulse", "loop", "window"],
-  settings: keys.settings,
+  settings: keys.settings, starts: "start",
   inputs: {
     duration: input(number({ min: 0, unit: "s" }), 1, "How long it counts down, in seconds."),
     ...keys.inputs,

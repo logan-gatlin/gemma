@@ -386,12 +386,13 @@ interface Inner {
   readonly saves?: boolean;
   readonly ahead?: string;
   readonly instead?: Table<readonly string[]>;
+  readonly starts?: string;
   downloads?(): readonly { readonly file: string; readonly size: number }[];
 }
 export function node<
   I extends Inputs, S extends Settings = {}, O extends Outputs = {}, const R extends Answer<S, I, O> | null | void = Answer<S, I, O> | null | void,
->({ saves, ahead, instead, downloads, ...definition }: Definition<S, I, O, R> & Inner): object {
-  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, downloads } };
+>({ saves, ahead, instead, starts, downloads, ...definition }: Definition<S, I, O, R> & Inner): object {
+  return { ...definition, [Symbol.for("gemma.inner")]: { saves, ahead, instead, starts, downloads } };
 }
 
 export function literal<const T extends Literal>(value: T) {

@@ -90,7 +90,7 @@ impl Editor {
             let here = self.node_kind(&wire.to.node) == Some(SAVE) && wire.to.port == "sound";
             let same = here && snapshot.routes.source(&wire.from) == Some(source);
             let (title, _) = same.then(|| self.take_for(&wire.to.node))??;
-            (title == SOUND).then(|| Choice::new(Item::Record(wire.to.node.clone()), SOUND))
+            (title == SOUND).then(|| Choice::new(Item::Record(wire.to.node.clone(), SOUND), SOUND))
         });
         Some(match kept {
             Some(kept) => kept.side(name),

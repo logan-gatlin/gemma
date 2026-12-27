@@ -1,5 +1,6 @@
-import { input, node, number, output } from "@gemma/core";
+import { input, number, output } from "@gemma/core";
 import { canvas, field, plate } from "@gemma/ui";
+import { node } from "@gemma/core/internal.ts";
 import { keys } from "./transport.ts";
 
 const panelWidth = 228, near = 1e-9;
@@ -25,7 +26,7 @@ export default node({
   icon: `<svg viewBox="0 0 18 18" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round">
     <path d="M1.5 14.5h3L13 5.5h3.5M9 1.5v15"/><circle cx="9" cy="9.8" r="2" fill="currentColor" stroke="none"/>
   </svg>`,
-  settings: keys.settings,
+  settings: keys.settings, starts: "start",
   inputs: {
     duration: input(number({ min: 0, unit: "s" }), 1, "How long a run takes, in seconds."),
     ...keys.inputs,

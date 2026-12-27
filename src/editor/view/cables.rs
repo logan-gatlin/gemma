@@ -105,19 +105,16 @@ impl<'a> Connections<'a> {
             .insert((true, &to.node, &to.port), Mount::joined(joint, angle));
     }
 
-    pub fn lay(
-        &mut self,
-        wire: &'a gemma::Connection,
-        legs: &[Option<Rc<WirePath>>; 2],
-        look: Look,
-    ) {
-        for (end, leg, input) in [(&wire.from, &legs[0], false), (&wire.to, &legs[1], true)] {
-            if let Some(leg) = leg
-                && let Some(mount) = self.mounts.get_mut(&(input, &end.node, &end.port))
-            {
-                mount.legs.push((leg.clone(), look));
-            }
+    pub fn lay(&mut self, end: &'a Endpoint, input: bool, leg: Option<&Rc<WirePath>>, look: Look) {
+        if let Some(leg) = leg
+            && let Some(mount) = self.mounts.get_mut(&(input, &end.node, &end.port))
+        {
+            mount.legs.push((leg.clone(), look));
         }
+    }
+
+    pub fn mount(&mut self, end: &'a Endpoint, input: bool) -> Option<Mount> {
+        self.mounts.remove(&(input, &end.node, &end.port))
     }
 }
 
@@ -344,6 +341,13 @@ pub(super) struct Jack {
 impl Jack {
     pub fn legs(&self) -> &[(Rc<WirePath>, Look)] {
         &self.mount.legs
+    }
+
+    pub fn bare(&self) -> Self {
+        Self {
+            mount: Port::Open.into(),
+            ..self.clone()
+        }
     }
 
     pub fn shut(&self) -> bool {

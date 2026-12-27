@@ -117,7 +117,9 @@ impl Editor {
         cx: &mut Context<Self>,
     ) {
         let mains = self.mains(&cards);
-        let Some(first) = mains.first() else { return };
+        let Some(first) = mains.first() else {
+            return self.refuse_at(at, "Its code can't be read, so it can't be saved.");
+        };
         let known = self.own_name(first).map(str::to_owned);
         let name = known.or_else(|| {
             let node = &self.definition(first)?.metadata.name;
@@ -754,7 +756,7 @@ impl Editor {
                 .w(over.bounds.size.width)
                 .h(high)
                 .rounded(px((f32::from(high) / 5.).clamp(4., 10.)))
-                .bg(rgb(over.tint))
+                .bg(rgb(over.tint.face))
                 .text_color(rgb(INK))
                 .font_family(fonts::SLAB)
                 .font_weight(fonts::NAME)

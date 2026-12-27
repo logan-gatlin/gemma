@@ -28,6 +28,7 @@ pub struct Matter {
     cast: Cast,
     cards: Vec<(String, Bounds<Pixels>)>,
     best: Vec<usize>,
+    whole: bool,
 }
 
 pub struct Plan {
@@ -78,7 +79,7 @@ fn area(bounds: Bounds<Pixels>) -> f32 {
 }
 
 impl Matter {
-    pub fn of(workspace: Workspace, kinds: Kinds, faces: &Faces) -> Option<Self> {
+    pub fn of(workspace: Workspace, kinds: Kinds, faces: &Faces, whole: bool) -> Option<Self> {
         let cast = Cast::sketch(workspace, kinds)?;
         let snapshot = cast.snapshot();
         let mut level = cast.level(None);
@@ -101,7 +102,12 @@ impl Matter {
         let mut best: Vec<_> = (0..cards.len()).filter(|at| behind[*at] == most).collect();
         best.sort_by(|a, b| area(cards[*b].1).total_cmp(&area(cards[*a].1)));
         best.truncate(MOST);
-        Some(Self { cast, cards, best })
+        Some(Self {
+            cast,
+            cards,
+            best,
+            whole,
+        })
     }
 }
 
@@ -182,13 +188,13 @@ pub(in crate::editor) fn draw_some(home: &Entity<Editor>, window: &mut Window, c
     }
 }
 
-fn framed(main: Bounds<Pixels>, all: Bounds<Pixels>) -> Bounds<Pixels> {
+fn framed(main: Bounds<Pixels>, all: Bounds<Pixels>, legible: f32) -> Bounds<Pixels> {
     let room = |bounds: Bounds<Pixels>, share: f32| {
         let [wide, high] = [bounds.size.width, bounds.size.height].map(f32::from);
         (wide / RATIO).max(high) / share
     };
     let (close, whole) = (room(main, CLOSE), room(all, WHOLE));
-    let (center, high) = if whole * LEGIBLE <= close {
+    let (center, high) = if whole * legible <= close {
         (all.center(), whole)
     } else {
         (main.center(), close)
@@ -255,7 +261,8 @@ impl Making {
     fn frame(&self) -> Bounds<Pixels> {
         let cards = self.matter.cards.iter().map(|(_, bounds)| *bounds);
         let main = self.matter.cards[self.main].1;
-        framed(main, cards.reduce(|a, b| a.union(&b)).unwrap_or(main))
+        let all = cards.reduce(|a, b| a.union(&b)).unwrap_or(main);
+        framed(main, all, if self.matter.whole { 0. } else { LEGIBLE })
     }
 
     fn choose(&mut self) {
@@ -263,7 +270,8 @@ impl Making {
         let larger = |a: &&usize, b: &&usize| area(cards[**a].1).total_cmp(&area(cards[**b].1));
         self.main = best.iter().max_by(larger).copied().unwrap_or(0);
         let room = around(self.frame());
-        let few = cards.len() <= MOST;
+        let most = if self.matter.whole { CABLES } else { MOST };
+        let few = cards.len() <= most;
         let near = (0..cards.len()).filter(|card| few || cards[*card].1.intersects(&room));
         let mut near: Vec<_> = near.collect();
         let middle = cards[self.main].1.center();
@@ -271,7 +279,7 @@ impl Making {
             let by = cards[*card].1.center() - middle;
             f32::from(by.x).hypot(by.y.into()) as u32
         });
-        near.truncate(MOST);
+        near.truncate(most);
         let unweighed = near.iter().filter(|card| !self.weighed.contains(card));
         self.unweighed = unweighed.copied().collect();
         self.near = Some(near);
@@ -352,6 +360,7 @@ impl Sketch {
         let pose = Pose {
             scale,
             legend: layout::PRINT.opacity(scale),
+            ..Pose::STILL
         };
         window.with_content_mask(Some(ContentMask { bounds }), |window| {
             let pan = corner - self.frame.origin * scale - bounds.origin;

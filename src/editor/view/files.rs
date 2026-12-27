@@ -21,7 +21,7 @@ pub(super) use browser::{folder, stretch};
 pub(in crate::editor) use cover::Fold;
 pub(in crate::editor) use cover::{BAR_NAME, NamePlace, Plan, Stack, name_top};
 pub(super) use field::UNREADABLE;
-pub(in crate::editor) use flow::{Command, Errand, Stakes};
+pub(in crate::editor) use flow::{Command, Errand, Rescue, Stakes};
 use flow::{Exit, Failure, Put, Recovery, Request, Risk, Trouble, Ware};
 use flow::{Next, Question, Step, Way};
 pub(super) use gallery::NameSeat;
@@ -48,7 +48,7 @@ pub(super) struct Status {
 }
 
 impl Status {
-    fn rescue(&self) -> Option<Command> {
+    fn rescue(&self) -> Option<Rescue> {
         self.trouble.as_ref()?.recovery.options().1
     }
 }
@@ -212,10 +212,10 @@ impl FileBar {
         ))
     }
 
-    fn offers(&self, trouble: &Trouble) -> Vec<Command> {
+    fn offers(&self, trouble: &Trouble) -> Vec<Rescue> {
         let ways = trouble.ways().iter().copied();
         let saves = self.flow.errand().is_some_and(Errand::saves);
-        ways.filter(|way| !saves || *way != Command::SaveAs)
+        ways.filter(|way| !saves || *way != Rescue::SaveAs)
             .collect()
     }
 
@@ -563,7 +563,7 @@ impl FileBar {
         let answers = ways.iter().map(|&way| {
             let (text, face) = match way {
                 Way::Cancel => (stay, CREASE),
-                Way::Keep(command) => (command.name(), YELLOW),
+                Way::Keep(rescue) => (rescue.word(), YELLOW),
                 Way::Agree => (agree, palette::RED),
             };
             let press = move |this: &mut Self, window: &mut Window, cx: &mut Context<Self>| {

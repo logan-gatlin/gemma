@@ -19,7 +19,7 @@ pub(in crate::editor) struct Strip {
 pub(super) enum Cure {
     Reset,
     Restore,
-    File(files::Command),
+    File(files::Rescue),
 }
 
 pub(super) struct Lasting {
@@ -48,17 +48,6 @@ impl Lasting {
 }
 
 impl Editor {
-    pub(super) fn top_bar(&self, cx: &mut Context<Self>) -> Div {
-        let bar = self.file_bar.read(cx);
-        let clear = !bar.asks();
-        let trouble = self.trouble_slip(cx).filter(|_| clear);
-        div()
-            .absolute()
-            .right(px(ADD_INSET))
-            .top(px(BAR + APART))
-            .children(trouble)
-    }
-
     pub(super) fn state_of_things(&self, broad: bool, cx: &mut Context<Self>) -> Div {
         if self.authoring.editing() {
             return row();
@@ -302,14 +291,20 @@ impl Editor {
         ships.into_iter().chain(busy).chain(words).collect()
     }
 
-    fn trouble_slip(&self, cx: &mut Context<Self>) -> Option<Div> {
+    pub(super) fn trouble_slip(
+        &self,
+        cx: &mut Context<Self>,
+    ) -> Option<(&'static str, gpui::AnyElement)> {
+        if self.file_bar.read(cx).asks() {
+            return None;
+        }
         let mut lasting = self.lasting(cx).into_iter();
         let it = lasting.find(|it| self.strip.open == Some(it.word))?;
         let cures = it.cures.iter().enumerate().map(|(at, &cure)| {
             let name = match cure {
                 Cure::Reset => "To the start",
                 Cure::Restore => "Restore",
-                Cure::File(command) => command.name(),
+                Cure::File(rescue) => rescue.word(),
             };
             let face = if at == 0 { YELLOW } else { CREASE };
             button(name, face, cx, move |this: &mut Self, window, cx| {
@@ -317,9 +312,9 @@ impl Editor {
                 match cure {
                     Cure::Reset => this.worker.queue(Edit::Transport(Command::Reset)),
                     Cure::Restore => this.manage(Action::Restore),
-                    Cure::File(command) => this
+                    Cure::File(rescue) => this
                         .file_bar
-                        .update(cx, |bar, cx| bar.command(command, window, cx)),
+                        .update(cx, |bar, cx| bar.command(rescue.command(), window, cx)),
                 }
             })
         });
@@ -328,7 +323,13 @@ impl Editor {
             this.fold_strip();
         });
         let slip = notice(it.title, it.reason, close);
-        Some(slip.when(!cures.is_empty(), |s| s.child(buttons().children(cures))))
+        let slip = slip.when(!cures.is_empty(), |s| s.child(buttons().children(cures)));
+        let place = div()
+            .absolute()
+            .right(px(ADD_INSET))
+            .top(px(BAR + APART))
+            .child(slip);
+        Some((it.word, place.into_any_element()))
     }
 }
 

@@ -369,14 +369,16 @@ impl Table<'_> {
         let canvas = self.routes.home(first);
         let mut loose = self.loose(canvas);
         let cards = group.members.iter().filter(|id| !loose.contains(id));
-        let cards: Vec<_> = cards.filter_map(|id| self.spot(id)).collect();
+        let corner = snap_to_grid(group.corner);
+        let cards = cards.filter_map(|id| Some(self.spot(id)? + corner));
+        let cards: Vec<_> = cards.collect();
         let others = self.others(canvas, |id| {
             let is = |other: &String| other == id;
             group.members.iter().any(is) || loose.iter().any(is)
         });
         let beside: Vec<_> = others.iter().map(|card| card.room_beside(&cards)).collect();
         let cards: Vec<_> = cards.iter().map(|card| card.footprint).collect();
-        let shift = free_position(&cards, &beside, snap_to_grid(group.corner));
+        let shift = corner + free_position(&cards, &beside, Pos::default());
         for id in &group.members {
             if let Some(at) = self.positions.get_mut(id) {
                 *at += shift;
@@ -558,7 +560,7 @@ impl Editor {
         Some(Camera::framing(self.inside(group)?, area, LARGEST_GLIMPSE))
     }
 
-    fn window_of(&self, group: &NodeGroup) -> Option<Camera> {
+    pub(super) fn window_of(&self, group: &NodeGroup) -> Option<Camera> {
         let mut inside = self.glimpse(group)?;
         inside.pan += *self.positions.get(&group.id)?;
         Some(inside)
@@ -604,7 +606,7 @@ impl Editor {
         glide.go(goal.log_zoom, now);
     }
 
-    fn dive(&mut self, from: Option<Camera>, to: Camera) {
+    pub(super) fn dive(&mut self, from: Option<Camera>, to: Camera) {
         let span = motion::span(motion::TRAVEL);
         self.camera = to;
         let Some(mut from) = from.filter(|_| !span.is_zero()) else {
@@ -642,6 +644,7 @@ impl Editor {
     }
 
     fn put_down(&mut self) {
+        self.give_way();
         self.commit_entry();
         self.cancel_wire();
         self.end_drag();
@@ -1314,6 +1317,12 @@ mod tests {
         [340., 480., 322., 328.],
         [690., -100., 322., 328.],
     ];
+    const TIGHT: [[f32; 4]; 4] = [
+        [0., 0., 300., 200.],
+        [330., 0., 320., 200.],
+        [330., 220., 320., 200.],
+        [660., 0., 300., 200.],
+    ];
     const ROW: [[f32; 4]; 4] = [
         [0., 0., 302., 180.],
         [330., 0., 302., 180.],
@@ -1324,7 +1333,8 @@ mod tests {
     #[tokio::test]
     async fn groups_that_come_and_go_in_any_order_leave_the_nodes_where_they_were() {
         type Case = (&'static [[f32; 4]], &'static [&'static [usize]]);
-        let cases: [Case; 5] = [
+        let cases: [Case; 6] = [
+            (&TIGHT, &[&[1, 2]]),
             (&FIXTURE, &[&[1, 2, 3, 4, 5, 6, 7], &[5, 6, 7]]),
             (&FIXTURE, &[&[1, 2, 3, 4, 5, 6, 7], &[1, 2], &[5, 7]]),
             (&ROW, &[&[0, 3], &[4, 1]]),

@@ -981,7 +981,7 @@ mod tests {
             };
         }
 
-        fn shown(&self) -> (&str, &str, &[Command]) {
+        fn shown(&self) -> (&str, &str, &[Rescue]) {
             let lasting = self.bar.status.trouble.as_ref();
             let shown = lasting.expect("a lasting trouble");
             (&shown.title, &shown.reason, shown.ways())
@@ -1008,7 +1008,7 @@ mod tests {
         }
 
         fn save_as(&mut self, path: &Path) {
-            let next = self.bar.flow.decide(Way::Keep(Command::SaveAs));
+            let next = self.bar.flow.decide(Way::Keep(Rescue::SaveAs));
             assert_eq!(next, Next::Choose(Errand::Save));
             assert!(self.bar.flow.choose(Errand::Save));
             let next = self.bar.flow.put(Put::new(Ware::Project, path.into()));
@@ -1139,7 +1139,7 @@ mod tests {
         assert_eq!(title, "Beat does not load");
         assert!(reason.starts_with("Autosave is paused until "));
         assert!(reason.ends_with("The file is damaged: the end is missing in line 1."));
-        assert_eq!(ways, [Command::SaveAs]);
+        assert_eq!(ways, [Rescue::SaveAs]);
         assert!(!desk.worker.unsaved());
         desk.close(Exit::default());
         assert!(!desk.closed);
@@ -1157,11 +1157,11 @@ mod tests {
         desk.until(|desk| desk.worker.removed()).await;
         let title = "Your changes are not saved to Beat";
         let reason = "The file was removed.";
-        assert_eq!(desk.shown(), (title, reason, &[Command::Save][..]));
+        assert_eq!(desk.shown(), (title, reason, &[Rescue::Save][..]));
         desk.close(Exit::default());
         assert_eq!(desk.asked(), Some(reason));
         assert!(!desk.closed && !desk.file.exists());
-        let next = desk.bar.flow.decide(Way::Keep(Command::Save));
+        let next = desk.bar.flow.decide(Way::Keep(Rescue::Save));
         desk.follow(next);
         desk.until(|desk| desk.closed).await;
         assert_eq!(desk.on_disk(), START);
@@ -1176,7 +1176,7 @@ mod tests {
         let (title, reason, ways) = desk.shown();
         assert_eq!(title, "Your changes are not saved to Beat");
         assert!(reason.ends_with("does not write over it. This is not a project."));
-        assert_eq!(ways, [Command::SaveAs]);
+        assert_eq!(ways, [Rescue::SaveAs]);
         let reason = reason.to_owned();
         desk.until(|desk| desk.worker.quiet()).await;
         desk.close(Exit::default());

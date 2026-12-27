@@ -92,7 +92,7 @@ fn before(gone: &[(usize, Level)], level: usize) -> Option<&Bloom> {
 impl Choices {
     fn restart(&mut self, at: Pos, from: Pos) {
         (self.wish, self.center, self.from) = (at, at, from);
-        (self.moved, self.tap, self.rest) = (false, false, None);
+        (self.moved, self.tap, self.rest) = (false, None, None);
         self.since = Instant::now();
     }
 
@@ -134,6 +134,12 @@ impl Choices {
         let levels = self.stem.iter().skip(1).chain([&self.now]);
         let seats = levels.map(|level| level.seat);
         seats.take(self.stem.len()).collect()
+    }
+
+    pub fn covers(&self, at: Pos) -> bool {
+        let mut levels = self.stem.iter();
+        self.now.bloom.touched(at).is_some()
+            || levels.any(|level| between(level.bloom.at(), at) < BUD)
     }
 
     pub fn under(&self) -> Option<Under> {

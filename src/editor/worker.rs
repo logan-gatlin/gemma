@@ -103,6 +103,19 @@ impl Snapshot {
         Some(self.misfits.get(&end.node)?.get(&end.port)?)
     }
 
+    pub fn reshaped(&self, next: &Self) -> Vec<String> {
+        let specs = next.interfaces.iter().filter(|(id, spec)| {
+            let old = self.interfaces.get(*id);
+            old.is_none_or(|old| !Arc::ptr_eq(old, spec) && old != *spec)
+        });
+        let groups = next.graph.groups.iter().filter(|group| {
+            let old = self.graph.group(&group.id);
+            old.is_none_or(|old| old.name != group.name)
+        });
+        let ids = specs.map(|(id, _)| id);
+        ids.chain(groups.map(|group| &group.id)).cloned().collect()
+    }
+
     pub fn node(&self, id: &str) -> Option<&gemma::Node> {
         Some(&self.graph.nodes[*self.nodes.get(id)?])
     }

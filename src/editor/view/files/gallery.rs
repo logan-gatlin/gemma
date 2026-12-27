@@ -1,18 +1,21 @@
 use super::{
-    cover::{Folders, GROUND, Stack},
+    cover::{Folders, Stack},
     poster::{Entry, Poster, Sheet, Spot, margin, seated},
     *,
 };
 use crate::editor::{
     motion::{self, QUICK, Slide},
     project_preview::extent,
-    projects::{self, Project, tints},
+    projects::{
+        self, Project,
+        tints::{self, Tint},
+    },
     tabs,
     view::{
         ear::Ear,
         lettering::{Name, RISE},
         look::{Face, Look},
-        palette::CREAM,
+        palette::{CREAM, GROUND},
         pictures::{self, Likeness, Pictures},
         wall::{self, Escape, Scroll, Way},
     },
@@ -62,7 +65,7 @@ pub(in crate::editor::view) struct NameSeat {
     pub bounds: Bounds<Pixels>,
     pub inset: Pixels,
     pub size: f32,
-    pub tint: u32,
+    pub tint: Tint,
 }
 
 #[derive(Default)]
@@ -179,7 +182,7 @@ fn load(
 struct Drawn {
     look: Look,
     face: Face,
-    card: u32,
+    card: Tint,
     lit: bool,
     round: f32,
     fade: f32,
@@ -221,13 +224,13 @@ impl Drawn {
     fn paint(&self, window: &mut Window, cx: &mut App) {
         window.with_element_opacity(Some(self.fade), |window| {
             if let Some(patch) = self.look.patch.filter(|_| self.lit) {
-                window.paint_quad(fill(patch, rgb(self.card)).corner_radii(px(self.round)));
+                window.paint_quad(fill(patch, rgb(self.card.face)).corner_radii(px(self.round)));
             }
             if self.taken {
                 return self.look.write(rgb(INK).into(), window, cx);
             }
             let picture = self.look.picture;
-            let colors = [self.card, tints::rim(self.card)];
+            let colors = [self.card.face, self.card.rim];
             ear(picture).paint(picture, 3., colors, window);
             if self.open.is_some() {
                 let sheet = Bounds::from_corners(
@@ -800,7 +803,7 @@ impl Gallery {
         cx.notify();
     }
 
-    pub(in crate::editor) fn tint(&self, path: &Path) -> u32 {
+    pub(in crate::editor) fn tint(&self, path: &Path) -> Tint {
         match self.known(path) {
             Some(project) => tints::of(&[&project.path, &project.real]),
             None => tints::of(&[path]),

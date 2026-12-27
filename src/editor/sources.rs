@@ -63,6 +63,11 @@ impl Sources {
         shipped(&self.project, stem)
     }
 
+    pub fn has_shipped(&self, path: &Path) -> bool {
+        let libraries = self.project.libraries.as_ref();
+        libraries.is_some_and(|dir| path.starts_with(dir))
+    }
+
     pub fn doubts(&self, stem: &str) -> bool {
         self.ships(stem) && self.doubtful()
     }

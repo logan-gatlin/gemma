@@ -19,13 +19,19 @@ use svgtypes::SimplePathSegment as Segment;
 pub(in crate::editor) struct Pose {
     pub scale: f32,
     pub legend: f32,
+    pub finest: f32,
 }
 
 impl Pose {
     pub(in crate::editor) const STILL: Self = Self {
         scale: 1.,
         legend: 1.,
+        finest: 0.,
     };
+
+    fn cut(self) -> f32 {
+        self.scale.max(self.finest)
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, PartialOrd)]
@@ -532,7 +538,7 @@ impl Mark {
                 }
             }
             Stamp::Shape(shape, cuts) => {
-                cuts.fit(shape, pose.scale, pixels, window.isolated());
+                cuts.fit(shape, pose.cut(), pixels, window.isolated());
                 if let Some(made) = &*cuts.last.borrow()
                     && let Some(cut) = &made.cut
                 {
@@ -711,7 +717,7 @@ impl Sheet {
         if !window.places_stencils() {
             return self.paint_once(corner, pose, window, cx);
         }
-        let Cutout { stencil, rest, .. } = self.fit(pose.scale, window);
+        let Cutout { stencil, rest, .. } = self.fit(pose.cut(), window);
         if window.paint_stencil(stencil, reach, corner, pose.scale, pose.legend) {
             for [layer, mark] in rest {
                 let mark = &self.layers[*layer].marks[*mark];

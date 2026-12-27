@@ -2,6 +2,7 @@ pub(super) use super::colors::*;
 use gpui::{linear_color_stop, linear_gradient, rgba};
 use std::f32::consts::PI;
 
+pub(super) const GROUND: u32 = 0x12335a;
 pub(super) const HEADING: f32 = 14.;
 pub(super) const SAYING: f32 = 13.;
 pub(super) const WORD: f32 = 12.;

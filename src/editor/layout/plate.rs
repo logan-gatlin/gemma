@@ -168,7 +168,6 @@ pub(in crate::editor) type Pushes = HashMap<String, f32>;
 pub(in crate::editor) struct Asked<'a> {
     pub root: &'a Primitive,
     pub face: Option<&'a Primitive>,
-    pub room: Option<gpui::Size<Pixels>>,
     pub pushes: &'a Pushes,
     pub title: (&'a str, Pixels),
     pub words: &'a dyn Fn(&Shows) -> Vec<String>,
@@ -283,7 +282,6 @@ impl CardLayout {
             measure(Asked {
                 root,
                 face,
-                room: None,
                 pushes,
                 title,
                 words: &words,

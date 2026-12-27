@@ -1658,6 +1658,7 @@ pub struct Window {
     pub(crate) element_id_stack: ElementIdStack,
     pub(crate) text_style_stack: Vec<TextStyleRefinement>,
     pub(crate) rendered_entity_stack: Vec<EntityId>,
+    drawn_frames: u64,
     pub(crate) element_offset_stack: Vec<Point<Pixels>>,
     pub(crate) element_opacity: f32,
     free_size: bool,
@@ -2052,6 +2053,14 @@ struct Reach {
     by: Point<Pixels>,
     clip: Bounds<Pixels>,
     deaf: bool,
+}
+
+#[derive(Clone)]
+#[allow(missing_docs)]
+pub struct PaintMark {
+    frame: u64,
+    scene: Range<usize>,
+    images: Range<usize>,
 }
 
 #[derive(Default)]
@@ -2897,6 +2906,7 @@ impl Window {
             element_id_stack: ElementIdStack::default(),
             text_style_stack: Vec::new(),
             rendered_entity_stack: Vec::new(),
+            drawn_frames: 0,
             element_offset_stack: Vec::new(),
             content_mask_stack: Vec::new(),
             element_opacity: 1.0,
@@ -4497,6 +4507,7 @@ impl Window {
         let previous_focus_path = self.rendered_frame.focus_path();
         let previous_window_active = self.rendered_frame.window_active;
         mem::swap(&mut self.rendered_frame, &mut self.next_frame);
+        self.drawn_frames += 1;
         self.scene_animation_interval
             .set(self.rendered_frame.scene.animation_frame_interval());
         self.next_frame.clear();
@@ -5345,16 +5356,26 @@ impl Window {
     }
 
     #[allow(missing_docs)]
-    pub fn paint_kept(&mut self, draw: impl FnOnce(&mut Self)) -> FrozenPaint {
-        let start = (
-            self.next_frame.scene.len(),
-            self.next_frame.painted_images.len(),
-        );
+    pub fn paint_marked(&mut self, draw: impl FnOnce(&mut Self)) -> PaintMark {
+        let reached = |frame: &Frame| (frame.scene.len(), frame.painted_images.len());
+        let start = reached(&self.next_frame);
         draw(self);
-        let scene = &self.next_frame.scene;
-        let kept = scene.copy(start.0..scene.len());
-        let images = self.next_frame.painted_images[start.1..].to_vec();
-        FrozenPaint(std::cell::OnceCell::from((kept, images)))
+        let end = reached(&self.next_frame);
+        PaintMark {
+            frame: self.drawn_frames + 1,
+            scene: start.0..end.0,
+            images: start.1..end.1,
+        }
+    }
+
+    #[allow(missing_docs)]
+    pub fn freeze(&self, mark: &PaintMark) -> FrozenPaint {
+        if mark.frame != self.drawn_frames {
+            return FrozenPaint(std::cell::OnceCell::from((Scene::default(), vec![])));
+        }
+        let scene = self.rendered_frame.scene.copy(mark.scene.clone());
+        let images = self.rendered_frame.painted_images[mark.images.clone()].to_vec();
+        FrozenPaint(std::cell::OnceCell::from((scene, images)))
     }
 
     /// Perform prepaint on child elements in a "retryable" manner, so that any side effects

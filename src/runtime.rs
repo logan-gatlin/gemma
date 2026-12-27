@@ -95,6 +95,7 @@ pub struct Metadata {
     pub saves: bool,
     pub ahead: Option<String>,
     pub instead: BTreeMap<String, Vec<String>>,
+    pub starts: Option<String>,
     pub downloads: bool,
 }
 

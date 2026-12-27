@@ -636,6 +636,14 @@ impl Print {
         }
     }
 
+    pub(super) fn cut(&self, scale: f32, window: &mut Window) {
+        window.with_free_size(|window| {
+            if window.places_stencils() {
+                self.sheet.fit(scale, window);
+            }
+        });
+    }
+
     pub(super) fn cost(&self) -> Duration {
         self.cost
     }

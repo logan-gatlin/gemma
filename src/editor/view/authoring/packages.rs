@@ -221,10 +221,8 @@ impl Editor {
         }
         if root {
             new.push(ask(Want::Package, "New package"));
-            if begun {
-                ways.push(run(Action::Tree, "Show all uses"));
-                ways.push(run(Action::Restore, "Restore packages"));
-            }
+            ways.push(run(Action::Tree, "Show all uses").sometimes(begun));
+            ways.push(run(Action::Restore, "Restore packages").sometimes(begun));
         } else if let Some(package) = package {
             if own {
                 let version = ask(Want::Version, "Version").side(Some(package.version.clone()));
@@ -234,8 +232,8 @@ impl Editor {
             } else {
                 ways.push(ask(Want::Copy, "Make a copy"));
             }
-            if begun && package.dir.starts_with(&project.root) {
-                ways.push(run(Action::Why(name.to_owned()), "Show uses"));
+            if package.dir.starts_with(&project.root) {
+                ways.push(run(Action::Why(name.to_owned()), "Show uses").sometimes(begun));
             }
         } else {
             ways.push(run(Action::Restore, "Restore"));
@@ -273,7 +271,7 @@ impl Editor {
                 kind: kind.to_owned(),
                 target: name.clone(),
             };
-            Choice::new(Item::Package(action), format!("Move to {name}"))
+            Choice::new(Item::Package(action), format!("Move to {name}")).sometimes(true)
         });
         choices.collect()
     }
